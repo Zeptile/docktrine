@@ -2,6 +2,7 @@ package middleware
 
 import (
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/logger"
@@ -22,8 +23,10 @@ func RequestLogger() fiber.Handler {
 
 		logger.Info(fmt.Sprintf("--> %s %s [IP: %s]", method, path, realIP))
 
+		// Bodies of secrets and MCP calls (which can set secrets) carry
+		// secret values
 		body := string(c.Body())
-		if len(body) > 0 {
+		if len(body) > 0 && path != "/mcp" && !strings.Contains(path, "/secrets") {
 			logger.Debug(fmt.Sprintf("Request Body: %s", body))
 		}
 
