@@ -110,6 +110,8 @@ export interface Spec {
   expose?: { service: string; port: number };
   hostnames?: string[];
   port?: number;
+  // Ports published on the server, as [address:]hostPort:containerPort[/udp]
+  publish?: string[];
   env?: Record<string, string>;
   secrets?: string[];
   volumes?: string[];

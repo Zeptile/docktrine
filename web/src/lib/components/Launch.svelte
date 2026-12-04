@@ -28,7 +28,11 @@
     isRequired,
     fromHostname,
     describeRequirements,
+    isPortRow,
+    formatPortRow,
+    parsePortRow,
     type VarRow,
+    type PortRow,
   } from "$lib/launch";
   import { toast } from "$lib/toast";
   import { can } from "$lib/session";
@@ -38,7 +42,7 @@
   import VariablesEditor from "./launch/VariablesEditor.svelte";
   import HostnamesInput from "./launch/HostnamesInput.svelte";
   import Preflight from "./launch/Preflight.svelte";
-  import { Box, GitBranch, FileCode, X, LoaderCircle, CircleCheck, Rocket, HardDrive, MemoryStick, ExternalLink, Info } from "lucide-svelte";
+  import { Box, GitBranch, FileCode, X, LoaderCircle, CircleCheck, Rocket, HardDrive, MemoryStick, ExternalLink, Info, Plug } from "lucide-svelte";
 
   interface Props {
     // Both set: configure this existing environment instead of launching
@@ -96,6 +100,9 @@
   let port = $state<number | null>(null);
   let service = $state("");
   let portTouched = false;
+  let publish = $state<PortRow[]>([]);
+  // Rows left entirely blank don't count
+  let publishRows = $derived(publish.filter((r) => r.host.trim() || r.container.trim()));
 
   let rows = $state<VarRow[]>([]);
 
@@ -197,6 +204,15 @@
     }
   });
 
+  // What the server has to have free: what the stack publishes, and what's
+  // added here. The check is of TCP ports only
+  let checkedPorts = $derived([
+    ...published.map((p) => ({ service: p.service, published: p.port.published! })),
+    ...publishRows
+      .filter((r) => isPortRow(r) && !r.container.includes("/udp"))
+      .map((r) => ({ service: (kind === "image" ? appName : service) || "the app", published: r.host.trim() })),
+  ]);
+
   let preflightRequest = $derived.by((): PreflightRequest | null => {
     if (!node || !loaded) return null;
     // A stack is checked once it's been read, so its needs are known
@@ -207,7 +223,7 @@
       environment: envName,
       hostnames: hostnames.length ? [...hostnames] : undefined,
       requirements,
-      ports: published.length ? published.map((p) => ({ service: p.service, published: p.port.published! })) : undefined,
+      ports: checkedPorts.length ? checkedPorts : undefined,
       variables: Object.keys(effectiveVariables).length ? effectiveVariables : undefined,
     };
   });
@@ -232,6 +248,8 @@
     if (conflict) p.push(`${appName}/${envName} already exists.`);
     if (hostnames.length && !port) p.push("Give the port the hostnames route to.");
     if (hostnames.length && kind !== "image" && !service) p.push("Pick the service the hostnames route to.");
+    if (!publishRows.every(isPortRow)) p.push("Fix the published ports: a port on the server and one in the container.");
+    if (publishRows.length && kind !== "image" && !service) p.push("Pick the service whose ports are published.");
     if (port !== null && (port < 1 || port > 65535)) p.push("The port must be between 1 and 65535.");
     const missing = rows.filter((r) => isRequired(r) && !r.value && !r.stored).map((r) => r.key);
     if (missing.length) p.push(`Set ${missing.join(", ")}.`);
@@ -301,6 +319,7 @@
 
     hostnames = [...(spec.hostnames ?? [])];
     port = spec.port || null;
+    publish = (spec.publish ?? []).map(parsePortRow);
     backupBefore = spec.backup?.before ?? "setup";
     backupKeep = spec.backup?.keep || null;
     const storedKeys = new Set(stored.map((s) => s.key));
@@ -466,6 +485,7 @@
     nameTouched = portTouched = setupTouched = false;
     port = null;
     service = "";
+    publish = [];
     rows = [];
     followed.clear();
     setupCommand = "";
@@ -514,6 +534,12 @@
     if (svc?.ports.length) port = svc.ports[0].target;
   }
 
+  // Starts from the port the app is already known to listen on
+  function addPort() {
+    const known = port ? String(port) : "";
+    publish.push({ host: publish.length ? "" : known, container: publish.length ? "" : known });
+  }
+
   async function submit() {
     attempted = true;
     if (problems.length) return;
@@ -552,11 +578,12 @@
       if (kind !== "image") spec.expose = { service, port: port! };
     } else if (kind === "image" && port) {
       spec.port = port;
-    } else if (kind !== "image" && service && port) {
+    } else if (kind !== "image" && service && (port || publishRows.length)) {
       // Joins the docktrine network, so other containers on the server can
       // reach it by name, and a hostname added later routes to it
-      spec.expose = { service, port };
+      spec.expose = { service, port: port ?? 0 };
     }
+    if (publishRows.length) spec.publish = publishRows.map(formatPortRow);
 
     const env: Record<string, string> = {};
     const secretNames: string[] = [];
@@ -942,7 +969,11 @@
             Nginx Proxy Manager isn't configured on this Docktrine server, so the hostnames won't be set up on the gateway.
           </p>
         {:else if !hostnames.length}
-          <p class="hint">Without one it stays private: other containers on {node || "the server"} can still reach it.</p>
+          <p class="hint">
+            {publishRows.length
+              ? "Without one it's only reached through the ports published below."
+              : `Without one it stays private: other containers on ${node || "the server"} can still reach it.`}
+          </p>
         {/if}
 
         {#if kind === "image"}
@@ -960,7 +991,7 @@
             />
           </div>
           <p class="hint">The port the app listens on inside the container; hostnames route to it.</p>
-        {:else if hostnames.length}
+        {:else if hostnames.length || publish.length}
           <div class="mt-5 grid sm:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4">
             <div>
               <label for="service" class="label">Service</label>
@@ -997,6 +1028,31 @@
           <p class="hint">The service hostnames route to, usually the stack's web server or proxy, and the port it listens on inside its container.</p>
         {/if}
 
+        <fieldset class="mt-5">
+          <legend class="label">Ports on the server <span class="text-muted-foreground font-normal">(optional)</span></legend>
+          {#if publish.length}
+            <ul class="space-y-2 mb-2 max-w-md">
+              {#each publish as r, i}
+                {@const bad = attempted && (r.host.trim() || r.container.trim()) && !isPortRow(r)}
+                <li class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] gap-2 items-center">
+                  <input bind:value={r.host} class="input font-mono h-9 {bad ? 'border-destructive' : ''}" placeholder="8080" aria-label="Port on the server" autocomplete="off" spellcheck="false" />
+                  <span class="text-muted-foreground">→</span>
+                  <input bind:value={r.container} class="input font-mono h-9 {bad ? 'border-destructive' : ''}" placeholder="Container port" aria-label="Port in the container" autocomplete="off" spellcheck="false" />
+                  <button type="button" class="h-9 w-9 grid place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" aria-label="Remove port" onclick={() => publish.splice(i, 1)}>
+                    <X class="w-4 h-4" />
+                  </button>
+                </li>
+              {/each}
+            </ul>
+          {/if}
+          <Button size="sm" type="button" variant="outline" onclick={addPort}><Plug /> Publish a port</Button>
+          <p class="hint">
+            Reach the app at {node || "the server"}'s address without a hostname, such as to try it out first. Anyone who can
+            reach the server can use the port; write <span class="font-mono">127.0.0.1:8080</span> to keep it to the server itself.
+            {#if kind === "image"}Redeploys stop the old container before starting the new one, so there's a short outage.{/if}
+          </p>
+        </fieldset>
+
         {#if kind !== "image" && published.length}
           <p class="hint mt-4">
             The stack also publishes
@@ -1005,7 +1061,7 @@
           </p>
         {/if}
       {/snippet}
-      {@render section(3, "Hostnames", null, reach)}
+      {@render section(3, "Hostnames and ports", null, reach)}
 
       {#snippet variables()}
         <VariablesEditor bind:rows fromStack={kind !== "image" && !!stack?.services} />
@@ -1177,9 +1233,12 @@
           <dd class="mt-0.5 break-all">
             {#if hostnames.length}
               {hostnames.join(", ")}{#if port}<span class="text-muted-foreground"> → {kind === "image" ? "" : `${service || "…"}:`}{port}</span>{/if}
-            {:else}
+            {:else if !publishRows.length}
               <span class="text-muted-foreground">Private, no hostnames</span>
             {/if}
+            {#each publishRows as r}
+              <span class="block">{node || "server"} port {r.host || "…"}<span class="text-muted-foreground"> → {r.container || "…"}</span></span>
+            {/each}
           </dd>
         </div>
         {#if kind === "git" && setupCommand.trim()}

@@ -21,6 +21,7 @@ environments:
     node: onsite               # a server name in Docktrine
     hostnames: [invoicer.dev.zeptile.software]
     port: 8080                 # container port the hostnames route to
+    publish: ["8080:8080"]     # also reachable on the server itself
     env:
       LOG_LEVEL: debug
 
@@ -46,6 +47,7 @@ environments:
 | `node` | The server the environment runs on. Required. |
 | `hostnames` | Public hostnames. Requires `port`, or `expose` for compose apps. |
 | `port` | The port the app listens on inside the container. |
+| `publish` | Ports to open on the server, as `[address:]hostPort:containerPort[/udp]`, to reach the app without a hostname. See [Publishing ports](#publishing-ports). Not available for previews. |
 | `env` | Plain environment variables, committed with the repository. |
 | `secrets` | Names of secrets to inject as environment variables. Values live in Docktrine, never in the repository. Only the names listed here are injected. |
 | `volumes` | `name:/path` creates a named volume scoped to the environment (`data` becomes `invoicer-prod-data`) and keeps it across deploys. `/host/path:/path` bind-mounts a directory on the node. |
@@ -56,6 +58,19 @@ environments:
 
 Paths in the file, such as the build context and compose file, are relative to
 `docktrine.yaml`. Unknown fields are rejected, so a typo fails loudly.
+
+## Publishing ports
+
+`publish: ["8080:80"]` makes the container's port 80 reachable at port 8080 of
+the server, which is handy for trying an app before it gets a hostname.
+
+- Anyone who can reach the server can use the port, and Docker's rules bypass
+  firewalls like `ufw`. `127.0.0.1:8080:80` keeps it to the server itself.
+- Only one container can hold a port. For images, a redeploy therefore stops
+  the old container before starting the new one, so there is a short outage;
+  if the new one fails, the old one is started again.
+- In compose apps the ports belong to `expose.service`, and are added to the
+  ones the compose file publishes itself.
 
 ## Images and tags
 

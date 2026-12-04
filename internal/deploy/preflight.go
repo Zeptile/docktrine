@@ -237,7 +237,7 @@ func (d *Deployer) portCheck(ctx context.Context, cli *client.Client, req Prefli
 	switch {
 	case len(conflicts) > 0:
 		return Check{ID: "ports", Status: CheckFailed, Title: plural(len(conflicts), "A port it publishes is taken", "Ports it publishes are taken"),
-			Detail: "Port " + strings.Join(conflicts, "; port ") + ". Stop that, or change the port in Variables."}
+			Detail: "Port " + strings.Join(conflicts, "; port ") + ". Stop that, or pick another port."}
 	case len(unresolved) > 0:
 		title := "Couldn't tell which ports it publishes"
 		if len(free) > 0 {

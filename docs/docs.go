@@ -1345,6 +1345,13 @@ const docTemplate = `{
                 "port": {
                     "type": "integer"
                 },
+                "publish": {
+                    "description": "Ports published on the node itself, as [address:]hostPort:containerPort[/udp];\nfor compose apps, on the exposed service",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "preview": {
                     "type": "boolean"
                 },

@@ -11,7 +11,7 @@
 ![Svelte](https://img.shields.io/badge/UI-Svelte_5-FF3E00?logo=svelte&logoColor=white)
 ![Docker](https://img.shields.io/badge/runs_on-Docker-2496ED?logo=docker&logoColor=white)
 
-[Quick start](#quick-start) · [docktrine.yaml](docs/manifest.md) · [CLI](docs/cli.md) · [Gateway setup](deploy/README.md)
+[Quick start](#quick-start) · [Run locally](#run-locally) · [docktrine.yaml](docs/manifest.md) · [CLI](docs/cli.md) · [Gateway setup](deploy/README.md)
 
 </div>
 
@@ -123,6 +123,19 @@ and Go 1.23+ and Docker with `buildx` on your machine.
    docktrine secrets set prod DATABASE_URL=postgres://...
    docktrine deploy prod
    ```
+
+## Run locally
+
+To try Docktrine on your own machine, you need Go 1.23+ with a C compiler (for
+SQLite), Node.js 18+ and Docker. From a clone of this repository:
+
+```sh
+(cd web && npm install && npm run build) && go run ./cmd/api
+```
+
+Open <http://localhost:3000> and sign in with the API key from
+`data/initial-api-key`, created on first start. To work on the UI with hot
+reload, see [Development](docs/development.md).
 
 ## Documentation
 
