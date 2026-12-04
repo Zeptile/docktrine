@@ -211,12 +211,12 @@
         <div class="grid sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-4">
           <div>
             <label for="name" class="label">Name</label>
-            <input id="name" bind:value={newServer.name} required class="input" placeholder="prd1-tor" autocomplete="off" />
+            <input id="name" bind:value={newServer.name} required class="input" placeholder="prod-1" autocomplete="off" />
             <p class="hint">What docktrine.yaml calls it in <code>node:</code></p>
           </div>
           <div>
             <label for="host" class="label">Docker host</label>
-            <input id="host" bind:value={newServer.host} required class="input font-mono" placeholder="ssh://deploy@prd1-tor.zeptile.software" autocomplete="off" />
+            <input id="host" bind:value={newServer.host} required class="input font-mono" placeholder="ssh://deploy@server.example.com" autocomplete="off" />
           </div>
         </div>
 
@@ -228,8 +228,14 @@
         <fieldset>
           <legend class="label">Where the gateway reaches this node's ingress</legend>
           <div class="grid grid-cols-[minmax(0,2fr)_minmax(0,1fr)] gap-4">
-            <input bind:value={newServer.ingress_host} aria-label="Ingress host" class="input font-mono" placeholder="127.0.0.1" />
-            <input bind:value={newServer.ingress_port} aria-label="Ingress port" type="number" class="input font-mono" placeholder="8880" />
+            <div>
+              <label for="ingress-host" class="block text-[13px] text-muted-foreground mb-1">Address</label>
+              <input id="ingress-host" bind:value={newServer.ingress_host} class="input font-mono" placeholder="127.0.0.1" />
+            </div>
+            <div>
+              <label for="ingress-port" class="block text-[13px] text-muted-foreground mb-1">Port</label>
+              <input id="ingress-port" bind:value={newServer.ingress_port} type="number" class="input font-mono" placeholder="8880" />
+            </div>
           </div>
           <p class="hint">
             Nginx Proxy Manager forwards this node's hostnames here, e.g. the gateway end of an

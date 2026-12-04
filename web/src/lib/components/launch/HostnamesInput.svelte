@@ -56,7 +56,7 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-  class="input h-auto min-h-10 py-1.5 flex flex-wrap items-center gap-1.5 cursor-text focus-within:border-brass focus-within:shadow-[inset_0_1px_2px_rgb(0_0_0/0.08),0_0_0_3px_rgb(var(--brass)/0.22)]
+  class="input h-auto min-h-10 py-[5px] flex flex-wrap items-center gap-1.5 cursor-text focus-within:border-brass focus-within:shadow-[inset_0_1px_2px_rgb(0_0_0/0.08),0_0_0_3px_rgb(var(--brass)/0.22)]
     {error ? 'border-destructive' : ''}"
   onclick={() => input.focus()}
 >
@@ -83,7 +83,7 @@
     onkeydown={onKey}
     onpaste={onPaste}
     onblur={() => draft.trim() && commit()}
-    class="flex-1 min-w-40 h-7 bg-transparent outline-none focus-visible:ring-0 focus-visible:ring-offset-0 font-mono text-[13px] placeholder:font-sans placeholder:text-muted-foreground/70"
+    class="flex-1 min-w-40 h-7 bg-transparent outline-none focus-visible:ring-0 focus-visible:ring-offset-0 font-mono text-sm placeholder:text-muted-foreground/70"
     placeholder={hostnames.length ? "Add another" : (suggestion ?? "app.example.com")}
     autocomplete="off"
     spellcheck="false"

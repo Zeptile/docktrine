@@ -68,13 +68,15 @@
   let headline = $derived.by(() => {
     const n = items.length;
     const failed = items.filter((i) => stateOf(i) === "failed");
-    const others = n - failed.length - deploying.length;
+    const idle = items.filter((i) => stateOf(i) === "idle");
+    const live = n - failed.length - deploying.length - idle.length;
     const list = (xs: AppSummary[]) => (xs.length <= 2 ? xs.map(name).join(" and ") : `${xs.length} environments`);
     const parts: string[] = [];
     if (failed.length) parts.push(`${list(failed)} ${failed.length === 1 ? "failed its" : "failed their"} last deploy.`);
     if (deploying.length) parts.push(`${list(deploying)} ${deploying.length === 1 ? "is" : "are"} deploying.`);
-    if (!parts.length) return n === 1 ? "The one environment is running." : `All ${n} environments are running.`;
-    if (others > 0) parts.push(others === 1 ? "The other one is fine." : `The other ${others} are fine.`);
+    if (idle.length) parts.push(`${list(idle)} ${idle.length === 1 ? "isn't" : "aren't"} running.`);
+    if (!parts.length) return n === 1 ? `${name(items[0])} is running.` : `All ${n} environments are running.`;
+    if (live > 0) parts.push(live === 1 ? "The other one is running." : `The other ${live} are running.`);
     return parts.join(" ");
   });
 

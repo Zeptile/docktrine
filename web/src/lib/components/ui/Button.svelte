@@ -34,10 +34,10 @@
   };
 
   const sizes = {
-    default: "h-9 px-3.5 gap-2",
+    default: "h-10 px-3.5 gap-2",
     sm: "h-8 px-2.5 gap-1.5 text-[13px]",
     lg: "h-11 px-5 gap-2 text-[15px]",
-    icon: "h-9 w-9",
+    icon: "h-10 w-10",
   };
 </script>
 

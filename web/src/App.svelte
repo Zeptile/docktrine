@@ -144,7 +144,7 @@
       </a>
 
       <nav
-        class="order-last md:order-none basis-full md:basis-auto flex gap-1 -mx-1 overflow-x-auto pb-3 md:pb-0"
+        class="order-last md:order-none basis-full md:basis-auto flex gap-1 overflow-x-auto pb-3 md:pb-0"
         aria-label="Main"
       >
         {#each nav as item}
@@ -250,7 +250,7 @@
   <a
     href="#/{id}"
     aria-current={active === id ? "page" : undefined}
-    class="h-9 px-3 flex items-center rounded-md text-sm whitespace-nowrap
+    class="h-9 px-2 sm:px-3 flex-1 md:flex-none flex items-center justify-center rounded-md text-sm whitespace-nowrap
       {active === id ? 'brass-fill font-semibold' : 'text-iron-muted hover:text-iron-foreground hover:bg-white/10'}"
   >
     {label}
