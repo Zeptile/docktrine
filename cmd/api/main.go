@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/handlers"
+	"github.com/Zeptile/docktrine/cmd/api/mcp"
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	_ "github.com/Zeptile/docktrine/docs"
 	"github.com/Zeptile/docktrine/internal/database"
@@ -104,6 +105,12 @@ func main() {
 	auth.Post("/logout", handler.Logout)
 	auth.Get("/invite/:token", handler.GetInvite)
 	auth.Post("/invite/:token", handler.AcceptInvite)
+
+	// MCP clients (Claude Code, editors) control Docktrine through the same
+	// routes as below, authenticated by API key only; see cmd/api/mcp
+	if os.Getenv("DOCKTRINE_MCP") != "false" {
+		app.All("/mcp", mcp.New(db, app, "1.0").Handler())
+	}
 
 	api := app.Group("/api", func(c *fiber.Ctx) error {
 		if strings.HasPrefix(c.Path(), "/api/swagger") {

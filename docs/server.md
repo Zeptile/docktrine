@@ -15,6 +15,7 @@ on a gateway, see [deploy/README.md](../deploy/README.md).
 | `CONFIG_PATH` | Where the database and keys are kept. Defaults to `data`. |
 | `DOCKTRINE_STACKS_DIR` | Where nodes keep the files of compose stacks launched from Git. Defaults to `/var/lib/docktrine/stacks`. |
 | `DOCKTRINE_UPDATE_INTERVAL` | How often to check environments for updates, e.g. `12h`. Defaults to `6h`; `off` leaves only the checks you ask for. |
+| `DOCKTRINE_MCP` | Set to `false` to turn off the [MCP server](mcp.md) at `/mcp`. On by default; it only accepts API keys. |
 | `DOCKTRINE_BACKUPS_DIR` | Where nodes keep backups of volumes. Defaults to `/var/lib/docktrine/backups`. |
 | `DOCKTRINE_BACKUPS_KEEP` | How many backups each environment keeps, unless it sets its own. Defaults to `5`. |
 | `PORT` | Port the API and UI listen on. Defaults to `3000`. |

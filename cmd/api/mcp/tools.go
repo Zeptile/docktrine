@@ -1,0 +1,555 @@
+package mcp
+
+import (
+	"fmt"
+	"math"
+	"net/url"
+	"regexp"
+	"strconv"
+
+	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/gofiber/fiber/v2"
+)
+
+// request is the REST call a tool makes.
+type request struct {
+	method string
+	path   string
+	query  url.Values
+	body   any
+}
+
+type tool struct {
+	Name        string
+	Title       string
+	Description string
+	// The least role that may call it. The REST API enforces this; here it
+	// only hides tools the caller can't use
+	Role        string
+	ReadOnly    bool
+	Destructive bool
+	Idempotent  bool
+	// Reaches registries, forges or Git hosts outside Docktrine
+	OpenWorld  bool
+	Properties map[string]any
+	Required   []string
+	Build      func(a *args) request
+}
+
+func (t *tool) describe() fiber.Map {
+	schema := fiber.Map{"type": "object", "properties": t.Properties, "additionalProperties": false}
+	if t.Properties == nil {
+		schema["properties"] = fiber.Map{}
+	}
+	if len(t.Required) > 0 {
+		schema["required"] = t.Required
+	}
+	return fiber.Map{
+		"name":        t.Name,
+		"title":       t.Title,
+		"description": t.Description,
+		"inputSchema": schema,
+		"annotations": fiber.Map{
+			"title":           t.Title,
+			"readOnlyHint":    t.ReadOnly,
+			"destructiveHint": t.Destructive,
+			"idempotentHint":  t.Idempotent,
+			"openWorldHint":   t.OpenWorld,
+		},
+	}
+}
+
+func findTool(name string) *tool {
+	for i := range tools {
+		if tools[i].Name == name {
+			return &tools[i]
+		}
+	}
+	return nil
+}
+
+// A path segment: no slashes, percent signs, dot segments or anything
+// else that could make a path name a different route
+var segmentPattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.:@-]{0,254}$`)
+
+// args reads a tool's arguments, keeping the first error.
+type args struct {
+	m   map[string]any
+	err error
+}
+
+func (a *args) fail(format string, v ...any) {
+	if a.err == nil {
+		a.err = fmt.Errorf(format, v...)
+	}
+}
+
+// str reads an optional string.
+func (a *args) str(name string) string {
+	v, ok := a.m[name]
+	if !ok || v == nil {
+		return ""
+	}
+	s, ok := v.(string)
+	if !ok {
+		a.fail("%s must be a string", name)
+	}
+	return s
+}
+
+// segment reads a name that goes into a URL path.
+func (a *args) segment(name string, required bool) string {
+	s := a.str(name)
+	if s == "" {
+		if required {
+			a.fail("%s is required", name)
+		}
+		return ""
+	}
+	if !segmentPattern.MatchString(s) {
+		a.fail("%s %q is not a valid name", name, s)
+		return ""
+	}
+	return s
+}
+
+func (a *args) id(name string) string {
+	n, ok := a.integer(name)
+	if !ok {
+		a.fail("%s is required", name)
+	} else if n < 1 {
+		a.fail("%s must be positive", name)
+	}
+	return strconv.FormatInt(n, 10)
+}
+
+func (a *args) integer(name string) (int64, bool) {
+	v, ok := a.m[name]
+	if !ok || v == nil {
+		return 0, false
+	}
+	f, ok := v.(float64)
+	if !ok || f != math.Trunc(f) || math.Abs(f) > 1<<53 {
+		a.fail("%s must be an integer", name)
+		return 0, false
+	}
+	return int64(f), true
+}
+
+func (a *args) boolean(name string) bool {
+	v, ok := a.m[name]
+	if !ok || v == nil {
+		return false
+	}
+	b, ok := v.(bool)
+	if !ok {
+		a.fail("%s must be true or false", name)
+	}
+	return b
+}
+
+func (a *args) object(name string, required bool) map[string]any {
+	v, ok := a.m[name]
+	if !ok || v == nil {
+		if required {
+			a.fail("%s is required", name)
+		}
+		return nil
+	}
+	o, ok := v.(map[string]any)
+	if !ok {
+		a.fail("%s must be an object", name)
+	}
+	return o
+}
+
+// env reads app and env, the address of an environment.
+func (a *args) env() string {
+	return "/api/apps/" + a.segment("app", true) + "/" + a.segment("env", true)
+}
+
+// confirm makes destructive tools name what they act on, so a call made
+// with the wrong target or by mistake fails instead.
+func (a *args) confirm(want string) {
+	if got := a.str("confirm"); got != want {
+		a.fail("confirm must be %q to go ahead", want)
+	}
+}
+
+func (a *args) serverQuery() url.Values {
+	q := url.Values{}
+	if s := a.segment("server", false); s != "" {
+		q.Set("server", s)
+	}
+	return q
+}
+
+func str(desc string) map[string]any  { return map[string]any{"type": "string", "description": desc} }
+func num(desc string) map[string]any  { return map[string]any{"type": "integer", "description": desc} }
+func flag(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
+func obj(desc string) map[string]any  { return map[string]any{"type": "object", "description": desc} }
+
+var (
+	appProp     = str("App name")
+	envProp     = str("Environment name, e.g. production")
+	serverProp  = str("Server (node) name; the default server if left out")
+	confirmProp = str(`Must repeat the target as "<app>/<env>", to confirm`)
+)
+
+func envProps(more map[string]any) map[string]any {
+	p := map[string]any{"app": appProp, "env": envProp}
+	for k, v := range more {
+		p[k] = v
+	}
+	return p
+}
+
+var tools = []tool{
+	// Reading: any role
+
+	{
+		Name: "whoami", Title: "Who am I",
+		Description: "The user and role this API key acts as. Roles: viewer reads; deployer also deploys and manages apps, containers, secrets and backups; admin also manages servers.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/me"} },
+	},
+	{
+		Name: "list_servers", Title: "List servers",
+		Description: "The Docker nodes Docktrine manages.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/servers"} },
+	},
+	{
+		Name: "server_health", Title: "Server health",
+		Description: "Whether a node is reachable, its Docker version, CPUs, memory, container counts and ingress status.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"server": str("Server name")}, Required: []string{"server"},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/servers/" + a.segment("server", true) + "/health"}
+		},
+	},
+	{
+		Name: "list_containers", Title: "List containers",
+		Description: "Every container on a server, running or not.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"server": serverProp},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/containers", query: a.serverQuery()}
+		},
+	},
+	{
+		Name: "get_container", Title: "Get a container",
+		Description: "A container's full inspect output.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/containers/" + a.segment("id", true), query: a.serverQuery()}
+		},
+	},
+	{
+		Name: "list_apps", Title: "List apps",
+		Description: "Every deployed app environment, with its current and latest deployment, recent outcomes and any update available.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/apps"} },
+	},
+	{
+		Name: "get_environment", Title: "Get an environment",
+		Description: "An environment's details: its live containers, hostnames and deployment history.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Properties: envProps(nil), Required: []string{"app", "env"},
+		Build: func(a *args) request { return request{method: "GET", path: a.env()} },
+	},
+	{
+		Name: "get_logs", Title: "Get logs",
+		Description: "The latest log lines of an environment's containers.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Properties: envProps(map[string]any{"tail": num("Lines per container, 1 to 5000 (default 200)")}),
+		Required:   []string{"app", "env"},
+		Build: func(a *args) request {
+			path := a.env()
+			tail, ok := a.integer("tail")
+			if !ok {
+				tail = 200
+			}
+			if tail < 1 || tail > 5000 {
+				a.fail("tail must be between 1 and 5000")
+			}
+			return request{method: "GET", path: path + "/logs", query: url.Values{"tail": {strconv.FormatInt(tail, 10)}}}
+		},
+	},
+	{
+		Name: "list_deployments", Title: "List deployments",
+		Description: "Recent deployments across every app, newest first.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"limit": num("How many, 1 to 200 (default 50)")},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if n, ok := a.integer("limit"); ok {
+				if n < 1 || n > 200 {
+					a.fail("limit must be between 1 and 200")
+				}
+				q.Set("limit", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/deployments", query: q}
+		},
+	},
+	{
+		Name: "get_deployment", Title: "Get a deployment",
+		Description: "A deployment's status, spec and log. Poll this after deploy, rollback or update until its status is no longer pending or running.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"id": num("Deployment ID")}, Required: []string{"id"},
+		Build: func(a *args) request { return request{method: "GET", path: "/api/deployments/" + a.id("id")} },
+	},
+	{
+		Name: "list_secrets", Title: "List secrets",
+		Description: "The names of an environment's secrets. Values are never returned.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Properties: envProps(nil), Required: []string{"app", "env"},
+		Build: func(a *args) request { return request{method: "GET", path: a.env() + "/secrets"} },
+	},
+	{
+		Name: "list_backups", Title: "List backups",
+		Description: "An environment's volume backups, newest first, with their status. Works for destroyed environments too.",
+		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Properties: envProps(nil), Required: []string{"app", "env"},
+		Build: func(a *args) request { return request{method: "GET", path: a.env() + "/backups"} },
+	},
+
+	// Deploying and managing apps: deployer
+
+	{
+		Name: "list_catalog", Title: "List the app catalog",
+		Description: "Presets for popular self-hosted apps (Gitea, Plausible, Umami…), pinned to tested versions, with the variables and settings they need. A starting point for deploy.",
+		Role:        database.RoleDeployer, ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/catalog"} },
+	},
+	{
+		Name: "inspect_image", Title: "Inspect an image",
+		Description: "The ports and volumes an image declares, read from its registry without pulling it.",
+		Role:        database.RoleDeployer, ReadOnly: true, Idempotent: true, OpenWorld: true,
+		Properties: map[string]any{"image": str("Image reference, e.g. postgres:16")}, Required: []string{"image"},
+		Build: func(a *args) request {
+			image := a.str("image")
+			if image == "" {
+				a.fail("image is required")
+			}
+			return request{method: "GET", path: "/api/images/inspect", query: url.Values{"image": {image}}}
+		},
+	},
+	{
+		Name: "inspect_stack", Title: "Inspect a compose stack",
+		Description: "Read a compose stack, from a public Git repository or compose text, to see its services, ports and the variables it reads. Give either source or compose.",
+		Role:        database.RoleDeployer, ReadOnly: true, Idempotent: true, OpenWorld: true,
+		Properties: map[string]any{
+			"source":  obj(`Git source: {"repo": "https://…", "ref": "main", "path": "compose.yaml"}`),
+			"compose": str("Compose file text"),
+		},
+		Build: func(a *args) request {
+			body := map[string]any{}
+			if src := a.object("source", false); src != nil {
+				body["source"] = src
+			}
+			if compose := a.str("compose"); compose != "" {
+				body["compose"] = compose
+			}
+			return request{method: "POST", path: "/api/stacks/inspect", body: body}
+		},
+	},
+	{
+		Name: "preflight", Title: "Check a launch",
+		Description: "Before a deploy, check that a node can run it: memory, CPUs and Docker version against the stack's needs, free ports, and an ingress for its hostnames.",
+		Role:        database.RoleDeployer, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"request": obj(`What is about to launch, as the REST API's /launch/preflight body; at least {"node": "<server>"}`)},
+		Required:   []string{"request"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/launch/preflight", body: a.object("request", true)}
+		},
+	},
+	{
+		Name: "deploy", Title: "Deploy",
+		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
+		Role:        database.RoleDeployer, OpenWorld: true,
+		Properties: map[string]any{"spec": obj("The environment spec")}, Required: []string{"spec"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/deployments", body: a.object("spec", true)}
+		},
+	},
+	{
+		Name: "update_environment", Title: "Update an environment",
+		Description: "Deploy the running spec again at the newest version: the head of its Git ref, its images pulled again by tag. Runs in the background.",
+		Role:        database.RoleDeployer, OpenWorld: true,
+		Properties: envProps(nil), Required: []string{"app", "env"},
+		Build: func(a *args) request { return request{method: "POST", path: a.env() + "/update"} },
+	},
+	{
+		Name: "check_updates", Title: "Check for updates",
+		Description: "Check now whether an environment's Git ref or image tags have moved on since it was deployed.",
+		Role:        database.RoleDeployer, ReadOnly: true, Idempotent: true, OpenWorld: true,
+		Properties: envProps(nil), Required: []string{"app", "env"},
+		Build: func(a *args) request { return request{method: "POST", path: a.env() + "/update/check"} },
+	},
+	{
+		Name: "rollback", Title: "Roll back",
+		Description: "Redeploy an earlier deployment of an environment: the given one, or the previous successful one. Runs in the background.",
+		Role:        database.RoleDeployer,
+		Properties:  envProps(map[string]any{"deployment_id": num("Deployment to go back to (default: the previous successful one)")}),
+		Required:    []string{"app", "env"},
+		Build: func(a *args) request {
+			path := a.env()
+			body := map[string]any{}
+			if _, ok := a.m["deployment_id"]; ok {
+				id, _ := strconv.ParseInt(a.id("deployment_id"), 10, 64)
+				body["deployment_id"] = id
+			}
+			return request{method: "POST", path: path + "/rollback", body: body}
+		},
+	},
+	{
+		Name: "set_secrets", Title: "Set secrets",
+		Description: "Create or replace secret values of an environment. They apply on the next deploy.",
+		Role:        database.RoleDeployer, Idempotent: true,
+		Properties: envProps(map[string]any{"values": obj(`{"NAME": "value", …}`)}),
+		Required:   []string{"app", "env", "values"},
+		Build: func(a *args) request {
+			path := a.env()
+			values := a.object("values", true)
+			for k, v := range values {
+				if _, ok := v.(string); !ok {
+					a.fail("the value of %s must be a string", k)
+				}
+			}
+			return request{method: "PUT", path: path + "/secrets", body: map[string]any{"values": values}}
+		},
+	},
+	{
+		Name: "delete_secret", Title: "Delete a secret",
+		Description: "Delete one of an environment's secrets. It goes away on the next deploy.",
+		Role:        database.RoleDeployer, Destructive: true, Idempotent: true,
+		Properties: envProps(map[string]any{"key": str("Secret name")}), Required: []string{"app", "env", "key"},
+		Build: func(a *args) request {
+			return request{method: "DELETE", path: a.env() + "/secrets/" + a.segment("key", true)}
+		},
+	},
+	{
+		Name: "start_container", Title: "Start a container",
+		Role: database.RoleDeployer, Idempotent: true,
+		Description: "Start a stopped container.",
+		Properties:  map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/containers/start/" + a.segment("id", true), query: a.serverQuery()}
+		},
+	},
+	{
+		Name: "stop_container", Title: "Stop a container",
+		Role: database.RoleDeployer, Destructive: true, Idempotent: true,
+		Description: "Stop a running container.",
+		Properties:  map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/containers/stop/" + a.segment("id", true), query: a.serverQuery()}
+		},
+	},
+	{
+		Name: "restart_container", Title: "Restart a container",
+		Role: database.RoleDeployer, Destructive: true,
+		Description: "Restart a container.",
+		Properties:  map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/containers/restart/" + a.segment("id", true), query: a.serverQuery()}
+		},
+	},
+	{
+		Name: "create_backup", Title: "Back up an environment",
+		Description: "Back up an environment's volumes now. Its containers stop while it runs. Poll list_backups for the outcome.",
+		Role:        database.RoleDeployer,
+		Properties:  envProps(nil), Required: []string{"app", "env"},
+		Build: func(a *args) request { return request{method: "POST", path: a.env() + "/backups"} },
+	},
+	{
+		Name: "restore_backup", Title: "Restore a backup",
+		Description: "Replace an environment's volumes with a backup's. Data written since the backup is lost. With redeploy, also deploy again what ran when it was taken.",
+		Role:        database.RoleDeployer, Destructive: true,
+		Properties: envProps(map[string]any{
+			"backup_id": num("Backup ID, from list_backups"),
+			"redeploy":  flag("Also redeploy what ran when the backup was taken"),
+			"confirm":   confirmProp,
+		}),
+		Required: []string{"app", "env", "backup_id", "confirm"},
+		Build: func(a *args) request {
+			path := a.env()
+			a.confirm(a.str("app") + "/" + a.str("env"))
+			return request{method: "POST", path: path + "/backups/" + a.id("backup_id") + "/restore",
+				body: map[string]any{"redeploy": a.boolean("redeploy")}}
+		},
+	},
+	{
+		Name: "delete_backup", Title: "Delete a backup",
+		Description: "Delete a backup's files from its node, for good.",
+		Role:        database.RoleDeployer, Destructive: true, Idempotent: true,
+		Properties: envProps(map[string]any{"backup_id": num("Backup ID"), "confirm": confirmProp}),
+		Required:   []string{"app", "env", "backup_id", "confirm"},
+		Build: func(a *args) request {
+			path := a.env()
+			a.confirm(a.str("app") + "/" + a.str("env"))
+			return request{method: "DELETE", path: path + "/backups/" + a.id("backup_id")}
+		},
+	},
+	{
+		Name: "destroy_environment", Title: "Destroy an environment",
+		Description: "Remove an environment's containers and hostnames. With purge, also delete its volumes and their data, for good. Backups are kept unless delete_backups.",
+		Role:        database.RoleDeployer, Destructive: true,
+		Properties: envProps(map[string]any{
+			"purge":          flag("Also delete its volumes"),
+			"delete_backups": flag("Also delete its backups"),
+			"confirm":        confirmProp,
+		}),
+		Required: []string{"app", "env", "confirm"},
+		Build: func(a *args) request {
+			path := a.env()
+			a.confirm(a.str("app") + "/" + a.str("env"))
+			q := url.Values{}
+			if a.boolean("purge") {
+				q.Set("purge", "true")
+			}
+			if a.boolean("delete_backups") {
+				q.Set("delete_backups", "true")
+			}
+			return request{method: "DELETE", path: path, query: q}
+		},
+	},
+
+	// Servers: admin
+
+	{
+		Name: "install_ingress", Title: "Install the ingress",
+		Description: "Install or reconfigure the reverse proxy that routes hostnames to apps on a node.",
+		Role:        database.RoleAdmin,
+		Properties: map[string]any{
+			"server":  str("Server name"),
+			"options": obj("Ingress options, as the REST API's /servers/{name}/ingress body; {} for defaults"),
+		},
+		Required: []string{"server"},
+		Build: func(a *args) request {
+			path := "/api/servers/" + a.segment("server", true) + "/ingress"
+			opts := a.object("options", false)
+			if opts == nil {
+				opts = map[string]any{}
+			}
+			return request{method: "POST", path: path, body: opts}
+		},
+	},
+	{
+		Name: "prune_server", Title: "Prune images",
+		Description: "Remove dangling images from a node, or with all, every image no container uses.",
+		Role:        database.RoleAdmin, Destructive: true,
+		Properties: map[string]any{"server": str("Server name"), "all": flag("Remove every unused image, not just dangling ones")},
+		Required:   []string{"server"},
+		Build: func(a *args) request {
+			path := "/api/servers/" + a.segment("server", true) + "/prune"
+			q := url.Values{}
+			if a.boolean("all") {
+				q.Set("all", "true")
+			}
+			return request{method: "POST", path: path, query: q}
+		},
+	},
+}
