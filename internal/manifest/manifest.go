@@ -46,6 +46,7 @@ type Environment struct {
 	Node        string            `yaml:"node"`
 	Hostnames   []string          `yaml:"hostnames,omitempty"`
 	Port        int               `yaml:"port,omitempty"`
+	Publish     []string          `yaml:"publish,omitempty"`
 	Env         map[string]string `yaml:"env,omitempty"`
 	Secrets     []string          `yaml:"secrets,omitempty"`
 	Volumes     []string          `yaml:"volumes,omitempty"`
@@ -163,16 +164,19 @@ const OriginUI = "ui"
 
 // Spec is one environment of a manifest, fully resolved and ready to deploy.
 type Spec struct {
-	App         string            `json:"app"`
-	Environment string            `json:"environment"`
-	Node        string            `json:"node"`
-	Image       string            `json:"image,omitempty"`
-	Compose     string            `json:"compose,omitempty"`
-	Source      *GitSource        `json:"source,omitempty"`
-	Setup       *Setup            `json:"setup,omitempty"`
-	Expose      *Expose           `json:"expose,omitempty"`
-	Hostnames   []string          `json:"hostnames,omitempty"`
-	Port        int               `json:"port,omitempty"`
+	App         string     `json:"app"`
+	Environment string     `json:"environment"`
+	Node        string     `json:"node"`
+	Image       string     `json:"image,omitempty"`
+	Compose     string     `json:"compose,omitempty"`
+	Source      *GitSource `json:"source,omitempty"`
+	Setup       *Setup     `json:"setup,omitempty"`
+	Expose      *Expose    `json:"expose,omitempty"`
+	Hostnames   []string   `json:"hostnames,omitempty"`
+	Port        int        `json:"port,omitempty"`
+	// Ports published on the node itself, as [address:]hostPort:containerPort[/udp];
+	// for compose apps, on the exposed service
+	Publish     []string          `json:"publish,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
 	Secrets     []string          `json:"secrets,omitempty"`
 	Volumes     []string          `json:"volumes,omitempty"`
@@ -244,6 +248,17 @@ func (m *Manifest) Validate() error {
 		if len(env.Hostnames) > 0 && env.Port == 0 && m.Compose == "" {
 			return fmt.Errorf("environments.%s.port is required when hostnames are set", name)
 		}
+		if len(env.Publish) > 0 {
+			if name == PreviewEnvironment {
+				return fmt.Errorf("environments.%s.publish isn't available for previews, since every branch would need the same port", name)
+			}
+			if m.Compose != "" && (m.Expose == nil || m.Expose.Service == "") {
+				return fmt.Errorf("environments.%s.publish needs expose.service in compose apps", name)
+			}
+			if _, err := ParsePublish(env.Publish); err != nil {
+				return fmt.Errorf("environments.%s.publish: %w", name, err)
+			}
+		}
 		if env.Backup != nil {
 			if err := env.Backup.Validate(); err != nil {
 				return fmt.Errorf("environments.%s.%w", name, err)
@@ -294,6 +309,7 @@ func (m *Manifest) Resolve(envName, branch, image string) (*Spec, error) {
 		Expose:      m.Expose,
 		Hostnames:   env.Hostnames,
 		Port:        env.Port,
+		Publish:     env.Publish,
 		Env:         env.Env,
 		Secrets:     env.Secrets,
 		Volumes:     env.Volumes,
@@ -384,6 +400,17 @@ func (s *Spec) Validate() error {
 	}
 	if len(s.Hostnames) > 0 && s.Port == 0 {
 		return fmt.Errorf("a port is required when hostnames are set")
+	}
+	if len(s.Publish) > 0 {
+		if s.Preview {
+			return fmt.Errorf("previews can't publish ports")
+		}
+		if s.Image == "" && (s.Expose == nil || s.Expose.Service == "") {
+			return fmt.Errorf("publishing ports of a compose app needs expose.service")
+		}
+		if _, err := ParsePublish(s.Publish); err != nil {
+			return fmt.Errorf("publish: %w", err)
+		}
 	}
 	if s.TTL != "" {
 		if _, err := time.ParseDuration(s.TTL); err != nil {

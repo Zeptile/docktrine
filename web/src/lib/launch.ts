@@ -232,3 +232,27 @@ export function describeRequirements(r: import("./api").Requirements | undefined
   }
   return text;
 }
+
+// A port published on the server. host may start with an address, like
+// 127.0.0.1:8080, and container may end in /udp.
+export interface PortRow {
+  host: string;
+  container: string;
+}
+
+const isPortNumber = (s: string) => /^\d{1,5}$/.test(s) && +s >= 1 && +s <= 65535;
+
+export function isPortRow(r: PortRow): boolean {
+  const host = r.host.trim().match(/^(?:(?:\d{1,3}\.){3}\d{1,3}:)?(\d+)$/);
+  const container = r.container.trim().match(/^(\d+)(?:\/(?:tcp|udp))?$/);
+  return !!host && !!container && isPortNumber(host[1]) && isPortNumber(container[1]);
+}
+
+export function formatPortRow(r: PortRow): string {
+  return `${r.host.trim()}:${r.container.trim()}`;
+}
+
+export function parsePortRow(mapping: string): PortRow {
+  const i = mapping.lastIndexOf(":");
+  return { host: mapping.slice(0, i), container: mapping.slice(i + 1) };
+}

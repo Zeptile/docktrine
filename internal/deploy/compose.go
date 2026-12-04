@@ -78,7 +78,7 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	exposed := ""
 	if t.spec.Expose != nil {
 		exposed = t.spec.Expose.Service
-		if _, ok := services[exposed]; !ok && len(t.spec.Hostnames) > 0 {
+		if _, ok := services[exposed]; !ok && (len(t.spec.Hostnames) > 0 || len(t.spec.Publish) > 0) {
 			return fmt.Errorf("expose.service %q is not a service in the compose file", exposed)
 		}
 	}
@@ -397,6 +397,10 @@ func (t target) composeOverride(services map[string]any, exposed string) ([]byte
 			// Listing default keeps the service on the project network
 			// alongside its siblings, as without an override.
 			service["networks"] = []string{"default", Network}
+			// Compose adds these to the ports the file already publishes
+			if len(t.spec.Publish) > 0 {
+				service["ports"] = t.spec.Publish
+			}
 			if len(t.env) > 0 {
 				// Compose interpolates the override too; $$ keeps a $ in a
 				// value literal

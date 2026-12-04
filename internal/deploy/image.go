@@ -72,6 +72,11 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		Env:    envList(t.env),
 		Labels: labels,
 	}
+	exposedPorts, bindings, mappings, err := portBindings(t.spec.Publish)
+	if err != nil {
+		return err
+	}
+	config.ExposedPorts = exposedPorts
 	if len(t.spec.Command) > 0 {
 		config.Cmd = t.spec.Command
 	}
@@ -91,6 +96,20 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		Binds:         binds,
 		NetworkMode:   container.NetworkMode(Network),
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
+		PortBindings:  bindings,
+	}
+
+	// Only one container can hold a port of the node, so an older one that
+	// has it stops before the new one starts, and comes back if that fails
+	stopped, err := stopPortHolders(ctx, cli, t, mappings, log)
+	succeeded := false
+	defer func() {
+		if !succeeded {
+			restartContainers(cli, stopped, log)
+		}
+	}()
+	if err != nil {
+		return err
 	}
 
 	name := fmt.Sprintf("%s-%d", t.project(), t.deploymentID)
@@ -124,6 +143,7 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		return err
 	}
 
+	succeeded = true
 	return removePrevious(ctx, cli, t, log, routed)
 }
 

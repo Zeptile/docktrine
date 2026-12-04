@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { parsePortRow } from "$lib/launch";
   import { onMount, onDestroy } from "svelte";
   import {
     api,
@@ -326,6 +327,14 @@
                   <span class="truncate">{host}</span> <ExternalLink class="w-3.5 h-3.5 shrink-0" />
                 </a>
               </li>
+            {/each}
+          </ul>
+        {/if}
+        {#if current?.spec?.publish?.length}
+          <p class="text-[13px] text-muted-foreground mt-3 mb-1">Ports on {environment?.server}</p>
+          <ul class="space-y-1 font-mono text-[13px]">
+            {#each current.spec.publish.map(parsePortRow) as p}
+              <li>{p.host} <span class="text-muted-foreground">→ {p.container}</span></li>
             {/each}
           </ul>
         {/if}
