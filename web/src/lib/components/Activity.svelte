@@ -107,7 +107,7 @@
                 class="group grid grid-cols-[4.5rem_auto_1fr] sm:grid-cols-[4.5rem_auto_minmax(0,1fr)_auto] items-baseline gap-x-3 gap-y-0.5 py-3 px-1 -mx-1 hover:bg-plate/60"
               >
                 <span class="text-[13px] text-muted-foreground tabular-nums whitespace-nowrap">{time(d.created_at)}</span>
-                <span class="self-center"><StatusBadge status={d.status} label={false} /></span>
+                <span class="self-start flex h-[27px] items-center"><StatusBadge status={d.status} label={false} /></span>
                 <span class="min-w-0">
                   <span class="engraved text-[18px] group-hover:text-brass">{d.app}/{d.environment}</span>
                   <span class="text-sm text-muted-foreground">

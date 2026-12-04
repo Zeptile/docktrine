@@ -597,10 +597,11 @@
   }
 
   function describeSource(): string {
-    if (kind === "image") return image.trim() || "an image";
+    if (kind === "image") return image.trim();
     if (kind === "git") {
       const link = parseRepo(repo);
-      const name = link ? link.repo.replace(/^https:\/\//, "") : "a repository";
+      if (!link) return "";
+      const name = link.repo.replace(/^https:\/\//, "");
       return ref.trim() ? `${name} at ${ref.trim()}` : name;
     }
     return "the pasted compose file";
@@ -725,7 +726,7 @@
             <p class="text-sm text-muted-foreground mt-1.5 max-w-2xl">
               Each one fills the form below with a tested version and the settings it needs. You can change any of it.
             </p>
-            <ul class="grid sm:grid-cols-2 xl:grid-cols-3 gap-3 mt-5">
+            <ul class="grid grid-cols-2 xl:grid-cols-3 gap-2 sm:gap-3 mt-5">
               {#each catalog as p (p.id)}
                 {@const needs = describeRequirements(p.requirements)}
                 <li class="flex">
@@ -733,16 +734,16 @@
                     type="button"
                     onclick={() => applyPreset(p)}
                     aria-current={preset?.id === p.id}
-                    class="w-full text-left rounded-md p-4 border-2 transition-colors flex flex-col
+                    class="w-full text-left rounded-md p-3 sm:p-4 border-2 transition-colors flex flex-col
                       {preset?.id === p.id ? 'border-brass bg-brass/[0.08]' : 'border-border bg-plate/40 hover:border-brass/50'}"
                   >
-                    <span class="flex items-baseline justify-between gap-2">
+                    <span class="flex flex-wrap items-baseline justify-between gap-x-2">
                       <span class="font-semibold">{p.name}</span>
                       <span class="font-mono text-[12px] text-muted-foreground shrink-0">{p.version}</span>
                     </span>
-                    <span class="block text-[13px] text-muted-foreground mt-1 flex-1">{p.description}</span>
+                    <span class="hidden sm:block text-[13px] text-muted-foreground mt-1 flex-1">{p.description}</span>
                     {#if needs}
-                      <span class="flex items-start gap-1.5 text-[12px] text-muted-foreground mt-3">
+                      <span class="flex items-start gap-1.5 text-[12px] text-muted-foreground mt-2 sm:mt-3">
                         <MemoryStick class="w-3.5 h-3.5 mt-px shrink-0" />{needs}
                       </span>
                     {/if}
@@ -894,7 +895,7 @@
               onblur={() => (appName = slugify(appName))}
               disabled={editing}
               class="input font-mono {attempted && !isName(appName) ? 'border-destructive' : ''}"
-              placeholder="sentry"
+              placeholder="my-app"
               autocomplete="off"
               spellcheck="false"
             />
@@ -1166,11 +1167,22 @@
       <dl class="mt-4 space-y-3 text-sm">
         <div>
           <dt class="text-[13px] text-muted-foreground">Runs</dt>
-          <dd class="font-mono text-[13px] break-words [overflow-wrap:anywhere] mt-0.5">{describeSource()}</dd>
+          {#if describeSource()}
+            <dd class="font-mono text-[13px] break-words [overflow-wrap:anywhere] mt-0.5">{describeSource()}</dd>
+          {:else}
+            <dd class="mt-0.5 text-muted-foreground">{kind === "image" ? "No image chosen yet" : "No repository chosen yet"}</dd>
+          {/if}
         </div>
         <div>
           <dt class="text-[13px] text-muted-foreground">As</dt>
-          <dd class="mt-0.5"><span class="engraved">{appName || "…"}/{envName || "…"}</span> on {node || "…"}</dd>
+          <dd class="mt-0.5">
+            {#if appName && envName}
+              <span class="engraved">{appName}/{envName}</span>
+            {:else}
+              <span class="text-muted-foreground">Not named yet</span>
+            {/if}
+            {#if node}on {node}{/if}
+          </dd>
         </div>
         <div>
           <dt class="text-[13px] text-muted-foreground">Reached at</dt>
