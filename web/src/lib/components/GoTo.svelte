@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, type AppSummary, type Preset, type Server } from "$lib/api";
-  import { can } from "$lib/session";
+  import { can, canEverywhere } from "$lib/session";
   import StatusBadge from "./ui/StatusBadge.svelte";
   import { Search } from "lucide-svelte";
 
@@ -22,11 +22,12 @@
 
   let pages = $derived<Item[]>([
     { href: "#/apps", label: "Apps", hint: "Page" },
-    ...($can("deployer") ? [{ href: "#/launch", label: "Launch an app", hint: "Page" }] : []),
+    ...($can("apps.deploy") ? [{ href: "#/launch", label: "Launch an app", hint: "Page" }] : []),
     { href: "#/activity", label: "Activity", hint: "Page" },
     { href: "#/containers", label: "Containers", hint: "Page" },
     { href: "#/servers", label: "Servers", hint: "Page" },
-    ...($can("admin") ? [{ href: "#/users", label: "Users", hint: "Page" }] : []),
+    ...($canEverywhere("users.manage") || $canEverywhere("audit.view") ? [{ href: "#/access", label: "Access", hint: "Page" }] : []),
+    ...($canEverywhere("audit.view") ? [{ href: "#/access/audit", label: "Audit log", hint: "Page" }] : []),
     { href: "#/account", label: "Account and API keys", hint: "Page" },
   ]);
 
@@ -40,7 +41,7 @@
       const extra = [
         { ...env, href: base + "/logs", label: name + " logs" },
         { ...env, href: base + "/secrets", label: name + " secrets" },
-        ...($can("deployer")
+        ...($can("apps.deploy")
           ? [
               { ...env, href: base + "/configure", label: "Configure " + name },
               { ...env, href: base + "/shell", label: name + " shell" },
@@ -52,8 +53,8 @@
     // Known apps only when asked for, like "launch" or "sentry"
     const known = q ? catalog.map((p) => ({ href: `#/launch/${p.id}`, label: `Launch ${p.name}`, hint: "Known app" })) : [];
     // A root shell on each node, for admins who ask for one
-    const shells = q && $can("admin")
-      ? servers.map((s) => ({ href: `#/shell/${encodeURIComponent(s.name)}`, label: `Shell on ${s.name}`, hint: "Server" }))
+    const shells = q && $can("servers.shell")
+      ? servers.filter((s) => $can("servers.shell", { server: s.name })).map((s) => ({ href: `#/shell/${encodeURIComponent(s.name)}`, label: `Shell on ${s.name}`, hint: "Server" }))
       : [];
     const all = [...envItems, ...pages, ...known, ...shells];
     if (!q) return all;
@@ -67,8 +68,8 @@
       selected = 0;
       dialog.showModal();
       api.apps.list().then((list) => (envs = list), () => {});
-      if ($can("deployer") && !catalog.length) api.launch.catalog().then((list) => (catalog = list), () => {});
-      if ($can("admin")) api.servers.list().then((list) => (servers = list), () => {});
+      if ($can("apps.deploy") && !catalog.length) api.launch.catalog().then((list) => (catalog = list), () => {});
+      if ($can("servers.shell")) api.servers.list().then((list) => (servers = list), () => {});
     }
     if (!open && dialog.open) dialog.close();
   });

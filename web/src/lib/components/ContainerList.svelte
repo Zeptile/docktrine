@@ -37,6 +37,11 @@
 
   const name = (c: Container) => c.name.replace(/^\//, "") || c.id.substring(0, 12);
   const label = (c: Container, key: string) => c.labels?.[key];
+  // Grants reach a container through its server, or the app it belongs to
+  const resourceOf = (c: Container & { server: string }) => {
+    const app = label(c, "docktrine.app");
+    return { server: c.server, app, env: app ? label(c, "docktrine.env") : undefined };
+  };
 
   function stateOf(c: Container): Exclude<State, "all" | "docktrine"> {
     if (c.status === "running") return c.state.Health?.Status === "unhealthy" ? "unhealthy" : "running";
@@ -271,7 +276,7 @@
             <th class="font-medium pr-4 pb-2">State</th>
             <th class="font-medium pr-4 pb-2 hidden lg:table-cell">Ports</th>
             {#if many && grouping !== "server"}<th class="font-medium pr-4 pb-2 hidden sm:table-cell">Server</th>{/if}
-            {#if $can("deployer")}<th class="pb-2"><span class="sr-only">Actions</span></th>{/if}
+            {#if $can("containers.control") || $can("containers.shell")}<th class="pb-2"><span class="sr-only">Actions</span></th>{/if}
           </tr>
         </thead>
         {#each groups as group (group.kind + group.title)}
@@ -331,9 +336,9 @@
                 {#if many && grouping !== "server"}
                   <td class="pr-4 hidden sm:table-cell text-[13px] text-muted-foreground whitespace-nowrap">{c.server}</td>
                 {/if}
-                {#if $can("deployer")}
+                {#if $can("containers.control") || $can("containers.shell")}
                   <td class="pr-1 text-right whitespace-nowrap">
-                    {#if c.status === "running"}
+                    {#if c.status === "running" && $can("containers.shell", resourceOf(c))}
                       <a
                         href="#/shell/{encodeURIComponent(c.server)}/{encodeURIComponent(c.id)}"
                         class="inline-flex items-center justify-center h-8 px-2.5 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-4"
@@ -343,7 +348,9 @@
                         <SquareTerminal />
                       </a>
                     {/if}
-                    {#if c.status === "running" || c.status === "restarting"}
+                    {#if !$can("containers.control", resourceOf(c))}
+                      <!-- Not allowed to start or stop this one -->
+                    {:else if c.status === "running" || c.status === "restarting"}
                       <Button size="sm" variant="ghost" disabled={busy[c.id]} title="Restart" aria-label="Restart {name(c)}"
                         onclick={() => act(c, "restarted", () => api.containers.restart(c.id, c.server || undefined))}>
                         <RotateCcw />

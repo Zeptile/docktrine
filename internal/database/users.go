@@ -11,27 +11,6 @@ import (
 	"golang.org/x/crypto/bcrypt"
 )
 
-// Roles, from least to most access. Viewers can read everything except
-// secret values (which nobody can read back); deployers can also deploy,
-// manage secrets and start or stop containers; admins can also manage
-// servers, users and every API key.
-const (
-	RoleViewer   = "viewer"
-	RoleDeployer = "deployer"
-	RoleAdmin    = "admin"
-)
-
-var roleRank = map[string]int{RoleViewer: 1, RoleDeployer: 2, RoleAdmin: 3}
-
-// RoleAtLeast reports whether role grants at least the access of min.
-func RoleAtLeast(role, min string) bool {
-	return roleRank[role] >= roleRank[min]
-}
-
-func ValidRole(role string) bool {
-	return roleRank[role] > 0
-}
-
 const (
 	InviteLifetime   = 7 * 24 * time.Hour
 	SessionLifetime  = 30 * 24 * time.Hour
@@ -41,8 +20,8 @@ const (
 var (
 	ErrUsernameTaken   = errors.New("a user with this username already exists")
 	ErrInvalidUsername = errors.New("usernames use lowercase letters, digits, dots, dashes and underscores, up to 32 characters")
-	ErrInvalidRole     = errors.New("role must be viewer, deployer or admin")
-	ErrLastAdmin       = errors.New("there must always be at least one admin")
+	ErrLastAdmin       = errors.New("there must always be at least one active user who can manage access everywhere")
+	ErrSuspendSelf     = errors.New("you can't suspend yourself")
 	ErrWeakPassword    = fmt.Errorf("passwords need at least %d characters", MinPasswordChars)
 	ErrWrongPassword   = errors.New("the current password is wrong")
 )
@@ -53,12 +32,15 @@ type User struct {
 	ID          int64      `json:"id"`
 	Username    string     `json:"username"`
 	DisplayName string     `json:"display_name"`
-	Role        string     `json:"role"`
 	CreatedAt   time.Time  `json:"created_at"`
 	LastSeenAt  *time.Time `json:"last_seen_at"`
 	// Invited users haven't chosen a password yet
 	Invited         bool       `json:"invited"`
 	InviteExpiresAt *time.Time `json:"invite_expires_at,omitempty"`
+	// Suspended users can't sign in, and their sessions and keys are refused
+	SuspendedAt   *time.Time `json:"suspended_at,omitempty"`
+	SuspendedBy   string     `json:"suspended_by,omitempty"`
+	SuspendReason string     `json:"suspend_reason,omitempty"`
 
 	passwordHash string
 }
@@ -71,15 +53,19 @@ func (u *User) Name() string {
 	return u.Username
 }
 
-const userColumns = `id, username, display_name, role, created_at, last_seen_at,
-	COALESCE(password_hash, ''), invite_expires_at`
+const userColumns = `id, username, display_name, created_at, last_seen_at,
+	COALESCE(password_hash, ''), invite_expires_at, suspended_at,
+	COALESCE(suspended_by, ''), COALESCE(suspend_reason, '')`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
-	var lastSeen, inviteExpires sql.NullTime
-	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.Role, &u.CreatedAt, &lastSeen,
-		&u.passwordHash, &inviteExpires); err != nil {
+	var lastSeen, inviteExpires, suspended sql.NullTime
+	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.CreatedAt, &lastSeen,
+		&u.passwordHash, &inviteExpires, &suspended, &u.SuspendedBy, &u.SuspendReason); err != nil {
 		return nil, err
+	}
+	if suspended.Valid {
+		u.SuspendedAt = &suspended.Time
 	}
 	if lastSeen.Valid {
 		u.LastSeenAt = &lastSeen.Time
@@ -131,25 +117,34 @@ func (db *DB) CountUsers() (int, error) {
 	return n, err
 }
 
+// NewGrant is a role to give on a scope, by role name.
+type NewGrant struct {
+	Role  string `json:"role"`
+	Scope string `json:"scope"`
+}
+
 // CreateUser adds a user who signs in once they open the returned invite
-// token and choose a password.
-func (db *DB) CreateUser(username, displayName, role string) (*User, string, error) {
+// token and choose a password, with their initial grants and teams.
+func (db *DB) CreateUser(username, displayName string, grants []NewGrant, teams []int64, by string) (*User, string, error) {
 	username = strings.ToLower(strings.TrimSpace(username))
 	if !usernamePattern.MatchString(username) {
 		return nil, "", ErrInvalidUsername
-	}
-	if !ValidRole(role) {
-		return nil, "", ErrInvalidRole
 	}
 	token, err := randomToken("")
 	if err != nil {
 		return nil, "", err
 	}
 
-	result, err := db.Exec(`
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, "", err
+	}
+	defer tx.Rollback()
+
+	result, err := tx.Exec(`
 		INSERT INTO users (username, display_name, role, invite_hash, invite_expires_at)
-		VALUES (?, ?, ?, ?, ?)`,
-		username, strings.TrimSpace(displayName), role, hashToken(token), time.Now().Add(InviteLifetime))
+		VALUES (?, ?, '', ?, ?)`,
+		username, strings.TrimSpace(displayName), hashToken(token), time.Now().Add(InviteLifetime))
 	if isUniqueViolation(err, "users.username") {
 		return nil, "", ErrUsernameTaken
 	}
@@ -158,6 +153,19 @@ func (db *DB) CreateUser(username, displayName, role string) (*User, string, err
 	}
 	id, err := result.LastInsertId()
 	if err != nil {
+		return nil, "", err
+	}
+	for _, g := range grants {
+		if _, err := addGrant(tx, &id, nil, g, by); err != nil {
+			return nil, "", err
+		}
+	}
+	for _, team := range teams {
+		if err := addTeamMember(tx, team, id); err != nil {
+			return nil, "", err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, "", err
 	}
 	u, err := db.GetUser(id)
@@ -244,6 +252,7 @@ func (db *DB) CheckPassword(username, password string) (*User, error) {
 	if bcrypt.CompareHashAndPassword([]byte(u.passwordHash), []byte(password)) != nil {
 		return nil, nil
 	}
+	// Right password: the caller tells a suspended user why they can't sign in
 	return u, nil
 }
 
@@ -268,77 +277,67 @@ func (db *DB) ChangePassword(id int64, current, next string, keepSession int64) 
 	return err
 }
 
-// UpdateUser changes a user's display name and role. Returns false if no
-// user has this ID.
-func (db *DB) UpdateUser(id int64, displayName, role string) (bool, error) {
-	if !ValidRole(role) {
-		return false, ErrInvalidRole
-	}
-	tx, err := db.Begin()
+// UpdateUser changes a user's display name. Returns false if no user has
+// this ID.
+func (db *DB) UpdateUser(id int64, displayName string) (bool, error) {
+	result, err := db.Exec(`UPDATE users SET display_name = ? WHERE id = ?`, strings.TrimSpace(displayName), id)
 	if err != nil {
 		return false, err
 	}
-	defer tx.Rollback()
-
-	admins, err := countAdmins(tx)
-	if err != nil {
-		return false, err
-	}
-	result, err := tx.Exec(`UPDATE users SET display_name = ?, role = ? WHERE id = ?`,
-		strings.TrimSpace(displayName), role, id)
-	if err != nil {
-		return false, err
-	}
-	if n, _ := result.RowsAffected(); n == 0 {
-		return false, nil
-	}
-	if err := checkAdminRemains(tx, admins); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
+	n, err := result.RowsAffected()
+	return n > 0, err
 }
 
-// DeleteUser removes a user along with their sessions and API keys.
-func (db *DB) DeleteUser(id int64) (bool, error) {
-	tx, err := db.Begin()
-	if err != nil {
-		return false, err
-	}
-	defer tx.Rollback()
-
-	admins, err := countAdmins(tx)
-	if err != nil {
-		return false, err
-	}
-	result, err := tx.Exec(`DELETE FROM users WHERE id = ?`, id)
-	if err != nil {
-		return false, err
-	}
-	if n, _ := result.RowsAffected(); n == 0 {
-		return false, nil
-	}
-	if err := checkAdminRemains(tx, admins); err != nil {
-		return false, err
-	}
-	return true, tx.Commit()
-}
-
-func countAdmins(tx *sql.Tx) (int, error) {
-	var n int
-	err := tx.QueryRow(`SELECT COUNT(*) FROM users WHERE role = ?`, RoleAdmin).Scan(&n)
-	return n, err
-}
-
-// checkAdminRemains refuses a change that took away the last admin.
-func checkAdminRemains(tx *sql.Tx, before int) error {
-	after, err := countAdmins(tx)
-	if err != nil {
+// SuspendUser stops a user from signing in and signs them out everywhere;
+// their API keys are refused while suspended. Grants, teams and history
+// are kept. Returns false if no user has this ID.
+func (db *DB) SuspendUser(id int64, by, reason string) (bool, error) {
+	found := false
+	err := db.guardManagers(func(tx *sql.Tx) error {
+		result, err := tx.Exec(`
+			UPDATE users SET suspended_at = CURRENT_TIMESTAMP, suspended_by = ?, suspend_reason = ?
+			WHERE id = ? AND suspended_at IS NULL`, by, strings.TrimSpace(reason), id)
+		if err != nil {
+			return err
+		}
+		if n, _ := result.RowsAffected(); n == 0 {
+			var exists int
+			tx.QueryRow(`SELECT COUNT(*) FROM users WHERE id = ?`, id).Scan(&exists)
+			found = exists > 0
+			return nil
+		}
+		found = true
+		_, err = tx.Exec(`DELETE FROM sessions WHERE user_id = ?`, id)
 		return err
+	})
+	return found, err
+}
+
+// ReinstateUser lifts a suspension.
+func (db *DB) ReinstateUser(id int64) (bool, error) {
+	result, err := db.Exec(`
+		UPDATE users SET suspended_at = NULL, suspended_by = NULL, suspend_reason = NULL WHERE id = ?`, id)
+	if err != nil {
+		return false, err
 	}
-	if before > 0 && after == 0 {
-		return ErrLastAdmin
-	}
-	return nil
+	n, err := result.RowsAffected()
+	return n > 0, err
+}
+
+// DeleteUser removes a user along with their sessions, grants, team
+// memberships and API keys.
+func (db *DB) DeleteUser(id int64) (bool, error) {
+	found := false
+	err := db.guardManagers(func(tx *sql.Tx) error {
+		result, err := tx.Exec(`DELETE FROM users WHERE id = ?`, id)
+		if err != nil {
+			return err
+		}
+		n, _ := result.RowsAffected()
+		found = n > 0
+		return nil
+	})
+	return found, err
 }
 
 // TouchUser records activity, at most once a minute.
@@ -390,7 +389,7 @@ func (db *DB) AuthenticateSession(token string) (*Session, *User, error) {
 		return nil, nil, err
 	}
 	u, err := db.GetUser(s.UserID)
-	if err != nil || u == nil {
+	if err != nil || u == nil || u.SuspendedAt != nil {
 		return nil, nil, err
 	}
 	return &s, u, nil
@@ -410,7 +409,8 @@ const usersTables = `CREATE TABLE IF NOT EXISTS users (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	username TEXT UNIQUE NOT NULL,
 	display_name TEXT NOT NULL DEFAULT '',
-	role TEXT NOT NULL,
+	-- Before grants, each user had one role; kept for the upgrade only
+	role TEXT NOT NULL DEFAULT '',
 	password_hash TEXT,
 	invite_hash TEXT UNIQUE,
 	invite_expires_at DATETIME,

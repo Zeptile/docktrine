@@ -15,6 +15,8 @@
   // What runs now, for when deploys back up and for what a restore changes
   export let current: Deployment | undefined = undefined;
   export let server = "the server";
+
+  $: canManage = $can("backups.manage", { app, env, server })
   // A deployment is in progress, which backups and restores wait for
   export let deploying = false;
   // Called with the redeploy a restore started
@@ -165,7 +167,7 @@
         Change when under Configure.
       </p>
     </div>
-    {#if $can("deployer")}
+    {#if canManage}
       <Button
         variant="outline"
         onclick={backUpNow}
@@ -212,7 +214,7 @@
                 <span class="block text-[13px] text-muted-foreground mt-0.5 truncate">{why(b)}</span>
               </span>
             </button>
-            {#if $can("deployer") && b.status !== "running"}
+            {#if canManage && b.status !== "running"}
               <div class="flex items-center gap-1.5 ml-auto">
                 {#if b.status === "succeeded"}
                   <Button size="sm" variant="outline" disabled={acting || running || deploying} onclick={() => chooseRestore(b)}>

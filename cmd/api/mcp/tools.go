@@ -7,7 +7,7 @@ import (
 	"regexp"
 	"strconv"
 
-	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -23,9 +23,9 @@ type tool struct {
 	Name        string
 	Title       string
 	Description string
-	// The least role that may call it. The REST API enforces this; here it
-	// only hides tools the caller can't use
-	Role        string
+	// The permission it needs somewhere ("" for none). The REST API enforces
+	// it on the actual target; here it only hides tools the caller can't use
+	Permission  access.Permission
 	ReadOnly    bool
 	Destructive bool
 	Idempotent  bool
@@ -209,20 +209,20 @@ var tools = []tool{
 
 	{
 		Name: "whoami", Title: "Who am I",
-		Description: "The user and role this API key acts as. Roles: viewer reads; deployer also deploys and manages apps, containers, secrets and backups; admin also manages servers.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Description: "The user this API key acts as, and their access: grants of roles (viewer reads; deployer also deploys and manages apps, containers, secrets and backups; admin also manages servers and access, or custom roles) on scopes (everywhere, a server, an app, or one environment).",
+		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/me"} },
 	},
 	{
 		Name: "list_servers", Title: "List servers",
 		Description: "The Docker nodes Docktrine manages.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/servers"} },
 	},
 	{
 		Name: "server_health", Title: "Server health",
 		Description: "Whether a node is reachable, its Docker version, CPUs, memory, container counts and ingress status.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  access.ServersView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"server": str("Server name")}, Required: []string{"server"},
 		Build: func(a *args) request {
 			return request{method: "GET", path: "/api/servers/" + a.segment("server", true) + "/health"}
@@ -231,7 +231,7 @@ var tools = []tool{
 	{
 		Name: "list_containers", Title: "List containers",
 		Description: "Every container on a server, running or not.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"server": serverProp},
 		Build: func(a *args) request {
 			return request{method: "GET", path: "/api/containers", query: a.serverQuery()}
@@ -240,7 +240,7 @@ var tools = []tool{
 	{
 		Name: "get_container", Title: "Get a container",
 		Description: "A container's full inspect output.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  access.ContainersView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
 		Build: func(a *args) request {
 			return request{method: "GET", path: "/api/containers/" + a.segment("id", true), query: a.serverQuery()}
@@ -249,20 +249,20 @@ var tools = []tool{
 	{
 		Name: "list_apps", Title: "List apps",
 		Description: "Every deployed app environment, with its current and latest deployment, recent outcomes and any update available.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/apps"} },
 	},
 	{
 		Name: "get_environment", Title: "Get an environment",
 		Description: "An environment's details: its live containers, hostnames and deployment history.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "GET", path: a.env()} },
 	},
 	{
 		Name: "get_logs", Title: "Get logs",
 		Description: "The latest log lines of an environment's containers.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: envProps(map[string]any{"tail": num("Lines per container, 1 to 5000 (default 200)")}),
 		Required:   []string{"app", "env"},
 		Build: func(a *args) request {
@@ -280,7 +280,7 @@ var tools = []tool{
 	{
 		Name: "list_deployments", Title: "List deployments",
 		Description: "Recent deployments across every app, newest first.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"limit": num("How many, 1 to 200 (default 50)")},
 		Build: func(a *args) request {
 			q := url.Values{}
@@ -296,21 +296,21 @@ var tools = []tool{
 	{
 		Name: "get_deployment", Title: "Get a deployment",
 		Description: "A deployment's status, spec and log. Poll this after deploy, rollback or update until its status is no longer pending or running.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"id": num("Deployment ID")}, Required: []string{"id"},
 		Build: func(a *args) request { return request{method: "GET", path: "/api/deployments/" + a.id("id")} },
 	},
 	{
 		Name: "list_secrets", Title: "List secrets",
 		Description: "The names of an environment's secrets. Values are never returned.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "GET", path: a.env() + "/secrets"} },
 	},
 	{
 		Name: "list_backups", Title: "List backups",
 		Description: "An environment's volume backups, newest first, with their status. Works for destroyed environments too.",
-		Role:        database.RoleViewer, ReadOnly: true, Idempotent: true,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "GET", path: a.env() + "/backups"} },
 	},
@@ -320,13 +320,13 @@ var tools = []tool{
 	{
 		Name: "list_catalog", Title: "List the app catalog",
 		Description: "Presets for popular self-hosted apps (Gitea, Plausible, Umami…), pinned to tested versions, with the variables and settings they need. A starting point for deploy.",
-		Role:        database.RoleDeployer, ReadOnly: true, Idempotent: true,
+		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/catalog"} },
 	},
 	{
 		Name: "inspect_image", Title: "Inspect an image",
 		Description: "The ports and volumes an image declares, read from its registry without pulling it.",
-		Role:        database.RoleDeployer, ReadOnly: true, Idempotent: true, OpenWorld: true,
+		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true, OpenWorld: true,
 		Properties: map[string]any{"image": str("Image reference, e.g. postgres:16")}, Required: []string{"image"},
 		Build: func(a *args) request {
 			image := a.str("image")
@@ -339,7 +339,7 @@ var tools = []tool{
 	{
 		Name: "inspect_stack", Title: "Inspect a compose stack",
 		Description: "Read a compose stack, from a public Git repository or compose text, to see its services, ports and the variables it reads. Give either source or compose.",
-		Role:        database.RoleDeployer, ReadOnly: true, Idempotent: true, OpenWorld: true,
+		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true, OpenWorld: true,
 		Properties: map[string]any{
 			"source":  obj(`Git source: {"repo": "https://…", "ref": "main", "path": "compose.yaml"}`),
 			"compose": str("Compose file text"),
@@ -358,7 +358,7 @@ var tools = []tool{
 	{
 		Name: "preflight", Title: "Check a launch",
 		Description: "Before a deploy, check that a node can run it: memory, CPUs and Docker version against the stack's needs, free ports, and an ingress for its hostnames.",
-		Role:        database.RoleDeployer, ReadOnly: true, Idempotent: true,
+		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"request": obj(`What is about to launch, as the REST API's /launch/preflight body; at least {"node": "<server>"}`)},
 		Required:   []string{"request"},
 		Build: func(a *args) request {
@@ -368,7 +368,7 @@ var tools = []tool{
 	{
 		Name: "deploy", Title: "Deploy",
 		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
-		Role:        database.RoleDeployer, OpenWorld: true,
+		Permission:  access.AppsDeploy, OpenWorld: true,
 		Properties: map[string]any{"spec": obj("The environment spec")}, Required: []string{"spec"},
 		Build: func(a *args) request {
 			return request{method: "POST", path: "/api/deployments", body: a.object("spec", true)}
@@ -377,21 +377,21 @@ var tools = []tool{
 	{
 		Name: "update_environment", Title: "Update an environment",
 		Description: "Deploy the running spec again at the newest version: the head of its Git ref, its images pulled again by tag. Runs in the background.",
-		Role:        database.RoleDeployer, OpenWorld: true,
+		Permission:  access.AppsDeploy, OpenWorld: true,
 		Properties: envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "POST", path: a.env() + "/update"} },
 	},
 	{
 		Name: "check_updates", Title: "Check for updates",
 		Description: "Check now whether an environment's Git ref or image tags have moved on since it was deployed.",
-		Role:        database.RoleDeployer, ReadOnly: true, Idempotent: true, OpenWorld: true,
+		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true, OpenWorld: true,
 		Properties: envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "POST", path: a.env() + "/update/check"} },
 	},
 	{
 		Name: "rollback", Title: "Roll back",
 		Description: "Redeploy an earlier deployment of an environment: the given one, or the previous successful one. Runs in the background.",
-		Role:        database.RoleDeployer,
+		Permission:  access.AppsDeploy,
 		Properties:  envProps(map[string]any{"deployment_id": num("Deployment to go back to (default: the previous successful one)")}),
 		Required:    []string{"app", "env"},
 		Build: func(a *args) request {
@@ -407,7 +407,7 @@ var tools = []tool{
 	{
 		Name: "set_secrets", Title: "Set secrets",
 		Description: "Create or replace secret values of an environment. They apply on the next deploy.",
-		Role:        database.RoleDeployer, Idempotent: true,
+		Permission:  access.SecretsWrite, Idempotent: true,
 		Properties: envProps(map[string]any{"values": obj(`{"NAME": "value", …}`)}),
 		Required:   []string{"app", "env", "values"},
 		Build: func(a *args) request {
@@ -424,7 +424,7 @@ var tools = []tool{
 	{
 		Name: "delete_secret", Title: "Delete a secret",
 		Description: "Delete one of an environment's secrets. It goes away on the next deploy.",
-		Role:        database.RoleDeployer, Destructive: true, Idempotent: true,
+		Permission:  access.SecretsWrite, Destructive: true, Idempotent: true,
 		Properties: envProps(map[string]any{"key": str("Secret name")}), Required: []string{"app", "env", "key"},
 		Build: func(a *args) request {
 			return request{method: "DELETE", path: a.env() + "/secrets/" + a.segment("key", true)}
@@ -432,7 +432,7 @@ var tools = []tool{
 	},
 	{
 		Name: "start_container", Title: "Start a container",
-		Role: database.RoleDeployer, Idempotent: true,
+		Permission: access.ContainersControl, Idempotent: true,
 		Description: "Start a stopped container.",
 		Properties:  map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
 		Build: func(a *args) request {
@@ -441,7 +441,7 @@ var tools = []tool{
 	},
 	{
 		Name: "stop_container", Title: "Stop a container",
-		Role: database.RoleDeployer, Destructive: true, Idempotent: true,
+		Permission: access.ContainersControl, Destructive: true, Idempotent: true,
 		Description: "Stop a running container.",
 		Properties:  map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
 		Build: func(a *args) request {
@@ -450,7 +450,7 @@ var tools = []tool{
 	},
 	{
 		Name: "restart_container", Title: "Restart a container",
-		Role: database.RoleDeployer, Destructive: true,
+		Permission: access.ContainersControl, Destructive: true,
 		Description: "Restart a container.",
 		Properties:  map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
 		Build: func(a *args) request {
@@ -460,14 +460,14 @@ var tools = []tool{
 	{
 		Name: "create_backup", Title: "Back up an environment",
 		Description: "Back up an environment's volumes now. Its containers stop while it runs. Poll list_backups for the outcome.",
-		Role:        database.RoleDeployer,
+		Permission:  access.BackupsManage,
 		Properties:  envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "POST", path: a.env() + "/backups"} },
 	},
 	{
 		Name: "restore_backup", Title: "Restore a backup",
 		Description: "Replace an environment's volumes with a backup's. Data written since the backup is lost. With redeploy, also deploy again what ran when it was taken.",
-		Role:        database.RoleDeployer, Destructive: true,
+		Permission:  access.BackupsManage, Destructive: true,
 		Properties: envProps(map[string]any{
 			"backup_id": num("Backup ID, from list_backups"),
 			"redeploy":  flag("Also redeploy what ran when the backup was taken"),
@@ -484,7 +484,7 @@ var tools = []tool{
 	{
 		Name: "delete_backup", Title: "Delete a backup",
 		Description: "Delete a backup's files from its node, for good.",
-		Role:        database.RoleDeployer, Destructive: true, Idempotent: true,
+		Permission:  access.BackupsManage, Destructive: true, Idempotent: true,
 		Properties: envProps(map[string]any{"backup_id": num("Backup ID"), "confirm": confirmProp}),
 		Required:   []string{"app", "env", "backup_id", "confirm"},
 		Build: func(a *args) request {
@@ -496,7 +496,7 @@ var tools = []tool{
 	{
 		Name: "destroy_environment", Title: "Destroy an environment",
 		Description: "Remove an environment's containers and hostnames. With purge, also delete its volumes and their data, for good. Backups are kept unless delete_backups.",
-		Role:        database.RoleDeployer, Destructive: true,
+		Permission:  access.AppsDestroy, Destructive: true,
 		Properties: envProps(map[string]any{
 			"purge":          flag("Also delete its volumes"),
 			"delete_backups": flag("Also delete its backups"),
@@ -522,7 +522,7 @@ var tools = []tool{
 	{
 		Name: "install_ingress", Title: "Install the ingress",
 		Description: "Install or reconfigure the reverse proxy that routes hostnames to apps on a node.",
-		Role:        database.RoleAdmin,
+		Permission:  access.ServersManage,
 		Properties: map[string]any{
 			"server":  str("Server name"),
 			"options": obj("Ingress options, as the REST API's /servers/{name}/ingress body; {} for defaults"),
@@ -540,7 +540,7 @@ var tools = []tool{
 	{
 		Name: "prune_server", Title: "Prune images",
 		Description: "Remove dangling images from a node, or with all, every image no container uses.",
-		Role:        database.RoleAdmin, Destructive: true,
+		Permission:  access.ServersManage, Destructive: true,
 		Properties: map[string]any{"server": str("Server name"), "all": flag("Remove every unused image, not just dangling ones")},
 		Required:   []string{"server"},
 		Build: func(a *args) request {

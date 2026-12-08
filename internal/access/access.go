@@ -1,0 +1,359 @@
+// Package access decides what a signed-in user or API key may do.
+//
+// Permissions are fine-grained verbs ("apps.deploy", "servers.shell").
+// Roles bundle permissions. A grant gives a role to a user or a team on a
+// scope: everywhere, one server (and what runs on it), one app, or one
+// environment of an app. A user's access is the union of their own grants
+// and their teams' grants.
+package access
+
+import (
+	"fmt"
+	"regexp"
+	"sort"
+	"strings"
+)
+
+type Permission string
+
+const (
+	AppsView      Permission = "apps.view"
+	AppsDeploy    Permission = "apps.deploy"
+	AppsDestroy   Permission = "apps.destroy"
+	SecretsWrite  Permission = "secrets.write"
+	BackupsManage Permission = "backups.manage"
+
+	ContainersView    Permission = "containers.view"
+	ContainersControl Permission = "containers.control"
+	ContainersCreate  Permission = "containers.create"
+	ContainersShell   Permission = "containers.shell"
+
+	ServersView   Permission = "servers.view"
+	ServersManage Permission = "servers.manage"
+	ServersShell  Permission = "servers.shell"
+
+	UsersManage Permission = "users.manage"
+	KeysManage  Permission = "keys.manage"
+	AuditView   Permission = "audit.view"
+)
+
+// Info describes a permission for people choosing them.
+type Info struct {
+	ID          Permission `json:"id"`
+	Group       string     `json:"group"`
+	Label       string     `json:"label"`
+	Description string     `json:"description"`
+	// Global-only permissions are ignored in grants with a narrower scope
+	GlobalOnly bool `json:"global_only"`
+	// Applies to: "env" (apps and environments), "container", "server"
+	Applies string `json:"applies"`
+}
+
+// Catalog lists every permission, in display order.
+var Catalog = []Info{
+	{AppsView, "Apps", "View apps", "See environments, deploy history, logs, secret names and backups", false, "env"},
+	{AppsDeploy, "Apps", "Deploy", "Deploy, launch, roll back and update environments", false, "env"},
+	{AppsDestroy, "Apps", "Destroy environments", "Remove an environment, its containers and its routes", false, "env"},
+	{SecretsWrite, "Apps", "Change secrets", "Set and delete secret values (nobody can read them back)", false, "env"},
+	{BackupsManage, "Apps", "Manage backups", "Take, restore and delete volume backups", false, "env"},
+
+	{ContainersView, "Containers", "View containers", "See containers and their details", false, "container"},
+	{ContainersControl, "Containers", "Start and stop", "Start, stop and restart containers", false, "container"},
+	{ContainersCreate, "Containers", "Create containers", "Run arbitrary containers on a server", false, "server"},
+	{ContainersShell, "Containers", "Container shell", "Open a shell inside a container", false, "container"},
+
+	{ServersView, "Servers", "View servers", "See servers and their health", false, "server"},
+	{ServersManage, "Servers", "Manage servers", "Edit and remove servers, install ingress, prune images", false, "server"},
+	{ServersShell, "Servers", "Node shell", "Open a root shell on the server itself", false, "server"},
+
+	{UsersManage, "Administration", "Manage access", "Invite, suspend and remove users; manage teams, roles and grants", true, ""},
+	{KeysManage, "Administration", "Manage all API keys", "See and revoke every user's API keys", true, ""},
+	{AuditView, "Administration", "Read the audit log", "Search and export the access audit log", true, ""},
+}
+
+var catalogByID = func() map[Permission]Info {
+	m := map[Permission]Info{}
+	for _, p := range Catalog {
+		m[p.ID] = p
+	}
+	return m
+}()
+
+func Known(p Permission) bool {
+	_, ok := catalogByID[p]
+	return ok
+}
+
+func GlobalOnly(p Permission) bool {
+	return catalogByID[p].GlobalOnly
+}
+
+// Built-in roles. Their permissions live in code so new permissions reach
+// them on upgrade; they can't be edited or deleted.
+const (
+	RoleViewer   = "viewer"
+	RoleDeployer = "deployer"
+	RoleAdmin    = "admin"
+)
+
+var viewerPerms = []Permission{AppsView, ContainersView, ServersView}
+
+var deployerPerms = append(append([]Permission{}, viewerPerms...),
+	AppsDeploy, AppsDestroy, SecretsWrite, BackupsManage,
+	ContainersControl, ContainersCreate, ContainersShell)
+
+// BuiltinPermissions returns a built-in role's permissions, or nil.
+func BuiltinPermissions(role string) []Permission {
+	switch role {
+	case RoleViewer:
+		return viewerPerms
+	case RoleDeployer:
+		return deployerPerms
+	case RoleAdmin:
+		all := make([]Permission, len(Catalog))
+		for i, p := range Catalog {
+			all[i] = p.ID
+		}
+		return all
+	}
+	return nil
+}
+
+var Builtins = []struct{ Name, Description string }{
+	{RoleViewer, "Sees apps, logs, containers and servers"},
+	{RoleDeployer, "Also deploys, rolls back, sets secrets, manages backups and opens container shells"},
+	{RoleAdmin, "Everything, including servers, node shells, access and the audit log"},
+}
+
+// Resource is what an action touches. Empty fields are unknown or not
+// applicable: a server has only Server; an environment has App, Env and
+// usually Server; a container belonging to an environment has all three.
+type Resource struct {
+	Server string
+	App    string
+	Env    string
+}
+
+// Scope is where a grant applies.
+type Scope struct {
+	// "global", "server", "app" or "env"
+	Kind   string `json:"kind"`
+	Server string `json:"server,omitempty"`
+	App    string `json:"app,omitempty"`
+	Env    string `json:"env,omitempty"`
+}
+
+var Global = Scope{Kind: "global"}
+
+var namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
+
+// ParseScope reads "*", "server:<name>", "app:<name>" or "env:<app>/<env>".
+func ParseScope(s string) (Scope, error) {
+	s = strings.TrimSpace(s)
+	if s == "*" || s == "" || s == "global" {
+		return Global, nil
+	}
+	kind, rest, ok := strings.Cut(s, ":")
+	if !ok {
+		return Scope{}, fmt.Errorf("unknown scope %q", s)
+	}
+	bad := func() (Scope, error) {
+		return Scope{}, fmt.Errorf("scope %q: names use letters, digits, dots, dashes and underscores", s)
+	}
+	switch kind {
+	case "server":
+		if !namePattern.MatchString(rest) {
+			return bad()
+		}
+		return Scope{Kind: "server", Server: rest}, nil
+	case "app":
+		if !namePattern.MatchString(rest) {
+			return bad()
+		}
+		return Scope{Kind: "app", App: rest}, nil
+	case "env":
+		app, env, ok := strings.Cut(rest, "/")
+		if !ok || !namePattern.MatchString(app) || !namePattern.MatchString(env) {
+			return Scope{}, fmt.Errorf("scope %q: use env:<app>/<environment>", s)
+		}
+		return Scope{Kind: "env", App: app, Env: env}, nil
+	}
+	return Scope{}, fmt.Errorf("unknown scope kind %q (use *, server:, app: or env:)", kind)
+}
+
+func (s Scope) String() string {
+	switch s.Kind {
+	case "server":
+		return "server:" + s.Server
+	case "app":
+		return "app:" + s.App
+	case "env":
+		return "env:" + s.App + "/" + s.Env
+	}
+	return "*"
+}
+
+func (s Scope) IsGlobal() bool { return s.Kind == "global" || s.Kind == "" }
+
+// Covers reports whether the scope includes the resource. A server scope
+// covers the server and everything on it; app and env scopes cover only
+// that app's environments and their containers, whatever server they run on.
+func (s Scope) Covers(r Resource) bool {
+	switch s.Kind {
+	case "global", "":
+		return true
+	case "server":
+		return r.Server != "" && r.Server == s.Server
+	case "app":
+		return r.App != "" && r.App == s.App
+	case "env":
+		return r.App != "" && r.App == s.App && r.Env == s.Env
+	}
+	return false
+}
+
+// Grant is one role on one scope, as it applies to a user.
+type Grant struct {
+	Scope       Scope        `json:"scope"`
+	Role        string       `json:"role"`
+	Permissions []Permission `json:"permissions"`
+	// Set when the grant comes through a team
+	Team string `json:"team,omitempty"`
+}
+
+// Set is everything a principal may do.
+type Set struct {
+	// Everything, everywhere: ownerless API keys
+	All    bool    `json:"all"`
+	Grants []Grant `json:"grants"`
+}
+
+// Everything is the access of ownerless API keys.
+func Everything() *Set { return &Set{All: true, Grants: []Grant{}} }
+
+func (g *Grant) has(p Permission) bool {
+	if !g.Scope.IsGlobal() && GlobalOnly(p) {
+		return false
+	}
+	for _, q := range g.Permissions {
+		if q == p {
+			return true
+		}
+	}
+	return false
+}
+
+// Can reports whether the permission is held on the resource.
+func (s *Set) Can(p Permission, r Resource) bool {
+	if s == nil {
+		return false
+	}
+	if s.All {
+		return true
+	}
+	for i := range s.Grants {
+		if s.Grants[i].has(p) && s.Grants[i].Scope.Covers(r) {
+			return true
+		}
+	}
+	return false
+}
+
+// CanGlobally reports whether the permission is held everywhere.
+func (s *Set) CanGlobally(p Permission) bool {
+	if s == nil {
+		return false
+	}
+	if s.All {
+		return true
+	}
+	for i := range s.Grants {
+		if s.Grants[i].Scope.IsGlobal() && s.Grants[i].has(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// CanAnywhere reports whether the permission is held on any scope at all.
+func (s *Set) CanAnywhere(p Permission) bool {
+	if s == nil {
+		return false
+	}
+	if s.All {
+		return true
+	}
+	for i := range s.Grants {
+		if s.Grants[i].has(p) {
+			return true
+		}
+	}
+	return false
+}
+
+// CanDeployTo reports whether the server may be chosen as a deploy target:
+// a global or server grant on it, or any app or environment grant (those
+// follow the app to whatever server it runs on).
+func (s *Set) CanDeployTo(server string) bool {
+	if s == nil {
+		return false
+	}
+	if s.All {
+		return true
+	}
+	for i := range s.Grants {
+		g := &s.Grants[i]
+		if !g.has(AppsDeploy) {
+			continue
+		}
+		if g.Scope.Kind == "app" || g.Scope.Kind == "env" || g.Scope.Covers(Resource{Server: server}) {
+			return true
+		}
+	}
+	return false
+}
+
+// Permissions lists the distinct permissions held anywhere, sorted.
+func (s *Set) Permissions() []Permission {
+	if s == nil {
+		return nil
+	}
+	seen := map[Permission]bool{}
+	for _, info := range Catalog {
+		if s.CanAnywhere(info.ID) {
+			seen[info.ID] = true
+		}
+	}
+	out := make([]Permission, 0, len(seen))
+	for p := range seen {
+		out = append(out, p)
+	}
+	sort.Slice(out, func(i, j int) bool { return out[i] < out[j] })
+	return out
+}
+
+// Summary is a short label for the broadest access held, like the old
+// single role: the highest built-in role granted everywhere, else "custom",
+// else "none".
+func (s *Set) Summary() string {
+	if s == nil {
+		return "none"
+	}
+	if s.All {
+		return RoleAdmin
+	}
+	best := ""
+	rank := map[string]int{RoleViewer: 1, RoleDeployer: 2, RoleAdmin: 3}
+	for _, g := range s.Grants {
+		if g.Scope.IsGlobal() && rank[g.Role] > rank[best] {
+			best = g.Role
+		}
+	}
+	if best != "" {
+		return best
+	}
+	if len(s.Grants) > 0 {
+		return "custom"
+	}
+	return "none"
+}

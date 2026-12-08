@@ -53,8 +53,9 @@ func init() {
 		Short: "Manage API keys",
 		Long: `Each person or system (laptop, CI) should have its own key: deploy
 history shows the key's name, and a key can be revoked on its own.
-A key acts with the role of the user who created it; admins see and
-manage everyone's keys.`,
+A key acts with the access of the user who created it (their roles,
+everywhere or on some servers, apps or environments). Users with the
+keys.manage permission see and manage everyone's keys.`,
 	}
 
 	listKeysCmd := &cobra.Command{

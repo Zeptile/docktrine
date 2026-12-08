@@ -5,10 +5,12 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"sort"
 	"strconv"
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/logger"
@@ -67,6 +69,25 @@ func (h *Handler) CreateDeployment(c *fiber.Ctx) error {
 	if err := c.BodyParser(&spec); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
+	middleware.AuditTarget(c, "env:"+spec.App+"/"+spec.Environment)
+	middleware.AuditDetail(c, "node", spec.Node)
+	if spec.Image != "" {
+		middleware.AuditDetail(c, "image", spec.Image)
+	}
+
+	// The target server, and where the environment runs now if it moves
+	p := middleware.GetPrincipal(c)
+	target := access.Resource{App: spec.App, Env: spec.Environment, Server: spec.Node}
+	if server, err := h.db.ResolveServer(spec.Node); err == nil {
+		target.Server = server.Name
+	}
+	if !p.Can(access.AppsDeploy, target) {
+		return forbidden(c, access.AppsDeploy, target)
+	}
+	if existing, err := h.db.GetEnvironment(spec.App, spec.Environment); err == nil && existing != nil &&
+		existing.Server != target.Server && !p.Can(access.AppsDeploy, envResource(existing)) {
+		return forbidden(c, access.AppsDeploy, envResource(existing))
+	}
 
 	dep, err := h.deployer.Start(&spec, createdBy(c))
 	if err != nil {
@@ -84,9 +105,36 @@ func (h *Handler) CreateDeployment(c *fiber.Ctx) error {
 // @Success 200 {array} database.Deployment
 // @Router /deployments [get]
 func (h *Handler) ListDeployments(c *fiber.Ctx) error {
-	deployments, err := h.db.ListDeployments(0, c.QueryInt("limit", 50))
+	limit := c.QueryInt("limit", 50)
+	p := middleware.GetPrincipal(c)
+	if p.CanGlobally(access.AppsView) {
+		deployments, err := h.db.ListDeployments(0, limit)
+		if err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+		return c.JSON(deployments)
+	}
+
+	// Scoped access: keep the environments this principal can see
+	envs, err := h.db.ListEnvironments()
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	visible := map[int64]bool{}
+	for i := range envs {
+		if p.Can(access.AppsView, envResource(&envs[i])) {
+			visible[envs[i].ID] = true
+		}
+	}
+	all, err := h.db.ListDeployments(0, 2000)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	deployments := []database.Deployment{}
+	for _, d := range all {
+		if visible[d.EnvironmentID] && len(deployments) < limit {
+			deployments = append(deployments, d)
+		}
 	}
 	return c.JSON(deployments)
 }
@@ -109,6 +157,13 @@ func (h *Handler) GetDeployment(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	if dep == nil {
+		return c.Status(404).JSON(fiber.Map{"error": "deployment not found"})
+	}
+	r := access.Resource{App: dep.App, Env: dep.Environment}
+	if env, err := h.db.GetEnvironment(dep.App, dep.Environment); err == nil && env != nil {
+		r = envResource(env)
+	}
+	if !middleware.GetPrincipal(c).Can(access.AppsView, r) {
 		return c.Status(404).JSON(fiber.Map{"error": "deployment not found"})
 	}
 	return c.JSON(dep)
@@ -141,9 +196,13 @@ func (h *Handler) ListApps(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	p := middleware.GetPrincipal(c)
 	result := []fiber.Map{}
 	for i := range envs {
 		env := &envs[i]
+		if !p.Can(access.AppsView, envResource(env)) {
+			continue
+		}
 		recent, err := h.db.ListDeployments(env.ID, appHistory)
 		if err != nil {
 			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
@@ -383,6 +442,13 @@ func (h *Handler) SetSecrets(c *fiber.Ctx) error {
 	if err := c.BodyParser(&body); err != nil || len(body.Values) == 0 {
 		return c.Status(400).JSON(fiber.Map{"error": "body must be {\"values\": {\"KEY\": \"value\"}}"})
 	}
+
+	names := make([]string, 0, len(body.Values))
+	for key := range body.Values {
+		names = append(names, key)
+	}
+	sort.Strings(names)
+	middleware.AuditDetail(c, "keys", names)
 
 	for key, value := range body.Values {
 		if !secretKeyPattern.MatchString(key) {

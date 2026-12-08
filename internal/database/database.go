@@ -95,6 +95,8 @@ func (db *DB) createTables() error {
 		)`,
 		usersTables,
 		apiKeysTable,
+		accessTables,
+		auditTable,
 		`CREATE TABLE IF NOT EXISTS apps (
 			id INTEGER PRIMARY KEY AUTOINCREMENT,
 			name TEXT UNIQUE NOT NULL,
@@ -160,6 +162,9 @@ func (db *DB) migrate() error {
 		{"servers", "ingress_host", "TEXT"},
 		{"servers", "ingress_port", "INTEGER"},
 		{"api_keys", "user_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE"},
+		{"users", "suspended_at", "DATETIME"},
+		{"users", "suspended_by", "TEXT"},
+		{"users", "suspend_reason", "TEXT"},
 	}
 
 	for _, col := range columns {
@@ -179,5 +184,8 @@ func (db *DB) migrate() error {
 		}
 	}
 
-	return db.migrateAPIKeys()
-} 
+	if err := db.migrateAPIKeys(); err != nil {
+		return err
+	}
+	return db.setupAccess()
+}

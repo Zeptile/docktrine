@@ -195,7 +195,7 @@
 {:else if items.length === 0}
   <h1 class="page-title text-[2.25rem]">Nothing is deployed yet.</h1>
   <div class="mt-8 grid md:grid-cols-2 gap-5 max-w-4xl">
-    {#if $can("deployer")}
+    {#if $can("apps.deploy")}
       <section class="riveted px-6 py-6">
         <h2 class="section-title">Launch from here</h2>
         <p class="text-sm text-muted-foreground mt-1.5">
@@ -225,7 +225,7 @@ docktrine deploy dev</pre>
         {servers.length === 1 ? "server" : "servers"}.
       </p>
     </div>
-    {#if $can("deployer")}
+    {#if $can("apps.deploy")}
       <a href="#/launch" class="brass-fill font-semibold inline-flex items-center gap-2 h-9 px-3.5 rounded-md text-sm shrink-0">
         <Rocket class="w-4 h-4" /> Launch an app
       </a>

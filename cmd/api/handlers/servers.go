@@ -3,13 +3,14 @@ package handlers
 import (
 	"context"
 	"fmt"
+	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
-	"github.com/docker/docker/api/types/filters"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/docker/docker/api/types/filters"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -28,7 +29,14 @@ func (h *Handler) ListServers(c *fiber.Ctx) error {
 		logger.Error(err, "Failed to list servers")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
-	return c.JSON(servers)
+	p := middleware.GetPrincipal(c)
+	visible := []database.Server{}
+	for _, s := range servers {
+		if canSeeServer(p, s.Name) {
+			visible = append(visible, s)
+		}
+	}
+	return c.JSON(visible)
 }
 
 // GetServer godoc
@@ -107,7 +115,7 @@ func (h *Handler) CreateServer(c *fiber.Ctx) error {
 // @Router /servers/{name} [delete]
 func (h *Handler) DeleteServer(c *fiber.Ctx) error {
 	name := c.Params("name")
-	
+
 	exists, err := h.db.GetServerByName(name)
 	if err != nil {
 		logger.Error(err, "Failed to check server existence")
@@ -123,7 +131,8 @@ func (h *Handler) DeleteServer(c *fiber.Ctx) error {
 	}
 
 	return c.JSON(fiber.Map{"message": "server deleted successfully"})
-} 
+}
+
 // UpdateServer godoc
 // @Summary Update a server
 // @Description Update host, description, default flag and ingress settings

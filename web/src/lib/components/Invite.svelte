@@ -59,8 +59,8 @@
             Welcome aboard, {user.display_name || user.username}
           </h1>
           <p class="text-sm text-muted-foreground mt-2">
-            Choose a password for <strong class="text-foreground">{user.username}</strong>. You'll join as
-            {user.role === "admin" ? "an" : "a"} {user.role}.
+            Choose a password for <strong class="text-foreground">{user.username}</strong>. Once you're in, your
+            account page shows what you have access to.
           </p>
 
           <form class="mt-7 space-y-4" onsubmit={submit}>

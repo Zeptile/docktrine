@@ -1,10 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, type ApiKeyInfo, ApiError } from "$lib/api";
+  import { api, type ApiKeyInfo, type AuditEvent, ApiError } from "$lib/api";
+  import { verb, targetLabel } from "$lib/audit";
+  import GrantChip from "./access/GrantChip.svelte";
   import { timeAgo } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
-  import { me, can, loadMe } from "$lib/session";
+  import { me, canEverywhere, loadMe } from "$lib/session";
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import { Plus, Trash2, Pencil, Copy, Check } from "lucide-svelte";
@@ -34,9 +36,17 @@
 
   let user = $derived($me?.user ?? null);
   // Admins see everyone's keys, grouped by owner
-  let showOwners = $derived($can("admin"));
+  let showOwners = $derived($canEverywhere("keys.manage"));
 
-  onMount(loadKeys);
+  // Your own recent sign-ins and changes
+  let activity = $state<AuditEvent[]>([]);
+
+  let grants = $derived($me?.access.grants ?? []);
+
+  onMount(() => {
+    loadKeys();
+    if ($me?.user) api.audit.list({ actor_id: $me.user.id, limit: 10 }).then((r) => (activity = r.events), () => {});
+  });
 
   async function loadKeys() {
     try {
@@ -146,9 +156,9 @@
   <h1 class="page-title">Account</h1>
   <p class="text-muted-foreground mt-1.5">
     {#if user}
-      Signed in as <strong class="text-foreground font-medium">{user.username}</strong>, {user.role === "admin" ? "an" : "a"} {user.role}.
+      Signed in as <strong class="text-foreground font-medium">{user.username}</strong>.
     {:else}
-      Signed in with the API key {$me?.key_name}, which acts as admin. It has no profile or password.
+      Signed in with the API key {$me?.key_name}, which has no owner and may do everything. It has no profile or password.
     {/if}
   </p>
 </header>
@@ -160,6 +170,24 @@
 <div class="space-y-14">
   {#if user}
     <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4">
+      <div>
+        <h2 class="section-title">Your access</h2>
+        <p class="text-sm text-muted-foreground mt-1">Granted by an admin, to you or your teams.</p>
+      </div>
+      <div>
+        {#if grants.length}
+          <div class="flex flex-wrap gap-1.5">
+            {#each grants as g}<GrantChip role={g.role} scope={g.scope} team={g.team} />{/each}
+          </div>
+        {:else}
+          <p class="text-sm text-muted-foreground">
+            You have no access yet: you can sign in, but there's nothing to see. Ask an admin for a role.
+          </p>
+        {/if}
+      </div>
+    </section>
+
+    <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 border-t pt-10">
       <div>
         <h2 class="section-title">Profile</h2>
         <p class="text-sm text-muted-foreground mt-1">How you appear to other users.</p>
@@ -209,7 +237,7 @@
     <div>
       <h2 class="section-title">API keys</h2>
       <p class="text-sm text-muted-foreground mt-1">
-        For the CLI and CI. A key acts with {user ? "your" : "its owner's"} role{showOwners ? "; as an admin you see everyone's" : ""}.
+        For the CLI and CI. A key acts with {user ? "your" : "its owner's"} access{showOwners ? "; you see everyone's" : ""}.
       </p>
     </div>
     <div class="min-w-0 space-y-6">
@@ -301,4 +329,25 @@
       {/if}
     </div>
   </section>
+  {#if user && activity.length}
+    <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 border-t pt-10">
+      <div>
+        <h2 class="section-title">Recent activity</h2>
+        <p class="text-sm text-muted-foreground mt-1">Sign-ins and changes made as you. Don't recognize one? Change your password and tell an admin.</p>
+      </div>
+      <ol class="text-sm divide-y border-y max-w-2xl">
+        {#each activity as e (e.id)}
+          <li class="py-2 flex items-baseline gap-3">
+            <span class="light self-center {e.outcome === 'ok' ? 'light-live' : 'light-failed'}"></span>
+            <span class="flex-1 min-w-0 truncate">
+              {verb(e.action)}{#if e.target && !e.target.startsWith("user:")} <span class="font-mono text-[13px]">{targetLabel(e.target)}</span>{/if}
+              {#if e.key_name}<span class="text-muted-foreground"> with key {e.key_name}</span>{/if}
+            </span>
+            <span class="text-muted-foreground font-mono text-[12px] hidden sm:inline">{e.ip}</span>
+            <span class="text-muted-foreground text-[12px] whitespace-nowrap">{timeAgo(e.at)}</span>
+          </li>
+        {/each}
+      </ol>
+    </section>
+  {/if}
 </div>

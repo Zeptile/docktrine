@@ -4,11 +4,14 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/access"
+
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
-	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/go-connections/nat"
 	"github.com/gofiber/fiber/v2"
@@ -22,6 +25,8 @@ type Handler struct {
 	// When StartShellJanitor ran; node shell helpers of ours from before
 	// then were left behind
 	shellStarted time.Time
+	// Audit events older than this are pruned; 0 keeps them forever
+	auditRetentionDays int
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {
@@ -45,6 +50,10 @@ func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *H
 // @Router /containers [get]
 func (h *Handler) ListContainers(c *fiber.Ctx) error {
 	serverName := c.Query("server", "")
+	server, err := h.db.ResolveServer(serverName)
+	if err != nil {
+		return c.Status(404).JSON(fiber.Map{"error": err.Error()})
+	}
 	logger.Debug("Listing containers")
 	containers, err := h.docker.ListContainers(serverName)
 	if err != nil {
@@ -53,8 +62,16 @@ func (h *Handler) ListContainers(c *fiber.Ctx) error {
 			"error": err.Error(),
 		})
 	}
+	// Only the containers this principal may see
+	p := middleware.GetPrincipal(c)
+	visible := []fiber.Map{}
+	for _, ct := range containers {
+		if p.Can(access.ContainersView, containerResource(server.Name, ct["labels"])) {
+			visible = append(visible, ct)
+		}
+	}
 	logger.Info("Successfully listed containers")
-	return c.JSON(containers)
+	return c.JSON(visible)
 }
 
 // StartContainer godoc
@@ -73,7 +90,7 @@ func (h *Handler) StartContainer(c *fiber.Ctx) error {
 	containerID := c.Params("id")
 	serverName := c.Query("server", "")
 	logger.Debug(fmt.Sprintf("Starting container: %s", containerID))
-	
+
 	if containerID == "" {
 		logger.Warn("Container ID is required")
 		return c.Status(400).JSON(fiber.Map{
@@ -110,7 +127,7 @@ func (h *Handler) StartContainer(c *fiber.Ctx) error {
 func (h *Handler) StopContainer(c *fiber.Ctx) error {
 	containerID := c.Params("id")
 	serverName := c.Query("server", "")
-	
+
 	if containerID == "" {
 		return c.Status(400).JSON(fiber.Map{
 			"error": "container ID is required",
@@ -146,7 +163,7 @@ func (h *Handler) GetContainer(c *fiber.Ctx) error {
 	containerID := c.Params("id")
 	serverName := c.Query("server", "")
 	logger.Debug(fmt.Sprintf("Getting container: %s", containerID))
-	
+
 	if containerID == "" {
 		logger.Warn("Container ID is required")
 		return c.Status(400).JSON(fiber.Map{
@@ -185,14 +202,13 @@ func (h *Handler) RestartContainer(c *fiber.Ctx) error {
 	pullLatest := c.Query("pull_latest", "false") == "true"
 
 	logger.Debug(fmt.Sprintf("Restarting container: %s", containerID))
-	
+
 	if containerID == "" {
 		logger.Warn("Container ID is required")
 		return c.Status(400).JSON(fiber.Map{
 			"error": "container ID is required",
 		})
 	}
-
 
 	err := h.docker.RestartContainer(containerID, serverName, pullLatest)
 	if err != nil {
@@ -228,12 +244,12 @@ func (h *Handler) RestartContainer(c *fiber.Ctx) error {
 func (h *Handler) CreateContainer(c *fiber.Ctx) error {
 	serverName := c.Query("server", "")
 	var request struct {
-		Name       string                 `json:"name"`
-		Image      string                 `json:"image"`
-		Ports      []string               `json:"ports"`
-		Env        []string               `json:"env"`
-		Volumes    []string               `json:"volumes"`
-		AutoStart  bool                   `json:"auto_start"`
+		Name      string   `json:"name"`
+		Image     string   `json:"image"`
+		Ports     []string `json:"ports"`
+		Env       []string `json:"env"`
+		Volumes   []string `json:"volumes"`
+		AutoStart bool     `json:"auto_start"`
 	}
 
 	if err := c.BodyParser(&request); err != nil {
@@ -248,11 +264,11 @@ func (h *Handler) CreateContainer(c *fiber.Ctx) error {
 	}
 
 	hostConfig := &container.HostConfig{}
-	
+
 	if len(request.Ports) > 0 {
 		portBindings := make(map[nat.Port][]nat.PortBinding)
 		exposedPorts := make(nat.PortSet)
-		
+
 		for _, p := range request.Ports {
 			binding, err := nat.ParsePortSpec(p)
 			if err != nil {
@@ -260,13 +276,13 @@ func (h *Handler) CreateContainer(c *fiber.Ctx) error {
 					"error": fmt.Sprintf("invalid port specification: %v", err),
 				})
 			}
-			
+
 			for _, b := range binding {
 				portBindings[b.Port] = []nat.PortBinding{b.Binding}
 				exposedPorts[b.Port] = struct{}{}
 			}
 		}
-		
+
 		hostConfig.PortBindings = portBindings
 		config.ExposedPorts = exposedPorts
 	}
@@ -285,4 +301,4 @@ func (h *Handler) CreateContainer(c *fiber.Ctx) error {
 	return c.Status(201).JSON(fiber.Map{
 		"message": "Container created successfully",
 	})
-} 
+}

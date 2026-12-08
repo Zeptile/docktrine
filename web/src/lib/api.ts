@@ -405,24 +405,158 @@ export interface ApiKeyInfo {
   current: boolean;
 }
 
-export type Role = "viewer" | "deployer" | "admin";
+// Built-in roles; admins can also make custom ones
+export type Role = string;
+export type Permission =
+  | "apps.view" | "apps.deploy" | "apps.destroy" | "secrets.write" | "backups.manage"
+  | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
+  | "servers.view" | "servers.manage" | "servers.shell"
+  | "users.manage" | "keys.manage" | "audit.view";
+
+export interface PermissionInfo {
+  id: Permission;
+  group: string;
+  label: string;
+  description: string;
+  // Ignored in grants narrower than everywhere
+  global_only: boolean;
+  // What it applies to: "env", "container", "server" or "" (administration)
+  applies: string;
+}
+
+// Where a grant applies
+export interface Scope {
+  kind: "global" | "server" | "app" | "env";
+  server?: string;
+  app?: string;
+  env?: string;
+}
+
+// A role on a scope, as it applies to someone
+export interface Grant {
+  scope: Scope;
+  role: Role;
+  permissions: Permission[];
+  // Set when it comes through a team
+  team?: string;
+}
+
+export interface AccessSet {
+  // Ownerless API keys may do everything
+  all: boolean;
+  grants: Grant[];
+}
 
 export interface User {
   id: number;
   username: string;
   display_name: string;
-  role: Role;
   created_at: string;
   last_seen_at?: string | null;
   // Hasn't chosen a password yet
   invited: boolean;
   invite_expires_at?: string;
+  suspended_at?: string;
+  suspended_by?: string;
+  suspend_reason?: string;
+}
+
+// A stored grant, to a user or a team
+export interface GrantRecord {
+  id: number;
+  user_id?: number;
+  team_id?: number;
+  role_id: number;
+  role: Role;
+  scope: Scope;
+  created_at: string;
+  created_by: string;
+}
+
+export interface UserView extends User {
+  // Made to the user directly; team grants are in access
+  grants: GrantRecord[];
+  teams: number[];
+  access: AccessSet;
+  // The broadest built-in role held everywhere, "custom" or "none"
+  summary: string;
+  keys: number;
+}
+
+export interface Team {
+  id: number;
+  name: string;
+  description: string;
+  members: number[];
+  grants: GrantRecord[];
+  created_at: string;
+}
+
+export interface RoleDef {
+  id: number;
+  name: string;
+  description: string;
+  builtin: boolean;
+  permissions: Permission[];
+  // Users and teams holding it
+  grants: number;
+  created_at: string;
+}
+
+export interface NewGrant {
+  role: Role;
+  // "*", "server:<name>", "app:<name>" or "env:<app>/<env>"
+  scope: string;
+}
+
+export interface AuditEvent {
+  id: number;
+  at: string;
+  actor_id?: number;
+  actor: string;
+  via: "session" | "key" | "mcp" | "anonymous" | "system";
+  key_name?: string;
+  ip: string;
+  user_agent?: string;
+  action: string;
+  target: string;
+  outcome: "ok" | "denied" | "failed";
+  status: number;
+  detail?: Record<string, unknown>;
+}
+
+export interface AuditFilter {
+  actor_id?: number;
+  actor?: string;
+  action?: string;
+  outcome?: string;
+  target?: string;
+  q?: string;
+  since?: string;
+  until?: string;
+  before?: number;
+  limit?: number;
+}
+
+export interface AuditStats {
+  stats: {
+    total: number;
+    events_24h: number;
+    denied_24h: number;
+    failed_signins_24h: number;
+    actors_24h: number;
+    oldest?: string;
+  };
+  retention_days: number;
 }
 
 export interface Me {
   // Null when signed in with a key that has no owner
   user: User | null;
-  role: Role;
+  // The broadest built-in role held everywhere, "custom" or "none"
+  role: string;
+  access: AccessSet;
+  permissions: Permission[];
   via: "session" | "key";
   key_name?: string;
 }
@@ -556,14 +690,76 @@ export const api = {
   },
 
   users: {
-    list: (): Promise<User[]> => request("/users"),
+    list: (): Promise<UserView[]> => request("/users"),
+    get: (id: number): Promise<UserView> => request(`/users/${id}`),
     // The token goes in the invite link: /#/invite/<token>
-    create: (u: { username: string; display_name: string; role: Role }): Promise<User & { invite_token: string }> =>
-      request("/users", json("POST", u)),
-    update: (id: number, u: { display_name: string; role: Role }): Promise<User> =>
-      request(`/users/${id}`, json("PATCH", u)),
-    reset: (id: number): Promise<User & { invite_token: string }> => request(`/users/${id}/reset`, json("POST")),
+    create: (u: {
+      username: string;
+      display_name: string;
+      grants: NewGrant[];
+      teams: number[];
+    }): Promise<UserView & { invite_token: string }> => request("/users", json("POST", u)),
+    update: (id: number, display_name: string): Promise<UserView> =>
+      request(`/users/${id}`, json("PATCH", { display_name })),
+    reset: (id: number): Promise<UserView & { invite_token: string }> => request(`/users/${id}/reset`, json("POST")),
+    suspend: (id: number, reason: string): Promise<UserView> =>
+      request(`/users/${id}/suspend`, json("POST", { reason })),
+    reinstate: (id: number): Promise<UserView> => request(`/users/${id}/reinstate`, json("POST")),
     remove: (id: number): Promise<void> => request(`/users/${id}`, json("DELETE")),
+    grant: (id: number, g: NewGrant): Promise<GrantRecord> => request(`/users/${id}/grants`, json("POST", g)),
+  },
+
+  grants: {
+    remove: (id: number): Promise<void> => request(`/grants/${id}`, json("DELETE")),
+  },
+
+  teams: {
+    list: (): Promise<Team[]> => request("/teams"),
+    create: (name: string, description: string): Promise<Team> =>
+      request("/teams", json("POST", { name, description })),
+    update: (id: number, name: string, description: string): Promise<Team> =>
+      request(`/teams/${id}`, json("PATCH", { name, description })),
+    remove: (id: number): Promise<void> => request(`/teams/${id}`, json("DELETE")),
+    addMember: (id: number, user_id: number): Promise<Team> =>
+      request(`/teams/${id}/members`, json("POST", { user_id })),
+    removeMember: (id: number, user: number): Promise<Team> =>
+      request(`/teams/${id}/members/${user}`, json("DELETE")),
+    grant: (id: number, g: NewGrant): Promise<GrantRecord> => request(`/teams/${id}/grants`, json("POST", g)),
+  },
+
+  roles: {
+    list: (): Promise<RoleDef[]> => request("/roles"),
+    permissions: (): Promise<PermissionInfo[]> => request("/permissions"),
+    create: (r: { name: string; description: string; permissions: Permission[] }): Promise<RoleDef> =>
+      request("/roles", json("POST", r)),
+    update: (id: number, r: { name: string; description: string; permissions: Permission[] }): Promise<RoleDef> =>
+      request(`/roles/${id}`, json("PUT", r)),
+    remove: (id: number): Promise<void> => request(`/roles/${id}`, json("DELETE")),
+  },
+
+  audit: {
+    list: (f: AuditFilter = {}): Promise<{ events: AuditEvent[]; next_before?: number }> =>
+      request(`/audit?${auditQuery(f)}`),
+    stats: (): Promise<AuditStats> => request("/audit/stats"),
+    verify: (): Promise<{ ok: boolean; checked: number; broken_at?: number; reason?: string }> =>
+      request("/audit/verify"),
+    // Fetched with the page's credentials, then saved by the browser
+    download: async (f: AuditFilter, format: "csv" | "jsonl"): Promise<void> => {
+      const q = auditQuery({ ...f, before: undefined, limit: undefined });
+      const response = await fetch(`${API_BASE}/audit/export?${q}&format=${format}`, { headers: headers() });
+      if (!response.ok) {
+        const body = await response.json().catch(() => ({}));
+        throw new ApiError(response.status, body.error || response.statusText);
+      }
+      const name =
+        /filename="([^"]+)"/.exec(response.headers.get("Content-Disposition") ?? "")?.[1] ?? `audit.${format}`;
+      const url = URL.createObjectURL(await response.blob());
+      const a = document.createElement("a");
+      a.href = url;
+      a.download = name;
+      a.click();
+      setTimeout(() => URL.revokeObjectURL(url), 1000);
+    },
   },
 
   // Container operations
@@ -806,5 +1002,13 @@ export const api = {
 };
 
 const enc = encodeURIComponent;
+
+function auditQuery(f: AuditFilter): string {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) {
+    if (v !== undefined && v !== null && v !== "") q.set(k, String(v));
+  }
+  return q.toString();
+}
 
 export { ApiError };

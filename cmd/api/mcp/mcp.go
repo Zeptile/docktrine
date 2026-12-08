@@ -26,6 +26,8 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/gofiber/fiber/v2"
@@ -41,8 +43,9 @@ Apps are addressed as app + environment (e.g. "shop" / "production").
 Deploys, rollbacks, updates and backups run in the background: they return a
 deployment or backup with an ID; poll get_deployment or list_backups for the
 outcome. Secrets are write-only: their values are never returned, and changes
-apply on the next deploy. What you may do depends on the API key's role
-(viewer, deployer or admin); whoami tells you which.`
+apply on the next deploy. What you may do depends on the API key owner's access:
+roles (viewer, deployer, admin or custom) granted everywhere or only on some
+servers, apps or environments; whoami tells you which.`
 
 // Server answers MCP requests. Tool calls go through the app's own HTTP
 // server, in process, so they pass through exactly the same middleware as
@@ -95,9 +98,9 @@ const (
 
 // caller is who an MCP request comes from.
 type caller struct {
-	key  string
-	role string
-	name string
+	key    string
+	access *access.Set
+	name   string
 	// For logs on the requests a tool call makes
 	realIP string
 }
@@ -212,14 +215,20 @@ func (s *Server) authenticate(c *fiber.Ctx) (*caller, int, string) {
 		return nil, fiber.StatusUnauthorized, "Invalid API key"
 	}
 
-	who := &caller{key: key, role: database.RoleAdmin, name: k.Name,
-		realIP: c.Get("X-Real-IP", c.Get("X-Forwarded-For", c.IP()))}
+	who := &caller{key: key, access: access.Everything(), name: k.Name,
+		realIP: middleware.ClientIP(c)}
 	if k.UserID != nil {
 		u, err := s.db.GetUser(*k.UserID)
 		if err != nil || u == nil {
 			return nil, fiber.StatusUnauthorized, "Invalid API key"
 		}
-		who.role, who.name = u.Role, u.Username+" ("+k.Name+")"
+		if u.SuspendedAt != nil {
+			return nil, fiber.StatusUnauthorized, "This API key's owner is suspended"
+		}
+		if who.access, err = s.db.UserAccess(u.ID); err != nil {
+			return nil, fiber.StatusInternalServerError, "Failed to load access"
+		}
+		who.name = u.Username + " (" + k.Name + ")"
 	}
 	return who, 0, ""
 }
@@ -235,7 +244,7 @@ func (s *Server) handle(who *caller, req *rpcRequest) (any, *rpcError) {
 		if supported(p.ProtocolVersion) {
 			version = p.ProtocolVersion
 		}
-		logger.Info(fmt.Sprintf("MCP client connected as %s (%s)", who.name, who.role))
+		logger.Info(fmt.Sprintf("MCP client connected as %s (%s)", who.name, who.access.Summary()))
 		return fiber.Map{
 			"protocolVersion": version,
 			"capabilities":    fiber.Map{"tools": fiber.Map{"listChanged": false}},
@@ -249,7 +258,7 @@ func (s *Server) handle(who *caller, req *rpcRequest) (any, *rpcError) {
 	case "tools/list":
 		list := []fiber.Map{}
 		for _, t := range tools {
-			if database.RoleAtLeast(who.role, t.Role) {
+			if t.Permission == "" || who.access.CanAnywhere(t.Permission) {
 				list = append(list, t.describe())
 			}
 		}
@@ -278,8 +287,8 @@ const maxResultBytes = 100_000
 
 func (s *Server) call(who *caller, t *tool, arguments map[string]any) fiber.Map {
 	// The REST API checks this too; this just explains it better
-	if !database.RoleAtLeast(who.role, t.Role) {
-		return toolError(fmt.Sprintf("%s needs the %s role; this API key acts as %s", t.Name, t.Role, who.role))
+	if t.Permission != "" && !who.access.CanAnywhere(t.Permission) {
+		return toolError(fmt.Sprintf("%s needs the %q permission, which this API key's owner doesn't have anywhere", t.Name, t.Permission))
 	}
 
 	// A misspelt option (say, purge_volumes) fails rather than being ignored

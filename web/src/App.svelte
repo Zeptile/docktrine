@@ -5,7 +5,7 @@
   import ServerList from "./lib/components/ServerList.svelte";
   import Activity from "./lib/components/Activity.svelte";
   import Launch from "./lib/components/Launch.svelte";
-  import Users from "./lib/components/Users.svelte";
+  import Access from "./lib/components/Access.svelte";
   import Account from "./lib/components/Account.svelte";
   import Login from "./lib/components/Login.svelte";
   import Invite from "./lib/components/Invite.svelte";
@@ -14,23 +14,25 @@
   import Logo from "./lib/components/ui/Logo.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import Toaster from "./lib/components/ui/Toaster.svelte";
-  import { me, can, loadMe, signOut, displayName } from "./lib/session";
+  import { me, canEverywhere, loadMe, signOut, displayName } from "./lib/session";
   import { theme, type Theme } from "./lib/theme";
   import { onMount } from "svelte";
   import { Sun, Moon, Monitor, LogOut, Search } from "lucide-svelte";
 
   // Routes: #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/activity, #/containers, #/servers,
-  // #/users, #/account, #/shell/<server>[/<container>], #/invite/<token>
+  // #/access[/<tab>[/<item>]], #/account, #/shell/<server>[/<container>],
+  // #/invite/<token>
   type Route =
-    | { page: "apps" | "activity" | "containers" | "servers" | "users" | "account" }
+    | { page: "apps" | "activity" | "containers" | "servers" | "account" }
+    | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string }
     | { page: "environment"; app: string; env: string; tab?: string }
     | { page: "configure"; app: string; env: string }
     | { page: "shell"; server: string; container?: string }
     | { page: "invite"; token: string };
 
-  const simplePages = ["apps", "launch", "activity", "containers", "servers", "users", "account"] as const;
+  const simplePages = ["apps", "launch", "activity", "containers", "servers", "account"] as const;
 
   let route = $state<Route>(parse(location.hash));
   // Unknown until the first /me answers, so the sign-in page doesn't flash
@@ -56,7 +58,7 @@
     activity: "Activity",
     containers: "Containers",
     servers: "Servers",
-    users: "Users",
+    access: "Access",
     account: "Account",
     invite: "Welcome aboard",
   };
@@ -90,6 +92,9 @@
       return { page: "environment", app: parts[1], env: parts[2], tab: parts[3] };
     }
     if (parts[0] === "invite" && parts[1]) return { page: "invite", token: parts[1] };
+    // #/users was the old address of the people list
+    if (parts[0] === "users") return { page: "access", tab: "people", item: parts[1] || undefined };
+    if (parts[0] === "access") return { page: "access", tab: parts[1] || undefined, item: parts.slice(2).join("/") || undefined };
     if (parts[0] === "launch") return { page: "launch", preset: parts[1] || undefined };
     if (parts[0] === "shell" && parts[1]) return { page: "shell", server: parts[1], container: parts[2] || undefined };
     const page = simplePages.find((p) => p === parts[0]);
@@ -150,8 +155,8 @@
         {#each nav as item}
           {@render navLink(item.id, item.label)}
         {/each}
-        {#if $can("admin")}
-          {@render navLink("users", "Users")}
+        {#if $canEverywhere("users.manage") || $canEverywhere("audit.view")}
+          {@render navLink("access", "Access")}
         {/if}
       </nav>
 
@@ -189,7 +194,7 @@
           </span>
           <span class="hidden sm:block text-sm leading-tight">
             {displayName($me)}
-            <span class="block text-[11px] text-iron-muted">{$me.role}{$me.via === "key" ? ", API key" : ""}</span>
+            <span class="block text-[11px] text-iron-muted">{$me.role === "none" ? "no access" : $me.role}{$me.via === "key" ? ", API key" : ""}</span>
           </span>
         </a>
         <button
@@ -209,7 +214,7 @@
     {#if $me.via === "key" && !$me.user}
       <p class="mb-8 text-sm text-muted-foreground border-l-[3px] border-brass pl-3">
         You're signed in with the API key {$me.key_name}.
-        {#if route.page !== "users"}<a href="#/users" class="text-link hover:underline">Invite yourself</a>{:else}Invite yourself below{/if}
+        {#if route.page !== "access"}<a href="#/access/people" class="text-link hover:underline">Invite yourself</a>{:else}Invite yourself{/if}
         to sign in with a password instead.
       </p>
     {/if}
@@ -232,8 +237,8 @@
       <ContainerList />
     {:else if route.page === "servers"}
       <ServerList />
-    {:else if route.page === "users"}
-      <Users />
+    {:else if route.page === "access"}
+      <Access tab={route.tab} item={route.item} />
     {:else if route.page === "account"}
       <Account />
     {:else if route.page === "shell"}

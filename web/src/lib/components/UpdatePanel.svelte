@@ -9,6 +9,8 @@
   import { ArrowUpCircle, ArrowRight, ExternalLink, RefreshCw, LoaderCircle } from "lucide-svelte";
 
   interface Props {
+    // Where it runs, for grants on that server
+    server?: string;
     app: string;
     env: string;
     update?: UpdateInfo;
@@ -24,7 +26,7 @@
     onchecked: () => void;
   }
 
-  let { app, env, update, variant, busy = false, backupBefore = "setup", onupdate, onchecked }: Props = $props();
+  let { app, env, server, update, variant, busy = false, backupBefore = "setup", onupdate, onchecked }: Props = $props();
 
   let checking = $state(false);
   let error = $state<string | null>(null);
@@ -48,7 +50,7 @@
 </script>
 
 {#snippet checkButton(size: "sm" | "default")}
-  {#if $can("deployer")}
+  {#if $can("apps.deploy", { app, env, server })}
     <Button variant="ghost" {size} onclick={checkNow} disabled={checking}>
       {#if checking}<LoaderCircle class="animate-spin" />{:else}<RefreshCw />{/if}
       {checking ? "Checking…" : "Check now"}
@@ -69,7 +71,7 @@
       </div>
       <div class="flex items-center gap-2 shrink-0">
         {@render checkButton("default")}
-        {#if $can("deployer")}
+        {#if $can("apps.deploy", { app, env, server })}
           <Button onclick={onupdate} disabled={busy} title={busy ? "A deployment is in progress" : undefined}>
             <ArrowUpCircle /> Update
           </Button>
