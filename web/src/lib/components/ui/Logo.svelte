@@ -1,34 +1,25 @@
 <script lang="ts">
-  // Unique per instance, so several on a page don't share gradients
-  const uid = Math.random().toString(36).slice(2, 8);
   let { class: className = "" }: { class?: string } = $props();
 
-  // Ten teeth around a hub: each tooth a short trapezoid on the rim
-  const teeth = Array.from({ length: 10 }, (_, i) => i * 36);
+  // Eight bolts around the glass, every 45 degrees on a radius of 11.2
+  const bolts = Array.from({ length: 8 }, (_, i) => {
+    const a = (i * Math.PI) / 4;
+    return { x: 16 + 11.2 * Math.sin(a), y: 16 - 11.2 * Math.cos(a) };
+  });
 </script>
 
-<!-- A brass cog with an anchor cut through it: the dock and the machinery -->
-<svg viewBox="0 0 32 32" class={className} aria-hidden="true">
-  <defs>
-    <linearGradient id="logo-brass-{uid}" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#f0d38c" />
-      <stop offset="0.5" stop-color="#c99a45" />
-      <stop offset="1" stop-color="#8e6522" />
-    </linearGradient>
-  </defs>
-  <g fill="url(#logo-brass-{uid})" stroke="#5e4314" stroke-width="0.6">
-    {#each teeth as angle}
-      <path d="M14 2.2h4l0.9 4h-5.8z" transform="rotate({angle} 16 16)" />
-    {/each}
-    <circle cx="16" cy="16" r="11.2" />
-  </g>
-  <circle cx="16" cy="16" r="8.4" fill="#2a231c" />
-  <g fill="none" stroke="url(#logo-brass-{uid})" stroke-width="1.5" stroke-linecap="round">
-    <circle cx="16" cy="10.4" r="1.3" />
-    <path d="M16 11.7v10.4M13.2 13.6h5.6M11.4 18.3c.6 2.6 2.4 3.8 4.6 3.8s4-1.2 4.6-3.8" />
-  </g>
-  <g fill="url(#logo-brass-{uid})">
-    <path d="M10.4 17.2l2 .2-1 1.8z" />
-    <path d="M21.6 17.2l-2 .2 1 1.8z" />
-  </g>
+<!-- A bolted porthole: a window into the engine room -->
+<svg viewBox="0 0 32 32" class={className} fill="#c99b47" aria-hidden="true">
+  <circle cx="16" cy="16" r="13.6" fill="none" stroke="#c99b47" stroke-width="1.8" />
+  <circle cx="16" cy="16" r="8.4" fill="none" stroke="#c99b47" stroke-width="2.6" />
+  {#each bolts as b}
+    <circle cx={b.x} cy={b.y} r="1.15" />
+  {/each}
+  <path
+    d="M12.2 15.2a4.2 4.2 0 0 1 3-3"
+    fill="none"
+    stroke="#c99b47"
+    stroke-width="1.6"
+    stroke-linecap="round"
+  />
 </svg>
