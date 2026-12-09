@@ -43,8 +43,25 @@
 
   let grants = $derived($me?.access.grants ?? []);
 
+  // The CLI comes from this server, so it's always the same version
+  const origin = window.location.origin;
+  const cliCommand = `curl -fsSL ${origin}/cli.sh | sh`;
+  let serverVersion = $state("");
+  let cliCopied = $state(false);
+
+  async function copyCLICommand() {
+    try {
+      await navigator.clipboard.writeText(cliCommand);
+      cliCopied = true;
+      setTimeout(() => (cliCopied = false), 2000);
+    } catch {
+      // Clipboard blocked; the command stays selectable
+    }
+  }
+
   onMount(() => {
     loadKeys();
+    api.version().then((v) => (serverVersion = v.version), () => {});
     if ($me?.user) api.audit.list({ actor_id: $me.user.id, limit: 10 }).then((r) => (activity = r.events), () => {});
   });
 
@@ -329,6 +346,37 @@
       {/if}
     </div>
   </section>
+  <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 border-t pt-10">
+    <div>
+      <h2 class="section-title">Command line</h2>
+      <p class="text-sm text-muted-foreground mt-1">
+        The <code>docktrine</code> CLI for macOS and Linux, the same version as this server{serverVersion ? ` (${serverVersion})` : ""}.
+      </p>
+    </div>
+    <div class="min-w-0 space-y-3 max-w-2xl">
+      <div class="flex flex-wrap gap-2">
+        <input
+          readonly
+          value={cliCommand}
+          aria-label="CLI install command"
+          class="input h-10 font-mono text-[12.5px] flex-1 min-w-64"
+          onfocus={(e) => e.currentTarget.select()}
+        />
+        <Button class="h-10" onclick={copyCLICommand}>
+          {#if cliCopied}<Check /> Copied{:else}<Copy /> Copy{/if}
+        </Button>
+      </div>
+      <p class="text-sm text-muted-foreground">
+        Run it in a terminal, then point the CLI at this server with a key from above:
+      </p>
+      <pre class="terminal rounded-md px-5 py-4 text-[13px] overflow-x-auto">export DOCKTRINE_API_URL={origin}
+export DOCKTRINE_API_KEY=&lt;your key&gt;</pre>
+      <p class="hint mt-0">
+        When this server is upgraded, <code>docktrine update</code> brings the CLI along.
+      </p>
+    </div>
+  </section>
+
   {#if user && activity.length}
     <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 border-t pt-10">
       <div>

@@ -85,8 +85,17 @@ so adding an app never needs a new tunnel or port.
 You need a Docktrine server on your gateway ([setup guide](deploy/README.md)),
 and Go 1.23+ and Docker with `buildx` on your machine.
 
-1. **Install the CLI.** This builds macOS and Linux binaries into `dist/`; put
-   yours on your `PATH` as `docktrine`.
+1. **Install the CLI.** Your Docktrine server hands out its own CLI, the same
+   version as the server, for macOS and Linux. The command is also on your
+   Account page in the web UI:
+
+   ```sh
+   curl -fsSL https://docktrine.example.com/cli.sh | sh
+   ```
+
+   It installs `docktrine` to `/usr/local/bin` (with `sudo` if needed), or
+   `~/.local/bin` without `sudo`. When the server is upgraded, `docktrine
+   update` brings the CLI along. To build it from source instead:
 
    ```sh
    git clone https://github.com/Zeptile/docktrine.git && cd docktrine
@@ -113,7 +122,7 @@ and Go 1.23+ and Docker with `buildx` on your machine.
      dockerfile: Dockerfile
    environments:
      prod:
-       node: prd1                      # a server name in Docktrine
+       node: node1                      # a server name in Docktrine
        hostnames: [invoicer.example.com]
        port: 8080
        secrets: [DATABASE_URL]
@@ -149,6 +158,7 @@ reload, see [Development](docs/development.md).
 | [Operations](docs/operations.md) | How deploys work, backups and restores, shells |
 | [CLI reference](docs/cli.md) | Commands and their main flags |
 | [MCP server](docs/mcp.md) | Controlling Docktrine from Claude Code and other AI assistants |
+| [Releasing](docs/releasing.md) | Cutting a release, versioning, the release workflow |
 | [Gateway setup](deploy/README.md) | Installing the server, users and API keys |
 | [Server configuration](docs/server.md) | Environment variables |
 | [Development](docs/development.md) | Running locally, tests, project layout |

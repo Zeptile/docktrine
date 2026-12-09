@@ -18,7 +18,7 @@
   each hostname, with a Let's Encrypt certificate or an existing wildcard
   certificate. It removes them when the environment is destroyed. DNS must
   already point the hostnames at the gateway. A wildcard record such as
-  `*.dev.zeptile.software` covers every app.
+  `*.dev.example.com` covers every app.
 - **Zero-downtime deploys.** For single-image apps, the new container starts
   next to the old one. The old one stops only after the new one passes its
   health check and the ingress routes traffic to it. If either step fails, the
@@ -73,6 +73,21 @@ environments:
       before: upgrade          # setup (default), upgrade or never
       keep: 10
 ```
+
+## Upgrading and rolling back
+
+Back up the `data/` directory before upgrading: it holds the database, the
+secret key and the SSH keys. Docktrine migrates its database forward on
+start and can't migrate it back.
+
+So a release refuses to start on a database that a newer release has
+already opened, and says which version that was. To roll back, restore the
+`data/` backup you took before the upgrade, then run the older image. Or run
+the newer version again.
+
+Setting `DOCKTRINE_ALLOW_DOWNGRADE=true` starts it anyway, with a warning.
+Expect missing columns and errors, and keep a backup. Development builds
+never block, and never record their version.
 
 ## Shells
 

@@ -1,25 +1,85 @@
 # Running Docktrine on the gateway
 
-Docktrine runs as one container on the gateway, next to Nginx Proxy Manager.
-It reaches each node over SSH, so nodes need only Docker and an SSH user; no
-agent and no exposed Docker port. One command on a new machine sets both up
-(see [Add nodes](#6-add-nodes)).
+Docktrine runs as one container on the gateway, behind a reverse proxy with
+TLS (Nginx Proxy Manager, Caddy, Traefik...). It reaches each node over SSH,
+so nodes need only Docker and an SSH user; no agent and no exposed Docker
+port. One command on a new machine sets both up (see [Add nodes](#add-nodes)).
 
 ```
-developer CLI ──HTTPS──▶ NPM ──▶ Docktrine (gateway, 127.0.0.1:3000)
-                                    │  ssh://deploy@node
-                                    ▼
-                         node: Docker + Traefik ingress ◀── NPM proxy hosts
+developer CLI ──HTTPS──▶ reverse proxy ──▶ Docktrine (gateway, 127.0.0.1:3000)
+                                              │  ssh://docktrine@node
+                                              ▼
+                                   node: Docker + Traefik ingress ◀── proxy hosts
 ```
 
-## 1. SSH key (optional)
+## Install
+
+On the machine that will be the gateway (any Linux that Docker supports):
+
+```sh
+curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install.sh | sudo bash
+```
+
+The installer ([scripts/install-server.sh](../scripts/install-server.sh))
+asks for the URL Docktrine will have (e.g. `https://docktrine.example.com`)
+and, optionally, the registry your app images go to. It shows what it will
+do and asks before changing anything. Then it:
+
+1. installs Docker from get.docker.com if it's missing,
+2. writes `docker-compose.yml` and `.env` to `/opt/docktrine`, with the image
+   pinned to the release, `ghcr.io/zeptile/docktrine:vX.Y.Z`,
+3. starts Docktrine listening on `127.0.0.1:3000`, waits until it's healthy,
+   and prints the first API key and the next steps.
+
+Docktrine generates its secrets master key (`data/secret.key`), its SSH key
+and the first API key itself on first start.
+
+Options go after `bash -s --`, e.g.
+`curl -fsSL .../install.sh | sudo bash -s -- --url https://docktrine.example.com -y`:
+
+| Option | |
+| --- | --- |
+| `--url URL` | Where people and nodes reach Docktrine (`DOCKTRINE_URL`) |
+| `--registry HOST` | Registry for app images (`DOCKTRINE_REGISTRY`); can be set later |
+| `--dir DIR` | Install directory, default `/opt/docktrine` |
+| `--port PORT` | Port to listen on, default `3000` |
+| `--public` | Listen on every address rather than `127.0.0.1`. Without TLS in front, API keys cross the network in clear text |
+| `--version vX.Y.Z` | Install this release rather than the latest |
+| `--upgrade [vX.Y.Z]` | Upgrade an existing install (see [Upgrades and backups](#upgrades-and-backups)) |
+| `--force` | Allow going back to an older release |
+| `--image REPOSITORY` | Pull from a mirror instead of `ghcr.io/zeptile/docktrine`; the tag is the version |
+| `-y` | No questions |
+
+Running it again is safe: it never overwrites `docker-compose.yml` or
+`.env`, makes sure Docktrine is running, and offers an upgrade when there's
+a newer release. Settings live in `/opt/docktrine/.env` afterwards; edit it
+and run `docker compose up -d` there to apply.
+
+Then:
+
+1. **Put it behind your reverse proxy with TLS**, forwarding
+   `docktrine.example.com` to `http://127.0.0.1:3000` (see
+   [step 5](#5-expose-the-ui-through-a-reverse-proxy)).
+2. **Sign in** with the API key the installer printed and invite yourself
+   (see [Users and API keys](#users-and-api-keys)). Once the key is saved
+   somewhere safe, delete `data/initial-api-key`.
+3. **Install the CLI**: `curl -fsSL https://docktrine.example.com/cli.sh | sh`
+4. **[Add nodes](#add-nodes).**
+
+## Manual setup
+
+The installer does all of this; these are the steps to do it by hand, or to
+bring your own SSH key. Start from a directory holding this repository's
+`deploy/docker-compose.yml` and `deploy/.env.example`.
+
+### 1. SSH key (optional)
 
 Docktrine creates its own SSH key in `data/ssh/` on first start, and records
-the host keys of nodes that join (step 6) there, so there's nothing to set up
-for new nodes.
+the host keys of nodes that join ([Add nodes](#add-nodes)) there, so there's
+nothing to set up for new nodes.
 
 To use a key of your own instead, or to reach nodes through a jump host,
-put the key and an ssh config next to this `docker-compose.yml`:
+put the key and an ssh config next to `docker-compose.yml`:
 
 ```sh
 mkdir -p ssh data
@@ -31,10 +91,10 @@ At startup the container copies `ssh/` into place with the permissions ssh
 requires, so the files' owner and mode on the gateway don't matter. A key in
 `ssh/` wins over the generated one: it's the key new nodes are told to trust.
 
-## 2. Nodes set up by hand (optional)
+### 2. Nodes set up by hand (optional)
 
-Skip this for nodes you add with an install command (step 6). For a node
-that already has Docker, create a user Docktrine connects as:
+Skip this for nodes you add with an install command ([Add nodes](#add-nodes)).
+For a node that already has Docker, create a user Docktrine connects as:
 
 ```sh
 sudo adduser --disabled-password deploy
@@ -49,42 +109,44 @@ Record each node's host key so connections are verified (Docktrine runs ssh
 in batch mode and refuses unknown hosts):
 
 ```sh
-ssh-keyscan prd1-tor.zeptile.software >> ssh/known_hosts
+ssh-keyscan node1.example.com >> ssh/known_hosts
 ```
 
 Check the fingerprints against the nodes (`ssh-keygen -lf
 /etc/ssh/ssh_host_ed25519_key.pub` on the node). The `known_hosts` entries
-must use the names Docktrine connects with: for a `Host prd1-tor` alias in
-`ssh/config` with `HostName prd1-tor.zeptile.software`, use the HostName.
+must use the names Docktrine connects with: for a `Host node1` alias in
+`ssh/config` with `HostName node1.example.com`, use the HostName.
 
-## 3. Configure
+### 3. Configure
 
 ```sh
 cp .env.example .env
 ```
 
-Fill in `DOCKTRINE_URL` (the address the UI will have through NPM, step 5)
-and the registry and NPM settings. Keep `.env` and `data/` private:
-`data/` holds the database, the secrets master key (`secret.key`, unless
-`DOCKTRINE_SECRET_KEY` is set) and the first API key.
+Fill in `DOCKTRINE_URL` (the address the UI will have through your reverse
+proxy, step 5) and the registry settings, plus the NPM ones if Docktrine
+should create proxy hosts for apps in Nginx Proxy Manager. Keep `.env` and
+`data/` private: `data/` holds the database, the secrets master key
+(`secret.key`, unless `DOCKTRINE_SECRET_KEY` is set) and the first API key.
 
 Every node pulls images from `DOCKTRINE_REGISTRY`, and developers push to it
 with their own `docker login`. If pulling needs credentials, set
 `DOCKTRINE_REGISTRY_USER` and `DOCKTRINE_REGISTRY_PASSWORD`.
 
-## 4. Get the image and start
+### 4. Get the image and start
 
-Build it on a machine with this repository and push it to the registry:
+Releases are published as `ghcr.io/zeptile/docktrine:vX.Y.Z` (also tagged
+`X.Y` and `latest`). Pin an exact release in `.env`, so upgrades happen when
+you choose:
 
 ```sh
-IMAGE=registry.zeptile.software/docktrine:latest ./build.sh image
-docker push registry.zeptile.software/docktrine:latest
+DOCKTRINE_IMAGE=ghcr.io/zeptile/docktrine:v0.1.0
 ```
 
-Then on the gateway:
+Then:
 
 ```sh
-DOCKTRINE_IMAGE=registry.zeptile.software/docktrine:latest docker compose up -d
+docker compose up -d
 docker compose ps        # should become "healthy"
 cat data/initial-api-key # the first API key; delete the file once saved
 ```
@@ -92,27 +154,41 @@ cat data/initial-api-key # the first API key; delete the file once saved
 The first key is named "Default API key". Rename it after whoever holds it,
 then create one key per person and system (see [Users and API keys](#users-and-api-keys)).
 
-Building on the gateway itself also works (`./build.sh image` there, then
-`docker compose up -d`).
+To build the image yourself instead, from a checkout of this repository:
 
-## 5. Expose the UI through NPM
+```sh
+IMAGE=registry.example.com/docktrine:dev ./build.sh image
+docker push registry.example.com/docktrine:dev
+```
 
-Create a proxy host such as `docktrine.zeptile.software` forwarding to
-`127.0.0.1:3000`, with SSL. If NPM itself runs in Docker it can't reach the
-gateway's loopback: uncomment the `networks` section in `docker-compose.yml`
-to join NPM's network and forward to `docktrine:3000` instead.
+and set `DOCKTRINE_IMAGE` to it. Building on the gateway itself also works
+(`./build.sh image` there, with no push).
 
-Consider an NPM access list on top of the API key, since the key controls
-every node. Log streaming already disables proxy buffering
-(`X-Accel-Buffering: no`), so it works through NPM unchanged.
+### 5. Expose the UI through a reverse proxy
 
-## 6. Add nodes
+Docktrine listens on `127.0.0.1:3000` (`DOCKTRINE_LISTEN` in `.env`), so
+put a reverse proxy with TLS in front of it:
+
+- **Nginx Proxy Manager**: a proxy host such as `docktrine.example.com`
+  forwarding to `127.0.0.1:3000`, with SSL. If NPM itself runs in Docker it
+  can't reach the gateway's loopback: uncomment the `networks` section in
+  `docker-compose.yml` to join NPM's network and forward to
+  `docktrine:3000` instead.
+- **Caddy**: `docktrine.example.com { reverse_proxy 127.0.0.1:3000 }`
+- **Traefik**: a router for `docktrine.example.com` with a service URL of
+  `http://127.0.0.1:3000` (or join its network, as for NPM).
+
+Consider an access list or IP allowlist on top of the API key, since the key
+controls every node. Log streaming already disables proxy buffering
+(`X-Accel-Buffering: no`), so it works through Nginx unchanged.
+
+## Add nodes
 
 In the UI, open **Servers → Add server**, optionally name the node, and copy
 the command it shows. Run it on the new machine:
 
 ```sh
-curl -fsSL https://docktrine.zeptile.software/join/dkj_... | sudo bash
+curl -fsSL https://docktrine.example.com/join/dkj_... | sudo bash
 ```
 
 The script ([scripts/install-node.sh](../scripts/install-node.sh)) shows what
@@ -141,7 +217,7 @@ once, for an hour. If something fails, such as a firewall
 blocking SSH from the gateway, the script says what to fix; run the same
 command again afterwards. Script options go after `bash -s --`, e.g.
 `curl -fsSL .../join/dkj_... | sudo bash -s -- --no-firewall`. Docktrine must be able to reach the node's SSH
-port, and NPM the ingress port. When the gateway reaches the node at an
+port, and your reverse proxy the ingress port. When the gateway reaches the node at an
 address the node can't see (a VPN or a jump host), set it under **Advanced**,
 or pass `--address` to the script.
 
@@ -149,22 +225,22 @@ From the CLI, `docktrine servers join [name]` prints the same command.
 
 ### Adding a node by hand
 
-For a node prepared as in step 2:
+For a node prepared as in [step 2](#2-nodes-set-up-by-hand-optional):
 
 ```sh
-export DOCKTRINE_API_URL=https://docktrine.zeptile.software
+export DOCKTRINE_API_URL=https://docktrine.example.com
 export DOCKTRINE_API_KEY=<key>
 
-docktrine servers add --name prd1-tor --host ssh://deploy@prd1-tor \
+docktrine servers add --name node1 --host ssh://deploy@node1 \
   --ingress-host <host> --ingress-port <port>
-docktrine servers health prd1-tor
-docktrine servers ingress prd1-tor --port 8880
+docktrine servers health node1
+docktrine servers ingress node1 --port 8880
 ```
 
 - `--host` uses the name from `ssh/config` (or the real hostname).
 - `servers ingress` starts Traefik on the node, listening on `--port`. Add
   `--bind 127.0.0.1` when the gateway reaches the node through an SSH tunnel.
-- `--ingress-host`/`--ingress-port` are where NPM on the gateway reaches that
+- `--ingress-host`/`--ingress-port` are where the proxy on the gateway reaches that
   Traefik port: the node's address directly, or the gateway end of the
   node's tunnel. One tunnel per node covers every app on it.
 
@@ -201,14 +277,48 @@ keys. Until someone can sign in with a password, the last key can't be
 revoked.
 
 If you're locked out, from a shell on the gateway either make yourself an
-admin (prints a fresh invite link) or create an admin key:
+admin (prints a fresh invite link) or create an admin key, from the
+install directory (`/opt/docktrine` with the installer):
 
 ```sh
-docker compose exec docktrine /app/docktrine-api invite zeptile
-docker compose exec docktrine /app/docktrine-api create-key zeptile
+docker compose exec docktrine /app/docktrine-api invite alex
+docker compose exec docktrine /app/docktrine-api create-key alex
 ```
 
 ## Upgrades and backups
+
+With the installer:
+
+```sh
+curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install.sh | sudo bash -s -- --upgrade
+```
+
+`--upgrade v0.5.0` picks the release (add `--dir` if you installed
+elsewhere). It pulls the new image, stops Docktrine briefly to back up
+`data/` and `.env` to `backups/data-<old version>-<time>.tar.gz`, points
+`DOCKTRINE_IMAGE` at the new release and waits for it to be healthy.
+Re-running the installer without `--upgrade` offers the upgrade too.
+
+It won't go back to an older release without `--force`, and going back
+needs the backup: a release refuses a database that a newer one has opened.
+`--upgrade v0.4.0 --force` restores `data/` from the newest
+`backups/data-v0.4.0-*` backup, so whatever changed since that upgrade
+(deploys, users, keys, secrets) is lost; the current state is backed up
+first. Without such a backup it stops and says what to do.
+
+To roll back an upgrade that failed (the installer prints these commands):
+
+```sh
+cd /opt/docktrine
+docker compose down
+mv data data.failed
+tar -xzf backups/data-v0.4.0-20260101-120000.tar.gz   # data/ and .env, with the old DOCKTRINE_IMAGE
+docker compose up -d
+```
+
+By hand: back up `data/` and `.env` (stop Docktrine first for a consistent
+copy of the database), set `DOCKTRINE_IMAGE` in `.env` to the new release,
+then:
 
 ```sh
 docker compose pull && docker compose up -d

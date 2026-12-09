@@ -692,6 +692,9 @@ const json = (method: string, body?: unknown): RequestInit => ({
 });
 
 export const api = {
+  // The server's version, and the oldest CLI that works with it
+  version: (): Promise<{ version: string; commit: string; min_cli: string }> => request("/version"),
+
   auth: {
     status: (): Promise<{ has_users: boolean }> => request("/auth/status"),
     login: (username: string, password: string): Promise<User> =>

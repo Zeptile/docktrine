@@ -11,13 +11,14 @@ import (
 	"github.com/Zeptile/docktrine/cmd/api/handlers"
 	"github.com/Zeptile/docktrine/cmd/api/mcp"
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
-	_ "github.com/Zeptile/docktrine/docs"
+	"github.com/Zeptile/docktrine/docs"
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/secrets"
+	"github.com/Zeptile/docktrine/internal/version"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/swagger"
 	_ "github.com/mattn/go-sqlite3"
@@ -29,11 +30,18 @@ import (
 // @host localhost:3000
 // @BasePath /
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version") {
+		fmt.Println(version.String())
+		return
+	}
+
 	logger.Init()
+	logger.Info("Docktrine " + version.String())
+	docs.SwaggerInfo.Version = version.Version
 
 	db, err := database.NewDatabaseConnection()
 	if err != nil {
-		logger.Fatal(err, "Failed to initialize database")
+		logger.Fatal(err, "Failed to open the database")
 	}
 	defer db.Close()
 
@@ -94,6 +102,10 @@ func main() {
 
 	app := fiber.New()
 
+	// Every response says which version answered, so the CLI can tell when
+	// it's out of step
+	app.Use(middleware.Version())
+
 	// Unauthenticated liveness check for container health checks, ahead of
 	// the request logger so it doesn't log every probe
 	app.Get("/healthz", func(c *fiber.Ctx) error {
@@ -129,10 +141,18 @@ func main() {
 	app.Get("/api/join/:token", handler.JoinInfo)
 	app.Post("/api/join/:token", handler.Join)
 
+	// The CLI, built with the server so they always match, and the script
+	// that installs it: `curl -fsSL <url>/cli.sh | sh`. The version is in
+	// every response's header anyway, so it needs no key either.
+	cli := handlers.NewCLIFiles(handlers.CLIDir())
+	app.Get("/cli.sh", cli.InstallScript)
+	app.Get("/cli/:file", cli.Binary)
+	app.Get("/api/version", handlers.GetVersion)
+
 	// MCP clients (Claude Code, editors) control Docktrine through the same
 	// routes as below, authenticated by API key only; see cmd/api/mcp
 	if os.Getenv("DOCKTRINE_MCP") != "false" {
-		app.All("/mcp", mcp.New(db, app, "1.0").Handler())
+		app.All("/mcp", mcp.New(db, app, version.Version).Handler())
 	}
 
 	api := app.Group("/api", func(c *fiber.Ctx) error {

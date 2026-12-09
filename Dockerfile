@@ -16,6 +16,30 @@ COPY web/ ./
 
 RUN npm run build
 
+# The CLI the server hands out (/cli.sh, `docktrine update`), from the same
+# source and version as the API. It has no cgo, so it cross-compiles
+# natively instead of under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS cli-builder
+
+WORKDIR /app
+
+COPY go.mod go.sum ./
+
+RUN go mod download
+
+COPY . .
+
+ARG VERSION=dev
+ARG COMMIT=
+
+# Same targets as `./build.sh cli`
+RUN for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
+        os=${target%/*}; arch=${target#*/}; \
+        CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+            -ldflags="-s -w -X github.com/Zeptile/docktrine/internal/version.Version=${VERSION} -X github.com/Zeptile/docktrine/internal/version.Commit=${COMMIT}" \
+            -o /cli/docktrine-$os-$arch ./cmd/cli || exit 1; \
+    done
+
 FROM golang:1.23-alpine AS builder
 
 RUN apk add --no-cache gcc musl-dev sqlite-dev
@@ -33,10 +57,21 @@ COPY . .
 
 RUN swag init -g cmd/api/main.go
 
-RUN CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="-s -w" -o /docktrine-api ./cmd/api
+# .git isn't in the build context: build.sh and the release workflow pass
+# the version from `git describe`
+ARG VERSION=dev
+ARG COMMIT=
+
+RUN CGO_ENABLED=1 GOOS=linux go build -trimpath \
+    -ldflags="-s -w -X github.com/Zeptile/docktrine/internal/version.Version=${VERSION} -X github.com/Zeptile/docktrine/internal/version.Commit=${COMMIT}" \
+    -o /docktrine-api ./cmd/api
 
 # Same Alpine release as the builder, so the cgo binary's musl matches
 FROM alpine:3.22
+
+ARG VERSION=dev
+LABEL org.opencontainers.image.source="https://github.com/Zeptile/docktrine" \
+      org.opencontainers.image.version="${VERSION}"
 
 # docker CLI + compose plugin: compose deploys shell out to `docker compose`
 # openssh-client: ssh:// nodes, for both the Docker API and compose
@@ -56,6 +91,7 @@ WORKDIR /app
 
 COPY --from=builder /docktrine-api /app/docktrine-api
 COPY --from=web-builder /web/dist /app/web/dist
+COPY --from=cli-builder /cli /app/cli
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /app/data
 
