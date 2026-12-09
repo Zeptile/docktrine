@@ -17,5 +17,6 @@ on a gateway, see [deploy/README.md](../deploy/README.md).
 | `DOCKTRINE_UPDATE_INTERVAL` | How often to check environments for updates, e.g. `12h`. Defaults to `6h`; `off` leaves only the checks you ask for. |
 | `DOCKTRINE_MCP` | Set to `false` to turn off the [MCP server](mcp.md) at `/mcp`. On by default; it only accepts API keys. |
 | `DOCKTRINE_BACKUPS_DIR` | Where nodes keep backups of volumes. Defaults to `/var/lib/docktrine/backups`. |
+| `DOCKTRINE_AUDIT_RETENTION_DAYS` | How long the [audit log](access.md#audit-log) keeps entries. Defaults to `365`; `0` keeps everything. |
 | `DOCKTRINE_BACKUPS_KEEP` | How many backups each environment keeps, unless it sets its own. Defaults to `5`. |
 | `PORT` | Port the API and UI listen on. Defaults to `3000`. |

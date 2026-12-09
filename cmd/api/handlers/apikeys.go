@@ -6,6 +6,7 @@ import (
 	"strconv"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/gofiber/fiber/v2"
@@ -25,7 +26,7 @@ type apiKeyNameRequest struct {
 // nil for admins, who manage every key.
 func ownKeysOnly(c *fiber.Ctx) *int64 {
 	p := middleware.GetPrincipal(c)
-	if database.RoleAtLeast(p.Role(), database.RoleAdmin) {
+	if p.CanGlobally(access.KeysManage) {
 		return nil
 	}
 	return p.UserID()
@@ -43,6 +44,10 @@ func (h *Handler) keyParam(c *fiber.Ctx) (*database.APIKey, error) {
 	}
 	if own := ownKeysOnly(c); key == nil || (own != nil && (key.UserID == nil || *key.UserID != *own)) {
 		return nil, c.Status(404).JSON(fiber.Map{"error": "API key not found"})
+	}
+	middleware.AuditTarget(c, "key:"+key.Name)
+	if key.Owner != "" {
+		middleware.AuditDetail(c, "owner", key.Owner)
 	}
 	return key, nil
 }
@@ -93,6 +98,7 @@ func (h *Handler) CreateAPIKey(c *fiber.Ctx) error {
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
+	middleware.AuditTarget(c, "key:"+body.Name)
 
 	key, err := h.db.CreateAPIKey(body.Name, middleware.GetPrincipal(c).UserID())
 	if errors.Is(err, database.ErrAPIKeyNameTaken) {

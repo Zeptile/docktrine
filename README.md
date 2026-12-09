@@ -11,7 +11,7 @@
 ![Svelte](https://img.shields.io/badge/UI-Svelte_5-FF3E00?logo=svelte&logoColor=white)
 ![Docker](https://img.shields.io/badge/runs_on-Docker-2496ED?logo=docker&logoColor=white)
 
-[Quick start](#quick-start) · [Run locally](#run-locally) · [docktrine.yaml](docs/manifest.md) · [CLI](docs/cli.md) · [Gateway setup](deploy/README.md)
+[Quick start](#quick-start) · [Run locally](#run-locally) · [docktrine.yaml](docs/manifest.md) · [CLI](docs/cli.md) · [Access](docs/access.md) · [Gateway setup](deploy/README.md)
 
 </div>
 
@@ -60,7 +60,7 @@ docktrine rollback prod
 - **App launcher** for Sentry, Plausible, Uptime Kuma and
   [more](docs/launching.md), or any container image or compose file.
 - **Update checks** for new commits and image tags.
-- **Web UI** with history, logs, rollbacks, user roles, and logged shells
+- **Web UI** with history, logs, rollbacks, [scoped access, teams and an audit log](docs/access.md), and logged shells
   into containers and servers.
 
 ## How it works

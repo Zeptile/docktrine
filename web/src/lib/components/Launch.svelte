@@ -707,7 +707,7 @@
   {/if}
 {/snippet}
 
-{#if !$can("deployer")}
+{#if !$can("apps.deploy")}
   <Alert>Launching apps needs the deployer role.</Alert>
 {:else if loadError}
   <Alert>{loadError}</Alert>

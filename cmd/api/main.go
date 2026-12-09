@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
 	"strings"
@@ -11,6 +12,7 @@ import (
 	"github.com/Zeptile/docktrine/cmd/api/mcp"
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	_ "github.com/Zeptile/docktrine/docs"
+	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/logger"
@@ -80,7 +82,7 @@ func main() {
 	deployer.StartUpdateChecks(context.Background(), deploy.UpdateIntervalFromEnv())
 
 	app := fiber.New()
-	
+
 	// Unauthenticated liveness check for container health checks, ahead of
 	// the request logger so it doesn't log every probe
 	app.Get("/healthz", func(c *fiber.Ctx) error {
@@ -94,9 +96,13 @@ func main() {
 
 	// Serve static files from the web/dist directory for the UI
 	app.Static("/", "./web/dist")
-	
+
 	handler := handlers.NewHandler(db, deployer, box)
 	handler.StartShellJanitor(context.Background())
+	handler.StartAuditRetention(context.Background())
+
+	// Every change, sign-in and refusal under /api goes to the audit log
+	app.Use("/api", middleware.Auditor(db))
 
 	// Signing in, and accepting an invite, happen before there's a session
 	auth := app.Group("/api/auth")
@@ -119,102 +125,142 @@ func main() {
 		return middleware.Auth(db)(c)
 	})
 
-	// Reading needs any role; changing apps and containers needs deployer;
-	// servers and users need admin
-	canDeploy := middleware.Require(database.RoleDeployer)
-	isAdmin := middleware.Require(database.RoleAdmin)
+	// Permissions are checked per route, on what the route touches: an
+	// environment, a container (through its app labels) or a server. See
+	// internal/access for the model.
+	act := middleware.Act
+	need := middleware.Need
+	onEnv := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.EnvResource) }
+	onAppPath := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.AppPathResource) }
+	onServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ServerResource) }
+	onContainer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ContainerResource) }
+	onQueryServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.QueryServerResource) }
+	manageAccess := need(access.UsersManage)
 
 	logger.Info("Setting up routes...")
 	api.Get("/swagger/*", swagger.HandlerDefault)
 
 	api.Get("/me", handler.GetMe)
-	api.Patch("/me", handler.UpdateMe)
+	api.Patch("/me", act("account.update", ""), handler.UpdateMe)
 	api.Put("/me/password", handler.ChangePassword)
 
-	users := api.Group("/users", isAdmin)
-	users.Get("/", handler.ListUsers)
-	users.Post("/", handler.CreateUser)
-	users.Patch("/:id", handler.UpdateUser)
-	users.Delete("/:id", handler.DeleteUser)
-	users.Post("/:id/reset", handler.ResetUser)
+	// Reference data for the access pages
+	api.Get("/permissions", handler.ListPermissions)
+	api.Get("/roles", handler.ListRoles)
+
+	users := api.Group("/users")
+	users.Get("/", manageAccess, handler.ListUsers)
+	users.Post("/", act("user.invite", ""), manageAccess, handler.CreateUser)
+	users.Get("/:id", manageAccess, handler.GetUser)
+	users.Patch("/:id", act("user.update", "user"), manageAccess, handler.UpdateUser)
+	users.Delete("/:id", act("user.delete", "user"), manageAccess, handler.DeleteUser)
+	users.Post("/:id/reset", act("user.reset_password", "user"), manageAccess, handler.ResetUser)
+	users.Post("/:id/suspend", act("user.suspend", "user"), manageAccess, handler.SuspendUser)
+	users.Post("/:id/reinstate", act("user.reinstate", "user"), manageAccess, handler.ReinstateUser)
+	users.Post("/:id/grants", act("grant.add", "user"), manageAccess, handler.AddUserGrant)
+	api.Delete("/grants/:id", act("grant.remove", ""), manageAccess, handler.DeleteGrant)
+
+	teams := api.Group("/teams")
+	teams.Get("/", manageAccess, handler.ListTeams)
+	teams.Post("/", act("team.create", ""), manageAccess, handler.CreateTeam)
+	teams.Patch("/:id", act("team.update", "team"), manageAccess, handler.UpdateTeam)
+	teams.Delete("/:id", act("team.delete", "team"), manageAccess, handler.DeleteTeam)
+	teams.Post("/:id/members", act("team.member_add", "team"), manageAccess, handler.AddTeamMember)
+	teams.Delete("/:id/members/:user", act("team.member_remove", "team"), manageAccess, handler.RemoveTeamMember)
+	teams.Post("/:id/grants", act("grant.add", "team"), manageAccess, handler.AddTeamGrant)
+
+	roles := api.Group("/roles")
+	roles.Post("/", act("role.create", ""), manageAccess, handler.CreateRole)
+	roles.Put("/:id", act("role.update", "role"), manageAccess, handler.UpdateRole)
+	roles.Delete("/:id", act("role.delete", "role"), manageAccess, handler.DeleteRole)
+
+	// Everyone can read their own events; audit.view reads everyone's
+	audit := api.Group("/audit")
+	audit.Get("/", handler.ListAudit)
+	audit.Get("/export", handler.ExportAudit)
+	audit.Get("/stats", need(access.AuditView), handler.AuditStats)
+	audit.Get("/verify", need(access.AuditView), handler.VerifyAudit)
 
 	containers := api.Group("/containers")
+	// Filtered to the containers the principal can see
 	containers.Get("/", handler.ListContainers)
-	containers.Post("/start/:id", canDeploy, handler.StartContainer)
-	containers.Post("/stop/:id", canDeploy, handler.StopContainer)
-	containers.Get("/:id", handler.GetContainer)
-	containers.Post("/restart/:id", canDeploy, handler.RestartContainer)
-	containers.Post("/create", canDeploy, handler.CreateContainer)
-	// A WebSocket; a shell in a container needs deployer, one on the node
-	// is root on the host and needs admin
-	containers.Get("/:id/shell", canDeploy, handler.ShellUpgrade, handler.ContainerShell())
+	containers.Post("/start/:id", act("container.start", "container"), onContainer(access.ContainersControl), handler.StartContainer)
+	containers.Post("/stop/:id", act("container.stop", "container"), onContainer(access.ContainersControl), handler.StopContainer)
+	containers.Get("/:id", onContainer(access.ContainersView), handler.GetContainer)
+	containers.Post("/restart/:id", act("container.restart", "container"), onContainer(access.ContainersControl), handler.RestartContainer)
+	containers.Post("/create", act("container.create", ""), onQueryServer(access.ContainersCreate), handler.CreateContainer)
+	// A WebSocket; the socket handler checks the permission again, on the
+	// container's app as well as its server
+	containers.Get("/:id/shell", onContainer(access.ContainersShell), handler.ShellUpgrade, handler.ContainerShell())
 
 	servers := api.Group("/servers")
 	servers.Get("/", handler.ListServers)
-	servers.Get("/:name", handler.GetServer)
-	servers.Post("/", isAdmin, handler.CreateServer)
-	servers.Put("/:name", isAdmin, handler.UpdateServer)
-	servers.Delete("/:name", isAdmin, handler.DeleteServer)
-	servers.Get("/:name/health", handler.ServerHealth)
-	servers.Post("/:name/ingress", isAdmin, handler.InstallIngress)
-	servers.Post("/:name/prune", isAdmin, handler.PruneServer)
-	servers.Get("/:name/shell", isAdmin, handler.ShellUpgrade, handler.NodeShell())
+	servers.Get("/:name", handler.ServerVisible, handler.GetServer)
+	servers.Post("/", act("server.create", ""), need(access.ServersManage), handler.CreateServer)
+	servers.Put("/:name", act("server.update", "server"), onServer(access.ServersManage), handler.UpdateServer)
+	servers.Delete("/:name", act("server.delete", "server"), onServer(access.ServersManage), handler.DeleteServer)
+	servers.Get("/:name/health", handler.ServerVisible, handler.ServerHealth)
+	servers.Post("/:name/ingress", act("server.ingress_install", "server"), onServer(access.ServersManage), handler.InstallIngress)
+	servers.Post("/:name/prune", act("server.prune", "server"), onServer(access.ServersManage), handler.PruneServer)
+	servers.Get("/:name/shell", onServer(access.ServersShell), handler.ShellUpgrade, handler.NodeShell())
 
 	api.Get("/config", handler.GetConfig)
 
-	// Everyone manages their own keys; admins manage all of them
+	// Everyone manages their own keys; keys.manage manages all of them
 	keys := api.Group("/keys")
 	keys.Get("/", handler.ListAPIKeys)
-	keys.Post("/", handler.CreateAPIKey)
-	keys.Patch("/:id", handler.RenameAPIKey)
-	keys.Delete("/:id", handler.RevokeAPIKey)
+	keys.Post("/", act("key.create", ""), handler.CreateAPIKey)
+	keys.Patch("/:id", act("key.rename", "key"), handler.RenameAPIKey)
+	keys.Delete("/:id", act("key.revoke", "key"), handler.RevokeAPIKey)
 
 	deployments := api.Group("/deployments")
 	deployments.Get("/", handler.ListDeployments)
-	deployments.Post("/", canDeploy, handler.CreateDeployment)
+	// The deploy target comes from the body; the handler checks it
+	deployments.Post("/", act("env.deploy", ""), middleware.NeedAnywhere(access.AppsDeploy), handler.CreateDeployment)
 	deployments.Get("/:id", handler.GetDeployment)
 
 	// Reading a stack or image for the launch form fetches from URLs the
-	// user gives, so it takes the same role as deploying
-	api.Post("/stacks/inspect", canDeploy, handler.InspectStack)
-	api.Get("/images/inspect", canDeploy, handler.InspectImage)
-	api.Post("/launch/preflight", canDeploy, handler.Preflight)
-	api.Get("/catalog", canDeploy, handler.ListCatalog)
+	// user gives, so it takes the same permission as deploying (anywhere)
+	canDeploySomewhere := middleware.NeedAnywhere(access.AppsDeploy)
+	api.Post("/stacks/inspect", act("launch.inspect_stack", ""), canDeploySomewhere, handler.InspectStack)
+	api.Get("/images/inspect", canDeploySomewhere, handler.InspectImage)
+	api.Post("/launch/preflight", act("launch.preflight", ""), canDeploySomewhere, handler.Preflight)
+	api.Get("/catalog", canDeploySomewhere, handler.ListCatalog)
 
 	apps := api.Group("/apps")
 	apps.Get("/", handler.ListApps)
-	apps.Get("/:app/:env", handler.GetAppEnvironment)
-	apps.Delete("/:app/:env", canDeploy, handler.DestroyEnvironment)
-	apps.Get("/:app/:env/logs", handler.GetAppLogs)
-	apps.Post("/:app/:env/rollback", canDeploy, handler.RollbackEnvironment)
-	// Checking reaches registries and forges, so it takes the same role as
-	// the update it leads to
-	apps.Post("/:app/:env/update", canDeploy, handler.UpdateEnvironment)
-	apps.Post("/:app/:env/update/check", canDeploy, handler.CheckUpdates)
-	apps.Get("/:app/:env/secrets", handler.ListSecrets)
-	apps.Put("/:app/:env/secrets", canDeploy, handler.SetSecrets)
-	apps.Delete("/:app/:env/secrets/:key", canDeploy, handler.DeleteSecret)
-	apps.Get("/:app/:env/backups", handler.ListBackups)
-	apps.Post("/:app/:env/backups", canDeploy, handler.CreateBackup)
-	apps.Post("/:app/:env/backups/:id/restore", canDeploy, handler.RestoreBackup)
-	apps.Delete("/:app/:env/backups/:id", canDeploy, handler.DeleteBackup)
-	
+	apps.Get("/:app/:env", onEnv(access.AppsView), handler.GetAppEnvironment)
+	apps.Delete("/:app/:env", act("env.destroy", "env"), onEnv(access.AppsDestroy), handler.DestroyEnvironment)
+	apps.Get("/:app/:env/logs", onEnv(access.AppsView), handler.GetAppLogs)
+	apps.Post("/:app/:env/rollback", act("env.rollback", "env"), onEnv(access.AppsDeploy), handler.RollbackEnvironment)
+	// Checking reaches registries and forges, so it takes the same
+	// permission as the update it leads to
+	apps.Post("/:app/:env/update", act("env.update", "env"), onEnv(access.AppsDeploy), handler.UpdateEnvironment)
+	apps.Post("/:app/:env/update/check", act("env.update_check", "env"), onEnv(access.AppsDeploy), handler.CheckUpdates)
+	apps.Get("/:app/:env/secrets", onAppPath(access.AppsView), handler.ListSecrets)
+	apps.Put("/:app/:env/secrets", act("secret.set", "env"), onAppPath(access.SecretsWrite), handler.SetSecrets)
+	apps.Delete("/:app/:env/secrets/:key", act("secret.delete", "env"), onAppPath(access.SecretsWrite), handler.DeleteSecret)
+	apps.Get("/:app/:env/backups", onEnv(access.AppsView), handler.ListBackups)
+	apps.Post("/:app/:env/backups", act("backup.create", "env"), onEnv(access.BackupsManage), handler.CreateBackup)
+	apps.Post("/:app/:env/backups/:id/restore", act("backup.restore", "env"), onEnv(access.BackupsManage), handler.RestoreBackup)
+	apps.Delete("/:app/:env/backups/:id", act("backup.delete", "env"), onEnv(access.BackupsManage), handler.DeleteBackup)
+
 	api.All("/*", func(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{
 			"error": "Not found",
 		})
 	})
-	
+
 	// Catch-all route for SPA (must be last)
 	app.Get("/*", func(c *fiber.Ctx) error {
 		return c.SendFile("./web/dist/index.html")
 	})
-	
+
 	port := os.Getenv("PORT")
 	if port == "" {
 		port = "3000"
 	}
-	
+
 	logger.Info("Starting server on :" + port)
 	logger.Info("UI available at: http://localhost:" + port)
 	logger.Info("API documentation at: http://localhost:" + port + "/api/swagger/")
@@ -227,21 +273,32 @@ func main() {
 // needed or resetting their password if they exist.
 func inviteAdmin(db *database.DB, username string) {
 	var token string
+	admin := database.NewGrant{Role: access.RoleAdmin, Scope: "*"}
 	u, err := db.GetUserByUsername(username)
 	if err == nil && u == nil {
-		u, token, err = db.CreateUser(username, "", database.RoleAdmin)
+		u, token, err = db.CreateUser(username, "", []database.NewGrant{admin}, nil, "command line")
 	} else if err == nil {
-		// Recovery: whoever has a shell on the server can make anyone admin
-		if _, err = db.UpdateUser(u.ID, u.DisplayName, database.RoleAdmin); err == nil {
+		// Recovery: whoever has a shell on the server can make anyone admin,
+		// and lift their suspension
+		if _, err = db.AddGrant(&u.ID, nil, admin, "command line"); errors.Is(err, database.ErrGrantExists) {
+			err = nil
+		}
+		if err == nil {
+			_, err = db.ReinstateUser(u.ID)
+		}
+		if err == nil {
 			token, err = db.ResetUserPassword(u.ID)
 		}
-		u.Role = database.RoleAdmin
 	}
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "error:", err)
 		os.Exit(1)
 	}
-	fmt.Fprintf(os.Stderr, "Open this in the next %d days to choose a password for %s (%s):\n",
-		int(database.InviteLifetime.Hours()/24), u.Username, u.Role)
+	db.RecordAudit(&database.AuditEvent{
+		Actor: "command line", Via: "system", Action: "user.admin_invite",
+		Target: "user:" + u.Username, Outcome: database.AuditOK,
+	})
+	fmt.Fprintf(os.Stderr, "Open this in the next %d days to choose a password for %s (admin):\n",
+		int(database.InviteLifetime.Hours()/24), u.Username)
 	fmt.Println("https://<docktrine host>/#/invite/" + token)
 }

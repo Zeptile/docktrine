@@ -1,9 +1,8 @@
 package handlers
 
 import (
-	"errors"
 	"fmt"
-	"strconv"
+	"strings"
 	"sync"
 	"time"
 
@@ -108,12 +107,19 @@ func (h *Handler) AuthStatus(c *fiber.Ctx) error {
 // @Failure 429 {object} interface{}
 // @Router /auth/login [post]
 func (h *Handler) Login(c *fiber.Ctx) error {
-	if logins.blocked(c.IP()) {
-		return c.Status(429).JSON(fiber.Map{"error": "Too many failed sign-ins; try again in 15 minutes"})
-	}
 	var body loginRequest
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
+	}
+	attempted := strings.ToLower(strings.TrimSpace(body.Username))
+	if len(attempted) > 64 {
+		attempted = attempted[:64]
+	}
+	middleware.AuditActor(c, attempted)
+	middleware.Audit(c, "auth.login", "user:"+attempted)
+	if logins.blocked(c.IP()) {
+		middleware.AuditAction(c, "auth.login_blocked")
+		return c.Status(429).JSON(fiber.Map{"error": "Too many failed sign-ins; try again in 15 minutes"})
 	}
 	u, err := h.db.CheckPassword(body.Username, body.Password)
 	if err != nil {
@@ -121,8 +127,14 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	}
 	if u == nil {
 		logins.fail(c.IP())
+		middleware.AuditAction(c, "auth.login_failed")
 		return c.Status(401).JSON(fiber.Map{"error": "Wrong username or password"})
 	}
+	if u.SuspendedAt != nil {
+		middleware.AuditAction(c, "auth.suspended_refused")
+		return c.Status(403).JSON(fiber.Map{"error": "Your account is suspended. Ask an admin to reinstate it."})
+	}
+	c.Locals("principal", &middleware.Principal{User: u})
 	logger.Info(fmt.Sprintf("%s signed in from %s", u.Username, c.IP()))
 	return h.signIn(c, u)
 }
@@ -135,6 +147,10 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 // @Router /auth/logout [post]
 func (h *Handler) Logout(c *fiber.Ctx) error {
 	if token := c.Cookies(middleware.SessionCookie); token != "" {
+		if _, u, err := h.db.AuthenticateSession(token); err == nil && u != nil {
+			c.Locals("principal", &middleware.Principal{User: u})
+			middleware.Audit(c, "auth.logout", "user:"+u.Username)
+		}
 		if err := h.db.DeleteSession(token); err != nil {
 			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 		}
@@ -179,6 +195,19 @@ func (h *Handler) AcceptInvite(c *fiber.Ctx) error {
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
+	middleware.Audit(c, "auth.invite_accept", "")
+	pending, err := h.db.GetUserByInvite(c.Params("token"))
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if pending == nil {
+		return c.Status(404).JSON(fiber.Map{"error": "This invite link has expired or was already used. Ask an admin for a new one."})
+	}
+	middleware.AuditActor(c, pending.Username)
+	middleware.AuditTarget(c, "user:"+pending.Username)
+	if pending.SuspendedAt != nil {
+		return c.Status(403).JSON(fiber.Map{"error": "This account is suspended. Ask an admin to reinstate it."})
+	}
 	u, err := h.db.AcceptInvite(c.Params("token"), body.Password)
 	if err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
@@ -186,6 +215,7 @@ func (h *Handler) AcceptInvite(c *fiber.Ctx) error {
 	if u == nil {
 		return c.Status(404).JSON(fiber.Map{"error": "This invite link has expired or was already used. Ask an admin for a new one."})
 	}
+	c.Locals("principal", &middleware.Principal{User: u})
 	logger.Info(fmt.Sprintf("%s accepted their invite", u.Username))
 	return h.signIn(c, u)
 }
@@ -199,7 +229,14 @@ func (h *Handler) AcceptInvite(c *fiber.Ctx) error {
 // @Router /me [get]
 func (h *Handler) GetMe(c *fiber.Ctx) error {
 	p := middleware.GetPrincipal(c)
-	result := fiber.Map{"user": p.User, "role": p.Role(), "via": "session"}
+	result := fiber.Map{
+		"user": p.User,
+		// The broadest built-in role held everywhere, or "custom"
+		"role":        p.Access.Summary(),
+		"access":      p.Access,
+		"permissions": p.Access.Permissions(),
+		"via":         "session",
+	}
 	if p.Key != nil {
 		result["via"] = "key"
 		result["key_name"] = p.Key.Name
@@ -225,7 +262,7 @@ func (h *Handler) UpdateMe(c *fiber.Ctx) error {
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
-	if _, err := h.db.UpdateUser(p.User.ID, body.DisplayName, p.User.Role); err != nil {
+	if _, err := h.db.UpdateUser(p.User.ID, body.DisplayName); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
 	u, err := h.db.GetUser(p.User.ID)
@@ -254,152 +291,9 @@ func (h *Handler) ChangePassword(c *fiber.Ctx) error {
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
+	middleware.Audit(c, "account.password_change", "user:"+p.User.Username)
 	if err := h.db.ChangePassword(p.User.ID, body.Current, body.New, p.SessionID); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
-	return c.SendStatus(204)
-}
-
-type userRequest struct {
-	Username    string `json:"username"`
-	DisplayName string `json:"display_name"`
-	Role        string `json:"role"`
-}
-
-type invitedUser struct {
-	*database.User
-	// InviteToken goes in the link the new user opens: /#/invite/<token>
-	InviteToken string `json:"invite_token"`
-}
-
-func userIDParam(c *fiber.Ctx) (int64, error) {
-	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
-	if err != nil || id < 1 {
-		return 0, c.Status(400).JSON(fiber.Map{"error": "invalid user id"})
-	}
-	return id, nil
-}
-
-// ListUsers godoc
-// @Summary List users
-// @Tags users
-// @Produce json
-// @Success 200 {array} database.User
-// @Router /users [get]
-func (h *Handler) ListUsers(c *fiber.Ctx) error {
-	users, err := h.db.ListUsers()
-	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
-	}
-	return c.JSON(users)
-}
-
-// CreateUser godoc
-// @Summary Invite a user
-// @Description Returns an invite token, valid for 7 days, for the user to choose a password
-// @Tags users
-// @Accept json
-// @Produce json
-// @Param body body userRequest true "New user"
-// @Success 201 {object} invitedUser
-// @Router /users [post]
-func (h *Handler) CreateUser(c *fiber.Ctx) error {
-	var body userRequest
-	if err := c.BodyParser(&body); err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
-	}
-	u, token, err := h.db.CreateUser(body.Username, body.DisplayName, body.Role)
-	if errors.Is(err, database.ErrUsernameTaken) {
-		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
-	}
-	if err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
-	}
-	logger.Info(fmt.Sprintf("User %s (%s) invited by %s", u.Username, u.Role, createdBy(c)))
-	return c.Status(201).JSON(invitedUser{User: u, InviteToken: token})
-}
-
-// UpdateUser godoc
-// @Summary Change a user's name or role
-// @Tags users
-// @Accept json
-// @Produce json
-// @Param id path int true "User id"
-// @Success 200 {object} database.User
-// @Router /users/{id} [patch]
-func (h *Handler) UpdateUser(c *fiber.Ctx) error {
-	id, err := userIDParam(c)
-	if id == 0 {
-		return err
-	}
-	var body userRequest
-	if err := c.BodyParser(&body); err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
-	}
-	found, err := h.db.UpdateUser(id, body.DisplayName, body.Role)
-	if errors.Is(err, database.ErrLastAdmin) {
-		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
-	}
-	if err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
-	}
-	if !found {
-		return c.Status(404).JSON(fiber.Map{"error": "user not found"})
-	}
-	u, err := h.db.GetUser(id)
-	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
-	}
-	return c.JSON(u)
-}
-
-// ResetUser godoc
-// @Summary Reset a user's password
-// @Description Signs them out and returns a new invite token for choosing a password
-// @Tags users
-// @Produce json
-// @Param id path int true "User id"
-// @Success 200 {object} invitedUser
-// @Router /users/{id}/reset [post]
-func (h *Handler) ResetUser(c *fiber.Ctx) error {
-	id, err := userIDParam(c)
-	if id == 0 {
-		return err
-	}
-	token, err := h.db.ResetUserPassword(id)
-	if err != nil {
-		return c.Status(404).JSON(fiber.Map{"error": "user not found"})
-	}
-	u, err := h.db.GetUser(id)
-	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
-	}
-	logger.Info(fmt.Sprintf("Password of %s reset by %s", u.Username, createdBy(c)))
-	return c.JSON(invitedUser{User: u, InviteToken: token})
-}
-
-// DeleteUser godoc
-// @Summary Remove a user
-// @Description Their sessions and API keys stop working
-// @Tags users
-// @Param id path int true "User id"
-// @Success 204
-// @Router /users/{id} [delete]
-func (h *Handler) DeleteUser(c *fiber.Ctx) error {
-	id, err := userIDParam(c)
-	if id == 0 {
-		return err
-	}
-	found, err := h.db.DeleteUser(id)
-	if errors.Is(err, database.ErrLastAdmin) {
-		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
-	}
-	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
-	}
-	if !found {
-		return c.Status(404).JSON(fiber.Map{"error": "user not found"})
-	}
-	logger.Info(fmt.Sprintf("User %d removed by %s", id, createdBy(c)))
 	return c.SendStatus(204)
 }

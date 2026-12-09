@@ -26,7 +26,8 @@
     );
   });
 
-  let allowed = $derived(container ? $can("deployer") : $can("admin"));
+  // The server checks the container's app too; offer it if held anywhere on this server or app
+  let allowed = $derived(container ? $can("containers.shell") : $can("servers.shell", { server }));
   let label = $derived(
     container ? `${name ?? container.slice(0, 12)} on ${server}` : `root@${server}`
   );

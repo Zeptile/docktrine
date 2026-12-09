@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"context"
+	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/access"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/catalog"
@@ -78,6 +80,9 @@ func (h *Handler) Preflight(c *fiber.Ctx) error {
 	var req deploy.PreflightRequest
 	if err := c.BodyParser(&req); err != nil || req.Node == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "body must name a node"})
+	}
+	if !middleware.GetPrincipal(c).Access.CanDeployTo(req.Node) {
+		return forbidden(c, access.AppsDeploy, access.Resource{Server: req.Node})
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

@@ -192,6 +192,25 @@ func (d *DockerClient) GetContainer(containerID string, serverName string) (fibe
 	}, nil
 }
 
+// ContainerLabels returns a container's labels, which say which app and
+// environment it belongs to.
+func (d *DockerClient) ContainerLabels(containerID string, serverName string) (map[string]string, error) {
+	cli, err := d.newClient(serverName)
+	if err != nil {
+		return nil, err
+	}
+	defer cli.Close()
+
+	inspect, err := cli.ContainerInspect(context.Background(), containerID)
+	if err != nil {
+		return nil, err
+	}
+	if inspect.Config == nil {
+		return map[string]string{}, nil
+	}
+	return inspect.Config.Labels, nil
+}
+
 func (d *DockerClient) CreateContainer(serverName string, config *container.Config, hostConfig *container.HostConfig, name string) error {
 	cli, err := d.newClient(serverName)
 	if err != nil {

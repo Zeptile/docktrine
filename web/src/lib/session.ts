@@ -1,13 +1,18 @@
 import { writable, derived, get } from "svelte/store";
-import { api, auth, type Me, type Role } from "./api";
+import { api, auth, type Me, type Permission } from "./api";
+import { can as canOn, canAnywhere, canGlobally, type Resource } from "./access";
 
 // Who is signed in; null before loading and when signed out
 export const me = writable<Me | null>(null);
 
-const rank: Record<Role, number> = { viewer: 1, deployer: 2, admin: 3 };
+// $can("apps.deploy", { app, env, server }) checks one resource;
+// $can("apps.deploy") asks whether it is held anywhere
+export const can = derived(me, ($me) => (p: Permission, r?: Resource) =>
+  !!$me && (r ? canOn($me.access, p, r) : canAnywhere($me.access, p))
+);
 
-// $can("deployer") is true for deployers and admins
-export const can = derived(me, ($me) => (role: Role) => !!$me && rank[$me.role] >= rank[role]);
+// $canEverywhere("users.manage"): held on every scope
+export const canEverywhere = derived(me, ($me) => (p: Permission) => !!$me && canGlobally($me.access, p));
 
 export async function loadMe(): Promise<Me | null> {
   try {

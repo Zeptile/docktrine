@@ -1,0 +1,84 @@
+// The browser's copy of internal/access: whether to offer an action. The
+// API decides for real; these only keep buttons people can't use out of
+// the way.
+import type { AccessSet, Grant, Permission, PermissionInfo, Scope } from "./api";
+
+export interface Resource {
+  server?: string;
+  app?: string;
+  env?: string;
+}
+
+const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view"]);
+
+function isGlobal(s: Scope) {
+  return s.kind === "global" || !s.kind;
+}
+
+function has(g: Grant, p: Permission) {
+  if (!isGlobal(g.scope) && globalOnly.has(p)) return false;
+  return g.permissions.includes(p);
+}
+
+export function covers(s: Scope, r: Resource): boolean {
+  switch (s.kind) {
+    case "server":
+      return !!r.server && r.server === s.server;
+    case "app":
+      return !!r.app && r.app === s.app;
+    case "env":
+      return !!r.app && r.app === s.app && r.env === s.env;
+    default:
+      return true;
+  }
+}
+
+export function can(set: AccessSet | undefined, p: Permission, r: Resource): boolean {
+  if (!set) return false;
+  return set.all || set.grants.some((g) => has(g, p) && covers(g.scope, r));
+}
+
+export function canGlobally(set: AccessSet | undefined, p: Permission): boolean {
+  if (!set) return false;
+  return set.all || set.grants.some((g) => isGlobal(g.scope) && has(g, p));
+}
+
+export function canAnywhere(set: AccessSet | undefined, p: Permission): boolean {
+  if (!set) return false;
+  return set.all || set.grants.some((g) => has(g, p));
+}
+
+export function scopeString(s: Scope): string {
+  switch (s.kind) {
+    case "server":
+      return `server:${s.server}`;
+    case "app":
+      return `app:${s.app}`;
+    case "env":
+      return `env:${s.app}/${s.env}`;
+  }
+  return "*";
+}
+
+// How a scope reads in a sentence: "everywhere", "on server eu-1"
+export function scopeLabel(s: Scope): string {
+  switch (s.kind) {
+    case "server":
+      return `server ${s.server}`;
+    case "app":
+      return `app ${s.app}`;
+    case "env":
+      return `${s.app}/${s.env}`;
+  }
+  return "everywhere";
+}
+
+export const permissionGroups = (catalog: PermissionInfo[]) => {
+  const groups: { name: string; items: PermissionInfo[] }[] = [];
+  for (const p of catalog) {
+    let g = groups.find((x) => x.name === p.group);
+    if (!g) groups.push((g = { name: p.group, items: [] }));
+    g.items.push(p);
+  }
+  return groups;
+};

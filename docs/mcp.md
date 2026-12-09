@@ -19,17 +19,30 @@ works the same way. `X-API-Key: dkt_...` is accepted as well.
 ## What the assistant can do
 
 An assistant can do what its API key can, and nothing more. A key acts with
-its owner's role:
+its owner's [access](access.md). The assistant only sees the tools whose
+permission its key holds somewhere:
 
-| Role | Tools |
+| Permission | Tools |
 | --- | --- |
-| viewer | `whoami`, `list_servers`, `server_health`, `list_containers`, `get_container`, `list_apps`, `get_environment`, `get_logs`, `list_deployments`, `get_deployment`, `list_secrets` (names only), `list_backups` |
-| deployer | Also: `list_catalog`, `inspect_image`, `inspect_stack`, `preflight`, `deploy`, `update_environment`, `check_updates`, `rollback`, `set_secrets`, `delete_secret`, `start_container`, `stop_container`, `restart_container`, `create_backup`, `restore_backup`, `delete_backup`, `destroy_environment` |
-| admin | Also: `install_ingress`, `prune_server` |
+| none | `whoami`, `list_servers`, `list_containers`, `list_apps`, `list_deployments` (each lists only what the key can see) |
+| `servers.view` | `server_health` |
+| `containers.view` | `get_container` |
+| `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups` |
+| `apps.deploy` | `list_catalog`, `inspect_image`, `inspect_stack`, `preflight`, `deploy`, `update_environment`, `check_updates`, `rollback` |
+| `secrets.write` | `set_secrets`, `delete_secret` |
+| `containers.control` | `start_container`, `stop_container`, `restart_container` |
+| `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
+| `apps.destroy` | `destroy_environment` |
+| `servers.manage` | `install_ingress`, `prune_server` |
+
+A key whose access covers only some apps or servers still sees these tools,
+but each call is checked against its target. A `deployer` on `app:shop` can
+deploy shop and nothing else.
 
 To give an assistant less than your own access, invite a separate user with
-the role it should have (say, viewer) and create its key under that user.
-Keys made with `docktrine-api create-key` have no owner and act as admin.
+only the grants it needs (say, `viewer` everywhere, or `deployer` on one
+app) and create its key under that user. Keys made with
+`docktrine-api create-key` have no owner and can do everything.
 
 ## Security
 
@@ -37,8 +50,9 @@ Keys made with `docktrine-api create-key` have no owner and act as admin.
   can't use a signed-in browser to send it requests, and it refuses requests
   from a browser on another origin.
 - **Same checks as the REST API.** Each tool call goes through the REST API's
-  own routes, in process, with the same key. Every role check applies, and
-  deployments and backups are recorded under the key's name.
+  own routes, in process, with the same key. Every permission check
+  applies, and each change is recorded in the [audit log](access.md#audit-log)
+  under the key's name.
 - **Strict arguments.** Names are checked before they go into a request, so
   a tool can't reach a route other than its own. Unknown arguments are an
   error.

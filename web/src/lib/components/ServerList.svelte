@@ -4,7 +4,7 @@
   import { bytes } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
-  import { can } from "$lib/session";
+  import { can, canEverywhere } from "$lib/session";
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -186,7 +186,7 @@
       <Button variant="ghost" size="icon" onclick={loadServers} disabled={loading} title="Refresh" aria-label="Refresh">
         <RefreshCw class={loading ? "animate-spin" : ""} />
       </Button>
-      {#if !showCreateForm && $can("admin")}
+      {#if !showCreateForm && $canEverywhere("servers.manage")}
         <Button onclick={() => (showCreateForm = true)}>
           <Plus /> Add server
         </Button>
@@ -265,7 +265,7 @@
   {:else if loaded && servers.length === 0 && !showCreateForm}
     <div>
       <p class="text-muted-foreground mb-4">No servers yet. Add the first node apps will deploy to.</p>
-      {#if $can("admin")}<Button onclick={() => (showCreateForm = true)}><Plus /> Add server</Button>{/if}
+      {#if $canEverywhere("servers.manage")}<Button onclick={() => (showCreateForm = true)}><Plus /> Add server</Button>{/if}
     </div>
   {:else}
     <div class="space-y-6">
@@ -294,7 +294,7 @@
                 <Button size="sm" variant="ghost" onclick={() => checkHealth(server.name)} title="Check again" aria-label="Check {server.name} again">
                   <Activity />
                 </Button>
-                {#if $can("admin")}
+                {#if $can("servers.manage", { server: server.name })}
                 <Button size="sm" variant={panel[server.name] === "edit" ? "secondary" : "outline"} onclick={() => toggle(server, "edit")} aria-expanded={panel[server.name] === "edit"}>
                   <Pencil /> Edit
                 </Button>

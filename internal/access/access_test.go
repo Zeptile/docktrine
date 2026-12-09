@@ -1,0 +1,101 @@
+package access
+
+import "testing"
+
+func grant(role, scope string, team string) Grant {
+	s, err := ParseScope(scope)
+	if err != nil {
+		panic(err)
+	}
+	return Grant{Scope: s, Role: role, Permissions: BuiltinPermissions(role), Team: team}
+}
+
+func TestParseScope(t *testing.T) {
+	for in, want := range map[string]string{
+		"*": "*", "": "*", "server:local": "server:local", "app:shop": "app:shop", "env:shop/production": "env:shop/production",
+	} {
+		s, err := ParseScope(in)
+		if err != nil || s.String() != want {
+			t.Errorf("%q: got %v %v, want %s", in, s, err, want)
+		}
+	}
+	for _, bad := range []string{"server:", "app:a b", "env:shop", "env:/prod", "cluster:x", "app:../etc"} {
+		if _, err := ParseScope(bad); err == nil {
+			t.Errorf("%q parsed", bad)
+		}
+	}
+}
+
+func TestScopedGrants(t *testing.T) {
+	shopProd := Resource{Server: "eu-1", App: "shop", Env: "production"}
+	shopStaging := Resource{Server: "eu-2", App: "shop", Env: "staging"}
+	blog := Resource{Server: "eu-1", App: "blog", Env: "production"}
+	eu1 := Resource{Server: "eu-1"}
+
+	s := &Set{Grants: []Grant{
+		grant(RoleViewer, "*", ""),
+		grant(RoleDeployer, "env:shop/staging", ""),
+		grant(RoleDeployer, "server:eu-1", "ops"),
+	}}
+	cases := []struct {
+		p    Permission
+		r    Resource
+		want bool
+	}{
+		{AppsView, blog, true},
+		{AppsDeploy, shopStaging, true},
+		// The server grant covers every app on eu-1
+		{AppsDeploy, shopProd, true},
+		{AppsDeploy, blog, true},
+		{ContainersShell, eu1, true},
+		{ServersShell, eu1, false},
+		{AppsDeploy, Resource{Server: "eu-2", App: "blog", Env: "production"}, false},
+		{SecretsWrite, Resource{Server: "eu-2", App: "shop", Env: "production"}, false},
+	}
+	for _, c := range cases {
+		if got := s.Can(c.p, c.r); got != c.want {
+			t.Errorf("%s on %+v: %v, want %v", c.p, c.r, got, c.want)
+		}
+	}
+	if s.CanGlobally(AppsDeploy) || !s.CanAnywhere(AppsDeploy) {
+		t.Error("deploy should be held somewhere but not everywhere")
+	}
+	if !s.CanDeployTo("eu-2") {
+		t.Error("an env grant should allow choosing any server for that env")
+	}
+	if s.Summary() != RoleViewer {
+		t.Errorf("summary %q", s.Summary())
+	}
+}
+
+func TestGlobalOnlyPermissionsNeedAGlobalGrant(t *testing.T) {
+	s := &Set{Grants: []Grant{grant(RoleAdmin, "app:shop", "")}}
+	if s.CanAnywhere(UsersManage) || s.Can(AuditView, Resource{App: "shop"}) {
+		t.Error("admin on one app must not manage access")
+	}
+	if !s.Can(SecretsWrite, Resource{App: "shop", Env: "x"}) {
+		t.Error("admin on an app should change its secrets")
+	}
+	if !(&Set{Grants: []Grant{grant(RoleAdmin, "*", "")}}).CanGlobally(UsersManage) {
+		t.Error("admin everywhere manages access")
+	}
+}
+
+func TestBuiltinsMatchTheOldRoles(t *testing.T) {
+	viewer := &Set{Grants: []Grant{grant(RoleViewer, "*", "")}}
+	deployer := &Set{Grants: []Grant{grant(RoleDeployer, "*", "")}}
+	any := Resource{Server: "s", App: "a", Env: "e"}
+	if viewer.Can(AppsDeploy, any) || !viewer.Can(AppsView, any) {
+		t.Error("viewer")
+	}
+	if !deployer.Can(ContainersShell, any) || deployer.Can(ServersShell, any) || deployer.CanGlobally(UsersManage) {
+		t.Error("deployer")
+	}
+	if !Everything().Can(ServersShell, any) {
+		t.Error("ownerless keys do everything")
+	}
+	var none *Set
+	if none.Can(AppsView, any) {
+		t.Error("nil set allowed something")
+	}
+}

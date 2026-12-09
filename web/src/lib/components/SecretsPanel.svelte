@@ -13,6 +13,10 @@
   export let env: string;
   // Secret names the running spec asks for, from docktrine.yaml
   export let required: string[] = [];
+  // Where it runs, for grants on that server
+  export let server: string | undefined = undefined;
+
+  $: canWrite = $can("secrets.write", { app, env, server });
 
   let secrets: SecretInfo[] = [];
   let loading = false;
@@ -87,14 +91,14 @@
           type="button"
           class="font-mono underline decoration-dotted underline-offset-2"
           title="Set {name}"
-          onclick={() => $can("deployer") && (key = name)}>{name}</button
+          onclick={() => canWrite && (key = name)}>{name}</button
         >{i < missing.length - 1 ? ", " : ""}{/each},
       which {missing.length === 1 ? "isn't" : "aren't"} set. The next deploy fails until
       {missing.length === 1 ? "it is" : "they are"}.
     </Alert>
   {/if}
 
-  {#if $can("deployer")}
+  {#if canWrite}
   <div class="rounded-lg bg-plate/70 p-5">
     <form
       class="flex flex-wrap items-end gap-3"
@@ -171,7 +175,7 @@
             </div>
             <div class="flex items-center gap-3">
               <span class="text-xs text-muted-foreground">updated {timeAgo(s.updated_at)}</span>
-              {#if $can("deployer")}
+              {#if canWrite}
                 <Button size="sm" variant="ghost" onclick={() => remove(s.key)} title="Delete {s.key}" aria-label="Delete {s.key}">
                   <Trash2 />
                 </Button>

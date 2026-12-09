@@ -9,14 +9,15 @@ import (
 	"testing"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/gofiber/fiber/v2"
 	_ "github.com/mattn/go-sqlite3"
 )
 
 type fixture struct {
-	url                    string
-	viewer, deployer, root string
+	url                              string
+	viewer, deployer, shopOnly, root string
 	// The last request a stand-in route served
 	seen *seenRequest
 }
@@ -37,8 +38,8 @@ func newFixture(t *testing.T) *fixture {
 	t.Cleanup(func() { db.Close() })
 
 	f := &fixture{seen: &seenRequest{}}
-	keyFor := func(name, role string) string {
-		u, _, err := db.CreateUser(name, "", role)
+	keyFor := func(name, role, scope string) string {
+		u, _, err := db.CreateUser(name, "", []database.NewGrant{{Role: role, Scope: scope}}, nil, "test")
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -48,8 +49,9 @@ func newFixture(t *testing.T) *fixture {
 		}
 		return k.Key
 	}
-	f.viewer = keyFor("vera", database.RoleViewer)
-	f.deployer = keyFor("dan", database.RoleDeployer)
+	f.viewer = keyFor("vera", access.RoleViewer, "*")
+	f.deployer = keyFor("dan", access.RoleDeployer, "*")
+	f.shopOnly = keyFor("sam", access.RoleDeployer, "app:shop")
 	k, err := db.CreateAPIKey("ownerless", nil)
 	if err != nil {
 		t.Fatal(err)
@@ -64,15 +66,18 @@ func newFixture(t *testing.T) *fixture {
 			string(c.Body()), middleware.GetPrincipal(c).Name()}
 		return c.JSON(fiber.Map{"ok": true, "app": c.Params("app")})
 	}
-	canDeploy := middleware.Require(database.RoleDeployer)
+	onPath := func(c *fiber.Ctx) (access.Resource, bool, error) {
+		return access.Resource{App: c.Params("app"), Env: c.Params("env"), Server: c.Params("name")}, true, nil
+	}
+	canDeploy := middleware.NeedOn(access.AppsDeploy, onPath)
 	api.Get("/apps", record)
 	api.Get("/apps/:app/:env", record)
 	api.Get("/apps/:app/:env/logs", func(c *fiber.Ctx) error { return c.SendString("line 1\nline 2\n") })
 	api.Post("/apps/:app/:env/update", canDeploy, record)
-	api.Delete("/apps/:app/:env", canDeploy, record)
-	api.Put("/apps/:app/:env/secrets", canDeploy, record)
-	api.Post("/servers/:name/prune", middleware.Require(database.RoleAdmin), record)
-	api.Get("/users", middleware.Require(database.RoleAdmin), record)
+	api.Delete("/apps/:app/:env", middleware.NeedOn(access.AppsDestroy, onPath), record)
+	api.Put("/apps/:app/:env/secrets", middleware.NeedOn(access.SecretsWrite, onPath), record)
+	api.Post("/servers/:name/prune", middleware.NeedOn(access.ServersManage, onPath), record)
+	api.Get("/users", middleware.Need(access.UsersManage), record)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -226,7 +231,7 @@ func TestToolListFollowsRole(t *testing.T) {
 func TestRolesAreEnforced(t *testing.T) {
 	f := newFixture(t)
 
-	if text, isErr := f.callTool(t, f.viewer, "update_environment", map[string]any{"app": "shop", "env": "prod"}); !isErr || !strings.Contains(text, "deployer") {
+	if text, isErr := f.callTool(t, f.viewer, "update_environment", map[string]any{"app": "shop", "env": "prod"}); !isErr || !strings.Contains(text, "apps.deploy") {
 		t.Errorf("viewer updating: %q", text)
 	}
 	if f.seen.path != "" {
@@ -241,7 +246,7 @@ func TestRolesAreEnforced(t *testing.T) {
 		t.Errorf("reached %+v", f.seen)
 	}
 
-	if text, isErr := f.callTool(t, f.deployer, "prune_server", map[string]any{"server": "local"}); !isErr || !strings.Contains(text, "admin") {
+	if text, isErr := f.callTool(t, f.deployer, "prune_server", map[string]any{"server": "local"}); !isErr || !strings.Contains(text, "servers.manage") {
 		t.Errorf("deployer pruning: %q", text)
 	}
 	if _, isErr := f.callTool(t, f.root, "prune_server", map[string]any{"server": "local", "all": true}); isErr {
@@ -249,6 +254,20 @@ func TestRolesAreEnforced(t *testing.T) {
 	}
 	if f.seen.query != "all=true" || f.seen.by != "ownerless" {
 		t.Errorf("reached %+v", f.seen)
+	}
+}
+
+// A key whose owner may deploy one app sees the deploy tools, but the REST
+// API refuses them on other apps.
+func TestScopedKeysAreEnforcedOnTheTarget(t *testing.T) {
+	f := newFixture(t)
+	if text, isErr := f.callTool(t, f.shopOnly, "update_environment", map[string]any{"app": "shop", "env": "prod"}); isErr {
+		t.Fatalf("updating own app: %s", text)
+	}
+	f.seen.path = ""
+	text, isErr := f.callTool(t, f.shopOnly, "update_environment", map[string]any{"app": "blog", "env": "prod"})
+	if !isErr || !strings.Contains(text, "apps.deploy") || f.seen.path != "" {
+		t.Errorf("updating another app: %q, reached %q", text, f.seen.path)
 	}
 }
 

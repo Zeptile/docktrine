@@ -43,8 +43,10 @@
     { id: "logs", label: "Logs" },
     { id: "secrets", label: "Secrets" },
     { id: "backups", label: "Backups" },
-    ...($can("deployer") ? [{ id: "shell", label: "Shell" }] : []),
+    ...($can("containers.shell", res) ? [{ id: "shell", label: "Shell" }] : []),
   ];
+  // What grants are checked against: this environment, on its server
+  $: res = { app, env, server: environment?.server };
   $: activeTab = tabs.some((t) => t.id === tab) ? tab : "history";
   $: base = `#/apps/${encodeURIComponent(app)}/${encodeURIComponent(env)}`;
 
@@ -254,7 +256,7 @@
     <Button variant="ghost" size="icon" onclick={load} title="Refresh" aria-label="Refresh">
       <RefreshCw />
     </Button>
-    {#if $can("deployer")}
+    {#if $can("apps.deploy", res)}
       {#if current?.spec || latest?.spec}
         <a
           href="{base}/configure"
@@ -294,7 +296,7 @@
     </Alert>
   {/if}
 
-  <UpdatePanel {app} {env} update={detail.update} backupBefore={current?.spec?.backup?.before ?? "setup"} variant="panel" busy={acting || active} onupdate={updateNow} onchecked={load} />
+  <UpdatePanel {app} {env} server={environment?.server} update={detail.update} backupBefore={current?.spec?.backup?.before ?? "setup"} variant="panel" busy={acting || active} onupdate={updateNow} onchecked={load} />
 
   <dl class="mt-8 grid md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] riveted px-6 sm:px-8 md:divide-x divide-y md:divide-y-0">
     <div class="py-4 md:pr-6 min-w-0">
@@ -306,7 +308,7 @@
             #{current.id}, deployed {timeAgo(current.created_at)}{current.created_by ? ` by ${current.created_by}` : ""}
           </p>
           {#if detail.update_checkable}
-            <UpdatePanel {app} {env} update={detail.update} variant="line" busy={acting || active} onupdate={updateNow} onchecked={load} />
+            <UpdatePanel {app} {env} server={environment?.server} update={detail.update} variant="line" busy={acting || active} onupdate={updateNow} onchecked={load} />
           {/if}
         {:else}
           <p class="text-sm text-muted-foreground">Nothing yet.</p>
@@ -355,7 +357,7 @@
                 <StatusBadge status={containerStatus(c.state)} label={false} />
                 <span class="truncate" title={c.image}>{c.service ?? c.name}</span>
                 <span class="ml-auto text-xs text-muted-foreground shrink-0">{c.status}</span>
-                {#if $can("deployer") && c.state === "running"}
+                {#if $can("containers.shell", res) && c.state === "running"}
                   <button
                     class="shrink-0 -my-1 h-7 w-7 grid place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted"
                     title="Open a shell in {c.service ?? c.name}"
@@ -441,7 +443,7 @@
                 {new Date(selected.created_at).toLocaleString()}, {isRunning(selected) ? "running for" : "took"} {duration(selected.created_at, selected.finished_at)}
               </div>
             </div>
-            {#if $can("deployer") && selected.status === "succeeded" && selected.id !== environment?.current_deployment_id}
+            {#if $can("apps.deploy", res) && selected.status === "succeeded" && selected.id !== environment?.current_deployment_id}
               <Button size="sm" variant="secondary" disabled={acting || active} onclick={() => selected && rollbackTo(selected)}>
                 <RotateCcw /> Roll back to #{selected.id}
               </Button>
@@ -463,7 +465,7 @@
   {:else if activeTab === "logs"}
     <LogsPanel {app} {env} />
   {:else if activeTab === "secrets"}
-    <SecretsPanel {app} {env} required={current?.spec?.secrets ?? []} />
+    <SecretsPanel {app} {env} server={environment?.server} required={current?.spec?.secrets ?? []} />
   {:else if activeTab === "shell" && environment}
     {#if detail.containers_error}
       <Alert>Couldn't reach {environment.server}: {detail.containers_error}</Alert>
@@ -513,7 +515,7 @@
     />
   {/if}
 
-  {#if $can("deployer")}
+  {#if $can("apps.destroy", res)}
     <section class="mt-16 pt-6 border-t">
       {#if !showDestroy}
         <div class="flex flex-wrap items-center justify-between gap-4">

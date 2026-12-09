@@ -3,12 +3,19 @@ package database
 import (
 	"errors"
 	"testing"
+
+	"github.com/Zeptile/docktrine/internal/access"
 )
+
+// as is a grant of role everywhere.
+func as(role string) []NewGrant {
+	return []NewGrant{{Role: role, Scope: "*"}}
+}
 
 func TestInviteAndSignIn(t *testing.T) {
 	db, _ := openTestDB(t)
 
-	u, token, err := db.CreateUser("  Alex ", "Alex Doe", RoleDeployer)
+	u, token, err := db.CreateUser("  Alex ", "Alex Doe", as(access.RoleDeployer), nil, "test")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -44,15 +51,15 @@ func TestUsernamesAreValidatedAndUnique(t *testing.T) {
 	db, _ := openTestDB(t)
 
 	for _, name := range []string{"", "has space", "-dash", "ünï"} {
-		if _, _, err := db.CreateUser(name, "", RoleViewer); !errors.Is(err, ErrInvalidUsername) {
+		if _, _, err := db.CreateUser(name, "", as(access.RoleViewer), nil, "test"); !errors.Is(err, ErrInvalidUsername) {
 			t.Errorf("%q: got %v", name, err)
 		}
 	}
-	if _, _, err := db.CreateUser("sam", "", "owner"); !errors.Is(err, ErrInvalidRole) {
+	if _, _, err := db.CreateUser("sam", "", as("owner"), nil, "test"); !errors.Is(err, ErrUnknownRole) {
 		t.Errorf("bad role: got %v", err)
 	}
-	db.CreateUser("sam", "", RoleViewer)
-	if _, _, err := db.CreateUser("Sam", "", RoleViewer); !errors.Is(err, ErrUsernameTaken) {
+	db.CreateUser("sam", "", as(access.RoleViewer), nil, "test")
+	if _, _, err := db.CreateUser("Sam", "", as(access.RoleViewer), nil, "test"); !errors.Is(err, ErrUsernameTaken) {
 		t.Errorf("duplicate: got %v", err)
 	}
 }
@@ -60,19 +67,23 @@ func TestUsernamesAreValidatedAndUnique(t *testing.T) {
 func TestLastAdminStays(t *testing.T) {
 	db, _ := openTestDB(t)
 
-	admin, _, _ := db.CreateUser("root", "", RoleAdmin)
-	if _, err := db.UpdateUser(admin.ID, "", RoleViewer); !errors.Is(err, ErrLastAdmin) {
-		t.Errorf("demoting the last admin: got %v", err)
+	admin, _, _ := db.CreateUser("root", "", as(access.RoleAdmin), nil, "test")
+	grants, _ := db.ListGrants()
+	if _, err := db.DeleteGrant(grants[0].ID); !errors.Is(err, ErrLastAdmin) {
+		t.Errorf("taking admin from the last admin: got %v", err)
 	}
 	if _, err := db.DeleteUser(admin.ID); !errors.Is(err, ErrLastAdmin) {
 		t.Errorf("removing the last admin: got %v", err)
 	}
+	if _, err := db.SuspendUser(admin.ID, "test", ""); !errors.Is(err, ErrLastAdmin) {
+		t.Errorf("suspending the last admin: got %v", err)
+	}
 
-	other, _, _ := db.CreateUser("ops", "", RoleAdmin)
+	other, _, _ := db.CreateUser("ops", "", as(access.RoleAdmin), nil, "test")
 	if ok, err := db.DeleteUser(admin.ID); !ok || err != nil {
 		t.Errorf("removing an admin while another remains: %v %v", ok, err)
 	}
-	if u, _ := db.GetUser(other.ID); u == nil || u.Role != RoleAdmin {
+	if set, _ := db.UserAccess(other.ID); !set.CanGlobally(access.UsersManage) {
 		t.Error("the remaining admin changed")
 	}
 }
@@ -80,7 +91,7 @@ func TestLastAdminStays(t *testing.T) {
 func TestSessionsAndPasswordChanges(t *testing.T) {
 	db, _ := openTestDB(t)
 
-	u, token, _ := db.CreateUser("kim", "", RoleViewer)
+	u, token, _ := db.CreateUser("kim", "", as(access.RoleViewer), nil, "test")
 	db.AcceptInvite(token, "first password")
 
 	phone, _ := db.CreateSession(u.ID, "phone")
@@ -117,7 +128,7 @@ func TestSessionsAndPasswordChanges(t *testing.T) {
 func TestKeysBelongToUsers(t *testing.T) {
 	db, _ := openTestDB(t)
 
-	u, _, _ := db.CreateUser("lee", "", RoleDeployer)
+	u, _, _ := db.CreateUser("lee", "", as(access.RoleDeployer), nil, "test")
 	k, err := db.CreateAPIKey("lee-laptop", &u.ID)
 	if err != nil {
 		t.Fatal(err)
@@ -147,7 +158,7 @@ func TestLastKeyRevocableOnceSomeoneHasAPassword(t *testing.T) {
 		t.Fatalf("revoking the only key with no users: got %v", err)
 	}
 
-	_, token, _ := db.CreateUser("root", "", RoleAdmin)
+	_, token, _ := db.CreateUser("root", "", as(access.RoleAdmin), nil, "test")
 	db.AcceptInvite(token, "a long password")
 	if ok, err := db.RevokeAPIKey(keys[0].ID); !ok || err != nil {
 		t.Errorf("revoking the last key with a password user: %v %v", ok, err)
