@@ -417,6 +417,21 @@ decide() {
 		fi
 	fi
 
+	# Going back means going back to the database as that release left it:
+	# the backup taken when upgrading from it. A release refuses a database
+	# a newer one has opened, so without one it can't start.
+	RESTORE=""
+	if [ "$ACTION" = downgrade ]; then
+		RESTORE="$(ls -1t "$INSTALL_DIR/backups/data-$TARGET_VERSION-"*.tar.gz 2>/dev/null | head -n 1 || true)"
+		if [ -z "$RESTORE" ] && [ "$(env_value DOCKTRINE_ALLOW_DOWNGRADE)" != "true" ]; then
+			die "There's no backup of data/ from $TARGET_VERSION in $INSTALL_DIR/backups, and" \
+				"$TARGET_VERSION will refuse a database $CURRENT_VERSION has opened." \
+				"Restore a backup of data/ from $TARGET_VERSION yourself, or, to run it on the current" \
+				"database at your own risk, set DOCKTRINE_ALLOW_DOWNGRADE=true in $INSTALL_DIR/.env" \
+				"and run this again."
+		fi
+	fi
+
 	# A newer release found on a plain re-run: ask, since upgrades should be
 	# deliberate. Without a terminal, only --upgrade or -y upgrade.
 	if [ "$ACTION" = upgrade ] && [ "$UPGRADE" -eq 0 ] && [ -z "$VERSION" ] && [ "$ASSUME_YES" -eq 0 ]; then
@@ -526,6 +541,9 @@ show_plan() {
 	upgrade | downgrade)
 		printf '  • pull %s\n' "$TARGET_IMAGE"
 		printf '  • stop Docktrine briefly and back up data/ and .env to %s/backups\n' "$INSTALL_DIR"
+		if [ -n "${RESTORE:-}" ]; then
+			printf '  • restore data/ from %s\n' "$RESTORE"
+		fi
 		printf '  • start %s\n' "$TARGET_VERSION"
 		if [ "$ACTION" = downgrade ]; then
 			printf '    %s(older than the running %s: --force)%s\n' "$YELLOW" "$CURRENT_VERSION" "$RESET"
@@ -537,6 +555,14 @@ show_plan() {
 		warn "--public: Docktrine will accept connections from any address on port $PORT."
 		info "Without TLS in front, passwords and API keys cross the network in clear text,"
 		info "and Docker's published ports bypass ufw and firewalld rules."
+		printf '\n'
+	fi
+	if [ -n "${RESTORE:-}" ]; then
+		warn "The database goes back to how it was when that backup was taken: deploys, users,"
+		info "keys and secrets changed since are lost (they stay in the new backup of $CURRENT_VERSION)."
+		printf '\n'
+	elif [ "$ACTION" = downgrade ]; then
+		warn "DOCKTRINE_ALLOW_DOWNGRADE is set: $TARGET_VERSION will run on a database $CURRENT_VERSION opened."
 		printf '\n'
 	fi
 	confirm "Continue?" || die "Cancelled. Nothing was changed."
@@ -799,10 +825,13 @@ container_id() {
 
 # wait_healthy: waits for Docktrine to answer its health check
 wait_healthy() {
-	local start=$SECONDS id state
+	local start=$SECONDS id state restarts
 	while [ $((SECONDS - start)) -lt "$HEALTH_TIMEOUT" ]; do
 		id="$(container_id)"
 		if [ -n "$id" ]; then
+			# Crashing at every start: waiting longer won't help
+			restarts="$(docker inspect -f '{{.RestartCount}}' "$id" 2>/dev/null || echo 0)"
+			[ "${restarts:-0}" -lt 3 ] || return 1
 			state="$(docker inspect -f '{{.State.Status}}' "$id" 2>/dev/null || true)"
 			case "$state" in
 			exited | dead)
@@ -845,7 +874,7 @@ install() {
 	write_files
 	if ! start; then
 		show_logs
-		die "Docktrine didn't become healthy within ${HEALTH_TIMEOUT}s." \
+		die "Docktrine didn't become healthy." \
 			"See the log above, and: cd $INSTALL_DIR && docker compose logs" \
 			"Fix the cause (often a setting in $INSTALL_DIR/.env), then run this again."
 	fi
@@ -859,7 +888,7 @@ keep() {
 	fi
 	if ! start; then
 		show_logs
-		die "Docktrine didn't become healthy within ${HEALTH_TIMEOUT}s." \
+		die "Docktrine didn't become healthy." \
 			"See the log above, and: cd $INSTALL_DIR && docker compose logs"
 	fi
 	ok "Docktrine ${CURRENT_VERSION:-($CURRENT_IMAGE)} is running"
@@ -888,11 +917,20 @@ upgrade() {
 	chmod 600 "$BACKUP"
 	ok "Backed up data/ and .env to $BACKUP"
 
+	if [ -n "${RESTORE:-}" ]; then
+		# Only data/: .env keeps any settings changed since
+		if ! run_logged "Restoring data/ from $RESTORE" restore_data "$RESTORE"; then
+			rollback_help
+			die "Couldn't restore $RESTORE. Log: $LOG_FILE"
+		fi
+		ok "Restored data/ from $RESTORE"
+	fi
+
 	set_image "$TARGET_IMAGE"
 	if ! start; then
 		show_logs
 		rollback_help
-		die "Docktrine $TARGET_VERSION didn't become healthy within ${HEALTH_TIMEOUT}s." \
+		die "Docktrine $TARGET_VERSION didn't become healthy." \
 			"Roll back as shown above, or fix the cause and run: cd $INSTALL_DIR && docker compose up -d"
 	fi
 	if [ "$ACTION" = downgrade ]; then
@@ -900,6 +938,17 @@ upgrade() {
 	else
 		ok "Upgraded Docktrine to $TARGET_VERSION"
 	fi
+}
+
+# restore_data BACKUP: replace data/ with the one in BACKUP
+restore_data() {
+	tar -tzf "$1" data/ >/dev/null || return 1
+	rm -rf "$INSTALL_DIR/data.restoring"
+	mkdir "$INSTALL_DIR/data.restoring"
+	tar -C "$INSTALL_DIR/data.restoring" -xzf "$1" data || return 1
+	rm -rf "$INSTALL_DIR/data"
+	mv "$INSTALL_DIR/data.restoring/data" "$INSTALL_DIR/data"
+	rmdir "$INSTALL_DIR/data.restoring"
 }
 
 rollback_help() {

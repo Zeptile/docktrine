@@ -301,7 +301,12 @@ Re-running the installer without `--upgrade` offers the upgrade too.
 
 It won't go back to an older release without `--force`, and going back
 needs the backup: a release refuses a database that a newer one has opened.
-To roll back (the installer prints these commands if an upgrade fails):
+`--upgrade v0.4.0 --force` restores `data/` from the newest
+`backups/data-v0.4.0-*` backup, so whatever changed since that upgrade
+(deploys, users, keys, secrets) is lost; the current state is backed up
+first. Without such a backup it stops and says what to do.
+
+To roll back an upgrade that failed (the installer prints these commands):
 
 ```sh
 cd /opt/docktrine
