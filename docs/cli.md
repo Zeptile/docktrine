@@ -1,5 +1,59 @@
 # CLI reference
 
+## Install
+
+Your Docktrine server hands out its own CLI, built from the same release, so
+the two always match. On macOS or Linux:
+
+```sh
+curl -fsSL https://docktrine.example.com/cli.sh | sh
+```
+
+The command, with your server's address, is also on the Account page in the
+web UI. The script picks the build for your OS and processor, checks it
+against the server's checksums, and installs it to `/usr/local/bin` (asking
+for your password if that needs `sudo`), or to `~/.local/bin` when there's no
+`sudo`. To choose the directory:
+
+```sh
+curl -fsSL https://docktrine.example.com/cli.sh | DOCKTRINE_INSTALL_DIR=~/bin sh
+```
+
+The binaries themselves are at `/cli/docktrine-<os>-<arch>` (`darwin` or
+`linux`, `amd64` or `arm64`), with their SHA-256 sums at `/cli/checksums.txt`.
+A server run from source serves what `./build.sh cli` put in `dist/`.
+
+## Versions and updates
+
+`docktrine version` shows the CLI's version and, when `DOCKTRINE_API_URL` is
+set, the server's, and whether they match. It needs no API key.
+
+When the server is upgraded, update the CLI from it:
+
+```sh
+docktrine update          # replace this binary with the server's CLI
+docktrine update --check  # only say whether they differ
+```
+
+`update` downloads next to the current binary and swaps it in at once. If the
+binary's directory isn't writable (`/usr/local/bin`, say), it tells you to
+run it with `sudo`.
+
+Every API response carries the server's version in an `X-Docktrine-Version`
+header, and `GET /api/version` returns it with the oldest CLI the server
+still supports. When a released CLI and server differ, commands print one
+warning:
+
+```
+warning: server is v0.4.0, this CLI is v0.3.2. Run "docktrine update".
+```
+
+A CLI older than the server supports stops with an error until you run
+`docktrine update`. Development builds (`dev`, or a version like
+`v0.4.0-3-gabc1234` between releases) aren't compared.
+
+## Commands
+
 Every command talks to the server named by `DOCKTRINE_API_URL`, using
 `DOCKTRINE_API_KEY`. You can also pass `--api-url` and `--api-key`.
 
@@ -24,3 +78,5 @@ or `--branch`.
 | `servers prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |
 | `keys list\|create\|rename\|revoke` | Manage API keys. See [Users and API keys](../deploy/README.md#users-and-api-keys). |
 | `containers list\|start\|stop\|restart` | Act on individual containers of a node directly. |
+| `version` | The CLI's version and the server's. See [Versions and updates](#versions-and-updates). |
+| `update` | Replace the CLI with the server's. `--check` only reports. |

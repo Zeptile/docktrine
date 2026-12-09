@@ -11,7 +11,21 @@
 // reports "dev".
 package version
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
+
+// MinCLI is the oldest CLI release this API still works with. A CLI older
+// than this refuses to run against the server and asks to be updated.
+//
+// Raise it, to the release that adapted, when the API drops a route or
+// changes a request or response in a way older CLIs rely on. Adding routes
+// or fields doesn't need it: an older CLI only warns that it's behind.
+const MinCLI = "v0.1.0"
+
+// Header carries the server's version on every API response.
+const Header = "X-Docktrine-Version"
 
 var (
 	// Version is the release tag, e.g. "v0.4.0", or a `git describe`
@@ -37,4 +51,40 @@ func IsRelease() bool {
 		return false
 	}
 	return strings.Count(v, ".") == 2
+}
+
+// Compare compares two release versions like "v0.4.0", returning -1, 0 or
+// +1. ok is false when either isn't a plain vMAJOR.MINOR.PATCH release
+// (a dev build, or one past its tag), which can't be ordered.
+func Compare(a, b string) (cmp int, ok bool) {
+	pa, okA := parse(a)
+	pb, okB := parse(b)
+	if !okA || !okB {
+		return 0, false
+	}
+	for i := range pa {
+		switch {
+		case pa[i] < pb[i]:
+			return -1, true
+		case pa[i] > pb[i]:
+			return 1, true
+		}
+	}
+	return 0, true
+}
+
+func parse(v string) ([3]int, bool) {
+	var out [3]int
+	parts := strings.Split(strings.TrimPrefix(v, "v"), ".")
+	if len(parts) != 3 {
+		return out, false
+	}
+	for i, p := range parts {
+		n, err := strconv.Atoi(p)
+		if err != nil || n < 0 || strings.HasPrefix(p, "+") || (len(p) > 1 && p[0] == '0') {
+			return out, false
+		}
+		out[i] = n
+	}
+	return out, true
 }

@@ -3,6 +3,8 @@
 #
 #   ./build.sh          build the web UI and the API server for this machine
 #   ./build.sh cli      build CLI binaries for macOS and Linux into dist/
+#                       (the API run from here serves them at /cli.sh,
+#                       as the image does from /app/cli)
 #   ./build.sh image    build the server image for the gateway (linux/amd64)
 #
 # Set IMAGE to name the image (default: docktrine:latest), e.g.

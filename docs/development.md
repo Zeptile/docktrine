@@ -16,7 +16,10 @@ go test ./...
 - API documentation is served at `/api/swagger`. After changing handler
   annotations, regenerate it with `./swagger-gen.sh`.
 - `./build.sh` builds the UI, API and CLI for this machine. `./build.sh cli`
-  cross-compiles the CLI. `./build.sh image` builds the server image.
+  cross-compiles the CLI into `dist/`, which the API run from the repository
+  serves at `/cli.sh` and `/cli/` (the image ships them in `/app/cli`; set
+  `DOCKTRINE_CLI_DIR` to serve another directory). `./build.sh image` builds
+  the server image.
 
 ## Project layout
 

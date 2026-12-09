@@ -8,3 +8,9 @@ import _ "embed"
 //
 //go:embed install-node.sh
 var InstallNode string
+
+// InstallCLI installs the docktrine CLI; see install-cli.sh. Served at
+// /cli.sh with the server's URL filled in.
+//
+//go:embed install-cli.sh
+var InstallCLI string

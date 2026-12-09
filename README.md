@@ -85,8 +85,17 @@ so adding an app never needs a new tunnel or port.
 You need a Docktrine server on your gateway ([setup guide](deploy/README.md)),
 and Go 1.23+ and Docker with `buildx` on your machine.
 
-1. **Install the CLI.** This builds macOS and Linux binaries into `dist/`; put
-   yours on your `PATH` as `docktrine`.
+1. **Install the CLI.** Your Docktrine server hands out its own CLI, the same
+   version as the server, for macOS and Linux. The command is also on your
+   Account page in the web UI:
+
+   ```sh
+   curl -fsSL https://docktrine.example.com/cli.sh | sh
+   ```
+
+   It installs `docktrine` to `/usr/local/bin` (with `sudo` if needed), or
+   `~/.local/bin` without `sudo`. When the server is upgraded, `docktrine
+   update` brings the CLI along. To build it from source instead:
 
    ```sh
    git clone https://github.com/Zeptile/docktrine.git && cd docktrine

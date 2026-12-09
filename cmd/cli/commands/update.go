@@ -1,0 +1,171 @@
+package commands
+
+import (
+	"bufio"
+	"crypto/sha256"
+	"encoding/hex"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"net/http"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"runtime"
+	"strings"
+	"time"
+
+	"github.com/Zeptile/docktrine/internal/version"
+	"github.com/spf13/cobra"
+)
+
+func init() {
+	updateCmd := &cobra.Command{
+		Use:   "update",
+		Short: "Replace this CLI with the one from your Docktrine server",
+		Long: `Downloads the CLI from the server DOCKTRINE_API_URL points at, the same
+version as the server, and puts it in place of this one. Needs no API key.
+
+With --check, only says whether there's an update.`,
+		Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			check, _ := cmd.Flags().GetBool("check")
+			force, _ := cmd.Flags().GetBool("force")
+			if baseURL == "" {
+				return fmt.Errorf("DOCKTRINE_API_URL environment variable or --api-url flag must be set: it's the server to update from")
+			}
+			info, err := fetchServerVersion()
+			if err != nil {
+				return err
+			}
+			if info.Version == version.Version && !force {
+				fmt.Printf("docktrine is up to date: %s, the same as %s.\n", version.Version, baseURL)
+				return nil
+			}
+			if check {
+				if info.Version == version.Version {
+					fmt.Printf("docktrine is up to date: %s, the same as %s.\n", version.Version, baseURL)
+				} else {
+					fmt.Printf("The server at %s is %s; this CLI is %s.\nRun \"docktrine update\" to install the server's CLI.\n",
+						baseURL, info.Version, version.Version)
+				}
+				return nil
+			}
+			return selfUpdate(info.Version)
+		},
+	}
+	updateCmd.Flags().Bool("check", false, "Only report whether the server has a different version")
+	updateCmd.Flags().Bool("force", false, "Reinstall even when the versions already match")
+	rootCmd.AddCommand(updateCmd)
+}
+
+// selfUpdate downloads the server's CLI next to this binary, checks it, and
+// renames it over this one, so the swap is all or nothing.
+func selfUpdate(want string) error {
+	exe, err := os.Executable()
+	if err != nil {
+		return fmt.Errorf("couldn't find this CLI's binary: %w", err)
+	}
+	if resolved, err := filepath.EvalSymlinks(exe); err == nil {
+		exe = resolved
+	}
+	dir := filepath.Dir(exe)
+
+	tmp, err := os.CreateTemp(dir, ".docktrine-update-*")
+	if err != nil {
+		if errors.Is(err, fs.ErrPermission) {
+			return fmt.Errorf("can't write to %s, where docktrine is installed. Run it as a user who can:\n"+
+				"  sudo %s update --api-url %s", dir, exe, baseURL)
+		}
+		return err
+	}
+	tmpPath := tmp.Name()
+	defer os.Remove(tmpPath) // a no-op once renamed
+
+	name := "docktrine-" + runtime.GOOS + "-" + runtime.GOARCH
+	fmt.Fprintf(os.Stderr, "Downloading %s from %s...\n", name, baseURL)
+	sum, err := download(baseURL+"/cli/"+name, tmp)
+	if cerr := tmp.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	expected, err := expectedChecksum(name)
+	if err != nil {
+		return err
+	}
+	if sum != expected {
+		return fmt.Errorf("the download is damaged: its checksum doesn't match the server's. Try again")
+	}
+	if err := os.Chmod(tmpPath, 0o755); err != nil {
+		return err
+	}
+
+	// Make sure it runs here and is what the server said, before it
+	// replaces anything
+	out, err := exec.Command(tmpPath, "--version").Output()
+	if err != nil {
+		return fmt.Errorf("the downloaded CLI doesn't run on this machine: %w", err)
+	}
+	if !strings.Contains(string(out), want) {
+		return fmt.Errorf("the server sent a CLI that says %q, not %s", strings.TrimSpace(string(out)), want)
+	}
+
+	if err := os.Rename(tmpPath, exe); err != nil {
+		return fmt.Errorf("couldn't replace %s: %w", exe, err)
+	}
+	fmt.Printf("Updated docktrine %s → %s (%s)\n", version.Version, want, exe)
+	return nil
+}
+
+// download writes url's body to w, returning its SHA-256.
+func download(url string, w io.Writer) (string, error) {
+	req, err := http.NewRequest("GET", url, nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", userAgent())
+	client := &http.Client{Timeout: 5 * time.Minute}
+	resp, err := client.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("couldn't download the CLI: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		msg, _ := io.ReadAll(io.LimitReader(resp.Body, 1024))
+		return "", fmt.Errorf("couldn't download the CLI (HTTP %d): %s", resp.StatusCode, strings.TrimSpace(string(msg)))
+	}
+	h := sha256.New()
+	if _, err := io.Copy(io.MultiWriter(w, h), resp.Body); err != nil {
+		return "", fmt.Errorf("couldn't download the CLI: %w", err)
+	}
+	return hex.EncodeToString(h.Sum(nil)), nil
+}
+
+// expectedChecksum reads the binary's SHA-256 from the server's
+// checksums.txt.
+func expectedChecksum(name string) (string, error) {
+	req, err := http.NewRequest("GET", baseURL+"/cli/checksums.txt", nil)
+	if err != nil {
+		return "", err
+	}
+	req.Header.Set("User-Agent", userAgent())
+	resp, err := shortClient.Do(req)
+	if err != nil {
+		return "", fmt.Errorf("couldn't download the checksums: %w", err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		return "", fmt.Errorf("couldn't download the checksums (HTTP %d)", resp.StatusCode)
+	}
+	scanner := bufio.NewScanner(io.LimitReader(resp.Body, 1<<16))
+	for scanner.Scan() {
+		fields := strings.Fields(scanner.Text())
+		if len(fields) == 2 && fields[1] == name {
+			return fields[0], nil
+		}
+	}
+	return "", fmt.Errorf("the server has no checksum for %s", name)
+}
