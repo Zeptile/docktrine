@@ -125,22 +125,19 @@ The Servers page in the UI does the same.
 
 People sign in to the UI with a username and password; scripts and the CLI
 use API keys. On first start there are no users yet, so sign in to the UI
-with the key from `data/initial-api-key`, open Users, and invite yourself.
-An invite is a link, valid for 7 days, where the person chooses their
-password.
+with the key from `data/initial-api-key`, open **Access → People**, and
+invite yourself with `admin` everywhere. An invite is a link, valid for 7
+days, where the person chooses their password.
 
-Each user has a role:
-
-| Role | Can |
-| --- | --- |
-| viewer | See apps, logs, containers and servers |
-| deployer | Also deploy, roll back, manage secrets, start and stop containers |
-| admin | Also manage servers, users and everyone's API keys |
+What each person can do comes from grants: a role (`viewer`, `deployer`,
+`admin`, or one you define) on a scope, such as everywhere, one server, one
+app or one environment. Teams hold grants for all their members. Every
+change and sign-in goes to an audit log. See [Access and auditing](../docs/access.md).
 
 Each person creates their own API keys (on their Account page, or with the
-CLI); a key acts with its owner's role and stops working when the owner is
-removed. Keys made before there were users, or with `create-key` below, have
-no owner and act as admin:
+CLI); a key acts with its owner's access and stops working while the owner
+is suspended or once they are removed. Keys made before there were users, or
+with `create-key` below, have no owner and can do everything:
 
 ```sh
 docktrine keys create alex-laptop   # prints the key once
