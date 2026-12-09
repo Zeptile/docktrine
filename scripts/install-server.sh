@@ -43,6 +43,13 @@ Options:
   --public            Listen on every address instead of 127.0.0.1 only.
                       Without TLS in front, API keys cross the network in
                       clear text
+  --listen ADDR       Listen on this address and port instead, e.g.
+                      172.17.0.1:3000 for a reverse proxy in Docker
+  --proxy-network NET Join this Docker network, so a reverse proxy on it
+                      forwards to http://docktrine:3000. By default the
+                      installer looks for Nginx Proxy Manager, Traefik or
+                      Caddy running in Docker and offers to join theirs
+  --no-proxy-network  Don't look for a reverse proxy in Docker
   --version VERSION   Install this release, e.g. v0.4.0 (default: latest)
   --upgrade [VERSION] Upgrade an existing install to VERSION or the latest
                       release, backing up data/ first
@@ -53,8 +60,9 @@ Options:
   -y, --yes           Don't ask questions or for confirmation
   -h, --help          Show this help
 
---url, --registry, --port and --public only apply to a new install. Later,
-change them in <dir>/.env and run: docker compose up -d
+--url, --registry, --port, --public, --listen and --proxy-network only
+apply to a new install. Later, change them in <dir>/.env or
+<dir>/docker-compose.yml and run: docker compose up -d
 EOF
 }
 
@@ -182,22 +190,24 @@ version_lt() {
 
 # latest_release: the tag of the latest release on GitHub
 latest_release() {
+	# github.com/<repo>/releases/latest redirects to the newest release's
+	# page, .../releases/tag/<tag>, or to the release list when there's none.
+	# Unlike the API, it isn't rate limited and needs no JSON parsing.
 	local out tag
-	out="$(curl -fsSL -A "docktrine-installer" --connect-timeout 15 --max-time 60 \
-		-H "Accept: application/vnd.github+json" \
-		"https://api.github.com/repos/$GITHUB_REPO/releases/latest" 2>&1)" || {
-		case "$out" in
-		*"error: 404"*)
-			die "GitHub lists no Docktrine release yet." \
-				"Pick a version with --version vX.Y.Z (see https://github.com/$GITHUB_REPO/releases)." ;;
-		esac
+	out="$(curl -fsSL -o /dev/null -w '%{url_effective}' --connect-timeout 15 --max-time 60 \
+		"https://github.com/$GITHUB_REPO/releases/latest" 2>&1)" ||
 		die "Couldn't find the latest Docktrine release on GitHub." \
 			"${out##*$'\n'}" \
-			"Check that this machine can reach api.github.com, or pick a release with --version vX.Y.Z" \
+			"Check that this machine can reach github.com, or pick a release with --version vX.Y.Z" \
 			"(see https://github.com/$GITHUB_REPO/releases)."
-	}
-	tag="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
-	is_release "$tag" || die "GitHub's answer about the latest release didn't include a version." \
+	case "$out" in
+	*/releases/tag/*) tag="${out##*/releases/tag/}" ;;
+	*)
+		die "GitHub lists no Docktrine release yet." \
+			"Pick a version with --version vX.Y.Z (see https://github.com/$GITHUB_REPO/releases)." ;;
+	esac
+	tag="${tag%%[?#]*}"
+	is_release "$tag" || die "GitHub's latest release, $tag, isn't a version like v0.4.0." \
 		"Pick a release with --version vX.Y.Z (see https://github.com/$GITHUB_REPO/releases)."
 	printf '%s' "$tag"
 }
@@ -226,7 +236,9 @@ parse_args() {
 	INSTALL_DIR="$DEFAULT_DIR"
 	URL="" URL_SET=0
 	REGISTRY="" REGISTRY_SET=0
-	PORT="" PUBLIC=0
+	PORT="" PUBLIC=0 LISTEN_ARG=""
+	PROXY_NETWORK="" PROXY_NETWORK_SET=0 PROXY_DETECT=1
+	PROXY_CONTAINER="" PROXY_KIND="" PROXY_NETWORKS=""
 	VERSION="" UPGRADE=0 FORCE=0
 	IMAGE_REPO=""
 	while [ $# -gt 0 ]; do
@@ -240,6 +252,11 @@ parse_args() {
 		--port) PORT="${2:-}"; shift 2 || shift ;;
 		--port=*) PORT="${1#*=}"; shift ;;
 		--public) PUBLIC=1; shift ;;
+		--listen) LISTEN_ARG="${2:-}"; shift 2 || shift ;;
+		--listen=*) LISTEN_ARG="${1#*=}"; shift ;;
+		--proxy-network) PROXY_NETWORK="${2:-}"; PROXY_NETWORK_SET=1; shift 2 || shift ;;
+		--proxy-network=*) PROXY_NETWORK="${1#*=}"; PROXY_NETWORK_SET=1; shift ;;
+		--no-proxy-network) PROXY_DETECT=0; shift ;;
 		--version) VERSION="${2:-}"; shift 2 || shift ;;
 		--version=*) VERSION="${1#*=}"; shift ;;
 		--upgrade)
@@ -273,6 +290,26 @@ parse_args() {
 		*[!0-9]* | "") die "--port must be a number: $PORT" ;;
 		esac
 		[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "--port must be between 1 and 65535: $PORT"
+	fi
+	if [ -n "$LISTEN_ARG" ]; then
+		[ -z "$PORT" ] && [ "$PUBLIC" -eq 0 ] || die "--listen already says the address and port: leave out --port and --public."
+		case "$LISTEN_ARG" in
+		*[!0-9a-zA-Z.:_-]* | :* | *:) die "--listen takes an address and port, e.g. 172.17.0.1:3000: $LISTEN_ARG" ;;
+		*:*) ;;
+		*) die "--listen takes an address and port, e.g. 172.17.0.1:3000: $LISTEN_ARG" ;;
+		esac
+		case "${LISTEN_ARG##*:}" in
+		*[!0-9]*) die "--listen takes an address and port, e.g. 172.17.0.1:3000: $LISTEN_ARG" ;;
+		esac
+	fi
+	if [ "$PROXY_NETWORK_SET" -eq 1 ]; then
+		case "$PROXY_NETWORK" in
+		"" | *[!0-9a-zA-Z._-]*) die "--proxy-network takes a Docker network name: $PROXY_NETWORK" ;;
+		host | none) die "--proxy-network can't be $PROXY_NETWORK." \
+			"A reverse proxy on the host's network reaches Docktrine at 127.0.0.1 already." ;;
+		bridge) die "--proxy-network can't be Docker's default bridge: it has no container names." \
+			"Use --listen <the bridge's gateway, often 172.17.0.1>:3000 instead." ;;
+		esac
 	fi
 	[ -n "$INSTALL_DIR" ] || die "--dir needs a directory."
 	case "$INSTALL_DIR" in
@@ -460,6 +497,92 @@ decide() {
 
 # ---------------------------------------------------------------- plan
 
+# detect_proxy: looks for a reverse proxy running in Docker on this
+# machine, which can't reach a port Docktrine publishes on 127.0.0.1. Sets
+# PROXY_CONTAINER, PROXY_KIND and PROXY_NETWORKS (its networks, space
+# separated; empty when it uses the host's network).
+detect_proxy() {
+	PROXY_CONTAINER="" PROXY_KIND="" PROXY_NETWORKS=""
+	docker_ready || return 0
+	local name image kind
+	while IFS=$'\t' read -r name image; do
+		# Docktrine's own ingress, when this machine is also a node, and
+		# Docktrine itself
+		case "$name" in docktrine | docktrine-ingress) continue ;; esac
+		case "$image" in
+		*nginx-proxy-manager*) kind="Nginx Proxy Manager" ;;
+		*traefik*) kind="Traefik" ;;
+		*caddy*) kind="Caddy" ;;
+		*) continue ;;
+		esac
+		PROXY_CONTAINER="$name" PROXY_KIND="$kind"
+		break
+	done < <(docker ps --format '{{.Names}}{{"\t"}}{{.Image}}' 2>/dev/null || true)
+	[ -n "$PROXY_CONTAINER" ] || return 0
+	local net
+	for net in $(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$PROXY_CONTAINER" 2>/dev/null || true); do
+		case "$net" in host | none) continue ;; esac
+		PROXY_NETWORKS="${PROXY_NETWORKS:+$PROXY_NETWORKS }$net"
+	done
+}
+
+# bridge_gateway: the host's address on Docker's default bridge (docker0),
+# which containers can reach and other machines can't
+bridge_gateway() {
+	local ip
+	for ip in $(docker network inspect bridge -f '{{range .IPAM.Config}}{{.Gateway}} {{end}}' 2>/dev/null || true); do
+		case "$ip" in
+		*:*) ;;
+		*) printf '%s' "$ip"; return 0 ;;
+		esac
+	done
+}
+
+# choose_proxy_network: with a reverse proxy found in Docker, decide how it
+# reaches Docktrine. On a network of its own: join it, and the proxy
+# forwards to http://docktrine:3000. On the default bridge, which has no
+# container names: listen on the host's address there.
+choose_proxy_network() {
+	[ "$PROXY_NETWORK_SET" -eq 0 ] && [ "$PROXY_DETECT" -eq 1 ] && [ -z "$LISTEN_ARG" ] && [ "$PUBLIC" -eq 0 ] || return 0
+	detect_proxy
+	[ -n "$PROXY_CONTAINER" ] && [ -n "$PROXY_NETWORKS" ] || return 0
+
+	local net="" n answer=y gateway
+	for n in $PROXY_NETWORKS; do
+		[ "$n" = bridge ] || { net="$n"; break; }
+	done
+
+	printf '\n'
+	if [ -z "$net" ]; then
+		gateway="$(bridge_gateway)"
+		[ -n "$gateway" ] || return 0
+		info "$PROXY_KIND runs in Docker (container $PROXY_CONTAINER) on the default bridge network,"
+		info "so it can't reach 127.0.0.1 on this machine. Docktrine can listen on $gateway instead,"
+		info "this machine's address on that network, which other machines can't reach."
+		if [ "$ASSUME_YES" -eq 0 ] && have_tty; then
+			printf 'Listen on %s:%s? [Y/n] ' "$gateway" "$PORT"
+			read -r answer </dev/tty || answer=y
+		fi
+		case "${answer:-y}" in
+		[Nn]*) ;;
+		*) LISTEN="$gateway:$PORT" ;;
+		esac
+		return 0
+	fi
+
+	info "$PROXY_KIND runs in Docker (container $PROXY_CONTAINER), so it can't reach 127.0.0.1"
+	info "on this machine. Docktrine can join its network, $net, and $PROXY_KIND then"
+	info "forwards to http://docktrine:3000."
+	if [ "$ASSUME_YES" -eq 0 ] && have_tty; then
+		printf 'Join %s? [Y/n] ' "$net"
+		read -r answer </dev/tty || answer=y
+	fi
+	case "${answer:-y}" in
+	[Nn]*) ;;
+	*) PROXY_NETWORK="$net" ;;
+	esac
+}
+
 listen_text() {
 	case "$1" in
 	*:*) printf '%s' "$1" ;;
@@ -469,19 +592,26 @@ listen_text() {
 
 ask_settings() {
 	if [ "$ACTION" != install ]; then
-		if [ "$URL_SET" -eq 1 ] || [ "$REGISTRY_SET" -eq 1 ] || [ -n "$PORT" ] || [ "$PUBLIC" -eq 1 ]; then
-			warn "Docktrine is already installed, so --url, --registry, --port and --public are ignored."
+		if [ "$URL_SET" -eq 1 ] || [ "$REGISTRY_SET" -eq 1 ] || [ -n "$PORT" ] || [ "$PUBLIC" -eq 1 ] ||
+			[ -n "$LISTEN_ARG" ] || [ "$PROXY_NETWORK_SET" -eq 1 ]; then
+			warn "Docktrine is already installed, so --url, --registry, --port, --public, --listen and --proxy-network are ignored."
 			info "Change them in $INSTALL_DIR/.env (DOCKTRINE_URL, DOCKTRINE_REGISTRY, DOCKTRINE_LISTEN),"
 			info "then run: cd $INSTALL_DIR && docker compose up -d"
 		fi
 		return 0
 	fi
 	PORT="${PORT:-$DEFAULT_PORT}"
-	if [ "$PUBLIC" -eq 1 ]; then
+	if [ -n "$LISTEN_ARG" ]; then
+		LISTEN="$LISTEN_ARG"
+	elif [ "$PUBLIC" -eq 1 ]; then
 		LISTEN="$PORT"
 	else
 		LISTEN="127.0.0.1:$PORT"
 	fi
+	if [ "$PROXY_NETWORK_SET" -eq 1 ] && docker_ready && ! docker network inspect "$PROXY_NETWORK" >/dev/null 2>&1; then
+		die "There's no Docker network called $PROXY_NETWORK." "See: docker network ls"
+	fi
+	choose_proxy_network
 
 	[ "$ASSUME_YES" -eq 0 ] && have_tty || return 0
 	if [ "$URL_SET" -eq 0 ]; then
@@ -534,6 +664,9 @@ show_plan() {
 	install)
 		printf '  • write docker-compose.yml and .env to %s\n' "$INSTALL_DIR"
 		printf '  • start Docktrine (%s), listening on %s\n' "$TARGET_IMAGE" "$(listen_text "$LISTEN")"
+		if [ -n "$PROXY_NETWORK" ]; then
+			printf '  • join the Docker network %s, where your reverse proxy reaches it at http://docktrine:3000\n' "$PROXY_NETWORK"
+		fi
 		;;
 	keep)
 		printf '  • make sure Docktrine is running; nothing else changes\n'
@@ -658,6 +791,36 @@ compose() {
 # ---------------------------------------------------------------- files
 
 write_compose_file() {
+	write_compose_base
+	if [ -n "$PROXY_NETWORK" ]; then
+		cat <<EOF
+    # Your reverse proxy's network: it forwards to http://docktrine:3000
+    networks:
+      - default
+      - proxy
+
+networks:
+  proxy:
+    external: true
+    name: $PROXY_NETWORK
+EOF
+	else
+		cat <<'EOF'
+    # If your reverse proxy runs in Docker, joining its network lets it
+    # forward to http://docktrine:3000:
+    # networks:
+    #   - default
+    #   - proxy
+
+# networks:
+#   proxy:
+#     external: true
+#     name: <your proxy's network, see `docker network ls`>
+EOF
+	fi
+}
+
+write_compose_base() {
 	cat <<'EOF'
 # Docktrine control plane, written by the Docktrine installer. Yours to
 # edit: running the installer again never overwrites it. The image and the
@@ -685,19 +848,12 @@ services:
       # Lets Docktrine reach services on this machine itself, such as SSH
       # tunnel endpoints or a reverse proxy's admin API
       - "host.docker.internal:host-gateway"
-    # If your reverse proxy runs in Docker, joining its network lets it
-    # proxy to http://docktrine:3000:
-    # networks:
-    #   - proxy
-
-# networks:
-#   proxy:
-#     external: true
-#     name: <your proxy's network, see `docker network ls`>
 EOF
 }
 
 write_env_file() {
+	local NPM_HINT
+	NPM_HINT="$(npm_url_hint)"
 	cat <<EOF
 # Docktrine settings, written by the installer. Running it again never
 # overwrites this file; upgrades only change DOCKTRINE_IMAGE. After editing,
@@ -709,8 +865,9 @@ write_env_file() {
 DOCKTRINE_IMAGE=$TARGET_IMAGE
 
 # Where Docktrine listens on this machine (used by docker-compose.yml):
-# 127.0.0.1:<port> for a reverse proxy on this machine, or just <port> for
-# every address.
+# 127.0.0.1:<port> for a reverse proxy on this machine, the Docker bridge's
+# address (often 172.17.0.1:<port>) for one in a container, or just <port>
+# for every address.
 DOCKTRINE_LISTEN=$LISTEN
 
 # Where people and new nodes reach Docktrine (through your reverse proxy).
@@ -726,9 +883,11 @@ DOCKTRINE_REGISTRY_PASSWORD=
 
 # Optional: Nginx Proxy Manager admin API, used to create proxy hosts and
 # certificates for apps; without it, route app hostnames yourself. For NPM
-# on this machine: http://host.docker.internal:81. A dedicated NPM user is
-# better than the admin account.
-DOCKTRINE_NPM_URL=
+# on this machine: http://host.docker.internal:81, or http://<container>:81
+# when Docktrine shares a network with NPM's container. A dedicated NPM
+# user is better than the admin account.
+${NPM_HINT:+$NPM_HINT
+}DOCKTRINE_NPM_URL=
 DOCKTRINE_NPM_EMAIL=
 DOCKTRINE_NPM_PASSWORD=
 DOCKTRINE_LETSENCRYPT_EMAIL=
@@ -741,6 +900,14 @@ DOCKTRINE_NPM_CERTIFICATE_ID=
 # losing it means losing every stored secret.
 DOCKTRINE_SECRET_KEY=
 EOF
+}
+
+# npm_url_hint: a comment with the NPM admin URL Docktrine can use, when
+# it shares NPM's network
+npm_url_hint() {
+	if [ -n "$PROXY_NETWORK" ] && [ "$PROXY_KIND" = "Nginx Proxy Manager" ]; then
+		printf '# Nginx Proxy Manager on this machine: http://%s:81\n' "$PROXY_CONTAINER"
+	fi
 }
 
 # Sharing one SSH connection per node makes the UI and deploys much faster
@@ -989,25 +1156,15 @@ finish() {
 	fi
 
 	if [ "$ACTION" = install ]; then
-		case "$listen" in
-		127.* | localhost:*)
-			printf '\n%sPut it behind a reverse proxy with TLS%s\n' "$BOLD" "$RESET"
-			printf '  Docktrine only listens on this machine. Point a reverse proxy here at\n'
-			printf '  http://127.0.0.1:%s, for example:\n' "$port"
-			printf '    • Caddy:  %s { reverse_proxy 127.0.0.1:%s }\n' "$(url_host "${url:-https://docktrine.example.com}")" "$port"
-			printf '    • Nginx Proxy Manager: a proxy host forwarding to 127.0.0.1:%s, with SSL\n' "$port"
-			printf '      (NPM in Docker: join its network, see docker-compose.yml, and use docktrine:3000)\n'
-			printf '    • Traefik: a service with the URL http://127.0.0.1:%s\n' "$port"
-			printf '  Log streaming needs response buffering off; Docktrine already sends\n'
-			printf '  X-Accel-Buffering: no for Nginx.\n'
-			;;
-		esac
+		proxy_help "$listen" "$port" "$url"
 		if [ -z "$url" ]; then
 			printf '\n'
 			warn "Set DOCKTRINE_URL in $INSTALL_DIR/.env to the address people will use, then run"
 			info "cd $INSTALL_DIR && docker compose up -d"
 		fi
 	fi
+
+	proxy_hint
 
 	local site="${url:-http://127.0.0.1:$port}"
 	printf '\n%sNext steps%s\n' "$BOLD" "$RESET"
@@ -1029,6 +1186,76 @@ finish() {
 	info "To remove Docktrine: docker compose down, then delete $INSTALL_DIR"
 	info "(that deletes the database and every stored secret)."
 	printf '\n'
+}
+
+# proxy_help LISTEN PORT URL: where a reverse proxy should forward to
+proxy_help() {
+	local listen="$1" port="$2" url="$3" target
+	if [ -n "$PROXY_NETWORK" ]; then
+		target="http://docktrine:3000"
+	else
+		case "$listen" in
+		127.* | localhost:*) target="http://127.0.0.1:$port" ;;
+		*:*) target="http://$listen" ;;
+		*) return 0 ;;
+		esac
+	fi
+
+	printf '\n%sPut it behind a reverse proxy with TLS%s\n' "$BOLD" "$RESET"
+	if [ -n "$PROXY_NETWORK" ]; then
+		printf '  Docktrine joined %s'"'"'s network, %s. In %s, forward\n' "$PROXY_KIND" "$PROXY_NETWORK" "$PROXY_KIND"
+		printf '  %s to %s%s%s' "$(url_host "${url:-https://docktrine.example.com}")" "$BOLD" "$target" "$RESET"
+	else
+		printf '  Point your reverse proxy at %s%s%s' "$BOLD" "$target" "$RESET"
+	fi
+	if [ "$PROXY_KIND" = "Nginx Proxy Manager" ] || [ -z "$PROXY_KIND" ]; then
+		printf ', with SSL and Websockets\n  Support on (NPM leaves it off; the browser console needs it).\n'
+	else
+		printf '.\n'
+	fi
+	if [ -z "$PROXY_NETWORK" ]; then
+		case "$listen" in
+		127.* | localhost:*)
+			printf '  That only works for a proxy on this machine'"'"'s own network. For one in Docker,\n'
+			printf '  add Docktrine to its network: see the networks section of docker-compose.yml.\n'
+			;;
+		esac
+	fi
+	printf '  Log streaming needs response buffering off; Docktrine already sends\n'
+	printf '  X-Accel-Buffering: no for Nginx.\n'
+}
+
+# proxy_hint: on a re-run, a reverse proxy in Docker that can't reach
+# Docktrine
+proxy_hint() {
+	[ "$ACTION" != install ] && [ "$PROXY_DETECT" -eq 1 ] || return 0
+	detect_proxy
+	[ -n "$PROXY_CONTAINER" ] && [ -n "$PROXY_NETWORKS" ] || return 0
+	local listen net
+	listen="$(env_value DOCKTRINE_LISTEN)"
+	case "${listen:-127.0.0.1}" in
+	127.* | localhost:*) ;;
+	*) return 0 ;;
+	esac
+	for net in $PROXY_NETWORKS; do
+		case " $(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$net" 2>/dev/null || true) " in
+		*" docktrine "*) return 0 ;;
+		esac
+	done
+	local own=""
+	for net in $PROXY_NETWORKS; do
+		[ "$net" = bridge ] || { own="$net"; break; }
+	done
+	printf '\n'
+	warn "$PROXY_KIND runs in Docker ($PROXY_CONTAINER), and can't reach Docktrine on ${listen:-127.0.0.1:3000}."
+	if [ -n "$own" ]; then
+		info "Add Docktrine to its network, $own: uncomment the networks section of"
+		info "$INSTALL_DIR/docker-compose.yml with name: $own, run docker compose up -d there,"
+		info "and forward to http://docktrine:3000."
+	else
+		info "It's on Docker's default bridge, so set DOCKTRINE_LISTEN=$(bridge_gateway):3000 in"
+		info "$INSTALL_DIR/.env, run docker compose up -d there, and forward to http://$(bridge_gateway):3000."
+	fi
 }
 
 url_host() {

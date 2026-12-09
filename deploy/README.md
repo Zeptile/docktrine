@@ -31,6 +31,13 @@ do and asks before changing anything. Then it:
 3. starts Docktrine listening on `127.0.0.1:3000`, waits until it's healthy,
    and prints the first API key and the next steps.
 
+If a reverse proxy already runs in Docker on the machine (Nginx Proxy
+Manager, Traefik or Caddy), it can't reach `127.0.0.1` on the host, so the
+installer offers to join the proxy's Docker network instead: the proxy then
+forwards to `http://docktrine:3000`. When the proxy sits on Docker's default
+bridge, which has no container names, Docktrine listens on the bridge's
+address instead (often `172.17.0.1:3000`), which other machines can't reach.
+
 Docktrine generates its secrets master key (`data/secret.key`), its SSH key
 and the first API key itself on first start.
 
@@ -44,6 +51,9 @@ Options go after `bash -s --`, e.g.
 | `--dir DIR` | Install directory, default `/opt/docktrine` |
 | `--port PORT` | Port to listen on, default `3000` |
 | `--public` | Listen on every address rather than `127.0.0.1`. Without TLS in front, API keys cross the network in clear text |
+| `--listen ADDR` | Listen on this address and port, e.g. `172.17.0.1:3000` |
+| `--proxy-network NET` | Join this Docker network, where a reverse proxy forwards to `http://docktrine:3000` |
+| `--no-proxy-network` | Don't look for a reverse proxy running in Docker |
 | `--version vX.Y.Z` | Install this release rather than the latest |
 | `--upgrade [vX.Y.Z]` | Upgrade an existing install (see [Upgrades and backups](#upgrades-and-backups)) |
 | `--force` | Allow going back to an older release |
@@ -58,8 +68,9 @@ and run `docker compose up -d` there to apply.
 Then:
 
 1. **Put it behind your reverse proxy with TLS**, forwarding
-   `docktrine.example.com` to `http://127.0.0.1:3000` (see
-   [step 5](#5-expose-the-ui-through-a-reverse-proxy)).
+   `docktrine.example.com` to the address the installer printed:
+   `http://127.0.0.1:3000`, or `http://docktrine:3000` if it joined your
+   proxy's network (see [step 5](#5-expose-the-ui-through-a-reverse-proxy)).
 2. **Sign in** with the API key the installer printed and invite yourself
    (see [Users and API keys](#users-and-api-keys)). Once the key is saved
    somewhere safe, delete `data/initial-api-key`.
@@ -170,10 +181,16 @@ Docktrine listens on `127.0.0.1:3000` (`DOCKTRINE_LISTEN` in `.env`), so
 put a reverse proxy with TLS in front of it:
 
 - **Nginx Proxy Manager**: a proxy host such as `docktrine.example.com`
-  forwarding to `127.0.0.1:3000`, with SSL. If NPM itself runs in Docker it
-  can't reach the gateway's loopback: uncomment the `networks` section in
-  `docker-compose.yml` to join NPM's network and forward to
-  `docktrine:3000` instead.
+  forwarding to `127.0.0.1:3000`, with SSL and **Websockets Support** on
+  (the browser console needs it). NPM usually runs in Docker, where
+  `127.0.0.1` is NPM's own container. Either uncomment the `networks`
+  section in `docker-compose.yml` with NPM's network (`docker inspect -f
+  '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' <npm container>`)
+  and forward to `docktrine:3000`, or, when NPM is on Docker's default
+  bridge, set `DOCKTRINE_LISTEN` to the bridge's address (`docker network
+  inspect bridge -f '{{range .IPAM.Config}}{{.Gateway}}{{end}}'`, often
+  `172.17.0.1`) with the port, and forward there. Run `docker compose up -d`
+  after either change.
 - **Caddy**: `docktrine.example.com { reverse_proxy 127.0.0.1:3000 }`
 - **Traefik**: a router for `docktrine.example.com` with a service URL of
   `http://127.0.0.1:3000` (or join its network, as for NPM).
