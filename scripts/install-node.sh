@@ -558,7 +558,18 @@ local_addresses() {
 	} | awk 'NF && !seen[$0]++'
 }
 
+# Tailscale SSH answers port 22 on this machine's Tailscale addresses
+# itself, with its own host keys and no authorized_keys: Docktrine can't
+# sign in there
+tailscale_ssh_addresses() {
+	command -v tailscale >/dev/null 2>&1 || return 0
+	tailscale debug prefs 2>/dev/null | grep -Eq '"RunSSH": *true' || return 0
+	tailscale ip 2>/dev/null || true
+}
+
 join() {
+	local skip
+	skip="$(tailscale_ssh_addresses)"
 	local args=(
 		--data-urlencode "hostname=$HOSTNAME_FQDN"
 		--data-urlencode "os=$OS_NAME"
@@ -567,6 +578,10 @@ join() {
 	[ -n "$ADDRESS" ] && args+=(--data-urlencode "preferred_address=$ADDRESS")
 	local addr key
 	while read -r addr; do
+		[ -n "$addr" ] && args+=(--data-urlencode "skip_address=$addr")
+	done <<<"$skip"
+	while read -r addr; do
+		printf '%s\n' "$skip" | grep -qxF "$addr" && continue
 		args+=(--data-urlencode "address=$addr")
 	done < <(local_addresses)
 	for key in /etc/ssh/ssh_host_*_key.pub; do

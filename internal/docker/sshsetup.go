@@ -4,6 +4,8 @@ import (
 	"bufio"
 	"crypto/ed25519"
 	"crypto/rand"
+	"encoding/base64"
+	"encoding/binary"
 	"encoding/pem"
 	"fmt"
 	"net"
@@ -197,12 +199,18 @@ func TrustHostKeys(host string, port int, keys []string) error {
 
 	pattern := KnownHostsPattern(host, port)
 	var lines []string
+	var bad []string
 	for _, k := range keys {
-		parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(k))
+		line, err := knownHostKey(k)
 		if err != nil {
-			return fmt.Errorf("invalid host key %q: %w", truncate(k, 40), err)
+			bad = append(bad, fmt.Sprintf("%q: %v", truncate(k, 40), err))
+			continue
 		}
-		lines = append(lines, pattern+" "+strings.TrimSpace(string(ssh.MarshalAuthorizedKey(parsed))))
+		lines = append(lines, pattern+" "+line)
+	}
+	// No keys at all forgets the host; keys that are all broken is an error
+	if len(lines) == 0 && len(bad) > 0 {
+		return fmt.Errorf("no usable SSH host key: %s", strings.Join(bad, "; "))
 	}
 
 	path := filepath.Join(sshDir, "known_hosts")
@@ -231,6 +239,39 @@ func TrustHostKeys(host string, port int, keys []string) error {
 		return err
 	}
 	return os.Rename(tmp, path)
+}
+
+// knownHostKey checks one host key ("type base64 [comment]") and returns it
+// as "type base64". Types Go's ssh package doesn't know, such as OpenSSH
+// 10's post-quantum ssh-mldsa44-ed25519, are kept after a format check:
+// the system ssh reads known_hosts and may well support them.
+func knownHostKey(key string) (string, error) {
+	if parsed, _, _, _, err := ssh.ParseAuthorizedKey([]byte(key)); err == nil {
+		return strings.TrimSpace(string(ssh.MarshalAuthorizedKey(parsed))), nil
+	}
+	fields := strings.Fields(key)
+	if len(fields) < 2 {
+		return "", fmt.Errorf("not an SSH public key")
+	}
+	typ, blob := fields[0], fields[1]
+	for _, r := range typ {
+		if !(r >= 'a' && r <= 'z' || r >= '0' && r <= '9' || strings.ContainsRune("-.@", r)) {
+			return "", fmt.Errorf("not an SSH public key")
+		}
+	}
+	raw, err := base64.StdEncoding.DecodeString(blob)
+	if err != nil {
+		return "", fmt.Errorf("not an SSH public key")
+	}
+	// The key starts with its type, as a length-prefixed string
+	if len(raw) < 4 {
+		return "", fmt.Errorf("not an SSH public key")
+	}
+	n := binary.BigEndian.Uint32(raw)
+	if uint64(n) > uint64(len(raw)-4) || string(raw[4:4+n]) != typ {
+		return "", fmt.Errorf("key data doesn't match its type %s", typ)
+	}
+	return typ + " " + blob, nil
 }
 
 // SSHURL builds the ssh:// Docker host for user@host:port.

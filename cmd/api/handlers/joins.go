@@ -365,7 +365,14 @@ type nodeReport struct {
 	addresses []string
 	hostKeys  []string
 	clientIP  string
+	// Addresses where port 22 isn't the node's sshd: Tailscale SSH
+	// answers there instead
+	skip []string
 }
+
+// tailscaleSSHHint explains skipped addresses.
+const tailscaleSSHHint = "Tailscale SSH is on for this machine, so its Tailscale addresses can't be used: SSH there reaches Tailscale, not this machine's SSH server." +
+	" To join over Tailscale, turn it off with: sudo tailscale set --ssh=false, then run the command again."
 
 func readNodeReport(c *fiber.Ctx) (*nodeReport, error) {
 	args := c.Request().PostArgs()
@@ -385,6 +392,7 @@ func readNodeReport(c *fiber.Ctx) (*nodeReport, error) {
 		preferred: strings.TrimSpace(string(args.Peek("preferred_address"))),
 		addresses: multi("address"),
 		hostKeys:  multi("host_key"),
+		skip:      multi("skip_address"),
 		clientIP:  middleware.ClientIP(c),
 		sshPort:   22,
 	}
@@ -398,7 +406,7 @@ func readNodeReport(c *fiber.Ctx) (*nodeReport, error) {
 	if len(r.hostKeys) == 0 {
 		return nil, fmt.Errorf("the node sent no SSH host keys (is openssh-server installed?)")
 	}
-	if len(r.hostKeys) > 10 || len(r.addresses) > 50 || len(r.hostname) > 253 || len(r.os) > 200 {
+	if len(r.hostKeys) > 10 || len(r.addresses) > 50 || len(r.skip) > 50 || len(r.hostname) > 253 || len(r.os) > 200 {
 		return nil, fmt.Errorf("the node's report is too large")
 	}
 	if r.preferred != "" && !validAddress(r.preferred) {
@@ -417,6 +425,9 @@ func (r *nodeReport) candidates(chosen string) []string {
 		return []string{r.preferred}
 	}
 	seen := map[string]bool{}
+	for _, a := range r.skip {
+		seen[a] = true
+	}
 	var out, last []string
 	for _, a := range append([]string{r.clientIP}, r.addresses...) {
 		if a == "" || seen[a] || !validAddress(a) {
@@ -548,7 +559,13 @@ func (h *Handler) joinNode(join *database.NodeJoin, r *nodeReport, out *joinStre
 
 	candidates := r.candidates(join.Address)
 	if len(candidates) == 0 {
+		if len(r.skip) > 0 {
+			return nil, nil, errors.New(tailscaleSSHHint)
+		}
 		return nil, nil, fmt.Errorf("the node sent no addresses Docktrine could try; run the script with --address <ip or hostname>")
+	}
+	if len(r.skip) > 0 && join.Address == "" && r.preferred == "" {
+		out.send("info", "Skipping %s: Tailscale SSH answers there, not this machine's SSH server", strings.Join(r.skip, ", "))
 	}
 
 	out.send("step", "Connecting to the node over SSH")
@@ -574,6 +591,9 @@ func (h *Handler) joinNode(join *database.NodeJoin, r *nodeReport, out *joinStre
 		hint := "Make sure the gateway can reach this machine's SSH port " + strconv.Itoa(r.sshPort) +
 			" (firewall, security group), or run the script with --address <the address the gateway should use>." +
 			" If the firewall rules were made for the wrong address, run it with --firewall-from <the gateway's IP>."
+		if len(r.skip) > 0 {
+			hint += " " + tailscaleSSHHint
+		}
 		if len(candidates) == 1 {
 			return nil, nil, fmt.Errorf("Docktrine couldn't connect to %s. %s", candidates[0], hint)
 		}

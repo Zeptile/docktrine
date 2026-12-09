@@ -1,6 +1,8 @@
 package docker
 
 import (
+	"encoding/base64"
+	"encoding/binary"
 	"os"
 	"path/filepath"
 	"strings"
@@ -101,5 +103,38 @@ func TestSetupSSHPrefersUserKey(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "ssh", "id_ed25519")); err == nil {
 		t.Error("no key should be generated when ~/.ssh has one")
+	}
+}
+
+// OpenSSH 10 offers key types Go's ssh package can't parse; they're kept
+// for the system ssh, and only a broken key is dropped.
+func TestTrustHostKeysUnknownTypes(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("HOME", t.TempDir())
+	if err := SetupSSH(dir); err != nil {
+		t.Fatal(err)
+	}
+	typ := "ssh-mldsa44-ed25519"
+	blob := make([]byte, 4, 64)
+	binary.BigEndian.PutUint32(blob, uint32(len(typ)))
+	blob = append(append(blob, typ...), make([]byte, 40)...)
+	pq := typ + " " + base64.StdEncoding.EncodeToString(blob) + " root@node"
+	mismatched := "ssh-rsa " + base64.StdEncoding.EncodeToString(blob)
+
+	if err := TrustHostKeys("node", 22, []string{pq, mismatched, "garbage", testHostKey}); err != nil {
+		t.Fatal(err)
+	}
+	data, _ := os.ReadFile(filepath.Join(dir, "ssh", "known_hosts"))
+	for _, want := range []string{"node " + typ + " ", "node ssh-ed25519 "} {
+		if !strings.Contains(string(data), want) {
+			t.Errorf("missing %q in:\n%s", want, data)
+		}
+	}
+	if strings.Contains(string(data), "ssh-rsa") || strings.Count(string(data), "\n") != 2 {
+		t.Errorf("broken keys should be dropped:\n%s", data)
+	}
+
+	if err := TrustHostKeys("node", 22, []string{"garbage", mismatched}); err == nil {
+		t.Error("want an error when no key is usable")
 	}
 }
