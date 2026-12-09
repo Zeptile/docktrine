@@ -1,0 +1,1009 @@
+#!/usr/bin/env bash
+#
+# Docktrine server installer
+#
+# Turns this machine into a Docktrine gateway: installs Docker if needed,
+# writes a docker-compose.yml and .env to /opt/docktrine, starts Docktrine
+# and prints the first API key.
+#
+#   curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install.sh | sudo bash
+#
+# Options go after `bash -s --`, e.g.
+#
+#   curl -fsSL .../install.sh | sudo bash -s -- --url https://docktrine.example.com
+#
+# Run it again any time: an existing install is left as it is, and newer
+# releases are offered as an upgrade, after backing up data/.
+
+# The release this script installs. The release workflow fills it in; when
+# empty, the latest release on GitHub is used.
+DOCKTRINE_VERSION=""
+
+GITHUB_REPO="Zeptile/docktrine"
+INSTALLER_URL="https://github.com/$GITHUB_REPO/releases/latest/download/install.sh"
+DEFAULT_IMAGE_REPO="ghcr.io/zeptile/docktrine"
+DEFAULT_DIR="/opt/docktrine"
+DEFAULT_PORT=3000
+HEALTH_TIMEOUT=180
+LOG_FILE="/var/log/docktrine-install.log"
+
+usage() {
+	cat <<'EOF'
+Usage: sudo bash install.sh [options]
+
+Installs Docktrine on this machine, or upgrades an existing install.
+
+Options:
+  --url URL           Where people and nodes will reach Docktrine, e.g.
+                      https://docktrine.example.com (asked if not given)
+  --registry HOST     Registry your app images are pushed to and nodes pull
+                      from (optional; set it later in .env)
+  --dir DIR           Install directory (default: /opt/docktrine)
+  --port PORT         Port Docktrine listens on (default: 3000)
+  --public            Listen on every address instead of 127.0.0.1 only.
+                      Without TLS in front, API keys cross the network in
+                      clear text
+  --version VERSION   Install this release, e.g. v0.4.0 (default: latest)
+  --upgrade [VERSION] Upgrade an existing install to VERSION or the latest
+                      release, backing up data/ first
+  --force             Allow installing an older release than the one running
+  --image REPOSITORY  Pull Docktrine from this repository instead of
+                      ghcr.io/zeptile/docktrine, e.g. a mirror. The tag is
+                      the version
+  -y, --yes           Don't ask questions or for confirmation
+  -h, --help          Show this help
+
+--url, --registry, --port and --public only apply to a new install. Later,
+change them in <dir>/.env and run: docker compose up -d
+EOF
+}
+
+# Everything runs from main, at the end of the file, so a download cut
+# short never runs half a script.
+
+# ---------------------------------------------------------------- output
+
+setup_colors() {
+	if [ -t 1 ] && [ -z "${NO_COLOR:-}" ] && [ "${TERM:-dumb}" != "dumb" ]; then
+		BOLD=$'\033[1m' DIM=$'\033[2m' RED=$'\033[31m' GREEN=$'\033[32m'
+		YELLOW=$'\033[33m' CYAN=$'\033[36m' RESET=$'\033[0m'
+	else
+		BOLD="" DIM="" RED="" GREEN="" YELLOW="" CYAN="" RESET=""
+	fi
+}
+
+step() { printf '%s›%s %s\n' "$CYAN" "$RESET" "$*"; }
+ok() { printf '%s✓%s %s\n' "$GREEN" "$RESET" "$*"; }
+warn() { printf '%s!%s %s\n' "$YELLOW" "$RESET" "$*"; }
+info() { printf '  %s%s%s\n' "$DIM" "$*" "$RESET"; }
+
+die() {
+	printf '\n%s✗ %s%s\n' "$RED$BOLD" "$1" "$RESET" >&2
+	shift
+	for line in "$@"; do
+		printf '  %s\n' "$line" >&2
+	done
+	printf '\n' >&2
+	exit 1
+}
+
+# run_logged "description" command...: runs a slow command with its output
+# in the log file, showing a spinner on a terminal
+run_logged() {
+	local label="$1"
+	shift
+	printf '\n==> %s: %s\n' "$(date '+%F %T')" "$*" >>"$LOG_FILE"
+	if [ -t 1 ]; then
+		"$@" >>"$LOG_FILE" 2>&1 &
+		local pid=$! frames='⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏' i=0 status
+		while kill -0 "$pid" 2>/dev/null; do
+			printf '\r%s%s%s %s' "$CYAN" "${frames:i++%${#frames}:1}" "$RESET" "$label"
+			sleep 0.1
+		done
+		wait "$pid" && status=0 || status=$?
+		printf '\r\033[K'
+		return "$status"
+	fi
+	step "$label"
+	"$@" >>"$LOG_FILE" 2>&1
+}
+
+# have_tty: whether there's a terminal to ask questions on. Piped into
+# bash, stdin is the script itself, so questions go to /dev/tty.
+have_tty() {
+	(: </dev/tty) 2>/dev/null
+}
+
+confirm() {
+	[ "$ASSUME_YES" = 1 ] && return 0
+	# With no terminal (automation), go ahead
+	have_tty || return 0
+	local answer
+	printf '%s [Y/n] ' "$1"
+	read -r answer </dev/tty || answer=""
+	case "$answer" in
+	"" | [Yy] | [Yy][Ee][Ss]) return 0 ;;
+	*) return 1 ;;
+	esac
+}
+
+# ask "question" [default]: prints the answer; the default with -y or no
+# terminal
+ask() {
+	local answer=""
+	if [ "$ASSUME_YES" = 1 ] || ! have_tty; then
+		printf '%s' "${2:-}"
+		return
+	fi
+	if [ -n "${2:-}" ]; then
+		printf '%s [%s]: ' "$1" "$2" >/dev/tty
+	else
+		printf '%s: ' "$1" >/dev/tty
+	fi
+	read -r answer </dev/tty || answer=""
+	printf '%s' "${answer:-${2:-}}"
+}
+
+# ---------------------------------------------------------------- versions
+
+# normalize_version v0.4.0 | 0.4.0: prints v0.4.0
+normalize_version() {
+	case "$1" in
+	v*) printf '%s' "$1" ;;
+	[0-9]*) printf 'v%s' "$1" ;;
+	*) printf '%s' "$1" ;;
+	esac
+}
+
+is_release() {
+	grep -Eq '^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' <<<"$1"
+}
+
+# version_lt A B: whether release A is older than release B. A pre-release
+# (v1.0.0-rc.1) is older than its release.
+version_lt() {
+	local a="${1#v}" b="${2#v}"
+	[ "$a" = "$b" ] && return 1
+	local abase="${a%%-*}" bbase="${b%%-*}"
+	if [ "$abase" != "$bbase" ]; then
+		[ "$(printf '%s\n%s\n' "$abase" "$bbase" | sort -V | head -n 1)" = "$abase" ]
+		return
+	fi
+	case "$a" in
+	*-*) ;;
+	*) return 1 ;; # A is the release, B a pre-release of it
+	esac
+	case "$b" in
+	*-*) ;;
+	*) return 0 ;;
+	esac
+	[ "$(printf '%s\n%s\n' "$a" "$b" | sort -V | head -n 1)" = "$a" ]
+}
+
+# latest_release: the tag of the latest release on GitHub
+latest_release() {
+	local out tag
+	out="$(curl -fsSL -A "docktrine-installer" --connect-timeout 15 --max-time 60 \
+		-H "Accept: application/vnd.github+json" \
+		"https://api.github.com/repos/$GITHUB_REPO/releases/latest" 2>&1)" || {
+		case "$out" in
+		*"error: 404"*)
+			die "GitHub lists no Docktrine release yet." \
+				"Pick a version with --version vX.Y.Z (see https://github.com/$GITHUB_REPO/releases)." ;;
+		esac
+		die "Couldn't find the latest Docktrine release on GitHub." \
+			"${out##*$'\n'}" \
+			"Check that this machine can reach api.github.com, or pick a release with --version vX.Y.Z" \
+			"(see https://github.com/$GITHUB_REPO/releases)."
+	}
+	tag="$(printf '%s\n' "$out" | sed -n 's/^[[:space:]]*"tag_name":[[:space:]]*"\([^"]*\)".*/\1/p' | head -n 1)"
+	is_release "$tag" || die "GitHub's answer about the latest release didn't include a version." \
+		"Pick a release with --version vX.Y.Z (see https://github.com/$GITHUB_REPO/releases)."
+	printf '%s' "$tag"
+}
+
+# image_repo REF / image_tag REF: split an image reference such as
+# registry.example.com:5000/team/docktrine:v1.0.0
+image_repo() {
+	local ref="${1%%@*}"
+	case "${ref##*/}" in
+	*:*) printf '%s' "${ref%:*}" ;;
+	*) printf '%s' "$ref" ;;
+	esac
+}
+
+image_tag() {
+	local ref="${1%%@*}"
+	case "${ref##*/}" in
+	*:*) printf '%s' "${ref##*:}" ;;
+	esac
+}
+
+# ---------------------------------------------------------------- checks
+
+parse_args() {
+	ASSUME_YES=0
+	INSTALL_DIR="$DEFAULT_DIR"
+	URL="" URL_SET=0
+	REGISTRY="" REGISTRY_SET=0
+	PORT="" PUBLIC=0
+	VERSION="" UPGRADE=0 FORCE=0
+	IMAGE_REPO=""
+	while [ $# -gt 0 ]; do
+		case "$1" in
+		--url) URL="${2:-}"; URL_SET=1; shift 2 || shift ;;
+		--url=*) URL="${1#*=}"; URL_SET=1; shift ;;
+		--registry) REGISTRY="${2:-}"; REGISTRY_SET=1; shift 2 || shift ;;
+		--registry=*) REGISTRY="${1#*=}"; REGISTRY_SET=1; shift ;;
+		--dir) INSTALL_DIR="${2:-}"; shift 2 || shift ;;
+		--dir=*) INSTALL_DIR="${1#*=}"; shift ;;
+		--port) PORT="${2:-}"; shift 2 || shift ;;
+		--port=*) PORT="${1#*=}"; shift ;;
+		--public) PUBLIC=1; shift ;;
+		--version) VERSION="${2:-}"; shift 2 || shift ;;
+		--version=*) VERSION="${1#*=}"; shift ;;
+		--upgrade)
+			UPGRADE=1
+			shift
+			# The version is optional
+			if [ $# -gt 0 ] && [ "${1#-}" = "$1" ]; then
+				VERSION="$1"
+				shift
+			fi
+			;;
+		--upgrade=*) UPGRADE=1; VERSION="${1#*=}"; shift ;;
+		--force) FORCE=1; shift ;;
+		--image) IMAGE_REPO="${2:-}"; shift 2 || shift ;;
+		--image=*) IMAGE_REPO="${1#*=}"; shift ;;
+		-y | --yes) ASSUME_YES=1; shift ;;
+		-h | --help) usage; exit 0 ;;
+		*) usage >&2; die "Unknown option: $1" ;;
+		esac
+	done
+
+	URL="${URL%/}"
+	if [ -n "$URL" ]; then
+		case "$URL" in
+		http://* | https://*) ;;
+		*) die "--url must start with https:// (or http://): $URL" ;;
+		esac
+	fi
+	if [ -n "$PORT" ]; then
+		case "$PORT" in
+		*[!0-9]* | "") die "--port must be a number: $PORT" ;;
+		esac
+		[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "--port must be between 1 and 65535: $PORT"
+	fi
+	[ -n "$INSTALL_DIR" ] || die "--dir needs a directory."
+	case "$INSTALL_DIR" in
+	/*) ;;
+	*) INSTALL_DIR="$(pwd)/$INSTALL_DIR" ;;
+	esac
+	INSTALL_DIR="${INSTALL_DIR%/}"
+
+	if [ -n "$IMAGE_REPO" ]; then
+		# A tag on --image picks the version too
+		local tag
+		tag="$(image_tag "$IMAGE_REPO")"
+		if [ -n "$tag" ]; then
+			if [ -n "$VERSION" ] && [ "$(normalize_version "$VERSION")" != "$(normalize_version "$tag")" ]; then
+				die "--image has the tag $tag but --version is $VERSION." "Give the repository without a tag; the tag is the version."
+			fi
+			VERSION="$tag"
+			IMAGE_REPO="$(image_repo "$IMAGE_REPO")"
+		fi
+	fi
+	if [ -n "$VERSION" ]; then
+		VERSION="$(normalize_version "$VERSION")"
+		is_release "$VERSION" || die "Not a release version: $VERSION" "Versions look like v0.4.0 (see https://github.com/$GITHUB_REPO/releases)."
+	fi
+}
+
+check_system() {
+	if [ "$(id -u)" -ne 0 ]; then
+		die "This installer needs root." \
+			"Run it with sudo: curl -fsSL <url> | sudo bash"
+	fi
+	if [ "$(uname -s)" != "Linux" ]; then
+		die "The Docktrine server runs on Linux; this is $(uname -s)."
+	fi
+	command -v curl >/dev/null 2>&1 || die "curl is missing." "Install it with your package manager, then run this again."
+	command -v tar >/dev/null 2>&1 || die "tar is missing." "Install it with your package manager, then run this again."
+
+	OS_NAME="Linux"
+	if [ -r /etc/os-release ]; then
+		# shellcheck disable=SC1091
+		OS_NAME="$(. /etc/os-release && echo "${PRETTY_NAME:-${NAME:-Linux}}")"
+	fi
+
+	: >>"$LOG_FILE" 2>/dev/null || LOG_FILE="$(mktemp)"
+	chmod 600 "$LOG_FILE" 2>/dev/null || true
+}
+
+docker_ready() {
+	command -v docker >/dev/null 2>&1 && docker info >/dev/null 2>&1
+}
+
+# env_value NAME: a value from the install's .env, unquoted
+env_value() {
+	[ -f "$INSTALL_DIR/.env" ] || return 0
+	sed -n "s/^[[:space:]]*$1=//p" "$INSTALL_DIR/.env" | tail -n 1 |
+		sed -e 's/^"\(.*\)"$/\1/' -e "s/^'\(.*\)'\$/\1/"
+}
+
+# detect_install: sets INSTALLED, CURRENT_IMAGE and CURRENT_VERSION (empty
+# when it can't be told, e.g. an image tagged latest from before releases)
+detect_install() {
+	INSTALLED=0 CURRENT_IMAGE="" CURRENT_VERSION=""
+	[ -f "$INSTALL_DIR/.env" ] || return 0
+	INSTALLED=1
+	CURRENT_IMAGE="$(env_value DOCKTRINE_IMAGE)"
+	if [ -z "$CURRENT_IMAGE" ] && docker_ready; then
+		# Installed by hand, with the image given on the command line
+		CURRENT_IMAGE="$(docker inspect -f '{{.Config.Image}}' docktrine 2>/dev/null || true)"
+	fi
+	[ -n "$CURRENT_IMAGE" ] || return 0
+	local tag
+	tag="$(normalize_version "$(image_tag "$CURRENT_IMAGE")")"
+	if is_release "$tag"; then
+		CURRENT_VERSION="$tag"
+	elif docker_ready; then
+		# Releases are labelled with their version, whatever the tag
+		tag="$(docker image inspect -f '{{ index .Config.Labels "org.opencontainers.image.version" }}' "$CURRENT_IMAGE" 2>/dev/null || true)"
+		is_release "$tag" && CURRENT_VERSION="$tag"
+	fi
+	return 0
+}
+
+# decide: works out what this run does. Sets ACTION (install, upgrade,
+# downgrade, keep), TARGET_VERSION and TARGET_IMAGE.
+decide() {
+	detect_install
+
+	# The compose project and container are both named docktrine, so there's
+	# one install per machine. Find it when --dir points elsewhere.
+	local other=""
+	if [ "$INSTALLED" -eq 0 ] && docker_ready; then
+		other="$(docker inspect -f '{{ index .Config.Labels "com.docker.compose.project.working_dir" }}' docktrine 2>/dev/null || true)"
+		[ "$other" != "$INSTALL_DIR" ] || other=""
+	fi
+	if [ -n "$other" ]; then
+		die "Docktrine is already installed in $other." \
+			"To upgrade or check on it, run this again with --dir $other"
+	fi
+	if [ "$INSTALLED" -eq 0 ] && [ "$UPGRADE" -eq 1 ]; then
+		die "There's no Docktrine install in $INSTALL_DIR to upgrade." \
+			"Pass --dir if it's somewhere else, or leave out --upgrade to install."
+	fi
+
+	if [ -n "$VERSION" ]; then
+		TARGET_VERSION="$VERSION"
+	elif [ -n "$DOCKTRINE_VERSION" ] && [ "$UPGRADE" -eq 0 ]; then
+		TARGET_VERSION="$(normalize_version "$DOCKTRINE_VERSION")"
+	else
+		TARGET_VERSION="$(latest_release)"
+	fi
+
+	# Keep the repository an install already pulls from (a mirror), unless
+	# told otherwise; images from before releases switch to the official one
+	local repo="$IMAGE_REPO"
+	if [ -z "$repo" ] && [ -n "$CURRENT_IMAGE" ] && is_release "$(normalize_version "$(image_tag "$CURRENT_IMAGE")")"; then
+		repo="$(image_repo "$CURRENT_IMAGE")"
+	fi
+	TARGET_IMAGE="${repo:-$DEFAULT_IMAGE_REPO}:$TARGET_VERSION"
+
+	if [ "$INSTALLED" -eq 0 ]; then
+		ACTION=install
+	elif [ "$CURRENT_IMAGE" = "$TARGET_IMAGE" ]; then
+		ACTION=keep
+	elif [ -n "$CURRENT_VERSION" ] && version_lt "$TARGET_VERSION" "$CURRENT_VERSION"; then
+		ACTION=downgrade
+	else
+		# Newer, or the same release from another repository (--image)
+		ACTION=upgrade
+	fi
+
+	if [ "$ACTION" = downgrade ] && [ "$FORCE" -eq 0 ]; then
+		if [ "$UPGRADE" -eq 0 ] && [ -z "$VERSION" ]; then
+			# Re-run with nothing asked for: the running release is newer
+			# than this script's, so leave it
+			ACTION=keep
+			KEEP_NOTE="Docktrine $CURRENT_VERSION is newer than $TARGET_VERSION, the release this installer is for."
+		else
+			die "Docktrine $CURRENT_VERSION is installed; $TARGET_VERSION is older." \
+				"A release may refuse a database a newer one has opened, so going back needs the" \
+				"data/ backup made before the upgrade (see $INSTALL_DIR/backups)." \
+				"To install $TARGET_VERSION anyway, add --force."
+		fi
+	fi
+
+	# A newer release found on a plain re-run: ask, since upgrades should be
+	# deliberate. Without a terminal, only --upgrade or -y upgrade.
+	if [ "$ACTION" = upgrade ] && [ "$UPGRADE" -eq 0 ] && [ -z "$VERSION" ] && [ "$ASSUME_YES" -eq 0 ]; then
+		printf '\n'
+		ok "Docktrine ${CURRENT_VERSION:-($CURRENT_IMAGE)} is installed in $INSTALL_DIR"
+		if ! have_tty; then
+			info "$TARGET_VERSION is available. To upgrade, run this again with --upgrade."
+			ACTION=keep
+			KEEP_NOTE=""
+		else
+			local answer
+			printf '%s is available. Upgrade now? (data/ is backed up first) [y/N] ' "$TARGET_VERSION"
+			read -r answer </dev/tty || answer=""
+			case "$answer" in
+			[Yy] | [Yy][Ee][Ss]) ;;
+			*) ACTION=keep ;;
+			esac
+		fi
+		if [ "$ACTION" = keep ]; then
+			# Leave the install exactly as it is
+			TARGET_IMAGE="$CURRENT_IMAGE"
+			TARGET_VERSION="$CURRENT_VERSION"
+		fi
+	fi
+}
+
+# ---------------------------------------------------------------- plan
+
+listen_text() {
+	case "$1" in
+	*:*) printf '%s' "$1" ;;
+	*) printf 'every address, port %s' "$1" ;;
+	esac
+}
+
+ask_settings() {
+	if [ "$ACTION" != install ]; then
+		if [ "$URL_SET" -eq 1 ] || [ "$REGISTRY_SET" -eq 1 ] || [ -n "$PORT" ] || [ "$PUBLIC" -eq 1 ]; then
+			warn "Docktrine is already installed, so --url, --registry, --port and --public are ignored."
+			info "Change them in $INSTALL_DIR/.env (DOCKTRINE_URL, DOCKTRINE_REGISTRY, DOCKTRINE_LISTEN),"
+			info "then run: cd $INSTALL_DIR && docker compose up -d"
+		fi
+		return 0
+	fi
+	PORT="${PORT:-$DEFAULT_PORT}"
+	if [ "$PUBLIC" -eq 1 ]; then
+		LISTEN="$PORT"
+	else
+		LISTEN="127.0.0.1:$PORT"
+	fi
+
+	[ "$ASSUME_YES" -eq 0 ] && have_tty || return 0
+	if [ "$URL_SET" -eq 0 ]; then
+		printf '\nThe address people and new nodes will open Docktrine at, usually through a\n'
+		printf 'reverse proxy with TLS, e.g. https://docktrine.example.com. Leave it empty\n'
+		printf 'to set it later in %s/.env.\n' "$INSTALL_DIR"
+		while :; do
+			URL="$(ask "Public URL")"
+			URL="${URL%/}"
+			case "$URL" in
+			"" | http://* | https://*) break ;;
+			*) warn "Start it with https:// (or http://)." ;;
+			esac
+		done
+	fi
+	if [ "$REGISTRY_SET" -eq 0 ]; then
+		printf '\nThe registry your app images are pushed to and every node pulls from, e.g.\n'
+		printf 'registry.example.com or ghcr.io/your-org. Optional: leave it empty to decide\n'
+		printf 'later (set DOCKTRINE_REGISTRY in .env).\n'
+		REGISTRY="$(ask "App image registry")"
+	fi
+}
+
+show_plan() {
+	printf '\n%sDocktrine server installer%s\n' "$BOLD" "$RESET"
+	info "Machine:   $(hostname 2>/dev/null || echo localhost) ($OS_NAME)"
+	info "Directory: $INSTALL_DIR"
+	case "$ACTION" in
+	install)
+		info "Release:   $TARGET_VERSION"
+		info "URL:       ${URL:-(not set yet)}"
+		info "Registry:  ${REGISTRY:-(not set yet)}"
+		;;
+	keep)
+		info "Release:   ${CURRENT_VERSION:-$CURRENT_IMAGE}, installed"
+		;;
+	*)
+		info "Release:   ${CURRENT_VERSION:-$CURRENT_IMAGE} → $TARGET_VERSION"
+		;;
+	esac
+	printf '\nThis will:\n'
+	if docker_ready; then
+		printf '  • use Docker %s, already installed\n' "$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo '')"
+	elif command -v docker >/dev/null 2>&1; then
+		printf '  • start Docker, which is installed but not running\n'
+	else
+		printf '  • install Docker from get.docker.com\n'
+	fi
+	case "$ACTION" in
+	install)
+		printf '  • write docker-compose.yml and .env to %s\n' "$INSTALL_DIR"
+		printf '  • start Docktrine (%s), listening on %s\n' "$TARGET_IMAGE" "$(listen_text "$LISTEN")"
+		;;
+	keep)
+		printf '  • make sure Docktrine is running; nothing else changes\n'
+		;;
+	upgrade | downgrade)
+		printf '  • pull %s\n' "$TARGET_IMAGE"
+		printf '  • stop Docktrine briefly and back up data/ and .env to %s/backups\n' "$INSTALL_DIR"
+		printf '  • start %s\n' "$TARGET_VERSION"
+		if [ "$ACTION" = downgrade ]; then
+			printf '    %s(older than the running %s: --force)%s\n' "$YELLOW" "$CURRENT_VERSION" "$RESET"
+		fi
+		;;
+	esac
+	printf '\n'
+	if [ "$ACTION" = install ] && [ "$PUBLIC" -eq 1 ]; then
+		warn "--public: Docktrine will accept connections from any address on port $PORT."
+		info "Without TLS in front, passwords and API keys cross the network in clear text,"
+		info "and Docker's published ports bypass ufw and firewalld rules."
+		printf '\n'
+	fi
+	confirm "Continue?" || die "Cancelled. Nothing was changed."
+	printf '\n'
+}
+
+# ---------------------------------------------------------------- docker
+
+install_docker() {
+	if docker_ready; then
+		ok "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null) is running"
+		ensure_compose
+		return
+	fi
+
+	if ! command -v docker >/dev/null 2>&1; then
+		local script
+		script="$(mktemp)"
+		if ! curl -fsSL --connect-timeout 15 https://get.docker.com -o "$script"; then
+			rm -f "$script"
+			die "Couldn't download Docker's installer from get.docker.com." \
+				"Install Docker yourself (https://docs.docker.com/engine/install/), then run this again."
+		fi
+		if ! run_logged "Installing Docker (this takes a minute or two)" sh "$script"; then
+			rm -f "$script"
+			tail -n 15 "$LOG_FILE" | sed 's/^/    /' >&2
+			die "Docker's installer failed." \
+				"The full log is in $LOG_FILE." \
+				"If your distribution isn't supported by get.docker.com, install Docker from" \
+				"https://docs.docker.com/engine/install/ and run this again."
+		fi
+		rm -f "$script"
+		ok "Installed Docker"
+	fi
+
+	start_service docker
+	local i
+	for i in $(seq 1 30); do
+		docker_ready && break
+		sleep 1
+	done
+	docker_ready || die "Docker is installed but isn't running." \
+		"Check: systemctl status docker  (log: $LOG_FILE)"
+	ok "Docker $(docker version --format '{{.Server.Version}}' 2>/dev/null) is running"
+	ensure_compose
+}
+
+install_compose_plugin() {
+	if command -v apt-get >/dev/null 2>&1; then
+		DEBIAN_FRONTEND=noninteractive apt-get install -y docker-compose-plugin
+	elif command -v dnf >/dev/null 2>&1; then
+		dnf install -y docker-compose-plugin
+	elif command -v yum >/dev/null 2>&1; then
+		yum install -y docker-compose-plugin
+	elif command -v zypper >/dev/null 2>&1; then
+		zypper --non-interactive install docker-compose
+	elif command -v pacman >/dev/null 2>&1; then
+		pacman -S --noconfirm docker-compose
+	elif command -v apk >/dev/null 2>&1; then
+		apk add docker-cli-compose
+	else
+		return 1
+	fi
+}
+
+ensure_compose() {
+	if ! docker compose version >/dev/null 2>&1; then
+		run_logged "Installing the Docker Compose plugin" install_compose_plugin || true
+		docker compose version >/dev/null 2>&1 ||
+			die "Docker Compose isn't available (docker compose version fails)." \
+				"Install the Compose plugin (https://docs.docker.com/compose/install/linux/), then run this again." \
+				"Log: $LOG_FILE"
+	fi
+}
+
+start_service() {
+	if command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]; then
+		systemctl enable --now "$1" >>"$LOG_FILE" 2>&1 || true
+	elif command -v rc-service >/dev/null 2>&1; then
+		rc-update add "$1" default >>"$LOG_FILE" 2>&1 || true
+		rc-service "$1" start >>"$LOG_FILE" 2>&1 || true
+	elif command -v service >/dev/null 2>&1; then
+		service "$1" start >>"$LOG_FILE" 2>&1 || true
+	fi
+}
+
+# compose ARGS...: docker compose in the install directory
+compose() {
+	# From the install directory: compose fails in a deleted working directory
+	(cd "$INSTALL_DIR" && docker compose -f "$INSTALL_DIR/docker-compose.yml" "$@")
+}
+
+# ---------------------------------------------------------------- files
+
+write_compose_file() {
+	cat <<'EOF'
+# Docktrine control plane, written by the Docktrine installer. Yours to
+# edit: running the installer again never overwrites it. The image and the
+# address Docktrine listens on are set in .env. See
+# https://github.com/Zeptile/docktrine/blob/main/deploy/README.md
+name: docktrine
+
+services:
+  docktrine:
+    image: ${DOCKTRINE_IMAGE:?set DOCKTRINE_IMAGE in .env}
+    container_name: docktrine
+    restart: unless-stopped
+    env_file: .env
+    ports:
+      # DOCKTRINE_LISTEN in .env: loopback by default, for a reverse proxy
+      # with TLS in front
+      - "${DOCKTRINE_LISTEN:-127.0.0.1:3000}:3000"
+    volumes:
+      # Database, secrets master key and the first API key. Back it up.
+      - ./data:/app/data
+      # SSH key, known_hosts and config for reaching the nodes; copied into
+      # place with the right permissions at startup
+      - ./ssh:/ssh:ro
+    extra_hosts:
+      # Lets Docktrine reach services on this machine itself, such as SSH
+      # tunnel endpoints or a reverse proxy's admin API
+      - "host.docker.internal:host-gateway"
+    # If your reverse proxy runs in Docker, joining its network lets it
+    # proxy to http://docktrine:3000:
+    # networks:
+    #   - proxy
+
+# networks:
+#   proxy:
+#     external: true
+#     name: <your proxy's network, see `docker network ls`>
+EOF
+}
+
+write_env_file() {
+	cat <<EOF
+# Docktrine settings, written by the installer. Running it again never
+# overwrites this file; upgrades only change DOCKTRINE_IMAGE. After editing,
+# apply with: docker compose up -d
+# All settings: https://github.com/Zeptile/docktrine/blob/main/docs/server.md
+
+# The Docktrine image. Pinned to a release so upgrades are deliberate: run
+# the installer with --upgrade to move to a newer one.
+DOCKTRINE_IMAGE=$TARGET_IMAGE
+
+# Where Docktrine listens on this machine (used by docker-compose.yml):
+# 127.0.0.1:<port> for a reverse proxy on this machine, or just <port> for
+# every address.
+DOCKTRINE_LISTEN=$LISTEN
+
+# Where people and new nodes reach Docktrine (through your reverse proxy).
+# Install commands for nodes and invite links use it.
+DOCKTRINE_URL=$URL
+
+# Central registry every node pulls app images from, e.g.
+# registry.example.com or ghcr.io/your-org. The CLI pushes builds here.
+DOCKTRINE_REGISTRY=$REGISTRY
+# Only if the registry needs a login to pull
+DOCKTRINE_REGISTRY_USER=
+DOCKTRINE_REGISTRY_PASSWORD=
+
+# Optional: Nginx Proxy Manager admin API, used to create proxy hosts and
+# certificates for apps; without it, route app hostnames yourself. For NPM
+# on this machine: http://host.docker.internal:81. A dedicated NPM user is
+# better than the admin account.
+DOCKTRINE_NPM_URL=
+DOCKTRINE_NPM_EMAIL=
+DOCKTRINE_NPM_PASSWORD=
+DOCKTRINE_LETSENCRYPT_EMAIL=
+# Optional: reuse an existing certificate (e.g. a wildcard) instead of
+# requesting one per hostname. Its ID is in NPM's SSL Certificates page URL.
+DOCKTRINE_NPM_CERTIFICATE_ID=
+
+# Master key for encrypting secrets (64 hex chars: \`openssl rand -hex 32\`).
+# If empty, Docktrine generates data/secret.key on first start. Either way,
+# losing it means losing every stored secret.
+DOCKTRINE_SECRET_KEY=
+EOF
+}
+
+# Sharing one SSH connection per node makes the UI and deploys much faster
+write_ssh_config() {
+	cat <<'EOF'
+# ssh settings for reaching nodes, written by the Docktrine installer.
+# Docktrine opens an ssh connection for every Docker API call; sharing one
+# connection per node makes the UI and deploys much faster.
+Host *
+  ControlMaster auto
+  ControlPath /tmp/ssh-%C
+  ControlPersist 10m
+  ServerAliveInterval 30
+EOF
+}
+
+write_files() {
+	mkdir -p "$INSTALL_DIR"
+	mkdir -p "$INSTALL_DIR/data" "$INSTALL_DIR/ssh"
+	# data/ holds the database, the secrets key and the first API key
+	chmod 700 "$INSTALL_DIR/data"
+
+	if [ -f "$INSTALL_DIR/docker-compose.yml" ]; then
+		ok "Kept the existing $INSTALL_DIR/docker-compose.yml"
+	else
+		write_compose_file >"$INSTALL_DIR/docker-compose.yml"
+		ok "Wrote $INSTALL_DIR/docker-compose.yml"
+	fi
+
+	if [ -f "$INSTALL_DIR/.env" ]; then
+		ok "Kept the existing $INSTALL_DIR/.env"
+	else
+		(
+			umask 077
+			write_env_file >"$INSTALL_DIR/.env"
+		)
+		ok "Wrote $INSTALL_DIR/.env"
+	fi
+
+	if [ ! -e "$INSTALL_DIR/ssh/config" ] && [ -z "$(ls -A "$INSTALL_DIR/ssh" 2>/dev/null)" ]; then
+		write_ssh_config >"$INSTALL_DIR/ssh/config"
+	fi
+}
+
+# set_image IMAGE: point DOCKTRINE_IMAGE in .env at IMAGE
+set_image() {
+	local tmp
+	tmp="$(mktemp "$INSTALL_DIR/.env.XXXXXX")"
+	if grep -q '^[[:space:]]*DOCKTRINE_IMAGE=' "$INSTALL_DIR/.env"; then
+		sed "s|^[[:space:]]*DOCKTRINE_IMAGE=.*|DOCKTRINE_IMAGE=$1|" "$INSTALL_DIR/.env" >"$tmp"
+	else
+		{
+			cat "$INSTALL_DIR/.env"
+			printf '\n# The Docktrine image, set by the installer\nDOCKTRINE_IMAGE=%s\n' "$1"
+		} >"$tmp"
+	fi
+	chmod 600 "$tmp"
+	mv "$tmp" "$INSTALL_DIR/.env"
+}
+
+# ---------------------------------------------------------------- run
+
+# pull_image IMAGE: pull unless this machine already has it (release tags
+# don't change)
+pull_image() {
+	if docker image inspect "$1" >/dev/null 2>&1; then
+		ok "Image $1 is already here"
+		return
+	fi
+	if ! run_logged "Pulling $1" docker pull "$1"; then
+		tail -n 3 "$LOG_FILE" | sed 's/^/    /' >&2
+		die "Couldn't pull $1." \
+			"Check that this machine can reach $(printf '%s' "$1" | cut -d/ -f1) and that the release exists" \
+			"(https://github.com/$GITHUB_REPO/releases). Docktrine was left as it was. Log: $LOG_FILE"
+	fi
+	ok "Pulled $1"
+}
+
+container_id() {
+	compose ps -q docktrine 2>/dev/null | head -n 1
+}
+
+# wait_healthy: waits for Docktrine to answer its health check
+wait_healthy() {
+	local start=$SECONDS id state
+	while [ $((SECONDS - start)) -lt "$HEALTH_TIMEOUT" ]; do
+		id="$(container_id)"
+		if [ -n "$id" ]; then
+			state="$(docker inspect -f '{{.State.Status}}' "$id" 2>/dev/null || true)"
+			case "$state" in
+			exited | dead)
+				# restart: unless-stopped brings it back; keep waiting a little,
+				# the logs will say why
+				;;
+			running)
+				if docker exec "$id" wget -q -O /dev/null "http://127.0.0.1:3000/healthz" >/dev/null 2>&1; then
+					return 0
+				fi
+				;;
+			esac
+		fi
+		sleep 2
+	done
+	return 1
+}
+
+show_logs() {
+	printf '\n%sLast lines of the Docktrine log:%s\n' "$BOLD" "$RESET" >&2
+	compose logs --tail 30 --no-color docktrine 2>&1 | sed 's/^/    /' >&2 || true
+	local id state
+	id="$(container_id)"
+	if [ -n "$id" ]; then
+		state="$(docker inspect -f '{{.State.Status}}, exit code {{.State.ExitCode}}, restarted {{.RestartCount}} times' "$id" 2>/dev/null || true)"
+		[ -z "$state" ] || printf '\n  Container: %s\n' "$state" >&2
+	fi
+}
+
+start() {
+	if ! run_logged "Starting Docktrine" compose up -d; then
+		tail -n 10 "$LOG_FILE" | sed 's/^/    /' >&2
+		return 1
+	fi
+	run_logged "Waiting for Docktrine to become healthy" wait_healthy
+}
+
+install() {
+	pull_image "$TARGET_IMAGE"
+	write_files
+	if ! start; then
+		show_logs
+		die "Docktrine didn't become healthy within ${HEALTH_TIMEOUT}s." \
+			"See the log above, and: cd $INSTALL_DIR && docker compose logs" \
+			"Fix the cause (often a setting in $INSTALL_DIR/.env), then run this again."
+	fi
+	ok "Docktrine $TARGET_VERSION is running"
+}
+
+keep() {
+	[ -f "$INSTALL_DIR/docker-compose.yml" ] || write_files
+	if [ -n "${KEEP_NOTE:-}" ]; then
+		info "$KEEP_NOTE"
+	fi
+	if ! start; then
+		show_logs
+		die "Docktrine didn't become healthy within ${HEALTH_TIMEOUT}s." \
+			"See the log above, and: cd $INSTALL_DIR && docker compose logs"
+	fi
+	ok "Docktrine ${CURRENT_VERSION:-($CURRENT_IMAGE)} is running"
+}
+
+upgrade() {
+	[ -f "$INSTALL_DIR/docker-compose.yml" ] || write_files
+	# Pull first: if that fails, nothing has changed
+	pull_image "$TARGET_IMAGE"
+
+	local old="${CURRENT_VERSION:-$(image_tag "$CURRENT_IMAGE")}"
+	old="${old:-unknown}"
+	BACKUP="$INSTALL_DIR/backups/data-$old-$(date +%Y%m%d-%H%M%S).tar.gz"
+	mkdir -p "$INSTALL_DIR/backups"
+	chmod 700 "$INSTALL_DIR/backups"
+
+	# Stopped, so the SQLite database is copied in a consistent state
+	run_logged "Stopping Docktrine for the backup" compose stop ||
+		die "Couldn't stop Docktrine to back it up. Nothing was changed." "Log: $LOG_FILE"
+	if ! run_logged "Backing up data/ and .env" tar -C "$INSTALL_DIR" -czf "$BACKUP" data .env; then
+		rm -f "$BACKUP"
+		compose start >>"$LOG_FILE" 2>&1 || true
+		die "Couldn't back up $INSTALL_DIR/data, so Docktrine wasn't upgraded." \
+			"It's running $old again. Is the disk full? Log: $LOG_FILE"
+	fi
+	chmod 600 "$BACKUP"
+	ok "Backed up data/ and .env to $BACKUP"
+
+	set_image "$TARGET_IMAGE"
+	if ! start; then
+		show_logs
+		rollback_help
+		die "Docktrine $TARGET_VERSION didn't become healthy within ${HEALTH_TIMEOUT}s." \
+			"Roll back as shown above, or fix the cause and run: cd $INSTALL_DIR && docker compose up -d"
+	fi
+	if [ "$ACTION" = downgrade ]; then
+		ok "Docktrine is back on $TARGET_VERSION"
+	else
+		ok "Upgraded Docktrine to $TARGET_VERSION"
+	fi
+}
+
+rollback_help() {
+	printf '\n%sTo go back to %s:%s\n' "$BOLD" "${CURRENT_VERSION:-$CURRENT_IMAGE}" "$RESET" >&2
+	printf '  The new release may already have changed the database, and a release refuses\n' >&2
+	printf '  a database a newer one has opened, so restore the backup too:\n\n' >&2
+	printf '    cd %s\n' "$INSTALL_DIR" >&2
+	printf '    docker compose down\n' >&2
+	printf '    mv data data.failed-%s\n' "$TARGET_VERSION" >&2
+	printf '    tar -xzf %s   # data/ and .env, with DOCKTRINE_IMAGE=%s\n' "$BACKUP" "$CURRENT_IMAGE" >&2
+	printf '    docker compose up -d\n' >&2
+}
+
+# ---------------------------------------------------------------- summary
+
+finish() {
+	local url listen port key_file="$INSTALL_DIR/data/initial-api-key"
+	url="$(env_value DOCKTRINE_URL)"
+	listen="$(env_value DOCKTRINE_LISTEN)"
+	listen="${listen:-127.0.0.1:$DEFAULT_PORT}"
+	port="${listen##*:}"
+
+	printf '\n%s%s✓ Docktrine is running in %s%s\n\n' "$GREEN" "$BOLD" "$INSTALL_DIR" "$RESET"
+	if [ -n "$url" ]; then
+		printf '  URL:     %s%s%s\n' "$CYAN" "$url" "$RESET"
+	fi
+	case "$listen" in
+	127.* | localhost:*) printf '  Local:   http://127.0.0.1:%s (this machine only)\n' "$port" ;;
+	*:*) printf '  Local:   http://%s\n' "$listen" ;;
+	*) printf '  Local:   http://<this machine>:%s\n' "$port" ;;
+	esac
+
+	if [ -s "$key_file" ]; then
+		printf '\n%sYour first API key:%s\n\n' "$BOLD" "$RESET"
+		printf '    %s%s%s\n\n' "$BOLD" "$(head -n 1 "$key_file")" "$RESET"
+		printf '  Save it in a password manager, then delete the file it came from:\n'
+		printf '    sudo rm %s\n' "$key_file"
+	fi
+
+	if [ "$ACTION" = install ]; then
+		case "$listen" in
+		127.* | localhost:*)
+			printf '\n%sPut it behind a reverse proxy with TLS%s\n' "$BOLD" "$RESET"
+			printf '  Docktrine only listens on this machine. Point a reverse proxy here at\n'
+			printf '  http://127.0.0.1:%s, for example:\n' "$port"
+			printf '    • Caddy:  %s { reverse_proxy 127.0.0.1:%s }\n' "$(url_host "${url:-https://docktrine.example.com}")" "$port"
+			printf '    • Nginx Proxy Manager: a proxy host forwarding to 127.0.0.1:%s, with SSL\n' "$port"
+			printf '      (NPM in Docker: join its network, see docker-compose.yml, and use docktrine:3000)\n'
+			printf '    • Traefik: a service with the URL http://127.0.0.1:%s\n' "$port"
+			printf '  Log streaming needs response buffering off; Docktrine already sends\n'
+			printf '  X-Accel-Buffering: no for Nginx.\n'
+			;;
+		esac
+		if [ -z "$url" ]; then
+			printf '\n'
+			warn "Set DOCKTRINE_URL in $INSTALL_DIR/.env to the address people will use, then run"
+			info "cd $INSTALL_DIR && docker compose up -d"
+		fi
+	fi
+
+	local site="${url:-http://127.0.0.1:$port}"
+	printf '\n%sNext steps%s\n' "$BOLD" "$RESET"
+	printf '  1. Open %s and sign in with the API key.\n' "$site"
+	printf '  2. Invite yourself under Access → People, as admin everywhere, and choose a password.\n'
+	printf '  3. Install the CLI on your machine:\n'
+	printf '       curl -fsSL %s/cli.sh | sh\n' "${url:-https://docktrine.example.com}"
+	printf '  4. Add nodes: Servers → Add server gives a command to run on each one.\n'
+
+	printf '\n%sManaging it%s\n' "$BOLD" "$RESET"
+	info "cd $INSTALL_DIR"
+	info "docker compose logs -f          # follow the log"
+	info "docker compose down             # stop Docktrine"
+	local dir_arg=""
+	[ "$INSTALL_DIR" = "$DEFAULT_DIR" ] || dir_arg=" --dir $INSTALL_DIR"
+	info "Upgrade (backs up data/ first):"
+	info "  curl -fsSL $INSTALLER_URL | sudo bash -s -- --upgrade$dir_arg"
+	info "Back up data/ and .env: they hold the database and the secrets key."
+	info "To remove Docktrine: docker compose down, then delete $INSTALL_DIR"
+	info "(that deletes the database and every stored secret)."
+	printf '\n'
+}
+
+url_host() {
+	local host="${1#*://}"
+	printf '%s' "${host%%/*}"
+}
+
+main() {
+	set -euo pipefail
+	KEEP_NOTE=""
+	BACKUP=""
+	setup_colors
+	parse_args "$@"
+	check_system
+	decide
+	ask_settings
+	show_plan
+	install_docker
+	case "$ACTION" in
+	install) install ;;
+	keep) keep ;;
+	upgrade | downgrade) upgrade ;;
+	esac
+	finish
+}
+
+main "$@"

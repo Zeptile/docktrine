@@ -1,5 +1,6 @@
-# Docktrine control plane, meant to run on the gateway next to Nginx Proxy
-# Manager. See deploy/README.md.
+# Docktrine control plane, meant to run on the gateway behind a reverse
+# proxy with TLS. See deploy/README.md; the installer
+# (scripts/install-server.sh) writes a file like this one.
 name: docktrine
 
 services:
@@ -9,9 +10,10 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      # Loopback only: put the UI behind NPM (docktrine.example.com)
-      # rather than exposing it directly
-      - "127.0.0.1:3000:3000"
+      # DOCKTRINE_LISTEN in .env. Loopback by default: put the UI behind a
+      # reverse proxy (e.g. docktrine.example.com) rather than exposing it
+      # directly
+      - "${DOCKTRINE_LISTEN:-127.0.0.1:3000}:3000"
     volumes:
       # Database, secrets master key and the first API key. Back it up.
       - ./data:/app/data
