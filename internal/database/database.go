@@ -29,7 +29,11 @@ func NewDatabaseConnection() (*DB, error) {
 	}
 
 	dbPath := filepath.Join(dataPath, "docktrine.db")
-	db, err := sql.Open("sqlite3", dbPath+"?_foreign_keys=on&_busy_timeout=5000")
+	// Transactions take the write lock when they begin. A deferred one that
+	// reads before writing gets "database is locked" at once, without waiting
+	// out the busy timeout, when another connection writes in between; the
+	// audit log lost entries that way during deploys.
+	db, err := sql.Open("sqlite3", dbPath+"?_foreign_keys=on&_busy_timeout=5000&_txlock=immediate")
 	if err != nil {
 		return nil, err
 	}
