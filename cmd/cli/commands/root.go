@@ -5,6 +5,7 @@ import (
 	"os"
 	"strings"
 
+	"github.com/Zeptile/docktrine/internal/version"
 	"github.com/spf13/cobra"
 )
 
@@ -18,6 +19,7 @@ var (
 		Long:  `A CLI tool for managing Docker containers through the Docktrine API.`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
+		Version:       version.String(),
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
 			if cmd.Name() == "init" || cmd.Name() == "help" {
 				return nil

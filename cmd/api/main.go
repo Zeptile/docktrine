@@ -11,13 +11,14 @@ import (
 	"github.com/Zeptile/docktrine/cmd/api/handlers"
 	"github.com/Zeptile/docktrine/cmd/api/mcp"
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
-	_ "github.com/Zeptile/docktrine/docs"
+	"github.com/Zeptile/docktrine/docs"
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/secrets"
+	"github.com/Zeptile/docktrine/internal/version"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/swagger"
 	_ "github.com/mattn/go-sqlite3"
@@ -29,7 +30,14 @@ import (
 // @host localhost:3000
 // @BasePath /
 func main() {
+	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version") {
+		fmt.Println(version.String())
+		return
+	}
+
 	logger.Init()
+	logger.Info("Docktrine " + version.String())
+	docs.SwaggerInfo.Version = version.Version
 
 	db, err := database.NewDatabaseConnection()
 	if err != nil {
@@ -132,7 +140,7 @@ func main() {
 	// MCP clients (Claude Code, editors) control Docktrine through the same
 	// routes as below, authenticated by API key only; see cmd/api/mcp
 	if os.Getenv("DOCKTRINE_MCP") != "false" {
-		app.All("/mcp", mcp.New(db, app, "1.0").Handler())
+		app.All("/mcp", mcp.New(db, app, version.Version).Handler())
 	}
 
 	api := app.Group("/api", func(c *fiber.Ctx) error {

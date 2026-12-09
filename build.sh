@@ -6,20 +6,29 @@
 #   ./build.sh image    build the server image for the gateway (linux/amd64)
 #
 # Set IMAGE to name the image (default: docktrine:latest), e.g.
-#   IMAGE=registry.zeptile.software/docktrine:latest ./build.sh image
+#   IMAGE=ghcr.io/zeptile/docktrine:dev ./build.sh image
+#
+# Every build is stamped with the version from `git describe` (a tag like
+# v0.4.0, or v0.4.0-3-gabc1234 between tags), so the API and CLI report
+# what they were built from. Set VERSION to override it.
 set -e
 
 cd "$(dirname "$0")"
+
+VERSION=${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}
+COMMIT=${COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || true)}
+PKG=github.com/Zeptile/docktrine/internal/version
+LDFLAGS="-X $PKG.Version=$VERSION -X $PKG.Commit=$COMMIT"
 
 build_local() {
 	echo "Building web UI..."
 	(cd web && npm install --silent && npm run build)
 
-	echo "Building API server..."
-	go build -o bin/docktrine-api ./cmd/api
+	echo "Building API server ($VERSION)..."
+	go build -ldflags="$LDFLAGS" -o bin/docktrine-api ./cmd/api
 
-	echo "Building CLI..."
-	go build -o bin/docktrine ./cmd/cli
+	echo "Building CLI ($VERSION)..."
+	go build -ldflags="$LDFLAGS" -o bin/docktrine ./cmd/cli
 
 	echo "Build complete!"
 	echo ""
@@ -36,8 +45,8 @@ build_cli() {
 	for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
 		os=${target%/*}
 		arch=${target#*/}
-		echo "Building CLI for $os/$arch..."
-		CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w" \
+		echo "Building CLI $VERSION for $os/$arch..."
+		CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w $LDFLAGS" \
 			-o "dist/docktrine-$os-$arch" ./cmd/cli
 	done
 	echo "CLI binaries in dist/"
@@ -45,8 +54,10 @@ build_cli() {
 
 build_image() {
 	image=${IMAGE:-docktrine:latest}
-	echo "Building $image for linux/amd64..."
-	docker build --platform linux/amd64 -t "$image" .
+	echo "Building $image ($VERSION) for linux/amd64..."
+	docker build --platform linux/amd64 \
+		--build-arg VERSION="$VERSION" --build-arg COMMIT="$COMMIT" \
+		-t "$image" .
 	echo "Built $image. Push it with: docker push $image"
 }
 

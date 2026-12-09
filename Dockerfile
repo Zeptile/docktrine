@@ -33,10 +33,21 @@ COPY . .
 
 RUN swag init -g cmd/api/main.go
 
-RUN CGO_ENABLED=1 GOOS=linux go build -trimpath -ldflags="-s -w" -o /docktrine-api ./cmd/api
+# .git isn't in the build context: build.sh and the release workflow pass
+# the version from `git describe`
+ARG VERSION=dev
+ARG COMMIT=
+
+RUN CGO_ENABLED=1 GOOS=linux go build -trimpath \
+    -ldflags="-s -w -X github.com/Zeptile/docktrine/internal/version.Version=${VERSION} -X github.com/Zeptile/docktrine/internal/version.Commit=${COMMIT}" \
+    -o /docktrine-api ./cmd/api
 
 # Same Alpine release as the builder, so the cgo binary's musl matches
 FROM alpine:3.22
+
+ARG VERSION=dev
+LABEL org.opencontainers.image.source="https://github.com/Zeptile/docktrine" \
+      org.opencontainers.image.version="${VERSION}"
 
 # docker CLI + compose plugin: compose deploys shell out to `docker compose`
 # openssh-client: ssh:// nodes, for both the Docker API and compose
