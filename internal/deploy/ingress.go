@@ -18,7 +18,9 @@ import (
 
 const (
 	IngressContainer = "docktrine-ingress"
-	IngressImage     = "traefik:v3.1"
+	// v3.6 or later: older Traefik asks Docker for API 1.24, which
+	// Docker 29 and later refuse, so it never sees any containers
+	IngressImage = "traefik:v3.6"
 )
 
 func connect(server *database.Server) (*client.Client, error) {

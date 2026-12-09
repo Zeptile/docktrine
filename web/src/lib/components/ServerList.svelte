@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, type Server, type ServerHealth, ApiError } from "$lib/api";
+  import { api, type Server, type ServerHealth, type NodeJoin, ApiError } from "$lib/api";
   import { bytes } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
@@ -8,6 +8,7 @@
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
+  import AddNode from "./servers/AddNode.svelte";
   import { Plus, Trash2, Activity, Network, Eraser, Pencil, RefreshCw, SquareTerminal } from "lucide-svelte";
 
   type Panel = "edit" | "ingress" | "prune" | null;
@@ -17,6 +18,10 @@
   let loaded = false;
   let error: string | null = null;
   let showCreateForm = false;
+  // Adding a node with the install command; the manual form is the other way
+  let showJoin = false;
+  // Install commands that haven't been used yet
+  let pendingJoins: NodeJoin[] = [];
   let newServer: Server = blankServer();
 
   // Per-server UI state, keyed by name
@@ -42,11 +47,43 @@
       servers = await api.servers.list();
       loaded = true;
       servers.forEach((s) => checkHealth(s.name));
+      loadJoins();
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't load servers";
     } finally {
       loading = false;
     }
+  }
+
+  async function loadJoins() {
+    if (!$canEverywhere("servers.manage")) return;
+    try {
+      pendingJoins = (await api.joins.list()).filter(
+        (j) => j.status !== "joined" && new Date(j.expires_at).getTime() > Date.now()
+      );
+    } catch {
+      pendingJoins = [];
+    }
+  }
+
+  async function revokeJoin(j: NodeJoin) {
+    try {
+      await api.joins.revoke(j.id);
+      toast("Install command revoked");
+      await loadJoins();
+    } catch (e) {
+      error = e instanceof ApiError ? e.message : "Couldn't revoke the install command";
+    }
+  }
+
+  function startAdding() {
+    showCreateForm = false;
+    showJoin = true;
+  }
+
+  async function nodeJoined(name: string) {
+    toast(`${name} joined`);
+    await loadServers();
   }
 
   async function checkHealth(name: string) {
@@ -186,8 +223,8 @@
       <Button variant="ghost" size="icon" onclick={loadServers} disabled={loading} title="Refresh" aria-label="Refresh">
         <RefreshCw class={loading ? "animate-spin" : ""} />
       </Button>
-      {#if !showCreateForm && $canEverywhere("servers.manage")}
-        <Button onclick={() => (showCreateForm = true)}>
+      {#if !showCreateForm && !showJoin && $canEverywhere("servers.manage")}
+        <Button onclick={startAdding}>
           <Plus /> Add server
         </Button>
       {/if}
@@ -196,6 +233,46 @@
 
   {#if error}
     <Alert>{error}</Alert>
+  {/if}
+
+  {#if showJoin}
+    <AddNode
+      onjoined={nodeJoined}
+      onclose={() => {
+        showJoin = false;
+        loadJoins();
+      }}
+      onmanual={() => {
+        showJoin = false;
+        showCreateForm = true;
+      }}
+    />
+  {/if}
+
+  {#if pendingJoins.length && !showJoin}
+    <ul class="space-y-2">
+      {#each pendingJoins as j (j.id)}
+        {@const left = Math.max(0, Math.round((new Date(j.expires_at).getTime() - Date.now()) / 60000))}
+        <li class="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-dashed px-4 py-2.5 text-sm">
+          <span class="flex items-center gap-2.5 min-w-0">
+            <span class="light {j.status === 'failed' ? 'light-failed' : 'light-deploying'}"></span>
+            <span class="min-w-0">
+              {#if j.status === "failed"}
+                {j.name || "A new node"} failed to join: <span class="text-muted-foreground">{j.error}</span>
+              {:else if j.status === "joining"}
+                {j.name || "A new node"} is joining…
+              {:else}
+                Waiting for {j.name || "a new node"} to run its install command
+              {/if}
+              <span class="text-muted-foreground"> · expires in {left} min</span>
+            </span>
+          </span>
+          {#if j.status !== "joining"}
+            <Button size="sm" variant="ghost" onclick={() => revokeJoin(j)}>Revoke</Button>
+          {/if}
+        </li>
+      {/each}
+    </ul>
   {/if}
 
   {#if showCreateForm}
@@ -207,7 +284,14 @@
         }}
         class="p-6 flex-1 min-w-0 space-y-5"
       >
-        <h2 class="text-lg font-semibold">Add a server</h2>
+        <div>
+          <h2 class="text-lg font-semibold">Add a server by its Docker host</h2>
+          <p class="text-sm text-muted-foreground mt-1 max-w-2xl">
+            For a machine that already has Docker and an SSH user that accepts Docktrine's key, listed
+            in Docktrine's known_hosts.
+            <button type="button" class="underline underline-offset-2 hover:text-foreground" onclick={startAdding}>Use an install command instead</button>
+          </p>
+        </div>
         <div class="grid sm:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] gap-4">
           <div>
             <label for="name" class="label">Name</label>
@@ -262,10 +346,10 @@
 
   {#if !loaded && loading}
     <Loading label="Loading servers" />
-  {:else if loaded && servers.length === 0 && !showCreateForm}
+  {:else if loaded && servers.length === 0 && !showCreateForm && !showJoin}
     <div>
       <p class="text-muted-foreground mb-4">No servers yet. Add the first node apps will deploy to.</p>
-      {#if $canEverywhere("servers.manage")}<Button onclick={() => (showCreateForm = true)}><Plus /> Add server</Button>{/if}
+      {#if $canEverywhere("servers.manage")}<Button onclick={startAdding}><Plus /> Add server</Button>{/if}
     </div>
   {:else}
     <div class="space-y-6">

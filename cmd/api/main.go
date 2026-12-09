@@ -15,6 +15,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
+	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/gofiber/fiber/v2"
@@ -72,6 +73,16 @@ func main() {
 		logger.Fatal(err, "Failed to clean up interrupted backups")
 	}
 
+	if err := docker.SetupSSH(database.DataPath()); err != nil {
+		logger.Fatal(err, "Failed to set up SSH")
+	}
+	if u := handlers.PublicURL(); u != "" && !handlers.ValidPublicURL(u) {
+		logger.Warn("DOCKTRINE_URL is not a plain http(s) URL like https://docktrine.example.com; ignoring it")
+	}
+	if err := db.DeleteOldNodeJoins(); err != nil {
+		logger.Warn("Failed to delete old node joins: " + err.Error())
+	}
+
 	box, err := secrets.LoadBox(database.DataPath())
 	if err != nil {
 		logger.Fatal(err, "Failed to load secret key")
@@ -111,6 +122,12 @@ func main() {
 	auth.Post("/logout", handler.Logout)
 	auth.Get("/invite/:token", handler.GetInvite)
 	auth.Post("/invite/:token", handler.AcceptInvite)
+
+	// A new node's install script authenticates with its join token. The
+	// script itself is outside /api: `curl <url>/join/<token> | sudo bash`
+	app.Get("/join/:token", handler.JoinScript)
+	app.Get("/api/join/:token", handler.JoinInfo)
+	app.Post("/api/join/:token", handler.Join)
 
 	// MCP clients (Claude Code, editors) control Docktrine through the same
 	// routes as below, authenticated by API key only; see cmd/api/mcp
@@ -203,6 +220,14 @@ func main() {
 	servers.Post("/:name/ingress", act("server.ingress_install", "server"), onServer(access.ServersManage), handler.InstallIngress)
 	servers.Post("/:name/prune", act("server.prune", "server"), onServer(access.ServersManage), handler.PruneServer)
 	servers.Get("/:name/shell", onServer(access.ServersShell), handler.ShellUpgrade, handler.NodeShell())
+
+	// One-time commands that turn a machine into a node
+	joins := api.Group("/joins")
+	joins.Get("/", need(access.ServersManage), handler.ListNodeJoins)
+	joins.Get("/defaults", need(access.ServersManage), handler.JoinDefaults)
+	joins.Post("/", act("server.join_create", ""), need(access.ServersManage), handler.CreateNodeJoin)
+	joins.Get("/:id", need(access.ServersManage), handler.GetNodeJoin)
+	joins.Delete("/:id", act("server.join_revoke", "join"), need(access.ServersManage), handler.DeleteNodeJoin)
 
 	api.Get("/config", handler.GetConfig)
 
@@ -300,5 +325,9 @@ func inviteAdmin(db *database.DB, username string) {
 	})
 	fmt.Fprintf(os.Stderr, "Open this in the next %d days to choose a password for %s (admin):\n",
 		int(database.InviteLifetime.Hours()/24), u.Username)
-	fmt.Println("https://<docktrine host>/#/invite/" + token)
+	base := handlers.PublicURL()
+	if base == "" {
+		base = "https://<docktrine host>"
+	}
+	fmt.Println(base + "/#/invite/" + token)
 }

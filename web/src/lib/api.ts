@@ -57,6 +57,26 @@ export interface Container {
   restarts?: number;
 }
 
+// A one-time command that turns a machine into a node
+export interface NodeJoin {
+  id: number;
+  // Empty takes the machine's hostname
+  name: string;
+  ingress_port: number;
+  address: string;
+  base_url: string;
+  status: "waiting" | "joining" | "joined" | "failed";
+  server_name: string;
+  error: string;
+  created_by: string;
+  created_at: string;
+  expires_at: string;
+  updated_at: string;
+  // Only when just created
+  token?: string;
+  command?: string;
+}
+
 export interface Server {
   id?: number;
   name: string;
@@ -853,6 +873,23 @@ export const api = {
       request(`/servers/${enc(name)}/prune${all ? "?all=true" : ""}`, {
         method: "POST",
       }),
+  },
+
+  joins: {
+    list: (): Promise<NodeJoin[]> => request("/joins"),
+    // DOCKTRINE_URL, and the machine's own addresses when not in a container
+    defaults: (): Promise<{ public_url: string; suggestions: string[] | null; in_container: boolean }> =>
+      request("/joins/defaults"),
+    get: (id: number): Promise<NodeJoin> => request(`/joins/${id}`),
+    create: (opts: {
+      name?: string;
+      ingress_port?: number;
+      address?: string;
+      base_url: string;
+    }): Promise<NodeJoin> =>
+      request("/joins", { method: "POST", body: JSON.stringify(opts) }),
+    revoke: (id: number): Promise<{ message: string }> =>
+      request(`/joins/${id}`, { method: "DELETE" }),
   },
 
   apps: {

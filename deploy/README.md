@@ -2,7 +2,8 @@
 
 Docktrine runs as one container on the gateway, next to Nginx Proxy Manager.
 It reaches each node over SSH, so nodes need only Docker and an SSH user; no
-agent and no exposed Docker port.
+agent and no exposed Docker port. One command on a new machine sets both up
+(see [Add nodes](#6-add-nodes)).
 
 ```
 developer CLI ──HTTPS──▶ NPM ──▶ Docktrine (gateway, 127.0.0.1:3000)
@@ -11,21 +12,14 @@ developer CLI ──HTTPS──▶ NPM ──▶ Docktrine (gateway, 127.0.0.1:3
                          node: Docker + Traefik ingress ◀── NPM proxy hosts
 ```
 
-## 1. Prepare each node
+## 1. SSH key (optional)
 
-Create a user Docktrine connects as, with access to Docker:
+Docktrine creates its own SSH key in `data/ssh/` on first start, and records
+the host keys of nodes that join (step 6) there, so there's nothing to set up
+for new nodes.
 
-```sh
-sudo adduser --disabled-password deploy
-sudo usermod -aG docker deploy
-```
-
-Membership in the `docker` group is equivalent to root on that node, so this
-user should only accept the Docktrine key (next step).
-
-## 2. SSH key and host keys
-
-On the gateway, next to this `docker-compose.yml`:
+To use a key of your own instead, or to reach nodes through a jump host,
+put the key and an ssh config next to this `docker-compose.yml`:
 
 ```sh
 mkdir -p ssh data
@@ -33,7 +27,23 @@ ssh-keygen -t ed25519 -N "" -C docktrine -f ssh/id_ed25519
 cp ssh/config.example ssh/config   # then edit the Host entries
 ```
 
-Add `ssh/id_ed25519.pub` to `~deploy/.ssh/authorized_keys` on every node.
+At startup the container copies `ssh/` into place with the permissions ssh
+requires, so the files' owner and mode on the gateway don't matter. A key in
+`ssh/` wins over the generated one: it's the key new nodes are told to trust.
+
+## 2. Nodes set up by hand (optional)
+
+Skip this for nodes you add with an install command (step 6). For a node
+that already has Docker, create a user Docktrine connects as:
+
+```sh
+sudo adduser --disabled-password deploy
+sudo usermod -aG docker deploy
+```
+
+Membership in the `docker` group is equivalent to root on that node, so this
+user should only accept Docktrine's key: `data/ssh/id_ed25519.pub`, or
+`ssh/id_ed25519.pub` if you brought your own.
 
 Record each node's host key so connections are verified (Docktrine runs ssh
 in batch mode and refuses unknown hosts):
@@ -47,16 +57,14 @@ Check the fingerprints against the nodes (`ssh-keygen -lf
 must use the names Docktrine connects with: for a `Host prd1-tor` alias in
 `ssh/config` with `HostName prd1-tor.zeptile.software`, use the HostName.
 
-At startup the container copies `ssh/` into place with the permissions ssh
-requires, so the files' owner and mode on the gateway don't matter.
-
 ## 3. Configure
 
 ```sh
 cp .env.example .env
 ```
 
-Fill in the registry and NPM settings. Keep `.env` and `data/` private:
+Fill in `DOCKTRINE_URL` (the address the UI will have through NPM, step 5)
+and the registry and NPM settings. Keep `.env` and `data/` private:
 `data/` holds the database, the secrets master key (`secret.key`, unless
 `DOCKTRINE_SECRET_KEY` is set) and the first API key.
 
@@ -100,7 +108,40 @@ every node. Log streaming already disables proxy buffering
 
 ## 6. Add nodes
 
-From any machine with the CLI (`./build.sh cli` builds it into `dist/`):
+In the UI, open **Servers → Add server**, optionally name the node, and copy
+the command it shows. Run it on the new machine:
+
+```sh
+curl -fsSL https://docktrine.zeptile.software/join/dkj_... | sudo bash
+```
+
+The script ([scripts/install-node.sh](../scripts/install-node.sh)) shows what
+it will do and asks before changing anything. Then it:
+
+1. installs Docker from get.docker.com if it's missing (Ubuntu, Debian,
+   Fedora, CentOS, RHEL, Raspberry Pi OS and the others it supports),
+2. creates a `docktrine` user in the `docker` group that accepts Docktrine's
+   SSH key, and makes sure the SSH server is running,
+3. sends the machine's SSH host keys and addresses to Docktrine, which
+   records the host keys, connects over SSH (trying the address the request
+   came from, then the machine's own), adds the server and starts its
+   ingress on port 8880. Progress shows in the terminal and in the UI.
+
+The command points the node at `DOCKTRINE_URL`, or at the address you
+opened the UI at if that's unset; the dialog lets you change it, and warns
+when it's `localhost`, which no other machine can open. The command works
+once, for an hour. If something fails, such as a firewall
+blocking SSH from the gateway, the script says what to fix; run the same
+command again afterwards. Docktrine must be able to reach the node's SSH
+port, and NPM the ingress port. When the gateway reaches the node at an
+address the node can't see (a VPN or a jump host), set it under **Advanced**,
+or pass `--address` to the script.
+
+From the CLI, `docktrine servers join [name]` prints the same command.
+
+### Adding a node by hand
+
+For a node prepared as in step 2:
 
 ```sh
 export DOCKTRINE_API_URL=https://docktrine.zeptile.software
@@ -119,7 +160,8 @@ docktrine servers ingress prd1-tor --port 8880
   Traefik port: the node's address directly, or the gateway end of the
   node's tunnel. One tunnel per node covers every app on it.
 
-The Servers page in the UI does the same.
+The Servers page in the UI does the same (**Add server → Add it by its
+Docker host**).
 
 ## Users and API keys
 
@@ -166,7 +208,8 @@ docker compose pull && docker compose up -d
 
 Some releases change the node ingress. Reinstalling it on each node takes a
 second, and running apps keep running (their hostnames are briefly
-unreachable):
+unreachable). This release moves it to Traefik 3.6: earlier versions can't
+see containers on Docker 29 or later, so reinstall it on every node:
 
 ```sh
 docktrine servers ingress <node> --port <port> [--bind 127.0.0.1]

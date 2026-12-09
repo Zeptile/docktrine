@@ -6,6 +6,7 @@ on a gateway, see [deploy/README.md](../deploy/README.md).
 
 | Variable | Purpose |
 | --- | --- |
+| `DOCKTRINE_URL` | Where people and nodes reach Docktrine, e.g. `https://docktrine.example.com`. Install commands for new nodes use it (otherwise the address the UI was opened at), and so do invite links printed by `docktrine-api invite`. |
 | `DOCKTRINE_REGISTRY` | Registry every node pulls from and the CLI pushes to. |
 | `DOCKTRINE_REGISTRY_USER`, `DOCKTRINE_REGISTRY_PASSWORD` | Registry login, if pulls need one. |
 | `DOCKTRINE_NPM_URL`, `DOCKTRINE_NPM_EMAIL`, `DOCKTRINE_NPM_PASSWORD` | NPM admin API, used to create proxy hosts and certificates. |

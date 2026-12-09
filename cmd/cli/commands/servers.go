@@ -167,7 +167,7 @@ func init() {
 	addServerCmd.Flags().String("ingress-host", "", "Host the gateway forwards this node's traffic to")
 	addServerCmd.Flags().Int("ingress-port", 0, "Port the gateway forwards this node's traffic to")
 
-	serversCmd.AddCommand(listServersCmd, addServerCmd, removeServerCmd)
+	serversCmd.AddCommand(listServersCmd, addServerCmd, removeServerCmd, joinServerCmd())
 	serversCmd.AddCommand(serverOpsCommands()...)
 	rootCmd.AddCommand(serversCmd)
 } 
