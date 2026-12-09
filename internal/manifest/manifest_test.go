@@ -13,12 +13,12 @@ build:
 environments:
   prod:
     node: prd1-tor
-    hostnames: [invoicer.zeptile.software]
+    hostnames: [invoicer.example.com]
     port: 8080
     secrets: [DATABASE_URL]
   preview:
     node: onsite
-    hostnames: ["{branch}.invoicer.dev.zeptile.software"]
+    hostnames: ["{branch}.invoicer.dev.example.com"]
     port: 8080
     ttl: 72h
 `
@@ -57,7 +57,7 @@ func TestResolvePreview(t *testing.T) {
 	if spec.Environment != "preview-feature-new-login" {
 		t.Errorf("Environment = %q", spec.Environment)
 	}
-	if spec.Hostnames[0] != "feature-new-login.invoicer.dev.zeptile.software" {
+	if spec.Hostnames[0] != "feature-new-login.invoicer.dev.example.com" {
 		t.Errorf("Hostnames = %v", spec.Hostnames)
 	}
 	if !spec.Preview || spec.TTL != "72h" || spec.Branch != "feature/New_Login" {

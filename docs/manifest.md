@@ -19,15 +19,15 @@ build:
 environments:
   dev:
     node: onsite               # a server name in Docktrine
-    hostnames: [invoicer.dev.zeptile.software]
+    hostnames: [invoicer.dev.example.com]
     port: 8080                 # container port the hostnames route to
     publish: ["8080:8080"]     # also reachable on the server itself
     env:
       LOG_LEVEL: debug
 
   prod:
-    node: prd1-tor
-    hostnames: [invoicer.zeptile.software, www.invoicer.zeptile.software]
+    node: node1
+    hostnames: [invoicer.example.com, www.invoicer.example.com]
     port: 8080
     secrets: [DATABASE_URL, STRIPE_KEY]
     volumes:
@@ -37,7 +37,7 @@ environments:
 
   preview:                     # optional, see "Preview environments"
     node: onsite
-    hostnames: ["{branch}.invoicer.dev.zeptile.software"]
+    hostnames: ["{branch}.invoicer.dev.example.com"]
     port: 8080
     ttl: 72h
 ```
@@ -92,8 +92,8 @@ expose:
   port: 3000
 environments:
   prod:
-    node: prd1-tor
-    hostnames: [analytics.zeptile.software]
+    node: node1
+    hostnames: [analytics.example.com]
     env:
       REDIS_PASSWORD: ...      # available as ${REDIS_PASSWORD} in the compose file
     secrets: [DATABASE_URL]

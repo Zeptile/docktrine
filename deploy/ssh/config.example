@@ -7,10 +7,10 @@ Host *
   ControlPersist 10m
   ServerAliveInterval 30
 
-# Nodes are added in Docktrine as ssh://deploy@<Host>, e.g. ssh://deploy@prd1-tor
+# Nodes are added in Docktrine as ssh://deploy@<Host>, e.g. ssh://deploy@node1
 
-Host prd1-tor
-  HostName prd1-tor.zeptile.software
+Host node1
+  HostName node1.example.com
   User deploy
 
 # A node only reachable through a tunnel or jump host:

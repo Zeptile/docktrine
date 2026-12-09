@@ -6,7 +6,7 @@
 #   ./build.sh image    build the server image for the gateway (linux/amd64)
 #
 # Set IMAGE to name the image (default: docktrine:latest), e.g.
-#   IMAGE=ghcr.io/zeptile/docktrine:dev ./build.sh image
+#   IMAGE=ghcr.io/example/docktrine:dev ./build.sh image
 #
 # Every build is stamped with the version from `git describe` (a tag like
 # v0.4.0, or v0.4.0-3-gabc1234 between tags), so the API and CLI report

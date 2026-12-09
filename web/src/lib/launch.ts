@@ -152,8 +152,8 @@ export function isHostname(s: string): boolean {
   return hostnamePattern.test(s);
 }
 
-// The domain most existing hostnames sit under, e.g. zeptile.software for
-// a.zeptile.software and b.dev.zeptile.software; dev domains lose to the
+// The domain most existing hostnames sit under, e.g. example.com for
+// a.example.com and b.dev.example.com; dev domains lose to the
 // shorter one only when it is as common
 export function commonDomain(hostnames: string[]): string | null {
   const counts = new Map<string, number>();

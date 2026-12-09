@@ -18,7 +18,7 @@
   each hostname, with a Let's Encrypt certificate or an existing wildcard
   certificate. It removes them when the environment is destroyed. DNS must
   already point the hostnames at the gateway. A wildcard record such as
-  `*.dev.zeptile.software` covers every app.
+  `*.dev.example.com` covers every app.
 - **Zero-downtime deploys.** For single-image apps, the new container starts
   next to the old one. The old one stops only after the new one passes its
   health check and the ingress routes traffic to it. If either step fails, the

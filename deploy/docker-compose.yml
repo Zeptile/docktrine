@@ -9,7 +9,7 @@ services:
     restart: unless-stopped
     env_file: .env
     ports:
-      # Loopback only: put the UI behind NPM (docktrine.zeptile.software)
+      # Loopback only: put the UI behind NPM (docktrine.example.com)
       # rather than exposing it directly
       - "127.0.0.1:3000:3000"
     volumes:

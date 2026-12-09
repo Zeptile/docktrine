@@ -35,7 +35,7 @@ const (
 
 type Config struct {
 	// Registry is the central registry host (optionally with a namespace),
-	// e.g. "registry.zeptile.software" or "ghcr.io/zeptile".
+	// e.g. "registry.example.com" or "ghcr.io/example".
 	Registry         string      `json:"registry"`
 	RegistryUser     string      `json:"-"`
 	RegistryPassword string      `json:"-"`

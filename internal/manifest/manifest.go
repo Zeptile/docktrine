@@ -441,20 +441,20 @@ expose:
 environments:
   dev:
     node: onsite
-    hostnames: [%s.dev.zeptile.software]
+    hostnames: [%s.dev.example.com]
 %s    env:
       LOG_LEVEL: debug
 
   prod:
     node: prd1-tor
-    hostnames: [%s.zeptile.software]
+    hostnames: [%s.example.com]
 %s    secrets: []          # set values with: docktrine secrets set prod KEY=value
     # healthcheck: /healthz
 
   # Opt-in per-branch previews: docktrine deploy preview
   # preview:
   #   node: onsite
-  #   hostnames: ["{branch}.%s.dev.zeptile.software"]
+  #   hostnames: ["{branch}.%s.dev.example.com"]
 %s  #   ttl: 72h
 `, app, source, app, port, app, port, app, strings.ReplaceAll(port, "    ", "  #   "))
 }
