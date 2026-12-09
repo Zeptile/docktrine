@@ -35,6 +35,12 @@ Options:
   --token TOKEN     The join token (dkj_...) from Servers > Add server
   --address ADDR    Address Docktrine should reach this node at, if it can't
                     work it out (e.g. a private IP or a DNS name)
+  --firewall-from ADDR
+                    Where Docktrine's connections come from, for the firewall
+                    rules: IPs or CIDRs, comma-separated (default: the
+                    address of --url).
+                    Use "any" to allow everyone
+  --no-firewall     Leave ufw and firewalld alone
   -y, --yes         Don't ask for confirmation
   -h, --help        Show this help
 EOF
@@ -111,6 +117,8 @@ confirm() {
 parse_args() {
 	ASSUME_YES=0
 	ADDRESS=""
+	FIREWALL_FROM=""
+	NO_FIREWALL=0
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--url) DOCKTRINE_URL="${2:-}"; shift 2 ;;
@@ -119,6 +127,9 @@ parse_args() {
 		--token=*) JOIN_TOKEN="${1#*=}"; shift ;;
 		--address) ADDRESS="${2:-}"; shift 2 ;;
 		--address=*) ADDRESS="${1#*=}"; shift ;;
+		--firewall-from) FIREWALL_FROM="${2:-}"; shift 2 ;;
+		--firewall-from=*) FIREWALL_FROM="${1#*=}"; shift ;;
+		--no-firewall) NO_FIREWALL=1; shift ;;
 		-y | --yes) ASSUME_YES=1; shift ;;
 		-h | --help) usage; exit 0 ;;
 		*) usage >&2; die "Unknown option: $1" ;;
@@ -220,7 +231,11 @@ show_plan() {
 		printf '  • create a user %s that Docktrine signs in as with its SSH key\n' "$SSH_USER"
 	fi
 	printf '    %s(it joins the docker group, which can do anything a root user can)%s\n' "$DIM" "$RESET"
-	printf '  • start the Docktrine ingress, a Traefik container, on port %s\n\n' "$INGRESS_PORT"
+	printf '  • start the Docktrine ingress, a Traefik container, on port %s\n' "$INGRESS_PORT"
+	if [ -n "$FIREWALL" ] && [ -n "$FIREWALL_SOURCES" ]; then
+		printf '  • allow SSH and port %s from %s in %s\n' "$INGRESS_PORT" "$(firewall_sources_text)" "$FIREWALL_NAME"
+	fi
+	printf '\n'
 	confirm "Continue?" || die "Cancelled. Nothing was changed."
 	printf '\n'
 }
@@ -397,6 +412,135 @@ setup_sshd() {
 	ok "SSH server is listening on port $SSH_PORT"
 }
 
+# ---------------------------------------------------------------- firewall
+
+# The gateway signs in over SSH and forwards app traffic to the ingress, so
+# both ports must be open to it. Only a firewall that's already on is
+# touched (turning one on over SSH can lock people out), and only for the
+# gateway's address.
+
+# detect_firewall: sets FIREWALL (ufw, ufw-docker, firewalld or empty),
+# FIREWALL_NAME and FIREWALL_SOURCES
+detect_firewall() {
+	FIREWALL=""
+	FIREWALL_NAME=""
+	FIREWALL_SOURCES=""
+	FIREWALL_UNDO=()
+	[ "$NO_FIREWALL" -eq 1 ] && return 0
+	if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+		FIREWALL="ufw"
+		FIREWALL_NAME="ufw"
+		# ufw-docker filters published ports by their container port
+		if grep -qs 'DOCKER-USER' /etc/ufw/after.rules; then
+			FIREWALL="ufw-docker"
+			FIREWALL_NAME="ufw (with ufw-docker)"
+		fi
+	elif command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null)" = running ]; then
+		FIREWALL="firewalld"
+		FIREWALL_NAME="firewalld"
+	else
+		return 0
+	fi
+	FIREWALL_SOURCES="$(gateway_sources)"
+}
+
+# gateway_sources: where Docktrine's connections come from, one per line.
+# Empty if that's this machine, or it can't be worked out.
+gateway_sources() {
+	local from="$FIREWALL_FROM" host
+	if [ -z "$from" ]; then
+		host="${DOCKTRINE_URL#*://}"
+		host="${host%%/*}"
+		host="${host##*@}"
+		case "$host" in
+		\[*\]*) host="${host#[}"; host="${host%%]*}" ;;
+		*:*:*) ;;
+		*) host="${host%%:*}" ;;
+		esac
+		if is_ip "$host"; then
+			from="$host"
+		else
+			from="$(getent ahosts "$host" 2>/dev/null | awk '{ print $1 }' | awk '!seen[$0]++')"
+		fi
+	fi
+	local addr
+	for addr in ${from//,/ }; do
+		[ "$addr" = any ] && { echo any; return; }
+		case "$addr" in 127.* | ::1 | ::ffff:127.*) continue ;; esac
+		# The gateway runs on this machine: it doesn't cross the firewall
+		local_addresses | grep -qxF "$addr" && continue
+		echo "$addr"
+	done
+}
+
+is_ip() {
+	case "$1" in
+	*:*) return 0 ;;
+	*[!0-9./]*) return 1 ;;
+	*.*.*.*) return 0 ;;
+	esac
+	return 1
+}
+
+firewall_sources_text() {
+	printf '%s\n' "$FIREWALL_SOURCES" | paste -sd ' ' - | sed 's/ /, /g'
+}
+
+# open_port SOURCE PORT [CONTAINER_PORT]
+open_port() {
+	local src="$1" port="$2" inner="${3:-}" ufw_from=() family=ipv4 rich
+	[ "$src" = any ] || ufw_from=(from "$src")
+	case "$FIREWALL" in
+	ufw | ufw-docker)
+		if [ -n "$inner" ] && [ "$FIREWALL" = ufw-docker ]; then
+			ufw route allow proto tcp "${ufw_from[@]}" to any port "$inner" comment 'docktrine ingress' >>"$LOG_FILE" 2>&1 || return 1
+			FIREWALL_UNDO+=("ufw route delete allow proto tcp ${ufw_from[*]} to any port $inner")
+		fi
+		ufw allow proto tcp "${ufw_from[@]}" to any port "$port" comment 'docktrine' >>"$LOG_FILE" 2>&1 || return 1
+		FIREWALL_UNDO+=("ufw delete allow proto tcp ${ufw_from[*]} to any port $port")
+		;;
+	firewalld)
+		if [ "$src" = any ]; then
+			firewall-cmd --permanent --add-port="$port/tcp" >>"$LOG_FILE" 2>&1 || return 1
+			FIREWALL_UNDO+=("firewall-cmd --permanent --remove-port=$port/tcp")
+		else
+			case "$src" in *:*) family=ipv6 ;; esac
+			rich="rule family=$family source address=$src port port=$port protocol=tcp accept"
+			firewall-cmd --permanent --add-rich-rule="$rich" >>"$LOG_FILE" 2>&1 || return 1
+			FIREWALL_UNDO+=("firewall-cmd --permanent --remove-rich-rule='$rich'")
+		fi
+		;;
+	esac
+}
+
+setup_firewall() {
+	[ -n "$FIREWALL" ] || return 0
+	if [ -z "$FIREWALL_SOURCES" ]; then
+		if [ -z "$FIREWALL_FROM" ] && [ "$NO_FIREWALL" -eq 0 ]; then
+			warn "$FIREWALL_NAME is on, but Docktrine's address couldn't be worked out, so no rules were added."
+			WARNINGS=$((WARNINGS + 1))
+			info "If the join can't reach this machine, run again with --firewall-from <gateway IP>."
+		fi
+		return 0
+	fi
+	step "Allowing Docktrine through $FIREWALL_NAME"
+	local src failed=0
+	while read -r src; do
+		open_port "$src" "$SSH_PORT" || failed=1
+		open_port "$src" "$INGRESS_PORT" 80 || failed=1
+	done <<<"$FIREWALL_SOURCES"
+	if [ "$FIREWALL" = firewalld ]; then
+		firewall-cmd --reload >>"$LOG_FILE" 2>&1 || failed=1
+		FIREWALL_UNDO+=("firewall-cmd --reload")
+	fi
+	if [ "$failed" -eq 1 ]; then
+		warn "Some firewall rules couldn't be added: see $LOG_FILE"
+		WARNINGS=$((WARNINGS + 1))
+		return 0
+	fi
+	ok "$FIREWALL_NAME allows SSH ($SSH_PORT) and the ingress ($INGRESS_PORT) from $(firewall_sources_text)"
+}
+
 # ---------------------------------------------------------------- join
 
 # Addresses Docktrine can try, the one the default route uses first.
@@ -432,7 +576,6 @@ join() {
 	printf '\n%sConnecting to Docktrine%s\n' "$BOLD" "$RESET"
 	# Docktrine streams its progress, one line per event
 	local line kind text result="" failure=""
-	WARNINGS=0
 	while IFS= read -r line; do
 		kind="${line%% *}"
 		text="${line#* }"
@@ -460,23 +603,38 @@ finish() {
 	if [ "$WARNINGS" -gt 0 ]; then
 		printf '\n%s%s! This machine joined Docktrine as %s, but needs attention: see above.%s\n\n' "$YELLOW" "$BOLD" "$NODE_NAME" "$RESET"
 		printf 'Once fixed, check it on %s%s/#/servers%s\n\n' "$CYAN" "$DOCKTRINE_URL" "$RESET"
+		firewall_undo
 		return
 	fi
 	printf '\n%s%s✓ This machine is now the Docktrine node %s.%s\n\n' "$GREEN" "$BOLD" "$NODE_NAME" "$RESET"
 	printf 'Deploy to it with %snode: %s%s in docktrine.yaml, or launch an app on it from\n' "$BOLD" "$NODE_NAME" "$RESET"
 	printf '%s%s/#/servers%s\n\n' "$CYAN" "$DOCKTRINE_URL" "$RESET"
+	firewall_undo
+}
+
+firewall_undo() {
+	[ "${#FIREWALL_UNDO[@]}" -gt 0 ] || return 0
+	info "Firewall rules added for Docktrine. To remove them later:"
+	local cmd
+	for cmd in "${FIREWALL_UNDO[@]}"; do
+		info "  sudo $cmd"
+	done
+	printf '\n'
 }
 
 main() {
 	set -euo pipefail
+	WARNINGS=0
 	setup_colors
 	parse_args "$@"
 	check_system
 	fetch_join
+	detect_firewall
 	show_plan
 	install_docker
 	setup_user
 	setup_sshd
+	setup_firewall
 	join
 	finish
 }

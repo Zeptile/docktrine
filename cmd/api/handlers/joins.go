@@ -572,7 +572,8 @@ func (h *Handler) joinNode(join *database.NodeJoin, r *nodeReport, out *joinStre
 	}
 	if server == nil {
 		hint := "Make sure the gateway can reach this machine's SSH port " + strconv.Itoa(r.sshPort) +
-			" (firewall, security group), or run the script with --address <the address the gateway should use>."
+			" (firewall, security group), or run the script with --address <the address the gateway should use>." +
+			" If the firewall rules were made for the wrong address, run it with --firewall-from <the gateway's IP>."
 		if len(candidates) == 1 {
 			return nil, nil, fmt.Errorf("Docktrine couldn't connect to %s. %s", candidates[0], hint)
 		}
@@ -653,7 +654,7 @@ func (h *Handler) joinNode(join *database.NodeJoin, r *nodeReport, out *joinStre
 		time.Sleep(time.Second)
 	}
 	if err != nil {
-		msg := fmt.Sprintf("Docktrine can't reach %s, so app hostnames won't work yet. Allow the gateway through this node's firewall on port %d (or its cloud security group).", target, join.IngressPort)
+		msg := fmt.Sprintf("Docktrine can't reach %s, so app hostnames won't work yet. Allow the gateway through this node's firewall on port %d (rerun the script with --firewall-from <the gateway's IP>), or through its cloud security group.", target, join.IngressPort)
 		out.send("warn", "%s", msg)
 		warnings = append(warnings, msg)
 	} else {

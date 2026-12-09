@@ -122,7 +122,14 @@ it will do and asks before changing anything. Then it:
    Fedora, CentOS, RHEL, Raspberry Pi OS and the others it supports),
 2. creates a `docktrine` user in the `docker` group that accepts Docktrine's
    SSH key, and makes sure the SSH server is running,
-3. sends the machine's SSH host keys and addresses to Docktrine, which
+3. if ufw or firewalld is already on, allows the SSH port and the ingress
+   port from the gateway's address (the one `DOCKTRINE_URL` points at; with
+   ufw-docker it adds the matching `ufw route` rule too). It never turns a
+   firewall on, and prints how to remove the rules at the end. Pass
+   `--firewall-from <ip or cidr>` when the gateway's connections come from
+   another address (NAT, a proxy in front of the UI), or `--no-firewall` to
+   skip this. Cloud firewalls and security groups are up to you,
+4. sends the machine's SSH host keys and addresses to Docktrine, which
    records the host keys, connects over SSH (trying the address the request
    came from, then the machine's own), adds the server and starts its
    ingress on port 8880. Progress shows in the terminal and in the UI.
@@ -132,7 +139,8 @@ opened the UI at if that's unset; the dialog lets you change it, and warns
 when it's `localhost`, which no other machine can open. The command works
 once, for an hour. If something fails, such as a firewall
 blocking SSH from the gateway, the script says what to fix; run the same
-command again afterwards. Docktrine must be able to reach the node's SSH
+command again afterwards. Script options go after `bash -s --`, e.g.
+`curl -fsSL .../join/dkj_... | sudo bash -s -- --no-firewall`. Docktrine must be able to reach the node's SSH
 port, and NPM the ingress port. When the gateway reaches the node at an
 address the node can't see (a VPN or a jump host), set it under **Advanced**,
 or pass `--address` to the script.
