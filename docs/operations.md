@@ -74,6 +74,21 @@ environments:
       keep: 10
 ```
 
+## Upgrading and rolling back
+
+Back up the `data/` directory before upgrading: it holds the database, the
+secret key and the SSH keys. Docktrine migrates its database forward on
+start and can't migrate it back.
+
+So a release refuses to start on a database that a newer release has
+already opened, and says which version that was. To roll back, restore the
+`data/` backup you took before the upgrade, then run the older image. Or run
+the newer version again.
+
+Setting `DOCKTRINE_ALLOW_DOWNGRADE=true` starts it anyway, with a warning.
+Expect missing columns and errors, and keep a backup. Development builds
+never block, and never record their version.
+
 ## Shells
 
 The UI can open a terminal in a running container, or on a server itself.

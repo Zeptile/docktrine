@@ -1,0 +1,57 @@
+package database
+
+import (
+	"database/sql"
+	"errors"
+	"fmt"
+
+	"github.com/Zeptile/docktrine/internal/version"
+)
+
+const metaHighestVersion = "highest_release"
+
+// CheckVersion guards against running an older release on a database a
+// newer one already migrated, which would half-work. Call it after the
+// database is open, with the running binary's version and whether it is a
+// release (version.IsRelease). Development builds neither block nor record.
+//
+// A release newer than the recorded one raises the record; an older one is
+// refused with an error, unless allowDowngrade is set, in which case the
+// record stays as it is and warning says what is risky.
+func (db *DB) CheckVersion(current string, release, allowDowngrade bool) (warning string, err error) {
+	if !release {
+		return "", nil
+	}
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS docktrine_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+		return "", err
+	}
+	var recorded string
+	err = db.QueryRow(`SELECT value FROM docktrine_meta WHERE key = ?`, metaHighestVersion).Scan(&recorded)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return "", err
+	}
+
+	if recorded != "" {
+		// An unreadable record shouldn't brick startup; it gets overwritten
+		if cmp, cerr := version.Compare(current, recorded); cerr == nil {
+			if cmp == 0 {
+				return "", nil
+			}
+			if cmp < 0 {
+				if !allowDowngrade {
+					return "", fmt.Errorf("refusing to start: this database was last opened by Docktrine %s, "+
+						"but this is %s, which is older and may not understand it. "+
+						"Run %s or newer, or restore the backup of the data directory taken before the upgrade. "+
+						"To start anyway at your own risk, set DOCKTRINE_ALLOW_DOWNGRADE=true",
+						recorded, current, recorded)
+				}
+				return "DOCKTRINE_ALLOW_DOWNGRADE is set: starting " + current + " on a database last opened by " +
+					recorded + ". It may be missing columns or tables this version expects, and data may be damaged. " +
+					"Back up the data directory now", nil
+			}
+		}
+	}
+	_, err = db.Exec(`INSERT INTO docktrine_meta (key, value) VALUES (?, ?)
+		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, metaHighestVersion, current)
+	return "", err
+}
