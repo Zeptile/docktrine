@@ -6,7 +6,7 @@
 #   ./build.sh image    build the server image for the gateway (linux/amd64)
 #
 # Set IMAGE to name the image (default: docktrine:latest), e.g.
-#   IMAGE=ghcr.io/zeptile/docktrine:dev ./build.sh image
+#   IMAGE=ghcr.io/example/docktrine:dev ./build.sh image
 #
 # Every build is stamped with the version from `git describe` (a tag like
 # v0.4.0, or v0.4.0-3-gabc1234 between tags), so the API and CLI report
@@ -49,7 +49,16 @@ build_cli() {
 		CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w $LDFLAGS" \
 			-o "dist/docktrine-$os-$arch" ./cmd/cli
 	done
-	echo "CLI binaries in dist/"
+	# checksums.txt sits beside the binaries so `sha256sum -c` verifies them
+	(
+		cd dist
+		if command -v sha256sum >/dev/null 2>&1; then
+			sha256sum docktrine-* >checksums.txt
+		else
+			shasum -a 256 docktrine-* >checksums.txt
+		fi
+	)
+	echo "CLI binaries and checksums.txt in dist/"
 }
 
 build_image() {

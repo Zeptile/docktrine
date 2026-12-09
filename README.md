@@ -149,6 +149,7 @@ reload, see [Development](docs/development.md).
 | [Operations](docs/operations.md) | How deploys work, backups and restores, shells |
 | [CLI reference](docs/cli.md) | Commands and their main flags |
 | [MCP server](docs/mcp.md) | Controlling Docktrine from Claude Code and other AI assistants |
+| [Releasing](docs/releasing.md) | Cutting a release, versioning, the release workflow |
 | [Gateway setup](deploy/README.md) | Installing the server, users and API keys |
 | [Server configuration](docs/server.md) | Environment variables |
 | [Development](docs/development.md) | Running locally, tests, project layout |

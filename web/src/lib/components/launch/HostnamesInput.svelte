@@ -5,7 +5,7 @@
   interface Props {
     hostnames: string[];
     id: string;
-    // Offered as a one-click hostname, e.g. sentry.zeptile.software
+    // Offered as a one-click hostname, e.g. sentry.example.com
     suggestion?: string | null;
   }
 
