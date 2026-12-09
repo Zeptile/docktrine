@@ -12,7 +12,7 @@ build:
   dockerfile: Dockerfile
 environments:
   prod:
-    node: prd1-tor
+    node: node1
     hostnames: [invoicer.example.com]
     port: 8080
     secrets: [DATABASE_URL]

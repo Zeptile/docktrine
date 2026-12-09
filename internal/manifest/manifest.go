@@ -446,7 +446,7 @@ environments:
       LOG_LEVEL: debug
 
   prod:
-    node: prd1-tor
+    node: node1
     hostnames: [%s.example.com]
 %s    secrets: []          # set values with: docktrine secrets set prod KEY=value
     # healthcheck: /healthz
