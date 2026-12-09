@@ -33,7 +33,7 @@ func (db *DB) CheckVersion(current string, release, allowDowngrade bool) (warnin
 
 	if recorded != "" {
 		// An unreadable record shouldn't brick startup; it gets overwritten
-		if cmp, cerr := version.Compare(current, recorded); cerr == nil {
+		if cmp, ok := version.Compare(current, recorded); ok {
 			if cmp == 0 {
 				return "", nil
 			}

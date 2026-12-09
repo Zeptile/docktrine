@@ -40,6 +40,12 @@ func makeRequest(method, url string, body io.Reader) (*http.Response, error) {
 	req.Header.Set("X-API-Key", apiKey)
 	req.Header.Set("User-Agent", userAgent())
 
+	if err := checkBeforeWrite(method); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		exit(1)
+		return nil, err
+	}
+
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
 		return nil, err

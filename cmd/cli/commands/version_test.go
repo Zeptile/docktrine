@@ -48,3 +48,46 @@ func TestCheckServerVersion(t *testing.T) {
 		}
 	}
 }
+
+// A CLI too old for the server must be refused before its first change
+// reaches the server, not after.
+func TestTooOldCLIRefusedBeforeWrite(t *testing.T) {
+	writes := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set(version.Header, "v0.4.0")
+		if r.Method != http.MethodGet {
+			writes++
+		}
+		w.Write([]byte(`{"version":"v0.4.0","commit":"abc1234","min_cli":"v0.3.0"}`))
+	}))
+	defer srv.Close()
+	baseURL = srv.URL
+	exited := false
+	exit = func(int) { exited = true }
+	t.Cleanup(func() { version.Version = "dev"; baseURL = ""; exit = os.Exit })
+
+	for _, tc := range []struct {
+		cli     string
+		refused bool
+	}{
+		{"v0.2.9", true},
+		{"v0.3.2", false},
+		{"dev", false},
+	} {
+		version.Version = tc.cli
+		versionChecked, exited, writes = false, false, 0
+		resp, err := makeRequest("POST", srv.URL+"/api/apps", nil)
+		if tc.refused {
+			if err == nil || !exited || writes != 0 {
+				t.Errorf("CLI %s: err = %v, exited = %v, writes = %d; want refused with no write", tc.cli, err, exited, writes)
+			}
+			continue
+		}
+		if err != nil || writes != 1 {
+			t.Errorf("CLI %s: err = %v, writes = %d", tc.cli, err, writes)
+		}
+		if resp != nil {
+			resp.Body.Close()
+		}
+	}
+}

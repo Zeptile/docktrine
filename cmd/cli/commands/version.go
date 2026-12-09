@@ -77,6 +77,28 @@ func checkServerVersion(resp *http.Response) error {
 	if theirs == "" {
 		return nil
 	}
+	return compareWithServer(theirs, nil)
+}
+
+// checkBeforeWrite checks the server's version before a run's first
+// request that changes something, so a CLI too old for the server is
+// refused before the change instead of after it. Reads are checked from
+// their response, at no extra cost.
+func checkBeforeWrite(method string) error {
+	if versionChecked || method == http.MethodGet || method == http.MethodHead || !version.IsRelease() {
+		return nil
+	}
+	info, err := fetchServerVersion()
+	if err != nil {
+		// Left to the response's header, as for reads
+		return nil
+	}
+	return compareWithServer(info.Version, info)
+}
+
+// compareWithServer does the comparison for the server version theirs.
+// info is what /api/version said, if it's been asked already.
+func compareWithServer(theirs string, info *serverVersion) error {
 	versionChecked = true
 	cmp, ok := version.Compare(version.Version, theirs)
 	if !ok || cmp == 0 {
@@ -84,7 +106,10 @@ func checkServerVersion(resp *http.Response) error {
 	}
 	if cmp < 0 {
 		// Only behind the server can it be too old: ask what it supports
-		if info, err := fetchServerVersion(); err == nil {
+		if info == nil {
+			info, _ = fetchServerVersion()
+		}
+		if info != nil {
 			if c, ok := version.Compare(version.Version, info.MinCLI); ok && c < 0 {
 				return fmt.Errorf("this CLI is %s, too old for the server at %s (%s needs %s or later).\n"+
 					`Run "docktrine update" to install the server's CLI.`, version.Version, baseURL, theirs, info.MinCLI)

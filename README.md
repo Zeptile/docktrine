@@ -122,7 +122,7 @@ and Go 1.23+ and Docker with `buildx` on your machine.
      dockerfile: Dockerfile
    environments:
      prod:
-       node: prd1                      # a server name in Docktrine
+       node: node1                      # a server name in Docktrine
        hostnames: [invoicer.example.com]
        port: 8080
        secrets: [DATABASE_URL]
