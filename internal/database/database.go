@@ -149,6 +149,7 @@ func (db *DB) createTables() error {
 		updateChecksTable,
 		backupsTable,
 		backupsIndex,
+		nodeJoinsTable,
 	}
 
 	for _, query := range queries {

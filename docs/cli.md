@@ -18,6 +18,7 @@ or `--branch`.
 | `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes. |
 | `secrets list\|set\|unset <env>` | See [Secrets](manifest.md#secrets). |
 | `servers list\|add\|update\|remove` | Manage nodes. |
+| `servers join [name]` | Print a one-time command that turns a new machine into a node. `--ingress-port` (default 8880), `--address`. |
 | `servers health <name>` | Check that a node is reachable, and its Docker and ingress status. |
 | `servers ingress <name>` | Install or update the node's Traefik. `--port` (default 8880), `--bind`. |
 | `servers prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |

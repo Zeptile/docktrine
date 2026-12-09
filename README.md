@@ -53,6 +53,9 @@ docktrine rollback prod
 - **Zero-downtime deploys** for single-image apps: if the new container
   isn't healthy and routed, the old one keeps serving.
   [Compose apps](docs/manifest.md#compose-apps) restart changed services.
+- **One-command nodes**: run the command from Servers → Add server on a
+  fresh machine; it installs Docker and joins it over SSH, with nothing to
+  edit on the gateway.
 - **Preview environments** for any branch, with an optional expiry.
 - **Encrypted secrets** that never live in your repository.
 - **Volume backups** before setup commands, or before every upgrade if you

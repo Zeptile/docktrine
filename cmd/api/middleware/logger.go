@@ -14,6 +14,10 @@ func RequestLogger() fiber.Handler {
 		start := time.Now()
 		path := c.Path()
 		method := c.Method()
+		// Join tokens are in the path; keep them out of the log
+		if i := strings.Index(path, "/join/dkj_"); i >= 0 {
+			path = path[:i] + "/join/dkj_…"
+		}
 
 		ip := c.IP()
 
