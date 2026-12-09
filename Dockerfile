@@ -16,6 +16,30 @@ COPY web/ ./
 
 RUN npm run build
 
+# The CLI the server hands out (/cli.sh, `docktrine update`), from the same
+# source and version as the API. It has no cgo, so it cross-compiles
+# natively instead of under emulation.
+FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS cli-builder
+
+WORKDIR /app
+
+COPY go.mod go.sum ./
+
+RUN go mod download
+
+COPY . .
+
+ARG VERSION=dev
+ARG COMMIT=
+
+# Same targets as `./build.sh cli`
+RUN for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
+        os=${target%/*}; arch=${target#*/}; \
+        CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
+            -ldflags="-s -w -X github.com/Zeptile/docktrine/internal/version.Version=${VERSION} -X github.com/Zeptile/docktrine/internal/version.Commit=${COMMIT}" \
+            -o /cli/docktrine-$os-$arch ./cmd/cli || exit 1; \
+    done
+
 FROM golang:1.23-alpine AS builder
 
 RUN apk add --no-cache gcc musl-dev sqlite-dev
@@ -67,6 +91,7 @@ WORKDIR /app
 
 COPY --from=builder /docktrine-api /app/docktrine-api
 COPY --from=web-builder /web/dist /app/web/dist
+COPY --from=cli-builder /cli /app/cli
 COPY docker-entrypoint.sh /usr/local/bin/docker-entrypoint.sh
 RUN chmod +x /usr/local/bin/docker-entrypoint.sh && mkdir -p /app/data
 

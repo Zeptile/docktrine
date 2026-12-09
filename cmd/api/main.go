@@ -102,6 +102,10 @@ func main() {
 
 	app := fiber.New()
 
+	// Every response says which version answered, so the CLI can tell when
+	// it's out of step
+	app.Use(middleware.Version())
+
 	// Unauthenticated liveness check for container health checks, ahead of
 	// the request logger so it doesn't log every probe
 	app.Get("/healthz", func(c *fiber.Ctx) error {
@@ -136,6 +140,14 @@ func main() {
 	app.Get("/join/:token", handler.JoinScript)
 	app.Get("/api/join/:token", handler.JoinInfo)
 	app.Post("/api/join/:token", handler.Join)
+
+	// The CLI, built with the server so they always match, and the script
+	// that installs it: `curl -fsSL <url>/cli.sh | sh`. The version is in
+	// every response's header anyway, so it needs no key either.
+	cli := handlers.NewCLIFiles(handlers.CLIDir())
+	app.Get("/cli.sh", cli.InstallScript)
+	app.Get("/cli/:file", cli.Binary)
+	app.Get("/api/version", handlers.GetVersion)
 
 	// MCP clients (Claude Code, editors) control Docktrine through the same
 	// routes as below, authenticated by API key only; see cmd/api/mcp

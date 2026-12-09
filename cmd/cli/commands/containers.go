@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/url"
+	"os"
 
 	"github.com/spf13/cobra"
 )
@@ -37,8 +38,21 @@ func makeRequest(method, url string, body io.Reader) (*http.Response, error) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("Accept", "application/json")
 	req.Header.Set("X-API-Key", apiKey)
-	
-	return http.DefaultClient.Do(req)
+	req.Header.Set("User-Agent", userAgent())
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkServerVersion(resp); err != nil {
+		// Commands handle errors their own way, some by carrying on:
+		// a CLI too old for the server stops here
+		resp.Body.Close()
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		exit(1)
+		return nil, err
+	}
+	return resp, nil
 }
 
 func init() {	
