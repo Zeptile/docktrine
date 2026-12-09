@@ -41,19 +41,9 @@ func main() {
 
 	db, err := database.NewDatabaseConnection()
 	if err != nil {
-		logger.Fatal(err, "Failed to initialize database")
+		logger.Fatal(err, "Failed to open the database")
 	}
 	defer db.Close()
-
-	// Refuse to run an older release on a database a newer one has touched.
-	// Before the subcommands too, which write to it.
-	warning, err := db.CheckVersion(version.Version, version.IsRelease(), os.Getenv("DOCKTRINE_ALLOW_DOWNGRADE") == "true")
-	if err != nil {
-		logger.Fatal(err, "Database version check failed")
-	}
-	if warning != "" {
-		logger.Warn(warning)
-	}
 
 	// Recovery for anyone with a shell on the server, e.g. when every key
 	// is lost: docker compose exec docktrine /app/docktrine-api create-key <name>

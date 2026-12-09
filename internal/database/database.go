@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/version"
 )
 
 type DB struct {
@@ -43,6 +44,19 @@ func NewDatabaseConnection() (*DB, error) {
 	}
 
 	database := &DB{db}
+
+	// Refuse to run an older release on a database a newer one migrated,
+	// before this one's tables and migrations touch it
+	warning, err := database.CheckVersion(version.Version, version.IsRelease(),
+		os.Getenv("DOCKTRINE_ALLOW_DOWNGRADE") == "true")
+	if err != nil {
+		db.Close()
+		return nil, err
+	}
+	if warning != "" {
+		logger.Warn(warning)
+	}
+
 	if err := database.createTables(); err != nil {
 		return nil, err
 	}
