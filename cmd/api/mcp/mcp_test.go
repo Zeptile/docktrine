@@ -76,7 +76,7 @@ func newFixture(t *testing.T) *fixture {
 	api.Post("/apps/:app/:env/update", canDeploy, record)
 	api.Delete("/apps/:app/:env", middleware.NeedOn(access.AppsDestroy, onPath), record)
 	api.Put("/apps/:app/:env/secrets", middleware.NeedOn(access.SecretsWrite, onPath), record)
-	api.Post("/servers/:name/prune", middleware.NeedOn(access.ServersManage, onPath), record)
+	api.Post("/nodes/:name/prune", middleware.NeedOn(access.ServersManage, onPath), record)
 	api.Get("/users", middleware.Need(access.UsersManage), record)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -217,10 +217,10 @@ func TestToolListFollowsRole(t *testing.T) {
 	}
 
 	viewer, deployer, admin := names(f.viewer), names(f.deployer), names(f.root)
-	if !viewer["list_apps"] || viewer["deploy"] || viewer["prune_server"] {
+	if !viewer["list_apps"] || viewer["deploy"] || viewer["prune_node"] {
 		t.Errorf("viewer sees %v", viewer)
 	}
-	if !deployer["deploy"] || deployer["prune_server"] {
+	if !deployer["deploy"] || deployer["prune_node"] {
 		t.Errorf("deployer sees %v", deployer)
 	}
 	if len(admin) != len(tools) {
@@ -246,14 +246,18 @@ func TestRolesAreEnforced(t *testing.T) {
 		t.Errorf("reached %+v", f.seen)
 	}
 
-	if text, isErr := f.callTool(t, f.deployer, "prune_server", map[string]any{"server": "local"}); !isErr || !strings.Contains(text, "servers.manage") {
+	if text, isErr := f.callTool(t, f.deployer, "prune_node", map[string]any{"node": "local"}); !isErr || !strings.Contains(text, "servers.manage") {
 		t.Errorf("deployer pruning: %q", text)
 	}
-	if _, isErr := f.callTool(t, f.root, "prune_server", map[string]any{"server": "local", "all": true}); isErr {
+	if _, isErr := f.callTool(t, f.root, "prune_node", map[string]any{"node": "local", "all": true}); isErr {
 		t.Error("ownerless key can't prune")
 	}
 	if f.seen.query != "all=true" || f.seen.by != "ownerless" {
 		t.Errorf("reached %+v", f.seen)
+	}
+	// "server" is the old name of the node argument and still works
+	if _, isErr := f.callTool(t, f.root, "prune_node", map[string]any{"server": "local"}); isErr || f.seen.path != "/api/nodes/local/prune" {
+		t.Errorf("old server argument: reached %+v", f.seen)
 	}
 }
 

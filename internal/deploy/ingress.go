@@ -41,7 +41,7 @@ func (d *Deployer) syncProxyHosts(env *database.Environment, spec *manifest.Spec
 		return fmt.Errorf("Nginx Proxy Manager is not configured (DOCKTRINE_NPM_URL)")
 	}
 	if server.IngressHost == "" || server.IngressPort == 0 {
-		return fmt.Errorf("server %s has no ingress_host/ingress_port for the gateway to forward to", server.Name)
+		return fmt.Errorf("node %s has no ingress_host/ingress_port for the gateway to forward to", server.Name)
 	}
 
 	wanted := map[string]bool{}

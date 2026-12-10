@@ -14,7 +14,7 @@
   export let env: string;
   // What runs now, for when deploys back up and for what a restore changes
   export let current: Deployment | undefined = undefined;
-  export let server = "the server";
+  export let server = "the node";
 
   $: canManage = $can("backups.manage", { app, env, server })
   // A deployment is in progress, which backups and restores wait for

@@ -269,7 +269,7 @@ if the manifest defines one.`,
 			}
 			server := result.Server
 			if server == "" {
-				server = "the environment's server"
+				server = "the environment's node"
 			}
 			fmt.Printf("\nTo delete them for good, run on %s:\n  %s\n", server, result.Command)
 			return nil

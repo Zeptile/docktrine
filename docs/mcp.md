@@ -25,8 +25,8 @@ permission its key holds somewhere:
 
 | Permission | Tools |
 | --- | --- |
-| none | `whoami`, `list_servers`, `list_containers`, `list_apps`, `list_deployments` (each lists only what the key can see) |
-| `servers.view` | `server_health` |
+| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments` (each lists only what the key can see) |
+| `servers.view` | `node_health` |
 | `containers.view` | `get_container` |
 | `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups` |
 | `apps.deploy` | `list_catalog`, `inspect_image`, `inspect_stack`, `preflight`, `check_dns`, `deploy`, `update_environment`, `check_updates`, `rollback` |
@@ -35,9 +35,9 @@ permission its key holds somewhere:
 | `containers.control` | `start_container`, `stop_container`, `restart_container` |
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
 | `apps.destroy` | `destroy_environment` |
-| `servers.manage` | `install_ingress`, `prune_server` |
+| `servers.manage` | `install_ingress`, `prune_node` |
 
-A key whose access covers only some apps or servers still sees these tools,
+A key whose access covers only some apps or nodes still sees these tools,
 but each call is checked against its target. A `deployer` on `app:shop` can
 deploy shop and nothing else.
 
@@ -62,7 +62,7 @@ app) and create its key under that user. Keys made with
   `restore_backup` and `delete_backup` need `confirm` set to `"<app>/<env>"`.
   These tools are also marked destructive, so clients ask before running
   them.
-- **Left out.** Shells, users, API keys, adding or changing servers (SSH
+- **Left out.** Shells, users, API keys, adding or changing nodes (SSH
   credentials) and creating raw containers aren't available over MCP. Use the
   web UI or the CLI for those.
 - **Write-only secrets.** `list_secrets` returns names only. Request bodies

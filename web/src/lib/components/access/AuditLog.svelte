@@ -159,7 +159,7 @@
       const u = people.find((p) => p.username === v);
       return u ? `#/access/people/${u.id}` : undefined;
     }
-    if (kind === "server") return "#/servers";
+    if (kind === "server") return "#/nodes";
   }
 </script>
 

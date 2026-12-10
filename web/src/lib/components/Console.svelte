@@ -129,7 +129,7 @@
       if (ended) return;
       if (status.state === "connecting") {
         const reason = await shellRefusal(target);
-        status = { state: "failed", message: reason ?? "Couldn't open the shell. The server may be unreachable." };
+        status = { state: "failed", message: reason ?? "Couldn't open the shell. The node may be unreachable." };
       } else {
         status = { state: "closed", reason: "The connection dropped." };
       }

@@ -10,7 +10,7 @@ import (
 func serverOpsCommands() []*cobra.Command {
 	updateCmd := &cobra.Command{
 		Use:   "update <name>",
-		Short: "Update a server's host, ingress or default flag",
+		Short: "Update a node's host, ingress or default flag",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var current ServerResponse
@@ -40,23 +40,23 @@ func serverOpsCommands() []*cobra.Command {
 			if err := apiJSON("PUT", "/servers/"+args[0], body, nil); err != nil {
 				return err
 			}
-			fmt.Printf("Server %s updated\n", args[0])
+			fmt.Printf("Node %s updated\n", args[0])
 			return nil
 		},
 	}
 	updateCmd.Flags().String("host", "", "Docker host (unix://, tcp:// or ssh://user@host)")
-	updateCmd.Flags().String("description", "", "Server description")
+	updateCmd.Flags().String("description", "", "Node description")
 	updateCmd.Flags().String("ingress-host", "", "Host the gateway forwards this node's traffic to")
 	updateCmd.Flags().Int("ingress-port", 0, "Port the gateway forwards this node's traffic to")
-	updateCmd.Flags().Bool("default", false, "Set as default server")
+	updateCmd.Flags().Bool("default", false, "Set as default node")
 
 	ingressCmd := &cobra.Command{
 		Use:   "ingress <name>",
-		Short: "Install or update the node ingress (Traefik) on a server",
+		Short: "Install or update the node ingress (Traefik) on a node",
 		Long: `Runs Traefik on the node, listening on --port. Point the gateway at it
 (directly, or through an SSH tunnel), then record where the gateway reaches it:
 
-  docktrine servers update <name> --ingress-host <host> --ingress-port <port>`,
+  docktrine nodes update <name> --ingress-host <host> --ingress-port <port>`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			port, _ := cmd.Flags().GetInt("port")
@@ -76,7 +76,7 @@ func serverOpsCommands() []*cobra.Command {
 
 	healthCmd := &cobra.Command{
 		Use:   "health <name>",
-		Short: "Check that a server is reachable and show its Docker status",
+		Short: "Check that a node is reachable and show its Docker status",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var health map[string]any
@@ -97,7 +97,7 @@ func serverOpsCommands() []*cobra.Command {
 
 	pruneCmd := &cobra.Command{
 		Use:   "prune <name>",
-		Short: "Remove unused images from a server",
+		Short: "Remove unused images from a node",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			all, _ := cmd.Flags().GetBool("all")

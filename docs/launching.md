@@ -58,7 +58,7 @@ changed there too, but its next CLI deploy replaces those changes.
 
 ## Reaching an app without a hostname
 
-Under **Hostnames and ports**, **Publish a port** opens a port on the server
+Under **Hostnames and ports**, **Publish a port** opens a port on the node
 that leads to the app, so you can try it before putting it behind the gateway.
 It works like [`publish` in docktrine.yaml](manifest.md#publishing-ports),
 including the short outage when redeploying an image. For stacks, pick the
@@ -67,7 +67,7 @@ the port.
 
 ## Preflight checks
 
-Before a launch, the form checks the chosen server and shows the results beside
+Before a launch, the form checks the chosen node and shows the results beside
 the Launch button. The checks update as the form changes.
 
 - **Resources.** Memory, CPUs and the Docker version are checked against what
@@ -75,10 +75,10 @@ the Launch button. The checks update as the form changes.
   `install/_min-requirements.sh` asks for 14000 MB and 4 CPUs, or 7000 MB and
   2 CPUs with `COMPOSE_PROFILES=errors-only`. The memory and CPUs its compose
   services reserve are checked too.
-- **Ports.** Ports published on the server, by the stack or by you, are checked against other
+- **Ports.** Ports published on the node, by the stack or by you, are checked against other
   containers and other processes listening there.
-- **Hostnames.** With hostnames, the server's ingress must be running, the
-  server must have an ingress host and port for the gateway, and Nginx Proxy
+- **Hostnames.** With hostnames, the node's ingress must be running, the
+  node must have an ingress host and port for the gateway, and Nginx Proxy
   Manager must be configured. Each hostname's DNS is checked too (see below).
 
 A failed check stops the launch unless you choose to launch anyway. Warnings
@@ -91,9 +91,9 @@ to the gateway, the machine running Docktrine and Nginx Proxy Manager:
 
 - **Points to this gateway** (green): every address it resolves to is the
   gateway's.
-- **Partly points elsewhere** (amber): some addresses are another server's,
+- **Partly points elsewhere** (amber): some addresses are another node's,
   such as an old record left behind, so some visitors reach the wrong place.
-- **Points to another server** or **No DNS record yet** (red), with the record
+- **Points to another node** or **No DNS record yet** (red), with the record
   to create or change: an A (and AAAA) record to the gateway's IPs, or a CNAME
   to `DOCKTRINE_URL`'s host.
 - **Proxied by Cloudflare** (amber): the addresses are Cloudflare's, so where

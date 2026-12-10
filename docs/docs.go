@@ -74,7 +74,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Remove its containers and hostnames; purge=true also deletes volumes",
+                "description": "Remove its containers and hostnames; purge=true also deletes volumes, except those an import adopted, which are listed in kept_volumes. Backups are kept unless delete_backups=true.",
                 "produces": [
                     "application/json"
                 ],
@@ -102,11 +102,180 @@ const docTemplate = `{
                         "description": "Also delete volumes",
                         "name": "purge",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also delete its backups",
+                        "name": "delete_backups",
+                        "in": "query"
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/backups": {
+            "get": {
+                "description": "Backups of its volumes and stack directory, newest first, with where they are kept and how many are kept. Backups outlive a destroyed environment, so this works for one that no longer exists.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backups"
+                ],
+                "summary": "List an environment's backups",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            },
+            "post": {
+                "description": "Start a backup of the environment's volumes, and its stack directory for stacks from Git. Its containers stop while it runs. Poll the list for its status.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backups"
+                ],
+                "summary": "Back up an environment now",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/database.Backup"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/backups/{id}": {
+            "delete": {
+                "description": "Delete a backup's files from its node, and its record",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backups"
+                ],
+                "summary": "Delete a backup",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Backup ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/backups/{id}/restore": {
+            "post": {
+                "description": "Stop the environment and replace its volumes, and its stack directory, with the backup's. With redeploy, deploy again what ran when the backup was taken, so code and data match; otherwise its containers start again on the restored data.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "backups"
+                ],
+                "summary": "Restore a backup",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Backup ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.RestoreResult"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {}
                     }
                 }
@@ -306,9 +475,332 @@ const docTemplate = `{
                 }
             }
         },
+        "/apps/{app}/{env}/update": {
+            "post": {
+                "description": "Deploy the running spec again at the newest version: the head of its Git ref, and its images pulled again by tag. A stack's setup command runs again when the commit changes.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Update an environment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/database.Deployment"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/update/check": {
+            "post": {
+                "description": "Look for a newer commit on the Git ref of a stack, and newer images behind the tags its containers run, now rather than at the next background check",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Check an environment for updates",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.UpdateInfo"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/audit": {
+            "get": {
+                "description": "Newest first. Filters: actor_id, actor, action (exact, or a category ending in \".\" like \"user.\"), outcome (ok, denied, failed), target, q (free text), since and until (RFC 3339), before (an event id, for the next page), limit (default 100, at most 1000). Without audit.view, only your own events.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "audit"
+                ],
+                "summary": "Search the audit log",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/audit/export": {
+            "get": {
+                "description": "Every matching event (the same filters as listing, without a limit), as CSV or JSON lines",
+                "produces": [
+                    "text/csv"
+                ],
+                "tags": [
+                    "audit"
+                ],
+                "summary": "Export the audit log",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "csv (default) or jsonl",
+                        "name": "format",
+                        "in": "query"
+                    }
+                ],
+                "responses": {}
+            }
+        },
+        "/audit/stats": {
+            "get": {
+                "description": "Counts for the last 24 hours",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "audit"
+                ],
+                "summary": "Audit log summary",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.AuditStats"
+                        }
+                    }
+                }
+            }
+        },
+        "/audit/verify": {
+            "get": {
+                "description": "Recomputes the hash chain: any event edited or removed (other than by retention) shows up",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "audit"
+                ],
+                "summary": "Check the audit log's integrity",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.AuditVerification"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/invite/{token}": {
+            "get": {
+                "description": "Who an invite link is for. No authentication needed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Look up an invite",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invite token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.User"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            },
+            "post": {
+                "description": "Sets the password and signs in",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Accept an invite",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Invite token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.User"
+                        }
+                    }
+                }
+            }
+        },
+        "/auth/login": {
+            "post": {
+                "description": "Starts a browser session (cookie). Scripts should use API keys instead.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Sign in",
+                "parameters": [
+                    {
+                        "description": "Credentials",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.loginRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.User"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/auth/logout": {
+            "post": {
+                "description": "Ends the browser session",
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Sign out",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/auth/status": {
+            "get": {
+                "description": "Whether anyone can sign in with a password yet. No authentication needed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Sign-in options",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/catalog": {
+            "get": {
+                "description": "The catalog of presets for the launch form: popular self-hosted apps, pinned to tested versions, with the variables and settings they need",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "launch"
+                ],
+                "summary": "List known apps",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/catalog.Preset"
+                            }
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/config": {
             "get": {
-                "description": "Settings the CLI needs to build and push images",
+                "description": "Settings the CLI needs to build and push images. registry is where images go: DOCKTRINE_REGISTRY if set, else the built-in registry's host (registry_builtin).",
                 "produces": [
                     "application/json"
                 ],
@@ -340,7 +832,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "server",
                         "in": "query"
                     }
@@ -376,7 +868,7 @@ const docTemplate = `{
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "server",
                         "in": "query",
                         "required": true
@@ -480,7 +972,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "server",
                         "in": "query"
                     },
@@ -531,7 +1023,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "server",
                         "in": "query"
                     }
@@ -575,7 +1067,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "server",
                         "in": "query"
                     }
@@ -619,7 +1111,7 @@ const docTemplate = `{
                     },
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "server",
                         "in": "query"
                     }
@@ -636,6 +1128,71 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {}
+                    }
+                }
+            }
+        },
+        "/containers/{id}/shell": {
+            "get": {
+                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container.",
+                "tags": [
+                    "containers"
+                ],
+                "summary": "Open a shell in a container",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Container ID or name",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "server",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Terminal columns",
+                        "name": "cols",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Terminal rows",
+                        "name": "rows",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/dashboard": {
+            "get": {
+                "description": "Servers' usage now and over 30 days with disk projections, two weeks of deploys, backups, the audit log's last day, registry and backup storage over time, and what needs attention, worst first",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dashboard"
+                ],
+                "summary": "The admin dashboard",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.Dashboard"
+                        }
                     }
                 }
             }
@@ -742,9 +1299,383 @@ const docTemplate = `{
                 }
             }
         },
+        "/dns/check": {
+            "get": {
+                "description": "Whether each hostname resolves to the gateway (DOCKTRINE_PUBLIC_IP, else where DOCKTRINE_URL resolves, else the host Docktrine was reached at): ok, warning (some records point elsewhere), mismatch, proxied (Cloudflare), missing, error, unknown (the gateway's address is unknown) or invalid. Wildcards (*.example.com) and {branch} templates are checked with a sample label. Lookups are cached for 30 seconds unless fresh is set.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "launch"
+                ],
+                "summary": "Check hostnames' DNS",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Comma-separated hostnames, at most 20; the parameter may also repeat",
+                        "name": "hostnames",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Skip the cache, to check again",
+                        "name": "fresh",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/dnscheck.Report"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/grants/{id}": {
+            "delete": {
+                "description": "From a user or a team",
+                "tags": [
+                    "users"
+                ],
+                "summary": "Remove a grant",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Grant id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/images/inspect": {
+            "get": {
+                "description": "Read the ports and volumes an image declares, from its registry, without pulling it",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "launch"
+                ],
+                "summary": "Inspect an image",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Image reference, e.g. postgres:16",
+                        "name": "image",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.ImageInfo"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/import/portainer/analyze": {
+            "post": {
+                "description": "Read a Portainer CE 2.x instance with an access token (sent as X-API-Key; used for this request only, never stored) and return a plan: which Docktrine server each Portainer environment is, which stacks and containers become which environments, the volumes and directories they keep, and what can't be imported and why. Nothing is changed, in Portainer or on any server. Plans expire after 30 minutes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "import"
+                ],
+                "summary": "Analyze a Portainer for import",
+                "parameters": [
+                    {
+                        "description": "Portainer URL and access token",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/importer.AnalyzeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/importer.Plan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/import/portainer/apply": {
+            "post": {
+                "description": "Take over the picked items of a plan, one after another, in the background. \"adopt\" (the default) records an environment for what runs, without restarting anything; \"redeploy\" also backs up its volumes, checks the backup, then deploys it with Docktrine, keeping its compose project and volumes. skip_backup redeploys without a backup and must be said explicitly. Poll GET /import/runs/{id}.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "import"
+                ],
+                "summary": "Apply an import plan",
+                "parameters": [
+                    {
+                        "description": "The plan and the items to take over",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/importer.ApplyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/importer.Run"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/import/runs": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "import"
+                ],
+                "summary": "List recent import runs",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/importer.Run"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/import/runs/{id}": {
+            "get": {
+                "description": "Progress of an applied import, item by item, with each item's log. Runs are kept in memory.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "import"
+                ],
+                "summary": "Get an import run",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Run ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/importer.Run"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/join/{token}": {
+            "post": {
+                "description": "Called by the install script on a new node. Streams progress as text lines.",
+                "consumes": [
+                    "application/x-www-form-urlencoded"
+                ],
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "servers"
+                ],
+                "summary": "Join a node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Join token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {}
+            }
+        },
+        "/joins": {
+            "get": {
+                "description": "Joins still waiting for their node, and those that ended in the last day",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "servers"
+                ],
+                "summary": "List node joins",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/database.NodeJoin"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "A one-time command, valid for an hour, that turns a machine into a node",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "servers"
+                ],
+                "summary": "Create a node join command",
+                "parameters": [
+                    {
+                        "description": "Join settings",
+                        "name": "join",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.createJoinRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.joinResponse"
+                        }
+                    }
+                }
+            }
+        },
+        "/joins/defaults": {
+            "get": {
+                "description": "The address install commands use (DOCKTRINE_URL), and this machine's own addresses when Docktrine runs outside a container",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "servers"
+                ],
+                "summary": "Defaults for a node join",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/joins/{id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "servers"
+                ],
+                "summary": "Get a node join",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Join ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.NodeJoin"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "The join's command stops working; a node that already joined stays",
+                "tags": [
+                    "servers"
+                ],
+                "summary": "Revoke a node join",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Join ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/keys": {
             "get": {
-                "description": "Names and prefixes only; keys are never returned after creation",
+                "description": "Names and prefixes only; keys are never returned after creation. Admins see every key, others their own.",
                 "produces": [
                     "application/json"
                 ],
@@ -765,7 +1696,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "The key is in the response only; store it right away",
+                "description": "The key is in the response only; store it right away. It acts with its creator's role.",
                 "consumes": [
                     "application/json"
                 ],
@@ -803,7 +1734,7 @@ const docTemplate = `{
         },
         "/keys/{id}": {
             "delete": {
-                "description": "Requests with the key fail from now on. The last key can't be revoked.",
+                "description": "Requests with the key fail from now on. While nobody can sign in with a password, the last key can't be revoked.",
                 "produces": [
                     "application/json"
                 ],
@@ -869,9 +1800,9 @@ const docTemplate = `{
                 }
             }
         },
-        "/servers": {
-            "get": {
-                "description": "Get a list of all Docker servers",
+        "/launch/preflight": {
+            "post": {
+                "description": "Check that a node can run what is about to launch: memory, CPUs and Docker version against the stack's requirements, free ports, an ingress for its hostnames, and their DNS",
                 "consumes": [
                     "application/json"
                 ],
@@ -879,9 +1810,102 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "servers"
+                    "launch"
                 ],
-                "summary": "List all servers",
+                "summary": "Check a launch before it starts",
+                "parameters": [
+                    {
+                        "description": "What is about to launch",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/deploy.PreflightRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.PreflightResult"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me": {
+            "get": {
+                "description": "The user (if any) and role behind this request",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Who am I",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Change your display name",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.User"
+                        }
+                    }
+                }
+            }
+        },
+        "/me/password": {
+            "put": {
+                "description": "Signs out your other sessions",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Change your password",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/nodes": {
+            "get": {
+                "description": "Get a list of all nodes, the compute machines apps run on",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "List all nodes",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -899,7 +1923,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Create a new Docker server configuration",
+                "description": "Create a new Docker node configuration",
                 "consumes": [
                     "application/json"
                 ],
@@ -907,13 +1931,13 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "servers"
+                    "nodes"
                 ],
-                "summary": "Create a new server",
+                "summary": "Create a new node",
                 "parameters": [
                     {
-                        "description": "Server configuration",
-                        "name": "server",
+                        "description": "Node configuration",
+                        "name": "node",
                         "in": "body",
                         "required": true,
                         "schema": {
@@ -939,9 +1963,9 @@ const docTemplate = `{
                 }
             }
         },
-        "/servers/{name}": {
+        "/nodes/{name}": {
             "get": {
-                "description": "Get details of a specific server by name",
+                "description": "Get details of a specific node by name",
                 "consumes": [
                     "application/json"
                 ],
@@ -949,13 +1973,13 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "servers"
+                    "nodes"
                 ],
-                "summary": "Get server details",
+                "summary": "Get node details",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "name",
                         "in": "path",
                         "required": true
@@ -987,20 +2011,20 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "servers"
+                    "nodes"
                 ],
-                "summary": "Update a server",
+                "summary": "Update a node",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "name",
                         "in": "path",
                         "required": true
                     },
                     {
-                        "description": "Server configuration",
-                        "name": "server",
+                        "description": "Node configuration",
+                        "name": "node",
                         "in": "body",
                         "required": true,
                         "schema": {
@@ -1018,7 +2042,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Delete a server configuration by name",
+                "description": "Delete a node configuration by name",
                 "consumes": [
                     "application/json"
                 ],
@@ -1026,13 +2050,13 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "servers"
+                    "nodes"
                 ],
-                "summary": "Delete a server",
+                "summary": "Delete a node",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "name",
                         "in": "path",
                         "required": true
@@ -1054,20 +2078,20 @@ const docTemplate = `{
                 }
             }
         },
-        "/servers/{name}/health": {
+        "/nodes/{name}/health": {
             "get": {
-                "description": "Docker daemon info and ingress status for a server",
+                "description": "Docker daemon info and ingress status for a node",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "servers"
+                    "nodes"
                 ],
                 "summary": "Node health",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "name",
                         "in": "path",
                         "required": true
@@ -1081,7 +2105,7 @@ const docTemplate = `{
                 }
             }
         },
-        "/servers/{name}/ingress": {
+        "/nodes/{name}/ingress": {
             "post": {
                 "description": "(Re)create the Traefik container that routes gateway traffic to apps by hostname",
                 "consumes": [
@@ -1091,13 +2115,13 @@ const docTemplate = `{
                     "application/json"
                 ],
                 "tags": [
-                    "servers"
+                    "nodes"
                 ],
                 "summary": "Install the node ingress",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "name",
                         "in": "path",
                         "required": true
@@ -1111,20 +2135,20 @@ const docTemplate = `{
                 }
             }
         },
-        "/servers/{name}/prune": {
+        "/nodes/{name}/prune": {
             "post": {
                 "description": "Remove dangling images, and with all=true every image not used by a container",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
-                    "servers"
+                    "nodes"
                 ],
                 "summary": "Prune unused images",
                 "parameters": [
                     {
                         "type": "string",
-                        "description": "Server name",
+                        "description": "Node name",
                         "name": "name",
                         "in": "path",
                         "required": true
@@ -1143,9 +2167,1314 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/nodes/{name}/shell": {
+            "get": {
+                "description": "WebSocket, with the same messages as a container shell. Runs in a privileged helper container that enters the host's namespaces, removed when the socket closes. Needs servers.shell on the node.",
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Open a root shell on a node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Terminal columns",
+                        "name": "cols",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Terminal rows",
+                        "name": "rows",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/permissions": {
+            "get": {
+                "description": "Every permission a role can bundle",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "roles"
+                ],
+                "summary": "List permissions",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/access.Info"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/registry": {
+            "get": {
+                "description": "Where the built-in registry is, how to log in, how much space it takes, its repository and tag counts, and the latest pushes the caller can see. registry_bytes is everything stored; unused_bytes what cleaning up would free now (besides untagged images).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "registry"
+                ],
+                "summary": "Built-in registry overview",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/registry/gc": {
+            "post": {
+                "description": "Removes layers no image refers to, abandoned uploads, and unless keep_untagged is set, images no tag points to. Images an environment runs by digest, and anything pushed in the last hour, are kept. Needs registry.delete everywhere.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "registry"
+                ],
+                "summary": "Free unused space in the built-in registry",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Keep images no tag points to",
+                        "name": "keep_untagged",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/registry.GCResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/registry/repos": {
+            "get": {
+                "description": "The repositories the caller may pull from, with tag counts, sizes (shared layers counted once) and the latest push",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "registry"
+                ],
+                "summary": "List repositories in the built-in registry",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/registry.Repository"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/registry/tags": {
+            "get": {
+                "description": "The tags of a repository, or of every repository the caller may pull from without repo: digest, size, platforms, who pushed it and when, and which environments run it now",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "registry"
+                ],
+                "summary": "List tags in the built-in registry",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Repository, like shop or shop/worker",
+                        "name": "repo",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.RegistryTag"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    }
+                }
+            },
+            "delete": {
+                "description": "Removes the tag. The image's space is freed by cleaning up (POST /registry/gc) once nothing else refers to it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "registry"
+                ],
+                "summary": "Delete a tag from the built-in registry",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Repository",
+                        "name": "repo",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Tag",
+                        "name": "tag",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/roles": {
+            "get": {
+                "description": "Built-in and custom roles with their permissions",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "roles"
+                ],
+                "summary": "List roles",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/database.Role"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "roles"
+                ],
+                "summary": "Create a custom role",
+                "parameters": [
+                    {
+                        "description": "Role",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.roleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/database.Role"
+                        }
+                    }
+                }
+            }
+        },
+        "/roles/{id}": {
+            "put": {
+                "description": "Everyone holding it gains or loses permissions at once",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "roles"
+                ],
+                "summary": "Change a custom role",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Role id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Role",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.roleRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.Role"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Refused while the role is granted",
+                "tags": [
+                    "roles"
+                ],
+                "summary": "Delete a custom role",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Role id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/stacks/inspect": {
+            "post": {
+                "description": "Read a compose stack, from a public Git repository or pasted compose text, to fill in the launch form: its services, ports and the variables it reads",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "launch"
+                ],
+                "summary": "Inspect a compose stack",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.StackInfo"
+                        }
+                    },
+                    "422": {
+                        "description": "Unprocessable Entity",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/teams": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "List teams",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.teamView"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Create a team",
+                "parameters": [
+                    {
+                        "description": "Team",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.teamRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.teamView"
+                        }
+                    }
+                }
+            }
+        },
+        "/teams/{id}": {
+            "delete": {
+                "description": "Members lose what the team's grants gave them",
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Delete a team",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Team id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Rename a team or change its description",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Team id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.teamView"
+                        }
+                    }
+                }
+            }
+        },
+        "/teams/{id}/grants": {
+            "post": {
+                "description": "Every member gets it. Scope is \"*\", \"server:\u003cname\u003e\", \"app:\u003cname\u003e\" or \"env:\u003capp\u003e/\u003cenv\u003e\"",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Grant a role to a team",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Team id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Role and scope",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/database.NewGrant"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/database.GrantRecord"
+                        }
+                    }
+                }
+            }
+        },
+        "/teams/{id}/members": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Add a user to a team",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Team id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.teamView"
+                        }
+                    }
+                }
+            }
+        },
+        "/teams/{id}/members/{user}": {
+            "delete": {
+                "tags": [
+                    "teams"
+                ],
+                "summary": "Remove a user from a team",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Team id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "User id",
+                        "name": "user",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.teamView"
+                        }
+                    }
+                }
+            }
+        },
+        "/users": {
+            "get": {
+                "description": "With their grants, teams and effective access",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "List users",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.userView"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Creates the user with their grants and teams, and returns an invite token, valid for 7 days, for choosing a password",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Invite a user",
+                "parameters": [
+                    {
+                        "description": "New user",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.userRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.invitedUser"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Get a user",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "User id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.userView"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Their sessions, grants and API keys go with them. Deploy history and the audit log keep their name.",
+                "tags": [
+                    "users"
+                ],
+                "summary": "Remove a user",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "User id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            },
+            "patch": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Change a user's display name",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "User id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.userView"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}/grants": {
+            "post": {
+                "description": "Scope is \"*\", \"server:\u003cname\u003e\", \"app:\u003cname\u003e\" or \"env:\u003capp\u003e/\u003cenv\u003e\"",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Grant a role to a user",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "User id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Role and scope",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/database.NewGrant"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/database.GrantRecord"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}/reinstate": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Reinstate a suspended user",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "User id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.userView"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}/reset": {
+            "post": {
+                "description": "Signs them out and returns a new invite token for choosing a password",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Reset a user's password",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "User id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.invitedUser"
+                        }
+                    }
+                }
+            }
+        },
+        "/users/{id}/suspend": {
+            "post": {
+                "description": "Signs them out and refuses their sign-ins and API keys until reinstated. Grants, teams and history are kept.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Suspend a user",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "User id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.userView"
+                        }
+                    }
+                }
+            }
+        },
+        "/v2/token": {
+            "get": {
+                "description": "Docker's token endpoint for the built-in registry. Send basic auth with any username and a Docktrine API key as the password; scope is like repository:shop:pull,push. The token grants what the key's owner may do.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "registry"
+                ],
+                "summary": "Get a registry token",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "What the token is for, repeated or space-separated",
+                        "name": "scope",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {}
+                    }
+                }
+            },
+            "post": {
+                "description": "Docker's token endpoint for the built-in registry. Send basic auth with any username and a Docktrine API key as the password; scope is like repository:shop:pull,push. The token grants what the key's owner may do.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "registry"
+                ],
+                "summary": "Get a registry token",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "What the token is for, repeated or space-separated",
+                        "name": "scope",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/version": {
+            "get": {
+                "description": "The server's version and commit, and the oldest CLI release that still works with it. Needs no API key.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Server version",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
         }
     },
     "definitions": {
+        "access.Grant": {
+            "type": "object",
+            "properties": {
+                "permissions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/access.Permission"
+                    }
+                },
+                "role": {
+                    "type": "string"
+                },
+                "scope": {
+                    "$ref": "#/definitions/access.Scope"
+                },
+                "team": {
+                    "description": "Set when the grant comes through a team",
+                    "type": "string"
+                }
+            }
+        },
+        "access.Info": {
+            "type": "object",
+            "properties": {
+                "applies": {
+                    "description": "Applies to: \"env\" (apps and environments), \"container\", \"server\",\n\"app\" (images in the built-in registry, by the app they're named for)",
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "global_only": {
+                    "description": "Global-only permissions are ignored in grants with a narrower scope",
+                    "type": "boolean"
+                },
+                "group": {
+                    "type": "string"
+                },
+                "id": {
+                    "$ref": "#/definitions/access.Permission"
+                },
+                "label": {
+                    "type": "string"
+                }
+            }
+        },
+        "access.Permission": {
+            "type": "string",
+            "enum": [
+                "apps.view",
+                "apps.deploy",
+                "apps.destroy",
+                "secrets.write",
+                "backups.manage",
+                "containers.view",
+                "containers.control",
+                "containers.create",
+                "containers.shell",
+                "servers.view",
+                "servers.manage",
+                "servers.shell",
+                "registry.pull",
+                "registry.push",
+                "registry.delete",
+                "users.manage",
+                "keys.manage",
+                "audit.view",
+                "import.run",
+                "dashboard.view"
+            ],
+            "x-enum-varnames": [
+                "AppsView",
+                "AppsDeploy",
+                "AppsDestroy",
+                "SecretsWrite",
+                "BackupsManage",
+                "ContainersView",
+                "ContainersControl",
+                "ContainersCreate",
+                "ContainersShell",
+                "ServersView",
+                "ServersManage",
+                "ServersShell",
+                "RegistryPull",
+                "RegistryPush",
+                "RegistryDelete",
+                "UsersManage",
+                "KeysManage",
+                "AuditView",
+                "ImportRun",
+                "DashboardView"
+            ]
+        },
+        "access.Scope": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "\"global\", \"server\", \"app\" or \"env\"",
+                    "type": "string"
+                },
+                "server": {
+                    "type": "string"
+                }
+            }
+        },
+        "access.Set": {
+            "type": "object",
+            "properties": {
+                "all": {
+                    "description": "Everything, everywhere: ownerless API keys",
+                    "type": "boolean"
+                },
+                "grants": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/access.Grant"
+                    }
+                }
+            }
+        },
+        "catalog.Generate": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "type": "string"
+                },
+                "length": {
+                    "type": "integer"
+                }
+            }
+        },
+        "catalog.Preset": {
+            "type": "object",
+            "properties": {
+                "compose": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "expose": {
+                    "description": "Stacks: the service and port hostnames route to",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Expose"
+                        }
+                    ]
+                },
+                "healthcheck": {
+                    "type": "string"
+                },
+                "homepage": {
+                    "type": "string"
+                },
+                "id": {
+                    "description": "Lowercase letters, digits and dashes; also the suggested app name",
+                    "type": "string"
+                },
+                "image": {
+                    "description": "One of these, by kind",
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "description": "Short things to know before launching, one sentence or two each",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "port": {
+                    "description": "Images: the container port hostnames route to",
+                    "type": "integer"
+                },
+                "requirements": {
+                    "description": "What it needs of the server. The preflight checks use these when the\nstack doesn't say itself, as Sentry's install script does.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/deploy.Requirements"
+                        }
+                    ]
+                },
+                "setup": {
+                    "description": "Stacks from Git: run on the server before the stack starts",
+                    "type": "string"
+                },
+                "source": {
+                    "$ref": "#/definitions/catalog.Source"
+                },
+                "variables": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/catalog.Variable"
+                    }
+                },
+                "version": {
+                    "description": "The version it is pinned to, as people know it, e.g. \"3.2.2\"",
+                    "type": "string"
+                },
+                "volumes": {
+                    "description": "Images: name:/path volumes, kept across deploys",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "catalog.Source": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string"
+                },
+                "ref": {
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                }
+            }
+        },
+        "catalog.Variable": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "from_hostname": {
+                    "description": "Filled from the first hostname, e.g. \"https://{hostname}\"",
+                    "type": "string"
+                },
+                "generate": {
+                    "description": "A random value would do, in this format; the form can fill it in",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/catalog.Generate"
+                        }
+                    ]
+                },
+                "name": {
+                    "type": "string"
+                },
+                "required": {
+                    "description": "The app doesn't work without it",
+                    "type": "boolean"
+                },
+                "secret": {
+                    "description": "Stored encrypted rather than in the deployment's spec",
+                    "type": "boolean"
+                },
+                "value": {
+                    "description": "A starting value; empty means leave it to the person, or the default",
+                    "type": "string"
+                }
+            }
+        },
+        "database.AuditStats": {
+            "type": "object",
+            "properties": {
+                "actors_24h": {
+                    "type": "integer"
+                },
+                "denied_24h": {
+                    "type": "integer"
+                },
+                "events_24h": {
+                    "type": "integer"
+                },
+                "failed_signins_24h": {
+                    "type": "integer"
+                },
+                "oldest": {
+                    "type": "string"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
+        "database.AuditVerification": {
+            "type": "object",
+            "properties": {
+                "broken_at": {
+                    "description": "The first event that doesn't match, when not OK",
+                    "type": "integer"
+                },
+                "checked": {
+                    "type": "integer"
+                },
+                "ok": {
+                    "type": "boolean"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.Backup": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "deployment_id": {
+                    "description": "The deployment that was running when it was taken, and its spec, so\nrestoring can bring back the code that goes with the data",
+                    "type": "integer"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.BackupItem"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "path": {
+                    "description": "The backup's directory on the node",
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "restored_at": {
+                    "type": "string"
+                },
+                "server": {
+                    "type": "string"
+                },
+                "size": {
+                    "description": "Bytes of all its archives",
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.SkippedMount"
+                    }
+                },
+                "spec": {
+                    "$ref": "#/definitions/manifest.Spec"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "triggered_by": {
+                    "description": "The deploy that took it, if one did",
+                    "type": "integer"
+                }
+            }
+        },
+        "database.BackupItem": {
+            "type": "object",
+            "properties": {
+                "archive_size": {
+                    "type": "integer"
+                },
+                "file": {
+                    "description": "The archive, in the backup's directory",
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "labels": {
+                    "description": "The volume's labels, to create it as it was if it's gone on restore",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "description": "The volume's name; the directory's path on the node for the stack",
+                    "type": "string"
+                },
+                "size": {
+                    "description": "Bytes in the volume, and in its archive",
+                    "type": "integer"
+                }
+            }
+        },
         "database.Deployment": {
             "type": "object",
             "properties": {
@@ -1187,6 +3516,90 @@ const docTemplate = `{
                 }
             }
         },
+        "database.GitUpdate": {
+            "type": "object",
+            "properties": {
+                "behind": {
+                    "description": "How many commits the ref is ahead of what runs; 0 when not known",
+                    "type": "integer"
+                },
+                "compare_url": {
+                    "type": "string"
+                },
+                "current": {
+                    "type": "string"
+                },
+                "latest": {
+                    "type": "string"
+                },
+                "ref": {
+                    "type": "string"
+                },
+                "ref_kind": {
+                    "description": "\"branch\", \"tag\", \"default\" (the remote's default branch) or \"commit\"",
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "update": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "database.GrantRecord": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "role_id": {
+                    "type": "integer"
+                },
+                "scope": {
+                    "$ref": "#/definitions/access.Scope"
+                },
+                "team_id": {
+                    "type": "integer"
+                },
+                "user_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "database.ImageUpdate": {
+            "type": "object",
+            "properties": {
+                "current": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "latest": {
+                    "type": "string"
+                },
+                "service": {
+                    "description": "The compose service, for stacks",
+                    "type": "string"
+                },
+                "update": {
+                    "type": "boolean"
+                }
+            }
+        },
         "database.NewAPIKey": {
             "type": "object",
             "properties": {
@@ -1205,8 +3618,110 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "owner": {
+                    "type": "string"
+                },
                 "prefix": {
                     "type": "string"
+                },
+                "user_id": {
+                    "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users, or with create-key) act as admin",
+                    "type": "integer"
+                }
+            }
+        },
+        "database.NewGrant": {
+            "type": "object",
+            "properties": {
+                "role": {
+                    "type": "string"
+                },
+                "scope": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.NodeJoin": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "Address the gateway reaches the node at; empty means find out",
+                    "type": "string"
+                },
+                "base_url": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "ingress_port": {
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Name of the node; empty takes the machine's hostname",
+                    "type": "string"
+                },
+                "server_name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.Point": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "number"
+                }
+            }
+        },
+        "database.Role": {
+            "type": "object",
+            "properties": {
+                "builtin": {
+                    "type": "boolean"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "grants": {
+                    "description": "How many users and teams hold it, on any scope",
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "permissions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/access.Permission"
+                    }
                 }
             }
         },
@@ -1254,6 +3769,807 @@ const docTemplate = `{
                 }
             }
         },
+        "database.SkippedMount": {
+            "type": "object",
+            "properties": {
+                "container": {
+                    "description": "The service or container that mounts it",
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.User": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "invite_expires_at": {
+                    "type": "string"
+                },
+                "invited": {
+                    "description": "Invited users haven't chosen a password yet",
+                    "type": "boolean"
+                },
+                "last_seen_at": {
+                    "type": "string"
+                },
+                "suspend_reason": {
+                    "type": "string"
+                },
+                "suspended_at": {
+                    "description": "Suspended users can't sign in, and their sessions and keys are refused",
+                    "type": "string"
+                },
+                "suspended_by": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.Check": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.Condition": {
+            "type": "object",
+            "properties": {
+                "not": {
+                    "type": "boolean"
+                },
+                "value": {
+                    "type": "string"
+                },
+                "variable": {
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.ImageInfo": {
+            "type": "object",
+            "properties": {
+                "healthcheck": {
+                    "type": "boolean"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "port": {
+                    "description": "The port hostnames most likely route to",
+                    "type": "integer"
+                },
+                "ports": {
+                    "description": "Container ports the image declares with EXPOSE",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "volumes": {
+                    "description": "Where the image keeps data (VOLUME), lost on redeploy unless mounted",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "deploy.PreflightPort": {
+            "type": "object",
+            "properties": {
+                "published": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.PreflightRequest": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "hostnames": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "node": {
+                    "type": "string"
+                },
+                "ports": {
+                    "description": "Published ports as the compose file writes them, e.g. \"${SENTRY_BIND}\"",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.PreflightPort"
+                    }
+                },
+                "requirements": {
+                    "description": "From inspecting the stack",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/deploy.Requirements"
+                        }
+                    ]
+                },
+                "variables": {
+                    "description": "The values variables will have, for ports and requirement conditions;\nsecrets are left out",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "deploy.PreflightResult": {
+            "type": "object",
+            "properties": {
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                }
+            }
+        },
+        "deploy.RequirementVariant": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "type": "number"
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "when": {
+                    "$ref": "#/definitions/deploy.Condition"
+                }
+            }
+        },
+        "deploy.Requirements": {
+            "type": "object",
+            "properties": {
+                "docker_version": {
+                    "type": "string"
+                },
+                "reserved_cpus": {
+                    "type": "number"
+                },
+                "reserved_memory_mb": {
+                    "description": "What the compose file reserves, summed over its services",
+                    "type": "integer"
+                },
+                "source": {
+                    "description": "Where the minimums come from, e.g. install/_min-requirements.sh",
+                    "type": "string"
+                },
+                "variants": {
+                    "description": "The first variant whose condition holds applies; the last has none",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.RequirementVariant"
+                    }
+                }
+            }
+        },
+        "deploy.RestoreResult": {
+            "type": "object",
+            "properties": {
+                "backup": {
+                    "$ref": "#/definitions/database.Backup"
+                },
+                "deployment": {
+                    "description": "The redeploy of the deployment the backup was taken with, if asked for",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.Deployment"
+                        }
+                    ]
+                },
+                "message": {
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.StackInfo": {
+            "type": "object",
+            "properties": {
+                "commit": {
+                    "type": "string"
+                },
+                "compose_file": {
+                    "type": "string"
+                },
+                "compose_files": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "requirements": {
+                    "description": "What it needs of the node, for the preflight checks",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/deploy.Requirements"
+                        }
+                    ]
+                },
+                "service": {
+                    "description": "The service and port hostnames most likely route to",
+                    "type": "string"
+                },
+                "services": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.StackService"
+                    }
+                },
+                "setup": {
+                    "description": "A setup command the stack likely needs, from its install script",
+                    "type": "string"
+                },
+                "variables": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.StackVariable"
+                    }
+                }
+            }
+        },
+        "deploy.StackPort": {
+            "type": "object",
+            "properties": {
+                "published": {
+                    "description": "The port it is published on, on the node, if it is",
+                    "type": "string"
+                },
+                "target": {
+                    "type": "integer"
+                }
+            }
+        },
+        "deploy.StackService": {
+            "type": "object",
+            "properties": {
+                "build": {
+                    "type": "boolean"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "ports": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.StackPort"
+                    }
+                }
+            }
+        },
+        "deploy.StackVariable": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "description": "What applies when it isn't set: the repository's .env, or the\ncompose file's ${VAR:-default}",
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "has_default": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "required": {
+                    "description": "${VAR:?message}: compose refuses to start without it",
+                    "type": "boolean"
+                },
+                "secret": {
+                    "type": "boolean"
+                },
+                "suggested": {
+                    "description": "A starting value from .env.example, which applies only if set",
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.UpdateInfo": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "deployment_id": {
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "git": {
+                    "$ref": "#/definitions/database.GitUpdate"
+                },
+                "images": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ImageUpdate"
+                    }
+                },
+                "next_check_at": {
+                    "type": "string"
+                },
+                "setup": {
+                    "description": "The setup command updating runs again, which a rollback can't undo",
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.Usage": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "containers": {
+                    "type": "integer"
+                },
+                "containers_running": {
+                    "type": "integer"
+                },
+                "cpu_percent": {
+                    "type": "number"
+                },
+                "cpus": {
+                    "type": "integer"
+                },
+                "disk_bytes": {
+                    "description": "The disk Docker keeps images, containers and volumes on",
+                    "type": "integer"
+                },
+                "disk_used_bytes": {
+                    "type": "integer"
+                },
+                "load1": {
+                    "type": "number"
+                },
+                "memory_bytes": {
+                    "type": "integer"
+                },
+                "memory_used_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "dnscheck.Gateway": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "description": "Empty when it can't be told",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "host": {
+                    "description": "The DNS name the addresses came from, which a CNAME can point at",
+                    "type": "string"
+                },
+                "note": {
+                    "description": "Why the addresses are unknown, or what was skipped",
+                    "type": "string"
+                },
+                "source": {
+                    "description": "SourcePublicIP, SourceURL or SourceRequest; empty when unknown",
+                    "type": "string"
+                }
+            }
+        },
+        "dnscheck.Report": {
+            "type": "object",
+            "properties": {
+                "gateway": {
+                    "$ref": "#/definitions/dnscheck.Gateway"
+                },
+                "results": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/dnscheck.Result"
+                    }
+                }
+            }
+        },
+        "dnscheck.Result": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "description": "What it resolves to",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "checked": {
+                    "description": "The name looked up, when it differs: a wildcard or {branch}\ntemplate is checked with a sample label",
+                    "type": "string"
+                },
+                "detail": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "mismatched": {
+                    "description": "Those that aren't the gateway's",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.AccessHour": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "integer"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "bad_sign_ins": {
+                    "type": "integer"
+                },
+                "denied": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.Attention": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "link": {
+                    "type": "string"
+                },
+                "severity": {
+                    "description": "\"failed\" or \"warning\"",
+                    "type": "string"
+                },
+                "subject": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.Dashboard": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "$ref": "#/definitions/handlers.DashboardAccess"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "attention": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.Attention"
+                    }
+                },
+                "backup_bytes": {
+                    "description": "Bytes of every kept backup, and over 30 days, daily",
+                    "type": "integer"
+                },
+                "backups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.DashboardBackup"
+                    }
+                },
+                "backups_30d": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "deploys": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.DashboardDeploy"
+                    }
+                },
+                "registry_30d": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "registry_unused_30d": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "servers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.DashboardServer"
+                    }
+                }
+            }
+        },
+        "handlers.DashboardAccess": {
+            "type": "object",
+            "properties": {
+                "actions": {
+                    "type": "integer"
+                },
+                "actors": {
+                    "type": "integer"
+                },
+                "bad_sign_in_sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.SignInFailures"
+                    }
+                },
+                "bad_sign_ins": {
+                    "type": "integer"
+                },
+                "denied": {
+                    "type": "integer"
+                },
+                "denied_by": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "hours": {
+                    "description": "24 hourly buckets, oldest first; the last is the current hour",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.AccessHour"
+                    }
+                }
+            }
+        },
+        "handlers.DashboardBackup": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "failed_at": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "description": "The newest attempt's failure, when it failed",
+                    "type": "string"
+                },
+                "last_good": {
+                    "type": "string"
+                },
+                "size": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.DashboardDeploy": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.DashboardServer": {
+            "type": "object",
+            "properties": {
+                "cpu": {
+                    "description": "The last 24 hours, every sample, in percent",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "disk": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "disk_30d": {
+                    "description": "The last 30 days of disk use in percent, six-hourly averages",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "disk_fills_at": {
+                    "type": "string"
+                },
+                "disk_growth_per_day": {
+                    "description": "Disk growth over the last week, and when the disk fills at that rate",
+                    "type": "number"
+                },
+                "error": {
+                    "description": "Why it couldn't be measured last time",
+                    "type": "string"
+                },
+                "is_default": {
+                    "type": "boolean"
+                },
+                "measured_at": {
+                    "type": "string"
+                },
+                "memory": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "usage": {
+                    "$ref": "#/definitions/deploy.Usage"
+                }
+            }
+        },
+        "handlers.RegistryTag": {
+            "type": "object",
+            "properties": {
+                "digest": {
+                    "type": "string"
+                },
+                "image": {
+                    "description": "The full image name to deploy or pull",
+                    "type": "string"
+                },
+                "index": {
+                    "description": "A list of images for several platforms",
+                    "type": "boolean"
+                },
+                "media_type": {
+                    "type": "string"
+                },
+                "platforms": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "pushed_at": {
+                    "type": "string"
+                },
+                "pushed_by": {
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "size": {
+                    "description": "The image and everything it is made of",
+                    "type": "integer"
+                },
+                "tag": {
+                    "type": "string"
+                },
+                "used_by": {
+                    "description": "Environments running it now, as app/env",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handlers.SignInFailures": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "ip": {
+                    "type": "string"
+                },
+                "last": {
+                    "type": "string"
+                },
+                "usernames": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handlers.apiKeyNameRequest": {
             "type": "object",
             "properties": {
@@ -1281,8 +4597,743 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "owner": {
+                    "type": "string"
+                },
                 "prefix": {
                     "type": "string"
+                },
+                "user_id": {
+                    "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users, or with create-key) act as admin",
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.createJoinRequest": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "base_url": {
+                    "description": "Where nodes reach Docktrine: the UI sends its own origin",
+                    "type": "string"
+                },
+                "ingress_port": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.invitedUser": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "description": "Effective access: direct and team grants",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/access.Set"
+                        }
+                    ]
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "grants": {
+                    "description": "Grants made to the user directly (team grants are in Access)",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.GrantRecord"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "invite_expires_at": {
+                    "type": "string"
+                },
+                "invite_token": {
+                    "description": "InviteToken goes in the link the new user opens: /#/invite/\u003ctoken\u003e",
+                    "type": "string"
+                },
+                "invited": {
+                    "description": "Invited users haven't chosen a password yet",
+                    "type": "boolean"
+                },
+                "keys": {
+                    "type": "integer"
+                },
+                "last_seen_at": {
+                    "type": "string"
+                },
+                "summary": {
+                    "description": "The broadest built-in role held everywhere, \"custom\" or \"none\"",
+                    "type": "string"
+                },
+                "suspend_reason": {
+                    "type": "string"
+                },
+                "suspended_at": {
+                    "description": "Suspended users can't sign in, and their sessions and keys are refused",
+                    "type": "string"
+                },
+                "suspended_by": {
+                    "type": "string"
+                },
+                "teams": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.joinResponse": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "Address the gateway reaches the node at; empty means find out",
+                    "type": "string"
+                },
+                "base_url": {
+                    "type": "string"
+                },
+                "command": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "ingress_port": {
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Name of the node; empty takes the machine's hostname",
+                    "type": "string"
+                },
+                "server_name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.loginRequest": {
+            "type": "object",
+            "properties": {
+                "password": {
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.roleRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "permissions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/access.Permission"
+                    }
+                }
+            }
+        },
+        "handlers.teamRequest": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.teamView": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "description": {
+                    "type": "string"
+                },
+                "grants": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.GrantRecord"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "members": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.userRequest": {
+            "type": "object",
+            "properties": {
+                "display_name": {
+                    "type": "string"
+                },
+                "grants": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.NewGrant"
+                    }
+                },
+                "role": {
+                    "description": "Shorthand for one grant of this role everywhere",
+                    "type": "string"
+                },
+                "teams": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.userView": {
+            "type": "object",
+            "properties": {
+                "access": {
+                    "description": "Effective access: direct and team grants",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/access.Set"
+                        }
+                    ]
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "display_name": {
+                    "type": "string"
+                },
+                "grants": {
+                    "description": "Grants made to the user directly (team grants are in Access)",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.GrantRecord"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "invite_expires_at": {
+                    "type": "string"
+                },
+                "invited": {
+                    "description": "Invited users haven't chosen a password yet",
+                    "type": "boolean"
+                },
+                "keys": {
+                    "type": "integer"
+                },
+                "last_seen_at": {
+                    "type": "string"
+                },
+                "summary": {
+                    "description": "The broadest built-in role held everywhere, \"custom\" or \"none\"",
+                    "type": "string"
+                },
+                "suspend_reason": {
+                    "type": "string"
+                },
+                "suspended_at": {
+                    "description": "Suspended users can't sign in, and their sessions and keys are refused",
+                    "type": "string"
+                },
+                "suspended_by": {
+                    "type": "string"
+                },
+                "teams": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "importer.AnalyzeRequest": {
+            "type": "object",
+            "properties": {
+                "insecure": {
+                    "type": "boolean"
+                },
+                "token": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "importer.ApplyRequest": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/importer.Selection"
+                    }
+                },
+                "plan_id": {
+                    "type": "string"
+                },
+                "skip_backup": {
+                    "description": "Redeploy without backing up first. Required to say so explicitly.",
+                    "type": "boolean"
+                }
+            }
+        },
+        "importer.BindRef": {
+            "type": "object",
+            "properties": {
+                "container": {
+                    "type": "string"
+                },
+                "read_only": {
+                    "type": "boolean"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                }
+            }
+        },
+        "importer.ContainerRef": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                }
+            }
+        },
+        "importer.EndpointMatch": {
+            "type": "object",
+            "properties": {
+                "engine_id": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "matched_by": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "notes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "problem": {
+                    "description": "Why its stacks and containers can't be imported, if they can't",
+                    "type": "string"
+                },
+                "server": {
+                    "description": "The Docktrine server, when one matches",
+                    "type": "string"
+                },
+                "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "importer.HostnameRef": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "used": {
+                    "description": "Whether the environment routes it",
+                    "type": "boolean"
+                }
+            }
+        },
+        "importer.Item": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "binds": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/importer.BindRef"
+                    }
+                },
+                "changes": {
+                    "description": "How Docktrine's copy of the compose file differs from Portainer's",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/importer.ContainerRef"
+                    }
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "hostnames": {
+                    "description": "Hostnames found in its labels and variables, whether taken over or not",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/importer.HostnameRef"
+                    }
+                },
+                "imported_as": {
+                    "description": "The environment it is already, or becomes",
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "kind": {
+                    "description": "\"stack\" or \"container\"",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "project": {
+                    "description": "The compose project, or container name, it keeps",
+                    "type": "string"
+                },
+                "reasons": {
+                    "description": "Why it can't be imported",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "secret_keys": {
+                    "description": "Variables that become secrets; their values never leave the server",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "server": {
+                    "type": "string"
+                },
+                "spec": {
+                    "$ref": "#/definitions/manifest.Spec"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "volumes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/importer.VolumeRef"
+                    }
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "importer.Plan": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "endpoints": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/importer.EndpointMatch"
+                    }
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/importer.Item"
+                    }
+                },
+                "notes": {
+                    "description": "Things Docktrine doesn't import, for people to carry over by hand",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "source": {
+                    "$ref": "#/definitions/importer.Source"
+                }
+            }
+        },
+        "importer.Run": {
+            "type": "object",
+            "properties": {
+                "created_by": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "items": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/importer.RunItem"
+                    }
+                },
+                "plan_id": {
+                    "type": "string"
+                },
+                "skip_backup": {
+                    "type": "boolean"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "importer.RunItem": {
+            "type": "object",
+            "properties": {
+                "adopted_as": {
+                    "description": "The deployment that records the takeover",
+                    "type": "integer"
+                },
+                "app": {
+                    "type": "string"
+                },
+                "backup_id": {
+                    "type": "integer"
+                },
+                "deployment_id": {
+                    "type": "integer"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "key": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "log": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "message": {
+                    "type": "string"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "volumes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "importer.Selection": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "hostnames": {
+                    "description": "The hostnames to route, of those found; nil keeps the plan's",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "key": {
+                    "type": "string"
+                },
+                "mode": {
+                    "description": "\"adopt\" (default) or \"redeploy\"",
+                    "type": "string"
+                },
+                "secret_keys": {
+                    "description": "Variables kept as secrets; nil keeps the plan's",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "importer.Source": {
+            "type": "object",
+            "properties": {
+                "instance_id": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "importer.VolumeRef": {
+            "type": "object",
+            "properties": {
+                "anonymous": {
+                    "type": "boolean"
+                },
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "driver": {
+                    "type": "string"
+                },
+                "mountpoint": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "manifest.Backup": {
+            "type": "object",
+            "properties": {
+                "before": {
+                    "type": "string"
+                },
+                "keep": {
+                    "description": "How many backups to keep; the server's default when 0",
+                    "type": "integer"
                 }
             }
         },
@@ -1297,11 +5348,51 @@ const docTemplate = `{
                 }
             }
         },
+        "manifest.GitSource": {
+            "type": "object",
+            "properties": {
+                "commit": {
+                    "description": "The commit a deployment ran, recorded once it is fetched, so\nredeploying or rolling back to it runs exactly that again",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "The compose file, relative to the repository root; found when empty",
+                    "type": "string"
+                },
+                "ref": {
+                    "description": "A branch, tag or commit; the remote's default branch when empty",
+                    "type": "string"
+                },
+                "repo": {
+                    "description": "An https:// clone URL",
+                    "type": "string"
+                }
+            }
+        },
+        "manifest.Setup": {
+            "type": "object",
+            "properties": {
+                "always": {
+                    "description": "Run it on every deploy, rather than when the commit or the command\nchanges",
+                    "type": "boolean"
+                },
+                "command": {
+                    "type": "string"
+                },
+                "force": {
+                    "description": "Run it on this deploy whatever changed; cleared once it has run",
+                    "type": "boolean"
+                }
+            }
+        },
         "manifest.Spec": {
             "type": "object",
             "properties": {
                 "app": {
                     "type": "string"
+                },
+                "backup": {
+                    "$ref": "#/definitions/manifest.Backup"
                 },
                 "branch": {
                     "type": "string"
@@ -1342,8 +5433,15 @@ const docTemplate = `{
                 "node": {
                     "type": "string"
                 },
+                "origin": {
+                    "description": "\"ui\" for apps launched from the web UI, which docktrine.yaml doesn't describe",
+                    "type": "string"
+                },
                 "port": {
                     "type": "integer"
+                },
+                "preview": {
+                    "type": "boolean"
                 },
                 "publish": {
                     "description": "Ports published on the node itself, as [address:]hostPort:containerPort[/udp];\nfor compose apps, on the exposed service",
@@ -1352,14 +5450,17 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
-                "preview": {
-                    "type": "boolean"
-                },
                 "secrets": {
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
+                },
+                "setup": {
+                    "$ref": "#/definitions/manifest.Setup"
+                },
+                "source": {
+                    "$ref": "#/definitions/manifest.GitSource"
                 },
                 "ttl": {
                     "type": "string"
@@ -1369,6 +5470,48 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "registry.GCResult": {
+            "type": "object",
+            "properties": {
+                "blobs": {
+                    "type": "integer"
+                },
+                "bytes": {
+                    "type": "integer"
+                },
+                "manifests": {
+                    "type": "integer"
+                },
+                "uploads": {
+                    "type": "integer"
+                }
+            }
+        },
+        "registry.Repository": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "The app its name puts it in, for access",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pushed_at": {
+                    "type": "string"
+                },
+                "pushed_by": {
+                    "type": "string"
+                },
+                "size": {
+                    "description": "Distinct content of everything in it, shared layers counted once",
+                    "type": "integer"
+                },
+                "tags": {
+                    "type": "integer"
                 }
             }
         }

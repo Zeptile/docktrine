@@ -419,7 +419,7 @@ func destroyResult(env *database.Environment, purged *deploy.Purged) fiber.Map {
 	}
 	server := env.Server
 	if server == "" {
-		server = "its server"
+		server = "its node"
 	}
 	message := fmt.Sprintf("%s/%s destroyed", env.App, env.Name)
 	command := ""

@@ -105,7 +105,7 @@
         servers = await api.servers.list();
         selectedServer = servers.find((s) => s.is_default)?.name ?? servers[0]?.name ?? "";
       } catch (e) {
-        error = e instanceof ApiError ? e.message : "Couldn't load servers";
+        error = e instanceof ApiError ? e.message : "Couldn't load nodes";
       }
       await load();
     })();
@@ -232,8 +232,8 @@
     <input bind:value={filter} type="search" placeholder="Name, image, project or port" aria-label="Filter containers" class="input pl-9" />
   </div>
   {#if servers.length > 1}
-    <select bind:value={selectedServer} onchange={changeServer} class="input w-auto" aria-label="Server">
-      <option value={ALL}>All servers</option>
+    <select bind:value={selectedServer} onchange={changeServer} class="input w-auto" aria-label="Node">
+      <option value={ALL}>All nodes</option>
       {#each servers as server}
         <option value={server.name}>{server.name}</option>
       {/each}
@@ -243,7 +243,7 @@
     <span class="hidden sm:inline">Group by</span>
     <select bind:value={grouping} class="input w-auto" aria-label="Group by">
       <option value="owner">owner</option>
-      {#if many}<option value="server">server</option>{/if}
+      {#if many}<option value="server">node</option>{/if}
       <option value="none">nothing</option>
     </select>
   </label>
@@ -275,7 +275,7 @@
             <th class="font-medium pr-4 pb-2 hidden md:table-cell">Image</th>
             <th class="font-medium pr-4 pb-2">State</th>
             <th class="font-medium pr-4 pb-2 hidden lg:table-cell">Ports</th>
-            {#if many && grouping !== "server"}<th class="font-medium pr-4 pb-2 hidden sm:table-cell">Server</th>{/if}
+            {#if many && grouping !== "server"}<th class="font-medium pr-4 pb-2 hidden sm:table-cell">Node</th>{/if}
             {#if $can("containers.control") || $can("containers.shell")}<th class="pb-2"><span class="sr-only">Actions</span></th>{/if}
           </tr>
         </thead>

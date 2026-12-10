@@ -15,9 +15,9 @@
 
   type Kind = "global" | "server" | "app" | "env";
   const kinds: { id: Kind; label: string; hint: string }[] = [
-    { id: "global", label: "Everywhere", hint: "Every server, app and environment, now and later" },
-    { id: "server", label: "Server", hint: "The server, and every app and container on it" },
-    { id: "app", label: "App", hint: "Every environment of one app, on any server" },
+    { id: "global", label: "Everywhere", hint: "Every node, app and environment, now and later" },
+    { id: "server", label: "Node", hint: "The node, and every app and container on it" },
+    { id: "app", label: "App", hint: "Every environment of one app, on any node" },
     { id: "env", label: "Environment", hint: "One environment of one app" },
   ];
 
