@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 600" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+<title id="t">Docktrine roadmap</title>
+<desc id="d">Shipped today: apps and Compose stacks, nodes over SSH, zero-downtime deploys, backups, shells and MCP. Milestone 1, next: a built-in TCP, UDP and HTTP load balancer that replaces Nginx Proxy Manager. Milestone 2: managed databases with replicas, snapshots and stable hostnames. Milestone 3: blob storage with an S3-compatible API, sharded and replicated across nodes.</desc>
+<defs>
+<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#fdfaf3"/><stop offset="1" stop-color="#f4ead6"/></linearGradient>
+<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#fffaf1"/></linearGradient>
+<linearGradient id="panel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#f8eedb"/><stop offset="1" stop-color="#fdf8ee"/></linearGradient>
+<linearGradient id="hi" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#dcb768"/><stop offset=".5" stop-color="#c99a45"/><stop offset="1" stop-color="#8e6522"/></linearGradient>
+<linearGradient id="track" gradientUnits="userSpaceOnUse" x1="171.0" y1="0" x2="457.0" y2="0"><stop offset="0" stop-color="#8e6522"/><stop offset="1" stop-color="#dcb768"/></linearGradient>
+<pattern id="dots" width="22" height="22" patternUnits="userSpaceOnUse"><circle cx="2" cy="2" r="1.1" fill="#c99a45" opacity=".18"/></pattern>
+<radialGradient id="glow" cx=".5" cy=".5" r=".5"><stop offset="0" stop-color="#c99a45" stop-opacity=".35"/><stop offset="1" stop-color="#c99a45" stop-opacity="0"/></radialGradient>
+<filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="12"/><feOffset dy="8"/><feComponentTransfer><feFuncA type="linear" slope=".13"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
+<filter id="glowf" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
+<clipPath id="frame"><rect width="1200" height="600" rx="22"/></clipPath>
+</defs>
+<g clip-path="url(#frame)">
+<rect width="1200" height="600" fill="url(#bg)"/>
+<rect width="1200" height="600" fill="url(#dots)"/>
+<g transform="translate(950 -170) scale(13)" opacity=".09"><circle cx="16" cy="16" r="13.6" fill="none" stroke="#c99a45" stroke-width="1.8"/><circle cx="16" cy="16" r="8.4" fill="none" stroke="#c99a45" stroke-width="2.6"/><circle cx="16" cy="4.8" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="8.08" r="1.15" fill="#c99a45"/><circle cx="27.2" cy="16" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="16" cy="27.2" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="4.8" cy="16" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="8.08" r="1.15" fill="#c99a45"/><path d="M12.2 15.2a4.2 4.2 0 0 1 3-3" fill="none" stroke="#c99a45" stroke-width="1.6" stroke-linecap="round"/></g>
+</g>
+<g transform="translate(40 34) scale(1.75)"><circle cx="16" cy="16" r="13.6" fill="none" stroke="#c99a45" stroke-width="1.8"/><circle cx="16" cy="16" r="8.4" fill="none" stroke="#c99a45" stroke-width="2.6"/><circle cx="16" cy="4.8" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="8.08" r="1.15" fill="#c99a45"/><circle cx="27.2" cy="16" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="16" cy="27.2" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="4.8" cy="16" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="8.08" r="1.15" fill="#c99a45"/><path d="M12.2 15.2a4.2 4.2 0 0 1 3-3" fill="none" stroke="#c99a45" stroke-width="1.6" stroke-linecap="round"/></g>
+<text x="112" y="66" font-size="30" font-weight="800" fill="#241d16" letter-spacing="-.5">Docktrine <tspan fill="#c99a45" font-weight="600">Roadmap</tspan></text>
+<text x="113" y="91" font-size="15" fill="#6b5a3e">From deploying apps to running the whole platform, on your own nodes.</text>
+<text x="1160" y="70" font-size="13" font-weight="600" fill="#6b5a3e" text-anchor="end">Planned</text>
+<circle cx="1090.6" cy="65.5" r="5" fill="none" stroke="#b9a27a" stroke-width="2"/>
+<text x="1068.6" y="70" font-size="13" font-weight="600" fill="#6b5a3e" text-anchor="end">Next</text>
+<circle cx="1023.8" cy="65.5" r="5.5" fill="#fdfaf3" stroke="#c99a45" stroke-width="3"/>
+<text x="1001.8" y="70" font-size="13" font-weight="600" fill="#6b5a3e" text-anchor="end">Shipped</text>
+<circle cx="932.4" cy="65.5" r="5.5" fill="#c99a45"/>
+<path d="M171.0 178H1029.0" stroke="#d9c39a" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round"/>
+<path d="M171.0 178H457.0" stroke="url(#track)" stroke-width="4" stroke-linecap="round"/>
+<text x="171.0" y="156" font-size="12" font-weight="700" letter-spacing="2" fill="#c99a45" text-anchor="middle">TODAY</text>
+<path d="M171.0 188V214" stroke="#c99a45" stroke-width="1.5" opacity=".45"/>
+<circle cx="171.0" cy="178" r="10" fill="#c99a45"/><path d="M166.5 178l3.2 3.2l6.0 -6.2" fill="none" stroke="#fff" stroke-width="2.8000000000000003" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="457.0" y="156" font-size="12" font-weight="700" letter-spacing="2" fill="#c99a45" text-anchor="middle">MILESTONE 1</text>
+<path d="M457.0 188V214" stroke="#c99a45" stroke-width="1.5" opacity=".45"/>
+<circle cx="457.0" cy="178" r="10" fill="none" stroke="#c99a45" stroke-width="2" opacity=".6"><animate attributeName="r" values="10;20" dur="2s" repeatCount="indefinite"/><animate attributeName="opacity" values=".6;0" dur="2s" repeatCount="indefinite"/></circle>
+<circle cx="457.0" cy="178" r="9" fill="#fdfaf3" stroke="#c99a45" stroke-width="4"/>
+<circle cx="457.0" cy="178" r="3.5" fill="#c99a45"/>
+<text x="743.0" y="156" font-size="12" font-weight="700" letter-spacing="2" fill="#b9a27a" text-anchor="middle">MILESTONE 2</text>
+<path d="M743.0 188V214" stroke="#b9a27a" stroke-width="1.5" opacity=".45"/>
+<circle cx="743.0" cy="178" r="8" fill="#fdfaf3" stroke="#b9a27a" stroke-width="2.5"/>
+<text x="1029.0" y="156" font-size="12" font-weight="700" letter-spacing="2" fill="#b9a27a" text-anchor="middle">MILESTONE 3</text>
+<path d="M1029.0 188V214" stroke="#b9a27a" stroke-width="1.5" opacity=".45"/>
+<circle cx="1029.0" cy="178" r="8" fill="#fdfaf3" stroke="#b9a27a" stroke-width="2.5"/>
+<rect x="40" y="214" width="262" height="352" rx="20" fill="url(#card)" stroke="#ecdcbc" stroke-width="1.2" filter="url(#sh)"/>
+<rect x="54" y="228" width="234" height="136" rx="13" fill="url(#panel)"/>
+<rect x="54" y="228" width="234" height="136" rx="13" fill="url(#dots)" opacity=".8"/>
+<rect x="87.0" y="280.0" width="48" height="32" rx="7" fill="#fff" stroke="#e2cfa6" stroke-width="1.5"/><path d="M97.0 291.0h20M97.0 299.0h13" stroke="#b9a27a" stroke-width="2.5" stroke-linecap="round"/><circle cx="131.0" cy="280.0" r="7" fill="#c99a45"/><path d="M127.85 280.0l2.24 2.24l4.2 -4.34" fill="none" stroke="#fff" stroke-width="1.9600000000000002" stroke-linecap="round" stroke-linejoin="round"/><path d="M111.0 312.0V324.0" stroke="#c99a45" stroke-width="2"/><rect x="147.0" y="280.0" width="48" height="32" rx="7" fill="#fff" stroke="#e2cfa6" stroke-width="1.5"/><path d="M157.0 291.0h20M157.0 299.0h13" stroke="#b9a27a" stroke-width="2.5" stroke-linecap="round"/><circle cx="191.0" cy="280.0" r="7" fill="#c99a45"/><path d="M187.85 280.0l2.24 2.24l4.2 -4.34" fill="none" stroke="#fff" stroke-width="1.9600000000000002" stroke-linecap="round" stroke-linejoin="round"/><path d="M171.0 312.0V324.0" stroke="#c99a45" stroke-width="2"/><rect x="207.0" y="280.0" width="48" height="32" rx="7" fill="#fff" stroke="#e2cfa6" stroke-width="1.5"/><path d="M217.0 291.0h20M217.0 299.0h13" stroke="#b9a27a" stroke-width="2.5" stroke-linecap="round"/><circle cx="251.0" cy="280.0" r="7" fill="#c99a45"/><path d="M247.85 280.0l2.24 2.24l4.2 -4.34" fill="none" stroke="#fff" stroke-width="1.9600000000000002" stroke-linecap="round" stroke-linejoin="round"/><path d="M231.0 312.0V324.0" stroke="#c99a45" stroke-width="2"/><rect x="79.0" y="324.0" width="184" height="18" rx="6" fill="#c99a45"/><circle cx="93.0" cy="333.0" r="2.2" fill="#fff" opacity=".8"/><circle cx="101.0" cy="333.0" r="2.2" fill="#fff" opacity=".8"/><circle cx="109.0" cy="333.0" r="2.2" fill="#fff" opacity=".8"/><path d="M211.0 333.0h40" stroke="#fff" stroke-width="2" stroke-linecap="round" opacity=".55"/>
+<rect x="64" y="238" width="83.19999999999999" height="24" rx="12" fill="#c99a45"/>
+<circle cx="76" cy="250" r="3.2" fill="#fff"/>
+<text x="85" y="254.5" font-size="12" font-weight="700" fill="#fff">Shipped</text>
+<text x="62" y="396" font-size="19" font-weight="750" fill="#241d16" letter-spacing="-.2">Docktrine today</text>
+<text x="62" y="419" font-size="13.5" font-weight="600" fill="#c99a45">Deploy to your own Docker nodes</text>
+<path d="M62 436H280" stroke="#ecdcbc" stroke-width="1.2"/>
+<circle cx="68" cy="459.5" r="6" fill="#c99a45"/><path d="M65.3 459.5l1.92 1.92l3.5999999999999996 -3.7199999999999998" fill="none" stroke="#fff" stroke-width="1.6800000000000002" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="82" y="464" font-size="14" fill="#6b5a3e">Apps and Compose stacks</text>
+<circle cx="68" cy="486.5" r="6" fill="#c99a45"/><path d="M65.3 486.5l1.92 1.92l3.5999999999999996 -3.7199999999999998" fill="none" stroke="#fff" stroke-width="1.6800000000000002" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="82" y="491" font-size="14" fill="#6b5a3e">Nodes over SSH</text>
+<circle cx="68" cy="513.5" r="6" fill="#c99a45"/><path d="M65.3 513.5l1.92 1.92l3.5999999999999996 -3.7199999999999998" fill="none" stroke="#fff" stroke-width="1.6800000000000002" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="82" y="518" font-size="14" fill="#6b5a3e">Zero-downtime deploys</text>
+<circle cx="68" cy="540.5" r="6" fill="#c99a45"/><path d="M65.3 540.5l1.92 1.92l3.5999999999999996 -3.7199999999999998" fill="none" stroke="#fff" stroke-width="1.6800000000000002" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="82" y="545" font-size="14" fill="#6b5a3e">Backups, shells and MCP</text>
+<rect x="336" y="234" width="242" height="332" rx="20" fill="#c99a45" opacity=".35" filter="url(#glowf)"/>
+<rect x="326" y="214" width="262" height="352" rx="20" fill="url(#card)" stroke="url(#hi)" stroke-width="2" filter="url(#sh)"/>
+<rect x="340" y="228" width="234" height="136" rx="13" fill="url(#panel)"/>
+<rect x="340" y="228" width="234" height="136" rx="13" fill="url(#dots)" opacity=".8"/>
+<path d="M360 288.0C390 288.0 409.0 310.0 427.0 310.0" fill="none" stroke="#d9c39a" stroke-width="2" stroke-linecap="round"/><path d="M360 288.0C390 288.0 409.0 310.0 427.0 310.0" fill="none" stroke="#c99a45" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path><circle cx="358" cy="288.0" r="4" fill="#b9a27a"/><path d="M360 310.0C390 310.0 409.0 310.0 427.0 310.0" fill="none" stroke="#d9c39a" stroke-width="2" stroke-linecap="round"/><path d="M360 310.0C390 310.0 409.0 310.0 427.0 310.0" fill="none" stroke="#c99a45" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path><circle cx="358" cy="310.0" r="4" fill="#b9a27a"/><path d="M360 332.0C390 332.0 409.0 310.0 427.0 310.0" fill="none" stroke="#d9c39a" stroke-width="2" stroke-linecap="round"/><path d="M360 332.0C390 332.0 409.0 310.0 427.0 310.0" fill="none" stroke="#c99a45" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path><circle cx="358" cy="332.0" r="4" fill="#b9a27a"/><path d="M463.0 310.0C485.0 310.0 489.0 280.0 512 280.0" fill="none" stroke="#d9c39a" stroke-width="2" stroke-linecap="round"/><path d="M463.0 310.0C485.0 310.0 489.0 280.0 512 280.0" fill="none" stroke="#c99a45" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path><rect x="514" y="269.0" width="40" height="22" rx="6" fill="#fff" stroke="#e2cfa6" stroke-width="1.5"/><circle cx="525" cy="280.0" r="3" fill="#c99a45"/><path d="M533 280.0h13" stroke="#b9a27a" stroke-width="2.5" stroke-linecap="round"/><path d="M463.0 310.0C485.0 310.0 489.0 310.0 512 310.0" fill="none" stroke="#d9c39a" stroke-width="2" stroke-linecap="round"/><path d="M463.0 310.0C485.0 310.0 489.0 310.0 512 310.0" fill="none" stroke="#c99a45" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path><rect x="514" y="299.0" width="40" height="22" rx="6" fill="#fff" stroke="#e2cfa6" stroke-width="1.5"/><circle cx="525" cy="310.0" r="3" fill="#c99a45"/><path d="M533 310.0h13" stroke="#b9a27a" stroke-width="2.5" stroke-linecap="round"/><path d="M463.0 310.0C485.0 310.0 489.0 340.0 512 340.0" fill="none" stroke="#d9c39a" stroke-width="2" stroke-linecap="round"/><path d="M463.0 310.0C485.0 310.0 489.0 340.0 512 340.0" fill="none" stroke="#c99a45" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path><rect x="514" y="329.0" width="40" height="22" rx="6" fill="#fff" stroke="#e2cfa6" stroke-width="1.5"/><circle cx="525" cy="340.0" r="3" fill="#c99a45"/><path d="M533 340.0h13" stroke="#b9a27a" stroke-width="2.5" stroke-linecap="round"/><circle cx="445.0" cy="310.0" r="27" fill="#c99a45" opacity=".16"><animate attributeName="r" values="22;30;22" dur="2.4s" repeatCount="indefinite"/></circle><rect x="426.0" y="291.0" width="38" height="38" rx="11" fill="#c99a45" transform="rotate(45 445.0 310.0)"/><path d="M437.0 310.0h16M448.0 305.0l5 5l-5 5" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="350" y="238" width="60.4" height="24" rx="12" fill="#c99a45"/>
+<circle cx="362" cy="250" r="3.2" fill="#fff"/>
+<text x="371" y="254.5" font-size="12" font-weight="700" fill="#fff">Next</text>
+<text x="562" y="256" font-size="15" font-weight="800" fill="#b9a27a" text-anchor="end" opacity=".7">01</text>
+<text x="348" y="396" font-size="19" font-weight="750" fill="#241d16" letter-spacing="-.2">Load balancer</text>
+<text x="348" y="419" font-size="13.5" font-weight="600" fill="#c99a45">TCP · UDP · HTTP, routed by rules</text>
+<path d="M348 436H566" stroke="#ecdcbc" stroke-width="1.2"/>
+<rect x="350.5" y="456" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 354 459.5)"/>
+<text x="368" y="464" font-size="14" fill="#6b5a3e">Routes mapped from your apps</text>
+<rect x="350.5" y="483" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 354 486.5)"/>
+<text x="368" y="491" font-size="14" fill="#6b5a3e">Replaces Nginx Proxy Manager</text>
+<rect x="350.5" y="510" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 354 513.5)"/>
+<text x="368" y="518" font-size="14" fill="#6b5a3e">Health checks and failover</text>
+<rect x="350.5" y="537" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 354 540.5)"/>
+<text x="368" y="545" font-size="14" fill="#6b5a3e">Clones spun up on demand</text>
+<rect x="612" y="214" width="262" height="352" rx="20" fill="url(#card)" stroke="#ecdcbc" stroke-width="1.2" filter="url(#sh)"/>
+<rect x="626" y="228" width="234" height="136" rx="13" fill="url(#panel)"/>
+<rect x="626" y="228" width="234" height="136" rx="13" fill="url(#dots)" opacity=".8"/>
+<path d="M713.0 306.0C745.0 306.0 753.0 284.0 781.0 284.0" fill="none" stroke="#d9c39a" stroke-width="2" stroke-linecap="round"/><path d="M713.0 306.0C745.0 306.0 753.0 284.0 781.0 284.0" fill="none" stroke="#c99a45" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.8s" repeatCount="indefinite"/></path><path d="M713.0 318.0C745.0 318.0 753.0 338.0 781.0 338.0" fill="none" stroke="#d9c39a" stroke-width="2" stroke-linecap="round"/><path d="M713.0 318.0C745.0 318.0 753.0 338.0 781.0 338.0" fill="none" stroke="#c99a45" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.8s" repeatCount="indefinite"/></path><path d="M659.0 286.0v48a26 8 0 0 0 52 0v-48" fill="#c99a45" stroke="#c99a45" stroke-width="2"/><ellipse cx="685.0" cy="286.0" rx="26" ry="8" fill="#f8eedb" stroke="#c99a45" stroke-width="2"/><path d="M659.0 310.0a26 8 0 0 0 52 0" fill="none" stroke="#c99a45" stroke-width="1.4" opacity=".6"/><ellipse cx="685.0" cy="286.0" rx="26" ry="8" fill="#dcb768" stroke="#c99a45" stroke-width="2"/><path d="M659.0 310.0a26 8 0 0 0 52 0" fill="none" stroke="#fff" stroke-width="1.6" opacity=".5"/><path d="M784.0 272.0v24a17 5.5 0 0 0 34 0v-24" fill="#fff" stroke="#c99a45" stroke-width="1.8"/><ellipse cx="801.0" cy="272.0" rx="17" ry="5.5" fill="#f8eedb" stroke="#c99a45" stroke-width="1.8"/><path d="M784.0 284.0a17 5.5 0 0 0 34 0" fill="none" stroke="#c99a45" stroke-width="1.26" opacity=".6"/><path d="M784.0 326.0v24a17 5.5 0 0 0 34 0v-24" fill="#fff" stroke="#c99a45" stroke-width="1.8"/><ellipse cx="801.0" cy="326.0" rx="17" ry="5.5" fill="#f8eedb" stroke="#c99a45" stroke-width="1.8"/><path d="M784.0 338.0a17 5.5 0 0 0 34 0" fill="none" stroke="#c99a45" stroke-width="1.26" opacity=".6"/><circle cx="709.0" cy="340.0" r="11" fill="#fff" stroke="#c99a45" stroke-width="1.8"/><path d="M709.0 335.0v5l3.5 2.5" fill="none" stroke="#c99a45" stroke-width="1.8" stroke-linecap="round"/>
+<rect x="636" y="238" width="83.19999999999999" height="24" rx="12" fill="#f3e6c8"/>
+<circle cx="648" cy="250" r="3.2" fill="#8e6522"/>
+<text x="657" y="254.5" font-size="12" font-weight="700" fill="#8e6522">Planned</text>
+<text x="848" y="256" font-size="15" font-weight="800" fill="#b9a27a" text-anchor="end" opacity=".7">02</text>
+<text x="634" y="396" font-size="19" font-weight="750" fill="#241d16" letter-spacing="-.2">Managed databases</text>
+<text x="634" y="419" font-size="13.5" font-weight="600" fill="#c99a45">Like RDS, on your own nodes</text>
+<path d="M634 436H852" stroke="#ecdcbc" stroke-width="1.2"/>
+<rect x="636.5" y="456" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 640 459.5)"/>
+<text x="654" y="464" font-size="14" fill="#6b5a3e">Replicas across nodes</text>
+<rect x="636.5" y="483" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 640 486.5)"/>
+<text x="654" y="491" font-size="14" fill="#6b5a3e">Snapshots and restores</text>
+<rect x="636.5" y="510" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 640 513.5)"/>
+<text x="654" y="518" font-size="14" fill="#6b5a3e">Stable hostnames</text>
+<rect x="636.5" y="537" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 640 540.5)"/>
+<text x="654" y="545" font-size="14" fill="#6b5a3e">Config and tuning in the UI</text>
+<rect x="898" y="214" width="262" height="352" rx="20" fill="url(#card)" stroke="#ecdcbc" stroke-width="1.2" filter="url(#sh)"/>
+<rect x="912" y="228" width="234" height="136" rx="13" fill="url(#panel)"/>
+<rect x="912" y="228" width="234" height="136" rx="13" fill="url(#dots)" opacity=".8"/>
+<rect x="937.0" y="270.0" width="56" height="78" rx="9" fill="#fff" stroke="#e2cfa6" stroke-width="1.5"/><circle cx="947.0" cy="280.0" r="2.5" fill="#c99a45"/><path d="M954.0 280.0h16" stroke="#b9a27a" stroke-width="2.5" stroke-linecap="round"/><rect x="946.0" y="292.0" width="17" height="14" rx="3.5" fill="#c99a45"/><rect x="966.0" y="292.0" width="17" height="14" rx="3.5" fill="none" stroke="#e2cfa6" stroke-width="1.3" stroke-dasharray="3 2.5"/><rect x="946.0" y="310.0" width="17" height="14" rx="3.5" fill="#dcb768"/><rect x="966.0" y="310.0" width="17" height="14" rx="3.5" fill="none" stroke="#e2cfa6" stroke-width="1.3" stroke-dasharray="3 2.5"/><rect x="946.0" y="328.0" width="17" height="14" rx="3.5" fill="#8e6522"/><rect x="966.0" y="328.0" width="17" height="14" rx="3.5" fill="none" stroke="#e2cfa6" stroke-width="1.3" stroke-dasharray="3 2.5"/><rect x="1001.0" y="270.0" width="56" height="78" rx="9" fill="#fff" stroke="#e2cfa6" stroke-width="1.5"/><circle cx="1011.0" cy="280.0" r="2.5" fill="#c99a45"/><path d="M1018.0 280.0h16" stroke="#b9a27a" stroke-width="2.5" stroke-linecap="round"/><rect x="1010.0" y="292.0" width="17" height="14" rx="3.5" fill="none" stroke="#e2cfa6" stroke-width="1.3" stroke-dasharray="3 2.5"/><rect x="1030.0" y="292.0" width="17" height="14" rx="3.5" fill="#c99a45"/><rect x="1010.0" y="310.0" width="17" height="14" rx="3.5" fill="none" stroke="#e2cfa6" stroke-width="1.3" stroke-dasharray="3 2.5"/><rect x="1030.0" y="310.0" width="17" height="14" rx="3.5" fill="#8e6522"/><rect x="1010.0" y="328.0" width="17" height="14" rx="3.5" fill="#dcb768"/><rect x="1030.0" y="328.0" width="17" height="14" rx="3.5" fill="none" stroke="#e2cfa6" stroke-width="1.3" stroke-dasharray="3 2.5"/><rect x="1065.0" y="270.0" width="56" height="78" rx="9" fill="#fff" stroke="#e2cfa6" stroke-width="1.5"/><circle cx="1075.0" cy="280.0" r="2.5" fill="#c99a45"/><path d="M1082.0 280.0h16" stroke="#b9a27a" stroke-width="2.5" stroke-linecap="round"/><rect x="1074.0" y="292.0" width="17" height="14" rx="3.5" fill="#8e6522"/><rect x="1094.0" y="292.0" width="17" height="14" rx="3.5" fill="none" stroke="#e2cfa6" stroke-width="1.3" stroke-dasharray="3 2.5"/><rect x="1074.0" y="310.0" width="17" height="14" rx="3.5" fill="#c99a45"/><rect x="1094.0" y="310.0" width="17" height="14" rx="3.5" fill="#dcb768"/><rect x="1074.0" y="328.0" width="17" height="14" rx="3.5" fill="none" stroke="#e2cfa6" stroke-width="1.3" stroke-dasharray="3 2.5"/><rect x="1094.0" y="328.0" width="17" height="14" rx="3.5" fill="none" stroke="#e2cfa6" stroke-width="1.3" stroke-dasharray="3 2.5"/><path d="M993.0 356.0H1065.0" fill="none" stroke="#d9c39a" stroke-width="2" stroke-linecap="round"/><path d="M993.0 356.0H1065.0" fill="none" stroke="#c99a45" stroke-width="2" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.6s" repeatCount="indefinite"/></path>
+<rect x="922" y="238" width="83.19999999999999" height="24" rx="12" fill="#f3e6c8"/>
+<circle cx="934" cy="250" r="3.2" fill="#8e6522"/>
+<text x="943" y="254.5" font-size="12" font-weight="700" fill="#8e6522">Planned</text>
+<text x="1134" y="256" font-size="15" font-weight="800" fill="#b9a27a" text-anchor="end" opacity=".7">03</text>
+<text x="920" y="396" font-size="19" font-weight="750" fill="#241d16" letter-spacing="-.2">Blob storage</text>
+<text x="920" y="419" font-size="13.5" font-weight="600" fill="#c99a45">S3-style storage on your nodes</text>
+<path d="M920 436H1138" stroke="#ecdcbc" stroke-width="1.2"/>
+<rect x="922.5" y="456" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 926 459.5)"/>
+<text x="940" y="464" font-size="14" fill="#6b5a3e">S3-compatible API</text>
+<rect x="922.5" y="483" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 926 486.5)"/>
+<text x="940" y="491" font-size="14" fill="#6b5a3e">Sharded across nodes</text>
+<rect x="922.5" y="510" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 926 513.5)"/>
+<text x="940" y="518" font-size="14" fill="#6b5a3e">Replication and self-repair</text>
+<rect x="922.5" y="537" width="7" height="7" rx="1.5" fill="none" stroke="#c99a45" stroke-width="1.8" transform="rotate(45 926 540.5)"/>
+<text x="940" y="545" font-size="14" fill="#6b5a3e">Built to never lose data</text>
+</svg>
