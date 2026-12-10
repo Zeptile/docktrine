@@ -79,7 +79,7 @@ docktrine rollback prod
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
-    <img src="docs/assets/architecture.svg" alt="The CLI pushes images to a registry and calls the Docktrine server on the gateway. Docktrine deploys to each node over SSH, and Nginx Proxy Manager forwards visitors to the node's Traefik ingress." width="760">
+    <img src="docs/assets/architecture.svg" alt="The CLI pushes images to a registry and calls the Docktrine server on the gateway. Docktrine deploys to each node over SSH, and Nginx Proxy Manager forwards visitors to the node's Traefik ingress, which routes by hostname to app containers." width="860">
   </picture>
 </p>
 
@@ -160,6 +160,26 @@ Open <http://localhost:3000> and sign in with the API key from
 `data/initial-api-key`, created on first start. To work on the UI with hot
 reload, see [Development](docs/development.md).
 
+## Roadmap
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg">
+    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, then a built-in load balancer replacing Nginx Proxy Manager, managed databases with replicas and snapshots, and blob storage spread across nodes" width="860">
+  </picture>
+</p>
+
+1. **[Load balancer](docs/roadmap/load-balancer.md).** TCP, UDP and HTTP
+   routing from rules, mapped from your apps automatically. Built for
+   performance and redundancy, and replaces Nginx Proxy Manager.
+2. **[Managed databases](docs/roadmap/managed-databases.md).** Like RDS on
+   your own nodes: replicas across nodes, snapshots, hostnames and a UI to
+   configure them.
+3. **[Blob storage](docs/roadmap/blob-storage.md).** An object storage API
+   spread across nodes, with sharding and protection against data loss.
+
+See the [roadmap](docs/roadmap.md) for why they come in this order.
+
 ## Documentation
 
 | Guide | What's in it |
@@ -175,6 +195,7 @@ reload, see [Development](docs/development.md).
 | [Gateway setup](deploy/README.md) | Installing the server, users and API keys |
 | [Server configuration](docs/server.md) | Environment variables |
 | [Development](docs/development.md) | Running locally, tests, project layout |
+| [Roadmap](docs/roadmap.md) | Upcoming milestones and their design notes |
 
 ## License
 
