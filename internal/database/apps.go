@@ -4,6 +4,7 @@ import (
 	"database/sql"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/manifest"
@@ -277,6 +278,9 @@ func (db *DB) CreateDeployment(env *Environment, spec *manifest.Spec, createdBy 
 		image = spec.Source.Label()
 	} else if image == "" {
 		image = "compose"
+		if images := manifest.ComposeImages(spec.Compose, spec.Env); len(images) > 0 {
+			image = strings.Join(images, ", ")
+		}
 	}
 
 	result, err := db.Exec(`

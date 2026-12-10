@@ -121,10 +121,11 @@ and Go 1.23+ and Docker with `buildx` on your machine.
 
 3. **Nothing to set up for images.** `docktrine deploy` pushes to the
    [built-in registry](docs/server.md#built-in-registry) at your server's address and logs
-   Docker in the first time. (`docktrine registry login` does it by hand.)
+   Docker in the first time.
 
-4. **Write a manifest.** In your app's repository, run `docktrine init`, then
-   set the node and hostnames. A small one looks like this:
+4. **Write a manifest.** In your app's repository, run `docktrine init`. It
+   finds your Dockerfile or compose file, the port, your node and your
+   domain, and says what it assumed. A small one looks like this:
 
    ```yaml
    app: invoicer

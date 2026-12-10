@@ -136,7 +136,7 @@
   );
   let cliSteps = $derived(
     [
-      `docktrine registry login`,
+      `docktrine registry    # logs Docker in`,
       `docker push ${host}/${example}:1.0`,
       ``,
       `# Or build, push and deploy from docktrine.yaml in one go:`,
@@ -333,7 +333,7 @@
           </p>
         {:else}
           <p class="hint">
-            <code>docktrine registry login</code> logs Docker in with your CLI's API key. <code>docktrine deploy</code> does it
+            <code>docktrine registry</code> logs Docker in with your CLI's API key. <code>docktrine deploy</code> does it
             by itself the first time. Images named <span class="font-mono">{host}/&lt;app&gt;</span> or
             <span class="font-mono">{host}/&lt;app&gt;/&lt;anything&gt;</span> belong to that app: whoever can push to the app can push them.
           </p>

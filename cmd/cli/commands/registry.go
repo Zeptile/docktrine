@@ -68,9 +68,9 @@ func init() {
 		Use:   "registry",
 		Short: "Push to and manage Docktrine's built-in image registry",
 		Long: `Docktrine has its own image registry at its address, behind the same
-certificate: images are named <docktrine host>/<name>:<tag>. Log Docker in
-once with "docktrine registry login", then docker push and pull work as
-with any registry. "docktrine deploy" pushes there by itself.`,
+certificate: images are named <docktrine host>/<name>:<tag>. This command
+logs Docker in to it with your API key if it isn't already, so docker push
+and pull work as with any registry. "docktrine deploy" pushes there by itself.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			var info struct {
@@ -93,51 +93,22 @@ with any registry. "docktrine deploy" pushes there by itself.`,
 			if info.Usage != nil {
 				fmt.Printf("Images:   %d tags in %d repositories, %s stored", info.Tags, info.Repositories, humanBytes(info.Usage.Bytes))
 				if info.Usage.Unused > 0 {
-					fmt.Printf(" (%s unused; free it with `docktrine registry gc`)", humanBytes(info.Usage.Unused))
+					fmt.Printf(" (%s unused; free it on the Registry page)", humanBytes(info.Usage.Unused))
 				}
 				fmt.Println()
 			}
 			if info.External != "" {
 				fmt.Printf("Note: deploys push to %s (DOCKTRINE_REGISTRY), not here.\n", info.External)
 			}
-			fmt.Printf("\nTo push an image:\n  docktrine registry login\n  docker tag myimage %s/myimage:1.0\n  docker push %s/myimage:1.0\n", info.Host, info.Host)
-			return nil
-		},
-	}
-
-	loginCmd := &cobra.Command{
-		Use:   "login",
-		Short: "Log Docker in to the built-in registry",
-		Long: `Runs docker login against the built-in registry with your API key, so
-docker push, docker pull and docker buildx work with it. With --new-key, a
-separate key just for Docker is made, which you can revoke on its own.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			host, err := builtinHost()
-			if err != nil {
-				return err
-			}
-			key := apiKey
-			if newKey, _ := cmd.Flags().GetBool("new-key"); newKey {
-				machine, _ := os.Hostname()
-				name := fmt.Sprintf("docker on %s %s", machine, time.Now().Format("2006-01-02 15:04"))
-				var created struct {
-					Key string `json:"key"`
-				}
-				if err := apiJSON("POST", "/keys", map[string]string{"name": name}, &created); err != nil {
+			if info.External == "" {
+				if err := ensureDockerLogin(info.Host); err != nil {
 					return err
 				}
-				key = created.Key
-				fmt.Printf("Created the API key %q for Docker.\n", name)
 			}
-			if err := dockerLogin(host, key); err != nil {
-				return err
-			}
-			fmt.Printf("\nDocker can now push to and pull from %s:\n  docker tag myimage %s/myimage:1.0\n  docker push %s/myimage:1.0\n", host, host, host)
+			fmt.Printf("\nTo push an image:\n  docker tag myimage %s/myimage:1.0\n  docker push %s/myimage:1.0\n", info.Host, info.Host)
 			return nil
 		},
 	}
-	loginCmd.Flags().Bool("new-key", false, "Make a separate API key for Docker instead of using this one")
 
 	lsCmd := &cobra.Command{
 		Use:     "ls",
@@ -227,98 +198,8 @@ separate key just for Docker is made, which you can revoke on its own.`,
 	}
 	rmCmd.Flags().BoolP("yes", "y", false, "Don't ask for confirmation")
 
-	gcCmd := &cobra.Command{
-		Use:   "gc",
-		Short: "Free space images no longer use",
-		Long: `Removes layers no image refers to, abandoned uploads, and images no tag
-points to (such as what a tag pointed to before it was pushed again).
-Images an environment runs by digest, and anything pushed in the last hour,
-are kept.`,
-		Args: cobra.NoArgs,
-		RunE: func(cmd *cobra.Command, args []string) error {
-			keep, _ := cmd.Flags().GetBool("keep-untagged")
-			var result struct {
-				Manifests int   `json:"manifests"`
-				Blobs     int   `json:"blobs"`
-				Uploads   int   `json:"uploads"`
-				Bytes     int64 `json:"bytes"`
-			}
-			if err := apiJSON("POST", fmt.Sprintf("/registry/gc?keep_untagged=%t", keep), nil, &result); err != nil {
-				return err
-			}
-			if result.Bytes == 0 && result.Manifests == 0 {
-				fmt.Println("Nothing to free. What was pushed in the last hour is kept until it's older.")
-				return nil
-			}
-			fmt.Printf("Freed %s: %d untagged images, %d layers, %d abandoned uploads.\n",
-				humanBytes(result.Bytes), result.Manifests, result.Blobs, result.Uploads)
-			return nil
-		},
-	}
-	gcCmd.Flags().Bool("keep-untagged", false, "Keep images no tag points to")
-
-	copyCmd := &cobra.Command{
-		Use:   "copy <image> [<name>[:<tag>]]",
-		Short: "Copy an image from another registry into the built-in one",
-		Long: `Pulls an image with Docker, from any registry Docker can reach (including
-an old one over plain HTTP that Docker trusts), and pushes it to the
-built-in registry. The name defaults to the image's own name and tag, so
-registry.lan:5000/shop:1.4 becomes <docktrine host>/shop:1.4.
-
-This copies the platform Docker pulls. For images built for several
-platforms, use: docker buildx imagetools create -t <docktrine host>/<name>:<tag> <image>`,
-		Args: cobra.RangeArgs(1, 2),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			host, err := builtinHost()
-			if err != nil {
-				return err
-			}
-			source := args[0]
-			name := ""
-			if len(args) == 2 {
-				name = args[1]
-			} else {
-				name = defaultCopyName(source)
-			}
-			if !strings.Contains(name, ":") {
-				name += ":latest"
-			}
-			if err := ensureDockerLogin(host); err != nil {
-				return err
-			}
-			target := host + "/" + name
-			for _, step := range [][]string{{"pull", source}, {"tag", source, target}, {"push", target}} {
-				if err := docker(step...); err != nil {
-					return err
-				}
-			}
-			fmt.Printf("Copied %s to %s\n", source, target)
-			return nil
-		},
-	}
-
-	registryCmd.AddCommand(loginCmd, lsCmd, tagsCmd, rmCmd, gcCmd, copyCmd)
+	registryCmd.AddCommand(lsCmd, tagsCmd, rmCmd)
 	rootCmd.AddCommand(registryCmd)
-}
-
-// defaultCopyName is an image's path and tag without its registry host:
-// registry.lan:5000/team/shop:1.4 is team/shop:1.4.
-func defaultCopyName(image string) string {
-	name := image
-	if i := strings.Index(name, "@"); i >= 0 {
-		name = name[:i]
-	}
-	if first, rest, ok := strings.Cut(name, "/"); ok && (strings.ContainsAny(first, ".:") || first == "localhost") {
-		name = rest
-	}
-	return strings.ToLower(name)
-}
-
-func docker(args ...string) error {
-	fmt.Printf("$ docker %s\n", strings.Join(args, " "))
-	cmd := exec.Command("docker", args...)
-	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-	return cmd.Run()
 }
 
 // dockerLogin logs Docker in to host with an API key.

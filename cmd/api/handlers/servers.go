@@ -238,6 +238,7 @@ func (h *Handler) ServerHealth(c *fiber.Ctx) error {
 		"reachable":          true,
 		"server_version":     info.ServerVersion,
 		"os":                 info.OperatingSystem,
+		"platform":           dockerPlatform(info.OSType, info.Architecture),
 		"cpus":               info.NCPU,
 		"memory_bytes":       info.MemTotal,
 		"containers":         info.Containers,
@@ -283,4 +284,21 @@ func (h *Handler) PruneServer(c *fiber.Ctx) error {
 		"images_deleted":  len(report.ImagesDeleted),
 		"space_reclaimed": report.SpaceReclaimed,
 	})
+}
+
+// dockerPlatform turns Docker's OS and architecture (x86_64, aarch64) into
+// a build platform such as linux/amd64.
+func dockerPlatform(os, arch string) string {
+	switch arch {
+	case "x86_64", "amd64":
+		arch = "amd64"
+	case "aarch64", "arm64":
+		arch = "arm64"
+	case "armv7l":
+		arch = "arm/v7"
+	}
+	if os == "" {
+		os = "linux"
+	}
+	return os + "/" + arch
 }

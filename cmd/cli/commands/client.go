@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"net/http"
 	"net/url"
 	"os"
 	"os/exec"
@@ -90,4 +91,47 @@ func confirm(prompt string) bool {
 	var answer string
 	fmt.Scanln(&answer)
 	return strings.EqualFold(answer, "y") || strings.EqualFold(answer, "yes")
+}
+
+func handleError(resp *http.Response) error {
+	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
+		var errorResponse map[string]interface{}
+		if err := json.NewDecoder(resp.Body).Decode(&errorResponse); err != nil {
+			return fmt.Errorf("HTTP %d: %v", resp.StatusCode, err)
+		}
+		return fmt.Errorf("%v", errorResponse["error"])
+	}
+	return nil
+}
+
+func makeRequest(method, url string, body io.Reader) (*http.Response, error) {
+	req, err := http.NewRequest(method, url, body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Accept", "application/json")
+	req.Header.Set("X-API-Key", apiKey)
+	req.Header.Set("User-Agent", userAgent())
+
+	if err := checkBeforeWrite(method); err != nil {
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		exit(1)
+		return nil, err
+	}
+
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkServerVersion(resp); err != nil {
+		// Commands handle errors their own way, some by carrying on:
+		// a CLI too old for the server stops here
+		resp.Body.Close()
+		fmt.Fprintln(os.Stderr, "Error:", err)
+		exit(1)
+		return nil, err
+	}
+	return resp, nil
 }
