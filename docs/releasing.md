@@ -21,8 +21,8 @@ version (`docktrine --version`).
 
 3. The **Release** workflow (`.github/workflows/release.yml`) runs on the tag.
    Follow it in the Actions tab. It produces:
-   - The image `ghcr.io/zeptile/docktrine` for `linux/amd64` and `linux/arm64`,
-     tagged `v0.2.0` (the exact tag, which the installer pins), `0.2.0`,
+   - The image `ghcr.io/zeptile/docktrine` for `linux/amd64` (arm64 is
+     optional, see below), tagged `v0.2.0` (the exact tag, which the installer pins), `0.2.0`,
      `0.2` and `latest`.
    - A GitHub Release with generated notes and these assets: CLI binaries for
      macOS and Linux (`docktrine-<os>-<arch>`), `checksums.txt` (sha256), and
@@ -32,6 +32,25 @@ version (`docktrine --version`).
      found exactly once.
 
 Binaries built locally with `./build.sh cli` also write `dist/checksums.txt`.
+
+## arm64 images
+
+Releases build `linux/amd64` only. To add `linux/arm64` to a release, after
+its Release workflow has finished, run the **Release arm64** workflow
+(`.github/workflows/release-arm64.yml`) from the Actions tab, or:
+
+```bash
+gh workflow run release-arm64.yml -f tag=v0.2.0
+```
+
+It builds natively on a GitHub arm64 runner and merges the result into the
+release's image, so `v0.2.0`, `0.2.0`, and `0.2` and `latest` (if they still
+point at that release) become multi-arch. Tags that have moved on to a newer
+release are left alone. It refuses a tag that already has arm64.
+
+Until then, the server cannot be installed on arm64 hosts for that version
+(`docker pull` fails with "no matching manifest"). The CLI binaries are
+unaffected: every release ships them for arm64.
 
 ## Prereleases
 

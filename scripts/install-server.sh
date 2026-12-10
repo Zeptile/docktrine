@@ -397,6 +397,14 @@ check_system() {
 	if [ "$(uname -s)" != "Linux" ]; then
 		die "The Docktrine server runs on Linux; this is $(uname -s)."
 	fi
+	case "$(uname -m)" in
+	x86_64 | amd64) ;;
+	aarch64 | arm64)
+		warn "arm64 server images are built on request; if this release has none, the image pull will fail."
+		info "Check with: docker manifest inspect ghcr.io/zeptile/docktrine:<version>"
+		;;
+	*) die "The Docktrine server image is built for x86_64 (and arm64 on request); this is $(uname -m)." ;;
+	esac
 	command -v curl >/dev/null 2>&1 || die "curl is missing." "Install it with your package manager, then run this again."
 	command -v tar >/dev/null 2>&1 || die "tar is missing." "Install it with your package manager, then run this again."
 
