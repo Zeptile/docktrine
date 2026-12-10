@@ -51,7 +51,7 @@ how much space they take, who pushed them and which environments run them.
 The registry takes an API key as the password; any username works.
 
 ```sh
-docktrine registry login                # docker login with the CLI's key
+docktrine registry                      # logs Docker in with the CLI's key
 docker push docktrine.example.com/shop:1.4
 ```
 
@@ -83,7 +83,7 @@ Pushes, tag deletions, cleanups and refused requests are in the
 ### Cleaning up
 
 Deleting a tag doesn't free space at once: the layers may be shared with
-other images. **Clean up** on the Registry page, or `docktrine registry gc`,
+other images. **Clean up** on the Registry page,
 removes layers no image refers to, uploads that never finished, and images
 no tag points to any more (such as what `latest` pointed to before the last
 push). It never removes a layer an image still refers to, an image an
@@ -129,7 +129,9 @@ To copy an image over, from any registry your Docker can reach, including an
 old one over plain HTTP:
 
 ```sh
-docktrine registry copy registry.lan:5000/shop:1.4    # → docktrine.example.com/shop:1.4
+docker pull registry.lan:5000/shop:1.4
+docker tag registry.lan:5000/shop:1.4 docktrine.example.com/shop:1.4
+docker push docktrine.example.com/shop:1.4
 ```
 
 This copies the platform Docker pulls. For images built for several

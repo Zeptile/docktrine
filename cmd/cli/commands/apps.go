@@ -3,8 +3,8 @@ package commands
 import (
 	"fmt"
 	"io"
+	"net/url"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"strings"
 	"text/tabwriter"
@@ -23,38 +23,6 @@ type appSummary struct {
 
 func init() {
 	rootCmd.PersistentFlags().StringVar(&manifestFile, "file", manifest.FileName, "Path to the app manifest")
-
-	initCmd := &cobra.Command{
-		Use:   "init [app-name]",
-		Short: "Create a " + manifest.FileName + " for the current repo",
-		Args:  cobra.MaximumNArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			if _, err := os.Stat(manifestFile); err == nil {
-				return fmt.Errorf("%s already exists", manifestFile)
-			}
-
-			name := ""
-			if len(args) > 0 {
-				name = args[0]
-			} else if wd, err := os.Getwd(); err == nil {
-				name = manifest.Slugify(filepath.Base(wd))
-			}
-
-			compose := ""
-			for _, candidate := range []string{"docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml"} {
-				if _, err := os.Stat(candidate); err == nil {
-					compose = candidate
-					break
-				}
-			}
-
-			if err := os.WriteFile(manifestFile, []byte(manifest.Template(name, compose)), 0644); err != nil {
-				return err
-			}
-			fmt.Printf("Created %s for app %q. Review the nodes and hostnames, then run: docktrine deploy dev\n", manifestFile, name)
-			return nil
-		},
-	}
 
 	deployCmd := &cobra.Command{
 		Use:   "deploy <environment>",
@@ -221,6 +189,44 @@ if the manifest defines one.`,
 	addAppFlags(rollbackCmd)
 	rollbackCmd.Flags().Int64("to", 0, "Deployment ID to roll back to (default: the previous successful one)")
 
+	restartCmd := &cobra.Command{
+		Use:   "restart <environment>",
+		Short: "Restart an environment's containers, without redeploying",
+		Long:  "Restarts every container of the environment as it is. Each is out of the\ningress for a few seconds, until its health check passes again.",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			app, env, err := targetEnvironment(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			var detail struct {
+				Environment database.Environment `json:"environment"`
+				Containers  []struct {
+					Name string `json:"name"`
+				} `json:"containers"`
+				ContainersError string `json:"containers_error"`
+			}
+			if err := apiJSON("GET", envPath(app, env), nil, &detail); err != nil {
+				return err
+			}
+			if detail.ContainersError != "" {
+				return fmt.Errorf("can't reach %s: %s", detail.Environment.Server, detail.ContainersError)
+			}
+			if len(detail.Containers) == 0 {
+				return fmt.Errorf("%s/%s has no containers; deploy it first", app, env)
+			}
+			for _, c := range detail.Containers {
+				fmt.Printf("Restarting %s\n", c.Name)
+				path := "/containers/restart/" + url.PathEscape(c.Name) + "?server=" + url.QueryEscape(detail.Environment.Server)
+				if err := apiJSON("POST", path, nil, nil); err != nil {
+					return fmt.Errorf("%s: %w", c.Name, err)
+				}
+			}
+			return nil
+		},
+	}
+	addAppFlags(restartCmd)
+
 	destroyCmd := &cobra.Command{
 		Use:   "destroy <environment>",
 		Short: "Remove an environment's containers and hostnames",
@@ -279,7 +285,7 @@ if the manifest defines one.`,
 	destroyCmd.Flags().Bool("purge", false, "Also delete the environment's volumes")
 	destroyCmd.Flags().BoolP("yes", "y", false, "Don't ask for confirmation")
 
-	rootCmd.AddCommand(initCmd, deployCmd, statusCmd, historyCmd, logsCmd, rollbackCmd, destroyCmd)
+	rootCmd.AddCommand(initCmd(), deployCmd, statusCmd, historyCmd, logsCmd, rollbackCmd, restartCmd, destroyCmd)
 }
 
 func runDeploy(cmd *cobra.Command, args []string) error {
@@ -302,32 +308,57 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 		}
 	}
 
-	image := m.Image
-	if m.Build != nil {
-		tag, _ := cmd.Flags().GetString("tag")
-		if tag == "" {
-			if tag, err = gitTag(); err != nil {
-				return err
-			}
-		}
+	env, ok := m.Environments[envName]
+	if !ok {
+		return fmt.Errorf("environment %q is not defined in %s (it has: %s)", envName, manifest.FileName, strings.Join(m.EnvironmentNames(), ", "))
+	}
+	noBuild, _ := cmd.Flags().GetBool("no-build")
+	tag, _ := cmd.Flags().GetString("tag")
 
+	image := m.Image
+	var compose []byte
+	if m.Build != nil || m.Compose != "" {
 		cfg, err := getRegistryConfig()
 		if err != nil {
 			return err
 		}
-		if cfg.Registry == "" {
-			return fmt.Errorf("the Docktrine server has nowhere to push images: its built-in registry is off and DOCKTRINE_REGISTRY isn't set")
+		platform := ""
+		if m.Build != nil && m.Build.Platform != "" {
+			platform = m.Build.Platform
+		} else if !noBuild {
+			platform = nodePlatform(env.Node)
 		}
-		image = fmt.Sprintf("%s/%s:%s", cfg.Registry, m.App, tag)
 
-		if noBuild, _ := cmd.Flags().GetBool("no-build"); !noBuild {
-			if cfg.Builtin {
-				if err := ensureDockerLogin(cfg.Registry); err != nil {
+		if m.Compose != "" {
+			if compose, err = buildComposeServices(m, cfg, tag, platform, !noBuild); err != nil {
+				return err
+			}
+		} else {
+			if cfg.Registry == "" {
+				return fmt.Errorf("the Docktrine server has nowhere to push images: its built-in registry is off and DOCKTRINE_REGISTRY isn't set")
+			}
+			if tag == "" {
+				if tag, err = gitTag(); err != nil {
 					return err
 				}
 			}
-			if err := buildAndPush(m.Build, image); err != nil {
-				return err
+			image = fmt.Sprintf("%s/%s:%s", cfg.Registry, m.App, tag)
+			if !noBuild {
+				if cfg.Builtin {
+					if err := ensureDockerLogin(cfg.Registry); err != nil {
+						return err
+					}
+				}
+				job := buildJob{Context: m.Build.Context, File: m.Build.Dockerfile, Platform: platform, Image: image, Args: m.Build.Args}
+				if job.Context == "" {
+					job.Context = "."
+				}
+				if job.File == "" {
+					job.File = "Dockerfile"
+				}
+				if err := buildAndPush(job, cfg, emulationHint(platform)); err != nil {
+					return err
+				}
 			}
 		}
 	}
@@ -335,6 +366,9 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 	spec, err := m.Resolve(envName, branch, image)
 	if err != nil {
 		return err
+	}
+	if compose != nil {
+		spec.Compose = string(compose)
 	}
 
 	var dep database.Deployment
@@ -364,36 +398,6 @@ func gitTag() (string, error) {
 		sha += "-dirty-" + time.Now().UTC().Format("20060102150405")
 	}
 	return sha, nil
-}
-
-func buildAndPush(build *manifest.Build, image string) error {
-	dockerfile := build.Dockerfile
-	if dockerfile == "" {
-		dockerfile = "Dockerfile"
-	}
-	context := build.Context
-	if context == "" {
-		context = "."
-	}
-	platform := build.Platform
-	if platform == "" {
-		platform = "linux/amd64"
-	}
-
-	args := []string{"buildx", "build", "--platform", platform, "-f", dockerfile, "-t", image, "--push"}
-	for k, v := range build.Args {
-		args = append(args, "--build-arg", k+"="+v)
-	}
-	args = append(args, context)
-
-	fmt.Printf("Building and pushing %s\n", image)
-	cmd := exec.Command("docker", args...)
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
-	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("docker build failed (if the push was refused, log in again with `docktrine registry login`): %w", err)
-	}
-	return nil
 }
 
 // followDeployment prints new deployment log lines until it finishes, and

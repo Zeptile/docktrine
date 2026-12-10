@@ -274,27 +274,20 @@ From the CLI, `docktrine nodes join [name]` prints the same command.
 
 ### Adding a node by hand
 
-For a node prepared as in [step 2](#2-nodes-set-up-by-hand-optional):
+For a node prepared as in [step 2](#2-nodes-set-up-by-hand-optional), on the
+Nodes page choose **Add node → Add it by its Docker host**:
 
-```sh
-export DOCKTRINE_API_URL=https://docktrine.example.com
-export DOCKTRINE_API_KEY=<key>
-
-docktrine nodes add --name node1 --host ssh://deploy@node1 \
-  --ingress-host <host> --ingress-port <port>
-docktrine nodes health node1
-docktrine nodes ingress node1 --port 8880
-```
-
-- `--host` uses the name from `ssh/config` (or the real hostname).
-- `nodes ingress` starts Traefik on the node, listening on `--port`. Add
-  `--bind 127.0.0.1` when the gateway reaches the node through an SSH tunnel.
-- `--ingress-host`/`--ingress-port` are where the proxy on the gateway reaches that
+- **Host** is `ssh://deploy@node1`, with the name from `ssh/config` (or the real hostname).
+- **Ingress host/port** are where the proxy on the gateway reaches the node's
   Traefik port: the node's address directly, or the gateway end of the
   node's tunnel. One tunnel per node covers every app on it.
 
-The Nodes page in the UI does the same (**Add node → Add it by its
-Docker host**).
+Then start Traefik on it and check it:
+
+```sh
+docktrine nodes ingress node1 --port 8880   # add --bind 127.0.0.1 behind an SSH tunnel
+docktrine nodes health node1
+```
 
 ## Users and API keys
 

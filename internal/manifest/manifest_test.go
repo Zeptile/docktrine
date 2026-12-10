@@ -112,8 +112,9 @@ func TestResolveCompose(t *testing.T) {
 
 func TestTemplateParses(t *testing.T) {
 	for _, compose := range []string{"", "docker-compose.yml"} {
-		if _, err := Parse([]byte(Template("my-app", compose))); err != nil {
-			t.Errorf("Template(%q) does not parse: %v\n%s", compose, err, Template("my-app", compose))
+		out := Template(TemplateOptions{App: "my-app", Compose: compose, Service: "web", Port: 80, Node: "node1", Domain: "dev.example.com"})
+		if _, err := Parse([]byte(out)); err != nil {
+			t.Errorf("Template for compose %q does not parse: %v\n%s", compose, err, out)
 		}
 	}
 }

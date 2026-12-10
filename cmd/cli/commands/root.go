@@ -13,17 +13,24 @@ var (
 	apiURL string
 	// The server's address, without /api
 	baseURL string
-	server  string
 	apiKey  string
 	rootCmd = &cobra.Command{
-		Use:           "docktrine",
-		Short:         "Docktrine CLI - Deploy and manage apps on your Docker nodes",
-		Long:          `A CLI tool for managing Docker containers through the Docktrine API.`,
+		Use:   "docktrine",
+		Short: "Docktrine CLI - Deploy and manage apps on your Docker nodes",
+		Long: `Deploy apps to your Docker nodes through a Docktrine server.
+
+Point it at your server once:
+  export DOCKTRINE_API_URL=https://docktrine.example.com
+  export DOCKTRINE_API_KEY=...        # from the Account page
+
+Then, in a repo:
+  docktrine init                      # writes docktrine.yaml from what it finds
+  docktrine deploy dev                # builds, pushes and deploys`,
 		SilenceUsage:  true,
 		SilenceErrors: true,
 		Version:       version.String(),
 		PersistentPreRunE: func(cmd *cobra.Command, args []string) error {
-			if cmd.Name() == "init" || cmd.Name() == "help" {
+			if cmd.Name() == "help" {
 				return nil
 			}
 
@@ -46,7 +53,7 @@ var (
 
 			// Both work with whatever is set: they're how a CLI that's out
 			// of step with its server gets back in step
-			if noKeyNeeded[cmd.Name()] && cmd.Parent() != nil && !cmd.Parent().HasParent() {
+			if (noKeyNeeded[cmd.Name()] || cmd.Name() == "init") && cmd.Parent() != nil && !cmd.Parent().HasParent() {
 				return nil
 			}
 
@@ -71,8 +78,4 @@ func Execute() error {
 func init() {
 	rootCmd.PersistentFlags().StringVar(&apiURL, "api-url", "", "Docktrine API URL (overrides DOCKTRINE_API_URL env var)")
 	rootCmd.PersistentFlags().StringVar(&apiKey, "api-key", "", "API Key for authentication (overrides DOCKTRINE_API_KEY env var)")
-	rootCmd.PersistentFlags().StringVar(&server, "node", "", "Node to run on (the default node if left out)")
-	// The old name of --node
-	rootCmd.PersistentFlags().StringVar(&server, "server", "", "Node to run on")
-	_ = rootCmd.PersistentFlags().MarkHidden("server")
 }

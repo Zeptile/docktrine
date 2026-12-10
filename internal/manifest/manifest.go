@@ -420,41 +420,74 @@ func (s *Spec) Validate() error {
 	return nil
 }
 
+// TemplateOptions is what `docktrine init` found out about the repo and
+// the server.
+type TemplateOptions struct {
+	App string
+	// Compose is the compose file, if the repo has one; Service the
+	// service hostnames route to
+	Compose, Service string
+	// Port is the container port hostnames route to; PortGuessed says
+	// nothing in the repo named it
+	Port        int
+	PortGuessed bool
+	Node        string
+	// Secrets are variables the compose file uses without a default
+	Secrets []string
+	// Domain hostnames go under, e.g. dev.example.com
+	Domain string
+}
+
 // Template is the starting docktrine.yaml written by `docktrine init`.
-func Template(app string, compose string) string {
-	source := `build:
-  dockerfile: Dockerfile
-  context: .
-  platform: linux/amd64`
-	port := "    port: 8080\n"
-	if compose != "" {
-		source = fmt.Sprintf(`compose: %s
-expose:
-  service: web     # the service your hostnames route to
-  port: 8080`, compose)
-		port = ""
+func Template(o TemplateOptions) string {
+	portNote := ""
+	if o.PortGuessed {
+		portNote = "   # a guess: the port your app listens on"
 	}
-
-	return fmt.Sprintf(`app: %s
-%s
-
+	var b strings.Builder
+	fmt.Fprintf(&b, "app: %s\n", o.App)
+	if o.Compose != "" {
+		fmt.Fprintf(&b, "compose: %s     # services with build: are built and pushed by deploy\n", o.Compose)
+		fmt.Fprintf(&b, "expose:\n  service: %s     # the service hostnames route to\n  port: %d%s\n", o.Service, o.Port, portNote)
+	} else {
+		b.WriteString("build: {}         # builds ./Dockerfile for the node's platform\n")
+	}
+	fmt.Fprintf(&b, `
 environments:
   dev:
-    node: onsite
-    hostnames: [%s.dev.example.com]
-%s    env:
-      LOG_LEVEL: debug
-
-  prod:
-    node: node1
-    hostnames: [%s.example.com]
-%s    secrets: []          # set values with: docktrine secrets set prod KEY=value
-    # healthcheck: /healthz
-
-  # Opt-in per-branch previews: docktrine deploy preview
+    node: %s
+    hostnames: [%s.%s]
+`, o.Node, o.App, o.Domain)
+	if o.Compose == "" {
+		fmt.Fprintf(&b, "    port: %d%s\n", o.Port, portNote)
+	}
+	b.WriteString("    # env:\n    #   LOG_LEVEL: debug\n")
+	if len(o.Secrets) > 0 {
+		fmt.Fprintf(&b, "    secrets: [%s]   # set with: docktrine secrets set dev %s=...\n", strings.Join(o.Secrets, ", "), o.Secrets[0])
+	} else {
+		b.WriteString("    # secrets: [DATABASE_URL]   # docktrine secrets set dev DATABASE_URL=...\n")
+	}
+	if o.Compose == "" {
+		b.WriteString("    # healthcheck: /healthz\n    # volumes: [data:/app/data]\n")
+	}
+	fmt.Fprintf(&b, `
+  # More environments deploy the same way: docktrine deploy prod
+  # prod:
+  #   node: %s
+  #   hostnames: [%s.example.com]
+`, o.Node, o.App)
+	if o.Compose == "" {
+		fmt.Fprintf(&b, "  #   port: %d\n", o.Port)
+	}
+	fmt.Fprintf(&b, `
+  # A temporary environment per git branch: docktrine deploy preview
   # preview:
-  #   node: onsite
-  #   hostnames: ["{branch}.%s.dev.example.com"]
-%s  #   ttl: 72h
-`, app, source, app, port, app, port, app, strings.ReplaceAll(port, "    ", "  #   "))
+  #   node: %s
+  #   hostnames: ["{branch}.%s.%s"]
+`, o.Node, o.App, o.Domain)
+	if o.Compose == "" {
+		fmt.Fprintf(&b, "  #   port: %d\n", o.Port)
+	}
+	b.WriteString("  #   ttl: 72h\n")
+	return b.String()
 }

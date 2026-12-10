@@ -10,7 +10,7 @@ app: invoicer                  # lowercase letters, digits and dashes
 build:
   dockerfile: Dockerfile       # default: Dockerfile
   context: .                   # default: .
-  platform: linux/amd64        # default: linux/amd64
+  platform: linux/amd64        # default: what the environment's node runs
   args:
     NODE_ENV: production
 # image: ghcr.io/acme/tool:1.4  # run a prebuilt image instead
@@ -74,7 +74,8 @@ the node, which is handy for trying an app before it gets a hostname.
 
 ## Images and tags
 
-With `build`, `docktrine deploy` builds and pushes `<registry>/<app>:<tag>`.
+With `build`, `docktrine deploy` builds and pushes `<registry>/<app>:<tag>`,
+for the platform of the environment's node unless `platform` says otherwise.
 The registry is Docktrine's [built-in one](server.md#built-in-registry), at
 the server's own address (`docktrine.example.com/<app>:<tag>`), unless the
 server sets `DOCKTRINE_REGISTRY`. The first deploy logs Docker in to the
@@ -100,6 +101,23 @@ environments:
     env:
       REDIS_PASSWORD: ...      # available as ${REDIS_PASSWORD} in the compose file
     secrets: [DATABASE_URL]
+```
+
+Services with a `build:` section are built and pushed by `docktrine deploy`,
+like a `build` app: each becomes `<registry>/<app>-<service>:<tag>`, and the
+compose file sent to the node runs that image instead of building. Contexts,
+`dockerfile`, `target` and `args` work as in Compose; remote (git) contexts
+don't. Images are tagged with the git commit, so history shows what ran and
+`rollback` goes back to the images built then:
+
+```yaml
+services:
+  web:
+    build: ./web               # → <registry>/analytics-web:<commit>
+  api:
+    build: { context: ./api, target: release }
+  db:
+    image: postgres:17         # pulled as usual
 ```
 
 Docktrine runs `docker compose up` on the node with your compose file plus an

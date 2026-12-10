@@ -2,54 +2,15 @@ package commands
 
 import (
 	"fmt"
+	"net/url"
+	"os"
+	"text/tabwriter"
 
 	"github.com/spf13/cobra"
 )
 
-// serverOpsCommands are the `servers` subcommands that operate on a node.
+// serverOpsCommands are the `nodes` subcommands that operate on a node.
 func serverOpsCommands() []*cobra.Command {
-	updateCmd := &cobra.Command{
-		Use:   "update <name>",
-		Short: "Update a node's host, ingress or default flag",
-		Args:  cobra.ExactArgs(1),
-		RunE: func(cmd *cobra.Command, args []string) error {
-			var current ServerResponse
-			if err := apiJSON("GET", "/servers/"+args[0], nil, &current); err != nil {
-				return err
-			}
-
-			body := map[string]any{
-				"host":         current.Host,
-				"description":  current.Description,
-				"is_default":   current.IsDefault,
-				"ingress_host": current.IngressHost,
-				"ingress_port": current.IngressPort,
-			}
-			for flag, key := range map[string]string{"host": "host", "description": "description", "ingress-host": "ingress_host"} {
-				if cmd.Flags().Changed(flag) {
-					body[key], _ = cmd.Flags().GetString(flag)
-				}
-			}
-			if cmd.Flags().Changed("ingress-port") {
-				body["ingress_port"], _ = cmd.Flags().GetInt("ingress-port")
-			}
-			if cmd.Flags().Changed("default") {
-				body["is_default"], _ = cmd.Flags().GetBool("default")
-			}
-
-			if err := apiJSON("PUT", "/servers/"+args[0], body, nil); err != nil {
-				return err
-			}
-			fmt.Printf("Node %s updated\n", args[0])
-			return nil
-		},
-	}
-	updateCmd.Flags().String("host", "", "Docker host (unix://, tcp:// or ssh://user@host)")
-	updateCmd.Flags().String("description", "", "Node description")
-	updateCmd.Flags().String("ingress-host", "", "Host the gateway forwards this node's traffic to")
-	updateCmd.Flags().Int("ingress-port", 0, "Port the gateway forwards this node's traffic to")
-	updateCmd.Flags().Bool("default", false, "Set as default node")
-
 	ingressCmd := &cobra.Command{
 		Use:   "ingress <name>",
 		Short: "Install or update the node ingress (Traefik) on a node",
@@ -114,5 +75,74 @@ func serverOpsCommands() []*cobra.Command {
 	}
 	pruneCmd.Flags().Bool("all", false, "Remove every image not used by a container, not just dangling ones")
 
-	return []*cobra.Command{updateCmd, ingressCmd, healthCmd, pruneCmd}
+	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd}
+}
+
+type ServerResponse struct {
+	Name        string `json:"name"`
+	Host        string `json:"host"`
+	Description string `json:"description"`
+	IsDefault   bool   `json:"is_default"`
+	IngressHost string `json:"ingress_host"`
+	IngressPort int    `json:"ingress_port"`
+}
+
+func fetchNodes() ([]ServerResponse, error) {
+	var nodes []ServerResponse
+	err := apiJSON("GET", "/servers", nil, &nodes)
+	return nodes, err
+}
+
+func init() {
+	nodesCmd := &cobra.Command{
+		Use:   "nodes",
+		Short: "Manage nodes, the machines your apps run on",
+	}
+
+	listCmd := &cobra.Command{
+		Use:   "list",
+		Short: "List nodes",
+		Args:  cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			nodes, err := fetchNodes()
+			if err != nil {
+				return err
+			}
+			if len(nodes) == 0 {
+				fmt.Println(`No nodes yet. Add a machine with "docktrine nodes join".`)
+				return nil
+			}
+			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tDESCRIPTION")
+			for _, n := range nodes {
+				name := n.Name
+				if n.IsDefault {
+					name += " (default)"
+				}
+				ingress := "-"
+				if n.IngressHost != "" {
+					ingress = fmt.Sprintf("%s:%d", n.IngressHost, n.IngressPort)
+				}
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", name, n.Host, ingress, n.Description)
+			}
+			return w.Flush()
+		},
+	}
+
+	removeCmd := &cobra.Command{
+		Use:   "remove <name>",
+		Short: "Remove a node from Docktrine (its containers keep running)",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if err := apiJSON("DELETE", "/servers/"+url.PathEscape(args[0]), nil, nil); err != nil {
+				return err
+			}
+			fmt.Printf("Node %s removed\n", args[0])
+			return nil
+		},
+	}
+
+	nodesCmd.AddCommand(listCmd, joinServerCmd(), removeCmd)
+	nodesCmd.AddCommand(serverOpsCommands()...)
+	rootCmd.AddCommand(nodesCmd)
 }
