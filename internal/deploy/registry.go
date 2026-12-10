@@ -37,7 +37,7 @@ var manifestTypes = strings.Join([]string{
 }, ", ")
 
 // InspectImage reads the config of an image from its registry. It works
-// for public images and for the central registry.
+// for public images, the built-in registry and the external one.
 func (d *Deployer) InspectImage(ctx context.Context, ref string) (*ImageInfo, error) {
 	r, named, version, err := d.registryFor(ref)
 	if err != nil {
@@ -146,7 +146,12 @@ func (d *Deployer) registryFor(ref string) (*registryClient, reference.Named, st
 		http: &http.Client{Timeout: 15 * time.Second},
 		base: "https://" + host + "/v2/" + reference.Path(named),
 	}
-	if d.cfg.RegistryUser != "" && host == d.registryHost() {
+	if b := d.cfg.Builtin; b != nil && b.Serves(reference.Domain(named)) {
+		// The built-in registry is this process: no need to go out and back
+		// through the proxy
+		r.base = b.LoopbackURL() + "/v2/" + reference.Path(named)
+		r.user, r.password = "docktrine", b.PullCredential()
+	} else if d.cfg.RegistryUser != "" && host == d.registryHost() {
 		r.user, r.password = d.cfg.RegistryUser, d.cfg.RegistryPassword
 	}
 	return r, named, version, nil

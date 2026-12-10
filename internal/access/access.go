@@ -32,6 +32,10 @@ const (
 	ServersManage Permission = "servers.manage"
 	ServersShell  Permission = "servers.shell"
 
+	RegistryPull   Permission = "registry.pull"
+	RegistryPush   Permission = "registry.push"
+	RegistryDelete Permission = "registry.delete"
+
 	UsersManage Permission = "users.manage"
 	KeysManage  Permission = "keys.manage"
 	AuditView   Permission = "audit.view"
@@ -45,7 +49,8 @@ type Info struct {
 	Description string     `json:"description"`
 	// Global-only permissions are ignored in grants with a narrower scope
 	GlobalOnly bool `json:"global_only"`
-	// Applies to: "env" (apps and environments), "container", "server"
+	// Applies to: "env" (apps and environments), "container", "server",
+	// "app" (images in the built-in registry, by the app they're named for)
 	Applies string `json:"applies"`
 }
 
@@ -65,6 +70,10 @@ var Catalog = []Info{
 	{ServersView, "Servers", "View servers", "See servers and their health", false, "server"},
 	{ServersManage, "Servers", "Manage servers", "Edit and remove servers, install ingress, prune images", false, "server"},
 	{ServersShell, "Servers", "Node shell", "Open a root shell on the server itself", false, "server"},
+
+	{RegistryPull, "Registry", "Pull images", "See images in the built-in registry and pull them", false, "app"},
+	{RegistryPush, "Registry", "Push images", "Push images to the built-in registry", false, "app"},
+	{RegistryDelete, "Registry", "Delete images", "Delete tags from the built-in registry; granted everywhere, also free unused space", false, "app"},
 
 	{UsersManage, "Administration", "Manage access", "Invite, suspend and remove users; manage teams, roles and grants", true, ""},
 	{KeysManage, "Administration", "Manage all API keys", "See and revoke every user's API keys", true, ""},
@@ -96,11 +105,11 @@ const (
 	RoleAdmin    = "admin"
 )
 
-var viewerPerms = []Permission{AppsView, ContainersView, ServersView}
+var viewerPerms = []Permission{AppsView, ContainersView, ServersView, RegistryPull}
 
 var deployerPerms = append(append([]Permission{}, viewerPerms...),
 	AppsDeploy, AppsDestroy, SecretsWrite, BackupsManage,
-	ContainersControl, ContainersCreate, ContainersShell)
+	ContainersControl, ContainersCreate, ContainersShell, RegistryPush)
 
 // BuiltinPermissions returns a built-in role's permissions, or nil.
 func BuiltinPermissions(role string) []Permission {
@@ -120,14 +129,15 @@ func BuiltinPermissions(role string) []Permission {
 }
 
 var Builtins = []struct{ Name, Description string }{
-	{RoleViewer, "Sees apps, logs, containers and servers"},
-	{RoleDeployer, "Also deploys, rolls back, sets secrets, manages backups and opens container shells"},
-	{RoleAdmin, "Everything, including servers, node shells, access and the audit log"},
+	{RoleViewer, "Sees apps, logs, containers, servers and images"},
+	{RoleDeployer, "Also deploys, rolls back, sets secrets, manages backups, opens container shells and pushes images"},
+	{RoleAdmin, "Everything, including servers, node shells, deleting images, access and the audit log"},
 }
 
 // Resource is what an action touches. Empty fields are unknown or not
 // applicable: a server has only Server; an environment has App, Env and
-// usually Server; a container belonging to an environment has all three.
+// usually Server; a container belonging to an environment has all three;
+// an image in the built-in registry has only App.
 type Resource struct {
 	Server string
 	App    string
