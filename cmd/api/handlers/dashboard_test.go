@@ -39,7 +39,7 @@ func TestProjectDisk(t *testing.T) {
 
 func TestAverage(t *testing.T) {
 	at := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
-	got := average([]database.Point{{at, 10}, {at.Add(time.Hour), 20}, {at.Add(7 * time.Hour), 50}}, 6*time.Hour)
+	got := average([]database.Point{{At: at, Value: 10}, {At: at.Add(time.Hour), Value: 20}, {At: at.Add(7 * time.Hour), Value: 50}}, 6*time.Hour)
 	if len(got) != 2 || got[0].Value != 15 || got[1].Value != 50 || !got[1].At.Equal(at.Add(6*time.Hour)) {
 		t.Errorf("%+v", got)
 	}
