@@ -72,9 +72,15 @@ func selfUpdate(want string) error {
 	}
 	dir := filepath.Dir(exe)
 
-	tmp, err := os.CreateTemp(dir, ".docktrine-update-*")
+	name := cliName(runtime.GOOS, runtime.GOARCH)
+	// Windows only runs files named .exe, and the new binary runs below
+	tmp, err := os.CreateTemp(dir, ".docktrine-update-*"+filepath.Ext(name))
 	if err != nil {
 		if errors.Is(err, fs.ErrPermission) {
+			if runtime.GOOS == "windows" {
+				return fmt.Errorf("can't write to %s, where docktrine is installed. "+
+					"Run the update from a terminal opened as administrator", dir)
+			}
 			return fmt.Errorf("can't write to %s, where docktrine is installed. Run it as a user who can:\n"+
 				"  sudo %s update --api-url %s", dir, exe, baseURL)
 		}
@@ -83,7 +89,6 @@ func selfUpdate(want string) error {
 	tmpPath := tmp.Name()
 	defer os.Remove(tmpPath) // a no-op once renamed
 
-	name := "docktrine-" + runtime.GOOS + "-" + runtime.GOARCH
 	fmt.Fprintf(os.Stderr, "Downloading %s from %s...\n", name, baseURL)
 	sum, err := download(baseURL+"/cli/"+name, tmp)
 	if cerr := tmp.Close(); err == nil {
@@ -113,11 +118,52 @@ func selfUpdate(want string) error {
 		return fmt.Errorf("the server sent a CLI that says %q, not %s", strings.TrimSpace(string(out)), want)
 	}
 
-	if err := os.Rename(tmpPath, exe); err != nil {
+	if err := replaceBinary(tmpPath, exe, runtime.GOOS == "windows"); err != nil {
 		return fmt.Errorf("couldn't replace %s: %w", exe, err)
 	}
 	fmt.Printf("Updated docktrine %s → %s (%s)\n", version.Version, want, exe)
 	return nil
+}
+
+// cliName is the server's file name for a platform's CLI build.
+func cliName(goos, goarch string) string {
+	name := "docktrine-" + goos + "-" + goarch
+	if goos == "windows" {
+		name += ".exe"
+	}
+	return name
+}
+
+// replaceBinary renames newPath over exe. With moveAside (Windows, which
+// won't replace a running .exe but will rename it), the old binary goes to
+// exe.old first, and back if the new one can't take its place.
+func replaceBinary(newPath, exe string, moveAside bool) error {
+	if !moveAside {
+		return os.Rename(newPath, exe)
+	}
+	old := exe + ".old"
+	os.Remove(old)
+	if err := os.Rename(exe, old); err != nil {
+		return err
+	}
+	if err := os.Rename(newPath, exe); err != nil {
+		os.Rename(old, exe)
+		return err
+	}
+	// Fails while the old binary is still running, which it is when it
+	// updated itself: removeOldBinary cleans it up on a later run
+	os.Remove(old)
+	return nil
+}
+
+// removeOldBinary deletes the binary a Windows update moved aside.
+func removeOldBinary() {
+	if runtime.GOOS != "windows" {
+		return
+	}
+	if exe, err := os.Executable(); err == nil {
+		os.Remove(exe + ".old")
+	}
 }
 
 // download writes url's body to w, returning its SHA-256.

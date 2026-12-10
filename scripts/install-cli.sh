@@ -3,7 +3,7 @@
 # Docktrine CLI installer
 #
 # Installs the docktrine command from your Docktrine server, the same
-# version as the server, for macOS or Linux:
+# version as the server, for macOS or Linux (Windows has cli.ps1):
 #
 #   curl -fsSL https://docktrine.example.com/cli.sh | sh
 #
@@ -63,8 +63,11 @@ detect_platform() {
 	case "$os" in
 	Linux) OS=linux ;;
 	Darwin) OS=darwin ;;
-	*) die "The Docktrine CLI runs on macOS and Linux, not $os." \
-		"On Windows, use it from WSL." ;;
+	MINGW* | MSYS* | CYGWIN*)
+		die "This script installs the CLI on macOS and Linux." \
+			"On Windows, run this in PowerShell instead:" \
+			"  irm $DOCKTRINE_URL/cli.ps1 | iex" ;;
+	*) die "The Docktrine CLI runs on macOS, Linux and Windows, not $os." ;;
 	esac
 
 	arch=$(uname -m)

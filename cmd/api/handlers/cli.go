@@ -21,8 +21,12 @@ import (
 // them from the same source and version as the API, so a CLI installed or
 // updated from a server always matches it.
 var (
-	cliPlatforms   = []string{"darwin-arm64", "darwin-amd64", "linux-amd64", "linux-arm64"}
-	cliFilePattern = regexp.MustCompile(`^docktrine-(darwin|linux)-(amd64|arm64)$`)
+	cliFiles = []string{
+		"docktrine-darwin-arm64", "docktrine-darwin-amd64",
+		"docktrine-linux-amd64", "docktrine-linux-arm64",
+		"docktrine-windows-amd64.exe", "docktrine-windows-arm64.exe",
+	}
+	cliFilePattern = regexp.MustCompile(`^docktrine-((darwin|linux)-(amd64|arm64)|windows-(amd64|arm64)\.exe)$`)
 )
 
 // CLIDir is where the CLI binaries are: DOCKTRINE_CLI_DIR, else ./cli (the
@@ -90,7 +94,8 @@ func noCLI(c *fiber.Ctx, what string) error {
 			"from source, build it with `./build.sh cli` (or set DOCKTRINE_CLI_DIR).\n", what))
 }
 
-// Binary serves a CLI binary: GET /cli/docktrine-<os>-<arch>, or
+// Binary serves a CLI binary: GET /cli/docktrine-<os>-<arch> (with .exe
+// on Windows), or
 // /cli/checksums.txt for their SHA-256 sums.
 func (f *CLIFiles) Binary(c *fiber.Ctx) error {
 	name := c.Params("file")
@@ -100,7 +105,7 @@ func (f *CLIFiles) Binary(c *fiber.Ctx) error {
 	if !cliFilePattern.MatchString(name) {
 		c.Set(fiber.HeaderCacheControl, "no-store")
 		return c.Status(404).SendString(fmt.Sprintf(
-			"No such CLI build. There are: docktrine-%s.\n", strings.Join(cliPlatforms, ", docktrine-")))
+			"No such CLI build. There are: %s.\n", strings.Join(cliFiles, ", ")))
 	}
 	sum, err := f.checksum(name)
 	if err != nil {
@@ -108,7 +113,11 @@ func (f *CLIFiles) Binary(c *fiber.Ctx) error {
 	}
 	c.Set("X-Checksum-Sha256", sum)
 	c.Set(fiber.HeaderContentType, "application/octet-stream")
-	c.Set(fiber.HeaderContentDisposition, `attachment; filename="docktrine"`)
+	download := "docktrine"
+	if strings.HasSuffix(name, ".exe") {
+		download = "docktrine.exe"
+	}
+	c.Set(fiber.HeaderContentDisposition, `attachment; filename="`+download+`"`)
 	c.Set(fiber.HeaderCacheControl, "no-cache")
 	return c.SendFile(filepath.Join(f.dir, name))
 }
@@ -116,8 +125,7 @@ func (f *CLIFiles) Binary(c *fiber.Ctx) error {
 // Checksums lists the SHA-256 of every CLI binary, in sha256sum's format.
 func (f *CLIFiles) Checksums(c *fiber.Ctx) error {
 	var b strings.Builder
-	for _, p := range cliPlatforms {
-		name := "docktrine-" + p
+	for _, name := range cliFiles {
 		sum, err := f.checksum(name)
 		if err != nil {
 			continue
@@ -132,21 +140,41 @@ func (f *CLIFiles) Checksums(c *fiber.Ctx) error {
 	return c.SendString(b.String())
 }
 
-// InstallScript serves install-cli.sh with this server's address filled
-// in: DOCKTRINE_URL, else the address the request came to. It always
-// answers with a script, since whatever it sends is piped into sh.
-func (f *CLIFiles) InstallScript(c *fiber.Ctx) error {
-	c.Set(fiber.HeaderContentType, "text/x-shellscript; charset=utf-8")
-	c.Set(fiber.HeaderCacheControl, "no-store")
+// installBase is the server address to fill into an install script:
+// DOCKTRINE_URL, else the address the request came to, else "" (the script
+// then asks for it).
+func installBase(c *fiber.Ctx) string {
 	base := PublicURL()
 	if !ValidPublicURL(base) {
 		base = strings.TrimRight(c.BaseURL(), "/")
 	}
 	if !ValidPublicURL(base) {
-		// The script asks for DOCKTRINE_URL itself
-		base = ""
+		return ""
 	}
-	return c.SendString(strings.Replace(scripts.InstallCLI, `DOCKTRINE_URL=""`, `DOCKTRINE_URL=`+shellQuote(base), 1))
+	return base
+}
+
+// InstallScript serves install-cli.sh with this server's address filled
+// in. It always answers with a script, since whatever it sends is piped
+// into sh.
+func (f *CLIFiles) InstallScript(c *fiber.Ctx) error {
+	c.Set(fiber.HeaderContentType, "text/x-shellscript; charset=utf-8")
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.SendString(strings.Replace(scripts.InstallCLI, `DOCKTRINE_URL=""`, `DOCKTRINE_URL=`+shellQuote(installBase(c)), 1))
+}
+
+// InstallPowerShell serves install-cli.ps1, the Windows installer, with
+// this server's address filled in: `irm <url>/cli.ps1 | iex`.
+func (f *CLIFiles) InstallPowerShell(c *fiber.Ctx) error {
+	c.Set(fiber.HeaderContentType, "text/plain; charset=utf-8")
+	c.Set(fiber.HeaderCacheControl, "no-store")
+	return c.SendString(strings.Replace(scripts.InstallCLIWindows, `$DocktrineUrl = ""`, `$DocktrineUrl = `+psQuote(installBase(c)), 1))
+}
+
+// psQuote quotes s for PowerShell: inside single quotes nothing expands,
+// and a quote is written twice.
+func psQuote(s string) string {
+	return "'" + strings.ReplaceAll(s, "'", "''") + "'"
 }
 
 // GetVersion godoc

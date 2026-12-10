@@ -20,8 +20,31 @@ curl -fsSL https://docktrine.example.com/cli.sh | DOCKTRINE_INSTALL_DIR=~/bin sh
 ```
 
 The binaries themselves are at `/cli/docktrine-<os>-<arch>` (`darwin` or
-`linux`, `amd64` or `arm64`), with their SHA-256 sums at `/cli/checksums.txt`.
+`linux`, `amd64` or `arm64`; Windows builds end in `.exe`), with their SHA-256 sums at `/cli/checksums.txt`.
 A server run from source serves what `./build.sh cli` put in `dist/`.
+
+### Windows
+
+In PowerShell:
+
+```powershell
+irm https://docktrine.example.com/cli.ps1 | iex
+```
+
+It installs `docktrine.exe` to `%LOCALAPPDATA%\Programs\docktrine` and adds
+that to your user `PATH` (open a new terminal for other windows to see it).
+To choose the directory, set `$env:DOCKTRINE_INSTALL_DIR` first. Then point
+it at your server:
+
+```powershell
+$env:DOCKTRINE_API_URL = "https://docktrine.example.com"
+$env:DOCKTRINE_API_KEY = "<your key>"
+```
+
+`setx` instead of `$env:` keeps them for new windows. The binaries are at
+`/cli/docktrine-windows-amd64.exe` and `/cli/docktrine-windows-arm64.exe`.
+Commands that build images need Docker Desktop, and `docktrine init` reads
+the branch from Git, as on other systems.
 
 ## Versions and updates
 
@@ -37,7 +60,9 @@ docktrine update --check  # only say whether they differ
 
 `update` downloads next to the current binary and swaps it in at once. If the
 binary's directory isn't writable (`/usr/local/bin`, say), it tells you to
-run it with `sudo`.
+run it with `sudo`. On Windows, which can't overwrite a running program, the
+old binary is moved aside to `docktrine.exe.old` and deleted the next time
+the CLI runs.
 
 Every API response carries the server's version in an `X-Docktrine-Version`
 header, and `GET /api/version` returns it with the oldest CLI the server

@@ -19,6 +19,7 @@ func cliApp(dir string) *fiber.App {
 	app := fiber.New()
 	cli := NewCLIFiles(dir)
 	app.Get("/cli.sh", cli.InstallScript)
+	app.Get("/cli.ps1", cli.InstallPowerShell)
 	app.Get("/cli/:file", cli.Binary)
 	app.Get("/api/version", GetVersion)
 	return app
@@ -76,8 +77,27 @@ func TestCLIBinary(t *testing.T) {
 		t.Errorf("missing binary: %d %q", status, body)
 	}
 
+	// Windows builds are .exe, and download as docktrine.exe
+	exe := []byte("MZ fake windows binary")
+	if err := os.WriteFile(filepath.Join(dir, "docktrine-windows-arm64.exe"), exe, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	status, body, header = cliGet(t, app, "/cli/docktrine-windows-arm64.exe")
+	if status != 200 || body != string(exe) {
+		t.Fatalf("windows: got %d %q", status, body)
+	}
+	if got := header["Content-Disposition"]; len(got) != 1 || !strings.Contains(got[0], `"docktrine.exe"`) {
+		t.Errorf("windows download name %v", got)
+	}
+	exeSum := sha256.Sum256(exe)
+	status, body, _ = cliGet(t, app, "/cli/checksums.txt")
+	if status != 200 || !strings.Contains(body, hex.EncodeToString(exeSum[:])+"  docktrine-windows-arm64.exe\n") {
+		t.Errorf("checksums with windows: %d %q", status, body)
+	}
+
 	for _, path := range []string{
 		"/cli/docktrine-windows-amd64",
+		"/cli/docktrine-linux-amd64.exe",
 		"/cli/..%2Fsecret.key",
 		"/cli/..%2f..%2fetc%2fpasswd",
 		"/cli/docktrine-linux-amd64.sig",
@@ -120,6 +140,26 @@ func TestCLIInstallScript(t *testing.T) {
 	}
 	if !strings.HasPrefix(body, "#!/bin/sh") {
 		t.Errorf("not a script")
+	}
+}
+
+func TestCLIInstallPowerShell(t *testing.T) {
+	app := cliApp(t.TempDir())
+
+	t.Setenv("DOCKTRINE_URL", "https://docktrine.example.com/")
+	_, body, _ := cliGet(t, app, "/cli.ps1")
+	if !strings.Contains(body, "\n\t$DocktrineUrl = 'https://docktrine.example.com'\n") {
+		t.Errorf("$DocktrineUrl not filled in")
+	}
+
+	// Nothing that could break out of the quotes
+	t.Setenv("DOCKTRINE_URL", "")
+	_, body, _ = cliGet(t, app, "/cli.ps1", "X-Forwarded-Host", "evil';rm -rf ~;'")
+	if !strings.Contains(body, "\n\t$DocktrineUrl = ''\n") {
+		t.Errorf("bad host was filled in")
+	}
+	if got := psQuote("it's"); got != "'it''s'" {
+		t.Errorf("psQuote: %s", got)
 	}
 }
 

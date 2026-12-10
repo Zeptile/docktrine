@@ -43,13 +43,16 @@ build_local() {
 
 build_cli() {
 	mkdir -p dist
-	# The CLI has no cgo dependencies, so it cross-compiles anywhere
-	for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do
+	# The CLI has no cgo dependencies, so it cross-compiles anywhere. Windows
+	# builds end in .exe, which the server serves and the installers expect
+	for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do
 		os=${target%/*}
 		arch=${target#*/}
+		ext=""
+		[ "$os" = windows ] && ext=".exe"
 		echo "Building CLI $VERSION for $os/$arch..."
 		CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath -ldflags="-s -w $LDFLAGS" \
-			-o "dist/docktrine-$os-$arch" ./cmd/cli
+			-o "dist/docktrine-$os-$arch$ext" ./cmd/cli
 	done
 	# checksums.txt sits beside the binaries so `sha256sum -c` verifies them
 	(

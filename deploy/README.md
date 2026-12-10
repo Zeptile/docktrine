@@ -90,6 +90,7 @@ Then:
    (see [Users and API keys](#users-and-api-keys)). Once the key is saved
    somewhere safe, delete `data/initial-api-key`.
 3. **Install the CLI**: `curl -fsSL https://docktrine.example.com/cli.sh | sh`
+   (on Windows, in PowerShell: `irm https://docktrine.example.com/cli.ps1 | iex`)
 4. **[Add nodes](#add-nodes).**
 
 ## Manual setup

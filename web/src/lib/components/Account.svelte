@@ -45,7 +45,10 @@
 
   // The CLI comes from this server, so it's always the same version
   const origin = window.location.origin;
-  const cliCommand = `curl -fsSL ${origin}/cli.sh | sh`;
+  let cliWindows = $state(/Windows/i.test(navigator.userAgent));
+  const cliCommand = $derived(
+    cliWindows ? `irm ${origin}/cli.ps1 | iex` : `curl -fsSL ${origin}/cli.sh | sh`,
+  );
   let serverVersion = $state("");
   let cliCopied = $state(false);
 
@@ -367,10 +370,22 @@
     <div>
       <h2 class="section-title">Command line</h2>
       <p class="text-sm text-muted-foreground mt-1">
-        The <code>docktrine</code> CLI for macOS and Linux, the same version as this server{serverVersion ? ` (${serverVersion})` : ""}.
+        The <code>docktrine</code> CLI for macOS, Linux and Windows, the same version as this server{serverVersion ? ` (${serverVersion})` : ""}.
       </p>
     </div>
     <div class="min-w-0 space-y-3 max-w-2xl">
+      <div class="inline-flex rounded-md border p-0.5 text-sm" role="group" aria-label="Operating system">
+        <button
+          type="button"
+          class="px-3 py-1 rounded {cliWindows ? 'text-muted-foreground' : 'bg-muted font-medium'}"
+          aria-pressed={!cliWindows}
+          onclick={() => (cliWindows = false)}>macOS / Linux</button>
+        <button
+          type="button"
+          class="px-3 py-1 rounded {cliWindows ? 'bg-muted font-medium' : 'text-muted-foreground'}"
+          aria-pressed={cliWindows}
+          onclick={() => (cliWindows = true)}>Windows</button>
+      </div>
       <div class="flex flex-wrap gap-2">
         <input
           readonly
@@ -384,10 +399,15 @@
         </Button>
       </div>
       <p class="text-sm text-muted-foreground">
-        Run it in a terminal, then point the CLI at this server with a key from above:
+        Run it in {cliWindows ? "PowerShell" : "a terminal"}, then point the CLI at this server with a key from above:
       </p>
-      <pre class="terminal rounded-md px-5 py-4 text-[13px] overflow-x-auto">export DOCKTRINE_API_URL={origin}
+      {#if cliWindows}
+        <pre class="terminal rounded-md px-5 py-4 text-[13px] overflow-x-auto">$env:DOCKTRINE_API_URL = "{origin}"
+$env:DOCKTRINE_API_KEY = "&lt;your key&gt;"</pre>
+      {:else}
+        <pre class="terminal rounded-md px-5 py-4 text-[13px] overflow-x-auto">export DOCKTRINE_API_URL={origin}
 export DOCKTRINE_API_KEY=&lt;your key&gt;</pre>
+      {/if}
       <p class="hint mt-0">
         When this server is upgraded, <code>docktrine update</code> brings the CLI along.
       </p>

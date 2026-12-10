@@ -206,11 +206,13 @@ func main() {
 	app.Get("/api/join/:token", handler.JoinInfo)
 	app.Post("/api/join/:token", handler.Join)
 
-	// The CLI, built with the server so they always match, and the script
-	// that installs it: `curl -fsSL <url>/cli.sh | sh`. The version is in
-	// every response's header anyway, so it needs no key either.
+	// The CLI, built with the server so they always match, and the scripts
+	// that install it: `curl -fsSL <url>/cli.sh | sh`, or `irm <url>/cli.ps1
+	// | iex` on Windows. The version is in every response's header anyway,
+	// so it needs no key either.
 	cli := handlers.NewCLIFiles(handlers.CLIDir())
 	app.Get("/cli.sh", cli.InstallScript)
+	app.Get("/cli.ps1", cli.InstallPowerShell)
 	app.Get("/cli/:file", cli.Binary)
 	app.Get("/api/version", handlers.GetVersion)
 
