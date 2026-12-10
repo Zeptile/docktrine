@@ -49,7 +49,7 @@
   );
   let selected = $derived(roles.find((r) => r.name === role));
   let narrowAdmin = $derived(
-    kind !== "global" && !!selected?.permissions.some((p) => ["users.manage", "keys.manage", "audit.view"].includes(p))
+    kind !== "global" && !!selected?.permissions.some((p) => ["users.manage", "keys.manage", "audit.view", "import.run"].includes(p))
   );
 
   async function submit(e: SubmitEvent) {

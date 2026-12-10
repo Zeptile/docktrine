@@ -1,0 +1,4112 @@
+{
+ "/api/endpoints": [
+  {
+   "Agent": {},
+   "AzureCredentials": {
+    "ApplicationID": "",
+    "AuthenticationKey": "",
+    "TenantID": ""
+   },
+   "ComposeSyntaxMaxVersion": "3.9",
+   "ContainerEngine": "",
+   "Edge": {
+    "AsyncMode": false,
+    "CommandInterval": 0,
+    "PingInterval": 0,
+    "SnapshotInterval": 0
+   },
+   "EdgeCheckinInterval": 5,
+   "EdgeKey": "",
+   "GroupId": 1,
+   "Heartbeat": false,
+   "Id": 1,
+   "Kubernetes": {
+    "Configuration": {
+     "AllowNoneIngressClass": false,
+     "EnableResourceOverCommit": true,
+     "IngressAvailabilityPerNamespace": false,
+     "ResourceOverCommitPercentage": 0,
+     "RestrictDefaultNamespace": false,
+     "UseLoadBalancer": false,
+     "UseServerMetrics": false
+    },
+    "Flags": {
+     "IsServerIngressClassDetected": false,
+     "IsServerMetricsDetected": false,
+     "IsServerStorageDetected": false
+    }
+   },
+   "LastCheckInDate": 0,
+   "Name": "local",
+   "PostInitMigrations": {
+    "MigrateGPUs": false,
+    "MigrateIngresses": false,
+    "MigrateRegistrySASecrets": false
+   },
+   "PublicURL": "",
+   "SecuritySettings": {
+    "allowBindMountsForRegularUsers": false,
+    "allowContainerCapabilitiesForRegularUsers": false,
+    "allowDeviceMappingForRegularUsers": false,
+    "allowHostNamespaceForRegularUsers": false,
+    "allowPrivilegedModeForRegularUsers": false,
+    "allowSecurityOptForRegularUsers": false,
+    "allowStackManagementForRegularUsers": true,
+    "allowSysctlSettingForRegularUsers": false,
+    "allowVolumeBrowserForRegularUsers": false,
+    "enableHostManagementFeatures": false
+   },
+   "Snapshots": [
+    {
+     "ContainerCount": 9,
+     "DockerSnapshotRaw": {
+      "Info": {
+       "Architecture": "",
+       "CDISpecDirs": null,
+       "CPUSet": false,
+       "CPUShares": false,
+       "CgroupDriver": "",
+       "ContainerdCommit": {
+        "ID": ""
+       },
+       "Containers": 0,
+       "ContainersPaused": 0,
+       "ContainersRunning": 0,
+       "ContainersStopped": 0,
+       "CpuCfsPeriod": false,
+       "CpuCfsQuota": false,
+       "Debug": false,
+       "DefaultRuntime": "",
+       "DockerRootDir": "",
+       "Driver": "",
+       "DriverStatus": null,
+       "ExperimentalBuild": false,
+       "GenericResources": null,
+       "HttpProxy": "",
+       "HttpsProxy": "",
+       "ID": "",
+       "IPv4Forwarding": false,
+       "Images": 0,
+       "IndexServerAddress": "",
+       "InitBinary": "",
+       "InitCommit": {
+        "ID": ""
+       },
+       "Isolation": "",
+       "KernelVersion": "",
+       "Labels": null,
+       "LiveRestoreEnabled": false,
+       "LoggingDriver": "",
+       "MemTotal": 0,
+       "MemoryLimit": false,
+       "NCPU": 0,
+       "NEventsListener": 0,
+       "NFd": 0,
+       "NGoroutines": 0,
+       "Name": "",
+       "NoProxy": "",
+       "OSType": "",
+       "OSVersion": "",
+       "OomKillDisable": false,
+       "OperatingSystem": "",
+       "PidsLimit": false,
+       "Plugins": {
+        "Authorization": null,
+        "Log": null,
+        "Network": null,
+        "Volume": null
+       },
+       "RegistryConfig": null,
+       "RuncCommit": {
+        "ID": ""
+       },
+       "Runtimes": null,
+       "SecurityOptions": null,
+       "ServerVersion": "",
+       "SwapLimit": false,
+       "Swarm": {
+        "ControlAvailable": false,
+        "Error": "",
+        "LocalNodeState": "",
+        "NodeAddr": "",
+        "NodeID": "",
+        "RemoteManagers": null
+       },
+       "SystemTime": "",
+       "Warnings": null
+      },
+      "Version": {
+       "ApiVersion": "",
+       "Arch": "",
+       "GitCommit": "",
+       "GoVersion": "",
+       "Os": "",
+       "Platform": {
+        "Name": ""
+       },
+       "Version": ""
+      },
+      "Volumes": {
+       "Volumes": null,
+       "Warnings": null
+      }
+     },
+     "DockerVersion": "29.10.1",
+     "GpuUseAll": false,
+     "HealthyContainerCount": 0,
+     "ImageCount": 11,
+     "IsPodman": false,
+     "NodeCount": 1,
+     "RunningContainerCount": 9,
+     "ServiceCount": 0,
+     "StackCount": 2,
+     "StoppedContainerCount": 0,
+     "Swarm": false,
+     "Time": 1796869911,
+     "TotalCPU": 10,
+     "TotalMemory": 33158004736,
+     "UnhealthyContainerCount": 0,
+     "VolumeCount": 10
+    }
+   ],
+   "Status": 1,
+   "TLSConfig": {
+    "TLS": false,
+    "TLSSkipVerify": false
+   },
+   "Type": 1,
+   "URL": "unix:///var/run/docker.sock"
+  }
+ ],
+ "/api/endpoints/1/docker/containers/1e906580d5a1c85d0a18a648a9419597a6596c6f7f61419c0d27f47d60569ebb/json": {
+  "AppArmorProfile": "docker-default",
+  "Args": [
+   "nginx",
+   "-g",
+   "daemon off;"
+  ],
+  "Config": {
+   "AttachStderr": false,
+   "AttachStdin": false,
+   "AttachStdout": false,
+   "Cmd": [
+    "nginx",
+    "-g",
+    "daemon off;"
+   ],
+   "Domainname": "",
+   "Entrypoint": [
+    "/docker-entrypoint.sh"
+   ],
+   "Env": [
+    "SITE_NAME=solo",
+    "API_TOKEN=tok-abc-123",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "NGINX_VERSION=1.27.5",
+    "PKG_RELEASE=1",
+    "DYNPKG_RELEASE=1",
+    "NJS_VERSION=0.8.10",
+    "NJS_RELEASE=1"
+   ],
+   "ExposedPorts": {
+    "80/tcp": {}
+   },
+   "Hostname": "1e906580d5a1",
+   "Image": "nginx:1.27-alpine",
+   "Labels": {
+    "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+   },
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "StopSignal": "SIGQUIT",
+   "Tty": false,
+   "User": "",
+   "Volumes": null,
+   "WorkingDir": "/"
+  },
+  "Created": "2026-12-10T01:27:36.261019949Z",
+  "Driver": "overlayfs",
+  "ExecIDs": null,
+  "HostConfig": {
+   "AutoRemove": false,
+   "Binds": [
+    "pimport-solo-data:/usr/share/nginx/html"
+   ],
+   "BlkioDeviceReadBps": null,
+   "BlkioDeviceReadIOps": null,
+   "BlkioDeviceWriteBps": null,
+   "BlkioDeviceWriteIOps": null,
+   "BlkioWeight": 0,
+   "BlkioWeightDevice": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "Cgroup": "",
+   "CgroupParent": "",
+   "CgroupnsMode": "private",
+   "ConsoleSize": [
+    0,
+    0
+   ],
+   "ContainerIDFile": "",
+   "CpuCount": 0,
+   "CpuPercent": 0,
+   "CpuPeriod": 0,
+   "CpuQuota": 0,
+   "CpuRealtimePeriod": 0,
+   "CpuRealtimeRuntime": 0,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "CpusetMems": "",
+   "DeviceCgroupRules": null,
+   "DeviceRequests": null,
+   "Devices": null,
+   "Dns": null,
+   "DnsOptions": null,
+   "DnsSearch": null,
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "IOMaximumBandwidth": 0,
+   "IOMaximumIOps": 0,
+   "IpcMode": "private",
+   "Isolation": "",
+   "Links": null,
+   "LogConfig": {
+    "Config": {
+     "max-file": "5",
+     "max-size": "10m"
+    },
+    "Type": "json-file"
+   },
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "MemorySwappiness": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomKillDisable": null,
+   "OomScoreAdj": 0,
+   "PidMode": "",
+   "PidsLimit": null,
+   "PortBindings": {
+    "80/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "18082"
+     }
+    ]
+   },
+   "Privileged": false,
+   "PublishAllPorts": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "Runtime": "runc",
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "UTSMode": "",
+   "Ulimits": null,
+   "UsernsMode": "",
+   "VolumeDriver": "",
+   "VolumesFrom": null
+  },
+  "HostnamePath": "/var/lib/docker/containers/1e906580d5a1c85d0a18a648a9419597a6596c6f7f61419c0d27f47d60569ebb/hostname",
+  "HostsPath": "/var/lib/docker/containers/1e906580d5a1c85d0a18a648a9419597a6596c6f7f61419c0d27f47d60569ebb/hosts",
+  "Id": "1e906580d5a1c85d0a18a648a9419597a6596c6f7f61419c0d27f47d60569ebb",
+  "Image": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+  "ImageManifestDescriptor": {
+   "annotations": {
+    "com.docker.official-images.bashbrew.arch": "arm64v8",
+    "org.opencontainers.image.base.digest": "sha256:81c453ddf0370ef54dc7ee207c334df7efa3c452138212eebfe3717f494adc4e",
+    "org.opencontainers.image.base.name": "nginx:1.27.5-alpine-slim",
+    "org.opencontainers.image.created": "2025-04-16T17:07:57Z",
+    "org.opencontainers.image.revision": "eaf8875a1967d24cea6ed8b37109075e39ed9e43",
+    "org.opencontainers.image.source": "https://github.com/nginx/docker-nginx.git#eaf8875a1967d24cea6ed8b37109075e39ed9e43:mainline/alpine",
+    "org.opencontainers.image.url": "https://hub.docker.com/_/nginx",
+    "org.opencontainers.image.version": "1.27.5-alpine"
+   },
+   "digest": "sha256:63ffc0d1f14e4082b832c6a42e606e9a0384a526f16ddd720af7c1f018f2f7c4",
+   "mediaType": "application/vnd.oci.image.manifest.v1+json",
+   "platform": {
+    "architecture": "arm64",
+    "os": "linux",
+    "variant": "v8"
+   },
+   "size": 2497
+  },
+  "LogPath": "/var/lib/docker/containers/1e906580d5a1c85d0a18a648a9419597a6596c6f7f61419c0d27f47d60569ebb/1e906580d5a1c85d0a18a648a9419597a6596c6f7f61419c0d27f47d60569ebb-json.log",
+  "MountLabel": "",
+  "Mounts": [
+   {
+    "Destination": "/usr/share/nginx/html",
+    "Driver": "local",
+    "Mode": "z",
+    "Name": "pimport-solo-data",
+    "Propagation": "",
+    "RW": true,
+    "Source": "/var/lib/docker/volumes/pimport-solo-data/_data",
+    "Type": "volume"
+   }
+  ],
+  "Name": "/pimport-solo",
+  "NetworkSettings": {
+   "Networks": {
+    "bridge": {
+     "Aliases": null,
+     "DNSNames": null,
+     "DriverOpts": null,
+     "EndpointID": "e0c198b7d8d780b6500b0b5e1c464aa1ab75a1c950d9ec8e2d04ba95e8b2b22e",
+     "Gateway": "172.17.0.1",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "GwPriority": 0,
+     "IPAMConfig": null,
+     "IPAddress": "172.17.0.3",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "Links": null,
+     "MacAddress": "72:ef:f1:d0:a0:e7",
+     "NetworkID": "ac656451511539ffa0dab24aee84214619c0d839953109eaeca1736e988ab749"
+    }
+   },
+   "Ports": {
+    "80/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "18082"
+     }
+    ]
+   },
+   "SandboxID": "8ce84c331b5a7f18e7daf7ed592a48b9d67db5b6bc8ef70667b9e23912a0bee5",
+   "SandboxKey": "/var/run/docker/netns/8ce84c331b5a"
+  },
+  "Path": "/docker-entrypoint.sh",
+  "Platform": "linux",
+  "Portainer": {
+   "ResourceControl": {
+    "AdministratorsOnly": false,
+    "Id": 4,
+    "Public": false,
+    "ResourceId": "1e906580d5a1c85d0a18a648a9419597a6596c6f7f61419c0d27f47d60569ebb",
+    "SubResourceIds": [],
+    "System": false,
+    "TeamAccesses": [],
+    "Type": 1,
+    "UserAccesses": [
+     {
+      "AccessLevel": 1,
+      "UserId": 1
+     }
+    ]
+   }
+  },
+  "ProcessLabel": "",
+  "ResolvConfPath": "/var/lib/docker/containers/1e906580d5a1c85d0a18a648a9419597a6596c6f7f61419c0d27f47d60569ebb/resolv.conf",
+  "RestartCount": 0,
+  "State": {
+   "Dead": false,
+   "Error": "",
+   "ExitCode": 0,
+   "FinishedAt": "0001-01-01T00:00:00Z",
+   "OOMKilled": false,
+   "Paused": false,
+   "Pid": 3395818,
+   "Restarting": false,
+   "Running": true,
+   "StartedAt": "2026-12-10T01:27:36.380980005Z",
+   "Status": "running"
+  },
+  "Storage": {
+   "RootFS": {
+    "Snapshot": {
+     "Name": "overlayfs"
+    }
+   }
+  }
+ },
+ "/api/endpoints/1/docker/containers/3844ef873fef48982220dfa96aa6bbaa9f411c885c37dd24dcbe9e024a0dc2a7/json": {
+  "AppArmorProfile": "docker-default",
+  "Args": [
+   "nginx",
+   "-g",
+   "daemon off;"
+  ],
+  "Config": {
+   "AttachStderr": true,
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "Cmd": [
+    "nginx",
+    "-g",
+    "daemon off;"
+   ],
+   "Domainname": "",
+   "Entrypoint": [
+    "/docker-entrypoint.sh"
+   ],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "NGINX_VERSION=1.27.5",
+    "PKG_RELEASE=1",
+    "DYNPKG_RELEASE=1",
+    "NJS_VERSION=0.8.10",
+    "NJS_RELEASE=1"
+   ],
+   "ExposedPorts": {
+    "80/tcp": {}
+   },
+   "Hostname": "3844ef873fef",
+   "Image": "nginx:1.27-alpine",
+   "Labels": {
+    "com.docker.compose.config-hash": "d6f2ded7b3e00c24afc408317587356ab07b08674f6c122fe631aa492e4b2932",
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.image": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "pimport-binds",
+    "com.docker.compose.project.config_files": "/data/compose/2/docker-compose.yml",
+    "com.docker.compose.project.working_dir": "/data/compose/2",
+    "com.docker.compose.service": "files",
+    "com.docker.compose.version": "",
+    "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+   },
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "StopSignal": "SIGQUIT",
+   "Tty": false,
+   "User": "",
+   "Volumes": null,
+   "WorkingDir": "/"
+  },
+  "Created": "2026-12-10T01:27:36.925328805Z",
+  "Driver": "overlayfs",
+  "ExecIDs": null,
+  "HostConfig": {
+   "AutoRemove": false,
+   "Binds": [
+    "/srv/pimport/bind-data:/usr/share/nginx/html:ro"
+   ],
+   "BlkioDeviceReadBps": null,
+   "BlkioDeviceReadIOps": null,
+   "BlkioDeviceWriteBps": null,
+   "BlkioDeviceWriteIOps": null,
+   "BlkioWeight": 0,
+   "BlkioWeightDevice": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "Cgroup": "",
+   "CgroupParent": "",
+   "CgroupnsMode": "private",
+   "ConsoleSize": [
+    0,
+    0
+   ],
+   "ContainerIDFile": "",
+   "CpuCount": 0,
+   "CpuPercent": 0,
+   "CpuPeriod": 0,
+   "CpuQuota": 0,
+   "CpuRealtimePeriod": 0,
+   "CpuRealtimeRuntime": 0,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "CpusetMems": "",
+   "DeviceCgroupRules": null,
+   "DeviceRequests": null,
+   "Devices": null,
+   "Dns": null,
+   "DnsOptions": null,
+   "DnsSearch": null,
+   "ExtraHosts": [],
+   "GroupAdd": null,
+   "IOMaximumBandwidth": 0,
+   "IOMaximumIOps": 0,
+   "IpcMode": "private",
+   "Isolation": "",
+   "Links": null,
+   "LogConfig": {
+    "Config": {
+     "max-file": "5",
+     "max-size": "10m"
+    },
+    "Type": "json-file"
+   },
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "MemorySwappiness": null,
+   "NanoCpus": 0,
+   "NetworkMode": "pimport-binds_default",
+   "OomKillDisable": null,
+   "OomScoreAdj": 0,
+   "PidMode": "",
+   "PidsLimit": null,
+   "PortBindings": {
+    "80/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "18083"
+     }
+    ]
+   },
+   "Privileged": false,
+   "PublishAllPorts": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "Runtime": "runc",
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "UTSMode": "",
+   "Ulimits": null,
+   "UsernsMode": "",
+   "VolumeDriver": "",
+   "VolumesFrom": null
+  },
+  "HostnamePath": "/var/lib/docker/containers/3844ef873fef48982220dfa96aa6bbaa9f411c885c37dd24dcbe9e024a0dc2a7/hostname",
+  "HostsPath": "/var/lib/docker/containers/3844ef873fef48982220dfa96aa6bbaa9f411c885c37dd24dcbe9e024a0dc2a7/hosts",
+  "Id": "3844ef873fef48982220dfa96aa6bbaa9f411c885c37dd24dcbe9e024a0dc2a7",
+  "Image": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+  "ImageManifestDescriptor": {
+   "annotations": {
+    "com.docker.official-images.bashbrew.arch": "arm64v8",
+    "org.opencontainers.image.base.digest": "sha256:81c453ddf0370ef54dc7ee207c334df7efa3c452138212eebfe3717f494adc4e",
+    "org.opencontainers.image.base.name": "nginx:1.27.5-alpine-slim",
+    "org.opencontainers.image.created": "2025-04-16T17:07:57Z",
+    "org.opencontainers.image.revision": "eaf8875a1967d24cea6ed8b37109075e39ed9e43",
+    "org.opencontainers.image.source": "https://github.com/nginx/docker-nginx.git#eaf8875a1967d24cea6ed8b37109075e39ed9e43:mainline/alpine",
+    "org.opencontainers.image.url": "https://hub.docker.com/_/nginx",
+    "org.opencontainers.image.version": "1.27.5-alpine"
+   },
+   "digest": "sha256:63ffc0d1f14e4082b832c6a42e606e9a0384a526f16ddd720af7c1f018f2f7c4",
+   "mediaType": "application/vnd.oci.image.manifest.v1+json",
+   "platform": {
+    "architecture": "arm64",
+    "os": "linux",
+    "variant": "v8"
+   },
+   "size": 2497
+  },
+  "LogPath": "/var/lib/docker/containers/3844ef873fef48982220dfa96aa6bbaa9f411c885c37dd24dcbe9e024a0dc2a7/3844ef873fef48982220dfa96aa6bbaa9f411c885c37dd24dcbe9e024a0dc2a7-json.log",
+  "MountLabel": "",
+  "Mounts": [
+   {
+    "Destination": "/usr/share/nginx/html",
+    "Mode": "ro",
+    "Propagation": "rprivate",
+    "RW": false,
+    "Source": "/srv/pimport/bind-data",
+    "Type": "bind"
+   }
+  ],
+  "Name": "/pimport-binds-files-1",
+  "NetworkSettings": {
+   "Networks": {
+    "pimport-binds_default": {
+     "Aliases": [
+      "pimport-binds-files-1",
+      "files"
+     ],
+     "DNSNames": [
+      "pimport-binds-files-1",
+      "files",
+      "3844ef873fef"
+     ],
+     "DriverOpts": null,
+     "EndpointID": "695013afeeceff7266ac3182026aaf5946063e4cd57bfc3e60f3eba341d50cf7",
+     "Gateway": "172.20.0.1",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "GwPriority": 0,
+     "IPAMConfig": null,
+     "IPAddress": "172.20.0.2",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "Links": null,
+     "MacAddress": "2e:72:f6:17:21:24",
+     "NetworkID": "7a632ac9a4de416b74c38333cbadf811c1ba7104eb28278458481305fba7b193"
+    }
+   },
+   "Ports": {
+    "80/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "18083"
+     }
+    ]
+   },
+   "SandboxID": "137066f6553313207d1fe5cb9c75e9564025a23d12c35695b760ac953d47e9a9",
+   "SandboxKey": "/var/run/docker/netns/137066f65533"
+  },
+  "Path": "/docker-entrypoint.sh",
+  "Platform": "linux",
+  "Portainer": {
+   "ResourceControl": {
+    "AdministratorsOnly": true,
+    "Id": 2,
+    "Public": false,
+    "ResourceId": "1_pimport-binds",
+    "SubResourceIds": [],
+    "System": false,
+    "TeamAccesses": [],
+    "Type": 6,
+    "UserAccesses": []
+   }
+  },
+  "ProcessLabel": "",
+  "ResolvConfPath": "/var/lib/docker/containers/3844ef873fef48982220dfa96aa6bbaa9f411c885c37dd24dcbe9e024a0dc2a7/resolv.conf",
+  "RestartCount": 0,
+  "State": {
+   "Dead": false,
+   "Error": "",
+   "ExitCode": 0,
+   "FinishedAt": "0001-01-01T00:00:00Z",
+   "OOMKilled": false,
+   "Paused": false,
+   "Pid": 3396369,
+   "Restarting": false,
+   "Running": true,
+   "StartedAt": "2026-12-10T01:27:36.986470044Z",
+   "Status": "running"
+  },
+  "Storage": {
+   "RootFS": {
+    "Snapshot": {
+     "Name": "overlayfs"
+    }
+   }
+  }
+ },
+ "/api/endpoints/1/docker/containers/3b0040d45c7e590566a4b11c3c26b912e6e5ccb08fc66a5b619f2b73a95d2c93/json": {
+  "AppArmorProfile": "docker-default",
+  "Args": [
+   "nginx",
+   "-g",
+   "daemon off;"
+  ],
+  "Config": {
+   "AttachStderr": true,
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "Cmd": [
+    "nginx",
+    "-g",
+    "daemon off;"
+   ],
+   "Domainname": "",
+   "Entrypoint": [
+    "/docker-entrypoint.sh"
+   ],
+   "Env": [
+    "VIRTUAL_PORT=80",
+    "APP_MODE=production",
+    "VIRTUAL_HOST=shop.pimport.test",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "NGINX_VERSION=1.27.5",
+    "PKG_RELEASE=1",
+    "DYNPKG_RELEASE=1",
+    "NJS_VERSION=0.8.10",
+    "NJS_RELEASE=1"
+   ],
+   "ExposedPorts": {
+    "80/tcp": {}
+   },
+   "Hostname": "3b0040d45c7e",
+   "Image": "nginx:1.27-alpine",
+   "Labels": {
+    "com.docker.compose.config-hash": "c8228f8d9799444850e85cc473cea6fb995e6b4da032e6dd29eab43e99cdcb35",
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "db:service_started:false",
+    "com.docker.compose.image": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "pimport-app",
+    "com.docker.compose.project.config_files": "/data/compose/1/docker-compose.yml",
+    "com.docker.compose.project.working_dir": "/data/compose/1",
+    "com.docker.compose.service": "web",
+    "com.docker.compose.version": "",
+    "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>",
+    "traefik.enable": "true",
+    "traefik.http.routers.shop.rule": "Host(`shop.pimport.test`) || Host(`www.shop.pimport.test`)",
+    "traefik.http.services.shop.loadbalancer.server.port": "80"
+   },
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "StopSignal": "SIGQUIT",
+   "Tty": false,
+   "User": "",
+   "Volumes": null,
+   "WorkingDir": "/"
+  },
+  "Created": "2026-12-10T01:27:36.472215549Z",
+  "Driver": "overlayfs",
+  "ExecIDs": null,
+  "HostConfig": {
+   "AutoRemove": false,
+   "Binds": [
+    "pimport-app_content:/usr/share/nginx/html:rw"
+   ],
+   "BlkioDeviceReadBps": null,
+   "BlkioDeviceReadIOps": null,
+   "BlkioDeviceWriteBps": null,
+   "BlkioDeviceWriteIOps": null,
+   "BlkioWeight": 0,
+   "BlkioWeightDevice": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "Cgroup": "",
+   "CgroupParent": "",
+   "CgroupnsMode": "private",
+   "ConsoleSize": [
+    0,
+    0
+   ],
+   "ContainerIDFile": "",
+   "CpuCount": 0,
+   "CpuPercent": 0,
+   "CpuPeriod": 0,
+   "CpuQuota": 0,
+   "CpuRealtimePeriod": 0,
+   "CpuRealtimeRuntime": 0,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "CpusetMems": "",
+   "DeviceCgroupRules": null,
+   "DeviceRequests": null,
+   "Devices": null,
+   "Dns": null,
+   "DnsOptions": null,
+   "DnsSearch": null,
+   "ExtraHosts": [],
+   "GroupAdd": null,
+   "IOMaximumBandwidth": 0,
+   "IOMaximumIOps": 0,
+   "IpcMode": "private",
+   "Isolation": "",
+   "Links": null,
+   "LogConfig": {
+    "Config": {
+     "max-file": "5",
+     "max-size": "10m"
+    },
+    "Type": "json-file"
+   },
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "MemorySwappiness": null,
+   "NanoCpus": 0,
+   "NetworkMode": "pimport-app_default",
+   "OomKillDisable": null,
+   "OomScoreAdj": 0,
+   "PidMode": "",
+   "PidsLimit": null,
+   "PortBindings": {
+    "80/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "18081"
+     }
+    ]
+   },
+   "Privileged": false,
+   "PublishAllPorts": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "Runtime": "runc",
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "UTSMode": "",
+   "Ulimits": null,
+   "UsernsMode": "",
+   "VolumeDriver": "",
+   "VolumesFrom": null
+  },
+  "HostnamePath": "/var/lib/docker/containers/3b0040d45c7e590566a4b11c3c26b912e6e5ccb08fc66a5b619f2b73a95d2c93/hostname",
+  "HostsPath": "/var/lib/docker/containers/3b0040d45c7e590566a4b11c3c26b912e6e5ccb08fc66a5b619f2b73a95d2c93/hosts",
+  "Id": "3b0040d45c7e590566a4b11c3c26b912e6e5ccb08fc66a5b619f2b73a95d2c93",
+  "Image": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+  "ImageManifestDescriptor": {
+   "annotations": {
+    "com.docker.official-images.bashbrew.arch": "arm64v8",
+    "org.opencontainers.image.base.digest": "sha256:81c453ddf0370ef54dc7ee207c334df7efa3c452138212eebfe3717f494adc4e",
+    "org.opencontainers.image.base.name": "nginx:1.27.5-alpine-slim",
+    "org.opencontainers.image.created": "2025-04-16T17:07:57Z",
+    "org.opencontainers.image.revision": "eaf8875a1967d24cea6ed8b37109075e39ed9e43",
+    "org.opencontainers.image.source": "https://github.com/nginx/docker-nginx.git#eaf8875a1967d24cea6ed8b37109075e39ed9e43:mainline/alpine",
+    "org.opencontainers.image.url": "https://hub.docker.com/_/nginx",
+    "org.opencontainers.image.version": "1.27.5-alpine"
+   },
+   "digest": "sha256:63ffc0d1f14e4082b832c6a42e606e9a0384a526f16ddd720af7c1f018f2f7c4",
+   "mediaType": "application/vnd.oci.image.manifest.v1+json",
+   "platform": {
+    "architecture": "arm64",
+    "os": "linux",
+    "variant": "v8"
+   },
+   "size": 2497
+  },
+  "LogPath": "/var/lib/docker/containers/3b0040d45c7e590566a4b11c3c26b912e6e5ccb08fc66a5b619f2b73a95d2c93/3b0040d45c7e590566a4b11c3c26b912e6e5ccb08fc66a5b619f2b73a95d2c93-json.log",
+  "MountLabel": "",
+  "Mounts": [
+   {
+    "Destination": "/usr/share/nginx/html",
+    "Driver": "local",
+    "Mode": "rw",
+    "Name": "pimport-app_content",
+    "Propagation": "",
+    "RW": true,
+    "Source": "/var/lib/docker/volumes/pimport-app_content/_data",
+    "Type": "volume"
+   }
+  ],
+  "Name": "/pimport-app-web-1",
+  "NetworkSettings": {
+   "Networks": {
+    "pimport-app_default": {
+     "Aliases": [
+      "pimport-app-web-1",
+      "web"
+     ],
+     "DNSNames": [
+      "pimport-app-web-1",
+      "web",
+      "3b0040d45c7e"
+     ],
+     "DriverOpts": null,
+     "EndpointID": "03c2a6d80be7737b0042b9128dc95cb6fa987c9d345c4d75fd84354cdce9f098",
+     "Gateway": "172.19.0.1",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "GwPriority": 0,
+     "IPAMConfig": null,
+     "IPAddress": "172.19.0.4",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "Links": null,
+     "MacAddress": "da:97:ee:fa:79:34",
+     "NetworkID": "b1fa7ef82cd60c9aecb58fb4c0e25919c1d654770a4a3c8c9650ade04878946e"
+    }
+   },
+   "Ports": {
+    "80/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "18081"
+     }
+    ]
+   },
+   "SandboxID": "bc5fd4e4877eb37a7d81eb3bd1a88283b2e65bf972302c2b5d7dbaf0000a943e",
+   "SandboxKey": "/var/run/docker/netns/bc5fd4e4877e"
+  },
+  "Path": "/docker-entrypoint.sh",
+  "Platform": "linux",
+  "Portainer": {
+   "ResourceControl": {
+    "AdministratorsOnly": true,
+    "Id": 1,
+    "Public": false,
+    "ResourceId": "1_pimport-app",
+    "SubResourceIds": [],
+    "System": false,
+    "TeamAccesses": [],
+    "Type": 6,
+    "UserAccesses": []
+   }
+  },
+  "ProcessLabel": "",
+  "ResolvConfPath": "/var/lib/docker/containers/3b0040d45c7e590566a4b11c3c26b912e6e5ccb08fc66a5b619f2b73a95d2c93/resolv.conf",
+  "RestartCount": 0,
+  "State": {
+   "Dead": false,
+   "Error": "",
+   "ExitCode": 0,
+   "FinishedAt": "0001-01-01T00:00:00Z",
+   "OOMKilled": false,
+   "Paused": false,
+   "Pid": 3396145,
+   "Restarting": false,
+   "Running": true,
+   "StartedAt": "2026-12-10T01:27:36.65713685Z",
+   "Status": "running"
+  },
+  "Storage": {
+   "RootFS": {
+    "Snapshot": {
+     "Name": "overlayfs"
+    }
+   }
+  }
+ },
+ "/api/endpoints/1/docker/containers/4e160ddfb7467a6f7003074ae2bd697767907e61387ef5d9ce553987d9f09a15/json": {
+  "AppArmorProfile": "docker-default",
+  "Args": [
+   "redis-server"
+  ],
+  "Config": {
+   "AttachStderr": true,
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "Cmd": [
+    "redis-server"
+   ],
+   "Domainname": "",
+   "Entrypoint": [
+    "docker-entrypoint.sh"
+   ],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "REDIS_VERSION=7.4.12"
+   ],
+   "ExposedPorts": {
+    "6379/tcp": {}
+   },
+   "Hostname": "4e160ddfb746",
+   "Image": "redis:7-alpine",
+   "Labels": {
+    "com.docker.compose.config-hash": "252a2ad98f8c3737e2403678a6eaa90f8f1585fccb1507d52171e79a44709249",
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.image": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "pimport-app",
+    "com.docker.compose.project.config_files": "/data/compose/1/docker-compose.yml",
+    "com.docker.compose.project.working_dir": "/data/compose/1",
+    "com.docker.compose.service": "cache",
+    "com.docker.compose.version": ""
+   },
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Tty": false,
+   "User": "",
+   "Volumes": {
+    "/data": {}
+   },
+   "WorkingDir": "/data"
+  },
+  "Created": "2026-12-10T01:27:36.384447511Z",
+  "Driver": "overlayfs",
+  "ExecIDs": null,
+  "HostConfig": {
+   "AutoRemove": false,
+   "Binds": null,
+   "BlkioDeviceReadBps": null,
+   "BlkioDeviceReadIOps": null,
+   "BlkioDeviceWriteBps": null,
+   "BlkioDeviceWriteIOps": null,
+   "BlkioWeight": 0,
+   "BlkioWeightDevice": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "Cgroup": "",
+   "CgroupParent": "",
+   "CgroupnsMode": "private",
+   "ConsoleSize": [
+    0,
+    0
+   ],
+   "ContainerIDFile": "",
+   "CpuCount": 0,
+   "CpuPercent": 0,
+   "CpuPeriod": 0,
+   "CpuQuota": 0,
+   "CpuRealtimePeriod": 0,
+   "CpuRealtimeRuntime": 0,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "CpusetMems": "",
+   "DeviceCgroupRules": null,
+   "DeviceRequests": null,
+   "Devices": null,
+   "Dns": null,
+   "DnsOptions": null,
+   "DnsSearch": null,
+   "ExtraHosts": [],
+   "GroupAdd": null,
+   "IOMaximumBandwidth": 0,
+   "IOMaximumIOps": 0,
+   "IpcMode": "private",
+   "Isolation": "",
+   "Links": null,
+   "LogConfig": {
+    "Config": {
+     "max-file": "5",
+     "max-size": "10m"
+    },
+    "Type": "json-file"
+   },
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "MemorySwappiness": null,
+   "NanoCpus": 0,
+   "NetworkMode": "pimport-app_default",
+   "OomKillDisable": null,
+   "OomScoreAdj": 0,
+   "PidMode": "",
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "PublishAllPorts": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "Runtime": "runc",
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "UTSMode": "",
+   "Ulimits": null,
+   "UsernsMode": "",
+   "VolumeDriver": "",
+   "VolumesFrom": null
+  },
+  "HostnamePath": "/var/lib/docker/containers/4e160ddfb7467a6f7003074ae2bd697767907e61387ef5d9ce553987d9f09a15/hostname",
+  "HostsPath": "/var/lib/docker/containers/4e160ddfb7467a6f7003074ae2bd697767907e61387ef5d9ce553987d9f09a15/hosts",
+  "Id": "4e160ddfb7467a6f7003074ae2bd697767907e61387ef5d9ce553987d9f09a15",
+  "Image": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+  "ImageManifestDescriptor": {
+   "annotations": {
+    "com.docker.official-images.bashbrew.arch": "arm64v8",
+    "org.opencontainers.image.base.digest": "sha256:e233f2058b0628266762f745a2c17e623b418e0090f47d223909d1f9a7d4367e",
+    "org.opencontainers.image.base.name": "alpine:3.22",
+    "org.opencontainers.image.created": "2026-11-09T20:08:20Z",
+    "org.opencontainers.image.revision": "346d38e447b5f2266de15081b60f952448c93594",
+    "org.opencontainers.image.source": "https://github.com/redis/docker-library-redis.git#346d38e447b5f2266de15081b60f952448c93594:alpine",
+    "org.opencontainers.image.url": "https://hub.docker.com/_/redis",
+    "org.opencontainers.image.version": "7.4.12-alpine"
+   },
+   "digest": "sha256:52d1ea8a654b10f06af3ecda4e9dbcd035c7868b5c49ee7975de917f81de13db",
+   "mediaType": "application/vnd.oci.image.manifest.v1+json",
+   "platform": {
+    "architecture": "arm64",
+    "os": "linux",
+    "variant": "v8"
+   },
+   "size": 2290
+  },
+  "LogPath": "/var/lib/docker/containers/4e160ddfb7467a6f7003074ae2bd697767907e61387ef5d9ce553987d9f09a15/4e160ddfb7467a6f7003074ae2bd697767907e61387ef5d9ce553987d9f09a15-json.log",
+  "MountLabel": "",
+  "Mounts": [
+   {
+    "Destination": "/data",
+    "Driver": "local",
+    "Mode": "",
+    "Name": "bdd624bb8a4f11c78a2d8c4a3d81be83cbdca0ba68ea8069dbd4ce4bb1b24af8",
+    "Propagation": "",
+    "RW": true,
+    "Source": "/var/lib/docker/volumes/bdd624bb8a4f11c78a2d8c4a3d81be83cbdca0ba68ea8069dbd4ce4bb1b24af8/_data",
+    "Type": "volume"
+   }
+  ],
+  "Name": "/pimport-app-cache-1",
+  "NetworkSettings": {
+   "Networks": {
+    "pimport-app_default": {
+     "Aliases": [
+      "pimport-app-cache-1",
+      "cache"
+     ],
+     "DNSNames": [
+      "pimport-app-cache-1",
+      "cache",
+      "4e160ddfb746"
+     ],
+     "DriverOpts": null,
+     "EndpointID": "16470756b7af15c88356933534dcdf07c4e69eda6ca81146d999533dd7cbf105",
+     "Gateway": "172.19.0.1",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "GwPriority": 0,
+     "IPAMConfig": null,
+     "IPAddress": "172.19.0.3",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "Links": null,
+     "MacAddress": "82:1f:87:45:5a:45",
+     "NetworkID": "b1fa7ef82cd60c9aecb58fb4c0e25919c1d654770a4a3c8c9650ade04878946e"
+    }
+   },
+   "Ports": {
+    "6379/tcp": null
+   },
+   "SandboxID": "7321ed7f4a1a5a94119d364b68c4a05e38870c38d416e477e5d266a2fcdf29e3",
+   "SandboxKey": "/var/run/docker/netns/7321ed7f4a1a"
+  },
+  "Path": "docker-entrypoint.sh",
+  "Platform": "linux",
+  "Portainer": {
+   "ResourceControl": {
+    "AdministratorsOnly": true,
+    "Id": 1,
+    "Public": false,
+    "ResourceId": "1_pimport-app",
+    "SubResourceIds": [],
+    "System": false,
+    "TeamAccesses": [],
+    "Type": 6,
+    "UserAccesses": []
+   }
+  },
+  "ProcessLabel": "",
+  "ResolvConfPath": "/var/lib/docker/containers/4e160ddfb7467a6f7003074ae2bd697767907e61387ef5d9ce553987d9f09a15/resolv.conf",
+  "RestartCount": 0,
+  "State": {
+   "Dead": false,
+   "Error": "",
+   "ExitCode": 0,
+   "FinishedAt": "0001-01-01T00:00:00Z",
+   "OOMKilled": false,
+   "Paused": false,
+   "Pid": 3395997,
+   "Restarting": false,
+   "Running": true,
+   "StartedAt": "2026-12-10T01:27:36.546416478Z",
+   "Status": "running"
+  },
+  "Storage": {
+   "RootFS": {
+    "Snapshot": {
+     "Name": "overlayfs"
+    }
+   }
+  }
+ },
+ "/api/endpoints/1/docker/containers/52168ad3328e17e2353c9a6211397d2e77131aba57469401d1588e06bc3bf18d/json": {
+  "AppArmorProfile": "docker-default",
+  "Args": [
+   "100000"
+  ],
+  "Config": {
+   "AttachStderr": false,
+   "AttachStdin": false,
+   "AttachStdout": false,
+   "Cmd": [
+    "sleep",
+    "100000"
+   ],
+   "Domainname": "",
+   "Entrypoint": null,
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Hostname": "52168ad3328e",
+   "Image": "busybox:1.36",
+   "Labels": {},
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Tty": false,
+   "User": "",
+   "Volumes": null,
+   "WorkingDir": ""
+  },
+  "Created": "2026-12-10T01:27:36.702296475Z",
+  "Driver": "overlayfs",
+  "ExecIDs": null,
+  "HostConfig": {
+   "AutoRemove": false,
+   "Binds": [
+    "pimport-shared-vol:/shared"
+   ],
+   "BlkioDeviceReadBps": null,
+   "BlkioDeviceReadIOps": null,
+   "BlkioDeviceWriteBps": null,
+   "BlkioDeviceWriteIOps": null,
+   "BlkioWeight": 0,
+   "BlkioWeightDevice": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "Cgroup": "",
+   "CgroupParent": "",
+   "CgroupnsMode": "private",
+   "ConsoleSize": [
+    0,
+    0
+   ],
+   "ContainerIDFile": "",
+   "CpuCount": 0,
+   "CpuPercent": 0,
+   "CpuPeriod": 0,
+   "CpuQuota": 0,
+   "CpuRealtimePeriod": 0,
+   "CpuRealtimeRuntime": 0,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "CpusetMems": "",
+   "DeviceCgroupRules": null,
+   "DeviceRequests": null,
+   "Devices": null,
+   "Dns": null,
+   "DnsOptions": null,
+   "DnsSearch": null,
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "IOMaximumBandwidth": 0,
+   "IOMaximumIOps": 0,
+   "IpcMode": "private",
+   "Isolation": "",
+   "Links": null,
+   "LogConfig": {
+    "Config": {
+     "max-file": "5",
+     "max-size": "10m"
+    },
+    "Type": "json-file"
+   },
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "MemorySwappiness": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomKillDisable": null,
+   "OomScoreAdj": 0,
+   "PidMode": "",
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "PublishAllPorts": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "Runtime": "runc",
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "UTSMode": "",
+   "Ulimits": null,
+   "UsernsMode": "",
+   "VolumeDriver": "",
+   "VolumesFrom": null
+  },
+  "HostnamePath": "/var/lib/docker/containers/52168ad3328e17e2353c9a6211397d2e77131aba57469401d1588e06bc3bf18d/hostname",
+  "HostsPath": "/var/lib/docker/containers/52168ad3328e17e2353c9a6211397d2e77131aba57469401d1588e06bc3bf18d/hosts",
+  "Id": "52168ad3328e17e2353c9a6211397d2e77131aba57469401d1588e06bc3bf18d",
+  "Image": "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662",
+  "ImageManifestDescriptor": {
+   "annotations": {
+    "com.docker.official-images.bashbrew.arch": "arm64v8",
+    "org.opencontainers.image.base.name": "scratch",
+    "org.opencontainers.image.created": "2026-03-18T22:39:12Z",
+    "org.opencontainers.image.revision": "b6ab7c14ba46700181395f420545aee1ab297934",
+    "org.opencontainers.image.source": "https://github.com/docker-library/busybox.git",
+    "org.opencontainers.image.url": "https://hub.docker.com/_/busybox",
+    "org.opencontainers.image.version": "1.36.1-glibc"
+   },
+   "digest": "sha256:bd44eb136a95dcc8dc58995e43abc40a413f2e8e3d4a2aae6bccbe94686acb05",
+   "mediaType": "application/vnd.oci.image.manifest.v1+json",
+   "platform": {
+    "architecture": "arm64",
+    "os": "linux",
+    "variant": "v8"
+   },
+   "size": 610
+  },
+  "LogPath": "/var/lib/docker/containers/52168ad3328e17e2353c9a6211397d2e77131aba57469401d1588e06bc3bf18d/52168ad3328e17e2353c9a6211397d2e77131aba57469401d1588e06bc3bf18d-json.log",
+  "MountLabel": "",
+  "Mounts": [
+   {
+    "Destination": "/shared",
+    "Driver": "local",
+    "Mode": "z",
+    "Name": "pimport-shared-vol",
+    "Propagation": "",
+    "RW": true,
+    "Source": "/var/lib/docker/volumes/pimport-shared-vol/_data",
+    "Type": "volume"
+   }
+  ],
+  "Name": "/pimport-share-a",
+  "NetworkSettings": {
+   "Networks": {
+    "bridge": {
+     "Aliases": null,
+     "DNSNames": null,
+     "DriverOpts": null,
+     "EndpointID": "88494089c0088fffe92b11aba956bdbff293ce5c4d6e2d506dcb49c0b9ba284d",
+     "Gateway": "172.17.0.1",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "GwPriority": 0,
+     "IPAMConfig": null,
+     "IPAddress": "172.17.0.5",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "Links": null,
+     "MacAddress": "12:ae:ec:9c:97:64",
+     "NetworkID": "ac656451511539ffa0dab24aee84214619c0d839953109eaeca1736e988ab749"
+    }
+   },
+   "Ports": {},
+   "SandboxID": "d2edac805bcfb3df6d5933c771bea0c26ca79ceabcf239e42930edcb7f3f8911",
+   "SandboxKey": "/var/run/docker/netns/d2edac805bcf"
+  },
+  "Path": "sleep",
+  "Platform": "linux",
+  "Portainer": {
+   "ResourceControl": {
+    "AdministratorsOnly": false,
+    "Id": 7,
+    "Public": false,
+    "ResourceId": "52168ad3328e17e2353c9a6211397d2e77131aba57469401d1588e06bc3bf18d",
+    "SubResourceIds": [],
+    "System": false,
+    "TeamAccesses": [],
+    "Type": 1,
+    "UserAccesses": [
+     {
+      "AccessLevel": 1,
+      "UserId": 1
+     }
+    ]
+   }
+  },
+  "ProcessLabel": "",
+  "ResolvConfPath": "/var/lib/docker/containers/52168ad3328e17e2353c9a6211397d2e77131aba57469401d1588e06bc3bf18d/resolv.conf",
+  "RestartCount": 0,
+  "State": {
+   "Dead": false,
+   "Error": "",
+   "ExitCode": 0,
+   "FinishedAt": "0001-01-01T00:00:00Z",
+   "OOMKilled": false,
+   "Paused": false,
+   "Pid": 3396262,
+   "Restarting": false,
+   "Running": true,
+   "StartedAt": "2026-12-10T01:27:36.786172797Z",
+   "Status": "running"
+  },
+  "Storage": {
+   "RootFS": {
+    "Snapshot": {
+     "Name": "overlayfs"
+    }
+   }
+  }
+ },
+ "/api/endpoints/1/docker/containers/a05f8b5d38f12c6b5e4915762de4004bfd2fc9f48f6e53780317bb9730574502/json": {
+  "AppArmorProfile": "docker-default",
+  "Args": [
+   "redis-server"
+  ],
+  "Config": {
+   "AttachStderr": false,
+   "AttachStdin": false,
+   "AttachStdout": false,
+   "Cmd": [
+    "redis-server"
+   ],
+   "Domainname": "",
+   "Entrypoint": [
+    "docker-entrypoint.sh"
+   ],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "REDIS_VERSION=7.4.12"
+   ],
+   "ExposedPorts": {
+    "6379/tcp": {}
+   },
+   "Hostname": "a05f8b5d38f1",
+   "Image": "redis:7-alpine",
+   "Labels": {},
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Tty": false,
+   "User": "",
+   "Volumes": {
+    "/data": {}
+   },
+   "WorkingDir": "/data"
+  },
+  "Created": "2026-12-10T01:27:36.498657556Z",
+  "Driver": "overlayfs",
+  "ExecIDs": null,
+  "HostConfig": {
+   "AutoRemove": false,
+   "Binds": null,
+   "BlkioDeviceReadBps": null,
+   "BlkioDeviceReadIOps": null,
+   "BlkioDeviceWriteBps": null,
+   "BlkioDeviceWriteIOps": null,
+   "BlkioWeight": 0,
+   "BlkioWeightDevice": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "Cgroup": "",
+   "CgroupParent": "",
+   "CgroupnsMode": "private",
+   "ConsoleSize": [
+    0,
+    0
+   ],
+   "ContainerIDFile": "",
+   "CpuCount": 0,
+   "CpuPercent": 0,
+   "CpuPeriod": 0,
+   "CpuQuota": 0,
+   "CpuRealtimePeriod": 0,
+   "CpuRealtimeRuntime": 0,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "CpusetMems": "",
+   "DeviceCgroupRules": null,
+   "DeviceRequests": null,
+   "Devices": null,
+   "Dns": null,
+   "DnsOptions": null,
+   "DnsSearch": null,
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "IOMaximumBandwidth": 0,
+   "IOMaximumIOps": 0,
+   "IpcMode": "private",
+   "Isolation": "",
+   "Links": null,
+   "LogConfig": {
+    "Config": {
+     "max-file": "5",
+     "max-size": "10m"
+    },
+    "Type": "json-file"
+   },
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "MemorySwappiness": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomKillDisable": null,
+   "OomScoreAdj": 0,
+   "PidMode": "",
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "PublishAllPorts": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "Runtime": "runc",
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "UTSMode": "",
+   "Ulimits": null,
+   "UsernsMode": "",
+   "VolumeDriver": "",
+   "VolumesFrom": null
+  },
+  "HostnamePath": "/var/lib/docker/containers/a05f8b5d38f12c6b5e4915762de4004bfd2fc9f48f6e53780317bb9730574502/hostname",
+  "HostsPath": "/var/lib/docker/containers/a05f8b5d38f12c6b5e4915762de4004bfd2fc9f48f6e53780317bb9730574502/hosts",
+  "Id": "a05f8b5d38f12c6b5e4915762de4004bfd2fc9f48f6e53780317bb9730574502",
+  "Image": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+  "ImageManifestDescriptor": {
+   "annotations": {
+    "com.docker.official-images.bashbrew.arch": "arm64v8",
+    "org.opencontainers.image.base.digest": "sha256:e233f2058b0628266762f745a2c17e623b418e0090f47d223909d1f9a7d4367e",
+    "org.opencontainers.image.base.name": "alpine:3.22",
+    "org.opencontainers.image.created": "2026-11-09T20:08:20Z",
+    "org.opencontainers.image.revision": "346d38e447b5f2266de15081b60f952448c93594",
+    "org.opencontainers.image.source": "https://github.com/redis/docker-library-redis.git#346d38e447b5f2266de15081b60f952448c93594:alpine",
+    "org.opencontainers.image.url": "https://hub.docker.com/_/redis",
+    "org.opencontainers.image.version": "7.4.12-alpine"
+   },
+   "digest": "sha256:52d1ea8a654b10f06af3ecda4e9dbcd035c7868b5c49ee7975de917f81de13db",
+   "mediaType": "application/vnd.oci.image.manifest.v1+json",
+   "platform": {
+    "architecture": "arm64",
+    "os": "linux",
+    "variant": "v8"
+   },
+   "size": 2290
+  },
+  "LogPath": "/var/lib/docker/containers/a05f8b5d38f12c6b5e4915762de4004bfd2fc9f48f6e53780317bb9730574502/a05f8b5d38f12c6b5e4915762de4004bfd2fc9f48f6e53780317bb9730574502-json.log",
+  "MountLabel": "",
+  "Mounts": [
+   {
+    "Destination": "/data",
+    "Driver": "local",
+    "Mode": "",
+    "Name": "1e222999bdf29c035d70602e3b9413876705686d7c5eff0272a5d2a4994692ea",
+    "Propagation": "",
+    "RW": true,
+    "Source": "/var/lib/docker/volumes/1e222999bdf29c035d70602e3b9413876705686d7c5eff0272a5d2a4994692ea/_data",
+    "Type": "volume"
+   }
+  ],
+  "Name": "/pimport-anon",
+  "NetworkSettings": {
+   "Networks": {
+    "bridge": {
+     "Aliases": null,
+     "DNSNames": null,
+     "DriverOpts": null,
+     "EndpointID": "2900b7a1a5f2e36c5fb3ad45ffe6fe6487762f546a8952328f780facb768fa17",
+     "Gateway": "172.17.0.1",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "GwPriority": 0,
+     "IPAMConfig": null,
+     "IPAddress": "172.17.0.4",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "Links": null,
+     "MacAddress": "92:6a:d4:28:04:d6",
+     "NetworkID": "ac656451511539ffa0dab24aee84214619c0d839953109eaeca1736e988ab749"
+    }
+   },
+   "Ports": {
+    "6379/tcp": null
+   },
+   "SandboxID": "337141749cf29d45624dcd1e7a6466f1900b40039f1f38b20296fecbf9f3019d",
+   "SandboxKey": "/var/run/docker/netns/337141749cf2"
+  },
+  "Path": "docker-entrypoint.sh",
+  "Platform": "linux",
+  "Portainer": {
+   "ResourceControl": {
+    "AdministratorsOnly": false,
+    "Id": 5,
+    "Public": false,
+    "ResourceId": "a05f8b5d38f12c6b5e4915762de4004bfd2fc9f48f6e53780317bb9730574502",
+    "SubResourceIds": [],
+    "System": false,
+    "TeamAccesses": [],
+    "Type": 1,
+    "UserAccesses": [
+     {
+      "AccessLevel": 1,
+      "UserId": 1
+     }
+    ]
+   }
+  },
+  "ProcessLabel": "",
+  "ResolvConfPath": "/var/lib/docker/containers/a05f8b5d38f12c6b5e4915762de4004bfd2fc9f48f6e53780317bb9730574502/resolv.conf",
+  "RestartCount": 0,
+  "State": {
+   "Dead": false,
+   "Error": "",
+   "ExitCode": 0,
+   "FinishedAt": "0001-01-01T00:00:00Z",
+   "OOMKilled": false,
+   "Paused": false,
+   "Pid": 3396011,
+   "Restarting": false,
+   "Running": true,
+   "StartedAt": "2026-12-10T01:27:36.545281601Z",
+   "Status": "running"
+  },
+  "Storage": {
+   "RootFS": {
+    "Snapshot": {
+     "Name": "overlayfs"
+    }
+   }
+  }
+ },
+ "/api/endpoints/1/docker/containers/a4852e444618b7e5b87ae6a51dc4fcfa675fccd602b315a3c731e9a3d199398d/json": {
+  "AppArmorProfile": "docker-default",
+  "Args": [
+   "postgres"
+  ],
+  "Config": {
+   "AttachStderr": true,
+   "AttachStdin": false,
+   "AttachStdout": true,
+   "Cmd": [
+    "postgres"
+   ],
+   "Domainname": "",
+   "Entrypoint": [
+    "docker-entrypoint.sh"
+   ],
+   "Env": [
+    "POSTGRES_PASSWORD=s3cret-pg-pass",
+    "POSTGRES_DB=shop",
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "GOSU_VERSION=1.20",
+    "LANG=en_US.utf8",
+    "PG_MAJOR=16",
+    "PG_VERSION=16.16",
+    "PG_SHA256=9d5cd8633043b75740d5d59749c6b7365e6aeb53c47098b1a5e80bb18f87881a",
+    "DOCKER_PG_LLVM_DEPS=llvm22-dev \t\tclang22",
+    "PGDATA=/var/lib/postgresql/data"
+   ],
+   "ExposedPorts": {
+    "5432/tcp": {}
+   },
+   "Hostname": "a4852e444618",
+   "Image": "postgres:16-alpine",
+   "Labels": {
+    "com.docker.compose.config-hash": "c2d5ecd2809b375144da5ccedef72803ac6d22d2e826836fb0fc578b580e6915",
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.image": "sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "pimport-app",
+    "com.docker.compose.project.config_files": "/data/compose/1/docker-compose.yml",
+    "com.docker.compose.project.working_dir": "/data/compose/1",
+    "com.docker.compose.service": "db",
+    "com.docker.compose.version": ""
+   },
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "StopSignal": "SIGINT",
+   "Tty": false,
+   "User": "",
+   "Volumes": {
+    "/var/lib/postgresql/data": {}
+   },
+   "WorkingDir": "/"
+  },
+  "Created": "2026-12-10T01:27:36.386831308Z",
+  "Driver": "overlayfs",
+  "ExecIDs": null,
+  "HostConfig": {
+   "AutoRemove": false,
+   "Binds": [
+    "pimport-app_dbdata:/var/lib/postgresql/data:rw"
+   ],
+   "BlkioDeviceReadBps": null,
+   "BlkioDeviceReadIOps": null,
+   "BlkioDeviceWriteBps": null,
+   "BlkioDeviceWriteIOps": null,
+   "BlkioWeight": 0,
+   "BlkioWeightDevice": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "Cgroup": "",
+   "CgroupParent": "",
+   "CgroupnsMode": "private",
+   "ConsoleSize": [
+    0,
+    0
+   ],
+   "ContainerIDFile": "",
+   "CpuCount": 0,
+   "CpuPercent": 0,
+   "CpuPeriod": 0,
+   "CpuQuota": 0,
+   "CpuRealtimePeriod": 0,
+   "CpuRealtimeRuntime": 0,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "CpusetMems": "",
+   "DeviceCgroupRules": null,
+   "DeviceRequests": null,
+   "Devices": null,
+   "Dns": null,
+   "DnsOptions": null,
+   "DnsSearch": null,
+   "ExtraHosts": [],
+   "GroupAdd": null,
+   "IOMaximumBandwidth": 0,
+   "IOMaximumIOps": 0,
+   "IpcMode": "private",
+   "Isolation": "",
+   "Links": null,
+   "LogConfig": {
+    "Config": {
+     "max-file": "5",
+     "max-size": "10m"
+    },
+    "Type": "json-file"
+   },
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "MemorySwappiness": null,
+   "NanoCpus": 0,
+   "NetworkMode": "pimport-app_default",
+   "OomKillDisable": null,
+   "OomScoreAdj": 0,
+   "PidMode": "",
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "PublishAllPorts": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "Runtime": "runc",
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "UTSMode": "",
+   "Ulimits": null,
+   "UsernsMode": "",
+   "VolumeDriver": "",
+   "VolumesFrom": null
+  },
+  "HostnamePath": "/var/lib/docker/containers/a4852e444618b7e5b87ae6a51dc4fcfa675fccd602b315a3c731e9a3d199398d/hostname",
+  "HostsPath": "/var/lib/docker/containers/a4852e444618b7e5b87ae6a51dc4fcfa675fccd602b315a3c731e9a3d199398d/hosts",
+  "Id": "a4852e444618b7e5b87ae6a51dc4fcfa675fccd602b315a3c731e9a3d199398d",
+  "Image": "sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf",
+  "ImageManifestDescriptor": {
+   "annotations": {
+    "com.docker.official-images.bashbrew.arch": "arm64v8",
+    "org.opencontainers.image.base.digest": "sha256:ca854714302d4ae20c984954864dd1e314230ddbf2164d78300429d975f9c306",
+    "org.opencontainers.image.base.name": "alpine:3.25",
+    "org.opencontainers.image.created": "2026-12-08T01:22:33Z",
+    "org.opencontainers.image.revision": "d01214e73b32f5c9795c54fc70ee169fbb9ea03d",
+    "org.opencontainers.image.source": "https://github.com/docker-library/postgres.git#d01214e73b32f5c9795c54fc70ee169fbb9ea03d:16/alpine3.25",
+    "org.opencontainers.image.url": "https://hub.docker.com/_/postgres",
+    "org.opencontainers.image.version": "16.16-alpine3.25"
+   },
+   "digest": "sha256:5b14fc9616acf889e2ed93fb21c5c74a2dbc905ee73950a5bae31a0f6c81f5ce",
+   "mediaType": "application/vnd.oci.image.manifest.v1+json",
+   "platform": {
+    "architecture": "arm64",
+    "os": "linux",
+    "variant": "v8"
+   },
+   "size": 2869
+  },
+  "LogPath": "/var/lib/docker/containers/a4852e444618b7e5b87ae6a51dc4fcfa675fccd602b315a3c731e9a3d199398d/a4852e444618b7e5b87ae6a51dc4fcfa675fccd602b315a3c731e9a3d199398d-json.log",
+  "MountLabel": "",
+  "Mounts": [
+   {
+    "Destination": "/var/lib/postgresql/data",
+    "Driver": "local",
+    "Mode": "rw",
+    "Name": "pimport-app_dbdata",
+    "Propagation": "",
+    "RW": true,
+    "Source": "/var/lib/docker/volumes/pimport-app_dbdata/_data",
+    "Type": "volume"
+   }
+  ],
+  "Name": "/pimport-app-db-1",
+  "NetworkSettings": {
+   "Networks": {
+    "pimport-app_default": {
+     "Aliases": [
+      "pimport-app-db-1",
+      "db"
+     ],
+     "DNSNames": [
+      "pimport-app-db-1",
+      "db",
+      "a4852e444618"
+     ],
+     "DriverOpts": null,
+     "EndpointID": "f89061f111b3da531f0a2bf06361eb8529af9f4729fef0145329d6622e160249",
+     "Gateway": "172.19.0.1",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "GwPriority": 0,
+     "IPAMConfig": null,
+     "IPAddress": "172.19.0.2",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "Links": null,
+     "MacAddress": "36:4e:cd:a3:1b:2b",
+     "NetworkID": "b1fa7ef82cd60c9aecb58fb4c0e25919c1d654770a4a3c8c9650ade04878946e"
+    }
+   },
+   "Ports": {
+    "5432/tcp": null
+   },
+   "SandboxID": "d0555603433f5b7db61ca07d5b18862d8783b549b25ee106ccc68fa0822d1270",
+   "SandboxKey": "/var/run/docker/netns/d0555603433f"
+  },
+  "Path": "docker-entrypoint.sh",
+  "Platform": "linux",
+  "Portainer": {
+   "ResourceControl": {
+    "AdministratorsOnly": true,
+    "Id": 1,
+    "Public": false,
+    "ResourceId": "1_pimport-app",
+    "SubResourceIds": [],
+    "System": false,
+    "TeamAccesses": [],
+    "Type": 6,
+    "UserAccesses": []
+   }
+  },
+  "ProcessLabel": "",
+  "ResolvConfPath": "/var/lib/docker/containers/a4852e444618b7e5b87ae6a51dc4fcfa675fccd602b315a3c731e9a3d199398d/resolv.conf",
+  "RestartCount": 0,
+  "State": {
+   "Dead": false,
+   "Error": "",
+   "ExitCode": 0,
+   "FinishedAt": "0001-01-01T00:00:00Z",
+   "OOMKilled": false,
+   "Paused": false,
+   "Pid": 3396004,
+   "Restarting": false,
+   "Running": true,
+   "StartedAt": "2026-12-10T01:27:36.546385436Z",
+   "Status": "running"
+  },
+  "Storage": {
+   "RootFS": {
+    "Snapshot": {
+     "Name": "overlayfs"
+    }
+   }
+  }
+ },
+ "/api/endpoints/1/docker/containers/a7a7bd1a43fe58008467b45458450081326a81f61c0c67ffc6a1c32e15bd7236/json": {
+  "AppArmorProfile": "docker-default",
+  "Args": [
+   "100000"
+  ],
+  "Config": {
+   "AttachStderr": false,
+   "AttachStdin": false,
+   "AttachStdout": false,
+   "Cmd": [
+    "sleep",
+    "100000"
+   ],
+   "Domainname": "",
+   "Entrypoint": null,
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "Hostname": "a7a7bd1a43fe",
+   "Image": "busybox:1.36",
+   "Labels": {},
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Tty": false,
+   "User": "",
+   "Volumes": null,
+   "WorkingDir": ""
+  },
+  "Created": "2026-12-10T01:27:36.899524091Z",
+  "Driver": "overlayfs",
+  "ExecIDs": null,
+  "HostConfig": {
+   "AutoRemove": false,
+   "Binds": [
+    "pimport-shared-vol:/shared"
+   ],
+   "BlkioDeviceReadBps": null,
+   "BlkioDeviceReadIOps": null,
+   "BlkioDeviceWriteBps": null,
+   "BlkioDeviceWriteIOps": null,
+   "BlkioWeight": 0,
+   "BlkioWeightDevice": null,
+   "CapAdd": null,
+   "CapDrop": null,
+   "Cgroup": "",
+   "CgroupParent": "",
+   "CgroupnsMode": "private",
+   "ConsoleSize": [
+    0,
+    0
+   ],
+   "ContainerIDFile": "",
+   "CpuCount": 0,
+   "CpuPercent": 0,
+   "CpuPeriod": 0,
+   "CpuQuota": 0,
+   "CpuRealtimePeriod": 0,
+   "CpuRealtimeRuntime": 0,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "CpusetMems": "",
+   "DeviceCgroupRules": null,
+   "DeviceRequests": null,
+   "Devices": null,
+   "Dns": null,
+   "DnsOptions": null,
+   "DnsSearch": null,
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "IOMaximumBandwidth": 0,
+   "IOMaximumIOps": 0,
+   "IpcMode": "private",
+   "Isolation": "",
+   "Links": null,
+   "LogConfig": {
+    "Config": {
+     "max-file": "5",
+     "max-size": "10m"
+    },
+    "Type": "json-file"
+   },
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "MemorySwappiness": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomKillDisable": null,
+   "OomScoreAdj": 0,
+   "PidMode": "",
+   "PidsLimit": null,
+   "PortBindings": {},
+   "Privileged": false,
+   "PublishAllPorts": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "Runtime": "runc",
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "UTSMode": "",
+   "Ulimits": null,
+   "UsernsMode": "",
+   "VolumeDriver": "",
+   "VolumesFrom": null
+  },
+  "HostnamePath": "/var/lib/docker/containers/a7a7bd1a43fe58008467b45458450081326a81f61c0c67ffc6a1c32e15bd7236/hostname",
+  "HostsPath": "/var/lib/docker/containers/a7a7bd1a43fe58008467b45458450081326a81f61c0c67ffc6a1c32e15bd7236/hosts",
+  "Id": "a7a7bd1a43fe58008467b45458450081326a81f61c0c67ffc6a1c32e15bd7236",
+  "Image": "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662",
+  "ImageManifestDescriptor": {
+   "annotations": {
+    "com.docker.official-images.bashbrew.arch": "arm64v8",
+    "org.opencontainers.image.base.name": "scratch",
+    "org.opencontainers.image.created": "2026-03-18T22:39:12Z",
+    "org.opencontainers.image.revision": "b6ab7c14ba46700181395f420545aee1ab297934",
+    "org.opencontainers.image.source": "https://github.com/docker-library/busybox.git",
+    "org.opencontainers.image.url": "https://hub.docker.com/_/busybox",
+    "org.opencontainers.image.version": "1.36.1-glibc"
+   },
+   "digest": "sha256:bd44eb136a95dcc8dc58995e43abc40a413f2e8e3d4a2aae6bccbe94686acb05",
+   "mediaType": "application/vnd.oci.image.manifest.v1+json",
+   "platform": {
+    "architecture": "arm64",
+    "os": "linux",
+    "variant": "v8"
+   },
+   "size": 610
+  },
+  "LogPath": "/var/lib/docker/containers/a7a7bd1a43fe58008467b45458450081326a81f61c0c67ffc6a1c32e15bd7236/a7a7bd1a43fe58008467b45458450081326a81f61c0c67ffc6a1c32e15bd7236-json.log",
+  "MountLabel": "",
+  "Mounts": [
+   {
+    "Destination": "/shared",
+    "Driver": "local",
+    "Mode": "z",
+    "Name": "pimport-shared-vol",
+    "Propagation": "",
+    "RW": true,
+    "Source": "/var/lib/docker/volumes/pimport-shared-vol/_data",
+    "Type": "volume"
+   }
+  ],
+  "Name": "/pimport-share-b",
+  "NetworkSettings": {
+   "Networks": {
+    "bridge": {
+     "Aliases": null,
+     "DNSNames": null,
+     "DriverOpts": null,
+     "EndpointID": "3392cf23bc0fccbb5c812e5e7b715b76aef9f780c925a06c1727f5e67aadd88f",
+     "Gateway": "172.17.0.1",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "GwPriority": 0,
+     "IPAMConfig": null,
+     "IPAddress": "172.17.0.6",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "Links": null,
+     "MacAddress": "82:11:c5:27:86:c1",
+     "NetworkID": "ac656451511539ffa0dab24aee84214619c0d839953109eaeca1736e988ab749"
+    }
+   },
+   "Ports": {},
+   "SandboxID": "a48e021e75005d58ce9b57a60f68fc59ff38eb75af3513eb1767f0af0e5f22d4",
+   "SandboxKey": "/var/run/docker/netns/a48e021e7500"
+  },
+  "Path": "sleep",
+  "Platform": "linux",
+  "Portainer": {
+   "ResourceControl": {
+    "AdministratorsOnly": false,
+    "Id": 8,
+    "Public": false,
+    "ResourceId": "a7a7bd1a43fe58008467b45458450081326a81f61c0c67ffc6a1c32e15bd7236",
+    "SubResourceIds": [],
+    "System": false,
+    "TeamAccesses": [],
+    "Type": 1,
+    "UserAccesses": [
+     {
+      "AccessLevel": 1,
+      "UserId": 1
+     }
+    ]
+   }
+  },
+  "ProcessLabel": "",
+  "ResolvConfPath": "/var/lib/docker/containers/a7a7bd1a43fe58008467b45458450081326a81f61c0c67ffc6a1c32e15bd7236/resolv.conf",
+  "RestartCount": 0,
+  "State": {
+   "Dead": false,
+   "Error": "",
+   "ExitCode": 0,
+   "FinishedAt": "0001-01-01T00:00:00Z",
+   "OOMKilled": false,
+   "Paused": false,
+   "Pid": 3396358,
+   "Restarting": false,
+   "Running": true,
+   "StartedAt": "2026-12-10T01:27:36.975950232Z",
+   "Status": "running"
+  },
+  "Storage": {
+   "RootFS": {
+    "Snapshot": {
+     "Name": "overlayfs"
+    }
+   }
+  }
+ },
+ "/api/endpoints/1/docker/containers/b3cffa5e4958973f39ce829c7516894eddf30a1e3228746c3356efb655ea85e2/json": {
+  "AppArmorProfile": "docker-default",
+  "Args": [],
+  "Config": {
+   "AttachStderr": false,
+   "AttachStdin": false,
+   "AttachStdout": false,
+   "Cmd": null,
+   "Domainname": "",
+   "Entrypoint": [
+    "/portainer"
+   ],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "ExposedPorts": {
+    "8000/tcp": {},
+    "9000/tcp": {},
+    "9443/tcp": {}
+   },
+   "Hostname": "b3cffa5e4958",
+   "Image": "portainer/portainer-ce:2.45.5",
+   "Labels": {
+    "com.docker.desktop.extension.api.version": ">= 0.2.2",
+    "com.docker.desktop.extension.icon": "https://portainer-io-assets.sfo2.cdn.digitaloceanspaces.com/logos/portainer.png",
+    "com.docker.extension.additional-urls": "[{\"title\":\"Website\",\"url\":\"https://www.portainer.io?utm_campaign=DockerCon&utm_source=DockerDesktop\"},{\"title\":\"Documentation\",\"url\":\"https://docs.portainer.io\"},{\"title\":\"Support\",\"url\":\"https://join.slack.com/t/portainer/shared_invite/zt-txh3ljab-52QHTyjCqbe5RibC2lcjKA\"}]",
+    "com.docker.extension.detailed-description": "<p data-renderer-start-pos=\"226\">Portainer&rsquo;s Docker Desktop extension gives you access to all of Portainer&rsquo;s rich management functionality within your docker desktop experience.</p><h2 data-renderer-start-pos=\"374\">With Portainer you can:</h2><ul><li>See all your running containers</li><li>Easily view all of your container logs</li><li>Console into containers</li><li>Easily deploy your code into containers using a simple form</li><li>Turn your YAML into custom templates for easy reuse</li></ul><h2 data-renderer-start-pos=\"660\">About Portainer&nbsp;</h2><p data-renderer-start-pos=\"680\">Portainer is the worlds&rsquo; most popular universal container management platform with more than 650,000 active monthly users. Portainer can be used to manage Docker Standalone, Kubernetes and Docker Swarm environments through a single common interface. It includes a simple GitOps automation engine and a Kube API.&nbsp;</p><p data-renderer-start-pos=\"1006\">Portainer Business Edition is our fully supported commercial grade product for business-wide use. It includes all the functionality that businesses need to manage containers at scale. Visit <a class=\"sc-jKJlTe dPfAtb\" href=\"http://portainer.io/\" title=\"http://Portainer.io\" data-renderer-mark=\"true\">Portainer.io</a> to learn more about Portainer Business and <a class=\"sc-jKJlTe dPfAtb\" href=\"http://portainer.io/take-3?utm_campaign=DockerCon&amp;utm_source=Docker%20Desktop\" title=\"http://portainer.io/take-3?utm_campaign=DockerCon&amp;utm_source=Docker%20Desktop\" data-renderer-mark=\"true\">get 3 free nodes.</a></p>",
+    "com.docker.extension.publisher-url": "https://www.portainer.io",
+    "com.docker.extension.screenshots": "[{\"alt\": \"screenshot one\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-1.png\"},{\"alt\": \"screenshot two\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-2.png\"},{\"alt\": \"screenshot three\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-3.png\"},{\"alt\": \"screenshot four\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-4.png\"},{\"alt\": \"screenshot five\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-5.png\"},{\"alt\": \"screenshot six\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-6.png\"},{\"alt\": \"screenshot seven\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-7.png\"},{\"alt\": \"screenshot eight\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-8.png\"},{\"alt\": \"screenshot nine\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-9.png\"}]",
+    "git_commit": "8a4fb4c",
+    "io.portainer.server": "true",
+    "org.opencontainers.image.created": "2026-12-09T23:03:27Z",
+    "org.opencontainers.image.description": "Portainer Community Edition server.",
+    "org.opencontainers.image.documentation": "https://docs.portainer.io",
+    "org.opencontainers.image.revision": "8a4fb4c",
+    "org.opencontainers.image.title": "Portainer CE",
+    "org.opencontainers.image.url": "https://www.portainer.io",
+    "org.opencontainers.image.vendor": "Portainer.io"
+   },
+   "OpenStdin": false,
+   "StdinOnce": false,
+   "Tty": false,
+   "User": "",
+   "Volumes": {
+    "/data": {}
+   },
+   "WorkingDir": "/"
+  },
+  "Created": "2026-12-10T01:26:50.888426452Z",
+  "Driver": "overlayfs",
+  "ExecIDs": null,
+  "HostConfig": {
+   "AutoRemove": false,
+   "Binds": [
+    "/var/run/docker.sock:/var/run/docker.sock",
+    "pimport-portainer-data:/data"
+   ],
+   "BlkioDeviceReadBps": [],
+   "BlkioDeviceReadIOps": [],
+   "BlkioDeviceWriteBps": [],
+   "BlkioDeviceWriteIOps": [],
+   "BlkioWeight": 0,
+   "BlkioWeightDevice": [],
+   "CapAdd": null,
+   "CapDrop": null,
+   "Cgroup": "",
+   "CgroupParent": "",
+   "CgroupnsMode": "private",
+   "ConsoleSize": [
+    0,
+    0
+   ],
+   "ContainerIDFile": "",
+   "CpuCount": 0,
+   "CpuPercent": 0,
+   "CpuPeriod": 0,
+   "CpuQuota": 0,
+   "CpuRealtimePeriod": 0,
+   "CpuRealtimeRuntime": 0,
+   "CpuShares": 0,
+   "CpusetCpus": "",
+   "CpusetMems": "",
+   "DeviceCgroupRules": null,
+   "DeviceRequests": null,
+   "Devices": [],
+   "Dns": null,
+   "DnsOptions": [],
+   "DnsSearch": [],
+   "ExtraHosts": null,
+   "GroupAdd": null,
+   "IOMaximumBandwidth": 0,
+   "IOMaximumIOps": 0,
+   "IpcMode": "private",
+   "Isolation": "",
+   "Links": null,
+   "LogConfig": {
+    "Config": {
+     "max-file": "5",
+     "max-size": "10m"
+    },
+    "Type": "json-file"
+   },
+   "MaskedPaths": [
+    "/proc/acpi",
+    "/proc/asound",
+    "/proc/interrupts",
+    "/proc/kcore",
+    "/proc/keys",
+    "/proc/latency_stats",
+    "/proc/sched_debug",
+    "/proc/scsi",
+    "/proc/timer_list",
+    "/proc/timer_stats",
+    "/sys/devices/virtual/powercap",
+    "/sys/firmware"
+   ],
+   "Memory": 0,
+   "MemoryReservation": 0,
+   "MemorySwap": 0,
+   "MemorySwappiness": null,
+   "NanoCpus": 0,
+   "NetworkMode": "bridge",
+   "OomKillDisable": null,
+   "OomScoreAdj": 0,
+   "PidMode": "",
+   "PidsLimit": null,
+   "PortBindings": {
+    "9000/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "19400"
+     }
+    ]
+   },
+   "Privileged": false,
+   "PublishAllPorts": false,
+   "ReadonlyPaths": [
+    "/proc/bus",
+    "/proc/fs",
+    "/proc/irq",
+    "/proc/sys",
+    "/proc/sysrq-trigger"
+   ],
+   "ReadonlyRootfs": false,
+   "RestartPolicy": {
+    "MaximumRetryCount": 0,
+    "Name": "no"
+   },
+   "Runtime": "runc",
+   "SecurityOpt": null,
+   "ShmSize": 67108864,
+   "UTSMode": "",
+   "Ulimits": null,
+   "UsernsMode": "",
+   "VolumeDriver": "",
+   "VolumesFrom": null
+  },
+  "HostnamePath": "/var/lib/docker/containers/b3cffa5e4958973f39ce829c7516894eddf30a1e3228746c3356efb655ea85e2/hostname",
+  "HostsPath": "/var/lib/docker/containers/b3cffa5e4958973f39ce829c7516894eddf30a1e3228746c3356efb655ea85e2/hosts",
+  "Id": "b3cffa5e4958973f39ce829c7516894eddf30a1e3228746c3356efb655ea85e2",
+  "Image": "sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a",
+  "ImageManifestDescriptor": {
+   "digest": "sha256:3a25df7364793dcfd52ef29aeb43fb9ba41a4d00f7f78fda1d911175cc5454f0",
+   "mediaType": "application/vnd.oci.image.manifest.v1+json",
+   "platform": {
+    "architecture": "arm64",
+    "os": "linux"
+   },
+   "size": 1618
+  },
+  "IsPortainer": true,
+  "LogPath": "/var/lib/docker/containers/b3cffa5e4958973f39ce829c7516894eddf30a1e3228746c3356efb655ea85e2/b3cffa5e4958973f39ce829c7516894eddf30a1e3228746c3356efb655ea85e2-json.log",
+  "MountLabel": "",
+  "Mounts": [
+   {
+    "Destination": "/data",
+    "Driver": "local",
+    "Mode": "z",
+    "Name": "pimport-portainer-data",
+    "Propagation": "",
+    "RW": true,
+    "Source": "/var/lib/docker/volumes/pimport-portainer-data/_data",
+    "Type": "volume"
+   },
+   {
+    "Destination": "/var/run/docker.sock",
+    "Mode": "",
+    "Propagation": "rprivate",
+    "RW": true,
+    "Source": "/var/run/docker.sock",
+    "Type": "bind"
+   }
+  ],
+  "Name": "/pimport-portainer",
+  "NetworkSettings": {
+   "Networks": {
+    "bridge": {
+     "Aliases": null,
+     "DNSNames": null,
+     "DriverOpts": null,
+     "EndpointID": "cf59d923c4b2e908e7eb6e0937f24cb8cd409918b99b6873160209e5b11adfcf",
+     "Gateway": "172.17.0.1",
+     "GlobalIPv6Address": "",
+     "GlobalIPv6PrefixLen": 0,
+     "GwPriority": 0,
+     "IPAMConfig": null,
+     "IPAddress": "172.17.0.2",
+     "IPPrefixLen": 16,
+     "IPv6Gateway": "",
+     "Links": null,
+     "MacAddress": "82:6d:08:92:f8:58",
+     "NetworkID": "ac656451511539ffa0dab24aee84214619c0d839953109eaeca1736e988ab749"
+    }
+   },
+   "Ports": {
+    "8000/tcp": null,
+    "9000/tcp": [
+     {
+      "HostIp": "127.0.0.1",
+      "HostPort": "19400"
+     }
+    ],
+    "9443/tcp": null
+   },
+   "SandboxID": "4e6602b890513ae111a673183c461f1b20dbaf9f9c03dfc8bae10ed129bb3327",
+   "SandboxKey": "/var/run/docker/netns/4e6602b89051"
+  },
+  "Path": "/portainer",
+  "Platform": "linux",
+  "ProcessLabel": "",
+  "ResolvConfPath": "/var/lib/docker/containers/b3cffa5e4958973f39ce829c7516894eddf30a1e3228746c3356efb655ea85e2/resolv.conf",
+  "RestartCount": 0,
+  "State": {
+   "Dead": false,
+   "Error": "",
+   "ExitCode": 0,
+   "FinishedAt": "0001-01-01T00:00:00Z",
+   "OOMKilled": false,
+   "Paused": false,
+   "Pid": 3393053,
+   "Restarting": false,
+   "Running": true,
+   "StartedAt": "2026-12-10T01:26:50.972590359Z",
+   "Status": "running"
+  },
+  "Storage": {
+   "RootFS": {
+    "Snapshot": {
+     "Name": "overlayfs"
+    }
+   }
+  }
+ },
+ "/api/endpoints/1/docker/containers/json": [
+  {
+   "Command": "/docker-entrypoint.sh nginx -g 'daemon off;'",
+   "Created": 1796866056,
+   "Health": {
+    "FailingStreak": 0,
+    "Status": "none"
+   },
+   "HostConfig": {
+    "NetworkMode": "pimport-binds_default"
+   },
+   "Id": "3844ef873fef48982220dfa96aa6bbaa9f411c885c37dd24dcbe9e024a0dc2a7",
+   "Image": "nginx:1.27-alpine",
+   "ImageID": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+   "ImageManifestDescriptor": {
+    "annotations": {
+     "com.docker.official-images.bashbrew.arch": "arm64v8",
+     "org.opencontainers.image.base.digest": "sha256:81c453ddf0370ef54dc7ee207c334df7efa3c452138212eebfe3717f494adc4e",
+     "org.opencontainers.image.base.name": "nginx:1.27.5-alpine-slim",
+     "org.opencontainers.image.created": "2025-04-16T17:07:57Z",
+     "org.opencontainers.image.revision": "eaf8875a1967d24cea6ed8b37109075e39ed9e43",
+     "org.opencontainers.image.source": "https://github.com/nginx/docker-nginx.git#eaf8875a1967d24cea6ed8b37109075e39ed9e43:mainline/alpine",
+     "org.opencontainers.image.url": "https://hub.docker.com/_/nginx",
+     "org.opencontainers.image.version": "1.27.5-alpine"
+    },
+    "digest": "sha256:63ffc0d1f14e4082b832c6a42e606e9a0384a526f16ddd720af7c1f018f2f7c4",
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "platform": {
+     "architecture": "arm64",
+     "os": "linux",
+     "variant": "v8"
+    },
+    "size": 2497
+   },
+   "Labels": {
+    "com.docker.compose.config-hash": "d6f2ded7b3e00c24afc408317587356ab07b08674f6c122fe631aa492e4b2932",
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.image": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "pimport-binds",
+    "com.docker.compose.project.config_files": "/data/compose/2/docker-compose.yml",
+    "com.docker.compose.project.working_dir": "/data/compose/2",
+    "com.docker.compose.service": "files",
+    "com.docker.compose.version": "",
+    "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+   },
+   "Mounts": [
+    {
+     "Destination": "/usr/share/nginx/html",
+     "Mode": "ro",
+     "Propagation": "rprivate",
+     "RW": false,
+     "Source": "/srv/pimport/bind-data",
+     "Type": "bind"
+    }
+   ],
+   "Names": [
+    "/pimport-binds-files-1"
+   ],
+   "NetworkSettings": {
+    "Networks": {
+     "pimport-binds_default": {
+      "Aliases": null,
+      "DNSNames": null,
+      "DriverOpts": null,
+      "EndpointID": "695013afeeceff7266ac3182026aaf5946063e4cd57bfc3e60f3eba341d50cf7",
+      "Gateway": "172.20.0.1",
+      "GlobalIPv6Address": "",
+      "GlobalIPv6PrefixLen": 0,
+      "GwPriority": 0,
+      "IPAMConfig": null,
+      "IPAddress": "172.20.0.2",
+      "IPPrefixLen": 16,
+      "IPv6Gateway": "",
+      "Links": null,
+      "MacAddress": "2e:72:f6:17:21:24",
+      "NetworkID": "7a632ac9a4de416b74c38333cbadf811c1ba7104eb28278458481305fba7b193"
+     }
+    }
+   },
+   "Portainer": {
+    "ResourceControl": {
+     "AdministratorsOnly": true,
+     "Id": 2,
+     "Public": false,
+     "ResourceId": "1_pimport-binds",
+     "SubResourceIds": [],
+     "System": false,
+     "TeamAccesses": [],
+     "Type": 6,
+     "UserAccesses": []
+    }
+   },
+   "Ports": [
+    {
+     "IP": "127.0.0.1",
+     "PrivatePort": 80,
+     "PublicPort": 18083,
+     "Type": "tcp"
+    }
+   ],
+   "State": "running",
+   "Status": "Up About an hour"
+  },
+  {
+   "Command": "sleep 100000",
+   "Created": 1796866056,
+   "Health": {
+    "FailingStreak": 0,
+    "Status": "none"
+   },
+   "HostConfig": {
+    "NetworkMode": "bridge"
+   },
+   "Id": "a7a7bd1a43fe58008467b45458450081326a81f61c0c67ffc6a1c32e15bd7236",
+   "Image": "busybox:1.36",
+   "ImageID": "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662",
+   "ImageManifestDescriptor": {
+    "annotations": {
+     "com.docker.official-images.bashbrew.arch": "arm64v8",
+     "org.opencontainers.image.base.name": "scratch",
+     "org.opencontainers.image.created": "2026-03-18T22:39:12Z",
+     "org.opencontainers.image.revision": "b6ab7c14ba46700181395f420545aee1ab297934",
+     "org.opencontainers.image.source": "https://github.com/docker-library/busybox.git",
+     "org.opencontainers.image.url": "https://hub.docker.com/_/busybox",
+     "org.opencontainers.image.version": "1.36.1-glibc"
+    },
+    "digest": "sha256:bd44eb136a95dcc8dc58995e43abc40a413f2e8e3d4a2aae6bccbe94686acb05",
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "platform": {
+     "architecture": "arm64",
+     "os": "linux",
+     "variant": "v8"
+    },
+    "size": 610
+   },
+   "Labels": {},
+   "Mounts": [
+    {
+     "Destination": "/shared",
+     "Driver": "local",
+     "Mode": "z",
+     "Name": "pimport-shared-vol",
+     "Propagation": "",
+     "RW": true,
+     "Source": "/var/lib/docker/volumes/pimport-shared-vol/_data",
+     "Type": "volume"
+    }
+   ],
+   "Names": [
+    "/pimport-share-b"
+   ],
+   "NetworkSettings": {
+    "Networks": {
+     "bridge": {
+      "Aliases": null,
+      "DNSNames": null,
+      "DriverOpts": null,
+      "EndpointID": "3392cf23bc0fccbb5c812e5e7b715b76aef9f780c925a06c1727f5e67aadd88f",
+      "Gateway": "172.17.0.1",
+      "GlobalIPv6Address": "",
+      "GlobalIPv6PrefixLen": 0,
+      "GwPriority": 0,
+      "IPAMConfig": null,
+      "IPAddress": "172.17.0.6",
+      "IPPrefixLen": 16,
+      "IPv6Gateway": "",
+      "Links": null,
+      "MacAddress": "82:11:c5:27:86:c1",
+      "NetworkID": "ac656451511539ffa0dab24aee84214619c0d839953109eaeca1736e988ab749"
+     }
+    }
+   },
+   "Portainer": {
+    "ResourceControl": {
+     "AdministratorsOnly": false,
+     "Id": 8,
+     "Public": false,
+     "ResourceId": "a7a7bd1a43fe58008467b45458450081326a81f61c0c67ffc6a1c32e15bd7236",
+     "SubResourceIds": [],
+     "System": false,
+     "TeamAccesses": [],
+     "Type": 1,
+     "UserAccesses": [
+      {
+       "AccessLevel": 1,
+       "UserId": 1
+      }
+     ]
+    }
+   },
+   "Ports": [],
+   "State": "running",
+   "Status": "Up About an hour"
+  },
+  {
+   "Command": "sleep 100000",
+   "Created": 1796866056,
+   "Health": {
+    "FailingStreak": 0,
+    "Status": "none"
+   },
+   "HostConfig": {
+    "NetworkMode": "bridge"
+   },
+   "Id": "52168ad3328e17e2353c9a6211397d2e77131aba57469401d1588e06bc3bf18d",
+   "Image": "busybox:1.36",
+   "ImageID": "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662",
+   "ImageManifestDescriptor": {
+    "annotations": {
+     "com.docker.official-images.bashbrew.arch": "arm64v8",
+     "org.opencontainers.image.base.name": "scratch",
+     "org.opencontainers.image.created": "2026-03-18T22:39:12Z",
+     "org.opencontainers.image.revision": "b6ab7c14ba46700181395f420545aee1ab297934",
+     "org.opencontainers.image.source": "https://github.com/docker-library/busybox.git",
+     "org.opencontainers.image.url": "https://hub.docker.com/_/busybox",
+     "org.opencontainers.image.version": "1.36.1-glibc"
+    },
+    "digest": "sha256:bd44eb136a95dcc8dc58995e43abc40a413f2e8e3d4a2aae6bccbe94686acb05",
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "platform": {
+     "architecture": "arm64",
+     "os": "linux",
+     "variant": "v8"
+    },
+    "size": 610
+   },
+   "Labels": {},
+   "Mounts": [
+    {
+     "Destination": "/shared",
+     "Driver": "local",
+     "Mode": "z",
+     "Name": "pimport-shared-vol",
+     "Propagation": "",
+     "RW": true,
+     "Source": "/var/lib/docker/volumes/pimport-shared-vol/_data",
+     "Type": "volume"
+    }
+   ],
+   "Names": [
+    "/pimport-share-a"
+   ],
+   "NetworkSettings": {
+    "Networks": {
+     "bridge": {
+      "Aliases": null,
+      "DNSNames": null,
+      "DriverOpts": null,
+      "EndpointID": "88494089c0088fffe92b11aba956bdbff293ce5c4d6e2d506dcb49c0b9ba284d",
+      "Gateway": "172.17.0.1",
+      "GlobalIPv6Address": "",
+      "GlobalIPv6PrefixLen": 0,
+      "GwPriority": 0,
+      "IPAMConfig": null,
+      "IPAddress": "172.17.0.5",
+      "IPPrefixLen": 16,
+      "IPv6Gateway": "",
+      "Links": null,
+      "MacAddress": "12:ae:ec:9c:97:64",
+      "NetworkID": "ac656451511539ffa0dab24aee84214619c0d839953109eaeca1736e988ab749"
+     }
+    }
+   },
+   "Portainer": {
+    "ResourceControl": {
+     "AdministratorsOnly": false,
+     "Id": 7,
+     "Public": false,
+     "ResourceId": "52168ad3328e17e2353c9a6211397d2e77131aba57469401d1588e06bc3bf18d",
+     "SubResourceIds": [],
+     "System": false,
+     "TeamAccesses": [],
+     "Type": 1,
+     "UserAccesses": [
+      {
+       "AccessLevel": 1,
+       "UserId": 1
+      }
+     ]
+    }
+   },
+   "Ports": [],
+   "State": "running",
+   "Status": "Up About an hour"
+  },
+  {
+   "Command": "docker-entrypoint.sh redis-server",
+   "Created": 1796866056,
+   "Health": {
+    "FailingStreak": 0,
+    "Status": "none"
+   },
+   "HostConfig": {
+    "NetworkMode": "bridge"
+   },
+   "Id": "a05f8b5d38f12c6b5e4915762de4004bfd2fc9f48f6e53780317bb9730574502",
+   "Image": "redis:7-alpine",
+   "ImageID": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+   "ImageManifestDescriptor": {
+    "annotations": {
+     "com.docker.official-images.bashbrew.arch": "arm64v8",
+     "org.opencontainers.image.base.digest": "sha256:e233f2058b0628266762f745a2c17e623b418e0090f47d223909d1f9a7d4367e",
+     "org.opencontainers.image.base.name": "alpine:3.22",
+     "org.opencontainers.image.created": "2026-11-09T20:08:20Z",
+     "org.opencontainers.image.revision": "346d38e447b5f2266de15081b60f952448c93594",
+     "org.opencontainers.image.source": "https://github.com/redis/docker-library-redis.git#346d38e447b5f2266de15081b60f952448c93594:alpine",
+     "org.opencontainers.image.url": "https://hub.docker.com/_/redis",
+     "org.opencontainers.image.version": "7.4.12-alpine"
+    },
+    "digest": "sha256:52d1ea8a654b10f06af3ecda4e9dbcd035c7868b5c49ee7975de917f81de13db",
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "platform": {
+     "architecture": "arm64",
+     "os": "linux",
+     "variant": "v8"
+    },
+    "size": 2290
+   },
+   "Labels": {},
+   "Mounts": [
+    {
+     "Destination": "/data",
+     "Driver": "local",
+     "Mode": "",
+     "Name": "1e222999bdf29c035d70602e3b9413876705686d7c5eff0272a5d2a4994692ea",
+     "Propagation": "",
+     "RW": true,
+     "Source": "",
+     "Type": "volume"
+    }
+   ],
+   "Names": [
+    "/pimport-anon"
+   ],
+   "NetworkSettings": {
+    "Networks": {
+     "bridge": {
+      "Aliases": null,
+      "DNSNames": null,
+      "DriverOpts": null,
+      "EndpointID": "2900b7a1a5f2e36c5fb3ad45ffe6fe6487762f546a8952328f780facb768fa17",
+      "Gateway": "172.17.0.1",
+      "GlobalIPv6Address": "",
+      "GlobalIPv6PrefixLen": 0,
+      "GwPriority": 0,
+      "IPAMConfig": null,
+      "IPAddress": "172.17.0.4",
+      "IPPrefixLen": 16,
+      "IPv6Gateway": "",
+      "Links": null,
+      "MacAddress": "92:6a:d4:28:04:d6",
+      "NetworkID": "ac656451511539ffa0dab24aee84214619c0d839953109eaeca1736e988ab749"
+     }
+    }
+   },
+   "Portainer": {
+    "ResourceControl": {
+     "AdministratorsOnly": false,
+     "Id": 5,
+     "Public": false,
+     "ResourceId": "a05f8b5d38f12c6b5e4915762de4004bfd2fc9f48f6e53780317bb9730574502",
+     "SubResourceIds": [],
+     "System": false,
+     "TeamAccesses": [],
+     "Type": 1,
+     "UserAccesses": [
+      {
+       "AccessLevel": 1,
+       "UserId": 1
+      }
+     ]
+    }
+   },
+   "Ports": [
+    {
+     "IP": "",
+     "PrivatePort": 6379,
+     "Type": "tcp"
+    }
+   ],
+   "State": "running",
+   "Status": "Up About an hour"
+  },
+  {
+   "Command": "/docker-entrypoint.sh nginx -g 'daemon off;'",
+   "Created": 1796866056,
+   "Health": {
+    "FailingStreak": 0,
+    "Status": "none"
+   },
+   "HostConfig": {
+    "NetworkMode": "pimport-app_default"
+   },
+   "Id": "3b0040d45c7e590566a4b11c3c26b912e6e5ccb08fc66a5b619f2b73a95d2c93",
+   "Image": "nginx:1.27-alpine",
+   "ImageID": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+   "ImageManifestDescriptor": {
+    "annotations": {
+     "com.docker.official-images.bashbrew.arch": "arm64v8",
+     "org.opencontainers.image.base.digest": "sha256:81c453ddf0370ef54dc7ee207c334df7efa3c452138212eebfe3717f494adc4e",
+     "org.opencontainers.image.base.name": "nginx:1.27.5-alpine-slim",
+     "org.opencontainers.image.created": "2025-04-16T17:07:57Z",
+     "org.opencontainers.image.revision": "eaf8875a1967d24cea6ed8b37109075e39ed9e43",
+     "org.opencontainers.image.source": "https://github.com/nginx/docker-nginx.git#eaf8875a1967d24cea6ed8b37109075e39ed9e43:mainline/alpine",
+     "org.opencontainers.image.url": "https://hub.docker.com/_/nginx",
+     "org.opencontainers.image.version": "1.27.5-alpine"
+    },
+    "digest": "sha256:63ffc0d1f14e4082b832c6a42e606e9a0384a526f16ddd720af7c1f018f2f7c4",
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "platform": {
+     "architecture": "arm64",
+     "os": "linux",
+     "variant": "v8"
+    },
+    "size": 2497
+   },
+   "Labels": {
+    "com.docker.compose.config-hash": "c8228f8d9799444850e85cc473cea6fb995e6b4da032e6dd29eab43e99cdcb35",
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "db:service_started:false",
+    "com.docker.compose.image": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "pimport-app",
+    "com.docker.compose.project.config_files": "/data/compose/1/docker-compose.yml",
+    "com.docker.compose.project.working_dir": "/data/compose/1",
+    "com.docker.compose.service": "web",
+    "com.docker.compose.version": "",
+    "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>",
+    "traefik.enable": "true",
+    "traefik.http.routers.shop.rule": "Host(`shop.pimport.test`) || Host(`www.shop.pimport.test`)",
+    "traefik.http.services.shop.loadbalancer.server.port": "80"
+   },
+   "Mounts": [
+    {
+     "Destination": "/usr/share/nginx/html",
+     "Driver": "local",
+     "Mode": "rw",
+     "Name": "pimport-app_content",
+     "Propagation": "",
+     "RW": true,
+     "Source": "/var/lib/docker/volumes/pimport-app_content/_data",
+     "Type": "volume"
+    }
+   ],
+   "Names": [
+    "/pimport-app-web-1"
+   ],
+   "NetworkSettings": {
+    "Networks": {
+     "pimport-app_default": {
+      "Aliases": null,
+      "DNSNames": null,
+      "DriverOpts": null,
+      "EndpointID": "03c2a6d80be7737b0042b9128dc95cb6fa987c9d345c4d75fd84354cdce9f098",
+      "Gateway": "172.19.0.1",
+      "GlobalIPv6Address": "",
+      "GlobalIPv6PrefixLen": 0,
+      "GwPriority": 0,
+      "IPAMConfig": null,
+      "IPAddress": "172.19.0.4",
+      "IPPrefixLen": 16,
+      "IPv6Gateway": "",
+      "Links": null,
+      "MacAddress": "da:97:ee:fa:79:34",
+      "NetworkID": "b1fa7ef82cd60c9aecb58fb4c0e25919c1d654770a4a3c8c9650ade04878946e"
+     }
+    }
+   },
+   "Portainer": {
+    "ResourceControl": {
+     "AdministratorsOnly": true,
+     "Id": 1,
+     "Public": false,
+     "ResourceId": "1_pimport-app",
+     "SubResourceIds": [],
+     "System": false,
+     "TeamAccesses": [],
+     "Type": 6,
+     "UserAccesses": []
+    }
+   },
+   "Ports": [
+    {
+     "IP": "127.0.0.1",
+     "PrivatePort": 80,
+     "PublicPort": 18081,
+     "Type": "tcp"
+    }
+   ],
+   "State": "running",
+   "Status": "Up About an hour"
+  },
+  {
+   "Command": "docker-entrypoint.sh postgres",
+   "Created": 1796866056,
+   "Health": {
+    "FailingStreak": 0,
+    "Status": "none"
+   },
+   "HostConfig": {
+    "NetworkMode": "pimport-app_default"
+   },
+   "Id": "a4852e444618b7e5b87ae6a51dc4fcfa675fccd602b315a3c731e9a3d199398d",
+   "Image": "postgres:16-alpine",
+   "ImageID": "sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf",
+   "ImageManifestDescriptor": {
+    "annotations": {
+     "com.docker.official-images.bashbrew.arch": "arm64v8",
+     "org.opencontainers.image.base.digest": "sha256:ca854714302d4ae20c984954864dd1e314230ddbf2164d78300429d975f9c306",
+     "org.opencontainers.image.base.name": "alpine:3.25",
+     "org.opencontainers.image.created": "2026-12-08T01:22:33Z",
+     "org.opencontainers.image.revision": "d01214e73b32f5c9795c54fc70ee169fbb9ea03d",
+     "org.opencontainers.image.source": "https://github.com/docker-library/postgres.git#d01214e73b32f5c9795c54fc70ee169fbb9ea03d:16/alpine3.25",
+     "org.opencontainers.image.url": "https://hub.docker.com/_/postgres",
+     "org.opencontainers.image.version": "16.16-alpine3.25"
+    },
+    "digest": "sha256:5b14fc9616acf889e2ed93fb21c5c74a2dbc905ee73950a5bae31a0f6c81f5ce",
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "platform": {
+     "architecture": "arm64",
+     "os": "linux",
+     "variant": "v8"
+    },
+    "size": 2869
+   },
+   "Labels": {
+    "com.docker.compose.config-hash": "c2d5ecd2809b375144da5ccedef72803ac6d22d2e826836fb0fc578b580e6915",
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.image": "sha256:a0aa83bb6b608d6d3471e79745b6be0fd25f09d1ae6a2ad87bb4b0074816ffbf",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "pimport-app",
+    "com.docker.compose.project.config_files": "/data/compose/1/docker-compose.yml",
+    "com.docker.compose.project.working_dir": "/data/compose/1",
+    "com.docker.compose.service": "db",
+    "com.docker.compose.version": ""
+   },
+   "Mounts": [
+    {
+     "Destination": "/var/lib/postgresql/data",
+     "Driver": "local",
+     "Mode": "rw",
+     "Name": "pimport-app_dbdata",
+     "Propagation": "",
+     "RW": true,
+     "Source": "/var/lib/docker/volumes/pimport-app_dbdata/_data",
+     "Type": "volume"
+    }
+   ],
+   "Names": [
+    "/pimport-app-db-1"
+   ],
+   "NetworkSettings": {
+    "Networks": {
+     "pimport-app_default": {
+      "Aliases": null,
+      "DNSNames": null,
+      "DriverOpts": null,
+      "EndpointID": "f89061f111b3da531f0a2bf06361eb8529af9f4729fef0145329d6622e160249",
+      "Gateway": "172.19.0.1",
+      "GlobalIPv6Address": "",
+      "GlobalIPv6PrefixLen": 0,
+      "GwPriority": 0,
+      "IPAMConfig": null,
+      "IPAddress": "172.19.0.2",
+      "IPPrefixLen": 16,
+      "IPv6Gateway": "",
+      "Links": null,
+      "MacAddress": "36:4e:cd:a3:1b:2b",
+      "NetworkID": "b1fa7ef82cd60c9aecb58fb4c0e25919c1d654770a4a3c8c9650ade04878946e"
+     }
+    }
+   },
+   "Portainer": {
+    "ResourceControl": {
+     "AdministratorsOnly": true,
+     "Id": 1,
+     "Public": false,
+     "ResourceId": "1_pimport-app",
+     "SubResourceIds": [],
+     "System": false,
+     "TeamAccesses": [],
+     "Type": 6,
+     "UserAccesses": []
+    }
+   },
+   "Ports": [
+    {
+     "IP": "",
+     "PrivatePort": 5432,
+     "Type": "tcp"
+    }
+   ],
+   "State": "running",
+   "Status": "Up About an hour"
+  },
+  {
+   "Command": "docker-entrypoint.sh redis-server",
+   "Created": 1796866056,
+   "Health": {
+    "FailingStreak": 0,
+    "Status": "none"
+   },
+   "HostConfig": {
+    "NetworkMode": "pimport-app_default"
+   },
+   "Id": "4e160ddfb7467a6f7003074ae2bd697767907e61387ef5d9ce553987d9f09a15",
+   "Image": "redis:7-alpine",
+   "ImageID": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+   "ImageManifestDescriptor": {
+    "annotations": {
+     "com.docker.official-images.bashbrew.arch": "arm64v8",
+     "org.opencontainers.image.base.digest": "sha256:e233f2058b0628266762f745a2c17e623b418e0090f47d223909d1f9a7d4367e",
+     "org.opencontainers.image.base.name": "alpine:3.22",
+     "org.opencontainers.image.created": "2026-11-09T20:08:20Z",
+     "org.opencontainers.image.revision": "346d38e447b5f2266de15081b60f952448c93594",
+     "org.opencontainers.image.source": "https://github.com/redis/docker-library-redis.git#346d38e447b5f2266de15081b60f952448c93594:alpine",
+     "org.opencontainers.image.url": "https://hub.docker.com/_/redis",
+     "org.opencontainers.image.version": "7.4.12-alpine"
+    },
+    "digest": "sha256:52d1ea8a654b10f06af3ecda4e9dbcd035c7868b5c49ee7975de917f81de13db",
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "platform": {
+     "architecture": "arm64",
+     "os": "linux",
+     "variant": "v8"
+    },
+    "size": 2290
+   },
+   "Labels": {
+    "com.docker.compose.config-hash": "252a2ad98f8c3737e2403678a6eaa90f8f1585fccb1507d52171e79a44709249",
+    "com.docker.compose.container-number": "1",
+    "com.docker.compose.depends_on": "",
+    "com.docker.compose.image": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+    "com.docker.compose.oneoff": "False",
+    "com.docker.compose.project": "pimport-app",
+    "com.docker.compose.project.config_files": "/data/compose/1/docker-compose.yml",
+    "com.docker.compose.project.working_dir": "/data/compose/1",
+    "com.docker.compose.service": "cache",
+    "com.docker.compose.version": ""
+   },
+   "Mounts": [
+    {
+     "Destination": "/data",
+     "Driver": "local",
+     "Mode": "",
+     "Name": "bdd624bb8a4f11c78a2d8c4a3d81be83cbdca0ba68ea8069dbd4ce4bb1b24af8",
+     "Propagation": "",
+     "RW": true,
+     "Source": "",
+     "Type": "volume"
+    }
+   ],
+   "Names": [
+    "/pimport-app-cache-1"
+   ],
+   "NetworkSettings": {
+    "Networks": {
+     "pimport-app_default": {
+      "Aliases": null,
+      "DNSNames": null,
+      "DriverOpts": null,
+      "EndpointID": "16470756b7af15c88356933534dcdf07c4e69eda6ca81146d999533dd7cbf105",
+      "Gateway": "172.19.0.1",
+      "GlobalIPv6Address": "",
+      "GlobalIPv6PrefixLen": 0,
+      "GwPriority": 0,
+      "IPAMConfig": null,
+      "IPAddress": "172.19.0.3",
+      "IPPrefixLen": 16,
+      "IPv6Gateway": "",
+      "Links": null,
+      "MacAddress": "82:1f:87:45:5a:45",
+      "NetworkID": "b1fa7ef82cd60c9aecb58fb4c0e25919c1d654770a4a3c8c9650ade04878946e"
+     }
+    }
+   },
+   "Portainer": {
+    "ResourceControl": {
+     "AdministratorsOnly": true,
+     "Id": 1,
+     "Public": false,
+     "ResourceId": "1_pimport-app",
+     "SubResourceIds": [],
+     "System": false,
+     "TeamAccesses": [],
+     "Type": 6,
+     "UserAccesses": []
+    }
+   },
+   "Ports": [
+    {
+     "IP": "",
+     "PrivatePort": 6379,
+     "Type": "tcp"
+    }
+   ],
+   "State": "running",
+   "Status": "Up About an hour"
+  },
+  {
+   "Command": "/docker-entrypoint.sh nginx -g 'daemon off;'",
+   "Created": 1796866056,
+   "Health": {
+    "FailingStreak": 0,
+    "Status": "none"
+   },
+   "HostConfig": {
+    "NetworkMode": "bridge"
+   },
+   "Id": "1e906580d5a1c85d0a18a648a9419597a6596c6f7f61419c0d27f47d60569ebb",
+   "Image": "nginx:1.27-alpine",
+   "ImageID": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+   "ImageManifestDescriptor": {
+    "annotations": {
+     "com.docker.official-images.bashbrew.arch": "arm64v8",
+     "org.opencontainers.image.base.digest": "sha256:81c453ddf0370ef54dc7ee207c334df7efa3c452138212eebfe3717f494adc4e",
+     "org.opencontainers.image.base.name": "nginx:1.27.5-alpine-slim",
+     "org.opencontainers.image.created": "2025-04-16T17:07:57Z",
+     "org.opencontainers.image.revision": "eaf8875a1967d24cea6ed8b37109075e39ed9e43",
+     "org.opencontainers.image.source": "https://github.com/nginx/docker-nginx.git#eaf8875a1967d24cea6ed8b37109075e39ed9e43:mainline/alpine",
+     "org.opencontainers.image.url": "https://hub.docker.com/_/nginx",
+     "org.opencontainers.image.version": "1.27.5-alpine"
+    },
+    "digest": "sha256:63ffc0d1f14e4082b832c6a42e606e9a0384a526f16ddd720af7c1f018f2f7c4",
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "platform": {
+     "architecture": "arm64",
+     "os": "linux",
+     "variant": "v8"
+    },
+    "size": 2497
+   },
+   "Labels": {
+    "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+   },
+   "Mounts": [
+    {
+     "Destination": "/usr/share/nginx/html",
+     "Driver": "local",
+     "Mode": "z",
+     "Name": "pimport-solo-data",
+     "Propagation": "",
+     "RW": true,
+     "Source": "/var/lib/docker/volumes/pimport-solo-data/_data",
+     "Type": "volume"
+    }
+   ],
+   "Names": [
+    "/pimport-solo"
+   ],
+   "NetworkSettings": {
+    "Networks": {
+     "bridge": {
+      "Aliases": null,
+      "DNSNames": null,
+      "DriverOpts": null,
+      "EndpointID": "e0c198b7d8d780b6500b0b5e1c464aa1ab75a1c950d9ec8e2d04ba95e8b2b22e",
+      "Gateway": "172.17.0.1",
+      "GlobalIPv6Address": "",
+      "GlobalIPv6PrefixLen": 0,
+      "GwPriority": 0,
+      "IPAMConfig": null,
+      "IPAddress": "172.17.0.3",
+      "IPPrefixLen": 16,
+      "IPv6Gateway": "",
+      "Links": null,
+      "MacAddress": "72:ef:f1:d0:a0:e7",
+      "NetworkID": "ac656451511539ffa0dab24aee84214619c0d839953109eaeca1736e988ab749"
+     }
+    }
+   },
+   "Portainer": {
+    "ResourceControl": {
+     "AdministratorsOnly": false,
+     "Id": 4,
+     "Public": false,
+     "ResourceId": "1e906580d5a1c85d0a18a648a9419597a6596c6f7f61419c0d27f47d60569ebb",
+     "SubResourceIds": [],
+     "System": false,
+     "TeamAccesses": [],
+     "Type": 1,
+     "UserAccesses": [
+      {
+       "AccessLevel": 1,
+       "UserId": 1
+      }
+     ]
+    }
+   },
+   "Ports": [
+    {
+     "IP": "127.0.0.1",
+     "PrivatePort": 80,
+     "PublicPort": 18082,
+     "Type": "tcp"
+    }
+   ],
+   "State": "running",
+   "Status": "Up About an hour"
+  },
+  {
+   "Command": "/portainer",
+   "Created": 1796866010,
+   "Health": {
+    "FailingStreak": 0,
+    "Status": "none"
+   },
+   "HostConfig": {
+    "NetworkMode": "bridge"
+   },
+   "Id": "b3cffa5e4958973f39ce829c7516894eddf30a1e3228746c3356efb655ea85e2",
+   "Image": "portainer/portainer-ce:2.45.5",
+   "ImageID": "sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a",
+   "ImageManifestDescriptor": {
+    "digest": "sha256:3a25df7364793dcfd52ef29aeb43fb9ba41a4d00f7f78fda1d911175cc5454f0",
+    "mediaType": "application/vnd.oci.image.manifest.v1+json",
+    "platform": {
+     "architecture": "arm64",
+     "os": "linux"
+    },
+    "size": 1618
+   },
+   "IsPortainer": true,
+   "Labels": {
+    "com.docker.desktop.extension.api.version": ">= 0.2.2",
+    "com.docker.desktop.extension.icon": "https://portainer-io-assets.sfo2.cdn.digitaloceanspaces.com/logos/portainer.png",
+    "com.docker.extension.additional-urls": "[{\"title\":\"Website\",\"url\":\"https://www.portainer.io?utm_campaign=DockerCon&utm_source=DockerDesktop\"},{\"title\":\"Documentation\",\"url\":\"https://docs.portainer.io\"},{\"title\":\"Support\",\"url\":\"https://join.slack.com/t/portainer/shared_invite/zt-txh3ljab-52QHTyjCqbe5RibC2lcjKA\"}]",
+    "com.docker.extension.detailed-description": "<p data-renderer-start-pos=\"226\">Portainer&rsquo;s Docker Desktop extension gives you access to all of Portainer&rsquo;s rich management functionality within your docker desktop experience.</p><h2 data-renderer-start-pos=\"374\">With Portainer you can:</h2><ul><li>See all your running containers</li><li>Easily view all of your container logs</li><li>Console into containers</li><li>Easily deploy your code into containers using a simple form</li><li>Turn your YAML into custom templates for easy reuse</li></ul><h2 data-renderer-start-pos=\"660\">About Portainer&nbsp;</h2><p data-renderer-start-pos=\"680\">Portainer is the worlds&rsquo; most popular universal container management platform with more than 650,000 active monthly users. Portainer can be used to manage Docker Standalone, Kubernetes and Docker Swarm environments through a single common interface. It includes a simple GitOps automation engine and a Kube API.&nbsp;</p><p data-renderer-start-pos=\"1006\">Portainer Business Edition is our fully supported commercial grade product for business-wide use. It includes all the functionality that businesses need to manage containers at scale. Visit <a class=\"sc-jKJlTe dPfAtb\" href=\"http://portainer.io/\" title=\"http://Portainer.io\" data-renderer-mark=\"true\">Portainer.io</a> to learn more about Portainer Business and <a class=\"sc-jKJlTe dPfAtb\" href=\"http://portainer.io/take-3?utm_campaign=DockerCon&amp;utm_source=Docker%20Desktop\" title=\"http://portainer.io/take-3?utm_campaign=DockerCon&amp;utm_source=Docker%20Desktop\" data-renderer-mark=\"true\">get 3 free nodes.</a></p>",
+    "com.docker.extension.publisher-url": "https://www.portainer.io",
+    "com.docker.extension.screenshots": "[{\"alt\": \"screenshot one\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-1.png\"},{\"alt\": \"screenshot two\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-2.png\"},{\"alt\": \"screenshot three\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-3.png\"},{\"alt\": \"screenshot four\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-4.png\"},{\"alt\": \"screenshot five\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-5.png\"},{\"alt\": \"screenshot six\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-6.png\"},{\"alt\": \"screenshot seven\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-7.png\"},{\"alt\": \"screenshot eight\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-8.png\"},{\"alt\": \"screenshot nine\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-9.png\"}]",
+    "git_commit": "8a4fb4c",
+    "io.portainer.server": "true",
+    "org.opencontainers.image.created": "2026-12-09T23:03:27Z",
+    "org.opencontainers.image.description": "Portainer Community Edition server.",
+    "org.opencontainers.image.documentation": "https://docs.portainer.io",
+    "org.opencontainers.image.revision": "8a4fb4c",
+    "org.opencontainers.image.title": "Portainer CE",
+    "org.opencontainers.image.url": "https://www.portainer.io",
+    "org.opencontainers.image.vendor": "Portainer.io"
+   },
+   "Mounts": [
+    {
+     "Destination": "/data",
+     "Driver": "local",
+     "Mode": "z",
+     "Name": "pimport-portainer-data",
+     "Propagation": "",
+     "RW": true,
+     "Source": "/var/lib/docker/volumes/pimport-portainer-data/_data",
+     "Type": "volume"
+    },
+    {
+     "Destination": "/var/run/docker.sock",
+     "Mode": "",
+     "Propagation": "rprivate",
+     "RW": true,
+     "Source": "/var/run/docker.sock",
+     "Type": "bind"
+    }
+   ],
+   "Names": [
+    "/pimport-portainer"
+   ],
+   "NetworkSettings": {
+    "Networks": {
+     "bridge": {
+      "Aliases": null,
+      "DNSNames": null,
+      "DriverOpts": null,
+      "EndpointID": "cf59d923c4b2e908e7eb6e0937f24cb8cd409918b99b6873160209e5b11adfcf",
+      "Gateway": "172.17.0.1",
+      "GlobalIPv6Address": "",
+      "GlobalIPv6PrefixLen": 0,
+      "GwPriority": 0,
+      "IPAMConfig": null,
+      "IPAddress": "172.17.0.2",
+      "IPPrefixLen": 16,
+      "IPv6Gateway": "",
+      "Links": null,
+      "MacAddress": "82:6d:08:92:f8:58",
+      "NetworkID": "ac656451511539ffa0dab24aee84214619c0d839953109eaeca1736e988ab749"
+     }
+    }
+   },
+   "Ports": [
+    {
+     "IP": "",
+     "PrivatePort": 8000,
+     "Type": "tcp"
+    },
+    {
+     "IP": "127.0.0.1",
+     "PrivatePort": 9000,
+     "PublicPort": 19400,
+     "Type": "tcp"
+    },
+    {
+     "IP": "",
+     "PrivatePort": 9443,
+     "Type": "tcp"
+    }
+   ],
+   "State": "running",
+   "Status": "Up About an hour"
+  }
+ ],
+ "/api/endpoints/1/docker/images/sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a/json": {
+  "Architecture": "arm64",
+  "Comment": "buildkit.dockerfile.v0",
+  "Config": {
+   "Entrypoint": [
+    "/portainer"
+   ],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ],
+   "ExposedPorts": {
+    "8000/tcp": {},
+    "9000/tcp": {},
+    "9443/tcp": {}
+   },
+   "Labels": {
+    "com.docker.desktop.extension.api.version": ">= 0.2.2",
+    "com.docker.desktop.extension.icon": "https://portainer-io-assets.sfo2.cdn.digitaloceanspaces.com/logos/portainer.png",
+    "com.docker.extension.additional-urls": "[{\"title\":\"Website\",\"url\":\"https://www.portainer.io?utm_campaign=DockerCon&utm_source=DockerDesktop\"},{\"title\":\"Documentation\",\"url\":\"https://docs.portainer.io\"},{\"title\":\"Support\",\"url\":\"https://join.slack.com/t/portainer/shared_invite/zt-txh3ljab-52QHTyjCqbe5RibC2lcjKA\"}]",
+    "com.docker.extension.detailed-description": "<p data-renderer-start-pos=\"226\">Portainer&rsquo;s Docker Desktop extension gives you access to all of Portainer&rsquo;s rich management functionality within your docker desktop experience.</p><h2 data-renderer-start-pos=\"374\">With Portainer you can:</h2><ul><li>See all your running containers</li><li>Easily view all of your container logs</li><li>Console into containers</li><li>Easily deploy your code into containers using a simple form</li><li>Turn your YAML into custom templates for easy reuse</li></ul><h2 data-renderer-start-pos=\"660\">About Portainer&nbsp;</h2><p data-renderer-start-pos=\"680\">Portainer is the worlds&rsquo; most popular universal container management platform with more than 650,000 active monthly users. Portainer can be used to manage Docker Standalone, Kubernetes and Docker Swarm environments through a single common interface. It includes a simple GitOps automation engine and a Kube API.&nbsp;</p><p data-renderer-start-pos=\"1006\">Portainer Business Edition is our fully supported commercial grade product for business-wide use. It includes all the functionality that businesses need to manage containers at scale. Visit <a class=\"sc-jKJlTe dPfAtb\" href=\"http://portainer.io/\" title=\"http://Portainer.io\" data-renderer-mark=\"true\">Portainer.io</a> to learn more about Portainer Business and <a class=\"sc-jKJlTe dPfAtb\" href=\"http://portainer.io/take-3?utm_campaign=DockerCon&amp;utm_source=Docker%20Desktop\" title=\"http://portainer.io/take-3?utm_campaign=DockerCon&amp;utm_source=Docker%20Desktop\" data-renderer-mark=\"true\">get 3 free nodes.</a></p>",
+    "com.docker.extension.publisher-url": "https://www.portainer.io",
+    "com.docker.extension.screenshots": "[{\"alt\": \"screenshot one\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-1.png\"},{\"alt\": \"screenshot two\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-2.png\"},{\"alt\": \"screenshot three\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-3.png\"},{\"alt\": \"screenshot four\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-4.png\"},{\"alt\": \"screenshot five\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-5.png\"},{\"alt\": \"screenshot six\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-6.png\"},{\"alt\": \"screenshot seven\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-7.png\"},{\"alt\": \"screenshot eight\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-8.png\"},{\"alt\": \"screenshot nine\", \"url\": \"https://portainer-io-assets.sfo2.digitaloceanspaces.com/screenshots/docker-extension-9.png\"}]",
+    "git_commit": "8a4fb4c",
+    "io.portainer.server": "true",
+    "org.opencontainers.image.created": "2026-12-09T23:03:27Z",
+    "org.opencontainers.image.description": "Portainer Community Edition server.",
+    "org.opencontainers.image.documentation": "https://docs.portainer.io",
+    "org.opencontainers.image.revision": "8a4fb4c",
+    "org.opencontainers.image.title": "Portainer CE",
+    "org.opencontainers.image.url": "https://www.portainer.io",
+    "org.opencontainers.image.vendor": "Portainer.io"
+   },
+   "Volumes": {
+    "/data": {}
+   },
+   "WorkingDir": "/"
+  },
+  "Created": "2026-12-09T23:03:32.371389806Z",
+  "Descriptor": {
+   "digest": "sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a",
+   "mediaType": "application/vnd.oci.image.index.v1+json",
+   "size": 5536
+  },
+  "Id": "sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a",
+  "Identity": {
+   "Pull": [
+    {
+     "Repository": "docker.io/portainer/portainer-ce"
+    }
+   ]
+  },
+  "Metadata": {
+   "LastTagTime": "2026-12-10T01:26:16.785628486Z"
+  },
+  "Os": "linux",
+  "RepoDigests": [
+   "portainer/portainer-ce@sha256:5511b5ce4f5d40edc4cacb639e1e901cb13483caebbe921fd8b2818bfe556d6a"
+  ],
+  "RepoTags": [
+   "portainer/portainer-ce:2.45.5"
+  ],
+  "RootFS": {
+   "Layers": [
+    "sha256:d0ec0927b389c20d96f4509e2db6f78b1998336f81cd9e10f6677c43786f0ae1",
+    "sha256:3e99d14fdb5623dcb83e4e631a7b9ec668a95580455f8d954ea0a85adcfc62cc",
+    "sha256:38d56f32c6aa0255cca6027051decddc5820c731a133bf9751b778d3f495a65f",
+    "sha256:3db8891221454755649ce945dedbc8c17814b729147ed04f77ef6568a5817854",
+    "sha256:ff3cedca5b70de7674d9d20b398288217b7075e75988009dd80aaf69b353340a",
+    "sha256:8dcd76d7b4da81c453767255bc2ff9f2f8c5dd91d881a5408e19e5e827ffb9e1",
+    "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef"
+   ],
+   "Type": "layers"
+  },
+  "Size": 190595696
+ },
+ "/api/endpoints/1/docker/images/sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10/json": {
+  "Architecture": "arm64",
+  "Comment": "buildkit.dockerfile.v0",
+  "Config": {
+   "Cmd": [
+    "nginx",
+    "-g",
+    "daemon off;"
+   ],
+   "Entrypoint": [
+    "/docker-entrypoint.sh"
+   ],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "NGINX_VERSION=1.27.5",
+    "PKG_RELEASE=1",
+    "DYNPKG_RELEASE=1",
+    "NJS_VERSION=0.8.10",
+    "NJS_RELEASE=1"
+   ],
+   "ExposedPorts": {
+    "80/tcp": {}
+   },
+   "Labels": {
+    "maintainer": "NGINX Docker Maintainers <docker-maint@nginx.com>"
+   },
+   "StopSignal": "SIGQUIT",
+   "WorkingDir": "/"
+  },
+  "Created": "2025-04-16T14:50:31Z",
+  "Descriptor": {
+   "digest": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+   "mediaType": "application/vnd.oci.image.index.v1+json",
+   "size": 10333
+  },
+  "Id": "sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10",
+  "Identity": {
+   "Pull": [
+    {
+     "Repository": "docker.io/library/nginx"
+    }
+   ]
+  },
+  "Metadata": {
+   "LastTagTime": "2026-12-10T01:26:31.956423599Z"
+  },
+  "Os": "linux",
+  "RepoDigests": [
+   "nginx@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10"
+  ],
+  "RepoTags": [
+   "nginx:1.27-alpine"
+  ],
+  "RootFS": {
+   "Layers": [
+    "sha256:a16e98724c05975ee8c40d8fe389c3481373d34ab20a1cf52ea2accc43f71f4c",
+    "sha256:3459dc8f926a274f60633e093c2a9ee4397b725b7e073fb6c8acb1fd60746c30",
+    "sha256:9aad78ecf38071e3f8840ed045b8942764c9422f57a93f7ce3ef454cefea1493",
+    "sha256:c32437183174478433490733569987446b0c6ade7da0cbecc2c7dafc55235902",
+    "sha256:0fe7bdfe639df8fee4697dd80e4543ac826a673e2b70ad08880a1ebd2f2afeaf",
+    "sha256:4a651ac2c218aee739601deb108b7d1e76b3b1ae32af9808a580fb7a773c2169",
+    "sha256:97ca58bb468d55a95784fdad4e026713bc3ed4265a24a46fc168d37517cd31f4",
+    "sha256:96a0d9b1e80c2cf10de96bbd18d2d5f275b8a08feacf5878a80facef2e674017"
+   ],
+   "Type": "layers"
+  },
+  "Size": 77269460,
+  "Variant": "v8"
+ },
+ "/api/endpoints/1/docker/images/sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662/json": {
+  "Architecture": "arm64",
+  "Config": {
+   "Cmd": [
+    "sh"
+   ],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin"
+   ]
+  },
+  "Created": "2023-05-18T22:34:17Z",
+  "Descriptor": {
+   "digest": "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662",
+   "mediaType": "application/vnd.oci.image.index.v1+json",
+   "size": 9535
+  },
+  "Id": "sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662",
+  "Identity": {
+   "Pull": [
+    {
+     "Repository": "docker.io/library/busybox"
+    }
+   ]
+  },
+  "Metadata": {
+   "LastTagTime": "2026-12-10T01:26:36.192764029Z"
+  },
+  "Os": "linux",
+  "RepoDigests": [
+   "busybox@sha256:73aaf090f3d85aa34ee199857f03fa3a95c8ede2ffd4cc2cdb5b94e566b11662"
+  ],
+  "RepoTags": [
+   "busybox:1.36"
+  ],
+  "RootFS": {
+   "Layers": [
+    "sha256:6d0cc19a6875e48bdb50fd93fbd8c4ba85d1024d1a35552a1f61e1e286c39afd"
+   ],
+   "Type": "layers"
+  },
+  "Size": 6054792,
+  "Variant": "v8"
+ },
+ "/api/endpoints/1/docker/images/sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe/json": {
+  "Architecture": "arm64",
+  "Comment": "buildkit.dockerfile.v0",
+  "Config": {
+   "Cmd": [
+    "redis-server"
+   ],
+   "Entrypoint": [
+    "docker-entrypoint.sh"
+   ],
+   "Env": [
+    "PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin",
+    "REDIS_VERSION=7.4.12"
+   ],
+   "ExposedPorts": {
+    "6379/tcp": {}
+   },
+   "Volumes": {
+    "/data": {}
+   },
+   "WorkingDir": "/data"
+  },
+  "Created": "2026-11-09T20:09:26.701357753Z",
+  "Descriptor": {
+   "digest": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+   "mediaType": "application/vnd.oci.image.index.v1+json",
+   "size": 10213
+  },
+  "Id": "sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe",
+  "Identity": {
+   "Pull": [
+    {
+     "Repository": "docker.io/library/redis"
+    }
+   ]
+  },
+  "Metadata": {
+   "LastTagTime": "2026-12-10T01:26:34.424206511Z"
+  },
+  "Os": "linux",
+  "RepoDigests": [
+   "redis@sha256:7f7d30b7fdd09467bac58198a1f166dd69789d348d4fe859cccb20e0cf287fbe"
+  ],
+  "RepoTags": [
+   "redis:7-alpine"
+  ],
+  "RootFS": {
+   "Layers": [
+    "sha256:d0af45c05d06b9fef7731c3ddeeb7141f22477266bb3895a68d3492af49d191b",
+    "sha256:93400aefdfccfe29b403bf772292134ea61a24d3ebc119668c3decd0b6ed4f8e",
+    "sha256:ab491e6bfc2ac2d8778852ff91a742681854e5090c89f887dfef4e8828a29cd6",
+    "sha256:684b2f57c50caa9f0255cac3d146ffff3d35c8b221e6befb9df1ad6bf410c540",
+    "sha256:dbfd30c33c103e86ce6fa6c917aa501dbdc1bdfb207bfb13b652bd906d0b43a9",
+    "sha256:5f70bf18a086007016e948b04aed3b82103a36bea41755b6cddfaf10ace3c6ef",
+    "sha256:7d348f3c9a83a68210fa554dfe39ee2c4385a26c0709267421b73248b1491eed"
+   ],
+   "Type": "layers"
+  },
+  "Size": 59896453,
+  "Variant": "v8"
+ },
+ "/api/endpoints/1/docker/info": {
+  "Architecture": "aarch64",
+  "CDISpecDirs": [
+   "/etc/cdi",
+   "/var/run/cdi"
+  ],
+  "CPUSet": true,
+  "CPUShares": true,
+  "CgroupDriver": "systemd",
+  "CgroupVersion": "2",
+  "Containerd": {
+   "Address": "/run/containerd/containerd.sock",
+   "Namespaces": {
+    "Containers": "moby",
+    "Plugins": "plugins.moby"
+   }
+  },
+  "ContainerdCommit": {
+   "ID": "4c315d1b6e22360ebab31214e9e4302f503988df.m"
+  },
+  "Containers": 9,
+  "ContainersPaused": 0,
+  "ContainersRunning": 9,
+  "ContainersStopped": 0,
+  "CpuCfsPeriod": true,
+  "CpuCfsQuota": true,
+  "Debug": false,
+  "DefaultRuntime": "runc",
+  "DockerRootDir": "/var/lib/docker",
+  "Driver": "overlayfs",
+  "DriverStatus": [
+   [
+    "driver-type",
+    "io.containerd.snapshotter.v1"
+   ]
+  ],
+  "ExperimentalBuild": false,
+  "FirewallBackend": {
+   "Driver": "iptables",
+   "Info": [
+    [
+     "EnableUserlandProxy",
+     "true"
+    ],
+    [
+     "UserlandProxyPath",
+     "/usr/bin/docker-proxy"
+    ]
+   ]
+  },
+  "GenericResources": null,
+  "HttpProxy": "",
+  "HttpsProxy": "",
+  "ID": "18927ef8-4d2e-4bab-b25b-9873a25c202b",
+  "IPv4Forwarding": true,
+  "Images": 11,
+  "IndexServerAddress": "https://index.docker.io/v1/",
+  "InitBinary": "docker-init",
+  "InitCommit": {
+   "ID": "de40ad0"
+  },
+  "Isolation": "",
+  "KernelVersion": "7.3.7-1-1-ARCH",
+  "Labels": [],
+  "LiveRestoreEnabled": false,
+  "LoggingDriver": "json-file",
+  "MemTotal": 33158004736,
+  "MemoryLimit": true,
+  "NCPU": 10,
+  "NEventsListener": 1,
+  "NFd": 108,
+  "NGoroutines": 153,
+  "Name": "node1",
+  "NoProxy": "",
+  "OSType": "linux",
+  "OSVersion": "",
+  "OomKillDisable": false,
+  "OperatingSystem": "Arch Linux ARM",
+  "PidsLimit": true,
+  "Plugins": {
+   "Authorization": null,
+   "Log": [
+    "awslogs",
+    "fluentd",
+    "gcplogs",
+    "gelf",
+    "journald",
+    "json-file",
+    "local",
+    "splunk",
+    "syslog"
+   ],
+   "Network": [
+    "bridge",
+    "host",
+    "ipvlan",
+    "macvlan",
+    "null",
+    "overlay"
+   ],
+   "Volume": [
+    "local"
+   ]
+  },
+  "RegistryConfig": {
+   "IndexConfigs": {
+    "docker.io": {
+     "Mirrors": [],
+     "Name": "docker.io",
+     "Official": true,
+     "Secure": true
+    }
+   },
+   "InsecureRegistryCIDRs": [
+    "127.0.0.0/8",
+    "::1/128"
+   ],
+   "Mirrors": []
+  },
+  "RuncCommit": {
+   "ID": ""
+  },
+  "Runtimes": {
+   "io.containerd.runc.v2": {
+    "path": "runc",
+    "status": {
+     "org.opencontainers.runtime-spec.features": "{\"ociVersionMin\":\"1.0.0\",\"ociVersionMax\":\"1.3.0\",\"hooks\":[\"prestart\",\"createRuntime\",\"createContainer\",\"startContainer\",\"poststart\",\"poststop\"],\"mountOptions\":[\"async\",\"atime\",\"bind\",\"defaults\",\"dev\",\"diratime\",\"dirsync\",\"exec\",\"iversion\",\"lazytime\",\"loud\",\"mand\",\"noatime\",\"nodev\",\"nodiratime\",\"noexec\",\"noiversion\",\"nolazytime\",\"nomand\",\"norelatime\",\"nostrictatime\",\"nosuid\",\"nosymfollow\",\"private\",\"ratime\",\"rbind\",\"rdev\",\"rdiratime\",\"relatime\",\"remount\",\"rexec\",\"rnoatime\",\"rnodev\",\"rnodiratime\",\"rnoexec\",\"rnorelatime\",\"rnostrictatime\",\"rnosuid\",\"rnosymfollow\",\"ro\",\"rprivate\",\"rrelatime\",\"rro\",\"rrw\",\"rshared\",\"rslave\",\"rstrictatime\",\"rsuid\",\"rsymfollow\",\"runbindable\",\"rw\",\"shared\",\"silent\",\"slave\",\"strictatime\",\"suid\",\"symfollow\",\"sync\",\"tmpcopyup\",\"unbindable\"],\"linux\":{\"namespaces\":[\"cgroup\",\"ipc\",\"mount\",\"network\",\"pid\",\"time\",\"user\",\"uts\"],\"capabilities\":[\"CAP_CHOWN\",\"CAP_DAC_OVERRIDE\",\"CAP_DAC_READ_SEARCH\",\"CAP_FOWNER\",\"CAP_FSETID\",\"CAP_KILL\",\"CAP_SETGID\",\"CAP_SETUID\",\"CAP_SETPCAP\",\"CAP_LINUX_IMMUTABLE\",\"CAP_NET_BIND_SERVICE\",\"CAP_NET_BROADCAST\",\"CAP_NET_ADMIN\",\"CAP_NET_RAW\",\"CAP_IPC_LOCK\",\"CAP_IPC_OWNER\",\"CAP_SYS_MODULE\",\"CAP_SYS_RAWIO\",\"CAP_SYS_CHROOT\",\"CAP_SYS_PTRACE\",\"CAP_SYS_PACCT\",\"CAP_SYS_ADMIN\",\"CAP_SYS_BOOT\",\"CAP_SYS_NICE\",\"CAP_SYS_RESOURCE\",\"CAP_SYS_TIME\",\"CAP_SYS_TTY_CONFIG\",\"CAP_MKNOD\",\"CAP_LEASE\",\"CAP_AUDIT_WRITE\",\"CAP_AUDIT_CONTROL\",\"CAP_SETFCAP\",\"CAP_MAC_OVERRIDE\",\"CAP_MAC_ADMIN\",\"CAP_SYSLOG\",\"CAP_WAKE_ALARM\",\"CAP_BLOCK_SUSPEND\",\"CAP_AUDIT_READ\",\"CAP_PERFMON\",\"CAP_BPF\",\"CAP_CHECKPOINT_RESTORE\"],\"cgroup\":{\"v1\":true,\"v2\":true,\"systemd\":true,\"systemdUser\":true,\"rdma\":true},\"seccomp\":{\"enabled\":true,\"actions\":[\"SCMP_ACT_ALLOW\",\"SCMP_ACT_ERRNO\",\"SCMP_ACT_KILL\",\"SCMP_ACT_KILL_PROCESS\",\"SCMP_ACT_KILL_THREAD\",\"SCMP_ACT_LOG\",\"SCMP_ACT_NOTIFY\",\"SCMP_ACT_TRACE\",\"SCMP_ACT_TRAP\"],\"operators\":[\"SCMP_CMP_EQ\",\"SCMP_CMP_GE\",\"SCMP_CMP_GT\",\"SCMP_CMP_LE\",\"SCMP_CMP_LT\",\"SCMP_CMP_MASKED_EQ\",\"SCMP_CMP_NE\"],\"archs\":[\"SCMP_ARCH_AARCH64\",\"SCMP_ARCH_ARM\",\"SCMP_ARCH_LOONGARCH64\",\"SCMP_ARCH_MIPS\",\"SCMP_ARCH_MIPS64\",\"SCMP_ARCH_MIPS64N32\",\"SCMP_ARCH_MIPSEL\",\"SCMP_ARCH_MIPSEL64\",\"SCMP_ARCH_MIPSEL64N32\",\"SCMP_ARCH_PPC\",\"SCMP_ARCH_PPC64\",\"SCMP_ARCH_PPC64LE\",\"SCMP_ARCH_RISCV64\",\"SCMP_ARCH_S390\",\"SCMP_ARCH_S390X\",\"SCMP_ARCH_X32\",\"SCMP_ARCH_X86\",\"SCMP_ARCH_X86_64\"],\"knownFlags\":[\"SECCOMP_FILTER_FLAG_TSYNC\",\"SECCOMP_FILTER_FLAG_SPEC_ALLOW\",\"SECCOMP_FILTER_FLAG_LOG\",\"SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV\"],\"supportedFlags\":[\"SECCOMP_FILTER_FLAG_TSYNC\",\"SECCOMP_FILTER_FLAG_SPEC_ALLOW\",\"SECCOMP_FILTER_FLAG_LOG\",\"SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV\"]},\"apparmor\":{\"enabled\":true},\"selinux\":{\"enabled\":true},\"intelRdt\":{\"enabled\":true,\"schemata\":true,\"monitoring\":true},\"memoryPolicy\":{\"modes\":[\"MPOL_BIND\",\"MPOL_DEFAULT\",\"MPOL_INTERLEAVE\",\"MPOL_LOCAL\",\"MPOL_PREFERRED\",\"MPOL_PREFERRED_MANY\",\"MPOL_WEIGHTED_INTERLEAVE\"],\"flags\":[\"MPOL_F_NUMA_BALANCING\",\"MPOL_F_RELATIVE_NODES\",\"MPOL_F_STATIC_NODES\"]},\"mountExtensions\":{\"idmap\":{\"enabled\":true}},\"netDevices\":{\"enabled\":true}},\"annotations\":{\"com.cyphar.pathrs.libpathrs.version\":\"0.2.7\",\"io.github.seccomp.libseccomp.version\":\"2.6.2\",\"org.opencontainers.runc.checkpoint.enabled\":\"true\",\"org.opencontainers.runc.commit\":\"\",\"org.opencontainers.runc.version\":\"1.6.0\"},\"potentiallyUnsafeConfigAnnotations\":[\"bundle\",\"org.systemd.property.\",\"org.criu.config\"]}"
+    }
+   },
+   "runc": {
+    "path": "runc",
+    "status": {
+     "org.opencontainers.runtime-spec.features": "{\"ociVersionMin\":\"1.0.0\",\"ociVersionMax\":\"1.3.0\",\"hooks\":[\"prestart\",\"createRuntime\",\"createContainer\",\"startContainer\",\"poststart\",\"poststop\"],\"mountOptions\":[\"async\",\"atime\",\"bind\",\"defaults\",\"dev\",\"diratime\",\"dirsync\",\"exec\",\"iversion\",\"lazytime\",\"loud\",\"mand\",\"noatime\",\"nodev\",\"nodiratime\",\"noexec\",\"noiversion\",\"nolazytime\",\"nomand\",\"norelatime\",\"nostrictatime\",\"nosuid\",\"nosymfollow\",\"private\",\"ratime\",\"rbind\",\"rdev\",\"rdiratime\",\"relatime\",\"remount\",\"rexec\",\"rnoatime\",\"rnodev\",\"rnodiratime\",\"rnoexec\",\"rnorelatime\",\"rnostrictatime\",\"rnosuid\",\"rnosymfollow\",\"ro\",\"rprivate\",\"rrelatime\",\"rro\",\"rrw\",\"rshared\",\"rslave\",\"rstrictatime\",\"rsuid\",\"rsymfollow\",\"runbindable\",\"rw\",\"shared\",\"silent\",\"slave\",\"strictatime\",\"suid\",\"symfollow\",\"sync\",\"tmpcopyup\",\"unbindable\"],\"linux\":{\"namespaces\":[\"cgroup\",\"ipc\",\"mount\",\"network\",\"pid\",\"time\",\"user\",\"uts\"],\"capabilities\":[\"CAP_CHOWN\",\"CAP_DAC_OVERRIDE\",\"CAP_DAC_READ_SEARCH\",\"CAP_FOWNER\",\"CAP_FSETID\",\"CAP_KILL\",\"CAP_SETGID\",\"CAP_SETUID\",\"CAP_SETPCAP\",\"CAP_LINUX_IMMUTABLE\",\"CAP_NET_BIND_SERVICE\",\"CAP_NET_BROADCAST\",\"CAP_NET_ADMIN\",\"CAP_NET_RAW\",\"CAP_IPC_LOCK\",\"CAP_IPC_OWNER\",\"CAP_SYS_MODULE\",\"CAP_SYS_RAWIO\",\"CAP_SYS_CHROOT\",\"CAP_SYS_PTRACE\",\"CAP_SYS_PACCT\",\"CAP_SYS_ADMIN\",\"CAP_SYS_BOOT\",\"CAP_SYS_NICE\",\"CAP_SYS_RESOURCE\",\"CAP_SYS_TIME\",\"CAP_SYS_TTY_CONFIG\",\"CAP_MKNOD\",\"CAP_LEASE\",\"CAP_AUDIT_WRITE\",\"CAP_AUDIT_CONTROL\",\"CAP_SETFCAP\",\"CAP_MAC_OVERRIDE\",\"CAP_MAC_ADMIN\",\"CAP_SYSLOG\",\"CAP_WAKE_ALARM\",\"CAP_BLOCK_SUSPEND\",\"CAP_AUDIT_READ\",\"CAP_PERFMON\",\"CAP_BPF\",\"CAP_CHECKPOINT_RESTORE\"],\"cgroup\":{\"v1\":true,\"v2\":true,\"systemd\":true,\"systemdUser\":true,\"rdma\":true},\"seccomp\":{\"enabled\":true,\"actions\":[\"SCMP_ACT_ALLOW\",\"SCMP_ACT_ERRNO\",\"SCMP_ACT_KILL\",\"SCMP_ACT_KILL_PROCESS\",\"SCMP_ACT_KILL_THREAD\",\"SCMP_ACT_LOG\",\"SCMP_ACT_NOTIFY\",\"SCMP_ACT_TRACE\",\"SCMP_ACT_TRAP\"],\"operators\":[\"SCMP_CMP_EQ\",\"SCMP_CMP_GE\",\"SCMP_CMP_GT\",\"SCMP_CMP_LE\",\"SCMP_CMP_LT\",\"SCMP_CMP_MASKED_EQ\",\"SCMP_CMP_NE\"],\"archs\":[\"SCMP_ARCH_AARCH64\",\"SCMP_ARCH_ARM\",\"SCMP_ARCH_LOONGARCH64\",\"SCMP_ARCH_MIPS\",\"SCMP_ARCH_MIPS64\",\"SCMP_ARCH_MIPS64N32\",\"SCMP_ARCH_MIPSEL\",\"SCMP_ARCH_MIPSEL64\",\"SCMP_ARCH_MIPSEL64N32\",\"SCMP_ARCH_PPC\",\"SCMP_ARCH_PPC64\",\"SCMP_ARCH_PPC64LE\",\"SCMP_ARCH_RISCV64\",\"SCMP_ARCH_S390\",\"SCMP_ARCH_S390X\",\"SCMP_ARCH_X32\",\"SCMP_ARCH_X86\",\"SCMP_ARCH_X86_64\"],\"knownFlags\":[\"SECCOMP_FILTER_FLAG_TSYNC\",\"SECCOMP_FILTER_FLAG_SPEC_ALLOW\",\"SECCOMP_FILTER_FLAG_LOG\",\"SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV\"],\"supportedFlags\":[\"SECCOMP_FILTER_FLAG_TSYNC\",\"SECCOMP_FILTER_FLAG_SPEC_ALLOW\",\"SECCOMP_FILTER_FLAG_LOG\",\"SECCOMP_FILTER_FLAG_WAIT_KILLABLE_RECV\"]},\"apparmor\":{\"enabled\":true},\"selinux\":{\"enabled\":true},\"intelRdt\":{\"enabled\":true,\"schemata\":true,\"monitoring\":true},\"memoryPolicy\":{\"modes\":[\"MPOL_BIND\",\"MPOL_DEFAULT\",\"MPOL_INTERLEAVE\",\"MPOL_LOCAL\",\"MPOL_PREFERRED\",\"MPOL_PREFERRED_MANY\",\"MPOL_WEIGHTED_INTERLEAVE\"],\"flags\":[\"MPOL_F_NUMA_BALANCING\",\"MPOL_F_RELATIVE_NODES\",\"MPOL_F_STATIC_NODES\"]},\"mountExtensions\":{\"idmap\":{\"enabled\":true}},\"netDevices\":{\"enabled\":true}},\"annotations\":{\"com.cyphar.pathrs.libpathrs.version\":\"0.2.7\",\"io.github.seccomp.libseccomp.version\":\"2.6.2\",\"org.opencontainers.runc.checkpoint.enabled\":\"true\",\"org.opencontainers.runc.commit\":\"\",\"org.opencontainers.runc.version\":\"1.6.0\"},\"potentiallyUnsafeConfigAnnotations\":[\"bundle\",\"org.systemd.property.\",\"org.criu.config\"]}"
+    }
+   }
+  },
+  "SecurityOptions": [
+   "name=apparmor,profile=default",
+   "name=seccomp,profile=builtin",
+   "name=cgroupns"
+  ],
+  "ServerVersion": "29.10.1",
+  "SwapLimit": true,
+  "Swarm": {
+   "ControlAvailable": false,
+   "Error": "",
+   "LocalNodeState": "inactive",
+   "NodeAddr": "",
+   "NodeID": "",
+   "RemoteManagers": null
+  },
+  "SystemTime": "2026-12-09T21:34:42.303146719-05:00",
+  "Warnings": null
+ },
+ "/api/endpoints/1/docker/volumes": {
+  "Volumes": [
+   {
+    "CreatedAt": "2026-12-09T20:27:36-05:00",
+    "Driver": "local",
+    "Labels": null,
+    "Mountpoint": "/var/lib/docker/volumes/pimport-shared-vol/_data",
+    "Name": "pimport-shared-vol",
+    "Options": null,
+    "Portainer": {
+     "ResourceControl": {
+      "AdministratorsOnly": false,
+      "Id": 6,
+      "Public": false,
+      "ResourceId": "pimport-shared-vol_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+      "SubResourceIds": [],
+      "System": false,
+      "TeamAccesses": [],
+      "Type": 3,
+      "UserAccesses": [
+       {
+        "AccessLevel": 1,
+        "UserId": 1
+       }
+      ]
+     }
+    },
+    "ResourceID": "pimport-shared-vol_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+    "Scope": "local"
+   },
+   {
+    "CreatedAt": "2026-12-09T14:32:24-05:00",
+    "Driver": "local",
+    "Labels": {
+     "com.docker.volume.anonymous": ""
+    },
+    "Mountpoint": "/var/lib/docker/volumes/3afc18c44d9c6ac2f02449c0609b6aa5251d6cc945fa968fa593eb7c11255c3f/_data",
+    "Name": "3afc18c44d9c6ac2f02449c0609b6aa5251d6cc945fa968fa593eb7c11255c3f",
+    "Options": null,
+    "ResourceID": "3afc18c44d9c6ac2f02449c0609b6aa5251d6cc945fa968fa593eb7c11255c3f_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+    "Scope": "local"
+   },
+   {
+    "CreatedAt": "2026-12-09T17:38:18-05:00",
+    "Driver": "local",
+    "Labels": {
+     "com.docker.volume.anonymous": ""
+    },
+    "Mountpoint": "/var/lib/docker/volumes/028c786299247e50ace9d691f57afb716976ca90710693c795cc23a59135e565/_data",
+    "Name": "028c786299247e50ace9d691f57afb716976ca90710693c795cc23a59135e565",
+    "Options": null,
+    "ResourceID": "028c786299247e50ace9d691f57afb716976ca90710693c795cc23a59135e565_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+    "Scope": "local"
+   },
+   {
+    "CreatedAt": "2026-12-09T20:27:36-05:00",
+    "Driver": "local",
+    "Labels": {
+     "com.docker.volume.anonymous": ""
+    },
+    "Mountpoint": "/var/lib/docker/volumes/bdd624bb8a4f11c78a2d8c4a3d81be83cbdca0ba68ea8069dbd4ce4bb1b24af8/_data",
+    "Name": "bdd624bb8a4f11c78a2d8c4a3d81be83cbdca0ba68ea8069dbd4ce4bb1b24af8",
+    "Options": null,
+    "ResourceID": "bdd624bb8a4f11c78a2d8c4a3d81be83cbdca0ba68ea8069dbd4ce4bb1b24af8_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+    "Scope": "local"
+   },
+   {
+    "CreatedAt": "2026-12-09T20:27:36-05:00",
+    "Driver": "local",
+    "Labels": {
+     "com.docker.volume.anonymous": ""
+    },
+    "Mountpoint": "/var/lib/docker/volumes/1e222999bdf29c035d70602e3b9413876705686d7c5eff0272a5d2a4994692ea/_data",
+    "Name": "1e222999bdf29c035d70602e3b9413876705686d7c5eff0272a5d2a4994692ea",
+    "Options": null,
+    "ResourceID": "1e222999bdf29c035d70602e3b9413876705686d7c5eff0272a5d2a4994692ea_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+    "Scope": "local"
+   },
+   {
+    "CreatedAt": "2026-12-09T19:00:20-05:00",
+    "Driver": "local",
+    "Labels": {
+     "com.docker.volume.anonymous": ""
+    },
+    "Mountpoint": "/var/lib/docker/volumes/f1b5adf984eac3bc3585549013d273d97a32056d05b827b0cd248f542526cc94/_data",
+    "Name": "f1b5adf984eac3bc3585549013d273d97a32056d05b827b0cd248f542526cc94",
+    "Options": null,
+    "ResourceID": "f1b5adf984eac3bc3585549013d273d97a32056d05b827b0cd248f542526cc94_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+    "Scope": "local"
+   },
+   {
+    "CreatedAt": "2026-12-09T20:26:50-05:00",
+    "Driver": "local",
+    "Labels": null,
+    "Mountpoint": "/var/lib/docker/volumes/pimport-portainer-data/_data",
+    "Name": "pimport-portainer-data",
+    "Options": null,
+    "ResourceID": "pimport-portainer-data_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+    "Scope": "local"
+   },
+   {
+    "CreatedAt": "2026-12-09T20:27:36-05:00",
+    "Driver": "local",
+    "Labels": null,
+    "Mountpoint": "/var/lib/docker/volumes/pimport-solo-data/_data",
+    "Name": "pimport-solo-data",
+    "Options": null,
+    "Portainer": {
+     "ResourceControl": {
+      "AdministratorsOnly": false,
+      "Id": 3,
+      "Public": false,
+      "ResourceId": "pimport-solo-data_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+      "SubResourceIds": [],
+      "System": false,
+      "TeamAccesses": [],
+      "Type": 3,
+      "UserAccesses": [
+       {
+        "AccessLevel": 1,
+        "UserId": 1
+       }
+      ]
+     }
+    },
+    "ResourceID": "pimport-solo-data_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+    "Scope": "local"
+   },
+   {
+    "CreatedAt": "2026-12-09T20:27:36-05:00",
+    "Driver": "local",
+    "Labels": {
+     "com.docker.compose.config-hash": "fecede65647bf025b4b493565b82e47d702720dfa177e2ad9ef873a4e695d6e8",
+     "com.docker.compose.project": "pimport-app",
+     "com.docker.compose.version": "",
+     "com.docker.compose.volume": "dbdata"
+    },
+    "Mountpoint": "/var/lib/docker/volumes/pimport-app_dbdata/_data",
+    "Name": "pimport-app_dbdata",
+    "Options": null,
+    "Portainer": {
+     "ResourceControl": {
+      "AdministratorsOnly": true,
+      "Id": 1,
+      "Public": false,
+      "ResourceId": "1_pimport-app",
+      "SubResourceIds": [],
+      "System": false,
+      "TeamAccesses": [],
+      "Type": 6,
+      "UserAccesses": []
+     }
+    },
+    "ResourceID": "pimport-app_dbdata_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+    "Scope": "local"
+   },
+   {
+    "CreatedAt": "2026-12-09T20:27:36-05:00",
+    "Driver": "local",
+    "Labels": {
+     "com.docker.compose.config-hash": "279eb59b9f27b9e50f190f0473eb3d33e5d4d39130134244fba96ffa7f07def7",
+     "com.docker.compose.project": "pimport-app",
+     "com.docker.compose.version": "",
+     "com.docker.compose.volume": "content"
+    },
+    "Mountpoint": "/var/lib/docker/volumes/pimport-app_content/_data",
+    "Name": "pimport-app_content",
+    "Options": null,
+    "Portainer": {
+     "ResourceControl": {
+      "AdministratorsOnly": true,
+      "Id": 1,
+      "Public": false,
+      "ResourceId": "1_pimport-app",
+      "SubResourceIds": [],
+      "System": false,
+      "TeamAccesses": [],
+      "Type": 6,
+      "UserAccesses": []
+     }
+    },
+    "ResourceID": "pimport-app_content_18927ef8-4d2e-4bab-b25b-9873a25c202b",
+    "Scope": "local"
+   }
+  ],
+  "Warnings": null
+ },
+ "/api/registries": [],
+ "/api/stacks": [
+  {
+   "AdditionalFiles": null,
+   "AutoUpdate": null,
+   "CreatedBy": "admin",
+   "CreationDate": 1796866056,
+   "DeploymentStartStatus": 0,
+   "DeploymentStatus": [
+    {
+     "Status": 3,
+     "Time": 1796866056
+    },
+    {
+     "Status": 1,
+     "Time": 1796866056
+    }
+   ],
+   "EndpointId": 1,
+   "EntryPoint": "docker-compose.yml",
+   "Env": [
+    {
+     "name": "DB_PASSWORD",
+     "value": "s3cret-pg-pass"
+    },
+    {
+     "name": "APP_MODE",
+     "value": "production"
+    }
+   ],
+   "FromAppTemplate": false,
+   "GitConfig": null,
+   "Id": 1,
+   "Name": "pimport-app",
+   "Namespace": "",
+   "Option": null,
+   "ProjectPath": "/data/compose/1",
+   "ResourceControl": {
+    "AdministratorsOnly": true,
+    "Id": 1,
+    "Public": false,
+    "ResourceId": "1_pimport-app",
+    "SubResourceIds": [],
+    "System": false,
+    "TeamAccesses": [],
+    "Type": 6,
+    "UserAccesses": []
+   },
+   "Status": 1,
+   "SwarmId": "",
+   "Type": 2,
+   "UpdateDate": 0,
+   "UpdatedBy": ""
+  },
+  {
+   "AdditionalFiles": null,
+   "AutoUpdate": null,
+   "CreatedBy": "admin",
+   "CreationDate": 1796866056,
+   "DeploymentStartStatus": 0,
+   "DeploymentStatus": [
+    {
+     "Status": 3,
+     "Time": 1796866056
+    },
+    {
+     "Status": 1,
+     "Time": 1796866057
+    }
+   ],
+   "EndpointId": 1,
+   "EntryPoint": "docker-compose.yml",
+   "Env": [],
+   "FromAppTemplate": false,
+   "GitConfig": null,
+   "Id": 2,
+   "Name": "pimport-binds",
+   "Namespace": "",
+   "Option": null,
+   "ProjectPath": "/data/compose/2",
+   "ResourceControl": {
+    "AdministratorsOnly": true,
+    "Id": 2,
+    "Public": false,
+    "ResourceId": "1_pimport-binds",
+    "SubResourceIds": [],
+    "System": false,
+    "TeamAccesses": [],
+    "Type": 6,
+    "UserAccesses": []
+   },
+   "Status": 1,
+   "SwarmId": "",
+   "Type": 2,
+   "UpdateDate": 0,
+   "UpdatedBy": ""
+  }
+ ],
+ "/api/stacks/1/file": {
+  "StackFileContent": "services:\n  db:\n    image: postgres:16-alpine\n    environment:\n      POSTGRES_PASSWORD: ${DB_PASSWORD}\n      POSTGRES_DB: shop\n    volumes:\n      - dbdata:/var/lib/postgresql/data\n  web:\n    image: nginx:1.27-alpine\n    environment:\n      VIRTUAL_HOST: shop.pimport.test\n      VIRTUAL_PORT: \"80\"\n      APP_MODE: ${APP_MODE}\n    ports:\n      - \"127.0.0.1:18081:80\"\n    volumes:\n      - content:/usr/share/nginx/html\n    labels:\n      traefik.enable: \"true\"\n      traefik.http.routers.shop.rule: Host(`shop.pimport.test`) || Host(`www.shop.pimport.test`)\n      traefik.http.services.shop.loadbalancer.server.port: \"80\"\n    depends_on: [db]\n  cache:\n    image: redis:7-alpine\nvolumes:\n  dbdata:\n  content:\n"
+ },
+ "/api/stacks/2/file": {
+  "StackFileContent": "services:\n  files:\n    image: nginx:1.27-alpine\n    volumes:\n      - /srv/pimport/bind-data:/usr/share/nginx/html:ro\n    ports:\n      - \"127.0.0.1:18083:80\"\n"
+ },
+ "/api/status": {
+  "InstanceID": "60eeec51-afe3-4a70-92ed-2db434fc4bac",
+  "Version": "2.45.5"
+ },
+ "/api/teams": [],
+ "/api/users": [
+  {
+   "Id": 1,
+   "Role": 1,
+   "Username": "admin"
+  }
+ ]
+}

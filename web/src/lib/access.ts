@@ -9,7 +9,7 @@ export interface Resource {
   env?: string;
 }
 
-const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view"]);
+const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view", "import.run"]);
 
 function isGlobal(s: Scope) {
   return s.kind === "global" || !s.kind;

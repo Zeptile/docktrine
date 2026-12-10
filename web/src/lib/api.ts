@@ -456,7 +456,7 @@ export type Permission =
   | "apps.view" | "apps.deploy" | "apps.destroy" | "secrets.write" | "backups.manage"
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage" | "servers.shell"
-  | "users.manage" | "keys.manage" | "audit.view";
+  | "users.manage" | "keys.manage" | "audit.view" | "import.run";
 
 export interface PermissionInfo {
   id: Permission;
