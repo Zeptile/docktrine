@@ -2,6 +2,7 @@ package deploy
 
 import (
 	"context"
+	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/docker/docker/api/types"
@@ -130,4 +131,20 @@ func (w workload) volumesOf(all []*volume.Volume) []*volume.Volume {
 		}
 	}
 	return picked
+}
+
+// keepsVolume says whether purging the environment must leave a volume:
+// one it adopted, or any that already existed when it was adopted, such as
+// a stack's anonymous volumes. Those hold data Docktrine didn't create, so
+// only a person removes them, by hand. A volume whose age can't be read is
+// kept too.
+func (w workload) keepsVolume(v *volume.Volume) bool {
+	if w.adoption == nil {
+		return false
+	}
+	if w.adoptedVolume(v.Name) {
+		return true
+	}
+	created, err := time.Parse(time.RFC3339Nano, v.CreatedAt)
+	return err != nil || !created.After(w.adoption.At)
 }

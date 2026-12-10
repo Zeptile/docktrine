@@ -509,7 +509,7 @@ var tools = []tool{
 	},
 	{
 		Name: "destroy_environment", Title: "Destroy an environment",
-		Description: "Remove an environment's containers and hostnames. With purge, also delete its volumes and their data, for good. Backups are kept unless delete_backups.",
+		Description: "Remove an environment's containers and hostnames. With purge, also delete its volumes and their data, for good, except volumes it took over from an import, which are kept and listed in kept_volumes. Backups are kept unless delete_backups.",
 		Permission:  access.AppsDestroy, Destructive: true,
 		Properties: envProps(map[string]any{
 			"purge":          flag("Also delete its volumes"),
