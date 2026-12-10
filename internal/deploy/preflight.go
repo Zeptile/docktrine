@@ -221,7 +221,10 @@ type listener struct {
 }
 
 func (d *Deployer) portCheck(ctx context.Context, cli *client.Client, req PreflightRequest) Check {
-	project := req.App + "-" + req.Environment
+	w, err := d.workloadFor(req.App, req.Environment)
+	if err != nil {
+		return Check{ID: "ports", Status: CheckWarning, Title: "Couldn't check the ports", Detail: err.Error()}
+	}
 	held := map[int]listener{}
 
 	containers, err := cli.ContainerList(ctx, container.ListOptions{})
@@ -230,8 +233,8 @@ func (d *Deployer) portCheck(ctx context.Context, cli *client.Client, req Prefli
 	}
 	ours := map[int]bool{}
 	for _, c := range containers {
-		mine := c.Labels["com.docker.compose.project"] == project ||
-			(c.Labels[LabelApp] == req.App && c.Labels[LabelEnv] == req.Environment)
+		mine := c.Labels["com.docker.compose.project"] == w.project ||
+			(c.Labels[LabelApp] == req.App && c.Labels[LabelEnv] == req.Environment) || w.adoptedContainer(c)
 		for _, p := range c.Ports {
 			if p.PublicPort == 0 || p.Type != "tcp" {
 				continue

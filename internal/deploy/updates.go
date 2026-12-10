@@ -743,7 +743,8 @@ func (d *Deployer) checkImages(ctx context.Context, env *database.Environment, d
 // runningImages lists the images env runs: for an image deploy, the one its
 // current container runs; for compose, every service's.
 func runningImages(ctx context.Context, cli *client.Client, env *database.Environment, dep *database.Deployment) ([]runningImage, error) {
-	containers, err := listWorkload(ctx, cli, env.App, env.Name)
+	w := workloadOf(env)
+	containers, err := listWorkload(ctx, cli, w)
 	if err != nil {
 		return nil, err
 	}
@@ -753,8 +754,9 @@ func runningImages(ctx context.Context, cli *client.Client, env *database.Enviro
 	byKey := map[string]*runningImage{}
 	order := []string{}
 	for _, c := range containers {
-		// Containers of an older deployment are on their way out
-		if imageDeploy && c.Labels[LabelDeployment] != current {
+		// Containers of an older deployment are on their way out; one
+		// adopted as it ran is what runs until the first deploy
+		if imageDeploy && c.Labels[LabelDeployment] != current && !w.adoptedContainer(c) {
 			continue
 		}
 		inspect, err := cli.ContainerInspect(ctx, c.ID)

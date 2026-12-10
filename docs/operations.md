@@ -62,7 +62,9 @@ So before a setup command runs, Docktrine backs up the environment first:
 Destroying an environment keeps its backups, even when its volumes are
 deleted, unless you choose to delete them too. Deploying the environment
 again shows them, so a purged environment can still be restored. Previews
-that expire take their backups with them.
+that expire take their backups with them. Purging never deletes the volumes
+an environment took over [from an import](import-portainer.md#safety);
+those are listed with the `docker volume rm` command to delete them by hand.
 
 In `docktrine.yaml`, an environment can set the same:
 

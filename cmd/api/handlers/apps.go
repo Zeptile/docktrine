@@ -7,6 +7,7 @@ import (
 	"regexp"
 	"sort"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
@@ -40,7 +41,7 @@ func (h *Handler) environmentParam(c *fiber.Ctx) (*database.Environment, error) 
 
 // GetConfig godoc
 // @Summary Get deployer configuration
-// @Description Settings the CLI needs to build and push images
+// @Description Settings the CLI needs to build and push images. registry is where images go: DOCKTRINE_REGISTRY if set, else the built-in registry's host (registry_builtin).
 // @Tags deployments
 // @Produce json
 // @Success 200 {object} interface{}
@@ -48,8 +49,10 @@ func (h *Handler) environmentParam(c *fiber.Ctx) (*database.Environment, error) 
 func (h *Handler) GetConfig(c *fiber.Ctx) error {
 	cfg := h.deployer.Config()
 	return c.JSON(fiber.Map{
-		"registry":       cfg.Registry,
-		"npm_configured": cfg.NPM != nil,
+		"registry":         h.deployer.ImageRegistry(h.registryHost(c)),
+		"registry_builtin": cfg.Registry == "" && h.registry != nil,
+		"builtin_registry": h.registryHost(c),
+		"npm_configured":   cfg.NPM != nil,
 	})
 }
 
@@ -376,7 +379,7 @@ func (h *Handler) RollbackEnvironment(c *fiber.Ctx) error {
 
 // DestroyEnvironment godoc
 // @Summary Destroy an environment
-// @Description Remove its containers and hostnames; purge=true also deletes volumes. Backups are kept unless delete_backups=true.
+// @Description Remove its containers and hostnames; purge=true also deletes volumes, except those an import adopted, which are listed in kept_volumes. Backups are kept unless delete_backups=true.
 // @Tags apps
 // @Produce json
 // @Param app path string true "App name"
@@ -398,12 +401,44 @@ func (h *Handler) DestroyEnvironment(c *fiber.Ctx) error {
 		return c.Status(409).JSON(fiber.Map{"error": "a deployment is in progress"})
 	}
 
-	if err := h.deployer.Destroy(env, c.QueryBool("purge", false), c.QueryBool("delete_backups", false)); err != nil {
+	purged, err := h.deployer.Destroy(env, c.QueryBool("purge", false), c.QueryBool("delete_backups", false))
+	if err != nil {
 		logger.Error(err, fmt.Sprintf("Failed to destroy %s/%s", env.App, env.Name))
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	logger.Info(fmt.Sprintf("Destroyed %s/%s", env.App, env.Name))
-	return c.JSON(fiber.Map{"message": fmt.Sprintf("%s/%s destroyed", env.App, env.Name)})
+	return c.JSON(destroyResult(env, purged))
+}
+
+// destroyResult says what a destroy did, and which volumes a purge left
+// because the environment adopted them from an import, with the command
+// that removes them by hand.
+func destroyResult(env *database.Environment, purged *deploy.Purged) fiber.Map {
+	if purged == nil {
+		purged = &deploy.Purged{Removed: []string{}, Kept: []string{}}
+	}
+	server := env.Server
+	if server == "" {
+		server = "its server"
+	}
+	message := fmt.Sprintf("%s/%s destroyed", env.App, env.Name)
+	command := ""
+	if len(purged.Kept) > 0 {
+		command = "docker volume rm " + strings.Join(purged.Kept, " ")
+		message += fmt.Sprintf(". Kept %d imported %s, which purging never deletes: %s. To delete them for good, run on %s: %s",
+			len(purged.Kept), map[bool]string{true: "volume", false: "volumes"}[len(purged.Kept) == 1],
+			strings.Join(purged.Kept, ", "), server, command)
+	}
+	result := fiber.Map{
+		"message":         message,
+		"server":          env.Server,
+		"removed_volumes": purged.Removed,
+		"kept_volumes":    purged.Kept,
+	}
+	if command != "" {
+		result["remove_kept_command"] = command
+	}
+	return result
 }
 
 var secretKeyPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)

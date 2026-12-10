@@ -3,6 +3,7 @@ package database
 import (
 	"database/sql"
 	"encoding/json"
+	"fmt"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/manifest"
@@ -24,8 +25,35 @@ type Environment struct {
 	Branch              string     `json:"branch,omitempty"`
 	ExpiresAt           *time.Time `json:"expires_at,omitempty"`
 	CurrentDeploymentID *int64     `json:"current_deployment_id,omitempty"`
-	CreatedAt           time.Time  `json:"created_at"`
-	UpdatedAt           time.Time  `json:"updated_at"`
+	// Containers that ran before Docktrine managed the environment, such as
+	// a stack imported from Portainer; nil for environments Docktrine made
+	Adoption  *Adoption `json:"adoption,omitempty"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Adoption records what an environment took over in place instead of
+// creating it: a compose project or a container that already ran, with its
+// volumes. Deploys keep using the project name and the volumes by their
+// exact names, so the data stays where it is.
+type Adoption struct {
+	// Where it came from: "portainer"
+	From string `json:"from"`
+	// What it was there, for people, e.g. "stack shop (#3) on local"
+	Source string `json:"source"`
+	// Identifies the item at its source, so importing again finds it
+	Key string `json:"key"`
+	// The compose project the stack runs as, or the name of the container
+	// it was. Deploys use it instead of <app>-<env>.
+	Project string `json:"project"`
+	// "compose" or "image"
+	Kind string `json:"kind"`
+	// IDs of the containers taken over as they ran; they belong to the
+	// environment until a deploy replaces them
+	Containers []string `json:"containers,omitempty"`
+	// Volumes the environment uses by their existing names
+	Volumes []string  `json:"volumes,omitempty"`
+	At      time.Time `json:"at"`
 }
 
 type Deployment struct {
@@ -44,16 +72,22 @@ type Deployment struct {
 }
 
 const environmentColumns = `e.id, a.name, e.name, e.server, e.is_preview, COALESCE(e.branch, ''),
-	e.expires_at, e.current_deployment_id, e.created_at, e.updated_at`
+	e.expires_at, e.current_deployment_id, COALESCE(e.adoption, ''), e.created_at, e.updated_at`
 
 func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) {
 	var e Environment
 	var expires sql.NullTime
 	var current sql.NullInt64
+	var adoption string
 	err := row.Scan(&e.ID, &e.App, &e.Name, &e.Server, &e.IsPreview, &e.Branch,
-		&expires, &current, &e.CreatedAt, &e.UpdatedAt)
+		&expires, &current, &adoption, &e.CreatedAt, &e.UpdatedAt)
 	if err != nil {
 		return nil, err
+	}
+	if adoption != "" {
+		if err := json.Unmarshal([]byte(adoption), &e.Adoption); err != nil {
+			return nil, fmt.Errorf("environment %s/%s: reading its adoption: %w", e.App, e.Name, err)
+		}
 	}
 	if expires.Valid {
 		e.ExpiresAt = &expires.Time
@@ -101,6 +135,32 @@ func (db *DB) UpsertEnvironment(spec *manifest.Spec) (*Environment, error) {
 		return nil, err
 	}
 	return db.GetEnvironment(spec.App, spec.Environment)
+}
+
+// SetAdoption records what an environment took over in place. It is set
+// once, when the environment is created by an import.
+func (db *DB) SetAdoption(envID int64, a *Adoption) error {
+	data, err := json.Marshal(a)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`UPDATE environments SET adoption = ?, updated_at = CURRENT_TIMESTAMP WHERE id = ?`, string(data), envID)
+	return err
+}
+
+// FindAdoption returns the environment that adopted the item with this key,
+// if any.
+func (db *DB) FindAdoption(from, key string) (*Environment, error) {
+	envs, err := db.ListEnvironments()
+	if err != nil {
+		return nil, err
+	}
+	for i := range envs {
+		if a := envs[i].Adoption; a != nil && a.From == from && a.Key == key {
+			return &envs[i], nil
+		}
+	}
+	return nil, nil
 }
 
 func (db *DB) GetEnvironment(app, name string) (*Environment, error) {

@@ -19,6 +19,7 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
@@ -102,6 +103,12 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	// Only one container can hold a port of the node, so an older one that
 	// has it stops before the new one starts, and comes back if that fails
 	stopped, err := stopPortHolders(ctx, cli, t, mappings, log)
+	if err == nil {
+		// Likewise a container adopted as it ran, which uses the same volumes
+		var adopted []string
+		adopted, err = stopAdopted(ctx, cli, t, stopped, log)
+		stopped = append(stopped, adopted...)
+	}
 	succeeded := false
 	defer func() {
 		if !succeeded {
@@ -160,7 +167,7 @@ func (d *Deployer) backupBeforeImage(ctx context.Context, cli *client.Client, t 
 	}
 	reason := versionChange(running.Spec, t.spec)
 	if reason == "" {
-		containers, err := listWorkload(ctx, cli, t.spec.App, t.spec.Environment)
+		containers, err := listWorkload(ctx, cli, t.workload())
 		if err != nil {
 			return err
 		}
@@ -219,15 +226,22 @@ func ensureNetwork(ctx context.Context, cli *client.Client) error {
 
 // ensureVolumes turns spec volumes into bind strings. Named volumes are
 // scoped to the environment ("data" becomes "<app>-<env>-data") and labelled
-// so destroy --purge can find them; absolute paths are bind mounts.
+// so destroy --purge can find them; absolute paths are bind mounts. A
+// volume the environment adopted keeps its name, and must still exist: an
+// empty one in its place would look like lost data.
 func ensureVolumes(ctx context.Context, cli *client.Client, t target) ([]string, error) {
 	binds := []string{}
+	w := t.workload()
 	for _, spec := range t.spec.Volumes {
 		source, rest, ok := strings.Cut(spec, ":")
 		if !ok || source == "" || rest == "" {
 			return nil, fmt.Errorf("invalid volume %q, expected name:/path", spec)
 		}
-		if !strings.HasPrefix(source, "/") {
+		if w.adoptedVolume(source) {
+			if _, err := cli.VolumeInspect(ctx, source); err != nil {
+				return nil, fmt.Errorf("volume %s, which this environment took over, isn't on %s: %w", source, t.server.Name, err)
+			}
+		} else if !strings.HasPrefix(source, "/") {
 			source = t.project() + "-" + source
 			_, err := cli.VolumeCreate(ctx, volume.CreateOptions{
 				Name: source,
@@ -339,7 +353,7 @@ func removeContainer(cli *client.Client, id string) {
 // belong to older deployments. routed says the ingress is confirmed to send
 // traffic to the new container; otherwise it waits for that to happen.
 func removePrevious(ctx context.Context, cli *client.Client, t target, log *deployLog, routed bool) error {
-	containers, err := listWorkload(ctx, cli, t.spec.App, t.spec.Environment)
+	containers, err := listWorkload(ctx, cli, t.workload())
 	if err != nil {
 		return err
 	}
@@ -373,16 +387,6 @@ func removePrevious(ctx context.Context, cli *client.Client, t target, log *depl
 	return nil
 }
 
-func listWorkload(ctx context.Context, cli *client.Client, app, env string) ([]types.Container, error) {
-	return cli.ContainerList(ctx, container.ListOptions{
-		All: true,
-		Filters: filters.NewArgs(
-			filters.Arg("label", LabelApp+"="+app),
-			filters.Arg("label", LabelEnv+"="+env),
-		),
-	})
-}
-
 func firstName(names []string) string {
 	if len(names) == 0 {
 		return ""
@@ -390,30 +394,46 @@ func firstName(names []string) string {
 	return names[0]
 }
 
+// Purged is what purging an environment did to its volumes.
+type Purged struct {
+	Removed []string `json:"removed_volumes"`
+	// Volumes left in place because the environment adopted them, or they
+	// existed when it did: only a person removes those, by hand
+	Kept []string `json:"kept_volumes"`
+}
+
 // removeWorkload deletes all containers of an environment, plus compose
-// networks and, with purge, its volumes.
-func (d *Deployer) removeWorkload(ctx context.Context, server *database.Server, app, env string, purge, stackFiles bool) error {
+// networks and, with purge, its volumes, except those it adopted.
+func (d *Deployer) removeWorkload(ctx context.Context, server *database.Server, w workload, purge, stackFiles bool) (*Purged, error) {
 	cli, err := docker.Connect(server)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer cli.Close()
 
-	containers, err := listWorkload(ctx, cli, app, env)
+	containers, err := listWorkload(ctx, cli, w)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	timeout := stopGracePeriod
+	anonymous := map[string]bool{}
 	for _, c := range containers {
+		for _, m := range c.Mounts {
+			if m.Type == mount.TypeVolume && anonymousVolume.MatchString(m.Name) {
+				anonymous[m.Name] = true
+			}
+		}
 		cli.ContainerStop(ctx, c.ID, container.StopOptions{Timeout: &timeout})
 		// Purging also takes the anonymous volumes of images that declare
-		// VOLUME, which have no labels to find them by later
-		if err := cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: purge}); err != nil && !errdefs.IsNotFound(err) {
-			return err
+		// VOLUME, which have no labels to find them by later. An adopted
+		// environment's go one by one below, so the adopted ones stay.
+		removeVolumes := purge && w.adoption == nil
+		if err := cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: removeVolumes}); err != nil && !errdefs.IsNotFound(err) {
+			return nil, err
 		}
 	}
 
-	project := app + "-" + env
+	project := w.project
 	networks, err := cli.NetworkList(ctx, network.ListOptions{
 		Filters: filters.NewArgs(filters.Arg("label", "com.docker.compose.project="+project)),
 	})
@@ -423,27 +443,45 @@ func (d *Deployer) removeWorkload(ctx context.Context, server *database.Server, 
 		}
 	}
 
+	purged := &Purged{Removed: []string{}, Kept: []string{}}
 	if !purge {
-		return nil
+		return purged, nil
 	}
-	for _, f := range []filters.Args{
-		filters.NewArgs(filters.Arg("label", LabelApp+"="+app), filters.Arg("label", LabelEnv+"="+env)),
-		filters.NewArgs(filters.Arg("label", "com.docker.compose.project="+project)),
-	} {
-		volumes, err := cli.VolumeList(ctx, volume.ListOptions{Filters: f})
-		if err != nil {
-			return err
+	// Purging is asked for by name, after a confirmation: the environment's
+	// volumes go, but never ones it adopted
+	volumes, err := cli.VolumeList(ctx, volume.ListOptions{})
+	if err != nil {
+		return nil, err
+	}
+	candidates := w.volumesOf(volumes.Volumes)
+	if w.adoption != nil {
+		// Its containers were removed without their anonymous volumes
+		seen := map[string]bool{}
+		for _, v := range candidates {
+			seen[v.Name] = true
 		}
 		for _, v := range volumes.Volumes {
-			if err := cli.VolumeRemove(ctx, v.Name, true); err != nil && !errdefs.IsNotFound(err) {
-				return fmt.Errorf("removing volume %s: %w", v.Name, err)
+			if v != nil && anonymous[v.Name] && !seen[v.Name] {
+				candidates = append(candidates, v)
 			}
 		}
 	}
+	for _, v := range candidates {
+		if w.keepsVolume(v) {
+			purged.Kept = append(purged.Kept, v.Name)
+			continue
+		}
+		if err := cli.VolumeRemove(ctx, v.Name, true); err != nil && !errdefs.IsNotFound(err) {
+			return purged, fmt.Errorf("removing volume %s: %w", v.Name, err)
+		}
+		purged.Removed = append(purged.Removed, v.Name)
+	}
+	sort.Strings(purged.Kept)
+	sort.Strings(purged.Removed)
 	if stackFiles {
 		if err := removeStackFiles(ctx, cli, project); err != nil {
-			return fmt.Errorf("removing the stack's files: %w", err)
+			return purged, fmt.Errorf("removing the stack's files: %w", err)
 		}
 	}
-	return nil
+	return purged, nil
 }

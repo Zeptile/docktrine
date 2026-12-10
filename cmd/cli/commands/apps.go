@@ -59,8 +59,10 @@ func init() {
 	deployCmd := &cobra.Command{
 		Use:   "deploy <environment>",
 		Short: "Build, push and deploy an environment from " + manifest.FileName,
-		Long: `Builds the image (when the manifest has a build section), pushes it to the
-central registry, and deploys it to the environment's node.
+		Long: `Builds the image (when the manifest has a build section), pushes it to
+Docktrine's built-in registry (or DOCKTRINE_REGISTRY, if the server sets
+one), and deploys it to the environment's node. Docker is logged in to the
+built-in registry the first time.
 
 Use "preview" as the environment to deploy the current branch as a preview,
 if the manifest defines one.`,
@@ -240,12 +242,36 @@ if the manifest defines one.`,
 			}
 
 			var result struct {
-				Message string `json:"message"`
+				Message string   `json:"message"`
+				Server  string   `json:"server"`
+				Removed []string `json:"removed_volumes"`
+				Kept    []string `json:"kept_volumes"`
+				Command string   `json:"remove_kept_command"`
 			}
 			if err := apiJSON("DELETE", fmt.Sprintf("%s?purge=%t", envPath(app, env), purge), nil, &result); err != nil {
 				return err
 			}
-			fmt.Println(result.Message)
+			if len(result.Kept) == 0 {
+				fmt.Println(result.Message)
+				if len(result.Removed) > 0 {
+					fmt.Printf("Deleted volumes: %s\n", strings.Join(result.Removed, ", "))
+				}
+				return nil
+			}
+			// Older servers put it all in the message; this one says it plainly
+			fmt.Printf("%s/%s destroyed.\n", app, env)
+			if len(result.Removed) > 0 {
+				fmt.Printf("Deleted volumes: %s\n", strings.Join(result.Removed, ", "))
+			}
+			fmt.Printf("\nKept, because %s/%s took them over from an import (purging never deletes those):\n", app, env)
+			for _, v := range result.Kept {
+				fmt.Printf("  %s\n", v)
+			}
+			server := result.Server
+			if server == "" {
+				server = "the environment's server"
+			}
+			fmt.Printf("\nTo delete them for good, run on %s:\n  %s\n", server, result.Command)
 			return nil
 		},
 	}
@@ -285,18 +311,21 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 			}
 		}
 
-		var cfg struct {
-			Registry string `json:"registry"`
-		}
-		if err := apiJSON("GET", "/config", nil, &cfg); err != nil {
+		cfg, err := getRegistryConfig()
+		if err != nil {
 			return err
 		}
 		if cfg.Registry == "" {
-			return fmt.Errorf("the Docktrine server has no registry configured (DOCKTRINE_REGISTRY)")
+			return fmt.Errorf("the Docktrine server has nowhere to push images: its built-in registry is off and DOCKTRINE_REGISTRY isn't set")
 		}
 		image = fmt.Sprintf("%s/%s:%s", cfg.Registry, m.App, tag)
 
 		if noBuild, _ := cmd.Flags().GetBool("no-build"); !noBuild {
+			if cfg.Builtin {
+				if err := ensureDockerLogin(cfg.Registry); err != nil {
+					return err
+				}
+			}
 			if err := buildAndPush(m.Build, image); err != nil {
 				return err
 			}
@@ -362,7 +391,7 @@ func buildAndPush(build *manifest.Build, image string) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("docker build failed (logged in to the registry? try `docker login`): %w", err)
+		return fmt.Errorf("docker build failed (if the push was refused, log in again with `docktrine registry login`): %w", err)
 	}
 	return nil
 }

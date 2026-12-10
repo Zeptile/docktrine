@@ -146,6 +146,100 @@ export interface Spec {
 
 export type BackupPolicy = "setup" | "upgrade" | "never";
 
+// Importing from Portainer: a plan to review, then a run that applies it
+export interface ImportEndpoint {
+  id: number;
+  name: string;
+  type: string;
+  engine_id?: string;
+  hostname?: string;
+  server?: string;
+  matched_by?: string;
+  problem?: string;
+  notes?: string[];
+}
+
+export interface ImportVolume {
+  name: string;
+  driver: string;
+  created_at?: string;
+  mountpoint?: string;
+  anonymous?: boolean;
+  containers: string[];
+  targets: string[];
+}
+
+export interface ImportItem {
+  key: string;
+  kind: "stack" | "container";
+  name: string;
+  endpoint: string;
+  server?: string;
+  status: "ready" | "refused" | "imported";
+  reasons?: string[];
+  imported_as?: string;
+  app: string;
+  environment: string;
+  project: string;
+  spec?: Spec;
+  secret_keys: string[] | null;
+  containers: { id: string; name: string; service?: string; image: string; state: string }[] | null;
+  volumes: ImportVolume[] | null;
+  binds: { source: string; target: string; read_only?: boolean; container: string }[] | null;
+  hostnames: { host: string; service?: string; port?: number; from: string; used: boolean }[] | null;
+  changes: string[] | null;
+  warnings: string[] | null;
+}
+
+export interface ImportPlan {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  source: { url: string; version: string; instance_id: string };
+  endpoints: ImportEndpoint[];
+  items: ImportItem[];
+  notes: string[] | null;
+}
+
+export type ImportMode = "adopt" | "redeploy";
+
+export interface ImportSelection {
+  key: string;
+  app?: string;
+  environment?: string;
+  mode?: ImportMode;
+  hostnames?: string[];
+  secret_keys?: string[];
+}
+
+export interface ImportRunItem {
+  key: string;
+  name: string;
+  kind: string;
+  app: string;
+  environment: string;
+  mode: ImportMode;
+  status: "pending" | "checking" | "adopting" | "backing_up" | "deploying" | "done" | "failed";
+  message?: string;
+  volumes: string[] | null;
+  adopted_as?: number;
+  backup_id?: number;
+  deployment_id?: number;
+  log: string[] | null;
+}
+
+export interface ImportRun {
+  id: string;
+  plan_id: string;
+  source: string;
+  status: "running" | "succeeded" | "failed";
+  created_by: string;
+  started_at: string;
+  finished_at?: string;
+  skip_backup: boolean;
+  items: ImportRunItem[];
+}
+
 export interface BackupItem {
   kind: "volume" | "stack";
   // The volume, or the stack directory's path on the server
@@ -207,8 +301,27 @@ export interface Environment {
   branch?: string;
   expires_at?: string;
   current_deployment_id?: number;
+  // Set when the environment took over running containers from an import
+  adoption?: {
+    from: string;
+    source: string;
+    project: string;
+    kind: "compose" | "image";
+    volumes?: string[];
+    at: string;
+  };
   created_at: string;
   updated_at: string;
+}
+
+// What destroying an environment did. Purging keeps volumes the
+// environment took over from an import; remove_kept_command removes them.
+export interface DestroyResult {
+  message: string;
+  server: string;
+  removed_volumes: string[];
+  kept_volumes: string[];
+  remove_kept_command?: string;
 }
 
 export interface Deployment {
@@ -450,13 +563,153 @@ export interface ApiKeyInfo {
   current: boolean;
 }
 
+// The built-in registry
+export interface RegistryUsage {
+  // Everything stored, uploads in progress included
+  bytes: number;
+  blobs: number;
+  // What cleaning up would free now, besides untagged images
+  unused: number;
+  upload_bytes: number;
+  uploads: number;
+}
+
+// The admin dashboard (dashboard.view). Series are oldest first.
+export interface Point {
+  at: string;
+  value: number;
+}
+
+export interface ServerUsage {
+  at: string;
+  cpus: number;
+  cpu_percent: number;
+  load1: number;
+  memory_bytes: number;
+  memory_used_bytes: number;
+  disk_bytes: number;
+  disk_used_bytes: number;
+  containers: number;
+  containers_running: number;
+}
+
+export interface DashboardServer {
+  name: string;
+  is_default: boolean;
+  usage?: ServerUsage;
+  error?: string;
+  measured_at?: string;
+  // Last 24 hours, in percent
+  cpu: Point[];
+  memory: Point[];
+  disk: Point[];
+  // Last 30 days, six-hourly, in percent
+  disk_30d: Point[];
+  disk_growth_per_day?: number;
+  disk_fills_at?: string;
+}
+
+export interface Attention {
+  severity: "failed" | "warning";
+  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in";
+  subject: string;
+  title: string;
+  detail: string;
+  link: string;
+}
+
+export interface Dashboard {
+  at: string;
+  attention: Attention[];
+  servers: DashboardServer[];
+  deploys: {
+    id: number;
+    app: string;
+    environment: string;
+    image: string;
+    status: DeploymentStatus;
+    message?: string;
+    created_by: string;
+    created_at: string;
+  }[];
+  backups: { app: string; environment: string; last_good?: string; size: number; last_error?: string; failed_at?: string }[];
+  backup_bytes: number;
+  backups_30d: Point[];
+  registry_30d: Point[];
+  registry_unused_30d: Point[];
+  access: {
+    hours: { at: string; actions: number; denied: number; bad_sign_ins: number }[];
+    actions: number;
+    actors: number;
+    denied: number;
+    denied_by: string[];
+    bad_sign_ins: number;
+    bad_sign_in_sources: { ip: string; count: number; usernames: string[]; last: string }[];
+  };
+}
+
+export interface RegistryPush {
+  repo: string;
+  tag: string;
+  image: string;
+  digest: string;
+  pushed_by: string;
+  pushed_at: string;
+}
+
+export interface RegistryOverview {
+  enabled: boolean;
+  // DOCKTRINE_REGISTRY, when deploys push there instead
+  external: string;
+  push_to: string;
+  // Where images are, like docktrine.example.com
+  host?: string;
+  public_url_set?: boolean;
+  usage?: RegistryUsage;
+  repositories?: number;
+  tags?: number;
+  recent_pushes?: RegistryPush[];
+}
+
+export interface RegistryRepo {
+  name: string;
+  app: string;
+  tags: number;
+  size: number;
+  pushed_at?: string;
+  pushed_by?: string;
+}
+
+export interface RegistryTag {
+  repo: string;
+  tag: string;
+  digest: string;
+  media_type: string;
+  index: boolean;
+  size: number;
+  platforms: string[];
+  pushed_at: string;
+  pushed_by: string;
+  image: string;
+  // Environments running it now, as app/env
+  used_by: string[];
+}
+
+export interface RegistryGCResult {
+  manifests: number;
+  blobs: number;
+  uploads: number;
+  bytes: number;
+}
+
 // Built-in roles; admins can also make custom ones
 export type Role = string;
 export type Permission =
   | "apps.view" | "apps.deploy" | "apps.destroy" | "secrets.write" | "backups.manage"
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage" | "servers.shell"
-  | "users.manage" | "keys.manage" | "audit.view";
+  | "registry.pull" | "registry.push" | "registry.delete"
+  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view";
 
 export interface PermissionInfo {
   id: Permission;
@@ -465,7 +718,8 @@ export interface PermissionInfo {
   description: string;
   // Ignored in grants narrower than everywhere
   global_only: boolean;
-  // What it applies to: "env", "container", "server" or "" (administration)
+  // What it applies to: "env", "container", "server", "app" (registry
+  // images, by the app they are named for) or "" (administration)
   applies: string;
 }
 
@@ -950,7 +1204,7 @@ export const api = {
       env: string,
       purge: boolean,
       deleteBackups = false
-    ): Promise<{ message: string }> => {
+    ): Promise<DestroyResult> => {
       const params = new URLSearchParams();
       if (purge) params.set("purge", "true");
       if (deleteBackups) params.set("delete_backups", "true");
@@ -1026,7 +1280,27 @@ export const api = {
     },
   },
 
-  config: (): Promise<{ registry: string; npm_configured: boolean }> => request("/config"),
+  config: (): Promise<{
+    registry: string;
+    registry_builtin: boolean;
+    builtin_registry: string;
+    npm_configured: boolean;
+  }> => request("/config"),
+
+  // The built-in registry
+  dashboard: (): Promise<Dashboard> => request("/dashboard"),
+
+  registry: {
+    get: (): Promise<RegistryOverview> => request("/registry"),
+    repos: (): Promise<RegistryRepo[]> => request("/registry/repos"),
+    // Every repository's tags without repo, newest first
+    tags: (repo?: string): Promise<RegistryTag[]> =>
+      request(`/registry/tags${repo ? `?repo=${enc(repo)}` : ""}`),
+    deleteTag: (repo: string, tag: string): Promise<{ message: string }> =>
+      request(`/registry/tags?repo=${enc(repo)}&tag=${enc(tag)}`, { method: "DELETE" }),
+    gc: (keepUntagged = false): Promise<RegistryGCResult> =>
+      request(`/registry/gc${keepUntagged ? "?keep_untagged=true" : ""}`, { method: "POST" }),
+  },
 
   // Reading what to launch, to fill in the form
   launch: {
@@ -1056,6 +1330,16 @@ export const api = {
 
     revoke: (id: number): Promise<{ message: string }> =>
       request(`/keys/${id}`, { method: "DELETE" }),
+  },
+
+  // Taking over what Portainer runs; needs import.run
+  imports: {
+    analyze: (body: { url: string; token: string; insecure?: boolean }): Promise<ImportPlan> =>
+      request("/import/portainer/analyze", json("POST", body)),
+    apply: (body: { plan_id: string; items: ImportSelection[]; skip_backup?: boolean }): Promise<ImportRun> =>
+      request("/import/portainer/apply", json("POST", body)),
+    run: (id: string): Promise<ImportRun> => request(`/import/runs/${enc(id)}`),
+    runs: (): Promise<ImportRun[]> => request("/import/runs"),
   },
 
   deployments: {

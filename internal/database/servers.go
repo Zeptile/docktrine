@@ -164,6 +164,10 @@ func (db *DB) DeleteServer(name string) error {
 	}
 	defer tx.Rollback()
 
+	// Its usage history goes with it
+	if _, err := tx.Exec(`DELETE FROM metric_samples WHERE subject = ?`, name); err != nil {
+		return err
+	}
 	result, err := tx.Exec(`DELETE FROM servers WHERE name = ?`, name)
 	if err != nil {
 		return err

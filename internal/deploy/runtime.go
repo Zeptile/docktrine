@@ -36,7 +36,7 @@ func (d *Deployer) Containers(ctx context.Context, env *database.Environment) ([
 	}
 	defer cli.Close()
 
-	containers, err := listWorkload(ctx, cli, env.App, env.Name)
+	containers, err := listWorkload(ctx, cli, workloadOf(env))
 	if err != nil {
 		return nil, err
 	}
@@ -70,7 +70,7 @@ func (d *Deployer) Logs(ctx context.Context, env *database.Environment, tail int
 	}
 	defer cli.Close()
 
-	containers, err := listWorkload(ctx, cli, env.App, env.Name)
+	containers, err := listWorkload(ctx, cli, workloadOf(env))
 	if err != nil {
 		return err
 	}

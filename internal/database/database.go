@@ -164,6 +164,9 @@ func (db *DB) createTables() error {
 		backupsTable,
 		backupsIndex,
 		nodeJoinsTable,
+		registryTables,
+		samplesTable,
+		samplesIndex,
 	}
 
 	for _, query := range queries {
@@ -184,6 +187,7 @@ func (db *DB) migrate() error {
 		{"users", "suspended_at", "DATETIME"},
 		{"users", "suspended_by", "TEXT"},
 		{"users", "suspend_reason", "TEXT"},
+		{"environments", "adoption", "TEXT"},
 	}
 
 	for _, col := range columns {

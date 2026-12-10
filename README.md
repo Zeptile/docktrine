@@ -16,7 +16,7 @@
 </div>
 
 Describe an app in a `docktrine.yaml`, and one command builds its image, pushes
-it to your registry, starts it on the right server and points its hostnames at
+it to Docktrine's built-in registry, starts it on the right server and points its hostnames at
 it through Nginx Proxy Manager.
 
 ```sh
@@ -57,12 +57,16 @@ docktrine rollback prod
   fresh machine; it installs Docker and joins it over SSH, with nothing to
   edit on the gateway.
 - **Preview environments** for any branch, with an optional expiry.
+- **Built-in image registry** at your server's own address, behind its TLS, with
+  per-app access and cleanup; or bring your own.
 - **Encrypted secrets** that never live in your repository.
 - **Volume backups** before setup commands, or before every upgrade if you
   choose, with [restore](docs/operations.md#backups).
 - **App launcher** for Sentry, Plausible, Uptime Kuma and
   [more](docs/launching.md), or any container image or compose file.
 - **Update checks** for new commits and image tags.
+- **[Portainer import](docs/import-portainer.md)** that takes over running
+  stacks and containers in place, keeping their volumes.
 - **Web UI** with history, logs, rollbacks, [scoped access, teams and an audit log](docs/access.md), and logged shells
   into containers and servers.
 
@@ -111,7 +115,9 @@ and Go 1.23+ and Docker with `buildx` on your machine.
    export DOCKTRINE_API_KEY=dkt_...
    ```
 
-3. **Log in to your registry** with `docker login <registry>`.
+3. **Nothing to set up for images.** `docktrine deploy` pushes to the
+   [built-in registry](docs/server.md#built-in-registry) at your server's address and logs
+   Docker in the first time. (`docktrine registry login` does it by hand.)
 
 4. **Write a manifest.** In your app's repository, run `docktrine init`, then
    set the node and hostnames. A small one looks like this:
@@ -155,7 +161,9 @@ reload, see [Development](docs/development.md).
 | --- | --- |
 | [docktrine.yaml](docs/manifest.md) | Every field, images, Compose apps, previews, secrets |
 | [Launching apps](docs/launching.md) | Known apps, Git stacks, preflight checks, setup commands, updates |
+| [Dashboard](docs/dashboard.md) | What needs attention, server usage history and disk projections |
 | [Operations](docs/operations.md) | How deploys work, backups and restores, shells |
+| [Importing from Portainer](docs/import-portainer.md) | Taking over Portainer's stacks and containers, data included |
 | [CLI reference](docs/cli.md) | Commands and their main flags |
 | [MCP server](docs/mcp.md) | Controlling Docktrine from Claude Code and other AI assistants |
 | [Releasing](docs/releasing.md) | Cutting a release, versioning, the release workflow |

@@ -22,7 +22,8 @@ curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install
 
 The installer ([scripts/install-server.sh](../scripts/install-server.sh))
 asks for the URL Docktrine will have (e.g. `https://docktrine.example.com`)
-and, optionally, the registry your app images go to. It shows what it will
+and, optionally, an external registry for your app images; by default they
+go to Docktrine's [built-in registry](../docs/server.md#built-in-registry). It shows what it will
 do and asks before changing anything. Then it:
 
 1. installs Docker from get.docker.com if it's missing,
@@ -56,7 +57,7 @@ Options go after `bash -s --`, e.g.
 | Option | |
 | --- | --- |
 | `--url URL` | Where people and nodes reach Docktrine (`DOCKTRINE_URL`) |
-| `--registry HOST` | Registry for app images (`DOCKTRINE_REGISTRY`); can be set later |
+| `--registry HOST` | An external registry to push app images to instead of the built-in one (`DOCKTRINE_REGISTRY`) |
 | `--dir DIR` | Install directory, default `/opt/docktrine` |
 | `--port PORT` | Port to listen on, default `3000` |
 | `--public` | Listen on every address rather than `127.0.0.1`. Without TLS in front, API keys cross the network in clear text |
@@ -148,14 +149,17 @@ cp .env.example .env
 ```
 
 Fill in `DOCKTRINE_URL` (the address the UI will have through your reverse
-proxy, step 5) and the registry settings, plus the NPM ones if Docktrine
-should create proxy hosts for apps in Nginx Proxy Manager. Keep `.env` and
-`data/` private: `data/` holds the database, the secrets master key
-(`secret.key`, unless `DOCKTRINE_SECRET_KEY` is set) and the first API key.
+proxy, step 5), plus the NPM settings if Docktrine should create proxy hosts
+for apps in Nginx Proxy Manager. Keep `.env` and `data/` private: `data/`
+holds the database, the secrets master key (`secret.key`, unless
+`DOCKTRINE_SECRET_KEY` is set), the first API key and the images of the
+built-in registry.
 
-Every node pulls images from `DOCKTRINE_REGISTRY`, and developers push to it
-with their own `docker login`. If pulling needs credentials, set
-`DOCKTRINE_REGISTRY_USER` and `DOCKTRINE_REGISTRY_PASSWORD`.
+App images go to Docktrine's [built-in registry](../docs/server.md#built-in-registry)
+at `DOCKTRINE_URL`'s host; nodes pull from it with credentials Docktrine
+gives them, so there's nothing to set up. To use an external registry
+instead, set `DOCKTRINE_REGISTRY`, and `DOCKTRINE_REGISTRY_USER` and
+`DOCKTRINE_REGISTRY_PASSWORD` if pulling needs a login.
 
 ### 4. Get the image and start
 
@@ -211,6 +215,20 @@ put a reverse proxy with TLS in front of it:
 Consider an access list or IP allowlist on top of the API key, since the key
 controls every node. Log streaming already disables proxy buffering
 (`X-Accel-Buffering: no`), so it works through Nginx unchanged.
+
+Image pushes to the built-in registry send layers of any size, which Nginx
+caps at 1 MB by default. In NPM, add this to the proxy host's **Advanced**
+tab (in plain Nginx, to the `server` block):
+
+```nginx
+client_max_body_size 0;
+proxy_request_buffering off;
+proxy_read_timeout 900s;
+proxy_send_timeout 900s;
+```
+
+Behind Cloudflare's proxy, uploads are capped at 100 MB; see
+[the registry's proxy settings](../docs/server.md#reverse-proxy-settings).
 
 ## Add nodes
 
