@@ -2,11 +2,13 @@ package handlers
 
 import (
 	"fmt"
+	"slices"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
+	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -40,33 +42,70 @@ func (h *Handler) QueryServerResource(c *fiber.Ctx) (access.Resource, bool, erro
 	return access.Resource{Server: server.Name}, true, nil
 }
 
-// ContainerResource is the container in the path (/:id) on ?server=. A
-// container Docktrine deployed carries its app and environment in labels,
-// so grants on the app reach it.
+// ContainerResource is the container in the path (/:id) on ?server=, with
+// the app and environment it belongs to (see containerOwner).
 func (h *Handler) ContainerResource(c *fiber.Ctx) (access.Resource, bool, error) {
 	server, err := h.db.ResolveServer(c.Query("server"))
 	if err != nil {
 		return access.Resource{}, false, c.Status(404).JSON(fiber.Map{"error": err.Error()})
 	}
 	r := access.Resource{Server: server.Name}
-	if labels, err := h.docker.ContainerLabels(c.Params("id"), server.Name); err == nil {
-		r.App, r.Env = labels[deploy.LabelApp], labels[deploy.LabelEnv]
-		if r.App == "" {
-			r.Env = ""
-		}
+	if id, labels, err := h.docker.ContainerLabels(c.Params("id"), server.Name); err == nil {
+		r = containerOwner(server.Name, id, labels, h.adoptedOn(server.Name))
 	}
 	return r, true, nil
 }
 
-func containerResource(server string, labels any) access.Resource {
+// adoptedOn lists the environments on a server that took over containers
+// as they ran (a Portainer import). Errors read as none: the container then
+// belongs only to its server, which grants less, never more.
+func (h *Handler) adoptedOn(server string) []database.Environment {
+	envs, err := h.db.ListEnvironments()
+	if err != nil {
+		logger.Error(err, "Failed to list environments for container access")
+		return nil
+	}
+	adopted := []database.Environment{}
+	for _, e := range envs {
+		if e.Server == server && e.Adoption != nil {
+			adopted = append(adopted, e)
+		}
+	}
+	return adopted
+}
+
+// containerOwner is the resource a container is: its server, and the app
+// and environment it belongs to. A container a Docktrine deploy created
+// says so in its labels. One an environment took over as it ran carries no
+// Docktrine labels until a deploy replaces it; it belongs to the
+// environment by its ID, or for a compose stack by its project, the same
+// way the deployer finds it (deploy.workload.adoptedContainer).
+func containerOwner(server, id string, labels map[string]string, adopted []database.Environment) access.Resource {
 	r := access.Resource{Server: server}
-	if m, ok := labels.(map[string]string); ok {
-		r.App, r.Env = m[deploy.LabelApp], m[deploy.LabelEnv]
-		if r.App == "" {
-			r.Env = ""
+	if app := labels[deploy.LabelApp]; app != "" {
+		r.App, r.Env = app, labels[deploy.LabelEnv]
+		return r
+	}
+	if labels[deploy.LabelDeployment] != "" || labels[deploy.LabelRole] != "" {
+		return r
+	}
+	project := labels["com.docker.compose.project"]
+	for _, e := range adopted {
+		a := e.Adoption
+		if a == nil || e.Server != server {
+			continue
+		}
+		if slices.Contains(a.Containers, id) || (a.Kind == "compose" && project != "" && project == a.Project) {
+			r.App, r.Env = e.App, e.Name
+			return r
 		}
 	}
 	return r
+}
+
+func labelMap(labels any) map[string]string {
+	m, _ := labels.(map[string]string)
+	return m
 }
 
 // canSeeServer: servers.view on it, or able to deploy there (the launch

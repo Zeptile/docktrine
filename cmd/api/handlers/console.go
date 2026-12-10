@@ -110,7 +110,7 @@ func (h *Handler) serveShell(conn *websocket.Conn, kind, serverName, containerID
 	auditTarget := "server:" + server.Name
 	if kind == shellContainer {
 		if info, err := cli.ContainerInspect(context.Background(), containerID); err == nil && info.Config != nil {
-			resource = containerResource(server.Name, info.Config.Labels)
+			resource = containerOwner(server.Name, info.ID, info.Config.Labels, h.adoptedOn(server.Name))
 		}
 		auditTarget = "container:" + containerID + "@" + server.Name
 	}
