@@ -3,6 +3,23 @@
 // the way.
 import type { AccessSet, Grant, Permission, PermissionInfo, Scope } from "./api";
 
+// What each kind of scope can reach, by what a permission applies to. A
+// server (node) scope covers its environments and containers, not registry
+// images; an app scope covers no node; an environment scope covers only
+// its environment and containers. Mirrors access.AppliesAt.
+const reaches: Record<string, string[]> = {
+  server: ["env", "container", "server"],
+  app: ["env", "container", "app"],
+  env: ["env", "container"],
+};
+
+// Whether a permission does anything in a grant on this kind of scope
+export function appliesAt(p: PermissionInfo, kind: string | undefined): boolean {
+  if (!kind || kind === "global") return true;
+  if (p.global_only) return false;
+  return (reaches[kind] ?? []).includes(p.applies);
+}
+
 export interface Resource {
   server?: string;
   app?: string;

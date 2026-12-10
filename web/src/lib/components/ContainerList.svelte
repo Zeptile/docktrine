@@ -38,9 +38,11 @@
   const name = (c: Container) => c.name.replace(/^\//, "") || c.id.substring(0, 12);
   const label = (c: Container, key: string) => c.labels?.[key];
   // Grants reach a container through its server, or the app it belongs to
+  const appOf = (c: Container) => c.app || label(c, "docktrine.app");
+  const envOf = (c: Container) => (c.app ? c.env : label(c, "docktrine.env"));
   const resourceOf = (c: Container & { server: string }) => {
-    const app = label(c, "docktrine.app");
-    return { server: c.server, app, env: app ? label(c, "docktrine.env") : undefined };
+    const app = appOf(c);
+    return { server: c.server, app, env: app ? envOf(c) : undefined };
   };
 
   function stateOf(c: Container): Exclude<State, "all" | "docktrine"> {
@@ -54,7 +56,7 @@
   // Who the container belongs to: a Docktrine environment, a compose
   // project, or nobody
   function owner(c: Container): { kind: "docktrine" | "compose" | "none"; title: string } {
-    const app = label(c, "docktrine.app");
+    const app = appOf(c);
     if (app) return { kind: "docktrine", title: app };
     const project = label(c, "com.docker.compose.project");
     if (project) return { kind: "compose", title: project };
@@ -297,8 +299,8 @@
               {@const [registry, repo, tag] = imageParts(c.image)}
               {@const health = c.state.Health?.Status}
               {@const service = label(c, "com.docker.compose.service")}
-              {@const app = label(c, "docktrine.app")}
-              {@const env = label(c, "docktrine.env")}
+              {@const app = appOf(c)}
+              {@const env = envOf(c)}
               <tr class="hover:bg-plate/50 [&>td]:border-b [&>td]:border-border/70 [&:last-child>td]:border-0 [&>td]:py-1.5">
                 <td class="pl-2 pr-3"><span class="light {lights[st]} block" title={c.status}></span></td>
                 <td class="pr-4 max-w-[18rem]">

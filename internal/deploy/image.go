@@ -243,6 +243,13 @@ func ensureVolumes(ctx context.Context, cli *client.Client, t target) ([]string,
 			}
 		} else if !strings.HasPrefix(source, "/") {
 			source = t.project() + "-" + source
+			// Creating returns a volume that already has the name, whoever's
+			// it is: "shop" / "prod-db" and "shop-prod" / "db" name theirs
+			// alike
+			if v, err := cli.VolumeInspect(ctx, source); err == nil &&
+				(v.Labels[LabelApp] != t.spec.App || v.Labels[LabelEnv] != t.spec.Environment) && !t.hostAccess {
+				return nil, hostAccessError([]string{fmt.Sprintf("uses the volume %s, which isn't this environment's", source)})
+			}
 			_, err := cli.VolumeCreate(ctx, volume.CreateOptions{
 				Name: source,
 				Labels: map[string]string{

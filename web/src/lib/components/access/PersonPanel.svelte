@@ -1,6 +1,6 @@
 <script lang="ts">
   import { api, ApiError, type AuditEvent, type NewGrant, type PermissionInfo, type RoleDef, type Team, type UserView } from "$lib/api";
-  import { scopeLabel, permissionGroups } from "$lib/access";
+  import { scopeLabel, permissionGroups, appliesAt } from "$lib/access";
   import { me, loadMe, canEverywhere } from "$lib/session";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
@@ -51,7 +51,8 @@
         items: group.items
           .map((p) => {
             const where = person.access.grants
-              .filter((g) => g.permissions.includes(p.id) && (!p.global_only || g.scope.kind === "global"))
+              // A permission a grant's scope can't reach adds nothing
+              .filter((g) => g.permissions.includes(p.id) && appliesAt(p, g.scope.kind))
               .map((g) => (g.scope.kind === "global" ? "everywhere" : scopeLabel(g.scope)));
             // Anything narrower than everywhere adds nothing next to it
             return { p, where: where.includes("everywhere") ? ["everywhere"] : [...new Set(where)] };

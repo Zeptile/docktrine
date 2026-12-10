@@ -17,11 +17,15 @@ import (
 type Permission string
 
 const (
-	AppsView      Permission = "apps.view"
-	AppsDeploy    Permission = "apps.deploy"
-	AppsDestroy   Permission = "apps.destroy"
-	SecretsWrite  Permission = "secrets.write"
-	BackupsManage Permission = "backups.manage"
+	AppsView   Permission = "apps.view"
+	AppsDeploy Permission = "apps.deploy"
+	// Deploys that reach the node or other apps: privileged containers,
+	// host namespaces and paths, the Docker socket, setup commands, other
+	// apps' volumes, their own routing labels
+	AppsDeployHost Permission = "apps.deploy_host"
+	AppsDestroy    Permission = "apps.destroy"
+	SecretsWrite   Permission = "secrets.write"
+	BackupsManage  Permission = "backups.manage"
 
 	ContainersView    Permission = "containers.view"
 	ContainersControl Permission = "containers.control"
@@ -60,6 +64,7 @@ type Info struct {
 var Catalog = []Info{
 	{AppsView, "Apps", "View apps", "See environments, deploy history, logs, secret names and backups", false, "env"},
 	{AppsDeploy, "Apps", "Deploy", "Deploy, launch, roll back and update environments", false, "env"},
+	{AppsDeployHost, "Apps", "Deploy with host access", "Also deploy what reaches the node itself or other apps: privileged containers, host paths and namespaces, the Docker socket, setup commands, other apps' volumes. As powerful as a root shell on the node", false, "env"},
 	{AppsDestroy, "Apps", "Destroy environments", "Remove an environment, its containers and its routes", false, "env"},
 	{SecretsWrite, "Apps", "Change secrets", "Set and delete secret values (nobody can read them back)", false, "env"},
 	{BackupsManage, "Apps", "Manage backups", "Take, restore and delete volume backups", false, "env"},
@@ -370,4 +375,30 @@ func (s *Set) Summary() string {
 		return "custom"
 	}
 	return "none"
+}
+
+// reaches is what each kind of scope covers, by what permissions apply to.
+var reaches = map[string][]string{
+	"server": {"env", "container", "server"},
+	"app":    {"env", "container", "app"},
+	"env":    {"env", "container"},
+}
+
+// AppliesAt reports whether a permission does anything in a grant on this
+// kind of scope. Containers.create, say, is checked on a server, which an
+// app scope never covers. The web UI mirrors it (appliesAt in access.ts).
+func AppliesAt(p Permission, kind string) bool {
+	if kind == "" || kind == "global" {
+		return true
+	}
+	info, ok := catalogByID[p]
+	if !ok || info.GlobalOnly {
+		return false
+	}
+	for _, a := range reaches[kind] {
+		if a == info.Applies {
+			return true
+		}
+	}
+	return false
 }
