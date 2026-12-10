@@ -71,8 +71,9 @@ Options go after `bash -s --`, e.g.
 | `--version vX.Y.Z` | Install this release rather than the latest |
 | `--upgrade [vX.Y.Z]` | Upgrade an existing install (see [Upgrades and backups](#upgrades-and-backups)) |
 | `--force` | Allow going back to an older release |
+| `--auto-update` / `--no-auto-update` | Turn [automatic updates](#automatic-updates) on or off; asked when neither is given |
 | `--image REPOSITORY` | Pull from a mirror instead of `ghcr.io/zeptile/docktrine`; the tag is the version |
-| `-y` | No questions |
+| `-y` | No questions (automatic updates go on unless `--no-auto-update`) |
 
 Running it again is safe: it never overwrites `docker-compose.yml` or
 `.env`, makes sure Docktrine is running, and offers an upgrade when there's
@@ -334,6 +335,32 @@ docker compose exec docktrine /app/docktrine-api create-key alex
 ```
 
 ## Upgrades and backups
+
+### Automatic updates
+
+The installer asks whether to turn them on (or take `--auto-update` /
+`--no-auto-update`); the answer is `DOCKTRINE_AUTO_UPDATE` in `.env`, and
+running the installer again with the other flag changes it. When on, every
+night around 04:00 Docktrine installs the newest **patch or minor** release
+of its major version (`v0.2.0` → `v0.2.1` or `v0.3.0`, not `v1.0.0`):
+
+- it waits while a deploy or backup runs, an hour at most;
+- it upgrades as below, backing up `data/` and `.env` first;
+- if the new release doesn't become healthy, it restores that backup and
+  starts the old release again, by itself.
+
+Admins (`docktrine.update`) see the running release, what's available and
+how the last update went on the dashboard, with an **Update now** button.
+That works whether nightly updates are on or not.
+
+It all runs on the host, from the installer saved as
+`/opt/docktrine/install.sh`: `docktrine-update.timer` runs it nightly,
+`docktrine-update.path` runs it at once when the button writes
+`data/updates/request`, and both start `docktrine-update.service`
+(`systemctl status docktrine-update`, `journalctl -u docktrine-update`).
+Without systemd, `/etc/cron.d/docktrine-update` does the same. What the last
+run did is in `data/updates/status.json`. A new major release always waits
+for you: upgrade to it as below.
 
 With the installer:
 

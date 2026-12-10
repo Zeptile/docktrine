@@ -14,6 +14,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
+	"github.com/Zeptile/docktrine/internal/selfupdate"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/go-connections/nat"
 	"github.com/gofiber/fiber/v2"
@@ -35,6 +36,8 @@ type Handler struct {
 	importer *importer.Service
 	// The dashboard's readings of each server; nil until StartSampler
 	sampler *samplerState
+	// Updates of Docktrine itself
+	selfUpdate *selfupdate.Service
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {

@@ -2517,6 +2517,46 @@ const docTemplate = `{
                 }
             }
         },
+        "/system/update": {
+            "get": {
+                "description": "The running release, the patch or minor release an update would install, a newer major release if any, whether nightly updates are on, and what the updater last did. Needs docktrine.update.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Docktrine updates",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/selfupdate.Overview"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Asks the installer's updater on the host to install the newest patch or minor release now. It waits for running deploys and backups, backs up data/ and rolls back if the new release fails; GET /system/update shows how it went. Needs docktrine.update.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Update Docktrine now",
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/teams": {
             "get": {
                 "produces": [
@@ -3118,6 +3158,7 @@ const docTemplate = `{
             "enum": [
                 "apps.view",
                 "apps.deploy",
+                "apps.deploy_host",
                 "apps.destroy",
                 "secrets.write",
                 "backups.manage",
@@ -3135,11 +3176,13 @@ const docTemplate = `{
                 "keys.manage",
                 "audit.view",
                 "import.run",
-                "dashboard.view"
+                "dashboard.view",
+                "docktrine.update"
             ],
             "x-enum-varnames": [
                 "AppsView",
                 "AppsDeploy",
+                "AppsDeployHost",
                 "AppsDestroy",
                 "SecretsWrite",
                 "BackupsManage",
@@ -3157,7 +3200,8 @@ const docTemplate = `{
                 "KeysManage",
                 "AuditView",
                 "ImportRun",
-                "DashboardView"
+                "DashboardView",
+                "DocktrineUpdate"
             ]
         },
         "access.Scope": {
@@ -5170,6 +5214,10 @@ const docTemplate = `{
                 "finished_at": {
                     "type": "string"
                 },
+                "host_access": {
+                    "description": "Whoever started it holds apps.deploy_host everywhere, so redeploys\nmay use host access",
+                    "type": "boolean"
+                },
                 "id": {
                     "type": "string"
                 },
@@ -5512,6 +5560,80 @@ const docTemplate = `{
                 },
                 "tags": {
                     "type": "integer"
+                }
+            }
+        },
+        "selfupdate.Overview": {
+            "type": "object",
+            "properties": {
+                "check_error": {
+                    "type": "string"
+                },
+                "checked_at": {
+                    "type": "string"
+                },
+                "current": {
+                    "type": "string"
+                },
+                "due": {
+                    "description": "The newest patch or minor release, if newer than Current: what an\nupdate installs",
+                    "type": "string"
+                },
+                "last": {
+                    "$ref": "#/definitions/selfupdate.Status"
+                },
+                "major": {
+                    "description": "The newest release of all, when it's a new major version, which\nonly a manual upgrade installs",
+                    "type": "string"
+                },
+                "requested": {
+                    "type": "boolean"
+                },
+                "settings": {
+                    "$ref": "#/definitions/selfupdate.Settings"
+                },
+                "updater": {
+                    "description": "The updater is set up on the host, so Update now works",
+                    "type": "boolean"
+                }
+            }
+        },
+        "selfupdate.Settings": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "manager": {
+                    "description": "systemd, cron or none",
+                    "type": "string"
+                },
+                "policy": {
+                    "type": "string"
+                },
+                "schedule": {
+                    "type": "string"
+                }
+            }
+        },
+        "selfupdate.Status": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "outcome": {
+                    "description": "current, waiting, updating, updated, failed or rolled_back",
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
                 }
             }
         }

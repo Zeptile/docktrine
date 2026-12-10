@@ -34,8 +34,9 @@ A permission allows one kind of action.
 | `audit.view` | Search and export the whole audit log |
 | `import.run` | [Import from Portainer](import-portainer.md): read it, and take over and redeploy what it runs |
 | `dashboard.view` | The [dashboard](dashboard.md): every node's usage history, deploys, backups and sign-ins |
+| `docktrine.update` | See whether a new Docktrine release is out and [install it now](../deploy/README.md#automatic-updates) |
 
-The last five are **administrative**. They only count in a grant that
+The last six are **administrative**. They only count in a grant that
 applies everywhere; a narrower grant ignores them.
 
 Some permissions are checked on something a scope may not reach.
