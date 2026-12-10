@@ -246,6 +246,10 @@ are kept.`,
 			if err := apiJSON("POST", fmt.Sprintf("/registry/gc?keep_untagged=%t", keep), nil, &result); err != nil {
 				return err
 			}
+			if result.Bytes == 0 && result.Manifests == 0 {
+				fmt.Println("Nothing to free. What was pushed in the last hour is kept until it's older.")
+				return nil
+			}
 			fmt.Printf("Freed %s: %d untagged images, %d layers, %d abandoned uploads.\n",
 				humanBytes(result.Bytes), result.Manifests, result.Blobs, result.Uploads)
 			return nil

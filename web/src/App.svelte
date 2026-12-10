@@ -6,6 +6,7 @@
   import Activity from "./lib/components/Activity.svelte";
   import Launch from "./lib/components/Launch.svelte";
   import Access from "./lib/components/Access.svelte";
+  import Registry from "./lib/components/Registry.svelte";
   import Account from "./lib/components/Account.svelte";
   import Login from "./lib/components/Login.svelte";
   import Invite from "./lib/components/Invite.svelte";
@@ -14,19 +15,21 @@
   import Logo from "./lib/components/ui/Logo.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import Toaster from "./lib/components/ui/Toaster.svelte";
-  import { me, canEverywhere, loadMe, signOut, displayName } from "./lib/session";
+  import { me, can, canEverywhere, loadMe, signOut, displayName } from "./lib/session";
   import { theme, type Theme } from "./lib/theme";
   import { onMount } from "svelte";
   import { Sun, Moon, Monitor, LogOut, Search } from "lucide-svelte";
 
   // Routes: #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
-  // #/launch[/<catalog entry>], #/activity, #/containers, #/servers,
+  // #/launch[/<catalog entry>], #/launch/image/<image>, #/activity,
+  // #/containers, #/servers, #/registry[/<repository>],
   // #/access[/<tab>[/<item>]], #/account, #/shell/<server>[/<container>],
   // #/invite/<token>
   type Route =
     | { page: "apps" | "activity" | "containers" | "servers" | "account" }
     | { page: "access"; tab?: string; item?: string }
-    | { page: "launch"; preset?: string }
+    | { page: "launch"; preset?: string; image?: string }
+    | { page: "registry"; repo?: string }
     | { page: "environment"; app: string; env: string; tab?: string }
     | { page: "configure"; app: string; env: string }
     | { page: "shell"; server: string; container?: string }
@@ -58,6 +61,7 @@
     activity: "Activity",
     containers: "Containers",
     servers: "Servers",
+    registry: "Registry",
     access: "Access",
     account: "Account",
     invite: "Welcome aboard",
@@ -95,7 +99,9 @@
     // #/users was the old address of the people list
     if (parts[0] === "users") return { page: "access", tab: "people", item: parts[1] || undefined };
     if (parts[0] === "access") return { page: "access", tab: parts[1] || undefined, item: parts.slice(2).join("/") || undefined };
+    if (parts[0] === "launch" && parts[1] === "image" && parts[2]) return { page: "launch", image: parts.slice(2).join("/") };
     if (parts[0] === "launch") return { page: "launch", preset: parts[1] || undefined };
+    if (parts[0] === "registry") return { page: "registry", repo: parts.slice(1).join("/") || undefined };
     if (parts[0] === "shell" && parts[1]) return { page: "shell", server: parts[1], container: parts[2] || undefined };
     const page = simplePages.find((p) => p === parts[0]);
     return { page: page ?? "apps" };
@@ -155,6 +161,9 @@
         {#each nav as item}
           {@render navLink(item.id, item.label)}
         {/each}
+        {#if $can("registry.pull")}
+          {@render navLink("registry", "Registry")}
+        {/if}
         {#if $canEverywhere("users.manage") || $canEverywhere("audit.view")}
           {@render navLink("access", "Access")}
         {/if}
@@ -226,7 +235,7 @@
         <EnvironmentDetail app={route.app} env={route.env} tab={route.tab} />
       {/key}
     {:else if route.page === "launch"}
-      {#key `launch/${route.preset ?? ""}`}<Launch preset={route.preset} />{/key}
+      {#key `launch/${route.preset ?? ""}/${route.image ?? ""}`}<Launch preset={route.preset} initialImage={route.image} />{/key}
     {:else if route.page === "configure"}
       {#key `${route.app}/${route.env}`}
         <Launch app={route.app} env={route.env} />
@@ -237,6 +246,8 @@
       <ContainerList />
     {:else if route.page === "servers"}
       <ServerList />
+    {:else if route.page === "registry"}
+      <Registry repo={route.repo} />
     {:else if route.page === "access"}
       <Access tab={route.tab} item={route.item} />
     {:else if route.page === "account"}

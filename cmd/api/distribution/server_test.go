@@ -513,3 +513,26 @@ func TestGCKeepsReferencedBlobs(t *testing.T) {
 		t.Errorf("a layer of a kept manifest was collected")
 	}
 }
+
+func TestTokenPasswordGrant(t *testing.T) {
+	r := newTestRegistry(t)
+	key := r.key("alex", "deployer", "app:shop")
+	form := "grant_type=password&service=x&client_id=containerd&username=alex&password=" + key + "&scope=repository:shop:pull,push"
+	req := httptest.NewRequest("POST", "/v2/token", strings.NewReader(form))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	res, _ := r.app.Test(req, -1)
+	var out struct {
+		AccessToken string `json:"access_token"`
+	}
+	json.NewDecoder(res.Body).Decode(&out)
+	claims, err := r.store.Signer().Verify(out.AccessToken)
+	if res.StatusCode != 200 || err != nil || !claims.Allows("shop", registry.Push) {
+		t.Fatalf("password grant = %d, %v", res.StatusCode, err)
+	}
+
+	req = httptest.NewRequest("POST", "/v2/token", strings.NewReader("grant_type=refresh_token&refresh_token=x"))
+	req.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if res, _ := r.app.Test(req, -1); res.StatusCode != 400 {
+		t.Errorf("refresh grant = %d, want 400 so clients fall back to GET", res.StatusCode)
+	}
+}

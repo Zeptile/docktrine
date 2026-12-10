@@ -34,6 +34,7 @@ func New(db *database.DB, store *registry.Store, publicURL string) *Server {
 // Mount adds the registry's routes to the app.
 func (s *Server) Mount(app *fiber.App) {
 	app.Get("/v2/token", s.Token)
+	app.Post("/v2/token", s.Token)
 	app.All("/v2", s.Route)
 	app.All("/v2/*", s.Route)
 }

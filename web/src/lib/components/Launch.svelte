@@ -13,6 +13,7 @@
     type Preset,
     type Requirements,
     type BackupPolicy,
+    type RegistryTag,
   } from "$lib/api";
   import {
     isName,
@@ -50,9 +51,11 @@
     env?: string;
     // A catalog entry to start from, as in #/launch/plausible
     preset?: string;
+    // An image to start from, as in #/launch/image/<image>
+    initialImage?: string;
   }
 
-  let { app: editApp, env: editEnv, preset: presetId }: Props = $props();
+  let { app: editApp, env: editEnv, preset: presetId, initialImage }: Props = $props();
   const editing = !!(editApp && editEnv);
 
   type Kind = "image" | "git" | "compose";
@@ -131,6 +134,9 @@
   let domain = $state<string | null>(null);
   let npmConfigured = $state(true);
   let current = $state<Deployment | null>(null);
+  // Images in the built-in registry, newest first, to pick from
+  let ownImages = $state<RegistryTag[]>([]);
+  let registryHost = $state("");
 
   let loaded = $state(false);
   let loadError = $state<string | null>(null);
@@ -290,11 +296,18 @@
       existing = new Set(apps.map((a) => `${a.environment.app}/${a.environment.name}`));
       domain = commonDomain(apps.flatMap((a) => a.current_deployment?.spec?.hostnames ?? []));
       npmConfigured = config.npm_configured;
+      registryHost = config.builtin_registry;
       node = (serverList.find((s) => s.is_default) ?? serverList[0])?.name ?? "";
+      if (registryHost && $can("registry.pull")) {
+        // Not needed to launch, so failing to load them isn't fatal
+        api.registry.tags().then((t) => (ownImages = t)).catch(() => {});
+      }
       if (editing) await loadExisting();
       else if (presetId) {
         const p = catalog.find((c) => c.id === presetId);
         if (p) applyPreset(p);
+      } else if (initialImage) {
+        pickImage(initialImage);
       }
       loaded = true;
     } catch (e) {
@@ -358,6 +371,13 @@
   // One inspect at a time; a newer one makes older answers irrelevant
   let seq = 0;
   let timer: ReturnType<typeof setTimeout> | undefined;
+
+  // Starts from an image, such as one from the built-in registry
+  function pickImage(ref: string) {
+    kind = "image";
+    image = ref;
+    inspect();
+  }
 
   function inspectSoon(delay = 700) {
     clearTimeout(timer);
@@ -837,10 +857,35 @@
             placeholder="postgres:16, ghcr.io/owner/app:1.2"
             autocomplete="off"
             spellcheck="false"
+            list={ownImages.length ? "registry-images" : undefined}
           />
+          {#if ownImages.length}
+            <datalist id="registry-images">
+              {#each ownImages as t (t.image)}<option value={t.image}></option>{/each}
+            </datalist>
+          {/if}
           {@render inspectStatus()}
           {#if !inspectError || stale}
-            <p class="hint">From Docker Hub or any registry. Private images work from your central registry.</p>
+            <p class="hint">
+              From Docker Hub or any registry.
+              {#if registryHost}Your own images are at <span class="font-mono text-[12.5px]">{registryHost}</span>, the <a href="#/registry" class="text-link hover:underline">built-in registry</a>.{/if}
+            </p>
+          {/if}
+          {#if ownImages.length}
+            <div class="mt-3">
+              <p class="text-[13px] text-muted-foreground mb-1.5">Recently pushed:</p>
+              <div class="flex flex-wrap gap-1.5">
+                {#each ownImages.slice(0, 6) as t (t.image)}
+                  <button
+                    type="button"
+                    class="font-mono text-[12.5px] px-2 h-7 rounded-md border bg-card hover:bg-muted
+                      {image.trim() === t.image ? 'border-brass text-foreground' : 'border-input text-foreground'}"
+                    title="{t.image}, pushed {new Date(t.pushed_at).toLocaleString()} by {t.pushed_by}"
+                    onclick={() => pickImage(t.image)}
+                  >{t.repo}:{t.tag}</button>
+                {/each}
+              </div>
+            </div>
           {/if}
         {:else if kind === "git"}
           <label for="repo" class="label">Repository</label>

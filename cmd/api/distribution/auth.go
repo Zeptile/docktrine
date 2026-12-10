@@ -221,9 +221,23 @@ func trustedPeer(c *fiber.Ctx) bool {
 // @Success 200 {object} interface{}
 // @Failure 401 {object} interface{}
 // @Router /v2/token [get]
+// @Router /v2/token [post]
 func (s *Server) Token(c *fiber.Ctx) error {
 	setVersionHeader(c)
 	user, password, ok := basicCredentials(c)
+	scopes := []string{}
+	for _, v := range c.Context().QueryArgs().PeekMulti("scope") {
+		scopes = append(scopes, strings.Fields(string(v))...)
+	}
+	// containerd and buildkit try OAuth2's password grant first
+	if c.Method() == fiber.MethodPost {
+		if c.FormValue("grant_type") != "password" {
+			return c.Status(400).JSON(fiber.Map{"error": "unsupported_grant_type"})
+		}
+		user, password = c.FormValue("username"), c.FormValue("password")
+		ok = password != ""
+		scopes = strings.Fields(c.FormValue("scope"))
+	}
 	if !ok {
 		_, host := s.baseURL(c)
 		return replyError(c, &registry.Error{Status: 401, Code: "UNAUTHORIZED",
@@ -251,10 +265,6 @@ func (s *Server) Token(c *fiber.Ctx) error {
 		}
 	}
 
-	scopes := []string{}
-	for _, v := range c.Context().QueryArgs().PeekMulti("scope") {
-		scopes = append(scopes, strings.Fields(string(v))...)
-	}
 	for _, scope := range scopes {
 		kind, rest, _ := strings.Cut(scope, ":")
 		i := strings.LastIndex(rest, ":")
