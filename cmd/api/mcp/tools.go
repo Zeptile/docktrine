@@ -357,12 +357,26 @@ var tools = []tool{
 	},
 	{
 		Name: "preflight", Title: "Check a launch",
-		Description: "Before a deploy, check that a node can run it: memory, CPUs and Docker version against the stack's needs, free ports, and an ingress for its hostnames.",
+		Description: "Before a deploy, check that a node can run it: memory, CPUs and Docker version against the stack's needs, free ports, an ingress for its hostnames, and their DNS.",
 		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"request": obj(`What is about to launch, as the REST API's /launch/preflight body; at least {"node": "<server>"}`)},
 		Required:   []string{"request"},
 		Build: func(a *args) request {
 			return request{method: "POST", path: "/api/launch/preflight", body: a.object("request", true)}
+		},
+	},
+	{
+		Name: "check_dns", Title: "Check hostnames' DNS",
+		Description: "Whether hostnames resolve to the gateway Docktrine and Nginx Proxy Manager run on, and which record to create or change if not. Each gets a status: ok, warning, mismatch, proxied, missing, error, unknown or invalid.",
+		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true, OpenWorld: true,
+		Properties: map[string]any{"hostnames": str("Comma-separated hostnames, at most 20, e.g. app.example.com,*.dev.example.com")},
+		Required:   []string{"hostnames"},
+		Build: func(a *args) request {
+			hosts := a.str("hostnames")
+			if hosts == "" {
+				a.fail("hostnames is required")
+			}
+			return request{method: "GET", path: "/api/dns/check", query: url.Values{"hostnames": {hosts}, "fresh": {"true"}}}
 		},
 	},
 	{

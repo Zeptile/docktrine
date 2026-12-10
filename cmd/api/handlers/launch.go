@@ -2,12 +2,15 @@ package handlers
 
 import (
 	"context"
+	"fmt"
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
+	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/catalog"
 	"github.com/Zeptile/docktrine/internal/deploy"
+	"github.com/Zeptile/docktrine/internal/dnscheck"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/gofiber/fiber/v2"
 )
@@ -68,7 +71,7 @@ func (h *Handler) InspectImage(c *fiber.Ctx) error {
 
 // Preflight godoc
 // @Summary Check a launch before it starts
-// @Description Check that a node can run what is about to launch: memory, CPUs and Docker version against the stack's requirements, free ports, and an ingress for its hostnames
+// @Description Check that a node can run what is about to launch: memory, CPUs and Docker version against the stack's requirements, free ports, an ingress for its hostnames, and their DNS
 // @Tags launch
 // @Accept json
 // @Produce json
@@ -84,6 +87,7 @@ func (h *Handler) Preflight(c *fiber.Ctx) error {
 	if !middleware.GetPrincipal(c).Access.CanDeployTo(req.Node) {
 		return forbidden(c, access.AppsDeploy, access.Resource{Server: req.Node})
 	}
+	req.RequestHost = c.Hostname()
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	res, err := h.deployer.Preflight(ctx, req)
@@ -91,6 +95,40 @@ func (h *Handler) Preflight(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.JSON(res)
+}
+
+// CheckDNS godoc
+// @Summary Check hostnames' DNS
+// @Description Whether each hostname resolves to the gateway (DOCKTRINE_PUBLIC_IP, else where DOCKTRINE_URL resolves, else the host Docktrine was reached at): ok, warning (some records point elsewhere), mismatch, proxied (Cloudflare), missing, error, unknown (the gateway's address is unknown) or invalid. Wildcards (*.example.com) and {branch} templates are checked with a sample label. Lookups are cached for 30 seconds unless fresh is set.
+// @Tags launch
+// @Produce json
+// @Param hostnames query string true "Comma-separated hostnames, at most 20; the parameter may also repeat"
+// @Param fresh query bool false "Skip the cache, to check again"
+// @Success 200 {object} dnscheck.Report
+// @Failure 400 {object} interface{}
+// @Router /dns/check [get]
+func (h *Handler) CheckDNS(c *fiber.Ctx) error {
+	var hosts []string
+	for _, v := range c.Context().QueryArgs().PeekMulti("hostnames") {
+		for _, h := range strings.Split(string(v), ",") {
+			if h = strings.TrimSpace(h); h != "" {
+				hosts = append(hosts, h)
+			}
+		}
+	}
+	if len(hosts) == 0 {
+		return c.Status(400).JSON(fiber.Map{"error": "hostnames is required"})
+	}
+	if len(hosts) > dnscheck.MaxHostnames {
+		return c.Status(400).JSON(fiber.Map{"error": fmt.Sprintf("at most %d hostnames at a time", dnscheck.MaxHostnames)})
+	}
+	checker := h.deployer.DNS()
+	if checker == nil {
+		return c.Status(503).JSON(fiber.Map{"error": "DNS checks aren't set up"})
+	}
+	ctx, cancel := context.WithTimeout(c.UserContext(), 15*time.Second)
+	defer cancel()
+	return c.JSON(checker.Check(ctx, hosts, c.Hostname(), c.QueryBool("fresh")))
 }
 
 // ListCatalog godoc

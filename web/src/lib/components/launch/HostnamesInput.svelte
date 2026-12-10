@@ -1,6 +1,8 @@
 <script lang="ts">
   import { isHostname } from "$lib/launch";
+  import type { DNSResult } from "$lib/api";
   import { X } from "lucide-svelte";
+  import HostnamesDNS, { dnsLook } from "./HostnamesDNS.svelte";
 
   interface Props {
     hostnames: string[];
@@ -14,6 +16,13 @@
   let draft = $state("");
   let error = $state<string | null>(null);
   let input: HTMLInputElement;
+
+  // Whether each hostname resolves to the gateway, checked as they're
+  // typed: the chips, and a finished-looking name not yet added
+  let dns = $state<Record<string, DNSResult>>({});
+  let dnsCheck: HostnamesDNS;
+  let typed = $derived(draft.trim().toLowerCase());
+  let dnsHosts = $derived(isHostname(typed) && !hostnames.includes(typed) ? [...hostnames, typed] : [...hostnames]);
 
   // Adds whatever was typed or pasted; separators are spaces, commas and newlines
   function commit(text = draft): boolean {
@@ -61,7 +70,9 @@
   onclick={() => input.focus()}
 >
   {#each hostnames as host, i (host)}
+    {@const look = dns[host] && dnsLook[dns[host].status]}
     <span class="inline-flex items-center gap-1 h-7 pl-2.5 pr-1 rounded-sm bg-plate font-mono text-[13px]">
+      {#if look}<look.Icon class="w-3.5 h-3.5 -ml-0.5 {look.class}" aria-label={dns[host].title} />{/if}
       {host}
       <button
         type="button"
@@ -82,7 +93,10 @@
     {id}
     onkeydown={onKey}
     onpaste={onPaste}
-    onblur={() => draft.trim() && commit()}
+    onblur={() => {
+      if (draft.trim()) commit();
+      dnsCheck?.checkNow();
+    }}
     class="flex-1 min-w-40 h-7 bg-transparent outline-none focus-visible:ring-0 focus-visible:ring-offset-0 font-mono text-sm placeholder:text-muted-foreground/70"
     placeholder={hostnames.length ? "Add another" : (suggestion ?? "app.example.com")}
     autocomplete="off"
@@ -100,3 +114,4 @@
     </button>
   </p>
 {/if}
+<HostnamesDNS bind:this={dnsCheck} hosts={dnsHosts} bind:results={dns} />

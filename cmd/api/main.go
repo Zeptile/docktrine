@@ -279,6 +279,8 @@ func main() {
 	api.Get("/images/inspect", canDeploySomewhere, handler.InspectImage)
 	api.Post("/launch/preflight", act("launch.preflight", ""), canDeploySomewhere, handler.Preflight)
 	api.Get("/catalog", canDeploySomewhere, handler.ListCatalog)
+	// Whether hostnames resolve to the gateway; a read, so not audited
+	api.Get("/dns/check", canDeploySomewhere, handler.CheckDNS)
 
 	apps := api.Group("/apps")
 	apps.Get("/", handler.ListApps)

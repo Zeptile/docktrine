@@ -360,6 +360,31 @@ export interface Check {
   detail?: string;
 }
 
+export type DNSStatus = "ok" | "warning" | "mismatch" | "proxied" | "missing" | "error" | "unknown" | "invalid";
+
+// Whether a hostname resolves to the gateway
+export interface DNSResult {
+  hostname: string;
+  // The name looked up for a wildcard or {branch} template
+  checked?: string;
+  status: DNSStatus;
+  title: string;
+  detail?: string;
+  addresses?: string[];
+  mismatched?: string[];
+}
+
+export interface DNSReport {
+  gateway: {
+    addresses: string[];
+    // DOCKTRINE_PUBLIC_IP, DOCKTRINE_URL or request; none when unknown
+    source?: string;
+    host?: string;
+    note?: string;
+  };
+  results: DNSResult[];
+}
+
 export interface ImageInfo {
   image: string;
   ports: number[];
@@ -1009,11 +1034,14 @@ export const api = {
       request("/stacks/inspect", json("POST", body)),
     inspectImage: (image: string): Promise<ImageInfo> =>
       request(`/images/inspect?image=${enc(image)}`),
-    // Whether the server can run it: resources, ports, ingress
+    // Whether the server can run it: resources, ports, ingress, DNS
     preflight: (body: PreflightRequest, signal?: AbortSignal): Promise<{ checks: Check[] }> =>
       request("/launch/preflight", { ...json("POST", body), signal }),
     // Known apps, to start the form from
     catalog: (): Promise<Preset[]> => request("/catalog"),
+    // Whether hostnames resolve to the gateway; fresh skips the server's cache
+    checkDNS: (hostnames: string[], fresh = false, signal?: AbortSignal): Promise<DNSReport> =>
+      request(`/dns/check?hostnames=${enc(hostnames.join(","))}${fresh ? "&fresh=true" : ""}`, { signal }),
   },
 
   keys: {
