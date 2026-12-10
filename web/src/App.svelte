@@ -5,6 +5,7 @@
   import ServerList from "./lib/components/ServerList.svelte";
   import Activity from "./lib/components/Activity.svelte";
   import Launch from "./lib/components/Launch.svelte";
+  import Import from "./lib/components/Import.svelte";
   import Access from "./lib/components/Access.svelte";
   import Registry from "./lib/components/Registry.svelte";
   import Account from "./lib/components/Account.svelte";
@@ -21,12 +22,12 @@
   import { Sun, Moon, Monitor, LogOut, Search } from "lucide-svelte";
 
   // Routes: #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
-  // #/launch[/<catalog entry>], #/launch/image/<image>, #/activity,
+  // #/launch[/<catalog entry>], #/launch/image/<image>, #/import, #/activity,
   // #/containers, #/servers, #/registry[/<repository>],
   // #/access[/<tab>[/<item>]], #/account, #/shell/<server>[/<container>],
   // #/invite/<token>
   type Route =
-    | { page: "apps" | "activity" | "containers" | "servers" | "account" }
+    | { page: "apps" | "import" | "activity" | "containers" | "servers" | "account" }
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
     | { page: "registry"; repo?: string }
@@ -35,7 +36,7 @@
     | { page: "shell"; server: string; container?: string }
     | { page: "invite"; token: string };
 
-  const simplePages = ["apps", "launch", "activity", "containers", "servers", "account"] as const;
+  const simplePages = ["apps", "launch", "import", "activity", "containers", "servers", "account"] as const;
 
   let route = $state<Route>(parse(location.hash));
   // Unknown until the first /me answers, so the sign-in page doesn't flash
@@ -58,6 +59,7 @@
   const titles: Record<string, string> = {
     apps: "Apps",
     launch: "Launch an app",
+    import: "Import from Portainer",
     activity: "Activity",
     containers: "Containers",
     servers: "Servers",
@@ -68,7 +70,7 @@
   };
 
   let active = $derived(
-    route.page === "environment" || route.page === "configure" || route.page === "launch"
+    route.page === "environment" || route.page === "configure" || route.page === "launch" || route.page === "import"
       ? "apps"
       : route.page === "shell"
         ? route.container ? "containers" : "servers"
@@ -236,6 +238,8 @@
       {/key}
     {:else if route.page === "launch"}
       {#key `launch/${route.preset ?? ""}/${route.image ?? ""}`}<Launch preset={route.preset} initialImage={route.image} />{/key}
+    {:else if route.page === "import"}
+      <Import />
     {:else if route.page === "configure"}
       {#key `${route.app}/${route.env}`}
         <Launch app={route.app} env={route.env} />

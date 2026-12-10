@@ -332,6 +332,14 @@ func main() {
 	// Whether hostnames resolve to the gateway; a read, so not audited
 	api.Get("/dns/check", canDeploySomewhere, handler.CheckDNS)
 
+	// Taking over what Portainer runs: reads every server, creates
+	// environments and secrets anywhere, so only a global grant allows it
+	imports := api.Group("/import")
+	imports.Post("/portainer/analyze", act("import.analyze", ""), need(access.ImportRun), handler.AnalyzePortainer)
+	imports.Post("/portainer/apply", act("import.apply", ""), need(access.ImportRun), handler.ApplyImport)
+	imports.Get("/runs", need(access.ImportRun), handler.ListImportRuns)
+	imports.Get("/runs/:id", need(access.ImportRun), handler.GetImportRun)
+
 	apps := api.Group("/apps")
 	apps.Get("/", handler.ListApps)
 	apps.Get("/:app/:env", onEnv(access.AppsView), handler.GetAppEnvironment)

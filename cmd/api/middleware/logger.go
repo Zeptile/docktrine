@@ -29,10 +29,11 @@ func RequestLogger() fiber.Handler {
 
 		// Bodies of secrets and MCP calls (which can set secrets) carry
 		// secret values; sign-ins, invites and password changes carry
-		// passwords
+		// passwords; imports carry another tool's access token
 		body := string(c.Body())
 		if len(body) > 0 && path != "/mcp" && !strings.Contains(path, "/secrets") &&
-			!strings.HasPrefix(path, "/api/auth") && !strings.HasPrefix(path, "/api/me") {
+			!strings.HasPrefix(path, "/api/auth") && !strings.HasPrefix(path, "/api/me") &&
+			!strings.HasPrefix(path, "/api/import") {
 			logger.Debug(fmt.Sprintf("Request Body: %s", body))
 		}
 

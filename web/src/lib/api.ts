@@ -146,6 +146,100 @@ export interface Spec {
 
 export type BackupPolicy = "setup" | "upgrade" | "never";
 
+// Importing from Portainer: a plan to review, then a run that applies it
+export interface ImportEndpoint {
+  id: number;
+  name: string;
+  type: string;
+  engine_id?: string;
+  hostname?: string;
+  server?: string;
+  matched_by?: string;
+  problem?: string;
+  notes?: string[];
+}
+
+export interface ImportVolume {
+  name: string;
+  driver: string;
+  created_at?: string;
+  mountpoint?: string;
+  anonymous?: boolean;
+  containers: string[];
+  targets: string[];
+}
+
+export interface ImportItem {
+  key: string;
+  kind: "stack" | "container";
+  name: string;
+  endpoint: string;
+  server?: string;
+  status: "ready" | "refused" | "imported";
+  reasons?: string[];
+  imported_as?: string;
+  app: string;
+  environment: string;
+  project: string;
+  spec?: Spec;
+  secret_keys: string[] | null;
+  containers: { id: string; name: string; service?: string; image: string; state: string }[] | null;
+  volumes: ImportVolume[] | null;
+  binds: { source: string; target: string; read_only?: boolean; container: string }[] | null;
+  hostnames: { host: string; service?: string; port?: number; from: string; used: boolean }[] | null;
+  changes: string[] | null;
+  warnings: string[] | null;
+}
+
+export interface ImportPlan {
+  id: string;
+  created_at: string;
+  expires_at: string;
+  source: { url: string; version: string; instance_id: string };
+  endpoints: ImportEndpoint[];
+  items: ImportItem[];
+  notes: string[] | null;
+}
+
+export type ImportMode = "adopt" | "redeploy";
+
+export interface ImportSelection {
+  key: string;
+  app?: string;
+  environment?: string;
+  mode?: ImportMode;
+  hostnames?: string[];
+  secret_keys?: string[];
+}
+
+export interface ImportRunItem {
+  key: string;
+  name: string;
+  kind: string;
+  app: string;
+  environment: string;
+  mode: ImportMode;
+  status: "pending" | "checking" | "adopting" | "backing_up" | "deploying" | "done" | "failed";
+  message?: string;
+  volumes: string[] | null;
+  adopted_as?: number;
+  backup_id?: number;
+  deployment_id?: number;
+  log: string[] | null;
+}
+
+export interface ImportRun {
+  id: string;
+  plan_id: string;
+  source: string;
+  status: "running" | "succeeded" | "failed";
+  created_by: string;
+  started_at: string;
+  finished_at?: string;
+  skip_backup: boolean;
+  items: ImportRunItem[];
+}
+
 export interface BackupItem {
   kind: "volume" | "stack";
   // The volume, or the stack directory's path on the server
@@ -522,7 +616,7 @@ export type Permission =
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage" | "servers.shell"
   | "registry.pull" | "registry.push" | "registry.delete"
-  | "users.manage" | "keys.manage" | "audit.view";
+  | "users.manage" | "keys.manage" | "audit.view" | "import.run";
 
 export interface PermissionInfo {
   id: Permission;
@@ -1141,6 +1235,16 @@ export const api = {
 
     revoke: (id: number): Promise<{ message: string }> =>
       request(`/keys/${id}`, { method: "DELETE" }),
+  },
+
+  // Taking over what Portainer runs; needs import.run
+  imports: {
+    analyze: (body: { url: string; token: string; insecure?: boolean }): Promise<ImportPlan> =>
+      request("/import/portainer/analyze", json("POST", body)),
+    apply: (body: { plan_id: string; items: ImportSelection[]; skip_backup?: boolean }): Promise<ImportRun> =>
+      request("/import/portainer/apply", json("POST", body)),
+    run: (id: string): Promise<ImportRun> => request(`/import/runs/${enc(id)}`),
+    runs: (): Promise<ImportRun[]> => request("/import/runs"),
   },
 
   deployments: {

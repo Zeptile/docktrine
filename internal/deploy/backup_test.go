@@ -101,7 +101,7 @@ func TestEnvironmentVolumes(t *testing.T) {
 		nil,
 	}
 	got := []string{}
-	for _, v := range environmentVolumes(all, "shop", "prod") {
+	for _, v := range environmentVolumes(all, newWorkload("shop", "prod", nil)) {
 		got = append(got, v.Name)
 	}
 	want := []string{"shop-prod-both", "shop-prod-data", "shop-prod_pgdata"}

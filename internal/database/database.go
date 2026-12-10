@@ -185,6 +185,7 @@ func (db *DB) migrate() error {
 		{"users", "suspended_at", "DATETIME"},
 		{"users", "suspended_by", "TEXT"},
 		{"users", "suspend_reason", "TEXT"},
+		{"environments", "adoption", "TEXT"},
 	}
 
 	for _, col := range columns {

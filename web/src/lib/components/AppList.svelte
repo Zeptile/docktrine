@@ -7,7 +7,7 @@
   import Readouts from "./ui/Readouts.svelte";
   import Gauge from "./Gauge.svelte";
   import DeployHistory from "./DeployHistory.svelte";
-  import { can } from "$lib/session";
+  import { can, canEverywhere } from "$lib/session";
   import { updateSummary } from "$lib/updates";
   import { GitBranch, Clock, Search, ExternalLink, Rows3, LayoutGrid, Rocket, ArrowUpCircle } from "lucide-svelte";
 
@@ -214,6 +214,15 @@
 docktrine deploy dev</pre>
       <p class="text-sm mt-3">It shows up here as soon as the first deploy starts.</p>
     </section>
+    {#if $canEverywhere("import.run")}
+      <section class="riveted px-6 py-6 md:col-span-2">
+        <h2 class="section-title">Moving from Portainer?</h2>
+        <p class="text-sm text-muted-foreground mt-1.5">
+          Take over its stacks and containers as they run, volumes and all, without restarting them.
+        </p>
+        <a href="#/import" class="text-sm font-medium text-link hover:underline underline-offset-2 inline-block mt-3">Import from Portainer</a>
+      </section>
+    {/if}
   </div>
 {:else}
   <header class="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
@@ -225,11 +234,16 @@ docktrine deploy dev</pre>
         {servers.length === 1 ? "server" : "servers"}.
       </p>
     </div>
-    {#if $can("apps.deploy")}
-      <a href="#/launch" class="brass-fill font-semibold inline-flex items-center gap-2 h-9 px-3.5 rounded-md text-sm shrink-0">
-        <Rocket class="w-4 h-4" /> Launch an app
-      </a>
-    {/if}
+    <div class="flex items-center gap-4 shrink-0">
+      {#if $canEverywhere("import.run")}
+        <a href="#/import" class="text-sm font-medium text-muted-foreground hover:text-foreground">Import from Portainer</a>
+      {/if}
+      {#if $can("apps.deploy")}
+        <a href="#/launch" class="brass-fill font-semibold inline-flex items-center gap-2 h-9 px-3.5 rounded-md text-sm shrink-0">
+          <Rocket class="w-4 h-4" /> Launch an app
+        </a>
+      {/if}
+    </div>
   </header>
 
   <Readouts

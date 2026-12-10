@@ -85,5 +85,6 @@ or `--branch`.
 | `registry gc` | Free the space of layers no image uses, unfinished uploads, and untagged images. `--keep-untagged` keeps those. |
 | `registry copy <image> [<name>[:<tag>]]` | Copy an image from another registry into the built-in one, with `docker pull`, `tag` and `push`. |
 | `containers list\|start\|stop\|restart` | Act on individual containers of a node directly. |
+| `import portainer --url <url>` | Show what would be imported from Portainer; `--apply` imports. Token in `PORTAINER_TOKEN`. See [Importing from Portainer](import-portainer.md#from-the-cli). |
 | `version` | The CLI's version and the server's. See [Versions and updates](#versions-and-updates). |
 | `update` | Replace the CLI with the server's. `--check` only reports. |

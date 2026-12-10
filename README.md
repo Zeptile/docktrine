@@ -65,6 +65,8 @@ docktrine rollback prod
 - **App launcher** for Sentry, Plausible, Uptime Kuma and
   [more](docs/launching.md), or any container image or compose file.
 - **Update checks** for new commits and image tags.
+- **[Portainer import](docs/import-portainer.md)** that takes over running
+  stacks and containers in place, keeping their volumes.
 - **Web UI** with history, logs, rollbacks, [scoped access, teams and an audit log](docs/access.md), and logged shells
   into containers and servers.
 
@@ -160,6 +162,7 @@ reload, see [Development](docs/development.md).
 | [docktrine.yaml](docs/manifest.md) | Every field, images, Compose apps, previews, secrets |
 | [Launching apps](docs/launching.md) | Known apps, Git stacks, preflight checks, setup commands, updates |
 | [Operations](docs/operations.md) | How deploys work, backups and restores, shells |
+| [Importing from Portainer](docs/import-portainer.md) | Taking over Portainer's stacks and containers, data included |
 | [CLI reference](docs/cli.md) | Commands and their main flags |
 | [MCP server](docs/mcp.md) | Controlling Docktrine from Claude Code and other AI assistants |
 | [Releasing](docs/releasing.md) | Cutting a release, versioning, the release workflow |

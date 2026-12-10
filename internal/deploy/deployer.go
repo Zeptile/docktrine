@@ -234,7 +234,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup}
+	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption}
 	log.Printf("Deploying %s/%s to %s", spec.App, spec.Environment, server.Name)
 
 	if spec.Compose != "" || spec.Source != nil {
@@ -275,6 +275,9 @@ type target struct {
 	env          map[string]string
 	// Don't back up first, whatever the spec says
 	skipBackup bool
+	// What the environment took over in place, if anything: its project
+	// name and volumes stay as they were
+	adoption *database.Adoption
 }
 
 // backupPolicy is when this deploy backs up first.
@@ -285,8 +288,11 @@ func (t target) backupPolicy() string {
 	return t.spec.BackupBefore()
 }
 
+// project is the compose project the environment runs as, which also
+// names its containers, volumes and routes: <app>-<env>, or the project an
+// adopted stack already ran as.
 func (t target) project() string {
-	return t.spec.App + "-" + t.spec.Environment
+	return t.workload().project
 }
 
 func (t target) labels() map[string]string {
@@ -470,7 +476,7 @@ func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool)
 		}
 	}
 
-	if err := d.removeWorkload(ctx, server, env.App, env.Name, purge, stackFiles); err != nil {
+	if err := d.removeWorkload(ctx, server, workloadOf(env), purge, stackFiles); err != nil {
 		return err
 	}
 	if err := d.removeProxyHosts(env); err != nil {

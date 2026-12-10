@@ -10,6 +10,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/importer"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
@@ -30,6 +31,8 @@ type Handler struct {
 	auditRetentionDays int
 	// The built-in registry; nil when it is turned off
 	registry *registry.Builtin
+	// Imports from Portainer
+	importer *importer.Service
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {
@@ -38,6 +41,7 @@ func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *H
 		db:       db,
 		deployer: deployer,
 		box:      box,
+		importer: importer.New(db, deployer, box),
 	}
 }
 
