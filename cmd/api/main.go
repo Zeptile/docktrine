@@ -326,6 +326,7 @@ func main() {
 	// Updating Docktrine itself, through the installer's updater on the host
 	api.Get("/system/update", need(access.DocktrineUpdate), handler.GetSelfUpdate)
 	api.Post("/system/update", act("system.update_request", ""), need(access.DocktrineUpdate), handler.RequestSelfUpdate)
+	api.Post("/system/update/check", need(access.DocktrineUpdate), handler.CheckSelfUpdate)
 
 	// The built-in registry; lists are filtered to the repositories the
 	// caller may pull from, deletes are checked on the repository's app

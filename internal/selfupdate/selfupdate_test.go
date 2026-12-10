@@ -2,10 +2,12 @@ package selfupdate
 
 import (
 	"context"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"sync"
 	"testing"
 )
 
@@ -53,5 +55,44 @@ func TestOverviewAndRequest(t *testing.T) {
 	o = s.Overview(context.Background())
 	if !o.Updater || !o.Requested || o.Last == nil || o.Last.Outcome != "current" || !o.Settings.Enabled {
 		t.Errorf("with the updater: %+v", o)
+	}
+}
+
+// A release published after the last look shows up on Check, not Overview.
+func TestCheckSeesNewRelease(t *testing.T) {
+	var mu sync.Mutex
+	tags := []string{"v0.2.1"}
+	fetches := 0
+	feed := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		mu.Lock()
+		defer mu.Unlock()
+		fetches++
+		for _, tag := range tags {
+			fmt.Fprintf(w, `<entry><link href="https://github.com/Zeptile/docktrine/releases/tag/%s"/></entry>`, tag)
+		}
+	}))
+	defer feed.Close()
+	s := New(t.TempDir(), "v0.2.1")
+	s.feed = feed.URL
+
+	if o := s.Overview(context.Background()); o.Due != "" {
+		t.Fatalf("up to date at first: %+v", o)
+	}
+	mu.Lock()
+	tags = append(tags, "v0.2.2")
+	mu.Unlock()
+	if o := s.Overview(context.Background()); o.Due != "" {
+		t.Errorf("Overview should reuse its last look: %+v", o)
+	}
+
+	// A check right after the last look still reuses it
+	if o := s.Check(context.Background()); o.Due != "" || fetches != 1 {
+		t.Errorf("a check within %s: due %q after %d fetches", recheckForced, o.Due, fetches)
+	}
+	s.mu.Lock()
+	s.checked = s.checked.Add(-recheckForced)
+	s.mu.Unlock()
+	if o := s.Check(context.Background()); o.Due != "v0.2.2" || fetches != 2 {
+		t.Errorf("Check should look again: due %q after %d fetches", o.Due, fetches)
 	}
 }
