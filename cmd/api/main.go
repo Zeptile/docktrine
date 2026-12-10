@@ -115,6 +115,7 @@ func main() {
 	deployCfg := deploy.ConfigFromEnv()
 	// The built-in registry, at Docktrine's own address
 	var builtin *registry.Builtin
+	registryURL := handlers.PublicURL()
 	if os.Getenv("DOCKTRINE_BUILTIN_REGISTRY") != "false" {
 		signer, err := registry.LoadSigner(database.DataPath())
 		if err != nil {
@@ -124,7 +125,13 @@ func main() {
 		if err != nil {
 			logger.Fatal(err, "Failed to open the registry")
 		}
-		builtin = registry.NewBuiltin(store, registry.HostsFromURL(handlers.PublicURL(), port))
+		hosts := registry.HostsFromURL(handlers.PublicURL(), port)
+		// A host of its own, such as one Cloudflare doesn't proxy
+		if h := strings.TrimSpace(os.Getenv("DOCKTRINE_REGISTRY_HOST")); h != "" {
+			hosts.Public = strings.ToLower(h)
+			registryURL = "https://" + hosts.Public
+		}
+		builtin = registry.NewBuiltin(store, hosts)
 		deployCfg.Builtin = builtin
 		startRegistryJanitor(context.Background(), store)
 	}
@@ -155,7 +162,7 @@ func main() {
 
 	// The registry's API, for docker push and pull: /v2/...
 	if builtin != nil {
-		distribution.New(db, builtin.Store(), handlers.PublicURL()).Mount(app)
+		distribution.New(db, builtin.Store(), registryURL).Mount(app)
 	}
 
 	// Serve static files from the web/dist directory for the UI
