@@ -2,7 +2,9 @@ package database
 
 import (
 	"database/sql"
+	"errors"
 	"fmt"
+	"os"
 	"time"
 )
 
@@ -100,6 +102,14 @@ func (db *DB) CreateServer(server *Server) error {
 		if err != nil {
 			return err
 		}
+	} else {
+		// Commands that don't name a server use the default one, so the
+		// first server becomes it
+		var defaults int
+		if err := tx.QueryRow(`SELECT COUNT(*) FROM servers WHERE is_default = 1`).Scan(&defaults); err != nil {
+			return err
+		}
+		server.IsDefault = defaults == 0
 	}
 
 	result, err := tx.Exec(`
@@ -148,19 +158,58 @@ func (db *DB) UpdateServer(server *Server) error {
 }
 
 func (db *DB) DeleteServer(name string) error {
-	result, err := db.Exec(`DELETE FROM servers WHERE name = ?`, name)
+	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
+	defer tx.Rollback()
 
+	result, err := tx.Exec(`DELETE FROM servers WHERE name = ?`, name)
+	if err != nil {
+		return err
+	}
 	affected, err := result.RowsAffected()
 	if err != nil {
 		return err
 	}
-
 	if affected == 0 {
 		return fmt.Errorf("server not found")
 	}
 
-	return nil
+	// Without the default server, the oldest one left takes over
+	if _, err := tx.Exec(`UPDATE servers SET is_default = 1
+		WHERE id = (SELECT id FROM servers ORDER BY id LIMIT 1)
+		AND NOT EXISTS (SELECT 1 FROM servers WHERE is_default = 1)`); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// LocalServerName and LocalDockerSocket describe the server added on first
+// start, for the Docker daemon on the machine Docktrine runs on.
+const (
+	LocalServerName   = "local"
+	LocalDockerSocket = "/var/run/docker.sock"
+)
+
+// RemoveUnusableLocalServer removes the server added on first start when
+// it can't work: Docktrine runs in a container without the Docker socket
+// mounted, as the installer sets it up. Only while it's still as added
+// (same address) and no environment runs on it. Reports whether it did.
+func (db *DB) RemoveUnusableLocalServer(socket string) (bool, error) {
+	if _, err := os.Stat(socket); err == nil || !errors.Is(err, os.ErrNotExist) {
+		return false, nil
+	}
+	s, err := db.GetServerByName(LocalServerName)
+	if err != nil || s == nil || s.Host != "unix://"+socket {
+		return false, err
+	}
+	var envs int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM environments WHERE server = ?`, LocalServerName).Scan(&envs); err != nil {
+		return false, err
+	}
+	if envs > 0 {
+		return false, nil
+	}
+	return true, db.DeleteServer(LocalServerName)
 }
