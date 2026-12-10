@@ -78,5 +78,6 @@ or `--branch`.
 | `servers prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |
 | `keys list\|create\|rename\|revoke` | Manage API keys. See [Users and API keys](../deploy/README.md#users-and-api-keys). |
 | `containers list\|start\|stop\|restart` | Act on individual containers of a node directly. |
+| `import portainer --url <url>` | Show what would be imported from Portainer; `--apply` imports. Token in `PORTAINER_TOKEN`. See [Importing from Portainer](import-portainer.md#from-the-cli). |
 | `version` | The CLI's version and the server's. See [Versions and updates](#versions-and-updates). |
 | `update` | Replace the CLI with the server's. `--check` only reports. |

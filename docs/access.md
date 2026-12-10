@@ -28,8 +28,9 @@ A permission allows one kind of action.
 | `users.manage` | Invite, suspend and remove people, and manage teams, roles and grants |
 | `keys.manage` | See and revoke everyone's API keys |
 | `audit.view` | Search and export the whole audit log |
+| `import.run` | [Import from Portainer](import-portainer.md): read it, and take over and redeploy what it runs |
 
-The last three are **administrative**. They only count in a grant that
+The last four are **administrative**. They only count in a grant that
 applies everywhere; a narrower grant ignores them.
 
 ## Roles
