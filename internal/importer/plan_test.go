@@ -271,3 +271,25 @@ func TestBadToken(t *testing.T) {
 		t.Fatalf("err = %v", err)
 	}
 }
+
+// Portainer 2.39 (the LTS before 2.45) answers in the same shapes; there,
+// the stacks 2.45 started are compose projects it didn't start.
+func TestPlanFromPortainer239(t *testing.T) {
+	inv := readFixture(t, "testdata/portainer-2.39.json")
+	if inv.Version != "2.39.9" {
+		t.Fatalf("version %s", inv.Version)
+	}
+	p := Build(inv, servers(), Existing{})
+	it := itemNamed(t, p, "pimport-old")
+	if it.Status != StatusReady {
+		t.Fatalf("pimport-old: %s %v", it.Status, it.Reasons)
+	}
+	if strings.Join(it.SecretKeys, ",") != "NOTES_SECRET" || strings.Join(it.Spec.Hostnames, ",") != "notes.pimport.test" ||
+		it.Spec.Expose == nil || it.Spec.Expose.Port != 80 || !strings.Contains(it.Spec.Compose, "name: pimport-old_notes") {
+		t.Errorf("pimport-old: secrets %v, hostnames %v, expose %+v\n%s", it.SecretKeys, it.Spec.Hostnames, it.Spec.Expose, it.Spec.Compose)
+	}
+	web := itemNamed(t, p, "pimport-app-web-1")
+	if web.Status != StatusRefused || !strings.Contains(strings.Join(web.Reasons, " "), "didn't start") {
+		t.Errorf("a container of another tool's stack: %s %v", web.Status, web.Reasons)
+	}
+}
