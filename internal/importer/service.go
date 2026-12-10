@@ -214,7 +214,7 @@ func (s *Service) verifyOnNode(ctx context.Context, item *Item) error {
 			return fmt.Errorf("couldn't read %s on %s: %w", c.Name, server.Name, err)
 		}
 		if !ok || id != c.ID {
-			return fmt.Errorf("Portainer lists the container %s, but %s doesn't have it (anymore). Analyze again; if it still shows, the server match is wrong.", c.Name, server.Name)
+			return fmt.Errorf("Portainer lists the container %s, but %s doesn't have it (anymore). Analyze again; if it still shows, the node match is wrong.", c.Name, server.Name)
 		}
 	}
 	for _, v := range item.Volumes {

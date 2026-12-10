@@ -87,7 +87,7 @@
               {#if c.detail && c.status !== "ok"}
                 <p class="text-[13px] text-muted-foreground mt-0.5 [overflow-wrap:anywhere]">
                   {c.detail}
-                  {#if c.id === "ingress"}<a href="#/servers" class="text-link hover:underline underline-offset-2">Servers</a>{/if}
+                  {#if c.id === "ingress"}<a href="#/nodes" class="text-link hover:underline underline-offset-2">Nodes</a>{/if}
                 </p>
               {/if}
             </div>

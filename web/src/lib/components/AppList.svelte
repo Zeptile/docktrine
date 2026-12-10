@@ -261,13 +261,13 @@ docktrine deploy dev</pre>
   <div class="mt-5 mb-4 flex flex-wrap items-center gap-2">
     <div class="relative flex-1 min-w-48 sm:max-w-72">
       <Search class="w-4 h-4 absolute left-3 top-3 text-muted-foreground pointer-events-none" />
-      <input bind:value={filter} type="search" placeholder="App, host, server or image" aria-label="Filter environments" class="input pl-9" />
+      <input bind:value={filter} type="search" placeholder="App, host, node or image" aria-label="Filter environments" class="input pl-9" />
     </div>
     <label class="flex items-center gap-2 text-sm text-muted-foreground">
       <span class="hidden sm:inline">Group by</span>
       <select bind:value={grouping} class="input w-auto h-10" aria-label="Group by">
         <option value="app">app</option>
-        <option value="server">server</option>
+        <option value="server">node</option>
       </select>
     </label>
     <div class="ml-auto flex rounded-md border border-input p-0.5 bg-card" role="group" aria-label="View">
@@ -298,7 +298,7 @@ docktrine deploy dev</pre>
             <th class="font-medium pr-4 pb-2">Environment</th>
             <th class="font-medium pr-4 pb-2">Release</th>
             <th class="font-medium pr-4 pb-2 hidden lg:table-cell">Address</th>
-            <th class="font-medium pr-4 pb-2 hidden md:table-cell">{grouping === "app" ? "Server" : "App"}</th>
+            <th class="font-medium pr-4 pb-2 hidden md:table-cell">{grouping === "app" ? "Node" : "App"}</th>
             <th class="font-medium pr-4 pb-2 hidden sm:table-cell">Last 12</th>
             <th class="font-medium pr-2 pb-2 text-right">Deployed</th>
           </tr>

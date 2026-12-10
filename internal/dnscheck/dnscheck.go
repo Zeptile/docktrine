@@ -439,7 +439,7 @@ func (c *Checker) checkOne(ctx context.Context, host string, gw Gateway, fresh b
 			joinAddrs(match), joinAddrs(other), isnt(len(other)), gwAddrs, plural(len(other), "record", "records"), joinAddrs(other))
 		r.Detail += familyHint(other, gw)
 	default:
-		r.Status, r.Title = StatusMismatch, "Points to another server"
+		r.Status, r.Title = StatusMismatch, "Points to another node"
 		r.Detail = prefix + fmt.Sprintf("It resolves to %s, but the gateway is at %s. %s", got, gwAddrs, changeHint(record, gw))
 	}
 	return r

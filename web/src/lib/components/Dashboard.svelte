@@ -78,7 +78,7 @@
   });
   let subline = $derived.by(() => {
     if (!dash) return "";
-    const parts = [`${apps.length} ${apps.length === 1 ? "environment" : "environments"} on ${dash.servers.length} ${dash.servers.length === 1 ? "server" : "servers"}.`];
+    const parts = [`${apps.length} ${apps.length === 1 ? "environment" : "environments"} on ${dash.servers.length} ${dash.servers.length === 1 ? "node" : "nodes"}.`];
     const more = dash.attention.length - 2;
     if (more > 0) parts.push(`${more === 1 ? "One more thing needs" : `${more} more things need`} a look`);
     if (updates.length) parts.push(`${more > 0 ? "and" : ""} ${updates.length} ${updates.length === 1 ? "update is" : "updates are"} out`.trim());
@@ -117,7 +117,7 @@
     if (!dash) return "";
     const parts = dash.servers.filter((s) => s.usage).map((s) => `${s.name} at ${pct((s.usage!.disk_used_bytes * 100) / (s.usage!.disk_bytes || 1))}`);
     const fills = filling.map((s) => `${s.name} fills around ${day(new Date(s.disk_fills_at!).getTime())}`);
-    return `Disk use per server over 30 days: ${parts.join(", ")}.${fills.length ? " " + fills.join("; ") + "." : ""}`;
+    return `Disk use per node over 30 days: ${parts.join(", ")}.${fills.length ? " " + fills.join("; ") + "." : ""}`;
   });
 
   // Deploys per local day, the last 14 days
@@ -185,13 +185,13 @@
   }
 
   const actionIcon = { deploy: ArrowRight, server: Server, disk: Eraser, memory: Server, backup: Archive, "sign-in": ScrollText };
-  const actionLabel = { deploy: "Open the log", server: "Servers", disk: "Servers", memory: "Servers", backup: "Backups", "sign-in": "Audit log" };
+  const actionLabel = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log" };
 </script>
 
 {#if error && !dash}
   <Alert kind="error">{error}</Alert>
 {:else if !dash}
-  <Loading label="Reading every server" />
+  <Loading label="Reading every node" />
 {:else}
   <header class="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
     <div class="min-w-0">
@@ -228,9 +228,9 @@
         <span class="block font-slab font-bold text-[1.6rem] leading-tight tabular-nums {r.bad ? 'text-destructive' : ''}">{r.n}</span>
       </a>
     {/each}
-    <a href="#/servers" class="group relative flex-1 min-w-0 px-3 sm:px-5 pt-2.5 pb-3">
+    <a href="#/nodes" class="group relative flex-1 min-w-0 px-3 sm:px-5 pt-2.5 pb-3">
       <span class="flex items-center gap-2 text-[11px] uppercase tracking-[0.12em] font-medium whitespace-nowrap text-muted-foreground group-hover:text-foreground">
-        <span class="light {online === dash.servers.length ? 'light-live' : 'light-failed'} !w-2 !h-2"></span>Servers online
+        <span class="light {online === dash.servers.length ? 'light-live' : 'light-failed'} !w-2 !h-2"></span>Nodes online
       </span>
       <span class="block font-slab font-bold text-[1.6rem] leading-tight tabular-nums">{online}<span class="text-muted-foreground text-[1.1rem] font-semibold"> of {dash.servers.length}</span></span>
     </a>
@@ -283,8 +283,8 @@
 
       <section aria-labelledby="servers">
         <div class="flex items-baseline justify-between gap-4 mb-3">
-          <h2 id="servers" class="section-title">Servers</h2>
-          <a href="#/servers" class="text-[13px] text-link hover:underline underline-offset-2">All servers</a>
+          <h2 id="servers" class="section-title">Nodes</h2>
+          <a href="#/nodes" class="text-[13px] text-link hover:underline underline-offset-2">All nodes</a>
         </div>
         <div class="riveted px-4 sm:px-6 py-2">
           <div class="hidden md:grid grid-cols-[minmax(0,11rem)_repeat(3,minmax(0,1fr))] gap-x-6 pt-2 pb-1 text-[11px] uppercase tracking-[0.12em] font-medium text-muted-foreground">
@@ -295,7 +295,7 @@
               <div class="col-span-3 md:col-span-1 min-w-0">
                 <div class="flex items-center gap-2.5">
                   <span class="light {s.usage && !s.error ? 'light-live' : s.error ? 'light-failed' : 'light-off'}"></span>
-                  <a href="#/servers" class="engraved text-[17px] leading-none hover:text-brass truncate">{s.name}</a>
+                  <a href="#/nodes" class="engraved text-[17px] leading-none hover:text-brass truncate">{s.name}</a>
                   {#if s.is_default}<span class="text-xs px-1.5 h-5 inline-flex items-center rounded-sm border text-muted-foreground">default</span>{/if}
                 </div>
                 {#if s.usage}

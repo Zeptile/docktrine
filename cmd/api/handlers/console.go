@@ -58,7 +58,7 @@ var shellSocket = websocket.Config{
 // @Description WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {"type":"resize","cols":N,"rows":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container.
 // @Tags containers
 // @Param id path string true "Container ID or name"
-// @Param server query string false "Server name"
+// @Param server query string false "Node name"
 // @Param cols query int false "Terminal columns"
 // @Param rows query int false "Terminal rows"
 // @Success 101
@@ -71,15 +71,15 @@ func (h *Handler) ContainerShell() fiber.Handler {
 }
 
 // NodeShell godoc
-// @Summary Open a root shell on a server
-// @Description WebSocket, with the same messages as a container shell. Runs in a privileged helper container that enters the host's namespaces, removed when the socket closes. Needs servers.shell on the server.
-// @Tags servers
-// @Param name path string true "Server name"
+// @Summary Open a root shell on a node
+// @Description WebSocket, with the same messages as a container shell. Runs in a privileged helper container that enters the host's namespaces, removed when the socket closes. Needs servers.shell on the node.
+// @Tags nodes
+// @Param name path string true "Node name"
 // @Param cols query int false "Terminal columns"
 // @Param rows query int false "Terminal rows"
 // @Success 101
 // @Failure 403 {object} interface{}
-// @Router /servers/{name}/shell [get]
+// @Router /nodes/{name}/shell [get]
 func (h *Handler) NodeShell() fiber.Handler {
 	return websocket.New(func(conn *websocket.Conn) {
 		h.serveShell(conn, shellNode, conn.Params("name"), "")
@@ -199,7 +199,7 @@ func (h *Handler) StartShellJanitor(ctx context.Context) {
 func (h *Handler) sweepShells() {
 	servers, err := h.db.GetServers()
 	if err != nil {
-		logger.Error(err, "Failed to list servers for the shell sweep")
+		logger.Error(err, "Failed to list nodes for the shell sweep")
 		return
 	}
 	for i := range servers {

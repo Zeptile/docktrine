@@ -233,7 +233,7 @@ Behind Cloudflare's proxy, uploads are capped at 100 MB; see
 
 ## Add nodes
 
-In the UI, open **Servers → Add server**, optionally name the node, and copy
+In the UI, open **Nodes → Add node**, optionally name the node, and copy
 the command it shows. Run it on the new machine:
 
 ```sh
@@ -256,7 +256,7 @@ it will do and asks before changing anything. Then it:
    skip this. Cloud firewalls and security groups are up to you,
 4. sends the machine's SSH host keys and addresses to Docktrine, which
    records the host keys, connects over SSH (trying the address the request
-   came from, then the machine's own), adds the server and starts its
+   came from, then the machine's own), adds the node and starts its
    ingress on port 8880. Progress shows in the terminal and in the UI.
 
 The command points the node at `DOCKTRINE_URL`, or at the address you
@@ -270,7 +270,7 @@ port, and your reverse proxy the ingress port. When the gateway reaches the node
 address the node can't see (a VPN or a jump host), set it under **Advanced**,
 or pass `--address` to the script.
 
-From the CLI, `docktrine servers join [name]` prints the same command.
+From the CLI, `docktrine nodes join [name]` prints the same command.
 
 ### Adding a node by hand
 
@@ -280,20 +280,20 @@ For a node prepared as in [step 2](#2-nodes-set-up-by-hand-optional):
 export DOCKTRINE_API_URL=https://docktrine.example.com
 export DOCKTRINE_API_KEY=<key>
 
-docktrine servers add --name node1 --host ssh://deploy@node1 \
+docktrine nodes add --name node1 --host ssh://deploy@node1 \
   --ingress-host <host> --ingress-port <port>
-docktrine servers health node1
-docktrine servers ingress node1 --port 8880
+docktrine nodes health node1
+docktrine nodes ingress node1 --port 8880
 ```
 
 - `--host` uses the name from `ssh/config` (or the real hostname).
-- `servers ingress` starts Traefik on the node, listening on `--port`. Add
+- `nodes ingress` starts Traefik on the node, listening on `--port`. Add
   `--bind 127.0.0.1` when the gateway reaches the node through an SSH tunnel.
 - `--ingress-host`/`--ingress-port` are where the proxy on the gateway reaches that
   Traefik port: the node's address directly, or the gateway end of the
   node's tunnel. One tunnel per node covers every app on it.
 
-The Servers page in the UI does the same (**Add server → Add it by its
+The Nodes page in the UI does the same (**Add node → Add it by its
 Docker host**).
 
 ## Users and API keys
@@ -305,7 +305,7 @@ invite yourself with `admin` everywhere. An invite is a link, valid for 7
 days, where the person chooses their password.
 
 What each person can do comes from grants: a role (`viewer`, `deployer`,
-`admin`, or one you define) on a scope, such as everywhere, one server, one
+`admin`, or one you define) on a scope, such as everywhere, one node, one
 app or one environment. Teams hold grants for all their members. Every
 change and sign-in goes to an audit log. See [Access and auditing](../docs/access.md).
 
@@ -405,7 +405,7 @@ unreachable). This release moves it to Traefik 3.6: earlier versions can't
 see containers on Docker 29 or later, so reinstall it on every node:
 
 ```sh
-docktrine servers ingress <node> --port <port> [--bind 127.0.0.1]
+docktrine nodes ingress <node> --port <port> [--bind 127.0.0.1]
 ```
 
 A node whose ingress predates route checks still deploys, falling back to a

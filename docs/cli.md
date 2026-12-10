@@ -71,11 +71,11 @@ or `--branch`.
 | `rollback <env>` | Redeploy the previous successful version, or the deployment given by `--to <id>`. |
 | `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. |
 | `secrets list\|set\|unset <env>` | See [Secrets](manifest.md#secrets). |
-| `servers list\|add\|update\|remove` | Manage nodes. |
-| `servers join [name]` | Print a one-time command that turns a new machine into a node. `--ingress-port` (default 8880), `--address`. |
-| `servers health <name>` | Check that a node is reachable, and its Docker and ingress status. |
-| `servers ingress <name>` | Install or update the node's Traefik. `--port` (default 8880), `--bind`. |
-| `servers prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |
+| `nodes list\|add\|update\|remove` | Manage nodes, the compute machines your apps run on. `servers` still works as an alias. |
+| `nodes join [name]` | Print a one-time command that turns a new machine into a node. `--ingress-port` (default 8880), `--address`. |
+| `nodes health <name>` | Check that a node is reachable, and its Docker and ingress status. |
+| `nodes ingress <name>` | Install or update the node's Traefik. `--port` (default 8880), `--bind`. |
+| `nodes prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |
 | `keys list\|create\|rename\|revoke` | Manage API keys. See [Users and API keys](../deploy/README.md#users-and-api-keys). |
 | `registry` | Where the [built-in registry](server.md#built-in-registry) is, how much it holds, and how to push to it. |
 | `registry login` | Run `docker login` against the built-in registry with your API key, so `docker push` and `docker pull` work. `--new-key` makes a separate key for Docker. `deploy` does this by itself the first time. |

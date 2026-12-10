@@ -196,7 +196,7 @@ func Describe(r access.Resource) string {
 		parts = append(parts, r.App+"/"+r.Env)
 	}
 	if r.Server != "" {
-		parts = append(parts, "server "+r.Server)
+		parts = append(parts, "node "+r.Server)
 	}
 	return strings.Join(parts, " on ")
 }

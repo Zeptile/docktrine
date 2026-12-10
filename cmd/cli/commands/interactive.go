@@ -60,12 +60,12 @@ func executor(input string) {
 	case "exit":
 		fmt.Println("Goodbye!")
 		os.Exit(0)
-	case "server":
+	case "node", "server":
 		if len(args) == 1 {
 			if currentServer == "" {
-				fmt.Println("Current server: default")
+				fmt.Println("Current node: default")
 			} else {
-				fmt.Println("Current server:", currentServer)
+				fmt.Println("Current node:", currentServer)
 			}
 			return
 		}
@@ -77,7 +77,7 @@ func executor(input string) {
 			if requestedServer == "default" {
 				currentServer = ""
 				server = currentServer
-				fmt.Println("Switched to default server")
+				fmt.Println("Switched to default node")
 				return
 			}
 
@@ -89,27 +89,27 @@ func executor(input string) {
 			}
 
 			if !serverExists {
-				fmt.Printf("Error: server '%s' not found\n", requestedServer)
+				fmt.Printf("Error: node '%s' not found\n", requestedServer)
 				return
 			}
 
 			currentServer = requestedServer
 			server = currentServer
-			fmt.Printf("Switched to server: %s\n", currentServer)
+			fmt.Printf("Switched to node: %s\n", currentServer)
 			return
 		}
-		fmt.Println("Usage: server [name]")
+		fmt.Println("Usage: node [name]")
 	case "help":
 		fmt.Println("Available commands:")
 		fmt.Println("  containers list              - List all containers")
 		fmt.Println("  containers start <id>        - Start a container")
 		fmt.Println("  containers stop <id>         - Stop a container")
 		fmt.Println("  containers restart <id>      - Restart a container")
-		fmt.Println("  server                       - Show current server")
-		fmt.Println("  server <name>                - Switch to different server")
-		fmt.Println("  servers list                 - List all servers")
-		fmt.Println("  servers add                  - Add a new server")
-		fmt.Println("  servers remove <name>        - Remove a server")
+		fmt.Println("  node                       - Show current node")
+		fmt.Println("  node <name>                - Switch to different node")
+		fmt.Println("  nodes list                 - List all nodes")
+		fmt.Println("  nodes add                  - Add a new node")
+		fmt.Println("  nodes remove <name>        - Remove a node")
 		fmt.Println("  help                         - Show this help")
 		fmt.Println("  exit                         - Exit interactive mode")
 		return
@@ -264,9 +264,9 @@ func executor(input string) {
 		default:
 			fmt.Printf("Unknown command: %s\n", cmdArgs[0])
 		}
-	case "servers":
+	case "nodes", "servers":
 		if len(args) < 2 {
-			fmt.Println("Usage: servers <command> [args]")
+			fmt.Println("Usage: nodes <command> [args]")
 			return
 		}
 		
@@ -275,12 +275,12 @@ func executor(input string) {
 		case "list":
 			listServersCmd.Run(listServersCmd, []string{})
 		case "add":
-			name := prompt.Input("Enter server name: ", func(d prompt.Document) []prompt.Suggest {
+			name := prompt.Input("Enter node name: ", func(d prompt.Document) []prompt.Suggest {
 				return []prompt.Suggest{}
 			})
 			name = strings.TrimSpace(name)
 
-			host := prompt.Input("Enter server host: ", func(d prompt.Document) []prompt.Suggest {
+			host := prompt.Input("Enter node host: ", func(d prompt.Document) []prompt.Suggest {
 				return []prompt.Suggest{
 					{Text: "unix:///var/run/docker.sock", Description: "Local Docker socket"},
 					{Text: "tcp://", Description: "Remote Docker daemon"},
@@ -288,12 +288,12 @@ func executor(input string) {
 			})
 			host = strings.TrimSpace(host)
 
-			desc := prompt.Input("Enter server description (optional): ", func(d prompt.Document) []prompt.Suggest {
+			desc := prompt.Input("Enter node description (optional): ", func(d prompt.Document) []prompt.Suggest {
 				return []prompt.Suggest{}
 			})
 			desc = strings.TrimSpace(desc)
 
-			isDefaultInput := prompt.Input("Set as default server? (y/N): ", func(d prompt.Document) []prompt.Suggest {
+			isDefaultInput := prompt.Input("Set as default node? (y/N): ", func(d prompt.Document) []prompt.Suggest {
 				return []prompt.Suggest{
 					{Text: "y", Description: "Yes"},
 					{Text: "n", Description: "No"},
@@ -315,7 +315,7 @@ func executor(input string) {
 			cmd.Run(cmd, []string{})
 		case "remove":
 			if len(cmdArgs) < 2 {
-				fmt.Println("Usage: servers remove <name>")
+				fmt.Println("Usage: nodes remove <name>")
 				return
 			}
 			removeServerCmd.Run(removeServerCmd, cmdArgs[1:])
@@ -330,10 +330,10 @@ func executor(input string) {
 func completer(d prompt.Document) []prompt.Suggest {
 	suggestions := []prompt.Suggest{
 		{Text: "containers", Description: "Container management commands"},
-		{Text: "server", Description: "Show or switch server"},
+		{Text: "node", Description: "Show or switch node"},
 		{Text: "help", Description: "Show help"},
 		{Text: "exit", Description: "Exit interactive mode"},
-		{Text: "servers", Description: "Server management commands"},
+		{Text: "nodes", Description: "Node management commands"},
 	}
 
 	if strings.HasPrefix(d.TextBeforeCursor(), "containers ") {
@@ -346,7 +346,7 @@ func completer(d prompt.Document) []prompt.Suggest {
 		}
 	}
 
-	if strings.HasPrefix(d.TextBeforeCursor(), "server ") {
+	if strings.HasPrefix(d.TextBeforeCursor(), "node ") || strings.HasPrefix(d.TextBeforeCursor(), "server ") {
 		var serverSuggestions []prompt.Suggest
 		for _, s := range cachedServers {
 			desc := s.Description
@@ -364,11 +364,11 @@ func completer(d prompt.Document) []prompt.Suggest {
 		return serverSuggestions
 	}
 
-	if strings.HasPrefix(d.TextBeforeCursor(), "servers ") {
+	if strings.HasPrefix(d.TextBeforeCursor(), "nodes ") || strings.HasPrefix(d.TextBeforeCursor(), "servers ") {
 		return []prompt.Suggest{
-			{Text: "list", Description: "List all servers"},
-			{Text: "add", Description: "Add a new server"},
-			{Text: "remove", Description: "Remove a server"},
+			{Text: "list", Description: "List all nodes"},
+			{Text: "add", Description: "Add a new node"},
+			{Text: "remove", Description: "Remove a node"},
 		}
 	}
 

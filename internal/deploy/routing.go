@@ -40,7 +40,7 @@ func waitRouted(ctx context.Context, cli *client.Client, t target, ids []string,
 
 	ingress, err := cli.ContainerInspect(ctx, IngressContainer)
 	if errdefs.IsNotFound(err) {
-		log.Printf("No ingress on %s, so hostnames won't route; install it with `docktrine servers ingress %s`",
+		log.Printf("No ingress on %s, so hostnames won't route; install it with `docktrine nodes ingress %s`",
 			t.server.Name, t.server.Name)
 		return nil
 	}
@@ -62,7 +62,7 @@ func waitRouted(ctx context.Context, cli *client.Client, t target, ids []string,
 	for {
 		servers, err := ingressServers(ctx, cli, service)
 		if errors.Is(err, errNoIngressAPI) {
-			log.Printf("The ingress on %s can't report its routes; reinstall it with `docktrine servers ingress %s` for faster, verified swaps",
+			log.Printf("The ingress on %s can't report its routes; reinstall it with `docktrine nodes ingress %s` for faster, verified swaps",
 				t.server.Name, t.server.Name)
 			return errNoIngressAPI
 		}

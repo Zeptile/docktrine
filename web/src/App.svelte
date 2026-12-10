@@ -25,11 +25,11 @@
 
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import, #/activity,
-  // #/containers, #/servers, #/registry[/<repository>],
-  // #/access[/<tab>[/<item>]], #/account, #/shell/<server>[/<container>],
+  // #/containers, #/nodes, #/registry[/<repository>],
+  // #/access[/<tab>[/<item>]], #/account, #/shell/<node>[/<container>],
   // #/invite/<token>
   type Route =
-    | { page: "dashboard" | "apps" | "import" | "activity" | "containers" | "servers" | "account" }
+    | { page: "dashboard" | "apps" | "import" | "activity" | "containers" | "nodes" | "account" }
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
     | { page: "registry"; repo?: string }
@@ -38,7 +38,7 @@
     | { page: "shell"; server: string; container?: string }
     | { page: "invite"; token: string };
 
-  const simplePages = ["dashboard", "apps", "launch", "import", "activity", "containers", "servers", "account"] as const;
+  const simplePages = ["dashboard", "apps", "launch", "import", "activity", "containers", "nodes", "account"] as const;
 
   let route = $state<Route>(parse(location.hash));
   // Unknown until the first /me answers, so the sign-in page doesn't flash
@@ -49,7 +49,7 @@
     { id: "apps", label: "Apps" },
     { id: "activity", label: "Activity" },
     { id: "containers", label: "Containers" },
-    { id: "servers", label: "Servers" },
+    { id: "nodes", label: "Nodes" },
   ];
 
   const themes: { id: Theme; label: string }[] = [
@@ -65,7 +65,7 @@
     import: "Import from Portainer",
     activity: "Activity",
     containers: "Containers",
-    servers: "Servers",
+    nodes: "Nodes",
     registry: "Registry",
     access: "Access",
     account: "Account",
@@ -76,7 +76,7 @@
     route.page === "environment" || route.page === "configure" || route.page === "launch" || route.page === "import"
       ? "apps"
       : route.page === "shell"
-        ? route.container ? "containers" : "servers"
+        ? route.container ? "containers" : "nodes"
         : route.page
   );
   let themeLabel = $derived(themes.find((t) => t.id === $theme)?.label);
@@ -101,6 +101,8 @@
       return { page: "environment", app: parts[1], env: parts[2], tab: parts[3] };
     }
     if (parts[0] === "invite" && parts[1]) return { page: "invite", token: parts[1] };
+    // #/servers was the old address of the node list
+    if (parts[0] === "servers") return { page: "nodes" };
     // #/users was the old address of the people list
     if (parts[0] === "users") return { page: "access", tab: "people", item: parts[1] || undefined };
     if (parts[0] === "access") return { page: "access", tab: parts[1] || undefined, item: parts.slice(2).join("/") || undefined };
@@ -260,7 +262,7 @@
       <Activity />
     {:else if route.page === "containers"}
       <ContainerList />
-    {:else if route.page === "servers"}
+    {:else if route.page === "nodes"}
       <ServerList />
     {:else if route.page === "registry"}
       <Registry repo={route.repo} />

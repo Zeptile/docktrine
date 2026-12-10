@@ -420,7 +420,7 @@ export DOCKTRINE_API_KEY=&lt;your key&gt;</pre>
       </p>
       <p class="hint mt-0">
         The assistant can do what the key can, and nothing more. Destroying, restoring and deleting backups ask for
-        confirmation; shells, users, keys and server credentials stay out of reach. For less access than your own, create
+        confirmation; shells, users, keys and node credentials stay out of reach. For less access than your own, create
         the key under a user with narrower grants. Revoke the key above if it leaks.
       </p>
     </div>

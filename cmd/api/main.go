@@ -99,11 +99,11 @@ func main() {
 	}
 
 	// In a container without the Docker socket, as the installer runs it,
-	// the "local" server added on first start can never connect
+	// the "local" node added on first start can never connect
 	if removed, err := db.RemoveUnusableLocalServer(database.LocalDockerSocket); err != nil {
-		logger.Warn("Failed to check the local server: " + err.Error())
+		logger.Warn("Failed to check the local node: " + err.Error())
 	} else if removed {
-		logger.Info("Removed the \"local\" server: " + database.LocalDockerSocket + " isn't mounted, so it can't be reached")
+		logger.Info("Removed the \"local\" node: " + database.LocalDockerSocket + " isn't mounted, so it can't be reached")
 	}
 
 	if err := docker.SetupSSH(database.DataPath()); err != nil {
@@ -295,19 +295,23 @@ func main() {
 	containers.Post("/restart/:id", act("container.restart", "container"), onContainer(access.ContainersControl), handler.RestartContainer)
 	containers.Post("/create", act("container.create", ""), onQueryServer(access.ContainersCreate), handler.CreateContainer)
 	// A WebSocket; the socket handler checks the permission again, on the
-	// container's app as well as its server
+	// container's app as well as its node
 	containers.Get("/:id/shell", onContainer(access.ContainersShell), handler.ShellUpgrade, handler.ContainerShell())
 
-	servers := api.Group("/servers")
-	servers.Get("/", handler.ListServers)
-	servers.Get("/:name", handler.ServerVisible, handler.GetServer)
-	servers.Post("/", act("server.create", ""), need(access.ServersManage), handler.CreateServer)
-	servers.Put("/:name", act("server.update", "server"), onServer(access.ServersManage), handler.UpdateServer)
-	servers.Delete("/:name", act("server.delete", "server"), onServer(access.ServersManage), handler.DeleteServer)
-	servers.Get("/:name/health", handler.ServerVisible, handler.ServerHealth)
-	servers.Post("/:name/ingress", act("server.ingress_install", "server"), onServer(access.ServersManage), handler.InstallIngress)
-	servers.Post("/:name/prune", act("server.prune", "server"), onServer(access.ServersManage), handler.PruneServer)
-	servers.Get("/:name/shell", onServer(access.ServersShell), handler.ShellUpgrade, handler.NodeShell())
+	// Nodes are the machines that run the apps. /servers is the old name,
+	// kept so existing clients and scripts keep working.
+	for _, prefix := range []string{"/nodes", "/servers"} {
+		nodes := api.Group(prefix)
+		nodes.Get("/", handler.ListServers)
+		nodes.Get("/:name", handler.ServerVisible, handler.GetServer)
+		nodes.Post("/", act("server.create", ""), need(access.ServersManage), handler.CreateServer)
+		nodes.Put("/:name", act("server.update", "server"), onServer(access.ServersManage), handler.UpdateServer)
+		nodes.Delete("/:name", act("server.delete", "server"), onServer(access.ServersManage), handler.DeleteServer)
+		nodes.Get("/:name/health", handler.ServerVisible, handler.ServerHealth)
+		nodes.Post("/:name/ingress", act("server.ingress_install", "server"), onServer(access.ServersManage), handler.InstallIngress)
+		nodes.Post("/:name/prune", act("server.prune", "server"), onServer(access.ServersManage), handler.PruneServer)
+		nodes.Get("/:name/shell", onServer(access.ServersShell), handler.ShellUpgrade, handler.NodeShell())
+	}
 
 	// One-time commands that turn a machine into a node
 	joins := api.Group("/joins")
@@ -355,7 +359,7 @@ func main() {
 	// Whether hostnames resolve to the gateway; a read, so not audited
 	api.Get("/dns/check", canDeploySomewhere, handler.CheckDNS)
 
-	// Taking over what Portainer runs: reads every server, creates
+	// Taking over what Portainer runs: reads every node, creates
 	// environments and secrets anywhere, so only a global grant allows it
 	imports := api.Group("/import")
 	imports.Post("/portainer/analyze", act("import.analyze", ""), need(access.ImportRun), handler.AnalyzePortainer)

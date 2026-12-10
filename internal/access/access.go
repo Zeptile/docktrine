@@ -72,12 +72,12 @@ var Catalog = []Info{
 
 	{ContainersView, "Containers", "View containers", "See containers and their details", false, "container"},
 	{ContainersControl, "Containers", "Start and stop", "Start, stop and restart containers", false, "container"},
-	{ContainersCreate, "Containers", "Create containers", "Run arbitrary containers on a server", false, "server"},
+	{ContainersCreate, "Containers", "Create containers", "Run arbitrary containers on a node", false, "server"},
 	{ContainersShell, "Containers", "Container shell", "Open a shell inside a container", false, "container"},
 
-	{ServersView, "Servers", "View servers", "See servers and their health", false, "server"},
-	{ServersManage, "Servers", "Manage servers", "Edit and remove servers, install ingress, prune images", false, "server"},
-	{ServersShell, "Servers", "Node shell", "Open a root shell on the server itself", false, "server"},
+	{ServersView, "Nodes", "View nodes", "See nodes and their health", false, "server"},
+	{ServersManage, "Nodes", "Manage nodes", "Edit and remove nodes, install ingress, prune images", false, "server"},
+	{ServersShell, "Nodes", "Node shell", "Open a root shell on the node itself", false, "server"},
 
 	{RegistryPull, "Registry", "Pull images", "See images in the built-in registry and pull them", false, "app"},
 	{RegistryPush, "Registry", "Push images", "Push images to the built-in registry", false, "app"},
@@ -86,9 +86,9 @@ var Catalog = []Info{
 	{UsersManage, "Administration", "Manage access", "Invite, suspend and remove users; manage teams, roles and grants", true, ""},
 	{KeysManage, "Administration", "Manage all API keys", "See and revoke every user's API keys", true, ""},
 	{AuditView, "Administration", "Read the audit log", "Search and export the access audit log", true, ""},
-	{DashboardView, "Administration", "See the dashboard", "See every server, deploy, backup and sign-in at a glance, with usage history", true, ""},
+	{DashboardView, "Administration", "See the dashboard", "See every node, deploy, backup and sign-in at a glance, with usage history", true, ""},
 	{DocktrineUpdate, "Administration", "Update Docktrine", "See whether a new Docktrine release is out and install it now", true, ""},
-	{ImportRun, "Administration", "Import from other tools", "Read another tool such as Portainer and take over what it runs, on any server", true, ""},
+	{ImportRun, "Administration", "Import from other tools", "Read another tool such as Portainer and take over what it runs, on any node", true, ""},
 }
 
 var catalogByID = func() map[Permission]Info {
@@ -140,9 +140,9 @@ func BuiltinPermissions(role string) []Permission {
 }
 
 var Builtins = []struct{ Name, Description string }{
-	{RoleViewer, "Sees apps, logs, containers, servers and images"},
+	{RoleViewer, "Sees apps, logs, containers, nodes and images"},
 	{RoleDeployer, "Also deploys, rolls back, sets secrets, manages backups, opens container shells and pushes images"},
-	{RoleAdmin, "Everything, including servers, node shells, deleting images, access and the audit log"},
+	{RoleAdmin, "Everything, including nodes, node shells, deleting images, access and the audit log"},
 }
 
 // Resource is what an action touches. Empty fields are unknown or not
@@ -168,7 +168,7 @@ var Global = Scope{Kind: "global"}
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 
-// ParseScope reads "*", "server:<name>", "app:<name>" or "env:<app>/<env>".
+// ParseScope reads "*", "node:<name>" (or the older "server:<name>"), "app:<name>" or "env:<app>/<env>".
 func ParseScope(s string) (Scope, error) {
 	s = strings.TrimSpace(s)
 	if s == "*" || s == "" || s == "global" {
@@ -182,7 +182,7 @@ func ParseScope(s string) (Scope, error) {
 		return Scope{}, fmt.Errorf("scope %q: names use letters, digits, dots, dashes and underscores", s)
 	}
 	switch kind {
-	case "server":
+	case "node", "server": // server: is the old name
 		if !namePattern.MatchString(rest) {
 			return bad()
 		}
@@ -199,7 +199,7 @@ func ParseScope(s string) (Scope, error) {
 		}
 		return Scope{Kind: "env", App: app, Env: env}, nil
 	}
-	return Scope{}, fmt.Errorf("unknown scope kind %q (use *, server:, app: or env:)", kind)
+	return Scope{}, fmt.Errorf("unknown scope kind %q (use *, node:, app: or env:)", kind)
 }
 
 func (s Scope) String() string {

@@ -93,28 +93,28 @@ never block, and never record their version.
 
 ## Shells
 
-The UI can open a terminal in a running container, or on a server itself.
+The UI can open a terminal in a running container, or on a node itself.
 
 - **In a container.** From an environment's **Shell** tab, which lists its
   running services, or from the terminal icon on a running container under
   Containers. It runs `docker exec` with bash if the container has it, else
   sh, as the container's default user. This needs `containers.shell` on
-  that container's environment or server.
-- **On a server.** From **Shell** on the server under Servers. This is a root
-  shell on the host, so it needs `servers.shell` on that server. Docktrine starts a
+  that container's environment or node.
+- **On a node.** From **Shell** on the node under Nodes. This is a root
+  shell on the host, so it needs `servers.shell` on that node. Docktrine starts a
   privileged helper container in the host's process namespace
   (`busybox`, labelled `docktrine.role=helper`) that enters the host's
   namespaces with `nsenter`. It works over SSH like everything else.
 
 A shell ends when you close it or leave the page, and after 30 minutes
 without input or 12 hours in all. Anything still running in it is stopped,
-and a server shell's helper container is removed. If the API stops
+and a node shell's helper container is removed. If the API stops
 mid-session, it removes the helpers it left behind when it starts again;
 any helper older than 12 hours is removed regardless.
 
 Every shell opened and closed is recorded in the
 [audit log](access.md#audit-log) with who opened it, where, and for how
 long. What is typed in it is not. Shells are WebSockets at `/api/containers/<id>/shell?server=` and
-`/api/servers/<name>/shell`, and the API refuses ones started by another
+`/api/nodes/<name>/shell`, and the API refuses ones started by another
 site. Behind a reverse proxy, the proxy must pass WebSocket upgrades and
 keep the `Host` header, or set `X-Forwarded-Host`.

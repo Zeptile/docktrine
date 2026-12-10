@@ -5,7 +5,7 @@ instance runs, without stopping them and without touching their data.
 An import happens in two steps:
 
 1. **Analyze.** Docktrine reads Portainer and shows a plan: which
-   Docktrine server each Portainer environment is, what each stack and
+   Docktrine node each Portainer environment is, what each stack and
    container becomes, the volumes and directories it keeps, and what can't
    be imported and why. Nothing changes.
 2. **Apply.** For the items you pick, Docktrine records an environment
@@ -22,9 +22,9 @@ requests, and doesn't keep its token.
 
 ## Before you start
 
-- **Add every machine as a Docktrine server** (Servers → Add server).
-  Portainer environments are matched to servers by Docker engine ID, so an
-  environment whose machine isn't a server yet is skipped, with a note
+- **Add every machine as a Docktrine node** (Nodes → Add node).
+  Portainer environments are matched to nodes by Docker engine ID, so an
+  environment whose machine isn't a node yet is skipped, with a note
   saying so. Leave the Portainer agent running; the import doesn't need it
   gone.
 - **Create a Portainer access token** for an administrator: in Portainer,
@@ -105,7 +105,7 @@ token.
 
 | Portainer | Docktrine |
 | --- | --- |
-| Docker environment (standalone, agent or Edge agent) | The server with the same Docker engine ID. The hostname is used only when exactly one server has it and its engine can't be read. |
+| Docker environment (standalone, agent or Edge agent) | The node with the same Docker engine ID. The hostname is used only when exactly one node has it and its engine can't be read. |
 | Swarm or Kubernetes environment | Not imported. Compose stacks and plain containers on a Swarm member are. |
 | Compose stack | A compose environment, keeping the stack's **compose project name**. The compose file is Portainer's, changed only as listed below. |
 | Stack variables | Variables of the environment; those that look secret become [secrets](manifest.md#secrets). |
@@ -149,7 +149,7 @@ The import is built so it can't lose data:
   afterwards. The ones it took over, and any that existed when it did (a
   stack's anonymous volumes, say), are kept. The API (`kept_volumes`), the
   CLI and the destroy dialog list them with the command that removes them,
-  to run on the server yourself once you're sure:
+  to run on the node yourself once you're sure:
   `docker volume rm <volume>...`.
 - **Redeploying backs up first.** *Redeploy now* takes a
   [backup](operations.md#backups) of the item's volumes and reads every
@@ -210,5 +210,5 @@ These are refused, with the reason shown, rather than guessed at:
 
 `import.run` is administrative: it counts only in a grant that applies
 everywhere. An import reads every container and variable Portainer can
-see, on every environment, and can redeploy on any server, so it isn't
-something a grant for one app or server can limit. The admin role has it.
+see, on every environment, and can redeploy on any node, so it isn't
+something a grant for one app or node can limit. The admin role has it.

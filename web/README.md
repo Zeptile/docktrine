@@ -1,14 +1,14 @@
 # Docktrine Web UI
 
-A modern Svelte 5 SPA for managing Docker containers and servers.
+A modern Svelte 5 SPA for managing Docker containers and nodes.
 
 ## Features
 
 - **Container Management**: View, start, stop, and restart Docker containers
-- **Server Management**: Add and manage multiple Docker servers
+- **Node Management**: Add and manage the compute nodes your apps run on
 - **Modern UI**: Built with Tailwind CSS and shadcn/ui-inspired components
 - **Real-time Updates**: Live status updates for containers
-- **Multi-server Support**: Manage containers across different Docker hosts
+- **Multi-node Support**: Manage containers across different Docker hosts
 
 ## Development
 
@@ -51,12 +51,12 @@ Built files will be output to `dist/` directory.
 The UI communicates with the Docktrine API backend:
 
 - Container operations: `/api/containers/*`
-- Server management: `/api/servers/*`
+- Node management: `/api/nodes/*`
 - API documentation: `/api/swagger/`
 
 ## Components
 
 - `ContainerList.svelte`: Main container management interface
-- `ServerList.svelte`: Server configuration management
+- `ServerList.svelte`: Node configuration management
 - `ui/Button.svelte`: Reusable button component
 - `ui/Card.svelte`: Card layout component

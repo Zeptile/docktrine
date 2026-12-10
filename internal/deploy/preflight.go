@@ -436,10 +436,10 @@ func (d *Deployer) ingressCheck(ctx context.Context, cli *client.Client, server 
 			Detail: "Nginx Proxy Manager isn't configured on this Docktrine server (DOCKTRINE_NPM_URL). The app still runs."}
 	case state != "running":
 		return Check{ID: "ingress", Status: CheckWarning, Title: fmt.Sprintf("The ingress on %s is %s", server.Name, state),
-			Detail: "Hostnames route through it. Install it from Servers; the app still runs without it."}
+			Detail: "Hostnames route through it. Install it from Nodes; the app still runs without it."}
 	case server.IngressHost == "" || server.IngressPort == 0:
 		return Check{ID: "ingress", Status: CheckWarning, Title: "The gateway doesn't know where to reach " + server.Name,
-			Detail: "Set the server's ingress host and port in Servers so hostnames can be forwarded to it."}
+			Detail: "Set the node's ingress host and port in Nodes so hostnames can be forwarded to it."}
 	}
 	return Check{ID: "ingress", Status: CheckOK, Title: "The ingress is running",
 		Detail: fmt.Sprintf("The gateway forwards hostnames to %s:%d.", server.IngressHost, server.IngressPort)}

@@ -299,7 +299,7 @@ func matchEndpoint(ep *portainer.EndpointInventory, servers []ServerInfo) Endpoi
 		m.Notes = append(m.Notes, fmt.Sprintf("Matched to %s by hostname only, since %s's engine couldn't be read: %s", byHost[0].Name, byHost[0].Name, byHost[0].Error))
 		return m
 	}
-	m.Problem = fmt.Sprintf("No Docktrine server is this Docker engine (%s, ID %s). Add the machine under Servers → Add server first, then analyze again. Leave the Portainer agent running: the import doesn't need it gone.",
+	m.Problem = fmt.Sprintf("No Docktrine node is this Docker engine (%s, ID %s). Add the machine under Nodes → Add node first, then analyze again. Leave the Portainer agent running: the import doesn't need it gone.",
 		m.Hostname, short(m.EngineID))
 	return m
 }
@@ -517,7 +517,7 @@ func buildItem(inv *portainer.Inventory, src *itemSource, existing Existing, opt
 	}
 
 	if src.match == nil || src.match.Server == "" {
-		problem := "Its Portainer environment isn't a Docktrine server."
+		problem := "Its Portainer environment isn't a Docktrine node."
 		if src.match != nil && src.match.Problem != "" {
 			problem = src.match.Problem
 		}

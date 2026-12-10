@@ -186,7 +186,7 @@ func (h *Handler) CreateNodeJoin(c *fiber.Ctx) error {
 			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 		}
 		if existing != nil {
-			return c.Status(400).JSON(fiber.Map{"error": fmt.Sprintf("there's already a server named %s", req.Name)})
+			return c.Status(400).JSON(fiber.Map{"error": fmt.Sprintf("there's already a node named %s", req.Name)})
 		}
 	}
 	if req.IngressPort < 1 || req.IngressPort > 65535 {
@@ -196,7 +196,7 @@ func (h *Handler) CreateNodeJoin(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "the address must be an IP address or a host name"})
 	}
 	if req.BaseURL == "" {
-		return c.Status(400).JSON(fiber.Map{"error": "give the address nodes reach Docktrine at (base_url), or set DOCKTRINE_URL on the server"})
+		return c.Status(400).JSON(fiber.Map{"error": "give the address nodes reach Docktrine at (base_url), or set DOCKTRINE_URL on the node"})
 	}
 	if !ValidPublicURL(req.BaseURL) {
 		return c.Status(400).JSON(fiber.Map{"error": "the Docktrine address must be a plain http(s) URL, like https://docktrine.example.com"})
@@ -327,7 +327,7 @@ func (h *Handler) JoinScript(c *fiber.Ctx) error {
 if [ -t 2 ]; then red=$(printf '\033[31;1m'); reset=$(printf '\033[0m'); else red=""; reset=""; fi
 printf '\n%%s✗ %%s%%s\n  %%s\n\n' "$red" %s "$reset" %s >&2
 exit 1
-`, shellQuote(message), shellQuote("Get a new command in Docktrine: Servers > Add server.")))
+`, shellQuote(message), shellQuote("Get a new command in Docktrine: Nodes > Add node.")))
 	}
 	script := strings.Replace(scripts.InstallNode, `DOCKTRINE_URL=""`, `DOCKTRINE_URL=`+shellQuote(join.BaseURL), 1)
 	script = strings.Replace(script, `JOIN_TOKEN=""`, `JOIN_TOKEN=`+shellQuote(token), 1)
@@ -627,7 +627,7 @@ func (h *Handler) joinNode(join *database.NodeJoin, r *nodeReport, out *joinStre
 		return nil, nil, err
 	}
 	if existing != nil && existing.Host != server.Host && !sameNode(existing, r) {
-		return nil, nil, fmt.Errorf("there's already a server named %s at %s; remove it in Docktrine or get a command with another name", name, existing.Host)
+		return nil, nil, fmt.Errorf("there's already a node named %s at %s; remove it in Docktrine or get a command with another name", name, existing.Host)
 	}
 	if existing != nil {
 		// Running the same command again after an earlier attempt added
@@ -642,20 +642,20 @@ func (h *Handler) joinNode(join *database.NodeJoin, r *nodeReport, out *joinStre
 			return nil, nil, err
 		}
 		server = existing
-		out.send("ok", "Updated the server %s in Docktrine", name)
+		out.send("ok", "Updated the node %s in Docktrine", name)
 	} else {
 		if err := h.db.CreateServer(server); err != nil {
 			return nil, nil, err
 		}
-		out.send("ok", "Added the server %s to Docktrine", name)
+		out.send("ok", "Added the node %s to Docktrine", name)
 	}
 
 	var warnings []string
 	out.send("step", "Starting the ingress on port %d (Docktrine pulls Traefik the first time)", join.IngressPort)
 	if err := h.deployer.InstallIngress(server, deploy.IngressOptions{Port: join.IngressPort}); err != nil {
-		fix := fmt.Sprintf("Fix it, then install it again under Servers > %s > Ingress.", name)
+		fix := fmt.Sprintf("Fix it, then install it again under Nodes > %s > Ingress.", name)
 		if text := err.Error(); strings.Contains(text, "port is already allocated") || strings.Contains(text, "address already in use") {
-			fix = fmt.Sprintf("Something else uses port %d: pick another under Servers > %s > Ingress.", join.IngressPort, name)
+			fix = fmt.Sprintf("Something else uses port %d: pick another under Nodes > %s > Ingress.", join.IngressPort, name)
 		}
 		msg := fmt.Sprintf("The ingress didn't start: %v. %s", err, fix)
 		out.send("warn", "%s", msg)
