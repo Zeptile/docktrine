@@ -59,8 +59,10 @@ func init() {
 	deployCmd := &cobra.Command{
 		Use:   "deploy <environment>",
 		Short: "Build, push and deploy an environment from " + manifest.FileName,
-		Long: `Builds the image (when the manifest has a build section), pushes it to the
-central registry, and deploys it to the environment's node.
+		Long: `Builds the image (when the manifest has a build section), pushes it to
+Docktrine's built-in registry (or DOCKTRINE_REGISTRY, if the server sets
+one), and deploys it to the environment's node. Docker is logged in to the
+built-in registry the first time.
 
 Use "preview" as the environment to deploy the current branch as a preview,
 if the manifest defines one.`,
@@ -285,18 +287,21 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 			}
 		}
 
-		var cfg struct {
-			Registry string `json:"registry"`
-		}
-		if err := apiJSON("GET", "/config", nil, &cfg); err != nil {
+		cfg, err := getRegistryConfig()
+		if err != nil {
 			return err
 		}
 		if cfg.Registry == "" {
-			return fmt.Errorf("the Docktrine server has no registry configured (DOCKTRINE_REGISTRY)")
+			return fmt.Errorf("the Docktrine server has nowhere to push images: its built-in registry is off and DOCKTRINE_REGISTRY isn't set")
 		}
 		image = fmt.Sprintf("%s/%s:%s", cfg.Registry, m.App, tag)
 
 		if noBuild, _ := cmd.Flags().GetBool("no-build"); !noBuild {
+			if cfg.Builtin {
+				if err := ensureDockerLogin(cfg.Registry); err != nil {
+					return err
+				}
+			}
 			if err := buildAndPush(m.Build, image); err != nil {
 				return err
 			}
@@ -362,7 +367,7 @@ func buildAndPush(build *manifest.Build, image string) error {
 	cmd.Stdout = os.Stdout
 	cmd.Stderr = os.Stderr
 	if err := cmd.Run(); err != nil {
-		return fmt.Errorf("docker build failed (logged in to the registry? try `docker login`): %w", err)
+		return fmt.Errorf("docker build failed (if the push was refused, log in again with `docktrine registry login`): %w", err)
 	}
 	return nil
 }

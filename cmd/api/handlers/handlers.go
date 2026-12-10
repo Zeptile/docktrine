@@ -11,6 +11,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/go-connections/nat"
@@ -27,6 +28,8 @@ type Handler struct {
 	shellStarted time.Time
 	// Audit events older than this are pruned; 0 keeps them forever
 	auditRetentionDays int
+	// The built-in registry; nil when it is turned off
+	registry *registry.Builtin
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {

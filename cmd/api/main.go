@@ -5,9 +5,11 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strings"
 	"time"
 
+	"github.com/Zeptile/docktrine/cmd/api/distribution"
 	"github.com/Zeptile/docktrine/cmd/api/handlers"
 	"github.com/Zeptile/docktrine/cmd/api/mcp"
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
@@ -17,6 +19,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/version"
 	"github.com/gofiber/fiber/v2"
@@ -104,11 +107,43 @@ func main() {
 		logger.Fatal(err, "Failed to load secret key")
 	}
 
-	deployer := deploy.New(db, box, deploy.ConfigFromEnv())
+	port := os.Getenv("PORT")
+	if port == "" {
+		port = "3000"
+	}
+
+	deployCfg := deploy.ConfigFromEnv()
+	// The built-in registry, at Docktrine's own address
+	var builtin *registry.Builtin
+	registryURL := handlers.PublicURL()
+	if os.Getenv("DOCKTRINE_BUILTIN_REGISTRY") != "false" {
+		signer, err := registry.LoadSigner(database.DataPath())
+		if err != nil {
+			logger.Fatal(err, "Failed to load the registry's signing key")
+		}
+		store, err := registry.Open(db, filepath.Join(database.DataPath(), "registry"), signer)
+		if err != nil {
+			logger.Fatal(err, "Failed to open the registry")
+		}
+		hosts := registry.HostsFromURL(handlers.PublicURL(), port)
+		// A host of its own, such as one Cloudflare doesn't proxy
+		if h := strings.TrimSpace(os.Getenv("DOCKTRINE_REGISTRY_HOST")); h != "" {
+			hosts.Public = strings.ToLower(h)
+			registryURL = "https://" + hosts.Public
+		}
+		builtin = registry.NewBuiltin(store, hosts)
+		deployCfg.Builtin = builtin
+		startRegistryJanitor(context.Background(), store)
+	}
+
+	deployer := deploy.New(db, box, deployCfg)
 	deployer.StartJanitor(context.Background(), 10*time.Minute)
 	deployer.StartUpdateChecks(context.Background(), deploy.UpdateIntervalFromEnv())
 
-	app := fiber.New()
+	// Bodies stream in, so registry uploads of any size go straight to
+	// disk; LimitBody keeps everything else to what it always was
+	app := fiber.New(fiber.Config{StreamRequestBody: true, BodyLimit: middleware.BodyLimit})
+	app.Use(middleware.LimitBody(middleware.BodyLimit))
 
 	// Every response says which version answered, so the CLI can tell when
 	// it's out of step
@@ -125,10 +160,16 @@ func main() {
 
 	app.Use(middleware.RequestLogger())
 
+	// The registry's API, for docker push and pull: /v2/...
+	if builtin != nil {
+		distribution.New(db, builtin.Store(), registryURL).Mount(app)
+	}
+
 	// Serve static files from the web/dist directory for the UI
 	app.Static("/", "./web/dist")
 
 	handler := handlers.NewHandler(db, deployer, box)
+	handler.SetRegistry(builtin)
 	handler.StartShellJanitor(context.Background())
 	handler.StartAuditRetention(context.Background())
 
@@ -259,6 +300,15 @@ func main() {
 
 	api.Get("/config", handler.GetConfig)
 
+	// The built-in registry; lists are filtered to the repositories the
+	// caller may pull from, deletes are checked on the repository's app
+	reg := api.Group("/registry")
+	reg.Get("/", middleware.NeedAnywhere(access.RegistryPull), handler.GetRegistry)
+	reg.Get("/repos", middleware.NeedAnywhere(access.RegistryPull), handler.ListRegistryRepos)
+	reg.Get("/tags", middleware.NeedAnywhere(access.RegistryPull), handler.ListRegistryTags)
+	reg.Delete("/tags", act("registry.tag_delete", ""), middleware.NeedAnywhere(access.RegistryDelete), handler.DeleteRegistryTag)
+	reg.Post("/gc", act("registry.gc", ""), need(access.RegistryDelete), handler.RegistryGC)
+
 	// Everyone manages their own keys; keys.manage manages all of them
 	keys := api.Group("/keys")
 	keys.Get("/", handler.ListAPIKeys)
@@ -311,11 +361,6 @@ func main() {
 		return c.SendFile("./web/dist/index.html")
 	})
 
-	port := os.Getenv("PORT")
-	if port == "" {
-		port = "3000"
-	}
-
 	logger.Info("Starting server on :" + port)
 	logger.Info("UI available at: http://localhost:" + port)
 	logger.Info("API documentation at: http://localhost:" + port + "/api/swagger/")
@@ -360,4 +405,28 @@ func inviteAdmin(db *database.DB, username string) {
 		base = "https://<docktrine host>"
 	}
 	fmt.Println(base + "/#/invite/" + token)
+}
+
+// startRegistryJanitor frees the space of abandoned uploads and of blobs
+// no image refers to, once a day. Untagged images stay until someone
+// cleans up from the Registry page or the CLI.
+func startRegistryJanitor(ctx context.Context, store *registry.Store) {
+	go func() {
+		t := time.NewTicker(24 * time.Hour)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				result, err := store.GC(registry.GCOptions{})
+				if err != nil {
+					logger.Error(err, "Failed to clean up the registry")
+				} else if result.Blobs > 0 || result.Uploads > 0 {
+					logger.Info(fmt.Sprintf("Registry cleanup freed %d bytes (%d blobs, %d abandoned uploads)",
+						result.Bytes, result.Blobs, result.Uploads))
+				}
+			}
+		}
+	}()
 }

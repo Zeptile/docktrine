@@ -40,7 +40,7 @@ func (h *Handler) environmentParam(c *fiber.Ctx) (*database.Environment, error) 
 
 // GetConfig godoc
 // @Summary Get deployer configuration
-// @Description Settings the CLI needs to build and push images
+// @Description Settings the CLI needs to build and push images. registry is where images go: DOCKTRINE_REGISTRY if set, else the built-in registry's host (registry_builtin).
 // @Tags deployments
 // @Produce json
 // @Success 200 {object} interface{}
@@ -48,8 +48,10 @@ func (h *Handler) environmentParam(c *fiber.Ctx) (*database.Environment, error) 
 func (h *Handler) GetConfig(c *fiber.Ctx) error {
 	cfg := h.deployer.Config()
 	return c.JSON(fiber.Map{
-		"registry":       cfg.Registry,
-		"npm_configured": cfg.NPM != nil,
+		"registry":         h.deployer.ImageRegistry(h.registryHost(c)),
+		"registry_builtin": cfg.Registry == "" && h.registry != nil,
+		"builtin_registry": h.registryHost(c),
+		"npm_configured":   cfg.NPM != nil,
 	})
 }
 

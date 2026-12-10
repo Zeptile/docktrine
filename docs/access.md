@@ -25,6 +25,9 @@ A permission allows one kind of action.
 | `servers.view` | See servers and their health |
 | `servers.manage` | Edit and remove servers, install the ingress, prune images |
 | `servers.shell` | Open a root shell on the server itself |
+| `registry.pull` | See images in the [built-in registry](server.md#built-in-registry) and pull them |
+| `registry.push` | Push images to the built-in registry |
+| `registry.delete` | Delete tags from the built-in registry; granted everywhere, also free unused space |
 | `users.manage` | Invite, suspend and remove people, and manage teams, roles and grants |
 | `keys.manage` | See and revoke everyone's API keys |
 | `audit.view` | Search and export the whole audit log |
@@ -39,8 +42,8 @@ which can't be changed:
 
 | Role | Permissions |
 | --- | --- |
-| viewer | `apps.view`, `containers.view`, `servers.view` |
-| deployer | Everything a viewer has, plus `apps.deploy`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell` |
+| viewer | `apps.view`, `containers.view`, `servers.view`, `registry.pull` |
+| deployer | Everything a viewer has, plus `apps.deploy`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push` |
 | admin | Every permission |
 
 Under **Access → Roles** you can make your own roles, such as a
@@ -55,7 +58,7 @@ A grant gives one role to one person or team, on a scope:
 | --- | --- | --- |
 | Everywhere | `*` | Everything |
 | A server | `server:<name>` | The server, and every app and container running on it |
-| An app | `app:<app>` | Every environment of the app, on any server |
+| An app | `app:<app>` | Every environment of the app, on any server, and its images in the built-in registry (`<app>` and `<app>/...`) |
 | An environment | `env:<app>/<environment>` | That one environment |
 
 A person can do something if any of their grants allows it on that

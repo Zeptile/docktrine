@@ -450,12 +450,78 @@ export interface ApiKeyInfo {
   current: boolean;
 }
 
+// The built-in registry
+export interface RegistryUsage {
+  // Everything stored, uploads in progress included
+  bytes: number;
+  blobs: number;
+  // What cleaning up would free now, besides untagged images
+  unused: number;
+  upload_bytes: number;
+  uploads: number;
+}
+
+export interface RegistryPush {
+  repo: string;
+  tag: string;
+  image: string;
+  digest: string;
+  pushed_by: string;
+  pushed_at: string;
+}
+
+export interface RegistryOverview {
+  enabled: boolean;
+  // DOCKTRINE_REGISTRY, when deploys push there instead
+  external: string;
+  push_to: string;
+  // Where images are, like docktrine.example.com
+  host?: string;
+  public_url_set?: boolean;
+  usage?: RegistryUsage;
+  repositories?: number;
+  tags?: number;
+  recent_pushes?: RegistryPush[];
+}
+
+export interface RegistryRepo {
+  name: string;
+  app: string;
+  tags: number;
+  size: number;
+  pushed_at?: string;
+  pushed_by?: string;
+}
+
+export interface RegistryTag {
+  repo: string;
+  tag: string;
+  digest: string;
+  media_type: string;
+  index: boolean;
+  size: number;
+  platforms: string[];
+  pushed_at: string;
+  pushed_by: string;
+  image: string;
+  // Environments running it now, as app/env
+  used_by: string[];
+}
+
+export interface RegistryGCResult {
+  manifests: number;
+  blobs: number;
+  uploads: number;
+  bytes: number;
+}
+
 // Built-in roles; admins can also make custom ones
 export type Role = string;
 export type Permission =
   | "apps.view" | "apps.deploy" | "apps.destroy" | "secrets.write" | "backups.manage"
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage" | "servers.shell"
+  | "registry.pull" | "registry.push" | "registry.delete"
   | "users.manage" | "keys.manage" | "audit.view";
 
 export interface PermissionInfo {
@@ -465,7 +531,8 @@ export interface PermissionInfo {
   description: string;
   // Ignored in grants narrower than everywhere
   global_only: boolean;
-  // What it applies to: "env", "container", "server" or "" (administration)
+  // What it applies to: "env", "container", "server", "app" (registry
+  // images, by the app they are named for) or "" (administration)
   applies: string;
 }
 
@@ -1026,7 +1093,25 @@ export const api = {
     },
   },
 
-  config: (): Promise<{ registry: string; npm_configured: boolean }> => request("/config"),
+  config: (): Promise<{
+    registry: string;
+    registry_builtin: boolean;
+    builtin_registry: string;
+    npm_configured: boolean;
+  }> => request("/config"),
+
+  // The built-in registry
+  registry: {
+    get: (): Promise<RegistryOverview> => request("/registry"),
+    repos: (): Promise<RegistryRepo[]> => request("/registry/repos"),
+    // Every repository's tags without repo, newest first
+    tags: (repo?: string): Promise<RegistryTag[]> =>
+      request(`/registry/tags${repo ? `?repo=${enc(repo)}` : ""}`),
+    deleteTag: (repo: string, tag: string): Promise<{ message: string }> =>
+      request(`/registry/tags?repo=${enc(repo)}&tag=${enc(tag)}`, { method: "DELETE" }),
+    gc: (keepUntagged = false): Promise<RegistryGCResult> =>
+      request(`/registry/gc${keepUntagged ? "?keep_untagged=true" : ""}`, { method: "POST" }),
+  },
 
   // Reading what to launch, to fill in the form
   launch: {

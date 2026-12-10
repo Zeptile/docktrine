@@ -337,6 +337,25 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "registry_overview", Title: "Registry overview",
+		Description: "The built-in image registry: its host (images are <host>/<name>:<tag>), space used and unused, repository and tag counts, and the latest pushes.",
+		Permission:  access.RegistryPull, ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/registry"} },
+	},
+	{
+		Name: "list_images", Title: "List images in the registry",
+		Description: "Tags in the built-in registry, newest first: full image name to deploy, digest, size, platforms, who pushed it and when, and which environments run it. Give repo for one repository.",
+		Permission:  access.RegistryPull, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"repo": str("Repository, e.g. shop or shop/worker")},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if repo := a.str("repo"); repo != "" {
+				q.Set("repo", repo)
+			}
+			return request{method: "GET", path: "/api/registry/tags", query: q}
+		},
+	},
+	{
 		Name: "inspect_stack", Title: "Inspect a compose stack",
 		Description: "Read a compose stack, from a public Git repository or compose text, to see its services, ports and the variables it reads. Give either source or compose.",
 		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true, OpenWorld: true,

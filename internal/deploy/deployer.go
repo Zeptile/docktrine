@@ -18,8 +18,10 @@ import (
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/npm"
+	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
-	"github.com/docker/docker/api/types/registry"
+	"github.com/distribution/reference"
+	dockerregistry "github.com/docker/docker/api/types/registry"
 )
 
 const (
@@ -35,14 +37,17 @@ const (
 )
 
 type Config struct {
-	// Registry is the central registry host (optionally with a namespace),
-	// e.g. "registry.example.com" or "ghcr.io/example".
+	// Registry is an external registry host (optionally with a namespace),
+	// e.g. "registry.example.com" or "ghcr.io/example", that the CLI pushes
+	// to instead of the built-in registry.
 	Registry         string      `json:"registry"`
 	RegistryUser     string      `json:"-"`
 	RegistryPassword string      `json:"-"`
 	NPM              *npm.Client `json:"-"`
 	// Checks that hostnames resolve to the gateway; nil skips the check
 	DNS *dnscheck.Checker `json:"-"`
+	// The built-in registry; nil when it's turned off
+	Builtin *registry.Builtin `json:"-"`
 }
 
 // ConfigFromEnv reads the deployer settings from DOCKTRINE_* variables.
@@ -356,17 +361,28 @@ func (d *Deployer) environmentVariables(spec *manifest.Spec) (map[string]string,
 	return values, nil
 }
 
-// registryAuth returns the encoded credentials for images in the central registry.
+// registryAuth returns the encoded credentials for images in the built-in
+// registry, or in the external one.
 func (d *Deployer) registryAuth(image string) string {
-	host := d.registryHost()
-	if host == "" || d.cfg.RegistryUser == "" || !strings.HasPrefix(image, host+"/") {
-		return ""
+	var config dockerregistry.AuthConfig
+	if b := d.cfg.Builtin; b != nil && b.Serves(imageHost(image)) {
+		config = dockerregistry.AuthConfig{
+			Username:      "docktrine",
+			Password:      b.PullCredential(),
+			ServerAddress: imageHost(image),
+		}
+	} else {
+		host := d.registryHost()
+		if host == "" || d.cfg.RegistryUser == "" || !strings.HasPrefix(image, host+"/") {
+			return ""
+		}
+		config = dockerregistry.AuthConfig{
+			Username:      d.cfg.RegistryUser,
+			Password:      d.cfg.RegistryPassword,
+			ServerAddress: host,
+		}
 	}
-	auth, err := registry.EncodeAuthConfig(registry.AuthConfig{
-		Username:      d.cfg.RegistryUser,
-		Password:      d.cfg.RegistryPassword,
-		ServerAddress: host,
-	})
+	auth, err := dockerregistry.EncodeAuthConfig(config)
 	if err != nil {
 		return ""
 	}
@@ -378,13 +394,46 @@ func (d *Deployer) registryHost() string {
 	return host
 }
 
-// dockerConfigJSON is a docker CLI config.json holding the registry login,
+// ImageRegistry is where images Docktrine builds go: the external registry
+// if one is set, else the built-in one, at host (where the request came
+// in) when DOCKTRINE_URL isn't set. Empty when there's neither.
+func (d *Deployer) ImageRegistry(host string) string {
+	if d.cfg.Registry != "" {
+		return d.cfg.Registry
+	}
+	if d.cfg.Builtin == nil {
+		return ""
+	}
+	if d.cfg.Builtin.Public != "" || host == "" {
+		return d.cfg.Builtin.Default()
+	}
+	return host
+}
+
+// imageHost is the registry host of an image reference.
+func imageHost(image string) string {
+	named, err := reference.ParseNormalizedNamed(strings.TrimSpace(image))
+	if err != nil {
+		return ""
+	}
+	return reference.Domain(named)
+}
+
+// dockerConfigJSON is a docker CLI config.json holding the registry logins,
 // used when shelling out to docker compose.
 func (d *Deployer) dockerConfigJSON() []byte {
 	auths := map[string]any{}
 	if host := d.registryHost(); host != "" && d.cfg.RegistryUser != "" {
 		token := base64.StdEncoding.EncodeToString([]byte(d.cfg.RegistryUser + ":" + d.cfg.RegistryPassword))
 		auths[host] = map[string]string{"auth": token}
+	}
+	if b := d.cfg.Builtin; b != nil {
+		token := base64.StdEncoding.EncodeToString([]byte("docktrine:" + b.PullCredential()))
+		for _, host := range []string{b.Public, "localhost:" + b.Port, "127.0.0.1:" + b.Port} {
+			if host != "" {
+				auths[host] = map[string]string{"auth": token}
+			}
+		}
 	}
 	data, _ := json.Marshal(map[string]any{"auths": auths})
 	return data
