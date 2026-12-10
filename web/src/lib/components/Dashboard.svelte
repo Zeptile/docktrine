@@ -7,6 +7,8 @@
   import Loading from "./ui/Loading.svelte";
   import Spark from "./dashboard/Spark.svelte";
   import TimeChart from "./dashboard/TimeChart.svelte";
+  import SelfUpdate from "./dashboard/SelfUpdate.svelte";
+  import { canEverywhere } from "$lib/session";
   import {
     RefreshCw, ArrowRight, ArrowUpCircle, ExternalLink, Eraser, Archive, ScrollText, Server, KeyRound,
   } from "lucide-svelte";
@@ -208,6 +210,8 @@
   </header>
 
   {#if error}<div class="mb-4"><Alert kind="error">{error}</Alert></div>{/if}
+
+  {#if $canEverywhere("docktrine.update")}<SelfUpdate />{/if}
 
   <div class="riveted px-3 sm:px-4 py-2 grid grid-cols-2 sm:grid-cols-4 lg:flex lg:divide-x">
     {#each [

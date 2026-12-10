@@ -1,0 +1,45 @@
+package handlers
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/selfupdate"
+	"github.com/gofiber/fiber/v2"
+)
+
+func (h *Handler) SetSelfUpdate(s *selfupdate.Service) { h.selfUpdate = s }
+
+// GetSelfUpdate godoc
+// @Summary Docktrine updates
+// @Description The running release, the patch or minor release an update would install, a newer major release if any, whether nightly updates are on, and what the updater last did. Needs docktrine.update.
+// @Tags system
+// @Produce json
+// @Success 200 {object} selfupdate.Overview
+// @Router /system/update [get]
+func (h *Handler) GetSelfUpdate(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	return c.JSON(h.selfUpdate.Overview(ctx))
+}
+
+// RequestSelfUpdate godoc
+// @Summary Update Docktrine now
+// @Description Asks the installer's updater on the host to install the newest patch or minor release now. It waits for running deploys and backups, backs up data/ and rolls back if the new release fails; GET /system/update shows how it went. Needs docktrine.update.
+// @Tags system
+// @Produce json
+// @Success 202 {object} interface{}
+// @Failure 409 {object} interface{}
+// @Router /system/update [post]
+func (h *Handler) RequestSelfUpdate(c *fiber.Ctx) error {
+	err := h.selfUpdate.Request(middleware.GetPrincipal(c).Name())
+	if errors.Is(err, selfupdate.ErrNoUpdater) {
+		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.Status(202).JSON(fiber.Map{"message": "Docktrine will update in a moment; it restarts for a few seconds."})
+}

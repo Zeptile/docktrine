@@ -713,7 +713,23 @@ export type Permission =
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage" | "servers.shell"
   | "registry.pull" | "registry.push" | "registry.delete"
-  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view";
+  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "docktrine.update";
+
+// Updates of Docktrine itself, through the installer's updater on the host
+export interface SelfUpdate {
+  current: string;
+  // The newest patch or minor release, when newer: what an update installs
+  due?: string;
+  // A newer major release, which only a manual upgrade installs
+  major?: string;
+  // The updater is set up, so Update now works
+  updater: boolean;
+  settings?: { enabled: boolean; policy: string; schedule: string; manager: string };
+  last?: { at: string; outcome: "current" | "waiting" | "updating" | "updated" | "failed" | "rolled_back"; message: string; version: string; by: string };
+  requested: boolean;
+  checked_at?: string;
+  check_error?: string;
+}
 
 export interface PermissionInfo {
   id: Permission;
@@ -977,6 +993,10 @@ const json = (method: string, body?: unknown): RequestInit => ({
 export const api = {
   // The server's version, and the oldest CLI that works with it
   version: (): Promise<{ version: string; commit: string; min_cli: string }> => request("/version"),
+  selfUpdate: {
+    get: (): Promise<SelfUpdate> => request("/system/update"),
+    now: (): Promise<{ message: string }> => request("/system/update", { method: "POST" }),
+  },
 
   auth: {
     status: (): Promise<{ has_users: boolean }> => request("/auth/status"),

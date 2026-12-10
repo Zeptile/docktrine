@@ -65,6 +65,8 @@ Options:
   --image REPOSITORY  Pull Docktrine from this repository instead of
                       ghcr.io/zeptile/docktrine, e.g. a mirror. The tag is
                       the version
+  --auto-update       Install new patch and minor releases every night
+  --no-auto-update    Don't (the installer asks when neither is given)
   -y, --yes           Don't ask questions or for confirmation
   -h, --help          Show this help
 
@@ -95,6 +97,9 @@ warn() { printf '%s!%s %s\n' "$YELLOW" "$RESET" "$*"; }
 info() { printf '  %s%s%s\n' "$DIM" "$*" "$RESET"; }
 
 die() {
+	if [ "${UNATTENDED:-0}" = 1 ] || [ "${AUTO:-0}" = 1 ]; then
+		write_status failed "$1" "${TARGET_VERSION:-}"
+	fi
 	printf '\n%s✗ %s%s\n' "$RED$BOLD" "$1" "$RESET" >&2
 	shift
 	for line in "$@"; do
@@ -263,6 +268,7 @@ parse_args() {
 	NPM_URL="" NPM_EMAIL="" NPM_PASSWORD="${DOCKTRINE_NPM_PASSWORD:-}" LE_EMAIL="" NPM_SETUP=1
 	VERSION="" UPGRADE=0 FORCE=0
 	IMAGE_REPO=""
+	AUTO_UPDATE="" AUTO=0 UNATTENDED=0 UPDATE_BY="nightly update"
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--url) URL="${2:-}"; URL_SET=1; shift 2 || shift ;;
@@ -301,6 +307,13 @@ parse_args() {
 		--force) FORCE=1; shift ;;
 		--image) IMAGE_REPO="${2:-}"; shift 2 || shift ;;
 		--image=*) IMAGE_REPO="${1#*=}"; shift ;;
+		--auto-update) AUTO_UPDATE=true; shift ;;
+		--no-auto-update) AUTO_UPDATE=false; shift ;;
+		# Run by docktrine-update.service: update if a release is due
+		--auto) AUTO=1; ASSUME_YES=1; shift ;;
+		# An upgrade nobody watches: rolls back by itself when it fails
+		--unattended) UNATTENDED=1; ASSUME_YES=1; shift ;;
+		--by) UPDATE_BY="${2:-}"; shift 2 || shift ;;
 		-y | --yes) ASSUME_YES=1; shift ;;
 		-h | --help) usage; exit 0 ;;
 		*) usage >&2; die "Unknown option: $1" ;;
@@ -742,6 +755,7 @@ listen_text() {
 }
 
 ask_settings() {
+	ask_auto_update
 	if [ "$ACTION" != install ]; then
 		if [ "$URL_SET" -eq 1 ] || [ "$REGISTRY_SET" -eq 1 ] || [ -n "$PORT" ] || [ "$PUBLIC" -eq 1 ] ||
 			[ -n "$LISTEN_ARG" ] || [ "$PROXY_NETWORK_SET" -eq 1 ]; then
@@ -847,6 +861,9 @@ show_plan() {
 		fi
 		;;
 	esac
+	if [ "$AUTO_UPDATE" = true ]; then
+		printf '  • install new patch and minor releases every night around 04:00 (systemd timer)\n'
+	fi
 	printf '\n'
 	if [ "$ACTION" = install ] && [ "$PUBLIC" -eq 1 ]; then
 		warn "--public: Docktrine will accept connections from any address on port $PORT."
@@ -1367,6 +1384,9 @@ upgrade() {
 	apply_npm_settings
 	if ! start; then
 		show_logs
+		if [ "$UNATTENDED" -eq 1 ]; then
+			roll_back
+		fi
 		rollback_help
 		die "Docktrine $TARGET_VERSION didn't become healthy." \
 			"Roll back as shown above, or fix the cause and run: cd $INSTALL_DIR && docker compose up -d"
@@ -1375,6 +1395,9 @@ upgrade() {
 		ok "Docktrine is back on $TARGET_VERSION"
 	else
 		ok "Upgraded Docktrine to $TARGET_VERSION"
+	fi
+	if [ "$UNATTENDED" -eq 1 ]; then
+		write_status updated "Updated from $old to $TARGET_VERSION ($UPDATE_BY)" "$TARGET_VERSION"
 	fi
 }
 
@@ -1398,6 +1421,280 @@ rollback_help() {
 	printf '    mv data data.failed-%s\n' "$TARGET_VERSION" >&2
 	printf '    tar -xzf %s   # data/ and .env, with DOCKTRINE_IMAGE=%s\n' "$BACKUP" "$CURRENT_IMAGE" >&2
 	printf '    docker compose up -d\n' >&2
+}
+
+# ---------------------------------------------------------------- updates
+#
+# Automatic updates run this script on the host, never inside Docktrine:
+#
+#   docktrine-update.timer    nightly around 04:00, when turned on
+#   docktrine-update.path     at once when data/updates/request appears,
+#                             which the "Update now" button in Docktrine
+#                             writes
+#   docktrine-update.service  install.sh --auto
+#
+# --auto picks the newest release with the running major version (patch
+# and minor releases), waits while a deploy or backup runs, then runs that
+# release's own install.sh with --upgrade --unattended. That backs up data/
+# first, as any upgrade, and rolls back by itself if the new release
+# doesn't become healthy. Docktrine reads data/updates/status.json and
+# settings.json to show what happened and what's set.
+
+UPDATES_SUBDIR="data/updates"
+
+# ask_auto_update: settles AUTO_UPDATE (true or false): the flag, else
+# what .env says, else asks; without a terminal and -y, leaves it off
+ask_auto_update() {
+	[ -z "$AUTO_UPDATE" ] || return 0
+	local saved
+	saved="$(env_value DOCKTRINE_AUTO_UPDATE)"
+	case "$saved" in
+	true | false) AUTO_UPDATE="$saved"; return 0 ;;
+	esac
+	if [ "$ASSUME_YES" -eq 1 ]; then
+		AUTO_UPDATE=true
+		return 0
+	fi
+	if ! have_tty; then
+		AUTO_UPDATE=false
+		return 0
+	fi
+	printf '\nDocktrine can install its own patch and minor releases every night around\n'
+	printf '04:00, after backing up data/, and roll back by itself if one fails. New major\n'
+	printf 'releases always wait for you. Admins can also update from the web UI.\n'
+	if confirm "Turn on automatic updates?"; then
+		AUTO_UPDATE=true
+	else
+		AUTO_UPDATE=false
+	fi
+}
+
+has_systemd() {
+	command -v systemctl >/dev/null 2>&1 && [ -d /run/systemd/system ]
+}
+
+# install_updater: saves this script as <dir>/install.sh and sets up the
+# units that run it (or cron lines without systemd)
+install_updater() {
+	[ -f "$INSTALL_DIR/.env" ] || return 0
+	[ -n "$AUTO_UPDATE" ] || ask_auto_update
+	set_env DOCKTRINE_AUTO_UPDATE "$AUTO_UPDATE"
+	save_updater || {
+		warn "Couldn't save the updater to $INSTALL_DIR/install.sh, so updates won't run by themselves."
+		return 0
+	}
+
+	local manager=none
+	if has_systemd; then
+		manager=systemd
+		cat >/etc/systemd/system/docktrine-update.service <<EOF
+[Unit]
+Description=Update Docktrine
+After=docker.service network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/bin/bash $INSTALL_DIR/install.sh --auto --dir $INSTALL_DIR
+EOF
+		cat >/etc/systemd/system/docktrine-update.timer <<'EOF'
+[Unit]
+Description=Update Docktrine every night
+
+[Timer]
+OnCalendar=*-*-* 04:00
+RandomizedDelaySec=30m
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+EOF
+		cat >/etc/systemd/system/docktrine-update.path <<EOF
+[Unit]
+Description=Update Docktrine when asked from the web UI
+
+[Path]
+PathExists=$INSTALL_DIR/$UPDATES_SUBDIR/request
+Unit=docktrine-update.service
+
+[Install]
+WantedBy=paths.target
+EOF
+		systemctl daemon-reload >>"$LOG_FILE" 2>&1 || true
+		systemctl enable --now docktrine-update.path >>"$LOG_FILE" 2>&1 || true
+		if [ "$AUTO_UPDATE" = true ]; then
+			systemctl enable --now docktrine-update.timer >>"$LOG_FILE" 2>&1 || true
+		else
+			systemctl disable --now docktrine-update.timer >>"$LOG_FILE" 2>&1 || true
+		fi
+	elif [ -d /etc/cron.d ]; then
+		manager=cron
+		{
+			printf '# Written by the Docktrine installer\n'
+			printf 'SHELL=/bin/bash\n'
+			if [ "$AUTO_UPDATE" = true ]; then
+				printf '%s 4 * * * root /bin/bash %s/install.sh --auto --dir %s >/dev/null 2>&1\n' "$((RANDOM % 30))" "$INSTALL_DIR" "$INSTALL_DIR"
+			fi
+			printf '* * * * * root [ -f %s/%s/request ] && /bin/bash %s/install.sh --auto --dir %s >/dev/null 2>&1\n' \
+				"$INSTALL_DIR" "$UPDATES_SUBDIR" "$INSTALL_DIR" "$INSTALL_DIR"
+		} >/etc/cron.d/docktrine-update
+		chmod 644 /etc/cron.d/docktrine-update
+	else
+		warn "No systemd or cron here, so updates won't run by themselves."
+		info "Run $INSTALL_DIR/install.sh --auto --dir $INSTALL_DIR on a schedule to update."
+	fi
+
+	mkdir -p "$INSTALL_DIR/$UPDATES_SUBDIR"
+	printf '{"enabled":%s,"policy":"minor","schedule":"nightly around 04:00","manager":"%s"}\n' \
+		"$AUTO_UPDATE" "$manager" >"$INSTALL_DIR/$UPDATES_SUBDIR/settings.json"
+}
+
+# save_updater: <dir>/install.sh becomes this release's installer. Piped
+# into bash there's no file to copy, so it comes from the release.
+save_updater() {
+	local dest="$INSTALL_DIR/install.sh" tmp
+	tmp="$(mktemp "$INSTALL_DIR/.install.sh.XXXXXX")"
+	if [ -f "$0" ] && grep -q '^# Docktrine server installer' "$0" 2>/dev/null; then
+		cp "$0" "$tmp"
+	else
+		local version="${TARGET_VERSION:-$CURRENT_VERSION}"
+		[ -n "$version" ] || { rm -f "$tmp"; return 1; }
+		curl -fsSL --connect-timeout 15 --max-time 120 -o "$tmp" \
+			"https://github.com/$GITHUB_REPO/releases/download/$version/install.sh" 2>>"$LOG_FILE" || { rm -f "$tmp"; return 1; }
+	fi
+	if ! bash -n "$tmp" 2>/dev/null || ! grep -q '^# Docktrine server installer' "$tmp"; then
+		rm -f "$tmp"
+		return 1
+	fi
+	chmod 700 "$tmp"
+	mv "$tmp" "$dest"
+}
+
+# write_status OUTCOME MESSAGE [VERSION]: what the last update run did, for
+# Docktrine to show. Outcomes: current, waiting, updating, updated, failed,
+# rolled_back.
+write_status() {
+	local dir="$INSTALL_DIR/$UPDATES_SUBDIR" tmp
+	mkdir -p "$dir" 2>/dev/null || return 0
+	tmp="$(mktemp "$dir/.status.XXXXXX" 2>/dev/null)" || return 0
+	printf '{"at":"%s","outcome":"%s","message":"%s","version":"%s","by":"%s"}\n' \
+		"$(date -u +%Y-%m-%dT%H:%M:%SZ)" "$1" "$(json_escape "$2")" "${3:-}" "$(json_escape "$UPDATE_BY")" >"$tmp"
+	chmod 644 "$tmp"
+	mv "$tmp" "$dir/status.json"
+}
+
+# releases: every release tag on GitHub, newest first, from the releases
+# feed (not rate limited like the API)
+releases() {
+	curl -fsSL --connect-timeout 15 --max-time 60 "https://github.com/$GITHUB_REPO/releases.atom" |
+		grep -o '/releases/tag/[^"<]*' | sed 's|.*/releases/tag/||' | while read -r tag; do
+		is_release "$tag" && printf '%s\n' "$tag"
+	done
+}
+
+# due_release CURRENT: the newest release with CURRENT's major version, not
+# a pre-release, if it's newer than CURRENT
+due_release() {
+	local current="$1" major best="" tag
+	major="${current#v}"
+	major="${major%%.*}"
+	while read -r tag; do
+		case "$tag" in *-*) continue ;; esac
+		local m="${tag#v}"
+		[ "${m%%.*}" = "$major" ] || continue
+		if [ -z "$best" ] || version_lt "$best" "$tag"; then
+			best="$tag"
+		fi
+	done
+	if [ -n "$best" ] && version_lt "$current" "$best"; then
+		printf '%s' "$best"
+	fi
+}
+
+# busy: what Docktrine is in the middle of (deploys, backups), empty when
+# nothing; a restart would cut those short
+busy() {
+	docker exec docktrine /app/docktrine-api busy 2>/dev/null | sed -n 's/^busy: //p' | paste -sd ';' - | sed 's/;/; /g' || true
+}
+
+# auto_update: --auto, from the timer, the path unit or cron
+auto_update() {
+	local lock=/run/docktrine-update.lock
+	[ -w /run ] || lock=/tmp/docktrine-update.lock
+	exec 9>"$lock"
+	if command -v flock >/dev/null 2>&1 && ! flock -n 9; then
+		echo "Another Docktrine update is running."
+		return 0
+	fi
+	detect_install
+	[ "$INSTALLED" -eq 1 ] || die "There's no Docktrine install in $INSTALL_DIR."
+
+	local request="$INSTALL_DIR/$UPDATES_SUBDIR/request" requested=0
+	if [ -f "$request" ]; then
+		requested=1
+		local who
+		who="$(head -c 200 "$request" | tr -cd '[:alnum:] ._@()-')"
+		UPDATE_BY="${who:-someone} from the web UI"
+		rm -f "$request"
+	fi
+	if [ "$requested" -eq 0 ] && [ "$(env_value DOCKTRINE_AUTO_UPDATE)" != true ]; then
+		return 0
+	fi
+	if [ -z "$CURRENT_VERSION" ]; then
+		write_status failed "Can't tell which release runs ($CURRENT_IMAGE), so there's nothing to update from. Upgrade once with the installer."
+		return 1
+	fi
+
+	local list target
+	if ! list="$(releases)" || [ -z "$list" ]; then
+		write_status failed "Couldn't read the releases from github.com." "$CURRENT_VERSION"
+		return 1
+	fi
+	target="$(due_release "$CURRENT_VERSION" <<<"$list")"
+	if [ -z "$target" ]; then
+		write_status current "$CURRENT_VERSION is the newest $(printf '%s' "${CURRENT_VERSION%%.*}").x release." "$CURRENT_VERSION"
+		return 0
+	fi
+
+	# A restart would cut a deploy or backup short: wait for it, an hour at most
+	local start=$SECONDS what
+	while what="$(busy)"; [ -n "$what" ]; do
+		if [ $((SECONDS - start)) -ge 3600 ]; then
+			write_status failed "$target is due, but Docktrine was busy for an hour ($what). It tries again next time." "$CURRENT_VERSION"
+			return 1
+		fi
+		write_status waiting "$target is due; waiting for: $what" "$CURRENT_VERSION"
+		sleep 60
+	done
+
+	write_status updating "Updating from $CURRENT_VERSION to $target" "$CURRENT_VERSION"
+	local script
+	script="$(mktemp /tmp/docktrine-install.XXXXXX)"
+	if ! curl -fsSL --connect-timeout 15 --max-time 120 -o "$script" \
+		"https://github.com/$GITHUB_REPO/releases/download/$target/install.sh" ||
+		! bash -n "$script" || ! grep -q "^DOCKTRINE_VERSION=\"$target\"" "$script"; then
+		rm -f "$script"
+		write_status failed "Couldn't download the installer of $target." "$CURRENT_VERSION"
+		return 1
+	fi
+	# The new release's installer does the upgrade, as a manual one would
+	local status=0
+	bash "$script" --upgrade "$target" --dir "$INSTALL_DIR" --unattended --by "$UPDATE_BY" || status=$?
+	rm -f "$script"
+	return "$status"
+}
+
+# roll_back: --unattended, after the new release failed to become healthy:
+# back to the backup taken before it, data/ and .env both
+roll_back() {
+	warn "Rolling back to ${CURRENT_VERSION:-$CURRENT_IMAGE}"
+	compose down >>"$LOG_FILE" 2>&1 || true
+	local failed="$INSTALL_DIR/data.failed-$TARGET_VERSION-$(date +%Y%m%d-%H%M%S)"
+	if mv "$INSTALL_DIR/data" "$failed" && tar -C "$INSTALL_DIR" -xzf "$BACKUP" data .env && start; then
+		write_status rolled_back "$TARGET_VERSION didn't become healthy, so Docktrine went back to ${CURRENT_VERSION:-$CURRENT_IMAGE}. Its data is in $failed." "${CURRENT_VERSION:-}"
+		UNATTENDED=0 die "$TARGET_VERSION didn't become healthy; rolled back to ${CURRENT_VERSION:-$CURRENT_IMAGE}."
+	fi
+	write_status failed "$TARGET_VERSION didn't become healthy, and rolling back failed too. Restore $BACKUP by hand." "$TARGET_VERSION"
 }
 
 # ---------------------------------------------------------------- summary
@@ -1461,6 +1758,11 @@ finish() {
 	info "docker compose down             # stop Docktrine"
 	local dir_arg=""
 	[ "$INSTALL_DIR" = "$DEFAULT_DIR" ] || dir_arg=" --dir $INSTALL_DIR"
+	if [ "$(env_value DOCKTRINE_AUTO_UPDATE)" = true ]; then
+		info "Updates: patch and minor releases install every night; see systemctl list-timers docktrine-update"
+	else
+		info "Updates: off. Turn them on with --auto-update, or upgrade by hand:"
+	fi
 	info "Upgrade (backs up data/ first):"
 	info "  curl -fsSL $INSTALLER_URL | sudo bash -s -- --upgrade$dir_arg"
 	info "Back up data/ and .env: they hold the database and the secrets key."
@@ -1563,6 +1865,10 @@ main() {
 	setup_colors
 	parse_args "$@"
 	check_system
+	if [ "$AUTO" -eq 1 ]; then
+		auto_update
+		return
+	fi
 	decide
 	ask_settings
 	show_plan
@@ -1572,8 +1878,11 @@ main() {
 	keep) keep ;;
 	upgrade | downgrade) upgrade ;;
 	esac
+	install_updater
 	check_npm
-	finish
+	if [ "$UNATTENDED" -eq 0 ]; then
+		finish
+	fi
 }
 
 main "$@"

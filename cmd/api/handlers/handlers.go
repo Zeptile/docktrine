@@ -8,6 +8,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/access"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/selfupdate"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/importer"
@@ -35,6 +36,8 @@ type Handler struct {
 	importer *importer.Service
 	// The dashboard's readings of each server; nil until StartSampler
 	sampler *samplerState
+	// Updates of Docktrine itself
+	selfUpdate *selfupdate.Service
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {

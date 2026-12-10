@@ -21,6 +21,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
+	"github.com/Zeptile/docktrine/internal/selfupdate"
 	"github.com/Zeptile/docktrine/internal/version"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/swagger"
@@ -51,6 +52,19 @@ func main() {
 	// Recovery for anyone with a shell on the server, e.g. when every key
 	// is lost: docker compose exec docktrine /app/docktrine-api create-key <name>
 	// Runs before anything that assumes it is the only server process.
+	// For the updater on the host (install.sh --auto): what a restart would
+	// cut short, one "busy: " line each; nothing when it's safe
+	if len(os.Args) > 1 && os.Args[1] == "busy" {
+		busy, err := db.InProgress()
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		for _, b := range busy {
+			fmt.Println("busy: " + b)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "invite" {
 		if len(os.Args) != 3 {
 			fmt.Fprintln(os.Stderr, "usage: docktrine-api invite <username>")
@@ -170,6 +184,7 @@ func main() {
 
 	handler := handlers.NewHandler(db, deployer, box)
 	handler.SetRegistry(builtin)
+	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
 	handler.StartShellJanitor(context.Background())
 	handler.StartAuditRetention(context.Background())
 	handler.StartSampler(context.Background())
@@ -303,6 +318,10 @@ func main() {
 	joins.Delete("/:id", act("server.join_revoke", "join"), need(access.ServersManage), handler.DeleteNodeJoin)
 
 	api.Get("/config", handler.GetConfig)
+
+	// Updating Docktrine itself, through the installer's updater on the host
+	api.Get("/system/update", need(access.DocktrineUpdate), handler.GetSelfUpdate)
+	api.Post("/system/update", act("system.update_request", ""), need(access.DocktrineUpdate), handler.RequestSelfUpdate)
 
 	// The built-in registry; lists are filtered to the repositories the
 	// caller may pull from, deletes are checked on the repository's app

@@ -417,3 +417,45 @@ func (db *DB) DeleteProxyHost(domain string) error {
 	_, err := db.Exec(`DELETE FROM proxy_hosts WHERE domain = ?`, domain)
 	return err
 }
+
+// InProgress lists deployments and backups that are running, as "app/env
+// deploy #12" or "app/env backup #3", for the updater: restarting
+// Docktrine would cut them short. Ones older than the longest a deploy can
+// take (with a backup first) were cut short already, by a crash say.
+func (db *DB) InProgress() ([]string, error) {
+	since := time.Now().UTC().Add(-3 * time.Hour)
+	busy := []string{}
+	rows, err := db.Query(`SELECT d.id, a.name, e.name FROM deployments d
+		JOIN environments e ON e.id = d.environment_id JOIN apps a ON a.id = e.app_id
+		WHERE d.status IN (?, ?) AND d.created_at > ? ORDER BY d.id`, DeploymentPending, DeploymentRunning, since)
+	if err != nil {
+		return nil, err
+	}
+	for rows.Next() {
+		var id int64
+		var app, env string
+		if err := rows.Scan(&id, &app, &env); err != nil {
+			rows.Close()
+			return nil, err
+		}
+		busy = append(busy, fmt.Sprintf("%s/%s deploy #%d", app, env, id))
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	rows, err = db.Query(`SELECT id, app, environment FROM backups WHERE status = ? AND created_at > ? ORDER BY id`, BackupRunning, since)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var id int64
+		var app, env string
+		if err := rows.Scan(&id, &app, &env); err != nil {
+			return nil, err
+		}
+		busy = append(busy, fmt.Sprintf("%s/%s backup #%d", app, env, id))
+	}
+	return busy, rows.Err()
+}
