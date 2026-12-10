@@ -6,7 +6,8 @@ roll back, back up and destroy your apps.
 
 ## Connect a client
 
-Create an API key on your Account page (or with `docktrine keys create`), then:
+Create an API key on your Account page (or with `docktrine keys create`), then
+run this (the Account page shows it with your server's address, ready to copy):
 
 ```sh
 claude mcp add --transport http docktrine https://docktrine.example.com/mcp \

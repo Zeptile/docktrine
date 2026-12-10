@@ -59,6 +59,23 @@
     }
   }
 
+  // Claude Code's command to add this server's MCP endpoint; uses the key
+  // just created when there is one, so it can be pasted as is
+  let mcpCommand = $derived(
+    `claude mcp add --transport http docktrine ${origin}/mcp \\\n  --header "Authorization: Bearer ${created?.key ?? "<your key>"}"`,
+  );
+  let mcpCopied = $state(false);
+
+  async function copyMCPCommand() {
+    try {
+      await navigator.clipboard.writeText(mcpCommand);
+      mcpCopied = true;
+      setTimeout(() => (mcpCopied = false), 2000);
+    } catch {
+      // Clipboard blocked; the command stays selectable
+    }
+  }
+
   onMount(() => {
     loadKeys();
     api.version().then((v) => (serverVersion = v.version), () => {});
@@ -254,7 +271,7 @@
     <div>
       <h2 class="section-title">API keys</h2>
       <p class="text-sm text-muted-foreground mt-1">
-        For the CLI and CI. A key acts with {user ? "your" : "its owner's"} access{showOwners ? "; you see everyone's" : ""}.
+        For the CLI, CI and AI assistants. A key acts with {user ? "your" : "its owner's"} access{showOwners ? "; you see everyone's" : ""}.
       </p>
     </div>
     <div class="min-w-0 space-y-6">
@@ -373,6 +390,38 @@
 export DOCKTRINE_API_KEY=&lt;your key&gt;</pre>
       <p class="hint mt-0">
         When this server is upgraded, <code>docktrine update</code> brings the CLI along.
+      </p>
+    </div>
+  </section>
+
+  <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 border-t pt-10">
+    <div>
+      <h2 class="section-title">AI assistants</h2>
+      <p class="text-sm text-muted-foreground mt-1">
+        Let Claude Code or another MCP client list, deploy, roll back and back up your apps.
+      </p>
+    </div>
+    <div class="min-w-0 space-y-3 max-w-2xl">
+      <p class="text-sm text-muted-foreground">
+        This server speaks the Model Context Protocol at <code>{origin}/mcp</code>. Create a key above, then add the server to Claude Code:
+      </p>
+      <div class="relative">
+        <pre class="terminal rounded-md px-5 py-4 pr-28 text-[13px] overflow-x-auto">{mcpCommand}</pre>
+        <Button size="sm" variant="secondary" class="absolute top-3 right-3" onclick={copyMCPCommand}>
+          {#if mcpCopied}<Check /> Copied{:else}<Copy /> Copy{/if}
+        </Button>
+      </div>
+      {#if created}
+        <p class="hint mt-0">The command holds the key {created.name} you just created.</p>
+      {/if}
+      <p class="text-sm text-muted-foreground">
+        Other clients work the same way: use the Streamable HTTP transport and send the key in an
+        <code>Authorization: Bearer</code> (or <code>X-API-Key</code>) header.
+      </p>
+      <p class="hint mt-0">
+        The assistant can do what the key can, and nothing more. Destroying, restoring and deleting backups ask for
+        confirmation; shells, users, keys and server credentials stay out of reach. For less access than your own, create
+        the key under a user with narrower grants. Revoke the key above if it leaks.
       </p>
     </div>
   </section>
