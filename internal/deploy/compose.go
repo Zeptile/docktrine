@@ -228,7 +228,7 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	}
 	// A tag such as latest may have moved on, which only pulling tells
 	if t.backupPolicy() == manifest.BackupBeforeUpgrade && !backedUp {
-		containers, err := environmentContainers(ctx, cli, t.spec.App, t.spec.Environment)
+		containers, err := environmentContainers(ctx, cli, t.workload())
 		if err != nil {
 			return err
 		}

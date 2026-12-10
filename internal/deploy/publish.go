@@ -10,6 +10,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
+	"github.com/docker/docker/errdefs"
 	"github.com/docker/go-connections/nat"
 )
 
@@ -55,7 +56,7 @@ func stopPortHolders(ctx context.Context, cli *client.Client, t target, wanted [
 	if len(wanted) == 0 {
 		return stopped, nil
 	}
-	containers, err := listWorkload(ctx, cli, t.spec.App, t.spec.Environment)
+	containers, err := listWorkload(ctx, cli, t.workload())
 	if err != nil {
 		return stopped, err
 	}
@@ -75,6 +76,41 @@ func stopPortHolders(ctx context.Context, cli *client.Client, t target, wanted [
 		stopped = append(stopped, c.ID)
 		if err := cli.ContainerStop(ctx, c.ID, container.StopOptions{Timeout: &timeout}); err != nil {
 			return stopped, fmt.Errorf("stopping the previous container: %w", err)
+		}
+	}
+	return stopped, nil
+}
+
+// stopAdopted stops the containers an image environment took over as they
+// ran, before a deploy starts the container that replaces them: both would
+// use the same volumes, and two databases on one data directory corrupt it.
+// It returns those it stopped, even on an error; skip lists ones already
+// stopped. They are removed, volumes kept, once the new one is up.
+func stopAdopted(ctx context.Context, cli *client.Client, t target, skip []string, log *deployLog) ([]string, error) {
+	stopped := []string{}
+	if t.adoption == nil || t.adoption.Kind != "image" {
+		return stopped, nil
+	}
+	for _, id := range t.adoption.Containers {
+		if contains(skip, id) {
+			continue
+		}
+		inspect, err := cli.ContainerInspect(ctx, id)
+		if errdefs.IsNotFound(err) {
+			continue
+		}
+		if err != nil {
+			return stopped, err
+		}
+		if inspect.State == nil || !(inspect.State.Running || inspect.State.Restarting) {
+			continue
+		}
+		log.Printf("Stopping %s first, the container this environment took over, since the new one uses the same volumes; it is down until the new one is up",
+			strings.TrimPrefix(inspect.Name, "/"))
+		timeout := stopGracePeriod
+		stopped = append(stopped, inspect.ID)
+		if err := cli.ContainerStop(ctx, inspect.ID, container.StopOptions{Timeout: &timeout}); err != nil {
+			return stopped, fmt.Errorf("stopping %s: %w", strings.TrimPrefix(inspect.Name, "/"), err)
 		}
 	}
 	return stopped, nil

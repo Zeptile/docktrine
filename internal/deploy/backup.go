@@ -195,21 +195,10 @@ func describeNewer(images []string) string {
 	return fmt.Sprintf("%s and %d more have newer images", images[0], len(images)-1)
 }
 
-// environmentVolumes picks an environment's volumes: those image deploys
-// create, labelled with the app and environment, and those compose creates
-// for the project.
-func environmentVolumes(all []*volume.Volume, app, env string) []*volume.Volume {
-	project := app + "-" + env
-	picked := []*volume.Volume{}
-	for _, v := range all {
-		if v == nil {
-			continue
-		}
-		ours := v.Labels[LabelApp] == app && v.Labels[LabelEnv] == env
-		if ours || v.Labels["com.docker.compose.project"] == project {
-			picked = append(picked, v)
-		}
-	}
+// environmentVolumes picks an environment's volumes, sorted by name: see
+// workload.volumesOf.
+func environmentVolumes(all []*volume.Volume, w workload) []*volume.Volume {
+	picked := w.volumesOf(all)
 	sort.Slice(picked, func(i, j int) bool { return picked[i].Name < picked[j].Name })
 	return picked
 }
@@ -459,14 +448,14 @@ func lastLines(text string, n int) string {
 // environmentContainers lists every container of an environment: those
 // Docktrine labels, and those compose runs for its project, which includes
 // any a setup command started itself.
-func environmentContainers(ctx context.Context, cli *client.Client, app, env string) ([]types.Container, error) {
-	labelled, err := listWorkload(ctx, cli, app, env)
+func environmentContainers(ctx context.Context, cli *client.Client, w workload) ([]types.Container, error) {
+	labelled, err := listWorkload(ctx, cli, w)
 	if err != nil {
 		return nil, err
 	}
 	project, err := cli.ContainerList(ctx, container.ListOptions{
 		All:     true,
-		Filters: filters.NewArgs(filters.Arg("label", "com.docker.compose.project="+app+"-"+env)),
+		Filters: filters.NewArgs(filters.Arg("label", "com.docker.compose.project="+w.project)),
 	})
 	if err != nil {
 		return nil, err
@@ -555,15 +544,15 @@ func (p *backupPlan) project() string { return p.app + "-" + p.env }
 
 // planBackup finds what an environment keeps data in. withStack adds the
 // stack's directory on the node, which stacks from Git have.
-func planBackup(ctx context.Context, cli *client.Client, server *database.Server, app, env string, withStack bool) (*backupPlan, error) {
-	plan := &backupPlan{server: server, app: app, env: env}
+func planBackup(ctx context.Context, cli *client.Client, server *database.Server, w workload, withStack bool) (*backupPlan, error) {
+	plan := &backupPlan{server: server, app: w.app, env: w.env}
 
 	list, err := cli.VolumeList(ctx, volume.ListOptions{})
 	if err != nil {
 		return nil, fmt.Errorf("listing volumes: %w", err)
 	}
 	backedUp := map[string]bool{}
-	for _, v := range environmentVolumes(list.Volumes, app, env) {
+	for _, v := range environmentVolumes(list.Volumes, w) {
 		if !volumeNamePattern.MatchString(v.Name) {
 			continue
 		}
@@ -579,7 +568,7 @@ func planBackup(ctx context.Context, cli *client.Client, server *database.Server
 		plan.items[i].File = archiveName(plan.items[i])
 	}
 
-	if plan.containers, err = environmentContainers(ctx, cli, app, env); err != nil {
+	if plan.containers, err = environmentContainers(ctx, cli, w); err != nil {
 		return nil, err
 	}
 	mounts := []mountInfo{}
@@ -821,7 +810,7 @@ func (d *Deployer) backupBeforeDeploy(ctx context.Context, cli *client.Client, t
 	if err != nil {
 		return err
 	}
-	plan, err := planBackup(ctx, cli, t.server, t.spec.App, t.spec.Environment, stack)
+	plan, err := planBackup(ctx, cli, t.server, t.workload(), stack)
 	if err != nil {
 		return fmt.Errorf("planning the backup: %w", err)
 	}
@@ -912,7 +901,7 @@ func (d *Deployer) BackupNow(env *database.Environment, createdBy string) (*data
 		cleanup()
 		return nil, err
 	}
-	plan, err := planBackup(ctx, cli, server, env.App, env.Name, stack)
+	plan, err := planBackup(ctx, cli, server, workloadOf(env), stack)
 	if err != nil {
 		cleanup()
 		return nil, err
@@ -1003,7 +992,11 @@ func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string) 
 	log := serverLog{prefix: fmt.Sprintf("restore of backup #%d to %s/%s: ", b.ID, b.App, b.Environment)}
 	started := time.Now()
 
-	containers, err := environmentContainers(ctx, cli, b.App, b.Environment)
+	w, err := d.workloadFor(b.App, b.Environment)
+	if err != nil {
+		return nil, err
+	}
+	containers, err := environmentContainers(ctx, cli, w)
 	if err != nil {
 		return nil, err
 	}
