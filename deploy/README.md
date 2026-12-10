@@ -38,6 +38,15 @@ forwards to `http://docktrine:3000`. When the proxy sits on Docker's default
 bridge, which has no container names, Docktrine listens on the bridge's
 address instead (often `172.17.0.1:3000`), which other machines can't reach.
 
+When Nginx Proxy Manager runs on the machine, the installer also asks for an
+NPM user's email and password (a dedicated user is better than your admin
+account) and the email for Let's Encrypt. Docktrine signs in with them to
+create a proxy host and certificate for each app hostname. The installer
+works out how Docktrine reaches NPM (`http://<npm container>:81` on a shared
+network, `http://host.docker.internal:81` otherwise), checks the login from
+inside Docktrine's container once it runs, and asks again if NPM refuses it.
+Running the installer again on an install without NPM set up offers the same.
+
 Docktrine generates its secrets master key (`data/secret.key`), its SSH key
 and the first API key itself on first start.
 
@@ -54,6 +63,10 @@ Options go after `bash -s --`, e.g.
 | `--listen ADDR` | Listen on this address and port, e.g. `172.17.0.1:3000` |
 | `--proxy-network NET` | Join this Docker network, where a reverse proxy forwards to `http://docktrine:3000` |
 | `--no-proxy-network` | Don't look for a reverse proxy running in Docker |
+| `--npm-email EMAIL` | NPM user Docktrine signs in as. The password is asked for, or read from `DOCKTRINE_NPM_PASSWORD` (`curl ... \| sudo DOCKTRINE_NPM_PASSWORD=... bash -s -- --npm-email ...`) |
+| `--npm-url URL` | NPM's admin API as Docktrine reaches it, when the installer can't work it out |
+| `--letsencrypt-email EMAIL` | Email for Let's Encrypt certificates |
+| `--no-npm` | Don't set up Nginx Proxy Manager |
 | `--version vX.Y.Z` | Install this release rather than the latest |
 | `--upgrade [vX.Y.Z]` | Upgrade an existing install (see [Upgrades and backups](#upgrades-and-backups)) |
 | `--force` | Allow going back to an older release |
