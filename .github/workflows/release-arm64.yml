@@ -59,12 +59,33 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+      # Same labels as release.yml's image. context: git reads the checked-out
+      # tag rather than the ref this workflow was dispatched from.
+      - name: Image labels
+        id: meta
+        uses: docker/metadata-action@v5
+        with:
+          context: git
+          images: ${{ steps.release.outputs.image }}
+          flavor: latest=false
+          tags: |
+            type=ref,event=tag
+            type=semver,pattern={{version}}
+      - name: Check the labels match the tag
+        env:
+          META_VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          if [ "$META_VERSION" != "${TAG#v}" ]; then
+            echo "::error::metadata-action saw version '$META_VERSION', expected '${TAG#v}'"
+            exit 1
+          fi
       - name: Build arm64 (pushed by digest only)
         id: build
         uses: docker/build-push-action@v6
         with:
           context: .
           platforms: linux/arm64
+          labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ steps.release.outputs.image }},push-by-digest=true,name-canonical=true,push=true
           build-args: |
             VERSION=${{ inputs.tag }}
