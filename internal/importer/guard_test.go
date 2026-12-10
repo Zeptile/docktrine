@@ -39,6 +39,10 @@ type fakeEngine struct {
 	volumes    map[string]*volume.Volume
 	requests   []string
 	created    int
+	// While a purge is tested, volume removes are allowed and recorded,
+	// and the test checks which went
+	purging bool
+	removed []string
 }
 
 var versioned = regexp.MustCompile(`^/v[0-9.]+`)
@@ -61,6 +65,11 @@ func (e *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	switch {
 	case strings.HasSuffix(p, "/prune"):
 		e.forbid(r, "prune")
+		return
+	case r.Method == http.MethodDelete && parts[0] == "volumes" && e.purging && len(parts) == 2:
+		e.removed = append(e.removed, parts[1])
+		delete(e.volumes, parts[1])
+		w.WriteHeader(204)
 		return
 	case r.Method == http.MethodDelete && parts[0] == "volumes":
 		e.forbid(r, "volume remove")
@@ -464,5 +473,50 @@ func TestRedeployBacksUpFirstAndKeepsVolumes(t *testing.T) {
 	}
 	if !created {
 		t.Error("the solo container wasn't redeployed")
+	}
+}
+
+func TestPurgeKeepsAdoptedVolumes(t *testing.T) {
+	// The fixture's volumes all predate the adoption
+	s, engine, db := guardSetup(t)
+	plan := analyzeFixture(t, s)
+	app := itemNamed(t, plan, "pimport-app")
+	run, err := s.Apply(ApplyRequest{PlanID: plan.ID, Items: []Selection{{Key: app.Key}}}, "tester")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if run = waitRun(t, s, run.ID); run.Items[0].Status != ItemDone {
+		t.Fatalf("%s: %s", run.Items[0].Status, run.Items[0].Message)
+	}
+
+	// A volume Docktrine made for the stack after taking it over
+	engine.mu.Lock()
+	engine.volumes["pimport-app_cache"] = &volume.Volume{Name: "pimport-app_cache",
+		CreatedAt: time.Now().Add(time.Hour).Format(time.RFC3339Nano),
+		Labels:    map[string]string{"com.docker.compose.project": "pimport-app"}}
+	engine.purging = true
+	engine.mu.Unlock()
+
+	env, err := db.GetEnvironment("pimport-app", "prod")
+	if err != nil || env == nil {
+		t.Fatal(env, err)
+	}
+	purged, err := s.deployer.Destroy(env, true, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	engine.mu.Lock()
+	defer engine.mu.Unlock()
+	if strings.Join(engine.removed, ",") != "pimport-app_cache" || strings.Join(purged.Removed, ",") != "pimport-app_cache" {
+		t.Errorf("removed %v, reported %v", engine.removed, purged.Removed)
+	}
+	for _, name := range []string{"pimport-app_dbdata", "pimport-app_content"} {
+		if engine.volumes[name] == nil {
+			t.Errorf("adopted volume %s was deleted", name)
+		}
+		if !contains(purged.Kept, name) {
+			t.Errorf("%s isn't listed as kept: %v", name, purged.Kept)
+		}
 	}
 }

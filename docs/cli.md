@@ -69,7 +69,7 @@ or `--branch`.
 | `history <env>` | Deployments of an environment, newest first. |
 | `logs <env>` | Container logs. `-f` follows, `--tail N` limits lines. |
 | `rollback <env>` | Redeploy the previous successful version, or the deployment given by `--to <id>`. |
-| `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes. |
+| `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. |
 | `secrets list\|set\|unset <env>` | See [Secrets](manifest.md#secrets). |
 | `servers list\|add\|update\|remove` | Manage nodes. |
 | `servers join [name]` | Print a one-time command that turns a new machine into a node. `--ingress-port` (default 8880), `--address`. |

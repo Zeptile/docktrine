@@ -448,14 +448,15 @@ func (d *Deployer) dockerConfigJSON() []byte {
 // Destroy removes everything an environment runs: containers, its NPM hosts,
 // and with purge also its volumes. The environment record is deleted.
 // Backups are kept unless deleteBackups says otherwise, since they are
-// what's left of the data once it's purged.
-func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool) error {
+// what's left of the data once it's purged. Purging never removes volumes
+// the environment adopted from an import; the result lists them.
+func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool) (*Purged, error) {
 	server, err := d.db.ResolveServer(env.Server)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	if busy := d.Busy(env.App, env.Name); busy != "" {
-		return fmt.Errorf("%s/%s can't be destroyed now: %s", env.App, env.Name, busy)
+		return nil, fmt.Errorf("%s/%s can't be destroyed now: %s", env.App, env.Name, busy)
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
@@ -466,7 +467,7 @@ func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool)
 	if purge {
 		history, err := d.db.ListDeployments(env.ID, 1000)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, dep := range history {
 			if dep.Spec != nil && dep.Spec.Source != nil {
@@ -476,25 +477,26 @@ func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool)
 		}
 	}
 
-	if err := d.removeWorkload(ctx, server, workloadOf(env), purge, stackFiles); err != nil {
-		return err
+	purged, err := d.removeWorkload(ctx, server, workloadOf(env), purge, stackFiles)
+	if err != nil {
+		return purged, err
 	}
 	if err := d.removeProxyHosts(env); err != nil {
-		return err
+		return purged, err
 	}
 	// Only once the rest is gone, so a failed destroy leaves the backups
 	if deleteBackups {
 		backups, err := d.db.ListBackups(env.App, env.Name)
 		if err != nil {
-			return err
+			return purged, err
 		}
 		for i := range backups {
 			if err := d.DeleteBackup(&backups[i]); err != nil {
-				return fmt.Errorf("deleting backup #%d: %w", backups[i].ID, err)
+				return purged, fmt.Errorf("deleting backup #%d: %w", backups[i].ID, err)
 			}
 		}
 	}
-	return d.db.DeleteEnvironment(env.ID)
+	return purged, d.db.DeleteEnvironment(env.ID)
 }
 
 // StartJanitor periodically destroys preview environments past their TTL.
@@ -527,7 +529,7 @@ func (d *Deployer) reapPreviews() {
 		}
 		logger.Info(fmt.Sprintf("Preview %s/%s expired, destroying", env.App, env.Name))
 		// A preview's data, backups included, goes with it
-		if err := d.Destroy(env, true, true); err != nil {
+		if _, err := d.Destroy(env, true, true); err != nil {
 			logger.Error(err, fmt.Sprintf("Failed to destroy preview %s/%s", env.App, env.Name))
 		}
 	}

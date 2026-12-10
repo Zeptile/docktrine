@@ -19,6 +19,7 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/image"
+	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/api/types/volume"
 	"github.com/docker/docker/client"
@@ -393,26 +394,42 @@ func firstName(names []string) string {
 	return names[0]
 }
 
+// Purged is what purging an environment did to its volumes.
+type Purged struct {
+	Removed []string `json:"removed_volumes"`
+	// Volumes left in place because the environment adopted them, or they
+	// existed when it did: only a person removes those, by hand
+	Kept []string `json:"kept_volumes"`
+}
+
 // removeWorkload deletes all containers of an environment, plus compose
-// networks and, with purge, its volumes.
-func (d *Deployer) removeWorkload(ctx context.Context, server *database.Server, w workload, purge, stackFiles bool) error {
+// networks and, with purge, its volumes, except those it adopted.
+func (d *Deployer) removeWorkload(ctx context.Context, server *database.Server, w workload, purge, stackFiles bool) (*Purged, error) {
 	cli, err := docker.Connect(server)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer cli.Close()
 
 	containers, err := listWorkload(ctx, cli, w)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	timeout := stopGracePeriod
+	anonymous := map[string]bool{}
 	for _, c := range containers {
+		for _, m := range c.Mounts {
+			if m.Type == mount.TypeVolume && anonymousVolume.MatchString(m.Name) {
+				anonymous[m.Name] = true
+			}
+		}
 		cli.ContainerStop(ctx, c.ID, container.StopOptions{Timeout: &timeout})
 		// Purging also takes the anonymous volumes of images that declare
-		// VOLUME, which have no labels to find them by later
-		if err := cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: purge}); err != nil && !errdefs.IsNotFound(err) {
-			return err
+		// VOLUME, which have no labels to find them by later. An adopted
+		// environment's go one by one below, so the adopted ones stay.
+		removeVolumes := purge && w.adoption == nil
+		if err := cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: removeVolumes}); err != nil && !errdefs.IsNotFound(err) {
+			return nil, err
 		}
 	}
 
@@ -426,24 +443,45 @@ func (d *Deployer) removeWorkload(ctx context.Context, server *database.Server, 
 		}
 	}
 
+	purged := &Purged{Removed: []string{}, Kept: []string{}}
 	if !purge {
-		return nil
+		return purged, nil
 	}
 	// Purging is asked for by name, after a confirmation: the environment's
-	// volumes go, adopted ones included
+	// volumes go, but never ones it adopted
 	volumes, err := cli.VolumeList(ctx, volume.ListOptions{})
 	if err != nil {
-		return err
+		return nil, err
 	}
-	for _, v := range w.volumesOf(volumes.Volumes) {
-		if err := cli.VolumeRemove(ctx, v.Name, true); err != nil && !errdefs.IsNotFound(err) {
-			return fmt.Errorf("removing volume %s: %w", v.Name, err)
+	candidates := w.volumesOf(volumes.Volumes)
+	if w.adoption != nil {
+		// Its containers were removed without their anonymous volumes
+		seen := map[string]bool{}
+		for _, v := range candidates {
+			seen[v.Name] = true
+		}
+		for _, v := range volumes.Volumes {
+			if v != nil && anonymous[v.Name] && !seen[v.Name] {
+				candidates = append(candidates, v)
+			}
 		}
 	}
+	for _, v := range candidates {
+		if w.keepsVolume(v) {
+			purged.Kept = append(purged.Kept, v.Name)
+			continue
+		}
+		if err := cli.VolumeRemove(ctx, v.Name, true); err != nil && !errdefs.IsNotFound(err) {
+			return purged, fmt.Errorf("removing volume %s: %w", v.Name, err)
+		}
+		purged.Removed = append(purged.Removed, v.Name)
+	}
+	sort.Strings(purged.Kept)
+	sort.Strings(purged.Removed)
 	if stackFiles {
 		if err := removeStackFiles(ctx, cli, project); err != nil {
-			return fmt.Errorf("removing the stack's files: %w", err)
+			return purged, fmt.Errorf("removing the stack's files: %w", err)
 		}
 	}
-	return nil
+	return purged, nil
 }

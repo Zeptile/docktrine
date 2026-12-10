@@ -6,6 +6,7 @@
     type EnvironmentDetail,
     type Deployment,
     type BackupList,
+    type DestroyResult,
     ApiError,
   } from "$lib/api";
   import { timeAgo, timeUntil, duration, shortImage, bytes } from "$lib/format";
@@ -64,6 +65,8 @@
   let destroyPurge = false;
   // Backups outlive the environment unless these go too
   let destroyBackups = false;
+  // Volumes a purge left because the environment took them over from an import
+  let destroyed: DestroyResult | null = null;
   let backupList: BackupList | null = null;
   $: keptBackups = backupList?.backups.filter((b) => b.status === "succeeded") ?? [];
 
@@ -208,8 +211,14 @@
     acting = true;
     error = null;
     try {
-      await api.apps.destroy(app, env, destroyPurge, destroyBackups);
+      const result = await api.apps.destroy(app, env, destroyPurge, destroyBackups);
       toast(`${app}/${env} destroyed`);
+      if (result.kept_volumes?.length) {
+        // Stay, so the volumes left behind and how to remove them are seen
+        destroyed = result;
+        acting = false;
+        return;
+      }
       location.hash = "#/apps";
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't destroy the environment";
@@ -517,7 +526,22 @@
 
   {#if $can("apps.destroy", res)}
     <section class="mt-16 pt-6 border-t">
-      {#if !showDestroy}
+      {#if destroyed}
+        <div class="border-l-[3px] border-amber pl-5 py-1 max-w-3xl" role="status">
+          <h2 class="section-title">{app}/{env} is destroyed</h2>
+          <p class="text-sm mt-1.5">
+            {#if destroyed.removed_volumes.length}Deleted {destroyed.removed_volumes.join(", ")}. {/if}
+            Kept {destroyed.kept_volumes.length === 1 ? "this volume" : "these volumes"}, which {app}/{env} took over from
+            an import: purging never deletes data Docktrine didn't create.
+          </p>
+          <ul class="mt-3 space-y-1 text-sm font-mono">
+            {#each destroyed.kept_volumes as v}<li>{v}</li>{/each}
+          </ul>
+          <p class="text-sm mt-4">To delete them for good, run on {destroyed.server || "its server"}:</p>
+          <pre class="terminal rounded-md px-4 py-3 text-[13px] mt-2 whitespace-pre-wrap break-all">{destroyed.remove_kept_command}</pre>
+          <a href="#/apps" class="brass-fill font-semibold inline-flex items-center gap-2 h-10 px-4 rounded-md text-sm mt-5">Go to apps</a>
+        </div>
+      {:else if !showDestroy}
         <div class="flex flex-wrap items-center justify-between gap-4">
           <p class="text-sm text-muted-foreground max-w-xl">
             Destroying {env} removes its containers and hostnames and deletes its deployment history.
@@ -547,6 +571,13 @@
                 <span class="text-muted-foreground">Its backups are kept, so the data can be restored by deploying {env} again.</span>
               {:else}
                 <span class="text-destructive">The data in them can't be recovered.</span>
+              {/if}
+              {#if environment?.adoption}
+                <span class="block hint mt-0.5">
+                  Volumes {env} took over from an import{#if environment.adoption.volumes?.length}
+                  ({environment.adoption.volumes.join(", ")}){/if}, and any that existed before it did, are kept.
+                  You'll see how to remove them by hand.
+                </span>
               {/if}
             </span>
           </label>

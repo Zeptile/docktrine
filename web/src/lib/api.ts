@@ -301,8 +301,27 @@ export interface Environment {
   branch?: string;
   expires_at?: string;
   current_deployment_id?: number;
+  // Set when the environment took over running containers from an import
+  adoption?: {
+    from: string;
+    source: string;
+    project: string;
+    kind: "compose" | "image";
+    volumes?: string[];
+    at: string;
+  };
   created_at: string;
   updated_at: string;
+}
+
+// What destroying an environment did. Purging keeps volumes the
+// environment took over from an import; remove_kept_command removes them.
+export interface DestroyResult {
+  message: string;
+  server: string;
+  removed_volumes: string[];
+  kept_volumes: string[];
+  remove_kept_command?: string;
 }
 
 export interface Deployment {
@@ -1111,7 +1130,7 @@ export const api = {
       env: string,
       purge: boolean,
       deleteBackups = false
-    ): Promise<{ message: string }> => {
+    ): Promise<DestroyResult> => {
       const params = new URLSearchParams();
       if (purge) params.set("purge", "true");
       if (deleteBackups) params.set("delete_backups", "true");

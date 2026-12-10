@@ -242,12 +242,36 @@ if the manifest defines one.`,
 			}
 
 			var result struct {
-				Message string `json:"message"`
+				Message string   `json:"message"`
+				Server  string   `json:"server"`
+				Removed []string `json:"removed_volumes"`
+				Kept    []string `json:"kept_volumes"`
+				Command string   `json:"remove_kept_command"`
 			}
 			if err := apiJSON("DELETE", fmt.Sprintf("%s?purge=%t", envPath(app, env), purge), nil, &result); err != nil {
 				return err
 			}
-			fmt.Println(result.Message)
+			if len(result.Kept) == 0 {
+				fmt.Println(result.Message)
+				if len(result.Removed) > 0 {
+					fmt.Printf("Deleted volumes: %s\n", strings.Join(result.Removed, ", "))
+				}
+				return nil
+			}
+			// Older servers put it all in the message; this one says it plainly
+			fmt.Printf("%s/%s destroyed.\n", app, env)
+			if len(result.Removed) > 0 {
+				fmt.Printf("Deleted volumes: %s\n", strings.Join(result.Removed, ", "))
+			}
+			fmt.Printf("\nKept, because %s/%s took them over from an import (purging never deletes those):\n", app, env)
+			for _, v := range result.Kept {
+				fmt.Printf("  %s\n", v)
+			}
+			server := result.Server
+			if server == "" {
+				server = "the environment's server"
+			}
+			fmt.Printf("\nTo delete them for good, run on %s:\n  %s\n", server, result.Command)
 			return nil
 		},
 	}

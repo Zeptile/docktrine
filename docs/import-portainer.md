@@ -142,8 +142,15 @@ The import is built so it can't lose data:
   the plan saw, then records the environment.
 - **The next deploy keeps the same volumes.** Stacks keep their compose
   project name, and their volumes are pinned by name; containers mount
-  their volumes by name. Imported environments' backups, restores and
-  purges cover exactly those volumes.
+  their volumes by name. Imported environments' backups and restores cover
+  exactly those volumes.
+- **Purging never deletes imported data.** Destroying an imported
+  environment with purge deletes only the volumes Docktrine created for it
+  afterwards. The ones it took over, and any that existed when it did (a
+  stack's anonymous volumes, say), are kept. The API (`kept_volumes`), the
+  CLI and the destroy dialog list them with the command that removes them,
+  to run on the server yourself once you're sure:
+  `docker volume rm <volume>...`.
 - **Redeploying backs up first.** *Redeploy now* takes a
   [backup](operations.md#backups) of the item's volumes and reads every
   archive back before replacing anything. If the backup or its check fails,
