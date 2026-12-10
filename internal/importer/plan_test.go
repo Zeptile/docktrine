@@ -288,8 +288,19 @@ func TestPlanFromPortainer239(t *testing.T) {
 		it.Spec.Expose == nil || it.Spec.Expose.Port != 80 || !strings.Contains(it.Spec.Compose, "name: pimport-old_notes") {
 		t.Errorf("pimport-old: secrets %v, hostnames %v, expose %+v\n%s", it.SecretKeys, it.Spec.Hostnames, it.Spec.Expose, it.Spec.Compose)
 	}
-	web := itemNamed(t, p, "pimport-app-web-1")
-	if web.Status != StatusRefused || !strings.Contains(strings.Join(web.Reasons, " "), "didn't start") {
-		t.Errorf("a container of another tool's stack: %s %v", web.Status, web.Reasons)
+	// By the time this was recorded, 2.45's stacks had been imported and
+	// redeployed: their containers carry Docktrine's labels
+	for _, it := range p.Items {
+		if strings.HasPrefix(it.Name, "pimport-app-") {
+			t.Errorf("%s, deployed by Docktrine, is an item", it.Name)
+		}
+	}
+	existing := Existing{Environments: []database.Environment{{
+		App: "shop", Name: "prod", Server: "local",
+		Adoption: &database.Adoption{From: From, Key: "elsewhere", Project: "pimport-app", Kind: "compose"},
+	}}}
+	web := itemNamed(t, Build(inv, servers(), existing), "pimport-app-web-1")
+	if web.Status != StatusImported || web.ImportedAs != "shop/prod" {
+		t.Errorf("a container of an imported stack: %s %q", web.Status, web.ImportedAs)
 	}
 }

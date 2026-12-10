@@ -347,10 +347,17 @@ func endpointItems(inv *portainer.Inventory, ep *portainer.EndpointInventory, m 
 			continue // Portainer, its agent, or Docktrine's own
 		case labels["com.docker.swarm.service.name"] != "" || labels["com.docker.stack.namespace"] != "":
 			continue // a Swarm task, reported with the endpoint
+		case labels["docktrine.app"] != "" && !importedEnvironment(existing, labels["docktrine.app"], labels["docktrine.env"]):
+			continue // deployed by Docktrine in the first place
 		}
 		src := &itemSource{ep: ep, match: m, container: c, containers: []types.ContainerJSON{*c}}
 		item := buildItem(inv, src, existing, Options{})
-		if p := labels["com.docker.compose.project"]; p != "" {
+		p := labels["com.docker.compose.project"]
+		if e := adoptedProject(existing, m, p); e != nil {
+			// A container of a stack imported already, which this
+			// Portainer didn't start or no longer lists
+			item.Status, item.ImportedAs, item.Reasons, item.Spec = StatusImported, e.App+"/"+e.Name, nil, nil
+		} else if p != "" && item.Status != StatusImported {
 			item.Status = StatusRefused
 			item.Reasons = []string{fmt.Sprintf("It belongs to the compose project %s, which Portainer didn't start, so its compose file isn't there to read. Launch it in Docktrine from its compose file instead.", p)}
 			item.Spec = nil
@@ -359,6 +366,30 @@ func endpointItems(inv *portainer.Inventory, ep *portainer.EndpointInventory, m 
 		items = append(items, item)
 	}
 	return items
+}
+
+// importedEnvironment says whether app/env is an environment an import made.
+func importedEnvironment(existing Existing, app, env string) bool {
+	for _, e := range existing.Environments {
+		if e.App == app && e.Name == env && e.Adoption != nil {
+			return true
+		}
+	}
+	return false
+}
+
+// adoptedProject is the environment that adopted a compose project on the
+// endpoint's server, if any.
+func adoptedProject(existing Existing, m *EndpointMatch, project string) *database.Environment {
+	if m == nil || m.Server == "" || project == "" {
+		return nil
+	}
+	for i, e := range existing.Environments {
+		if e.Server == m.Server && e.Adoption != nil && e.Adoption.Kind == "compose" && e.Adoption.Project == project {
+			return &existing.Environments[i]
+		}
+	}
+	return nil
 }
 
 // ownContainer says whether a container is Portainer, its agent, or part
