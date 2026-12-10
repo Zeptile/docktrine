@@ -32,8 +32,9 @@ A permission allows one kind of action.
 | `keys.manage` | See and revoke everyone's API keys |
 | `audit.view` | Search and export the whole audit log |
 | `import.run` | [Import from Portainer](import-portainer.md): read it, and take over and redeploy what it runs |
+| `dashboard.view` | The [dashboard](dashboard.md): every server's usage history, deploys, backups and sign-ins |
 
-The last four are **administrative**. They only count in a grant that
+The last five are **administrative**. They only count in a grant that
 applies everywhere; a narrower grant ignores them.
 
 ## Roles

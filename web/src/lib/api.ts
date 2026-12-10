@@ -635,7 +635,7 @@ export type Permission =
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage" | "servers.shell"
   | "registry.pull" | "registry.push" | "registry.delete"
-  | "users.manage" | "keys.manage" | "audit.view" | "import.run";
+  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view";
 
 export interface PermissionInfo {
   id: Permission;

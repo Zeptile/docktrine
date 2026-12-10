@@ -33,6 +33,8 @@ type Handler struct {
 	registry *registry.Builtin
 	// Imports from Portainer
 	importer *importer.Service
+	// The dashboard's readings of each server; nil until StartSampler
+	sampler *samplerState
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {
