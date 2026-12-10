@@ -69,8 +69,8 @@ func NewDatabaseConnection() (*DB, error) {
 
 	if count == 0 {
 		defaultServer := &Server{
-			Name:        "local",
-			Host:        "unix:///var/run/docker.sock",
+			Name:        LocalServerName,
+			Host:        "unix://" + LocalDockerSocket,
 			Description: "Local Docker daemon",
 			IsDefault:   true,
 		}

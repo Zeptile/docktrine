@@ -81,6 +81,14 @@ func main() {
 		logger.Fatal(err, "Failed to clean up interrupted backups")
 	}
 
+	// In a container without the Docker socket, as the installer runs it,
+	// the "local" server added on first start can never connect
+	if removed, err := db.RemoveUnusableLocalServer(database.LocalDockerSocket); err != nil {
+		logger.Warn("Failed to check the local server: " + err.Error())
+	} else if removed {
+		logger.Info("Removed the \"local\" server: " + database.LocalDockerSocket + " isn't mounted, so it can't be reached")
+	}
+
 	if err := docker.SetupSSH(database.DataPath()); err != nil {
 		logger.Fatal(err, "Failed to set up SSH")
 	}
