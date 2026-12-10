@@ -25,6 +25,19 @@ func (h *Handler) GetSelfUpdate(c *fiber.Ctx) error {
 	return c.JSON(h.selfUpdate.Overview(ctx))
 }
 
+// CheckSelfUpdate godoc
+// @Summary Check for Docktrine updates now
+// @Description Like GET /system/update, but looks at the releases on GitHub now instead of reusing the last look, which is otherwise kept for 6 hours. Needs docktrine.update.
+// @Tags system
+// @Produce json
+// @Success 200 {object} selfupdate.Overview
+// @Router /system/update/check [post]
+func (h *Handler) CheckSelfUpdate(c *fiber.Ctx) error {
+	ctx, cancel := context.WithTimeout(context.Background(), 25*time.Second)
+	defer cancel()
+	return c.JSON(h.selfUpdate.Check(ctx))
+}
+
 // RequestSelfUpdate godoc
 // @Summary Update Docktrine now
 // @Description Asks the installer's updater on the host to install the newest patch or minor release now. It waits for running deploys and backups, backs up data/ and rolls back if the new release fails; GET /system/update shows how it went. Needs docktrine.update.

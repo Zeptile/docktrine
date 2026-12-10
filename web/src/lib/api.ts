@@ -996,6 +996,7 @@ export const api = {
   selfUpdate: {
     get: (): Promise<SelfUpdate> => request("/system/update"),
     now: (): Promise<{ message: string }> => request("/system/update", { method: "POST" }),
+    check: (): Promise<SelfUpdate> => request("/system/update/check", { method: "POST" }),
   },
 
   auth: {

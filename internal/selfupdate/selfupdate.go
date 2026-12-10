@@ -87,9 +87,23 @@ func New(dataPath, current string) *Service {
 // How long a look at the releases is reused
 const recheck = 6 * time.Hour
 
+// How long a look is reused even when asked to check now, so repeated
+// clicks don't each go to GitHub
+const recheckForced = 30 * time.Second
+
 // Overview reads the updater's files and, at most every few hours, the
 // releases on GitHub.
 func (s *Service) Overview(ctx context.Context) Overview {
+	return s.overview(ctx, false)
+}
+
+// Check is Overview with a fresh look at the releases, for when one was
+// just published.
+func (s *Service) Check(ctx context.Context) Overview {
+	return s.overview(ctx, true)
+}
+
+func (s *Service) overview(ctx context.Context, force bool) Overview {
 	o := Overview{Current: s.current}
 	if settings, err := readJSON[Settings](filepath.Join(s.dir, "settings.json")); err == nil {
 		o.Settings = settings
@@ -102,7 +116,7 @@ func (s *Service) Overview(ctx context.Context) Overview {
 		o.Requested = true
 	}
 
-	releases, checked, err := s.list(ctx)
+	releases, checked, err := s.list(ctx, force)
 	o.CheckedAt = checked
 	if err != nil {
 		o.CheckErr = err.Error()
@@ -127,10 +141,14 @@ func (s *Service) Request(by string) error {
 	return os.WriteFile(filepath.Join(s.dir, "request"), []byte(by+"\n"), 0644)
 }
 
-func (s *Service) list(ctx context.Context) ([]string, time.Time, error) {
+func (s *Service) list(ctx context.Context, force bool) ([]string, time.Time, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if !s.checked.IsZero() && time.Since(s.checked) < recheck {
+	reuse := recheck
+	if force {
+		reuse = recheckForced
+	}
+	if !s.checked.IsZero() && time.Since(s.checked) < reuse {
 		return s.releases, s.checked, s.checkErr
 	}
 	releases, err := s.fetch(ctx)

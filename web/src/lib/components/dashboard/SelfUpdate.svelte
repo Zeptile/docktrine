@@ -12,6 +12,7 @@
   let error = $state<string | null>(null);
   // Since asking: waiting for the new release to answer
   let updating = $state(false);
+  let checking = $state(false);
   let poll: ReturnType<typeof setInterval> | undefined;
 
   async function load() {
@@ -58,6 +59,24 @@
     }, 4000);
   }
 
+  // Looks at GitHub's releases now, instead of the last look (kept for
+  // hours), for a release that was just published
+  async function checkNow() {
+    checking = true;
+    try {
+      const was = info?.due;
+      info = await api.selfUpdate.check();
+      error = null;
+      if (info.check_error) toast(info.check_error, "error");
+      else if (info.due && info.due !== was) toast(`Docktrine ${info.due} is available`);
+      else if (!info.due) toast("Docktrine is up to date");
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't check for Docktrine updates", "error");
+    } finally {
+      checking = false;
+    }
+  }
+
   async function updateNow() {
     if (!info?.due) return;
     const ok = await confirmAction({
@@ -98,6 +117,9 @@
         {:else if !info.check_error}
           <span class="text-muted-foreground"> · up to date</span>
         {/if}
+        {#if info.checked_at && !updating}
+          <span class="text-muted-foreground text-[13px]"> · checked {timeAgo(info.checked_at)}</span>
+        {/if}
       </span>
     </div>
 
@@ -122,7 +144,12 @@
 
     {#if updating}
       <RefreshCw class="w-4 h-4 animate-spin text-muted-foreground" aria-label="Updating" />
-    {:else if info.due && info.updater}
+    {:else}
+      <button class="inline-flex items-center gap-1.5 h-9 px-3 rounded-md text-[13px] font-medium border border-input bg-card hover:bg-muted hover:border-foreground/30 disabled:opacity-60" onclick={checkNow} disabled={checking}>
+        <RefreshCw class="w-4 h-4 {checking ? 'animate-spin' : ''}" /> {checking ? "Checking…" : "Check now"}
+      </button>
+    {/if}
+    {#if !updating && info.due && info.updater}
       <button class="inline-flex items-center gap-1.5 h-9 px-3 rounded-md bg-primary text-primary-foreground text-[13px] font-medium hover:opacity-90" onclick={updateNow}>
         <ArrowUpCircle class="w-4 h-4" /> Update now
       </button>
