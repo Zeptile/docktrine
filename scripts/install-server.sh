@@ -50,6 +50,14 @@ Options:
                       installer looks for Nginx Proxy Manager, Traefik or
                       Caddy running in Docker and offers to join theirs
   --no-proxy-network  Don't look for a reverse proxy in Docker
+  --npm-url URL       Nginx Proxy Manager's admin API as Docktrine reaches it,
+                      e.g. http://npm:81 (found for you when NPM runs here)
+  --npm-email EMAIL   NPM user Docktrine signs in as, to create proxy hosts and
+                      certificates for apps. Its password is asked for, or
+                      read from DOCKTRINE_NPM_PASSWORD in the environment
+  --letsencrypt-email EMAIL
+                      Email for Let's Encrypt certificates NPM requests
+  --no-npm            Don't set up Nginx Proxy Manager
   --version VERSION   Install this release, e.g. v0.4.0 (default: latest)
   --upgrade [VERSION] Upgrade an existing install to VERSION or the latest
                       release, backing up data/ first
@@ -61,7 +69,8 @@ Options:
   -h, --help          Show this help
 
 --url, --registry, --port, --public, --listen and --proxy-network only
-apply to a new install. Later, change them in <dir>/.env or
+apply to a new install. The NPM options also set up NPM on an existing
+install that doesn't have it yet. Later, change them in <dir>/.env or
 <dir>/docker-compose.yml and run: docker compose up -d
 EOF
 }
@@ -152,6 +161,18 @@ ask() {
 	printf '%s' "${answer:-${2:-}}"
 }
 
+# ask_secret PROMPT: like ask, without echoing what's typed
+ask_secret() {
+	local answer=""
+	if [ "$ASSUME_YES" = 1 ] || ! have_tty; then
+		return
+	fi
+	printf '%s: ' "$1" >/dev/tty
+	read -rs answer </dev/tty || answer=""
+	printf '\n' >/dev/tty
+	printf '%s' "$answer"
+}
+
 # ---------------------------------------------------------------- versions
 
 # normalize_version v0.4.0 | 0.4.0: prints v0.4.0
@@ -239,6 +260,7 @@ parse_args() {
 	PORT="" PUBLIC=0 LISTEN_ARG=""
 	PROXY_NETWORK="" PROXY_NETWORK_SET=0 PROXY_DETECT=1
 	PROXY_CONTAINER="" PROXY_KIND="" PROXY_NETWORKS=""
+	NPM_URL="" NPM_EMAIL="" NPM_PASSWORD="${DOCKTRINE_NPM_PASSWORD:-}" LE_EMAIL="" NPM_SETUP=1
 	VERSION="" UPGRADE=0 FORCE=0
 	IMAGE_REPO=""
 	while [ $# -gt 0 ]; do
@@ -257,6 +279,13 @@ parse_args() {
 		--proxy-network) PROXY_NETWORK="${2:-}"; PROXY_NETWORK_SET=1; shift 2 || shift ;;
 		--proxy-network=*) PROXY_NETWORK="${1#*=}"; PROXY_NETWORK_SET=1; shift ;;
 		--no-proxy-network) PROXY_DETECT=0; shift ;;
+		--npm-url) NPM_URL="${2:-}"; shift 2 || shift ;;
+		--npm-url=*) NPM_URL="${1#*=}"; shift ;;
+		--npm-email) NPM_EMAIL="${2:-}"; shift 2 || shift ;;
+		--npm-email=*) NPM_EMAIL="${1#*=}"; shift ;;
+		--letsencrypt-email) LE_EMAIL="${2:-}"; shift 2 || shift ;;
+		--letsencrypt-email=*) LE_EMAIL="${1#*=}"; shift ;;
+		--no-npm) NPM_SETUP=0; shift ;;
 		--version) VERSION="${2:-}"; shift 2 || shift ;;
 		--version=*) VERSION="${1#*=}"; shift ;;
 		--upgrade)
@@ -311,6 +340,17 @@ parse_args() {
 			"Use --listen <the bridge's gateway, often 172.17.0.1>:3000 instead." ;;
 		esac
 	fi
+	NPM_URL="${NPM_URL%/}"
+	if [ -n "$NPM_URL" ]; then
+		case "$NPM_URL" in
+		http://* | https://*) ;;
+		*) die "--npm-url must start with http:// or https://: $NPM_URL" ;;
+		esac
+	fi
+	case "$NPM_PASSWORD" in
+	*"'"*) die "The NPM password contains a single quote, which .env can't hold as is." \
+		"Give Docktrine's NPM user a password without one." ;;
+	esac
 	[ -n "$INSTALL_DIR" ] || die "--dir needs a directory."
 	case "$INSTALL_DIR" in
 	/*) ;;
@@ -583,6 +623,117 @@ choose_proxy_network() {
 	esac
 }
 
+# npm_container: the Nginx Proxy Manager container running here, if any
+npm_container() {
+	if [ "$PROXY_KIND" = "Nginx Proxy Manager" ]; then
+		printf '%s' "$PROXY_CONTAINER"
+		return
+	fi
+	docker_ready || return 0
+	local name image
+	while IFS=$'\t' read -r name image; do
+		case "$image" in
+		*nginx-proxy-manager*) printf '%s' "$name"; return ;;
+		esac
+	done < <(docker ps --format '{{.Names}}{{"\t"}}{{.Image}}' 2>/dev/null || true)
+}
+
+# npm_url_for CONTAINER NETWORK: NPM's admin API as Docktrine reaches it.
+# On a shared network, by container name; otherwise through the host, when
+# NPM publishes its admin port there.
+npm_url_for() {
+	local container="$1" network="$2" published
+	if [ -n "$network" ]; then
+		printf 'http://%s:81' "$container"
+		return
+	fi
+	published="$(docker port "$container" 81/tcp 2>/dev/null | head -n 1 || true)"
+	if [ -n "$published" ]; then
+		printf 'http://host.docker.internal:%s' "${published##*:}"
+	fi
+}
+
+# ask_npm NETWORK: Nginx Proxy Manager settings. Docktrine signs in to NPM
+# to create a proxy host and certificate for each app hostname.
+ask_npm() {
+	[ "$NPM_SETUP" -eq 1 ] || return 0
+	local container network="$1"
+	container="$(npm_container)"
+	if [ -z "$NPM_URL" ] && [ -n "$container" ]; then
+		NPM_URL="$(npm_url_for "$container" "$network")"
+	fi
+	[ -n "$NPM_URL" ] || return 0
+	if [ -z "$NPM_EMAIL" ] && { [ "$ASSUME_YES" -eq 1 ] || ! have_tty; }; then
+		# Nothing to sign in with: leave NPM for later
+		NPM_URL=""
+		return 0
+	fi
+
+	if [ -z "$NPM_EMAIL" ]; then
+		printf '\n'
+		info "Docktrine can create a proxy host and certificate in Nginx Proxy Manager for"
+		info "each app hostname. It reaches NPM at $NPM_URL and signs in as an NPM"
+		info "user: better a dedicated one than your admin account. Leave the email empty"
+		info "to set this up later in .env."
+		NPM_EMAIL="$(ask "NPM user email")"
+		if [ -z "$NPM_EMAIL" ]; then
+			NPM_URL=""
+			return 0
+		fi
+	fi
+	while [ -z "$NPM_PASSWORD" ]; do
+		NPM_PASSWORD="$(ask_secret "NPM password for $NPM_EMAIL")"
+		[ -n "$NPM_PASSWORD" ] || { have_tty && [ "$ASSUME_YES" -eq 0 ] || break; }
+		case "$NPM_PASSWORD" in
+		*"'"*)
+			warn "That password contains a single quote, which .env can't hold as is. Pick another for this user."
+			NPM_PASSWORD=""
+			;;
+		esac
+	done
+	if [ -z "$LE_EMAIL" ]; then
+		LE_EMAIL="$(ask "Email for Let's Encrypt certificates" "$NPM_EMAIL")"
+	fi
+}
+
+# npm_settings_for_existing: an install without NPM set up, next to a
+# running NPM: offer to set it up now
+npm_settings_for_existing() {
+	[ "$NPM_SETUP" -eq 1 ] || return 0
+	[ -z "$(env_value DOCKTRINE_NPM_URL)" ] || return 0
+	local container network="" net
+	container="$(npm_container)"
+	[ -n "$container" ] || [ -n "$NPM_URL" ] || return 0
+	if [ -n "$container" ] && [ -z "$NPM_URL" ]; then
+		# Shares a network with NPM?
+		for net in $(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$container" 2>/dev/null || true); do
+			case "$net" in host | none | bridge) continue ;; esac
+			case " $(docker network inspect -f '{{range .Containers}}{{.Name}} {{end}}' "$net" 2>/dev/null || true) " in
+			*" docktrine "*) network="$net"; break ;;
+			esac
+		done
+	fi
+	if [ -z "$NPM_EMAIL" ]; then
+		have_tty && [ "$ASSUME_YES" -eq 0 ] || {
+			info "Nginx Proxy Manager isn't set up in $INSTALL_DIR/.env: run this again in a terminal, or pass --npm-email."
+			return 0
+		}
+		local answer
+		printf '\n'
+		printf 'Nginx Proxy Manager runs here, but Docktrine isn'"'"'t set up to use it. Set it up now? [Y/n] '
+		read -r answer </dev/tty || answer=n
+		case "${answer:-y}" in
+		[Nn]*) return 0 ;;
+		esac
+	fi
+	ask_npm "$network"
+	if [ -z "$NPM_URL" ] && [ -n "$NPM_EMAIL" ]; then
+		warn "Couldn't tell how Docktrine reaches Nginx Proxy Manager ($container doesn't publish port 81)."
+		info "Pass --npm-url, or set DOCKTRINE_NPM_URL in $INSTALL_DIR/.env yourself."
+		NPM_EMAIL=""
+	fi
+}
+
 listen_text() {
 	case "$1" in
 	*:*) printf '%s' "$1" ;;
@@ -598,6 +749,7 @@ ask_settings() {
 			info "Change them in $INSTALL_DIR/.env (DOCKTRINE_URL, DOCKTRINE_REGISTRY, DOCKTRINE_LISTEN),"
 			info "then run: cd $INSTALL_DIR && docker compose up -d"
 		fi
+		npm_settings_for_existing
 		return 0
 	fi
 	PORT="${PORT:-$DEFAULT_PORT}"
@@ -612,6 +764,7 @@ ask_settings() {
 		die "There's no Docker network called $PROXY_NETWORK." "See: docker network ls"
 	fi
 	choose_proxy_network
+	ask_npm "$PROXY_NETWORK"
 
 	[ "$ASSUME_YES" -eq 0 ] && have_tty || return 0
 	if [ "$URL_SET" -eq 0 ]; then
@@ -667,11 +820,22 @@ show_plan() {
 		if [ -n "$PROXY_NETWORK" ]; then
 			printf '  • join the Docker network %s, where your reverse proxy reaches it at http://docktrine:3000\n' "$PROXY_NETWORK"
 		fi
+		if [ -n "$NPM_URL" ] && [ -n "$NPM_EMAIL" ]; then
+			printf '  • sign in to Nginx Proxy Manager at %s as %s\n' "$NPM_URL" "$NPM_EMAIL"
+		fi
 		;;
 	keep)
-		printf '  • make sure Docktrine is running; nothing else changes\n'
+		if [ -n "$NPM_URL" ] && [ -n "$NPM_EMAIL" ]; then
+			printf '  • set Docktrine up to sign in to Nginx Proxy Manager at %s as %s\n' "$NPM_URL" "$NPM_EMAIL"
+			printf '  • restart Docktrine with that\n'
+		else
+			printf '  • make sure Docktrine is running; nothing else changes\n'
+		fi
 		;;
 	upgrade | downgrade)
+		if [ -n "$NPM_URL" ] && [ -n "$NPM_EMAIL" ]; then
+			printf '  • set Docktrine up to sign in to Nginx Proxy Manager at %s as %s\n' "$NPM_URL" "$NPM_EMAIL"
+		fi
 		printf '  • pull %s\n' "$TARGET_IMAGE"
 		printf '  • stop Docktrine briefly and back up data/ and .env to %s/backups\n' "$INSTALL_DIR"
 		if [ -n "${RESTORE:-}" ]; then
@@ -887,10 +1051,10 @@ DOCKTRINE_REGISTRY_PASSWORD=
 # when Docktrine shares a network with NPM's container. A dedicated NPM
 # user is better than the admin account.
 ${NPM_HINT:+$NPM_HINT
-}DOCKTRINE_NPM_URL=
-DOCKTRINE_NPM_EMAIL=
-DOCKTRINE_NPM_PASSWORD=
-DOCKTRINE_LETSENCRYPT_EMAIL=
+}DOCKTRINE_NPM_URL=$NPM_URL
+DOCKTRINE_NPM_EMAIL=$NPM_EMAIL
+DOCKTRINE_NPM_PASSWORD=$(env_quote "$NPM_PASSWORD")
+DOCKTRINE_LETSENCRYPT_EMAIL=$LE_EMAIL
 # Optional: reuse an existing certificate (e.g. a wildcard) instead of
 # requesting one per hostname. Its ID is in NPM's SSL Certificates page URL.
 DOCKTRINE_NPM_CERTIFICATE_ID=
@@ -905,7 +1069,7 @@ EOF
 # npm_url_hint: a comment with the NPM admin URL Docktrine can use, when
 # it shares NPM's network
 npm_url_hint() {
-	if [ -n "$PROXY_NETWORK" ] && [ "$PROXY_KIND" = "Nginx Proxy Manager" ]; then
+	if [ -n "$PROXY_NETWORK" ] && [ "$PROXY_KIND" = "Nginx Proxy Manager" ] && [ -z "$NPM_URL" ]; then
 		printf '# Nginx Proxy Manager on this machine: http://%s:81\n' "$PROXY_CONTAINER"
 	fi
 }
@@ -950,6 +1114,104 @@ write_files() {
 	if [ ! -e "$INSTALL_DIR/ssh/config" ] && [ -z "$(ls -A "$INSTALL_DIR/ssh" 2>/dev/null)" ]; then
 		write_ssh_config >"$INSTALL_DIR/ssh/config"
 	fi
+}
+
+# env_quote VALUE: VALUE as .env holds it: single quotes keep docker
+# compose from expanding $ in it
+env_quote() {
+	[ -n "$1" ] && printf "'%s'" "$1"
+}
+
+# set_env KEY VALUE: set KEY in .env, adding it when missing
+set_env() {
+	local tmp
+	tmp="$(mktemp "$INSTALL_DIR/.env.XXXXXX")"
+	if grep -q "^[[:space:]]*$1=" "$INSTALL_DIR/.env"; then
+		awk -v key="$1" -v value="$2" '
+			$0 ~ "^[[:space:]]*" key "=" && !done { print key "=" value; done = 1; next }
+			$0 ~ "^[[:space:]]*" key "=" { next }
+			{ print }
+		' "$INSTALL_DIR/.env" >"$tmp"
+	else
+		{
+			cat "$INSTALL_DIR/.env"
+			printf '%s=%s\n' "$1" "$2"
+		} >"$tmp"
+	fi
+	chmod 600 "$tmp"
+	mv "$tmp" "$INSTALL_DIR/.env"
+}
+
+# apply_npm_settings: write NPM settings chosen for an existing install
+apply_npm_settings() {
+	[ "$ACTION" != install ] && [ -n "$NPM_URL" ] && [ -n "$NPM_EMAIL" ] || return 0
+	set_env DOCKTRINE_NPM_URL "$NPM_URL"
+	set_env DOCKTRINE_NPM_EMAIL "$NPM_EMAIL"
+	set_env DOCKTRINE_NPM_PASSWORD "$(env_quote "$NPM_PASSWORD")"
+	[ -z "$LE_EMAIL" ] || set_env DOCKTRINE_LETSENCRYPT_EMAIL "$LE_EMAIL"
+	ok "Set up Nginx Proxy Manager in $INSTALL_DIR/.env"
+}
+
+# npm_sign_in URL EMAIL PASSWORD: sign in to NPM from inside Docktrine's
+# container, the way Docktrine will. Prints why it failed: "refused" when
+# NPM turned the email or password down, else the error.
+npm_sign_in() {
+	local id body out
+	id="$(container_id)"
+	[ -n "$id" ] || { printf 'Docktrine isn'"'"'t running'; return 1; }
+	body="$(printf '{"identity":"%s","secret":"%s"}' "$(json_escape "$2")" "$(json_escape "$3")")"
+	out="$(docker exec "$id" wget -q -O - -T 10 --header 'Content-Type: application/json' \
+		--post-data "$body" "$1/api/tokens" 2>&1)" || true
+	case "$out" in
+	*'"token"'*) return 0 ;;
+	# NPM answers a wrong email or password with 400 or 401
+	*"HTTP/1.1 400"* | *"HTTP/1.1 401"* | *"HTTP/1.1 403"*) printf 'refused' ;;
+	*) printf '%s' "${out:-no answer}" ;;
+	esac
+	return 1
+}
+
+# check_npm: once Docktrine runs, check that it can sign in to NPM. In a
+# terminal, a refused password is asked for again; otherwise it only warns:
+# the rest of the install is fine.
+check_npm() {
+	local url email password why tries=0
+	url="$(env_value DOCKTRINE_NPM_URL)"
+	email="$(env_value DOCKTRINE_NPM_EMAIL)"
+	password="$(env_value DOCKTRINE_NPM_PASSWORD)"
+	[ -n "$url" ] || return 0
+	while :; do
+		if why="$(npm_sign_in "$url" "$email" "$password")"; then
+			ok "Signed in to Nginx Proxy Manager at $url as $email"
+			return 0
+		fi
+		tries=$((tries + 1))
+		[ "$why" = refused ] && [ "$tries" -lt 3 ] && [ "$ASSUME_YES" -eq 0 ] && have_tty || break
+		warn "Nginx Proxy Manager refused that email or password."
+		email="$(ask "NPM user email" "$email")"
+		password="$(ask_secret "NPM password for $email")"
+		case "$password" in
+		*"'"*) warn "That password contains a single quote, which .env can't hold as is."; break ;;
+		esac
+		set_env DOCKTRINE_NPM_EMAIL "$email"
+		set_env DOCKTRINE_NPM_PASSWORD "$(env_quote "$password")"
+		# Docktrine reads .env when it starts
+		start || break
+	done
+	printf '\n'
+	if [ "$why" = refused ]; then
+		warn "Nginx Proxy Manager at $url refused $email's email or password."
+		info "Fix DOCKTRINE_NPM_EMAIL and DOCKTRINE_NPM_PASSWORD in $INSTALL_DIR/.env, then: docker compose up -d"
+	else
+		warn "Docktrine couldn't reach Nginx Proxy Manager at $url: $why"
+		info "Check DOCKTRINE_NPM_URL in $INSTALL_DIR/.env (it's reached from inside Docktrine's"
+		info "container), then: docker compose up -d"
+	fi
+	info "Until then, app hostnames aren't set up in NPM."
+}
+
+json_escape() {
+	printf '%s' "$1" | sed -e 's/\\/\\\\/g' -e 's/"/\\"/g'
 }
 
 # set_image IMAGE: point DOCKTRINE_IMAGE in .env at IMAGE
@@ -1050,6 +1312,7 @@ install() {
 
 keep() {
 	[ -f "$INSTALL_DIR/docker-compose.yml" ] || write_files
+	apply_npm_settings
 	if [ -n "${KEEP_NOTE:-}" ]; then
 		info "$KEEP_NOTE"
 	fi
@@ -1094,6 +1357,7 @@ upgrade() {
 	fi
 
 	set_image "$TARGET_IMAGE"
+	apply_npm_settings
 	if ! start; then
 		show_logs
 		rollback_help
@@ -1165,6 +1429,12 @@ finish() {
 	fi
 
 	proxy_hint
+	if [ -z "$(env_value DOCKTRINE_NPM_URL)" ] && [ -n "$(npm_container)" ]; then
+		printf '\n'
+		warn "Nginx Proxy Manager runs here, but Docktrine isn't set up to use it, so app"
+		info "hostnames won't get proxy hosts. Run this installer again to set it up, or set"
+		info "DOCKTRINE_NPM_URL, DOCKTRINE_NPM_EMAIL and DOCKTRINE_NPM_PASSWORD in $INSTALL_DIR/.env."
+	fi
 
 	local site="${url:-http://127.0.0.1:$port}"
 	printf '\n%sNext steps%s\n' "$BOLD" "$RESET"
@@ -1279,6 +1549,7 @@ main() {
 	keep) keep ;;
 	upgrade | downgrade) upgrade ;;
 	esac
+	check_npm
 	finish
 }
 
