@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { api, type NewGrant, type RoleDef } from "$lib/api";
+  import { api, type NewGrant, type PermissionInfo, type RoleDef } from "$lib/api";
+  import { appliesAt } from "$lib/access";
   import { onMount } from "svelte";
   import Button from "../ui/Button.svelte";
   import { Plus } from "lucide-svelte";
@@ -30,10 +31,12 @@
   let servers = $state<string[]>([]);
   let apps = $state<string[]>([]);
   let envs = $state<string[]>([]);
+  let catalog = $state<PermissionInfo[]>([]);
   const id = Math.random().toString(36).slice(2, 8);
 
   onMount(async () => {
-    const [s, a] = await Promise.allSettled([api.servers.list(), api.apps.list()]);
+    const [s, a, c] = await Promise.allSettled([api.servers.list(), api.apps.list(), api.roles.permissions()]);
+    if (c.status === "fulfilled") catalog = c.value;
     if (s.status === "fulfilled") servers = s.value.map((x) => x.name);
     if (a.status === "fulfilled") {
       apps = [...new Set(a.value.map((x) => x.environment.app))].sort();
@@ -48,9 +51,12 @@
       (kind === "env" ? /^[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*$/.test(target.trim()) : /^[A-Za-z0-9][\w.-]*$/.test(target.trim()))
   );
   let selected = $derived(roles.find((r) => r.name === role));
-  let narrowAdmin = $derived(
-    kind !== "global" && !!selected?.permissions.some((p) => ["users.manage", "keys.manage", "audit.view", "import.run", "dashboard.view"].includes(p))
+  // The role's permissions this scope can't reach: granted here, they do nothing
+  let inert = $derived(
+    catalog.filter((p) => selected?.permissions.includes(p.id) && !appliesAt(p, kind))
   );
+  const where = (p: PermissionInfo) =>
+    p.global_only ? "everywhere" : p.applies === "server" ? "on a node or everywhere" : p.applies === "app" ? "on an app or everywhere" : "more widely";
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -111,9 +117,10 @@
     {/if}
     <Button type="submit" size="sm" class="h-9" disabled={busy || !valid}><Plus /> {label}</Button>
   </div>
-  {#if narrowAdmin}
+  {#if inert.length}
     <p class="text-[12.5px] text-warning">
-      {role} includes administration permissions (access, keys, audit log); those only apply when granted everywhere.
+      On {kind === "server" ? "a node" : kind === "app" ? "an app" : "an environment"}, part of {role} does nothing:
+      {inert.map((p) => `${p.label} (only ${where(p)})`).join(", ")}.
     </p>
   {/if}
 </form>

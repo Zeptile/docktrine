@@ -13,8 +13,9 @@ A permission allows one kind of action.
 
 | Permission | Allows |
 | --- | --- |
-| `apps.view` | See environments, deploy history, logs, secret names and backups |
+| `apps.view` | See environments, deploy history, logs, secret names and backups. Environment values in specs and compose files show as `••••••` without `apps.deploy`. |
 | `apps.deploy` | Deploy, launch, roll back and update environments |
+| `apps.deploy_host` | Also deploy what reaches the node or other apps. See [Host access](#host-access). |
 | `apps.destroy` | Remove an environment, its containers and its routes |
 | `secrets.write` | Set and delete secret values. Nobody can read a value back. |
 | `backups.manage` | Take, restore and delete volume backups |
@@ -37,6 +38,33 @@ A permission allows one kind of action.
 The last five are **administrative**. They only count in a grant that
 applies everywhere; a narrower grant ignores them.
 
+Some permissions are checked on something a scope may not reach.
+`containers.create` and the `servers.*` permissions are checked on a node, so
+a grant on an app or environment doesn't give them. `registry.*` is checked
+on an app, so a grant on a node or an environment doesn't give it. The grant
+form warns when part of a role does nothing where it's granted.
+
+### Host access
+
+A deploy needs `apps.deploy_host` on top of `apps.deploy` when it reaches
+past its own containers and volumes:
+
+- a setup command, which runs with the node's Docker socket;
+- an image deploy's volume that is a host path, or a named volume another
+  environment owns;
+- in a compose file: `privileged`, host or another container's namespaces
+  (`network_mode`, `pid`, `ipc`, `uts`, `userns_mode`, `cgroup: host`),
+  `cap_add`, `devices`, `security_opt`, `sysctls`, `volumes_from`, bind
+  mounts outside a Git stack's own files (any bind mount in an inline compose
+  file), configs or secrets read from such paths, volumes that aren't the
+  environment's own, and its own `traefik.*` or `docktrine.*` labels.
+
+Any of these is as good as a root shell on the node, or another app's data or
+hostnames. Admins have it; deployers don't, so a deployer scoped to an app
+stays within that app. Rollbacks, updates, restores that redeploy, and
+Portainer imports are checked the same way. A refused deploy says what it
+asked for.
+
 ## Roles
 
 A role is a named set of permissions. Docktrine has three built-in roles,
@@ -45,7 +73,7 @@ which can't be changed:
 | Role | Permissions |
 | --- | --- |
 | viewer | `apps.view`, `containers.view`, `servers.view`, `registry.pull` |
-| deployer | Everything a viewer has, plus `apps.deploy`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push` |
+| deployer | Everything a viewer has, plus `apps.deploy`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push` (not `apps.deploy_host`) |
 | admin | Every permission |
 
 Under **Access → Roles** you can make your own roles, such as a
@@ -68,8 +96,14 @@ resource: their own grants, or the grants of any team they are in. Grants
 only add access. Nothing takes it away.
 
 Docktrine tells a container's app and environment apart by the
-`docktrine.app` and `docktrine.env` labels it sets on deploy. Containers
+`docktrine.app` and `docktrine.env` labels it sets on deploy. Containers an
+environment took over as they ran, such as a Portainer import, belong to it
+by their IDs and compose project until a deploy replaces them. Containers
 started some other way belong only to their node.
+
+Two environments can't run as the same compose project: `shop` / `prod-db`
+and `shop-prod` / `db` would both be `shop-prod-db`, so the second deploy is
+refused.
 
 Things you can't see are hidden, not just locked. Someone with `deployer`
 on `app:shop` sees only shop's environments and containers in the lists.

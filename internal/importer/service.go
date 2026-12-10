@@ -284,6 +284,9 @@ type Run struct {
 	StartedAt  time.Time  `json:"started_at"`
 	FinishedAt *time.Time `json:"finished_at,omitempty"`
 	SkipBackup bool       `json:"skip_backup"`
+	// Whoever started it holds apps.deploy_host everywhere, so redeploys
+	// may use host access
+	HostAccess bool       `json:"host_access"`
 	Items      []*RunItem `json:"items"`
 }
 
@@ -319,7 +322,7 @@ type RunItem struct {
 
 // Apply checks the selections against the plan and starts taking them
 // over, one after another, in the background.
-func (s *Service) Apply(req ApplyRequest, createdBy string) (*Run, error) {
+func (s *Service) Apply(req ApplyRequest, createdBy string, hostAccess bool) (*Run, error) {
 	plan, err := s.Plan(req.PlanID)
 	if err != nil {
 		return nil, err
@@ -334,7 +337,7 @@ func (s *Service) Apply(req ApplyRequest, createdBy string) (*Run, error) {
 
 	run := &Run{
 		ID: newID(), PlanID: plan.ID, Source: plan.Source.URL, Status: RunRunning,
-		CreatedBy: createdBy, StartedAt: time.Now().UTC(), SkipBackup: req.SkipBackup,
+		CreatedBy: createdBy, StartedAt: time.Now().UTC(), SkipBackup: req.SkipBackup, HostAccess: hostAccess,
 	}
 	names := map[string]bool{}
 	for _, sel := range req.Items {
@@ -563,7 +566,7 @@ func (s *Service) applyItem(run *Run, plan *Plan, it *RunItem, log itemLog) erro
 
 	set(ItemDeploying)
 	redeploy := *item.Spec
-	d, err := s.deployer.Start(&redeploy, run.CreatedBy+" (import from Portainer)")
+	d, err := s.deployer.Start(&redeploy, run.CreatedBy+" (import from Portainer)", run.HostAccess)
 	if err != nil {
 		return fmt.Errorf("redeploying: %w", err)
 	}

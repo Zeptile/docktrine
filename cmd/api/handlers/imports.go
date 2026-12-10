@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/importer"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/gofiber/fiber/v2"
@@ -67,7 +68,7 @@ func (h *Handler) ApplyImport(c *fiber.Ctx) error {
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
-	run, err := h.importer.Apply(req, createdBy(c))
+	run, err := h.importer.Apply(req, createdBy(c), middleware.GetPrincipal(c).CanGlobally(access.AppsDeployHost))
 	if err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}

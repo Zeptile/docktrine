@@ -96,11 +96,16 @@ func (d *Deployer) Config() Config {
 
 // Start records a deployment and runs it in the background. Progress is
 // appended to the deployment's log, which clients poll.
-func (d *Deployer) Start(spec *manifest.Spec, createdBy string) (*database.Deployment, error) {
-	return d.start(spec, createdBy, startOptions{})
+// hostAccess says whether whoever deploys holds apps.deploy_host on it;
+// without it, a deploy that reaches past its own containers and volumes is
+// refused (see hostaccess.go).
+func (d *Deployer) Start(spec *manifest.Spec, createdBy string, hostAccess bool) (*database.Deployment, error) {
+	return d.start(spec, createdBy, startOptions{hostAccess: hostAccess})
 }
 
 type startOptions struct {
+	// The deployer may use host access
+	hostAccess bool
 	// Redeploying what a restored backup was taken with: the data is
 	// already what the deployment expects
 	skipBackup bool
@@ -111,6 +116,12 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 		return nil, err
 	}
 	if _, err := d.db.ResolveServer(spec.Node); err != nil {
+		return nil, err
+	}
+	if reasons := specHostAccess(spec); len(reasons) > 0 && !opts.hostAccess {
+		return nil, hostAccessError(reasons)
+	}
+	if err := d.projectFree(spec); err != nil {
 		return nil, err
 	}
 
@@ -144,7 +155,7 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 
 // Rollback redeploys the spec of an earlier deployment, by default the last
 // successful one before the current deployment.
-func (d *Deployer) Rollback(env *database.Environment, toID int64, createdBy string) (*database.Deployment, error) {
+func (d *Deployer) Rollback(env *database.Environment, toID int64, createdBy string, hostAccess bool) (*database.Deployment, error) {
 	var target *database.Deployment
 
 	if toID != 0 {
@@ -174,7 +185,7 @@ func (d *Deployer) Rollback(env *database.Environment, toID int64, createdBy str
 		}
 	}
 
-	return d.Start(target.Spec, createdBy+fmt.Sprintf(" (rollback to #%d)", target.ID))
+	return d.Start(target.Spec, createdBy+fmt.Sprintf(" (rollback to #%d)", target.ID), hostAccess)
 }
 
 type deployLog struct {
@@ -234,7 +245,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption}
+	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess}
 	log.Printf("Deploying %s/%s to %s", spec.App, spec.Environment, server.Name)
 
 	if spec.Compose != "" || spec.Source != nil {
@@ -278,6 +289,8 @@ type target struct {
 	// What the environment took over in place, if anything: its project
 	// name and volumes stay as they were
 	adoption *database.Adoption
+	// Whoever deploys may use host access
+	hostAccess bool
 }
 
 // backupPolicy is when this deploy backs up first.
@@ -533,4 +546,30 @@ func (d *Deployer) reapPreviews() {
 			logger.Error(err, fmt.Sprintf("Failed to destroy preview %s/%s", env.App, env.Name))
 		}
 	}
+}
+
+// projectFree refuses a deploy whose compose project, which names its
+// containers and volumes, is another environment's: "shop" / "prod-db" and
+// "shop-prod" / "db" would both be shop-prod-db, and each deploy would take
+// over the other's containers.
+func (d *Deployer) projectFree(spec *manifest.Spec) error {
+	envs, err := d.db.ListEnvironments()
+	if err != nil {
+		return err
+	}
+	project := strings.ToLower(newWorkload(spec.App, spec.Environment, nil).project)
+	for i := range envs {
+		e := &envs[i]
+		if e.App == spec.App && e.Name == spec.Environment {
+			// Its own project, adopted or not
+			return nil
+		}
+	}
+	for i := range envs {
+		e := &envs[i]
+		if strings.ToLower(workloadOf(e).project) == project {
+			return fmt.Errorf("%s/%s would run as %s, which %s/%s already runs as; pick another app or environment name", spec.App, spec.Environment, project, e.App, e.Name)
+		}
+	}
+	return nil
 }

@@ -72,10 +72,16 @@ func (h *Handler) ListContainers(c *fiber.Ctx) error {
 		})
 	}
 	// Only the containers this principal may see
+	// Only the containers this principal may see, each with the app and
+	// environment it belongs to, so the UI offers what grants allow
 	p := middleware.GetPrincipal(c)
+	adopted := h.adoptedOn(server.Name)
 	visible := []fiber.Map{}
 	for _, ct := range containers {
-		if p.Can(access.ContainersView, containerResource(server.Name, ct["labels"])) {
+		id, _ := ct["id"].(string)
+		r := containerOwner(server.Name, id, labelMap(ct["labels"]), adopted)
+		if p.Can(access.ContainersView, r) {
+			ct["app"], ct["env"] = r.App, r.Env
 			visible = append(visible, ct)
 		}
 	}

@@ -92,10 +92,10 @@ func (h *Handler) CreateDeployment(c *fiber.Ctx) error {
 		return forbidden(c, access.AppsDeploy, envResource(existing))
 	}
 
-	dep, err := h.deployer.Start(&spec, createdBy(c))
+	dep, err := h.deployer.Start(&spec, createdBy(c), p.Can(access.AppsDeployHost, target))
 	if err != nil {
 		logger.Warn(fmt.Sprintf("Deployment of %s/%s rejected: %v", spec.App, spec.Environment, err))
-		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		return deployRefused(c, err)
 	}
 	return c.Status(202).JSON(dep)
 }
@@ -110,33 +110,35 @@ func (h *Handler) CreateDeployment(c *fiber.Ctx) error {
 func (h *Handler) ListDeployments(c *fiber.Ctx) error {
 	limit := c.QueryInt("limit", 50)
 	p := middleware.GetPrincipal(c)
-	if p.CanGlobally(access.AppsView) {
-		deployments, err := h.db.ListDeployments(0, limit)
-		if err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
-		}
-		return c.JSON(deployments)
-	}
-
-	// Scoped access: keep the environments this principal can see
 	envs, err := h.db.ListEnvironments()
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
-	visible := map[int64]bool{}
+	resources := map[int64]access.Resource{}
 	for i := range envs {
-		if p.Can(access.AppsView, envResource(&envs[i])) {
-			visible[envs[i].ID] = true
-		}
+		resources[envs[i].ID] = envResource(&envs[i])
 	}
-	all, err := h.db.ListDeployments(0, 2000)
+	// Deployments of an environment since destroyed are only an admin's
+	resourceOf := func(d database.Deployment) access.Resource {
+		if r, ok := resources[d.EnvironmentID]; ok {
+			return r
+		}
+		return access.Resource{App: d.App, Env: d.Environment}
+	}
+
+	fetch := limit
+	if !p.CanGlobally(access.AppsView) {
+		fetch = 2000
+	}
+	all, err := h.db.ListDeployments(0, fetch)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	deployments := []database.Deployment{}
 	for _, d := range all {
-		if visible[d.EnvironmentID] && len(deployments) < limit {
-			deployments = append(deployments, d)
+		r := resourceOf(d)
+		if p.Can(access.AppsView, r) && len(deployments) < limit {
+			deployments = append(deployments, forReader(p, r, d))
 		}
 	}
 	return c.JSON(deployments)
@@ -166,10 +168,11 @@ func (h *Handler) GetDeployment(c *fiber.Ctx) error {
 	if env, err := h.db.GetEnvironment(dep.App, dep.Environment); err == nil && env != nil {
 		r = envResource(env)
 	}
-	if !middleware.GetPrincipal(c).Can(access.AppsView, r) {
+	p := middleware.GetPrincipal(c)
+	if !p.Can(access.AppsView, r) {
 		return c.Status(404).JSON(fiber.Map{"error": "deployment not found"})
 	}
-	return c.JSON(dep)
+	return c.JSON(forReader(p, r, *dep))
 }
 
 // How many past deployments each environment in the app list carries
@@ -217,12 +220,12 @@ func (h *Handler) ListApps(c *fiber.Ctx) error {
 		}
 		item := fiber.Map{"environment": env, "history": history}
 		if len(recent) > 0 {
-			item["latest_deployment"] = recent[0]
+			item["latest_deployment"] = forReader(p, envResource(env), recent[0])
 		}
 		if env.CurrentDeploymentID != nil {
 			if current, err := h.db.GetDeployment(*env.CurrentDeploymentID); err == nil && current != nil {
 				current.Log = ""
-				item["current_deployment"] = current
+				item["current_deployment"] = forReader(p, envResource(env), *current)
 				if deploy.UpdatesCheckable(env, current.Spec) {
 					if notice := deploy.UpdateNotice(env, checks[env.ID], current.Spec); notice != nil {
 						item["update"] = notice
@@ -264,6 +267,10 @@ func (h *Handler) GetAppEnvironment(c *fiber.Ctx) error {
 		domains = append(domains, host.Domain)
 	}
 
+	p := middleware.GetPrincipal(c)
+	for i := range deployments {
+		deployments[i] = forReader(p, envResource(env), deployments[i])
+	}
 	result := fiber.Map{
 		"environment": env,
 		"deployments": deployments,
@@ -370,9 +377,9 @@ func (h *Handler) RollbackEnvironment(c *fiber.Ctx) error {
 		}
 	}
 
-	dep, err := h.deployer.Rollback(env, body.DeploymentID, createdBy(c))
+	dep, err := h.deployer.Rollback(env, body.DeploymentID, createdBy(c), hostAccessOn(c, env))
 	if err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		return deployRefused(c, err)
 	}
 	return c.Status(202).JSON(dep)
 }

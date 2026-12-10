@@ -114,16 +114,12 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		}
 	}
 
-	if err := ensureNetworkOn(ctx, t); err != nil {
-		return err
-	}
-
-	base := []string{"compose",
+	own := []string{"compose",
 		"--project-name", t.project(),
 		"--project-directory", projectDir,
 		"-f", composePath,
-		"-f", filepath.Join(work, "docktrine.override.yml"),
 	}
+	base := append(append([]string{}, own...), "-f", filepath.Join(work, "docktrine.override.yml"))
 	environ := append(os.Environ(),
 		"DOCKER_HOST="+t.server.Host,
 		"DOCKER_CONFIG="+filepath.Join(work, "config"),
@@ -134,6 +130,25 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		return err
 	}
 	defer cli.Close()
+
+	// Before anything on the node changes
+	if !t.hostAccess {
+		stackRoot := ""
+		if t.spec.Source != nil {
+			stackRoot = root
+		}
+		reasons, err := composeHostAccessOf(ctx, cli, t, environ, own, stackRoot)
+		if err != nil {
+			return err
+		}
+		if reasons = append(specHostAccess(t.spec), reasons...); len(reasons) > 0 {
+			return hostAccessError(reasons)
+		}
+	}
+
+	if err := ensureNetworkOn(ctx, t); err != nil {
+		return err
+	}
 
 	// A backup, when this deploy calls for one, comes before anything on
 	// the node changes, the stack's files included

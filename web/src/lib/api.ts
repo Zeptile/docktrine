@@ -33,6 +33,10 @@ let memoryKey: string | null = auth.getKey();
 
 export interface Container {
   id: string;
+  // The app and environment it belongs to, from its labels or, for one an
+  // environment took over as it ran, from that environment; empty if none
+  app?: string;
+  env?: string;
   // Docker's name, with a leading slash
   name: string;
   image: string;

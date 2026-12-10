@@ -70,9 +70,9 @@ func (h *Handler) UpdateEnvironment(c *fiber.Ctx) error {
 	if env == nil {
 		return err
 	}
-	dep, err := h.deployer.Update(env, createdBy(c))
+	dep, err := h.deployer.Update(env, createdBy(c), hostAccessOn(c, env))
 	if err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		return deployRefused(c, err)
 	}
 	return c.Status(202).JSON(dep)
 }
