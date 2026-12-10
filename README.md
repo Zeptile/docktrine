@@ -161,6 +161,7 @@ reload, see [Development](docs/development.md).
 | --- | --- |
 | [docktrine.yaml](docs/manifest.md) | Every field, images, Compose apps, previews, secrets |
 | [Launching apps](docs/launching.md) | Known apps, Git stacks, preflight checks, setup commands, updates |
+| [Dashboard](docs/dashboard.md) | What needs attention, server usage history and disk projections |
 | [Operations](docs/operations.md) | How deploys work, backups and restores, shells |
 | [Importing from Portainer](docs/import-portainer.md) | Taking over Portainer's stacks and containers, data included |
 | [CLI reference](docs/cli.md) | Commands and their main flags |
