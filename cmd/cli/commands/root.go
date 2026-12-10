@@ -72,6 +72,7 @@ Then, in a repo:
 )
 
 func Execute() error {
+	removeOldBinary()
 	return rootCmd.Execute()
 }
 

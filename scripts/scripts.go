@@ -1,4 +1,4 @@
-// Package scripts holds shell scripts Docktrine serves.
+// Package scripts holds the install scripts Docktrine serves.
 package scripts
 
 import _ "embed"
@@ -14,3 +14,9 @@ var InstallNode string
 //
 //go:embed install-cli.sh
 var InstallCLI string
+
+// InstallCLIWindows installs the docktrine CLI on Windows; see
+// install-cli.ps1. Served at /cli.ps1 with the server's URL filled in.
+//
+//go:embed install-cli.ps1
+var InstallCLIWindows string

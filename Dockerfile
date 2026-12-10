@@ -33,11 +33,11 @@ ARG VERSION=dev
 ARG COMMIT=
 
 # Same targets as `./build.sh cli`
-RUN for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64; do \
-        os=${target%/*}; arch=${target#*/}; \
+RUN for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do \
+        os=${target%/*}; arch=${target#*/}; ext=""; [ "$os" = windows ] && ext=".exe"; \
         CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
             -ldflags="-s -w -X github.com/Zeptile/docktrine/internal/version.Version=${VERSION} -X github.com/Zeptile/docktrine/internal/version.Commit=${COMMIT}" \
-            -o /cli/docktrine-$os-$arch ./cmd/cli || exit 1; \
+            -o /cli/docktrine-$os-$arch$ext ./cmd/cli || exit 1; \
     done
 
 FROM golang:1.23-alpine AS builder
