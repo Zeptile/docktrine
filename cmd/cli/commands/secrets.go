@@ -28,7 +28,7 @@ func secretScope(cmd *cobra.Command, env string) (string, string, error) {
 func init() {
 	secretsCmd := &cobra.Command{
 		Use:   "secrets",
-		Short: "Manage environment secrets (values are stored encrypted on the server)",
+		Short: "Manage environment secrets (values are stored encrypted by Docktrine)",
 		Long: `Secrets are injected as environment variables on the next deploy.
 Secrets set on "preview" are shared by every preview of the app.`,
 	}

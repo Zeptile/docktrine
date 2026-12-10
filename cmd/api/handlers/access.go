@@ -120,7 +120,7 @@ func (h *Handler) ServerVisible(c *fiber.Ctx) error {
 	if !canSeeServer(middleware.GetPrincipal(c), c.Params("name")) {
 		c.Locals("audit_permission", string(access.ServersView))
 		return c.Status(403).JSON(fiber.Map{
-			"error":      fmt.Sprintf("You need the %q permission on server %s", access.ServersView, c.Params("name")),
+			"error":      fmt.Sprintf("You need the %q permission on node %s", access.ServersView, c.Params("name")),
 			"permission": access.ServersView,
 		})
 	}

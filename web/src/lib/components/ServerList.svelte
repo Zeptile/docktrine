@@ -49,7 +49,7 @@
       servers.forEach((s) => checkHealth(s.name));
       loadJoins();
     } catch (e) {
-      error = e instanceof ApiError ? e.message : "Couldn't load servers";
+      error = e instanceof ApiError ? e.message : "Couldn't load nodes";
     } finally {
       loading = false;
     }
@@ -110,7 +110,7 @@
       newServer = blankServer();
       await loadServers();
     } catch (e) {
-      error = e instanceof ApiError ? e.message : "Couldn't add the server";
+      error = e instanceof ApiError ? e.message : "Couldn't add the node";
     }
   }
 
@@ -118,7 +118,7 @@
     const ok = await confirmAction({
       title: `Remove ${name}?`,
       message: `Docktrine forgets ${name}. Nothing on the node itself is stopped or deleted, and you can add it back later.`,
-      confirmLabel: "Remove server",
+      confirmLabel: "Remove node",
       danger: true,
     });
     if (!ok) return;
@@ -128,7 +128,7 @@
       toast(`${name} removed`);
       await loadServers();
     } catch (e) {
-      error = e instanceof ApiError ? e.message : "Couldn't remove the server";
+      error = e instanceof ApiError ? e.message : "Couldn't remove the node";
     }
   }
 
@@ -216,8 +216,8 @@
 <div class="space-y-8">
   <div class="flex flex-wrap items-end justify-between gap-4">
     <div>
-      <h1 class="page-title">Servers</h1>
-      <p class="text-muted-foreground mt-1.5">The nodes apps deploy to, reached over SSH.</p>
+      <h1 class="page-title">Nodes</h1>
+      <p class="text-muted-foreground mt-1.5">The compute nodes your apps run on: the machines that host their containers, reached over SSH.</p>
     </div>
     <div class="flex items-center gap-2">
       <Button variant="ghost" size="icon" onclick={loadServers} disabled={loading} title="Refresh" aria-label="Refresh">
@@ -225,7 +225,7 @@
       </Button>
       {#if !showCreateForm && !showJoin && $canEverywhere("servers.manage")}
         <Button onclick={startAdding}>
-          <Plus /> Add server
+          <Plus /> Add node
         </Button>
       {/if}
     </div>
@@ -285,7 +285,7 @@
         class="p-6 flex-1 min-w-0 space-y-5"
       >
         <div>
-          <h2 class="text-lg font-semibold">Add a server by its Docker host</h2>
+          <h2 class="text-lg font-semibold">Add a node by its Docker host</h2>
           <p class="text-sm text-muted-foreground mt-1 max-w-2xl">
             For a machine that already has Docker and an SSH user that accepts Docktrine's key, listed
             in Docktrine's known_hosts.
@@ -338,18 +338,18 @@
           >
             Cancel
           </Button>
-          <Button type="submit">Add server</Button>
+          <Button type="submit">Add node</Button>
         </div>
       </form>
     </div>
   {/if}
 
   {#if !loaded && loading}
-    <Loading label="Loading servers" />
+    <Loading label="Loading nodes" />
   {:else if loaded && servers.length === 0 && !showCreateForm && !showJoin}
     <div>
-      <p class="text-muted-foreground mb-4">No servers yet. Add the first node apps will deploy to.</p>
-      {#if $canEverywhere("servers.manage")}<Button onclick={startAdding}><Plus /> Add server</Button>{/if}
+      <p class="text-muted-foreground mb-4">No nodes yet. Add the first compute node your apps will run on.</p>
+      {#if $canEverywhere("servers.manage")}<Button onclick={startAdding}><Plus /> Add node</Button>{/if}
     </div>
   {:else}
     <div class="space-y-6">
@@ -477,7 +477,7 @@
                   class="text-destructive hover:text-destructive hover:bg-destructive/10"
                   onclick={() => deleteServer(server.name)}
                 >
-                  <Trash2 /> Remove server
+                  <Trash2 /> Remove node
                 </Button>
                 <div class="flex gap-2">
                   <Button type="button" variant="outline" onclick={() => (panel[server.name] = null)}>Cancel</Button>

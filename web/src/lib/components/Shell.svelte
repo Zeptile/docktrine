@@ -35,8 +35,8 @@
 
 <div class="flex flex-wrap items-end justify-between gap-4 mb-5">
   <div class="min-w-0">
-    <a href={container ? "#/containers" : "#/servers"} class="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5">
-      <ArrowLeft class="w-3.5 h-3.5" /> {container ? "Containers" : "Servers"}
+    <a href={container ? "#/containers" : "#/nodes"} class="text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1.5">
+      <ArrowLeft class="w-3.5 h-3.5" /> {container ? "Containers" : "Nodes"}
     </a>
     <h1 class="page-title mt-1 truncate">
       {#if container}Shell in <span class="engraved">{name ?? container.slice(0, 12)}</span>{:else}Shell on <span class="engraved">{server}</span>{/if}

@@ -183,7 +183,7 @@ func printPlan(plan *importer.Plan, rename map[string][2]string, noHosts []strin
 	fmt.Printf("Portainer %s at %s\n\n", plan.Source.Version, plan.Source.URL)
 	for _, e := range plan.Endpoints {
 		if e.Server != "" {
-			fmt.Printf("Environment %q (%s) is the server %s, by %s.\n", e.Name, e.Type, e.Server, e.MatchedBy)
+			fmt.Printf("Environment %q (%s) is the node %s, by %s.\n", e.Name, e.Type, e.Server, e.MatchedBy)
 		} else {
 			fmt.Printf("Environment %q (%s) can't be imported: %s\n", e.Name, e.Type, e.Problem)
 		}

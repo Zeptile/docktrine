@@ -176,7 +176,7 @@
         {:else}
           <p class="hint">
             {#if publicUrl && baseUrl.trim() === publicUrl}From <code>DOCKTRINE_URL</code>.
-            {:else if !publicUrl && baseUrl.trim() === window.location.origin}This page's address. Set <code>DOCKTRINE_URL</code> on the server to fill it in for everyone.{/if}
+            {:else if !publicUrl && baseUrl.trim() === window.location.origin}This page's address. Set <code>DOCKTRINE_URL</code> on the Docktrine server to fill it in for everyone.{/if}
             The node downloads the installer from here.
           </p>
         {/if}

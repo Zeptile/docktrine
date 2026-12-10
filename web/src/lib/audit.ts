@@ -49,7 +49,7 @@ const verbs: Record<string, string> = {
   "shell.container_close": "closed a shell in",
   "shell.node_open": "opened a root shell on",
   "shell.node_close": "closed a root shell on",
-  "server.create": "added a server",
+  "server.create": "added a node",
   "server.update": "changed",
   "server.delete": "removed",
   "server.ingress_install": "installed the ingress on",
@@ -78,7 +78,7 @@ export const categories = [
   { id: "backup.", label: "Backups" },
   { id: "container.", label: "Containers" },
   { id: "shell.", label: "Shells" },
-  { id: "server.", label: "Servers" },
+  { id: "server.", label: "Nodes" },
   { id: "audit.", label: "Audit log" },
 ];
 

@@ -21,11 +21,11 @@ A permission allows one kind of action.
 | `backups.manage` | Take, restore and delete volume backups |
 | `containers.view` | See containers and their details |
 | `containers.control` | Start, stop and restart containers |
-| `containers.create` | Run any container on a server |
+| `containers.create` | Run any container on a node |
 | `containers.shell` | Open a shell inside a container |
-| `servers.view` | See servers and their health |
-| `servers.manage` | Edit and remove servers, install the ingress, prune images |
-| `servers.shell` | Open a root shell on the server itself |
+| `servers.view` | See nodes and their health |
+| `servers.manage` | Edit and remove nodes, install the ingress, prune images |
+| `servers.shell` | Open a root shell on the node itself |
 | `registry.pull` | See images in the [built-in registry](server.md#built-in-registry) and pull them |
 | `registry.push` | Push images to the built-in registry |
 | `registry.delete` | Delete tags from the built-in registry; granted everywhere, also free unused space |
@@ -33,7 +33,7 @@ A permission allows one kind of action.
 | `keys.manage` | See and revoke everyone's API keys |
 | `audit.view` | Search and export the whole audit log |
 | `import.run` | [Import from Portainer](import-portainer.md): read it, and take over and redeploy what it runs |
-| `dashboard.view` | The [dashboard](dashboard.md): every server's usage history, deploys, backups and sign-ins |
+| `dashboard.view` | The [dashboard](dashboard.md): every node's usage history, deploys, backups and sign-ins |
 
 The last five are **administrative**. They only count in a grant that
 applies everywhere; a narrower grant ignores them.
@@ -87,8 +87,8 @@ A grant gives one role to one person or team, on a scope:
 | Scope | Written as | Covers |
 | --- | --- | --- |
 | Everywhere | `*` | Everything |
-| A server | `server:<name>` | The server, and every app and container running on it |
-| An app | `app:<app>` | Every environment of the app, on any server, and its images in the built-in registry (`<app>` and `<app>/...`) |
+| A node | `node:<name>` (or the older `server:<name>`) | The node, and every app and container running on it |
+| An app | `app:<app>` | Every environment of the app, on any node, and its images in the built-in registry (`<app>` and `<app>/...`) |
 | An environment | `env:<app>/<environment>` | That one environment |
 
 A person can do something if any of their grants allows it on that
@@ -99,7 +99,7 @@ Docktrine tells a container's app and environment apart by the
 `docktrine.app` and `docktrine.env` labels it sets on deploy. Containers an
 environment took over as they ran, such as a Portainer import, belong to it
 by their IDs and compose project until a deploy replaces them. Containers
-started some other way belong only to their server.
+started some other way belong only to their node.
 
 Two environments can't run as the same compose project: `shop` / `prod-db`
 and `shop-prod` / `db` would both be `shop-prod-db`, so the second deploy is
@@ -108,8 +108,8 @@ refused.
 Things you can't see are hidden, not just locked. Someone with `deployer`
 on `app:shop` sees only shop's environments and containers in the lists.
 
-> A person scoped to an app or environment can deploy it to any server.
-> To keep work on one machine, grant on that server instead.
+> A person scoped to an app or environment can deploy it to any node.
+> To keep work on one machine, grant on that node instead.
 
 ## Teams
 
@@ -158,7 +158,7 @@ The log records:
   accounts.
 - **Refusals.** Every request turned down for lack of a permission, with the
   permission that was missing. Reads are only logged when they are refused.
-- **Shells.** When a container or server shell opens and closes, who opened
+- **Shells.** When a container or node shell opens and closes, who opened
   it, and how long it lasted.
 
 Each entry records who acted, how they connected (session, key name or

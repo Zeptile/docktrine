@@ -18,10 +18,10 @@ build:
 
 environments:
   dev:
-    node: onsite               # a server name in Docktrine
+    node: onsite               # a node name in Docktrine
     hostnames: [invoicer.dev.example.com]
     port: 8080                 # container port the hostnames route to
-    publish: ["8080:8080"]     # also reachable on the server itself
+    publish: ["8080:8080"]     # also reachable on the node itself
     env:
       LOG_LEVEL: debug
 
@@ -44,10 +44,10 @@ environments:
 
 | Field | Meaning |
 | --- | --- |
-| `node` | The server the environment runs on. Required. |
+| `node` | The node (compute machine) the environment runs on. Required. |
 | `hostnames` | Public hostnames. Requires `port`, or `expose` for compose apps. |
 | `port` | The port the app listens on inside the container. |
-| `publish` | Ports to open on the server, as `[address:]hostPort:containerPort[/udp]`, to reach the app without a hostname. See [Publishing ports](#publishing-ports). Not available for previews. |
+| `publish` | Ports to open on the node, as `[address:]hostPort:containerPort[/udp]`, to reach the app without a hostname. See [Publishing ports](#publishing-ports). Not available for previews. |
 | `env` | Plain environment variables, committed with the repository. |
 | `secrets` | Names of secrets to inject as environment variables. Values live in Docktrine, never in the repository. Only the names listed here are injected. |
 | `volumes` | `name:/path` creates a named volume scoped to the environment (`data` becomes `invoicer-prod-data`) and keeps it across deploys. `/host/path:/path` bind-mounts a directory on the node. |
@@ -62,10 +62,10 @@ Paths in the file, such as the build context and compose file, are relative to
 ## Publishing ports
 
 `publish: ["8080:80"]` makes the container's port 80 reachable at port 8080 of
-the server, which is handy for trying an app before it gets a hostname.
+the node, which is handy for trying an app before it gets a hostname.
 
-- Anyone who can reach the server can use the port, and Docker's rules bypass
-  firewalls like `ufw`. `127.0.0.1:8080:80` keeps it to the server itself.
+- Anyone who can reach the node can use the port, and Docker's rules bypass
+  firewalls like `ufw`. `127.0.0.1:8080:80` keeps it to the node itself.
 - Only one container can hold a port. For images, a redeploy therefore stops
   the old container before starting the new one, so there is a short outage;
   if the new one fails, the old one is started again.
@@ -135,7 +135,7 @@ docktrine secrets list prod
 docktrine secrets unset prod STRIPE_KEY
 ```
 
-Values are encrypted with AES-256-GCM on the server and are never shown
+Values are encrypted with AES-256-GCM by Docktrine and are never shown
 again. `list` shows names only. Changes take effect on the next deploy. A
 deploy that needs a secret which isn't set fails immediately, before touching
 the running version. The Secrets tab of an environment in the UI flags any

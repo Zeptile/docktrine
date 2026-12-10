@@ -15,18 +15,18 @@ import (
 )
 
 // ListServers godoc
-// @Summary List all servers
-// @Description Get a list of all Docker servers
-// @Tags servers
+// @Summary List all nodes
+// @Description Get a list of all nodes, the compute machines apps run on
+// @Tags nodes
 // @Accept json
 // @Produce json
 // @Success 200 {array} database.Server
 // @Failure 500 {object} interface{}
-// @Router /servers [get]
+// @Router /nodes [get]
 func (h *Handler) ListServers(c *fiber.Ctx) error {
 	servers, err := h.db.GetServers()
 	if err != nil {
-		logger.Error(err, "Failed to list servers")
+		logger.Error(err, "Failed to list nodes")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	p := middleware.GetPrincipal(c)
@@ -40,40 +40,40 @@ func (h *Handler) ListServers(c *fiber.Ctx) error {
 }
 
 // GetServer godoc
-// @Summary Get server details
-// @Description Get details of a specific server by name
-// @Tags servers
+// @Summary Get node details
+// @Description Get details of a specific node by name
+// @Tags nodes
 // @Accept json
 // @Produce json
-// @Param name path string true "Server name"
+// @Param name path string true "Node name"
 // @Success 200 {object} database.Server
 // @Failure 404 {object} interface{}
 // @Failure 500 {object} interface{}
-// @Router /servers/{name} [get]
+// @Router /nodes/{name} [get]
 func (h *Handler) GetServer(c *fiber.Ctx) error {
 	name := c.Params("name")
 	server, err := h.db.GetServerByName(name)
 	if err != nil {
-		logger.Error(err, "Failed to get server")
+		logger.Error(err, "Failed to get node")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	if server == nil {
-		return c.Status(404).JSON(fiber.Map{"error": "server not found"})
+		return c.Status(404).JSON(fiber.Map{"error": "node not found"})
 	}
 	return c.JSON(server)
 }
 
 // CreateServer godoc
-// @Summary Create a new server
-// @Description Create a new Docker server configuration
-// @Tags servers
+// @Summary Create a new node
+// @Description Create a new Docker node configuration
+// @Tags nodes
 // @Accept json
 // @Produce json
-// @Param server body database.Server true "Server configuration"
+// @Param node body database.Server true "Node configuration"
 // @Success 201 {object} database.Server
 // @Failure 400 {object} interface{}
 // @Failure 500 {object} interface{}
-// @Router /servers [post]
+// @Router /nodes [post]
 func (h *Handler) CreateServer(c *fiber.Ctx) error {
 	var server database.Server
 	if err := c.BodyParser(&server); err != nil {
@@ -87,15 +87,15 @@ func (h *Handler) CreateServer(c *fiber.Ctx) error {
 	// Check if server already exists
 	existing, err := h.db.GetServerByName(server.Name)
 	if err != nil {
-		logger.Error(err, "Failed to check server existence")
+		logger.Error(err, "Failed to check node existence")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	if existing != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "server with this name already exists"})
+		return c.Status(400).JSON(fiber.Map{"error": "node with this name already exists"})
 	}
 
 	if err := h.db.CreateServer(&server); err != nil {
-		logger.Error(err, "Failed to create server")
+		logger.Error(err, "Failed to create node")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 
@@ -103,46 +103,46 @@ func (h *Handler) CreateServer(c *fiber.Ctx) error {
 }
 
 // DeleteServer godoc
-// @Summary Delete a server
-// @Description Delete a server configuration by name
-// @Tags servers
+// @Summary Delete a node
+// @Description Delete a node configuration by name
+// @Tags nodes
 // @Accept json
 // @Produce json
-// @Param name path string true "Server name"
+// @Param name path string true "Node name"
 // @Success 200 {object} interface{}
 // @Failure 404 {object} interface{}
 // @Failure 500 {object} interface{}
-// @Router /servers/{name} [delete]
+// @Router /nodes/{name} [delete]
 func (h *Handler) DeleteServer(c *fiber.Ctx) error {
 	name := c.Params("name")
 
 	exists, err := h.db.GetServerByName(name)
 	if err != nil {
-		logger.Error(err, "Failed to check server existence")
+		logger.Error(err, "Failed to check node existence")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	if exists == nil {
-		return c.Status(404).JSON(fiber.Map{"error": "server not found"})
+		return c.Status(404).JSON(fiber.Map{"error": "node not found"})
 	}
 
 	if err := h.db.DeleteServer(name); err != nil {
-		logger.Error(err, "Failed to delete server")
+		logger.Error(err, "Failed to delete node")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 
-	return c.JSON(fiber.Map{"message": "server deleted successfully"})
+	return c.JSON(fiber.Map{"message": "node deleted successfully"})
 }
 
 // UpdateServer godoc
-// @Summary Update a server
+// @Summary Update a node
 // @Description Update host, description, default flag and ingress settings
-// @Tags servers
+// @Tags nodes
 // @Accept json
 // @Produce json
-// @Param name path string true "Server name"
-// @Param server body database.Server true "Server configuration"
+// @Param name path string true "Node name"
+// @Param node body database.Server true "Node configuration"
 // @Success 200 {object} database.Server
-// @Router /servers/{name} [put]
+// @Router /nodes/{name} [put]
 func (h *Handler) UpdateServer(c *fiber.Ctx) error {
 	name := c.Params("name")
 	server, err := h.db.GetServerByName(name)
@@ -150,7 +150,7 @@ func (h *Handler) UpdateServer(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	if server == nil {
-		return c.Status(404).JSON(fiber.Map{"error": "server not found"})
+		return c.Status(404).JSON(fiber.Map{"error": "node not found"})
 	}
 
 	if err := c.BodyParser(server); err != nil {
@@ -162,7 +162,7 @@ func (h *Handler) UpdateServer(c *fiber.Ctx) error {
 	}
 
 	if err := h.db.UpdateServer(server); err != nil {
-		logger.Error(err, "Failed to update server")
+		logger.Error(err, "Failed to update node")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	updated, err := h.db.GetServerByName(name)
@@ -175,12 +175,12 @@ func (h *Handler) UpdateServer(c *fiber.Ctx) error {
 // InstallIngress godoc
 // @Summary Install the node ingress
 // @Description (Re)create the Traefik container that routes gateway traffic to apps by hostname
-// @Tags servers
+// @Tags nodes
 // @Accept json
 // @Produce json
-// @Param name path string true "Server name"
+// @Param name path string true "Node name"
 // @Success 200 {object} interface{}
-// @Router /servers/{name}/ingress [post]
+// @Router /nodes/{name}/ingress [post]
 func (h *Handler) InstallIngress(c *fiber.Ctx) error {
 	server, err := h.db.ResolveServer(c.Params("name"))
 	if err != nil {
@@ -203,12 +203,12 @@ func (h *Handler) InstallIngress(c *fiber.Ctx) error {
 
 // ServerHealth godoc
 // @Summary Node health
-// @Description Docker daemon info and ingress status for a server
-// @Tags servers
+// @Description Docker daemon info and ingress status for a node
+// @Tags nodes
 // @Produce json
-// @Param name path string true "Server name"
+// @Param name path string true "Node name"
 // @Success 200 {object} interface{}
-// @Router /servers/{name}/health [get]
+// @Router /nodes/{name}/health [get]
 func (h *Handler) ServerHealth(c *fiber.Ctx) error {
 	server, err := h.db.ResolveServer(c.Params("name"))
 	if err != nil {
@@ -250,12 +250,12 @@ func (h *Handler) ServerHealth(c *fiber.Ctx) error {
 // PruneServer godoc
 // @Summary Prune unused images
 // @Description Remove dangling images, and with all=true every image not used by a container
-// @Tags servers
+// @Tags nodes
 // @Produce json
-// @Param name path string true "Server name"
+// @Param name path string true "Node name"
 // @Param all query bool false "Remove all unused images, not just dangling ones"
 // @Success 200 {object} interface{}
-// @Router /servers/{name}/prune [post]
+// @Router /nodes/{name}/prune [post]
 func (h *Handler) PruneServer(c *fiber.Ctx) error {
 	server, err := h.db.ResolveServer(c.Params("name"))
 	if err != nil {

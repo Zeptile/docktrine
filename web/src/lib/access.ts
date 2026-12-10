@@ -81,7 +81,7 @@ export function scopeString(s: Scope): string {
 export function scopeLabel(s: Scope): string {
   switch (s.kind) {
     case "server":
-      return `server ${s.server}`;
+      return `node ${s.server}`;
     case "app":
       return `app ${s.app}`;
     case "env":

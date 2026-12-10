@@ -61,7 +61,7 @@ func (h *Handler) sample(ctx context.Context) {
 
 	servers, err := h.db.GetServers()
 	if err != nil {
-		logger.Error(err, "Sampler: listing servers")
+		logger.Error(err, "Sampler: listing nodes")
 	}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
@@ -492,7 +492,7 @@ func attention(d *Dashboard, envs []database.Environment, latest map[int64]*data
 	for _, s := range d.Servers {
 		switch {
 		case s.Usage == nil && s.Error != "":
-			failed = append(failed, Attention{"failed", "server", s.Name, "can't be reached", s.Error, "#/servers"})
+			failed = append(failed, Attention{"failed", "server", s.Name, "can't be reached", s.Error, "#/nodes"})
 		case s.Usage == nil:
 		case s.Usage.DiskPercent() >= 90 || s.FillsAt != nil && s.FillsAt.Before(now.Add(14*24*time.Hour)):
 			sev := "warning"
@@ -503,14 +503,14 @@ func attention(d *Dashboard, envs []database.Environment, latest map[int64]*data
 			if s.FillsAt != nil {
 				detail = fmt.Sprintf("Growing about %s a day, so it fills in roughly %d days.", bytesText(s.GrowthPerDay), int(math.Ceil(s.FillsAt.Sub(now).Hours()/24)))
 			}
-			a := Attention{sev, "disk", s.Name, fmt.Sprintf("disk %.0f%% full", s.Usage.DiskPercent()), detail, "#/servers"}
+			a := Attention{sev, "disk", s.Name, fmt.Sprintf("disk %.0f%% full", s.Usage.DiskPercent()), detail, "#/nodes"}
 			if sev == "failed" {
 				failed = append(failed, a)
 			} else {
 				warn = append(warn, a)
 			}
 		case s.Usage.MemPercent() >= 95:
-			warn = append(warn, Attention{"warning", "memory", s.Name, fmt.Sprintf("memory %.0f%% used", s.Usage.MemPercent()), "", "#/servers"})
+			warn = append(warn, Attention{"warning", "memory", s.Name, fmt.Sprintf("memory %.0f%% used", s.Usage.MemPercent()), "", "#/nodes"})
 		}
 	}
 	for _, b := range d.Backups {

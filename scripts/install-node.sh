@@ -6,8 +6,8 @@
 # creates the user Docktrine signs in as, then connects the node to your
 # Docktrine server, which records it and starts its ingress.
 #
-# Get the command for a new node from Docktrine (Servers > Add server, or
-# `docktrine servers join`). It looks like:
+# Get the command for a new node from Docktrine (Nodes > Add node, or
+# `docktrine nodes join`). It looks like:
 #
 #   curl -fsSL https://docktrine.example.com/join/dkj_... | sudo bash
 #
@@ -32,7 +32,7 @@ Turns this machine into a Docktrine node.
 
 Options:
   --url URL         Your Docktrine server, e.g. https://docktrine.example.com
-  --token TOKEN     The join token (dkj_...) from Servers > Add server
+  --token TOKEN     The join token (dkj_...) from Nodes > Add node
   --address ADDR    Address Docktrine should reach this node at, if it can't
                     work it out (e.g. a private IP or a DNS name)
   --firewall-from ADDR
@@ -139,7 +139,7 @@ parse_args() {
 	if [ -z "$DOCKTRINE_URL" ] || [ -z "$JOIN_TOKEN" ]; then
 		usage >&2
 		die "Missing --url or --token." \
-			"Copy the full command from Docktrine: Servers > Add server."
+			"Copy the full command from Docktrine: Nodes > Add node."
 	fi
 }
 
@@ -196,7 +196,7 @@ fetch_join() {
 		case "$HTTP_STATUS" in
 		000 | 5*) die "Docktrine answered with an error (HTTP $HTTP_STATUS)." "${message:-Try again in a moment.}" ;;
 		*) die "${message:-This join command is not valid (HTTP $HTTP_STATUS).}" \
-			"Get a new one in Docktrine: Servers > Add server." ;;
+			"Get a new one in Docktrine: Nodes > Add node." ;;
 		esac
 	fi
 	NODE_NAME="$(field name)"
@@ -215,8 +215,8 @@ docker_ready() {
 
 show_plan() {
 	printf '\n%sDocktrine node installer%s\n' "$BOLD" "$RESET"
-	info "Server:  $DOCKTRINE_URL"
-	info "Node:    ${NODE_NAME:-$HOSTNAME_FQDN} ($OS_NAME)"
+	info "Docktrine: $DOCKTRINE_URL"
+	info "Node:      ${NODE_NAME:-$HOSTNAME_FQDN} ($OS_NAME)"
 	printf '\nThis will:\n'
 	if docker_ready; then
 		printf '  • use Docker %s, already installed\n' "$(docker version --format '{{.Server.Version}}' 2>/dev/null || echo '')"
@@ -617,13 +617,13 @@ join() {
 finish() {
 	if [ "$WARNINGS" -gt 0 ]; then
 		printf '\n%s%s! This machine joined Docktrine as %s, but needs attention: see above.%s\n\n' "$YELLOW" "$BOLD" "$NODE_NAME" "$RESET"
-		printf 'Once fixed, check it on %s%s/#/servers%s\n\n' "$CYAN" "$DOCKTRINE_URL" "$RESET"
+		printf 'Once fixed, check it on %s%s/#/nodes%s\n\n' "$CYAN" "$DOCKTRINE_URL" "$RESET"
 		firewall_undo
 		return
 	fi
 	printf '\n%s%s✓ This machine is now the Docktrine node %s.%s\n\n' "$GREEN" "$BOLD" "$NODE_NAME" "$RESET"
 	printf 'Deploy to it with %snode: %s%s in docktrine.yaml, or launch an app on it from\n' "$BOLD" "$NODE_NAME" "$RESET"
-	printf '%s%s/#/servers%s\n\n' "$CYAN" "$DOCKTRINE_URL" "$RESET"
+	printf '%s%s/#/nodes%s\n\n' "$CYAN" "$DOCKTRINE_URL" "$RESET"
 	firewall_undo
 }
 

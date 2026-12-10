@@ -250,11 +250,11 @@
     if (kind !== "image" && inspectError && !stale) p.push(kind === "git" ? "The repository couldn't be read." : "The compose file has a problem.");
     if (!isName(appName)) p.push("Give the app a name of lowercase letters, digits and dashes.");
     if (!isName(envName)) p.push("Give the environment a name of lowercase letters, digits and dashes.");
-    if (!node) p.push("Pick a server.");
+    if (!node) p.push("Pick a node.");
     if (conflict) p.push(`${appName}/${envName} already exists.`);
     if (hostnames.length && !port) p.push("Give the port the hostnames route to.");
     if (hostnames.length && kind !== "image" && !service) p.push("Pick the service the hostnames route to.");
-    if (!publishRows.every(isPortRow)) p.push("Fix the published ports: a port on the server and one in the container.");
+    if (!publishRows.every(isPortRow)) p.push("Fix the published ports: a port on the node and one in the container.");
     if (publishRows.length && kind !== "image" && !service) p.push("Pick the service whose ports are published.");
     if (port !== null && (port < 1 || port > 65535)) p.push("The port must be between 1 and 65535.");
     const missing = rows.filter((r) => isRequired(r) && !r.value && !r.stored).map((r) => r.key);
@@ -695,7 +695,7 @@
     <span class="text-sm">backups</span>
   </div>
   <p class="hint">
-    The volumes are copied into compressed archives on {node || "the server"}{kind === "git" ? ", with the stack's directory" : ""},
+    The volumes are copied into compressed archives on {node || "the node"}{kind === "git" ? ", with the stack's directory" : ""},
     with the containers stopped so databases are copied whole. The newest backup that finished is never deleted on its own.
     Restore one from the environment's Backups tab.
   </p>
@@ -911,7 +911,7 @@
           </div>
           {@render inspectStatus()}
           {#if !inspectError || stale}
-            <p class="hint">A public repository with a compose file. Its other files, like configs it mounts, go to the server with it.</p>
+            <p class="hint">A public repository with a compose file. Its other files, like configs it mounts, go to the node with it.</p>
           {/if}
           <div class="grid sm:grid-cols-2 gap-4 mt-4">
             <div>
@@ -950,7 +950,7 @@
           ></textarea>
           {@render inspectStatus()}
           {#if !inspectError || stale}
-            <p class="hint">Only the file goes to the server. A stack that mounts files next to it should come from Git instead.</p>
+            <p class="hint">Only the file goes to the node. A stack that mounts files next to it should come from Git instead.</p>
           {/if}
         {/if}
       {/snippet}
@@ -987,7 +987,7 @@
             />
           </div>
           <div>
-            <label for="node" class="label">Server</label>
+            <label for="node" class="label">Node</label>
             <select id="node" bind:value={node} class="input" disabled={editing}>
               {#each servers as s}<option value={s.name}>{s.name}</option>{/each}
             </select>
@@ -1000,7 +1000,7 @@
             to change it, or pick another name.
           </Alert>
         {:else if editing}
-          <p class="hint">To rename it or move it to another server, launch it again under the new name and destroy this one.</p>
+          <p class="hint">To rename it or move it to another node, launch it again under the new name and destroy this one.</p>
         {:else}
           <p class="hint">It shows up as <span class="font-mono">{appName || "app"}/{envName || "env"}</span> among your apps.</p>
         {/if}
@@ -1018,7 +1018,7 @@
           <p class="hint">
             {publishRows.length
               ? "Without one it's only reached through the ports published below."
-              : `Without one it stays private: other containers on ${node || "the server"} can still reach it.`}
+              : `Without one it stays private: other containers on ${node || "the node"} can still reach it.`}
           </p>
         {/if}
 
@@ -1075,13 +1075,13 @@
         {/if}
 
         <fieldset class="mt-5">
-          <legend class="label">Ports on the server <span class="text-muted-foreground font-normal">(optional)</span></legend>
+          <legend class="label">Ports on the node <span class="text-muted-foreground font-normal">(optional)</span></legend>
           {#if publish.length}
             <ul class="space-y-2 mb-2 max-w-md">
               {#each publish as r, i}
                 {@const bad = attempted && (r.host.trim() || r.container.trim()) && !isPortRow(r)}
                 <li class="grid grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto] gap-2 items-center">
-                  <input bind:value={r.host} class="input font-mono h-9 {bad ? 'border-destructive' : ''}" placeholder="8080" aria-label="Port on the server" autocomplete="off" spellcheck="false" />
+                  <input bind:value={r.host} class="input font-mono h-9 {bad ? 'border-destructive' : ''}" placeholder="8080" aria-label="Port on the node" autocomplete="off" spellcheck="false" />
                   <span class="text-muted-foreground">→</span>
                   <input bind:value={r.container} class="input font-mono h-9 {bad ? 'border-destructive' : ''}" placeholder="Container port" aria-label="Port in the container" autocomplete="off" spellcheck="false" />
                   <button type="button" class="h-9 w-9 grid place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted" aria-label="Remove port" onclick={() => publish.splice(i, 1)}>
@@ -1093,8 +1093,8 @@
           {/if}
           <Button size="sm" type="button" variant="outline" onclick={addPort}><Plug /> Publish a port</Button>
           <p class="hint">
-            Reach the app at {node || "the server"}'s address without a hostname, such as to try it out first. Anyone who can
-            reach the server can use the port; write <span class="font-mono">127.0.0.1:8080</span> to keep it to the server itself.
+            Reach the app at {node || "the node"}'s address without a hostname, such as to try it out first. Anyone who can
+            reach the node can use the port; write <span class="font-mono">127.0.0.1:8080</span> to keep it to the node itself.
             {#if kind === "image"}Redeploys stop the old container before starting the new one, so there's a short outage.{/if}
           </p>
         </fieldset>
@@ -1139,7 +1139,7 @@
             </p>
           {/if}
           <p class="hint">
-            Runs in bash, in the stack's directory on {node || "the server"}, with Docker, docker compose and the variables
+            Runs in bash, in the stack's directory on {node || "the node"}, with Docker, docker compose and the variables
             above, and stops at the first command that fails. Its output appears in the deploy log. Install scripts can take
             a while; Sentry's takes 10 to 20 minutes the first time.
           </p>
@@ -1234,7 +1234,7 @@
               <Button size="sm" type="button" variant="outline" onclick={() => volumes.push({ source: "", target: "" })}><HardDrive /> Add volume</Button>
               <p class="hint">
                 A name like <span class="font-mono">data</span> is a volume kept across deploys (as
-                <span class="font-mono">{appName || "app"}-{envName || "env"}-data</span>); a path starting with / is a directory on the server.
+                <span class="font-mono">{appName || "app"}-{envName || "env"}-data</span>); a path starting with / is a directory on the node.
               </p>
             </fieldset>
 
@@ -1294,7 +1294,7 @@
               <span class="text-muted-foreground">Private, no hostnames</span>
             {/if}
             {#each publishRows as r}
-              <span class="block">{node || "server"} port {r.host || "…"}<span class="text-muted-foreground"> → {r.container || "…"}</span></span>
+              <span class="block">{node || "node"} port {r.host || "…"}<span class="text-muted-foreground"> → {r.container || "…"}</span></span>
             {/each}
           </dd>
         </div>

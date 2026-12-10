@@ -291,6 +291,11 @@ func (s *Server) call(who *caller, t *tool, arguments map[string]any) fiber.Map 
 		return toolError(fmt.Sprintf("%s needs the %q permission, which this API key's owner doesn't have anywhere", t.Name, t.Permission))
 	}
 
+	// "server" is the old name of the node argument
+	if v, ok := arguments["server"]; ok && arguments["node"] == nil {
+		arguments["node"] = v
+		delete(arguments, "server")
+	}
 	// A misspelt option (say, purge_volumes) fails rather than being ignored
 	for name := range arguments {
 		if _, ok := t.Properties[name]; !ok {

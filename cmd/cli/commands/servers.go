@@ -48,13 +48,14 @@ func fetchServers() error {
 
 func init() {
 	serversCmd := &cobra.Command{
-		Use:   "servers",
-		Short: "Manage Docker servers",
+		Use:     "nodes",
+		Aliases: []string{"servers", "node"},
+		Short:   "Manage nodes, the compute machines your apps run on",
 	}
 
 	listServersCmd = &cobra.Command{
 		Use:   "list",
-		Short: "List all servers",
+		Short: "List all nodes",
 		Run: func(cmd *cobra.Command, args []string) {
 			resp, err := makeRequest("GET", fmt.Sprintf("%s/servers", apiURL), nil)
 			if err != nil {
@@ -92,7 +93,7 @@ func init() {
 
 	addServerCmd = &cobra.Command{
 		Use:   "add",
-		Short: "Add a new server",
+		Short: "Add a new node",
 		Run: func(cmd *cobra.Command, args []string) {
 			name, _ := cmd.Flags().GetString("name")
 			host, _ := cmd.Flags().GetString("host")
@@ -129,13 +130,13 @@ func init() {
 				return
 			}
 
-			fmt.Printf("Server %s added successfully\n", name)
+			fmt.Printf("Node %s added successfully\n", name)
 		},
 	}
 
 	removeServerCmd = &cobra.Command{
 		Use:   "remove [name]",
-		Short: "Remove a server",
+		Short: "Remove a node",
 		Args:  cobra.ExactArgs(1),
 		Run: func(cmd *cobra.Command, args []string) {
 			name := args[0]
@@ -153,17 +154,17 @@ func init() {
 			}
 
 			if err := fetchServers(); err != nil {
-				fmt.Printf("Warning: Failed to refresh server cache: %v\n", err)
+				fmt.Printf("Warning: Failed to refresh node cache: %v\n", err)
 			}
 
-			fmt.Printf("Server '%s' removed successfully\n", name)
+			fmt.Printf("Node '%s' removed successfully\n", name)
 		},
 	}
 
-	addServerCmd.Flags().String("name", "", "Server name")
-	addServerCmd.Flags().String("host", "", "Server host (e.g., unix:///var/run/docker.sock)")
-	addServerCmd.Flags().String("description", "", "Server description")
-	addServerCmd.Flags().Bool("default", false, "Set as default server")
+	addServerCmd.Flags().String("name", "", "Node name")
+	addServerCmd.Flags().String("host", "", "Node host (e.g., unix:///var/run/docker.sock)")
+	addServerCmd.Flags().String("description", "", "Node description")
+	addServerCmd.Flags().Bool("default", false, "Set as default node")
 	addServerCmd.Flags().String("ingress-host", "", "Host the gateway forwards this node's traffic to")
 	addServerCmd.Flags().Int("ingress-port", 0, "Port the gateway forwards this node's traffic to")
 

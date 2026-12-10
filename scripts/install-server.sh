@@ -1449,7 +1449,7 @@ finish() {
 	printf '  2. Invite yourself under Access → People, as admin everywhere, and choose a password.\n'
 	printf '  3. Install the CLI on your machine:\n'
 	printf '       curl -fsSL %s/cli.sh | sh\n' "${url:-https://docktrine.example.com}"
-	printf '  4. Add nodes: Servers → Add server gives a command to run on each one.\n'
+	printf '  4. Add nodes: Nodes → Add node gives a command to run on each one.\n'
 	if [ -z "$(env_value DOCKTRINE_REGISTRY)" ]; then
 		printf '  5. Push your images to the built-in registry: docktrine registry login, then\n'
 		printf '       docker push %s/<app>:<tag>   (docktrine deploy does both for you)\n' "$(url_host "${url:-https://docktrine.example.com}")"

@@ -260,7 +260,7 @@
               <li class="flex gap-2">
                 {#if e.server}
                   <CircleCheck class="w-4 h-4 mt-0.5 text-success shrink-0" />
-                  <span>Environment <span class="font-semibold">{e.name}</span> ({e.type}) is the server <span class="engraved">{e.server}</span>, matched by {e.matched_by}.</span>
+                  <span>Environment <span class="font-semibold">{e.name}</span> ({e.type}) is the node <span class="engraved">{e.server}</span>, matched by {e.matched_by}.</span>
                 {:else}
                   <CircleX class="w-4 h-4 mt-0.5 text-destructive shrink-0" />
                   <span>Environment <span class="font-semibold">{e.name}</span> ({e.type}): {e.problem}</span>

@@ -27,7 +27,7 @@
     ...($canEverywhere("import.run") ? [{ href: "#/import", label: "Import from Portainer", hint: "Page" }] : []),
     { href: "#/activity", label: "Activity", hint: "Page" },
     { href: "#/containers", label: "Containers", hint: "Page" },
-    { href: "#/servers", label: "Servers", hint: "Page" },
+    { href: "#/nodes", label: "Nodes", hint: "Page" },
     ...($canEverywhere("users.manage") || $canEverywhere("audit.view") ? [{ href: "#/access", label: "Access", hint: "Page" }] : []),
     ...($canEverywhere("audit.view") ? [{ href: "#/access/audit", label: "Audit log", hint: "Page" }] : []),
     { href: "#/account", label: "Account and API keys", hint: "Page" },
@@ -56,7 +56,7 @@
     const known = q ? catalog.map((p) => ({ href: `#/launch/${p.id}`, label: `Launch ${p.name}`, hint: "Known app" })) : [];
     // A root shell on each node, for admins who ask for one
     const shells = q && $can("servers.shell")
-      ? servers.filter((s) => $can("servers.shell", { server: s.name })).map((s) => ({ href: `#/shell/${encodeURIComponent(s.name)}`, label: `Shell on ${s.name}`, hint: "Server" }))
+      ? servers.filter((s) => $can("servers.shell", { server: s.name })).map((s) => ({ href: `#/shell/${encodeURIComponent(s.name)}`, label: `Shell on ${s.name}`, hint: "Node" }))
       : [];
     const all = [...envItems, ...pages, ...known, ...shells];
     if (!q) return all;

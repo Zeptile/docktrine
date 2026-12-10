@@ -56,7 +56,7 @@ Without a name, the node takes the machine's hostname.`,
 			fmt.Println()
 			fmt.Println("  " + join.Command)
 			fmt.Println()
-			fmt.Printf("It works once, until %s. Follow along with: docktrine servers list\n",
+			fmt.Printf("It works once, until %s. Follow along with: docktrine nodes list\n",
 				join.ExpiresAt.Local().Format("15:04"))
 			return nil
 		},

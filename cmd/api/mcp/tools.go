@@ -178,7 +178,7 @@ func (a *args) confirm(want string) {
 
 func (a *args) serverQuery() url.Values {
 	q := url.Values{}
-	if s := a.segment("server", false); s != "" {
+	if s := a.segment("node", false); s != "" {
 		q.Set("server", s)
 	}
 	return q
@@ -192,7 +192,7 @@ func obj(desc string) map[string]any  { return map[string]any{"type": "object", 
 var (
 	appProp     = str("App name")
 	envProp     = str("Environment name, e.g. production")
-	serverProp  = str("Server (node) name; the default server if left out")
+	serverProp  = str("Node name; the default node if left out")
 	confirmProp = str(`Must repeat the target as "<app>/<env>", to confirm`)
 )
 
@@ -209,30 +209,30 @@ var tools = []tool{
 
 	{
 		Name: "whoami", Title: "Who am I",
-		Description: "The user this API key acts as, and their access: grants of roles (viewer reads; deployer also deploys and manages apps, containers, secrets and backups; admin also manages servers and access, or custom roles) on scopes (everywhere, a server, an app, or one environment).",
+		Description: "The user this API key acts as, and their access: grants of roles (viewer reads; deployer also deploys and manages apps, containers, secrets and backups; admin also manages nodes and access, or custom roles) on scopes (everywhere, a node, an app, or one environment).",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/me"} },
 	},
 	{
-		Name: "list_servers", Title: "List servers",
+		Name: "list_nodes", Title: "List nodes",
 		Description: "The Docker nodes Docktrine manages.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
-		Build: func(a *args) request { return request{method: "GET", path: "/api/servers"} },
+		Build: func(a *args) request { return request{method: "GET", path: "/api/nodes"} },
 	},
 	{
-		Name: "server_health", Title: "Server health",
+		Name: "node_health", Title: "Node health",
 		Description: "Whether a node is reachable, its Docker version, CPUs, memory, container counts and ingress status.",
 		Permission:  access.ServersView, ReadOnly: true, Idempotent: true,
-		Properties: map[string]any{"server": str("Server name")}, Required: []string{"server"},
+		Properties: map[string]any{"node": str("Node name")}, Required: []string{"node"},
 		Build: func(a *args) request {
-			return request{method: "GET", path: "/api/servers/" + a.segment("server", true) + "/health"}
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/health"}
 		},
 	},
 	{
 		Name: "list_containers", Title: "List containers",
-		Description: "Every container on a server, running or not.",
+		Description: "Every container on a node, running or not.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
-		Properties: map[string]any{"server": serverProp},
+		Properties: map[string]any{"node": serverProp},
 		Build: func(a *args) request {
 			return request{method: "GET", path: "/api/containers", query: a.serverQuery()}
 		},
@@ -241,7 +241,7 @@ var tools = []tool{
 		Name: "get_container", Title: "Get a container",
 		Description: "A container's full inspect output.",
 		Permission:  access.ContainersView, ReadOnly: true, Idempotent: true,
-		Properties: map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
+		Properties: map[string]any{"id": str("Container ID or name"), "node": serverProp}, Required: []string{"id"},
 		Build: func(a *args) request {
 			return request{method: "GET", path: "/api/containers/" + a.segment("id", true), query: a.serverQuery()}
 		},
@@ -378,7 +378,7 @@ var tools = []tool{
 		Name: "preflight", Title: "Check a launch",
 		Description: "Before a deploy, check that a node can run it: memory, CPUs and Docker version against the stack's needs, free ports, an ingress for its hostnames, and their DNS.",
 		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true,
-		Properties: map[string]any{"request": obj(`What is about to launch, as the REST API's /launch/preflight body; at least {"node": "<server>"}`)},
+		Properties: map[string]any{"request": obj(`What is about to launch, as the REST API's /launch/preflight body; at least {"server": "<node>"}`)},
 		Required:   []string{"request"},
 		Build: func(a *args) request {
 			return request{method: "POST", path: "/api/launch/preflight", body: a.object("request", true)}
@@ -467,7 +467,7 @@ var tools = []tool{
 		Name: "start_container", Title: "Start a container",
 		Permission: access.ContainersControl, Idempotent: true,
 		Description: "Start a stopped container.",
-		Properties:  map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
+		Properties:  map[string]any{"id": str("Container ID or name"), "node": serverProp}, Required: []string{"id"},
 		Build: func(a *args) request {
 			return request{method: "POST", path: "/api/containers/start/" + a.segment("id", true), query: a.serverQuery()}
 		},
@@ -476,7 +476,7 @@ var tools = []tool{
 		Name: "stop_container", Title: "Stop a container",
 		Permission: access.ContainersControl, Destructive: true, Idempotent: true,
 		Description: "Stop a running container.",
-		Properties:  map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
+		Properties:  map[string]any{"id": str("Container ID or name"), "node": serverProp}, Required: []string{"id"},
 		Build: func(a *args) request {
 			return request{method: "POST", path: "/api/containers/stop/" + a.segment("id", true), query: a.serverQuery()}
 		},
@@ -485,7 +485,7 @@ var tools = []tool{
 		Name: "restart_container", Title: "Restart a container",
 		Permission: access.ContainersControl, Destructive: true,
 		Description: "Restart a container.",
-		Properties:  map[string]any{"id": str("Container ID or name"), "server": serverProp}, Required: []string{"id"},
+		Properties:  map[string]any{"id": str("Container ID or name"), "node": serverProp}, Required: []string{"id"},
 		Build: func(a *args) request {
 			return request{method: "POST", path: "/api/containers/restart/" + a.segment("id", true), query: a.serverQuery()}
 		},
@@ -557,12 +557,12 @@ var tools = []tool{
 		Description: "Install or reconfigure the reverse proxy that routes hostnames to apps on a node.",
 		Permission:  access.ServersManage,
 		Properties: map[string]any{
-			"server":  str("Server name"),
+			"node":    str("Node name"),
 			"options": obj("Ingress options, as the REST API's /servers/{name}/ingress body; {} for defaults"),
 		},
-		Required: []string{"server"},
+		Required: []string{"node"},
 		Build: func(a *args) request {
-			path := "/api/servers/" + a.segment("server", true) + "/ingress"
+			path := "/api/nodes/" + a.segment("node", true) + "/ingress"
 			opts := a.object("options", false)
 			if opts == nil {
 				opts = map[string]any{}
@@ -571,13 +571,13 @@ var tools = []tool{
 		},
 	},
 	{
-		Name: "prune_server", Title: "Prune images",
+		Name: "prune_node", Title: "Prune images",
 		Description: "Remove dangling images from a node, or with all, every image no container uses.",
 		Permission:  access.ServersManage, Destructive: true,
-		Properties: map[string]any{"server": str("Server name"), "all": flag("Remove every unused image, not just dangling ones")},
-		Required:   []string{"server"},
+		Properties: map[string]any{"node": str("Node name"), "all": flag("Remove every unused image, not just dangling ones")},
+		Required:   []string{"node"},
 		Build: func(a *args) request {
-			path := "/api/servers/" + a.segment("server", true) + "/prune"
+			path := "/api/nodes/" + a.segment("node", true) + "/prune"
 			q := url.Values{}
 			if a.boolean("all") {
 				q.Set("all", "true")

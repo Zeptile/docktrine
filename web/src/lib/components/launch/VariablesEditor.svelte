@@ -218,7 +218,7 @@
         aria-pressed={row.secret}
         aria-label="{row.secret ? 'Stored as a secret' : 'Stored in plain text'}, click to change"
         title={row.secret
-          ? "Secret: encrypted on the server and never shown again"
+          ? "Secret: encrypted by Docktrine and never shown again"
           : "Plain: visible in the deployment history. Click to store it as a secret"}
         onclick={() => (row.secret = !row.secret)}
       >

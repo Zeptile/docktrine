@@ -245,7 +245,7 @@
     </h1>
     {#if environment}
       <p class="text-sm text-muted-foreground mt-3 flex flex-wrap items-center gap-x-5 gap-y-1.5">
-        <span>on <a href="#/servers" class="text-foreground hover:underline">{environment.server}</a></span>
+        <span>on <a href="#/nodes" class="text-foreground hover:underline">{environment.server}</a></span>
         {#if environment.branch}
           <span class="inline-flex items-center gap-1.5"><GitBranch class="w-3.5 h-3.5" /> {environment.branch}</span>
         {/if}
@@ -537,7 +537,7 @@
           <ul class="mt-3 space-y-1 text-sm font-mono">
             {#each destroyed.kept_volumes as v}<li>{v}</li>{/each}
           </ul>
-          <p class="text-sm mt-4">To delete them for good, run on {destroyed.server || "its server"}:</p>
+          <p class="text-sm mt-4">To delete them for good, run on {destroyed.server || "its node"}:</p>
           <pre class="terminal rounded-md px-4 py-3 text-[13px] mt-2 whitespace-pre-wrap break-all">{destroyed.remove_kept_command}</pre>
           <a href="#/apps" class="brass-fill font-semibold inline-flex items-center gap-2 h-10 px-4 rounded-md text-sm mt-5">Go to apps</a>
         </div>

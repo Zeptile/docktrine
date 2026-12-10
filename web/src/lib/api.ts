@@ -938,7 +938,7 @@ export type ShellMessage =
 
 function shellPath(target: ShellTarget, size: { cols: number; rows: number }) {
   const q = new URLSearchParams({ cols: String(size.cols), rows: String(size.rows) });
-  if (target.kind === "node") return `${API_BASE}/servers/${enc(target.server)}/shell?${q}`;
+  if (target.kind === "node") return `${API_BASE}/nodes/${enc(target.server)}/shell?${q}`;
   q.set("server", target.server);
   return `${API_BASE}/containers/${enc(target.id)}/shell?${q}`;
 }
@@ -1116,38 +1116,38 @@ export const api = {
 
   // Server operations
   servers: {
-    list: (): Promise<Server[]> => request("/servers"),
+    list: (): Promise<Server[]> => request("/nodes"),
 
-    get: (name: string): Promise<Server> => request(`/servers/${name}`),
+    get: (name: string): Promise<Server> => request(`/nodes/${name}`),
 
     create: (
       server: Omit<Server, "id" | "created_at" | "updated_at">
     ): Promise<Server> => {
-      return request("/servers", {
+      return request("/nodes", {
         method: "POST",
         body: JSON.stringify(server),
       });
     },
 
     update: (name: string, server: Partial<Server>): Promise<Server> => {
-      return request(`/servers/${enc(name)}`, {
+      return request(`/nodes/${enc(name)}`, {
         method: "PUT",
         body: JSON.stringify(server),
       });
     },
 
     delete: (name: string): Promise<{ message: string }> => {
-      return request(`/servers/${name}`, { method: "DELETE" });
+      return request(`/nodes/${name}`, { method: "DELETE" });
     },
 
     health: (name: string): Promise<ServerHealth> =>
-      request(`/servers/${enc(name)}/health`),
+      request(`/nodes/${enc(name)}/health`),
 
     installIngress: (
       name: string,
       opts: { port: number; bind?: string }
     ): Promise<{ message: string }> =>
-      request(`/servers/${enc(name)}/ingress`, {
+      request(`/nodes/${enc(name)}/ingress`, {
         method: "POST",
         body: JSON.stringify(opts),
       }),
@@ -1156,7 +1156,7 @@ export const api = {
       name: string,
       all: boolean
     ): Promise<{ images_deleted: number; space_reclaimed: number }> =>
-      request(`/servers/${enc(name)}/prune${all ? "?all=true" : ""}`, {
+      request(`/nodes/${enc(name)}/prune${all ? "?all=true" : ""}`, {
         method: "POST",
       }),
   },

@@ -4,7 +4,7 @@
 
 <h1>Docktrine</h1>
 
-<p>Deploy apps to your own Docker servers from the command line.</p>
+<p>Deploy apps to your own Docker nodes from the command line.</p>
 
 [![License: MIT](https://img.shields.io/github/license/Zeptile/docktrine?color=c99a45)](LICENSE)
 ![Go](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)
@@ -16,8 +16,12 @@
 </div>
 
 Describe an app in a `docktrine.yaml`, and one command builds its image, pushes
-it to Docktrine's built-in registry, starts it on the right server and points its hostnames at
+it to Docktrine's built-in registry, starts it on the right node and points its hostnames at
 it through Nginx Proxy Manager.
+
+A **node** is a compute node: a machine with Docker where your apps' code
+actually runs, as containers. Docktrine itself runs on a gateway and reaches
+each node over SSH.
 
 ```sh
 docktrine deploy dev           # build, push, deploy, route hostnames
@@ -29,7 +33,7 @@ docktrine rollback prod
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/apps-dark.png">
-    <img src="docs/assets/screenshots/apps-light.png" alt="The web UI listing every environment with its release, hostname, server and recent deploys" width="760">
+    <img src="docs/assets/screenshots/apps-light.png" alt="The web UI listing every environment with its release, hostname, node and recent deploys" width="760">
   </picture>
 </p>
 
@@ -53,7 +57,7 @@ docktrine rollback prod
 - **Zero-downtime deploys** for single-image apps: if the new container
   isn't healthy and routed, the old one keeps serving.
   [Compose apps](docs/manifest.md#compose-apps) restart changed services.
-- **One-command nodes**: run the command from Servers → Add server on a
+- **One-command nodes**: run the command from Nodes → Add node on a
   fresh machine; it installs Docker and joins it over SSH, with nothing to
   edit on the gateway.
 - **Preview environments** for any branch, with an optional expiry.
@@ -68,7 +72,7 @@ docktrine rollback prod
 - **[Portainer import](docs/import-portainer.md)** that takes over running
   stacks and containers in place, keeping their volumes.
 - **Web UI** with history, logs, rollbacks, [scoped access, teams and an audit log](docs/access.md), and logged shells
-  into containers and servers.
+  into containers and nodes.
 
 ## How it works
 
@@ -128,7 +132,7 @@ and Go 1.23+ and Docker with `buildx` on your machine.
      dockerfile: Dockerfile
    environments:
      prod:
-       node: node1                      # a server name in Docktrine
+       node: node1                      # a node name in Docktrine
        hostnames: [invoicer.example.com]
        port: 8080
        secrets: [DATABASE_URL]
@@ -161,7 +165,7 @@ reload, see [Development](docs/development.md).
 | --- | --- |
 | [docktrine.yaml](docs/manifest.md) | Every field, images, Compose apps, previews, secrets |
 | [Launching apps](docs/launching.md) | Known apps, Git stacks, preflight checks, setup commands, updates |
-| [Dashboard](docs/dashboard.md) | What needs attention, server usage history and disk projections |
+| [Dashboard](docs/dashboard.md) | What needs attention, node usage history and disk projections |
 | [Operations](docs/operations.md) | How deploys work, backups and restores, shells |
 | [Importing from Portainer](docs/import-portainer.md) | Taking over Portainer's stacks and containers, data included |
 | [CLI reference](docs/cli.md) | Commands and their main flags |

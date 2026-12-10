@@ -83,9 +83,9 @@ func (db *DB) ResolveServer(name string) (*Server, error) {
 	}
 	if server == nil {
 		if name == "" {
-			return nil, fmt.Errorf("no default server configured")
+			return nil, fmt.Errorf("no default node configured")
 		}
-		return nil, fmt.Errorf("server %q not found", name)
+		return nil, fmt.Errorf("node %q not found", name)
 	}
 	return server, nil
 }
@@ -177,7 +177,7 @@ func (db *DB) DeleteServer(name string) error {
 		return err
 	}
 	if affected == 0 {
-		return fmt.Errorf("server not found")
+		return fmt.Errorf("node not found")
 	}
 
 	// Without the default server, the oldest one left takes over

@@ -53,7 +53,7 @@ func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *H
 // @Tags containers
 // @Accept json
 // @Produce json
-// @Param server query string false "Server name"
+// @Param server query string false "Node name"
 // @Success 200 {array} interface{}
 // @Failure 500 {object} interface{}
 // @Router /containers [get]
@@ -96,7 +96,7 @@ func (h *Handler) ListContainers(c *fiber.Ctx) error {
 // @Accept json
 // @Produce json
 // @Param id path string true "Container ID"
-// @Param server query string false "Server name"
+// @Param server query string false "Node name"
 // @Success 200 {object} interface{}
 // @Failure 400 {object} interface{}
 // @Failure 500 {object} interface{}
@@ -134,7 +134,7 @@ func (h *Handler) StartContainer(c *fiber.Ctx) error {
 // @Accept json
 // @Produce json
 // @Param id path string true "Container ID"
-// @Param server query string false "Server name"
+// @Param server query string false "Node name"
 // @Success 200 {object} interface{}
 // @Failure 400 {object} interface{}
 // @Failure 500 {object} interface{}
@@ -169,7 +169,7 @@ func (h *Handler) StopContainer(c *fiber.Ctx) error {
 // @Accept json
 // @Produce json
 // @Param id path string true "Container ID"
-// @Param server query string false "Server name"
+// @Param server query string false "Node name"
 // @Success 200 {object} interface{}
 // @Failure 400 {object} interface{}
 // @Failure 500 {object} interface{}
@@ -205,7 +205,7 @@ func (h *Handler) GetContainer(c *fiber.Ctx) error {
 // @Accept json
 // @Produce json
 // @Param id path string true "Container ID"
-// @Param server query string false "Server name"
+// @Param server query string false "Node name"
 // @Param pull_latest query boolean false "Pull latest image before restart" default(false)
 // @Success 200 {object} interface{}
 // @Failure 400 {object} interface{}
@@ -245,7 +245,7 @@ func (h *Handler) RestartContainer(c *fiber.Ctx) error {
 // @Tags containers
 // @Accept json
 // @Produce json
-// @Param server query string true "Server name"
+// @Param server query string true "Node name"
 // @Param name body string true "Container name"
 // @Param image body string true "Container image"
 // @Param ports body []string false "Container ports"
