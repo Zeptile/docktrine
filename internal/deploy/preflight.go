@@ -10,6 +10,7 @@ import (
 	"strings"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/dnscheck"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
@@ -28,6 +29,9 @@ type PreflightRequest struct {
 	// The values variables will have, for ports and requirement conditions;
 	// secrets are left out
 	Variables map[string]string `json:"variables,omitempty"`
+	// The host Docktrine was reached at, the last resort for where the
+	// gateway is; set by the handler
+	RequestHost string `json:"-"`
 }
 
 type PreflightPort struct {
@@ -54,7 +58,8 @@ type PreflightResult struct {
 }
 
 // Preflight checks that the node can run what is about to launch: enough
-// memory and CPUs, free ports, and an ingress for its hostnames.
+// memory and CPUs, free ports, an ingress for its hostnames, and DNS
+// records that send them to the gateway.
 func (d *Deployer) Preflight(ctx context.Context, req PreflightRequest) (*PreflightResult, error) {
 	server, err := d.db.ResolveServer(req.Node)
 	if err != nil {
@@ -89,8 +94,43 @@ func (d *Deployer) Preflight(ctx context.Context, req PreflightRequest) (*Prefli
 	}
 	if len(req.Hostnames) > 0 {
 		add(d.ingressCheck(ctx, cli, server))
+		for _, c := range d.dnsChecks(ctx, req) {
+			add(c)
+		}
 	}
 	return res, nil
+}
+
+// dnsChecks warns about hostnames that don't resolve to the gateway. They
+// never fail: records are often set up after the launch.
+func (d *Deployer) dnsChecks(ctx context.Context, req PreflightRequest) []Check {
+	if d.cfg.DNS == nil {
+		return nil
+	}
+	report := d.cfg.DNS.Check(ctx, req.Hostnames, req.RequestHost, false)
+	return dnsPreflight(report)
+}
+
+func dnsPreflight(report dnscheck.Report) []Check {
+	var checks []Check
+	for _, r := range report.Results {
+		c := Check{ID: "dns:" + r.Hostname, Status: CheckWarning, Title: r.Hostname + ": " + r.Title, Detail: r.Detail}
+		switch r.Status {
+		case dnscheck.StatusOK:
+			c.Status, c.Title = CheckOK, r.Hostname+" points to this gateway"
+		case dnscheck.StatusProxied:
+			c.Status = CheckInfo
+		case dnscheck.StatusUnknown:
+			c.Status = CheckInfo
+			if report.Gateway.Note != "" {
+				c.Detail += " " + report.Gateway.Note
+			}
+		case dnscheck.StatusInvalid:
+			continue
+		}
+		checks = append(checks, c)
+	}
+	return checks
 }
 
 func withDefaults(vars map[string]string) map[string]string {

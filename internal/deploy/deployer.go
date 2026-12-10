@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/dnscheck"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/npm"
@@ -40,6 +41,8 @@ type Config struct {
 	RegistryUser     string      `json:"-"`
 	RegistryPassword string      `json:"-"`
 	NPM              *npm.Client `json:"-"`
+	// Checks that hostnames resolve to the gateway; nil skips the check
+	DNS *dnscheck.Checker `json:"-"`
 }
 
 // ConfigFromEnv reads the deployer settings from DOCKTRINE_* variables.
@@ -48,6 +51,7 @@ func ConfigFromEnv() Config {
 		Registry:         strings.TrimRight(os.Getenv("DOCKTRINE_REGISTRY"), "/"),
 		RegistryUser:     os.Getenv("DOCKTRINE_REGISTRY_USER"),
 		RegistryPassword: os.Getenv("DOCKTRINE_REGISTRY_PASSWORD"),
+		DNS:              dnscheck.FromEnv(),
 	}
 
 	if url := os.Getenv("DOCKTRINE_NPM_URL"); url != "" {
@@ -74,6 +78,11 @@ type Deployer struct {
 
 func New(db *database.DB, box *secrets.Box, cfg Config) *Deployer {
 	return &Deployer{db: db, box: box, cfg: cfg, updates: newUpdateState(), ops: map[string]string{}}
+}
+
+// DNS checks hostnames against the gateway; nil if it isn't set up.
+func (d *Deployer) DNS() *dnscheck.Checker {
+	return d.cfg.DNS
 }
 
 func (d *Deployer) Config() Config {

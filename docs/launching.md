@@ -79,10 +79,40 @@ the Launch button. The checks update as the form changes.
   containers and other processes listening there.
 - **Hostnames.** With hostnames, the server's ingress must be running, the
   server must have an ingress host and port for the gateway, and Nginx Proxy
-  Manager must be configured.
+  Manager must be configured. Each hostname's DNS is checked too (see below).
 
 A failed check stops the launch unless you choose to launch anyway. Warnings
 don't stop it.
+
+## DNS check
+
+As you add hostnames, the form looks each one up and says whether it resolves
+to the gateway, the machine running Docktrine and Nginx Proxy Manager:
+
+- **Points to this gateway** (green): every address it resolves to is the
+  gateway's.
+- **Partly points elsewhere** (amber): some addresses are another server's,
+  such as an old record left behind, so some visitors reach the wrong place.
+- **Points to another server** or **No DNS record yet** (red), with the record
+  to create or change: an A (and AAAA) record to the gateway's IPs, or a CNAME
+  to `DOCKTRINE_URL`'s host.
+- **Proxied by Cloudflare** (amber): the addresses are Cloudflare's, so where
+  the proxy sends visitors can't be checked.
+- Lookup failures and an unknown gateway address show in amber too.
+
+Wildcards (`*.example.com`) and preview templates (`{branch}.example.com`) are
+checked with the name `docktrine-dns-check` in place of the wildcard, which a
+wildcard record answers. Results are cached for 30 seconds; **Check again**
+looks again, since new records can take a while to show up. The check never
+stops a launch: records can come after it. The same check runs with the
+preflight checks, as warnings, and at `GET /api/dns/check?hostnames=a,b`.
+
+Docktrine runs in a container, so it learns the gateway's addresses from
+`DOCKTRINE_PUBLIC_IP` if set, else by resolving `DOCKTRINE_URL`'s host, else
+from the address the UI was opened at. Set `DOCKTRINE_PUBLIC_IP` (see
+[server configuration](server.md)) when `DOCKTRINE_URL` is behind Cloudflare's
+proxy or only has private addresses; without either, the check still finds
+missing records but can't tell whether existing ones point to the gateway.
 
 ## Setup commands
 
