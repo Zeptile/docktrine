@@ -77,6 +77,13 @@ or `--branch`.
 | `servers ingress <name>` | Install or update the node's Traefik. `--port` (default 8880), `--bind`. |
 | `servers prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |
 | `keys list\|create\|rename\|revoke` | Manage API keys. See [Users and API keys](../deploy/README.md#users-and-api-keys). |
+| `registry` | Where the [built-in registry](server.md#built-in-registry) is, how much it holds, and how to push to it. |
+| `registry login` | Run `docker login` against the built-in registry with your API key, so `docker push` and `docker pull` work. `--new-key` makes a separate key for Docker. `deploy` does this by itself the first time. |
+| `registry ls` | Repositories, with their size and last push. |
+| `registry tags <repo>` | Tags of a repository: digest, size, platforms, who pushed it, and which environments run it. |
+| `registry rm <repo>:<tag>` | Delete a tag. Asks first, and says if an environment runs it; `-y` doesn't ask. |
+| `registry gc` | Free the space of layers no image uses, unfinished uploads, and untagged images. `--keep-untagged` keeps those. |
+| `registry copy <image> [<name>[:<tag>]]` | Copy an image from another registry into the built-in one, with `docker pull`, `tag` and `push`. |
 | `containers list\|start\|stop\|restart` | Act on individual containers of a node directly. |
 | `version` | The CLI's version and the server's. See [Versions and updates](#versions-and-updates). |
 | `update` | Replace the CLI with the server's. `--check` only reports. |

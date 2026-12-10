@@ -75,7 +75,10 @@ the server, which is handy for trying an app before it gets a hostname.
 ## Images and tags
 
 With `build`, `docktrine deploy` builds and pushes `<registry>/<app>:<tag>`.
-The registry comes from the server's configuration. The tag defaults to the
+The registry is Docktrine's [built-in one](server.md#built-in-registry), at
+the server's own address (`docktrine.example.com/<app>:<tag>`), unless the
+server sets `DOCKTRINE_REGISTRY`. The first deploy logs Docker in to the
+built-in registry with your API key; nothing else to set up. The tag defaults to the
 short git commit, with `-dirty` added when there are uncommitted changes.
 `--tag` sets it explicitly.
 

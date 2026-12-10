@@ -36,8 +36,8 @@ Installs Docktrine on this machine, or upgrades an existing install.
 Options:
   --url URL           Where people and nodes will reach Docktrine, e.g.
                       https://docktrine.example.com (asked if not given)
-  --registry HOST     Registry your app images are pushed to and nodes pull
-                      from (optional; set it later in .env)
+  --registry HOST     An external registry to push app images to instead of
+                      Docktrine's built-in one (optional)
   --dir DIR           Install directory (default: /opt/docktrine)
   --port PORT         Port Docktrine listens on (default: 3000)
   --public            Listen on every address instead of 127.0.0.1 only.
@@ -781,10 +781,10 @@ ask_settings() {
 		done
 	fi
 	if [ "$REGISTRY_SET" -eq 0 ]; then
-		printf '\nThe registry your app images are pushed to and every node pulls from, e.g.\n'
-		printf 'registry.example.com or ghcr.io/your-org. Optional: leave it empty to decide\n'
-		printf 'later (set DOCKTRINE_REGISTRY in .env).\n'
-		REGISTRY="$(ask "App image registry")"
+		printf '\nDocktrine keeps your app images in its own registry, at %s, behind\n' "$(url_host "${URL:-https://docktrine.example.com}")"
+		printf 'the same certificate. Leave this empty to use it (recommended), or name an\n'
+		printf 'external registry to push to instead, e.g. ghcr.io/your-org.\n'
+		REGISTRY="$(ask "External image registry (empty for the built-in one)")"
 	fi
 }
 
@@ -796,7 +796,7 @@ show_plan() {
 	install)
 		info "Release:   $TARGET_VERSION"
 		info "URL:       ${URL:-(not set yet)}"
-		info "Registry:  ${REGISTRY:-(not set yet)}"
+		info "Registry:  ${REGISTRY:-built in, at $(url_host "${URL:-(DOCKTRINE_URL)}")}"
 		;;
 	keep)
 		info "Release:   ${CURRENT_VERSION:-$CURRENT_IMAGE}, installed"
@@ -1038,10 +1038,17 @@ DOCKTRINE_LISTEN=$LISTEN
 # Install commands for nodes and invite links use it.
 DOCKTRINE_URL=$URL
 
-# Central registry every node pulls app images from, e.g.
-# registry.example.com or ghcr.io/your-org. The CLI pushes builds here.
+# App images go to Docktrine's built-in registry, at DOCKTRINE_URL's host
+# (docktrine.example.com/<app>:<tag>), unless you set an external one here,
+# e.g. registry.example.com or ghcr.io/your-org: then the CLI pushes builds
+# there, and nodes pull from it. The built-in one keeps working either way.
 DOCKTRINE_REGISTRY=$REGISTRY
-# Only if the registry needs a login to pull
+# Set to false to turn the built-in registry off
+DOCKTRINE_BUILTIN_REGISTRY=
+# A hostname of the registry's own, e.g. one Cloudflare doesn't proxy, as
+# its proxy caps uploads at 100 MB (default: DOCKTRINE_URL's host)
+DOCKTRINE_REGISTRY_HOST=
+# Only if the external registry needs a login to pull
 DOCKTRINE_REGISTRY_USER=
 DOCKTRINE_REGISTRY_PASSWORD=
 
@@ -1443,6 +1450,10 @@ finish() {
 	printf '  3. Install the CLI on your machine:\n'
 	printf '       curl -fsSL %s/cli.sh | sh\n' "${url:-https://docktrine.example.com}"
 	printf '  4. Add nodes: Servers → Add server gives a command to run on each one.\n'
+	if [ -z "$(env_value DOCKTRINE_REGISTRY)" ]; then
+		printf '  5. Push your images to the built-in registry: docktrine registry login, then\n'
+		printf '       docker push %s/<app>:<tag>   (docktrine deploy does both for you)\n' "$(url_host "${url:-https://docktrine.example.com}")"
+	fi
 
 	printf '\n%sManaging it%s\n' "$BOLD" "$RESET"
 	info "cd $INSTALL_DIR"
@@ -1493,6 +1504,18 @@ proxy_help() {
 	fi
 	printf '  Log streaming needs response buffering off; Docktrine already sends\n'
 	printf '  X-Accel-Buffering: no for Nginx.\n'
+	if [ "$PROXY_KIND" = "Nginx Proxy Manager" ] || [ -z "$PROXY_KIND" ]; then
+		printf '  For pushing images to the built-in registry, layers can be any size: in the\n'
+		printf '  proxy host'"'"'s Advanced tab (or your Nginx server block), add\n'
+		printf '%s' "$BOLD"
+		printf '    client_max_body_size 0;\n'
+		printf '    proxy_request_buffering off;\n'
+		printf '    proxy_read_timeout 900s;\n'
+		printf '    proxy_send_timeout 900s;\n'
+		printf '%s' "$RESET"
+	fi
+	printf '  Behind Cloudflare'"'"'s proxy (orange cloud), uploads are capped at 100 MB, so\n'
+	printf '  large image pushes fail: see docs/server.md#built-in-registry.\n'
 }
 
 # proxy_hint: on a re-run, a reverse proxy in Docker that can't reach
