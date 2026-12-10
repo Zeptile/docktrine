@@ -1,9 +1,12 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 
+	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/logger"
@@ -40,6 +43,15 @@ func (h *Handler) ListBackups(c *fiber.Ctx) error {
 	backups, err := h.db.ListBackups(app, env)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	r := access.Resource{App: app, Env: env}
+	if e, err := h.db.GetEnvironment(app, env); err == nil && e != nil {
+		r = envResource(e)
+	}
+	if p := middleware.GetPrincipal(c); !canSeeValues(p, r) {
+		for i := range backups {
+			backups[i].Spec = redactSpec(backups[i].Spec)
+		}
 	}
 	return c.JSON(fiber.Map{
 		"backups": backups,
@@ -97,7 +109,11 @@ func (h *Handler) RestoreBackup(c *fiber.Ctx) error {
 			return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 		}
 	}
-	res, err := h.deployer.Restore(b, body.Redeploy, createdBy(c))
+	hostAccess := middleware.GetPrincipal(c).Can(access.AppsDeployHost, access.Resource{Server: b.Server, App: b.App, Env: b.Environment})
+	res, err := h.deployer.Restore(b, body.Redeploy, createdBy(c), hostAccess)
+	if errors.Is(err, deploy.ErrHostAccess) {
+		return deployRefused(c, err)
+	}
 	if err != nil {
 		logger.Error(err, fmt.Sprintf("Failed to restore backup #%d of %s/%s", b.ID, b.App, b.Environment))
 		return c.Status(409).JSON(fiber.Map{"error": err.Error()})

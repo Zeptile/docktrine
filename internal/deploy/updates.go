@@ -282,7 +282,7 @@ func summarizeCheck(git *database.GitUpdate, images []database.ImageUpdate, prob
 // Update redeploys what env runs at its newest version: the head of its
 // Git ref, and its images pulled again by tag. It is an ordinary
 // deployment of the current spec.
-func (d *Deployer) Update(env *database.Environment, createdBy string) (*database.Deployment, error) {
+func (d *Deployer) Update(env *database.Environment, createdBy string, hostAccess bool) (*database.Deployment, error) {
 	if env.CurrentDeploymentID == nil {
 		return nil, fmt.Errorf("nothing runs in %s/%s to update", env.App, env.Name)
 	}
@@ -297,7 +297,7 @@ func (d *Deployer) Update(env *database.Environment, createdBy string) (*databas
 	if err != nil {
 		return nil, err
 	}
-	return d.Start(spec, createdBy+" (update)")
+	return d.Start(spec, createdBy+" (update)", hostAccess)
 }
 
 // updatedSpec copies spec for an update. Without the recorded commit, the

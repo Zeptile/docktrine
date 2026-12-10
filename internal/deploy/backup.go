@@ -944,12 +944,17 @@ type RestoreResult struct {
 // a backup's. Its containers are stopped first. With redeploy, the
 // deployment that ran when the backup was taken is deployed again, so the
 // code matches the data; otherwise the stopped containers start again.
-func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string) (*RestoreResult, error) {
+func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string, hostAccess bool) (*RestoreResult, error) {
 	if b.Status != database.BackupSucceeded {
 		return nil, fmt.Errorf("backup #%d didn't finish, so it can't be restored", b.ID)
 	}
 	if redeploy && b.Spec == nil {
 		return nil, fmt.Errorf("backup #%d doesn't record what ran when it was taken, so it can only be restored without redeploying", b.ID)
+	}
+	if redeploy && !hostAccess {
+		if reasons := specHostAccess(b.Spec); len(reasons) > 0 {
+			return nil, hostAccessError(reasons)
+		}
 	}
 	if !validBackupPath(b.Path) {
 		return nil, fmt.Errorf("backup #%d has an invalid directory %q", b.ID, b.Path)
@@ -1061,7 +1066,7 @@ func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string) 
 	if b.DeploymentID != nil {
 		what = fmt.Sprintf("#%d", *b.DeploymentID)
 	}
-	dep, err := d.start(b.Spec, fmt.Sprintf("%s (restoring backup #%d)", createdBy, b.ID), startOptions{skipBackup: true})
+	dep, err := d.start(b.Spec, fmt.Sprintf("%s (restoring backup #%d)", createdBy, b.ID), startOptions{skipBackup: true, hostAccess: hostAccess})
 	if err != nil {
 		// The data is back; what ran is stopped and shouldn't start on it
 		res.Message += fmt.Sprintf(" Redeploying %s didn't start: %v. Its containers are stopped; deploy it to start them.", what, err)

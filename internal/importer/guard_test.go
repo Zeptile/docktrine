@@ -365,7 +365,7 @@ func TestAdoptingChangesNothingOnTheNode(t *testing.T) {
 	engine.mu.Lock()
 	engine.requests = nil
 	engine.mu.Unlock()
-	run, err := s.Apply(ApplyRequest{PlanID: plan.ID, Items: sel}, "tester")
+	run, err := s.Apply(ApplyRequest{PlanID: plan.ID, Items: sel}, "tester", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -400,7 +400,7 @@ func TestAdoptingChangesNothingOnTheNode(t *testing.T) {
 	}
 
 	// Applying the same plan again does nothing twice
-	if _, err := s.Apply(ApplyRequest{PlanID: plan.ID, Items: sel[:1]}, "tester"); err == nil || !strings.Contains(err.Error(), "already imported") {
+	if _, err := s.Apply(ApplyRequest{PlanID: plan.ID, Items: sel[:1]}, "tester", true); err == nil || !strings.Contains(err.Error(), "already imported") {
 		t.Errorf("second apply: %v", err)
 	}
 	again := analyzeFixture(t, s)
@@ -418,7 +418,7 @@ func TestRedeployBacksUpFirstAndKeepsVolumes(t *testing.T) {
 	run, err := s.Apply(ApplyRequest{PlanID: plan.ID, Items: []Selection{
 		{Key: app.Key, Mode: ModeRedeploy, Hostnames: []string{}},
 		{Key: solo.Key, Mode: ModeRedeploy},
-	}}, "tester")
+	}}, "tester", true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -481,7 +481,7 @@ func TestPurgeKeepsAdoptedVolumes(t *testing.T) {
 	s, engine, db := guardSetup(t)
 	plan := analyzeFixture(t, s)
 	app := itemNamed(t, plan, "pimport-app")
-	run, err := s.Apply(ApplyRequest{PlanID: plan.ID, Items: []Selection{{Key: app.Key}}}, "tester")
+	run, err := s.Apply(ApplyRequest{PlanID: plan.ID, Items: []Selection{{Key: app.Key}}}, "tester", true)
 	if err != nil {
 		t.Fatal(err)
 	}

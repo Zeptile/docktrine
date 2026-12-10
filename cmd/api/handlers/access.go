@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"slices"
 
@@ -143,4 +144,19 @@ func (h *Handler) AppPathResource(c *fiber.Ctx) (access.Resource, bool, error) {
 		r.Server = env.Server
 	}
 	return r, true, nil
+}
+
+// hostAccessOn says whether the principal may deploy env with host access.
+func hostAccessOn(c *fiber.Ctx, env *database.Environment) bool {
+	return middleware.GetPrincipal(c).Can(access.AppsDeployHost, envResource(env))
+}
+
+// deployRefused answers a deploy that didn't start: 403 when it needs host
+// access the principal lacks, 400 otherwise.
+func deployRefused(c *fiber.Ctx, err error) error {
+	if errors.Is(err, deploy.ErrHostAccess) {
+		c.Locals("audit_permission", string(access.AppsDeployHost))
+		return c.Status(403).JSON(fiber.Map{"error": err.Error(), "permission": access.AppsDeployHost})
+	}
+	return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 }
