@@ -29,6 +29,7 @@ permission its key holds somewhere:
 | `containers.view` | `get_container` |
 | `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups` |
 | `apps.deploy` | `list_catalog`, `inspect_image`, `inspect_stack`, `preflight`, `check_dns`, `deploy`, `update_environment`, `check_updates`, `rollback` |
+| `registry.pull` | `registry_overview`, `list_images` (images in the [built-in registry](server.md#built-in-registry)) |
 | `secrets.write` | `set_secrets`, `delete_secret` |
 | `containers.control` | `start_container`, `stop_container`, `restart_container` |
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
