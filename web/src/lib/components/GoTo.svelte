@@ -21,6 +21,7 @@
   }
 
   let pages = $derived<Item[]>([
+    ...($canEverywhere("dashboard.view") ? [{ href: "#/dashboard", label: "Dashboard", hint: "Page" }] : []),
     { href: "#/apps", label: "Apps", hint: "Page" },
     ...($can("apps.deploy") ? [{ href: "#/launch", label: "Launch an app", hint: "Page" }] : []),
     ...($canEverywhere("import.run") ? [{ href: "#/import", label: "Import from Portainer", hint: "Page" }] : []),

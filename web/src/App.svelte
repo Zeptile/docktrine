@@ -8,6 +8,7 @@
   import Import from "./lib/components/Import.svelte";
   import Access from "./lib/components/Access.svelte";
   import Registry from "./lib/components/Registry.svelte";
+  import Dashboard from "./lib/components/Dashboard.svelte";
   import Account from "./lib/components/Account.svelte";
   import Login from "./lib/components/Login.svelte";
   import Invite from "./lib/components/Invite.svelte";
@@ -19,15 +20,16 @@
   import { me, can, canEverywhere, loadMe, signOut, displayName } from "./lib/session";
   import { theme, type Theme } from "./lib/theme";
   import { onMount } from "svelte";
+  import { get } from "svelte/store";
   import { Sun, Moon, Monitor, LogOut, Search } from "lucide-svelte";
 
-  // Routes: #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
+  // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import, #/activity,
   // #/containers, #/servers, #/registry[/<repository>],
   // #/access[/<tab>[/<item>]], #/account, #/shell/<server>[/<container>],
   // #/invite/<token>
   type Route =
-    | { page: "apps" | "import" | "activity" | "containers" | "servers" | "account" }
+    | { page: "dashboard" | "apps" | "import" | "activity" | "containers" | "servers" | "account" }
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
     | { page: "registry"; repo?: string }
@@ -36,7 +38,7 @@
     | { page: "shell"; server: string; container?: string }
     | { page: "invite"; token: string };
 
-  const simplePages = ["apps", "launch", "import", "activity", "containers", "servers", "account"] as const;
+  const simplePages = ["dashboard", "apps", "launch", "import", "activity", "containers", "servers", "account"] as const;
 
   let route = $state<Route>(parse(location.hash));
   // Unknown until the first /me answers, so the sign-in page doesn't flash
@@ -57,6 +59,7 @@
   ];
 
   const titles: Record<string, string> = {
+    dashboard: "Dashboard",
     apps: "Apps",
     launch: "Launch an app",
     import: "Import from Portainer",
@@ -120,7 +123,11 @@
   }
 
   onMount(() => {
-    loadMe().finally(() => (checked = true));
+    loadMe().finally(() => {
+      checked = true;
+      // Admins land on the dashboard
+      if (location.hash.replace(/^#\/?/, "") === "" && get(canEverywhere)("dashboard.view")) route = { page: "dashboard" };
+    });
     const onUnauthorized = () => me.set(null);
     const onHashChange = () => (route = parse(location.hash));
     const onKey = (e: KeyboardEvent) => {
@@ -160,6 +167,9 @@
         class="order-last md:order-none basis-full md:basis-auto flex gap-1 overflow-x-auto pb-3 md:pb-0"
         aria-label="Main"
       >
+        {#if $canEverywhere("dashboard.view")}
+          {@render navLink("dashboard", "Dashboard")}
+        {/if}
         {#each nav as item}
           {@render navLink(item.id, item.label)}
         {/each}
@@ -230,7 +240,9 @@
       </p>
     {/if}
 
-    {#if route.page === "apps"}
+    {#if route.page === "dashboard"}
+      <Dashboard />
+    {:else if route.page === "apps"}
       <AppList />
     {:else if route.page === "environment"}
       {#key `${route.app}/${route.env}`}

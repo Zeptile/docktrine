@@ -172,6 +172,7 @@ func main() {
 	handler.SetRegistry(builtin)
 	handler.StartShellJanitor(context.Background())
 	handler.StartAuditRetention(context.Background())
+	handler.StartSampler(context.Background())
 
 	// Every change, sign-in and refusal under /api goes to the audit log
 	app.Use("/api", middleware.Auditor(db))
@@ -266,6 +267,9 @@ func main() {
 	audit.Get("/export", handler.ExportAudit)
 	audit.Get("/stats", need(access.AuditView), handler.AuditStats)
 	audit.Get("/verify", need(access.AuditView), handler.VerifyAudit)
+
+	// Admins' overview of everything, with usage history
+	api.Get("/dashboard", need(access.DashboardView), handler.GetDashboard)
 
 	containers := api.Group("/containers")
 	// Filtered to the containers the principal can see

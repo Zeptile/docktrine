@@ -574,6 +574,80 @@ export interface RegistryUsage {
   uploads: number;
 }
 
+// The admin dashboard (dashboard.view). Series are oldest first.
+export interface Point {
+  at: string;
+  value: number;
+}
+
+export interface ServerUsage {
+  at: string;
+  cpus: number;
+  cpu_percent: number;
+  load1: number;
+  memory_bytes: number;
+  memory_used_bytes: number;
+  disk_bytes: number;
+  disk_used_bytes: number;
+  containers: number;
+  containers_running: number;
+}
+
+export interface DashboardServer {
+  name: string;
+  is_default: boolean;
+  usage?: ServerUsage;
+  error?: string;
+  measured_at?: string;
+  // Last 24 hours, in percent
+  cpu: Point[];
+  memory: Point[];
+  disk: Point[];
+  // Last 30 days, six-hourly, in percent
+  disk_30d: Point[];
+  disk_growth_per_day?: number;
+  disk_fills_at?: string;
+}
+
+export interface Attention {
+  severity: "failed" | "warning";
+  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in";
+  subject: string;
+  title: string;
+  detail: string;
+  link: string;
+}
+
+export interface Dashboard {
+  at: string;
+  attention: Attention[];
+  servers: DashboardServer[];
+  deploys: {
+    id: number;
+    app: string;
+    environment: string;
+    image: string;
+    status: DeploymentStatus;
+    message?: string;
+    created_by: string;
+    created_at: string;
+  }[];
+  backups: { app: string; environment: string; last_good?: string; size: number; last_error?: string; failed_at?: string }[];
+  backup_bytes: number;
+  backups_30d: Point[];
+  registry_30d: Point[];
+  registry_unused_30d: Point[];
+  access: {
+    hours: { at: string; actions: number; denied: number; bad_sign_ins: number }[];
+    actions: number;
+    actors: number;
+    denied: number;
+    denied_by: string[];
+    bad_sign_ins: number;
+    bad_sign_in_sources: { ip: string; count: number; usernames: string[]; last: string }[];
+  };
+}
+
 export interface RegistryPush {
   repo: string;
   tag: string;
@@ -635,7 +709,7 @@ export type Permission =
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage" | "servers.shell"
   | "registry.pull" | "registry.push" | "registry.delete"
-  | "users.manage" | "keys.manage" | "audit.view" | "import.run";
+  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view";
 
 export interface PermissionInfo {
   id: Permission;
@@ -1214,6 +1288,8 @@ export const api = {
   }> => request("/config"),
 
   // The built-in registry
+  dashboard: (): Promise<Dashboard> => request("/dashboard"),
+
   registry: {
     get: (): Promise<RegistryOverview> => request("/registry"),
     repos: (): Promise<RegistryRepo[]> => request("/registry/repos"),

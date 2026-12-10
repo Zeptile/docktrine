@@ -36,10 +36,11 @@ const (
 	RegistryPush   Permission = "registry.push"
 	RegistryDelete Permission = "registry.delete"
 
-	UsersManage Permission = "users.manage"
-	KeysManage  Permission = "keys.manage"
-	AuditView   Permission = "audit.view"
-	ImportRun   Permission = "import.run"
+	UsersManage   Permission = "users.manage"
+	KeysManage    Permission = "keys.manage"
+	AuditView     Permission = "audit.view"
+	ImportRun     Permission = "import.run"
+	DashboardView Permission = "dashboard.view"
 )
 
 // Info describes a permission for people choosing them.
@@ -79,6 +80,7 @@ var Catalog = []Info{
 	{UsersManage, "Administration", "Manage access", "Invite, suspend and remove users; manage teams, roles and grants", true, ""},
 	{KeysManage, "Administration", "Manage all API keys", "See and revoke every user's API keys", true, ""},
 	{AuditView, "Administration", "Read the audit log", "Search and export the access audit log", true, ""},
+	{DashboardView, "Administration", "See the dashboard", "See every server, deploy, backup and sign-in at a glance, with usage history", true, ""},
 	{ImportRun, "Administration", "Import from other tools", "Read another tool such as Portainer and take over what it runs, on any server", true, ""},
 }
 
