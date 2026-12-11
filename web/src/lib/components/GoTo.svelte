@@ -26,7 +26,6 @@
     { href: "#/apps", label: "Apps", hint: "Page" },
     ...($can("apps.deploy") ? [{ href: "#/launch", label: "Launch an app", hint: "Page" }] : []),
     ...($canEverywhere("import.run") ? [{ href: "#/import", label: "Import from Portainer", hint: "Page" }] : []),
-    { href: "#/activity", label: "Activity", hint: "Page" },
     { href: "#/containers", label: "Containers", hint: "Page" },
     { href: "#/nodes", label: "Nodes", hint: "Page" },
     ...($canEverywhere("users.manage") || $canEverywhere("audit.view") ? [{ href: "#/access", label: "Access", hint: "Page" }] : []),

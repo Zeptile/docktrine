@@ -1,18 +1,16 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, type AppSummary, ApiError } from "$lib/api";
+  import { api, type AppSummary, type Container, ApiError } from "$lib/api";
   import { timeAgo, timeUntil, shortImage } from "$lib/format";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
   import Readouts from "./ui/Readouts.svelte";
-  import Gauge from "./Gauge.svelte";
   import DeployHistory from "./DeployHistory.svelte";
   import { can, canEverywhere } from "$lib/session";
   import { updateSummary } from "$lib/updates";
-  import { GitBranch, Clock, Search, ExternalLink, Rows3, LayoutGrid, Rocket, ArrowUpCircle } from "lucide-svelte";
+  import { GitBranch, Clock, Search, ExternalLink, Rocket, ArrowUpCircle, TerminalSquare, ChevronRight } from "lucide-svelte";
 
   type State = "all" | "failed" | "deploying" | "live" | "idle" | "previews";
-  type View = "ledger" | "gauges";
   type Grouping = "app" | "server";
 
   let items = $state<AppSummary[]>([]);
@@ -21,25 +19,18 @@
   let filter = $state("");
   let shown = $state<State>("all");
   let grouping = $state<Grouping>("app");
-  let view = $state<View>(stored("docktrine.appsView", "ledger") as View);
-
-  function stored(key: string, fallback: string) {
-    try {
-      return localStorage.getItem(key) ?? fallback;
-    } catch {
-      return fallback;
-    }
+  // Containers per node, keyed "node/app/env"; a node that can't be read is
+  // left out rather than failing the page
+  let containers = $state<Map<string, Container[]>>(new Map());
+  let containersLoaded = $state(false);
+  // Environments shown with their containers
+  let expanded = $state(new Set<number>());
+  function toggle(id: number) {
+    const s = new Set(expanded);
+    if (!s.delete(id)) s.add(id);
+    expanded = s;
   }
-  $effect(() => {
-    try {
-      localStorage.setItem("docktrine.appsView", view);
-    } catch {}
-  });
 
-  const views: { id: View; label: string; Icon: typeof Rows3 }[] = [
-    { id: "ledger", label: "Ledger", Icon: Rows3 },
-    { id: "gauges", label: "Gauges", Icon: LayoutGrid },
-  ];
 
   const name = (i: AppSummary) => `${i.environment.app}/${i.environment.name}`;
   const status = (i: AppSummary) => i.latest_deployment?.status ?? "none";
@@ -75,8 +66,12 @@
     if (failed.length) parts.push(`${list(failed)} ${failed.length === 1 ? "failed its" : "failed their"} last deploy.`);
     if (deploying.length) parts.push(`${list(deploying)} ${deploying.length === 1 ? "is" : "are"} deploying.`);
     if (idle.length) parts.push(`${list(idle)} ${idle.length === 1 ? "isn't" : "aren't"} running.`);
+    // Deployed fine, but a container has since crashed or turned unhealthy
+    const hurt = items.filter((i) => stateOf(i) === "live" && containersOf(i).some((c) => health(c) === "failed"));
+    if (hurt.length) parts.push(`${list(hurt)} ${hurt.length === 1 ? "has a container down" : "have containers down"}.`);
     if (!parts.length) return n === 1 ? `${name(items[0])} is running.` : `All ${n} environments are running.`;
-    if (live > 0) parts.push(live === 1 ? "The other one is running." : `The other ${live} are running.`);
+    const rest = live - hurt.length;
+    if (rest > 0) parts.push(rest === 1 ? "The other one is running." : `The other ${rest} are running.`);
     return parts.join(" ");
   });
 
@@ -103,7 +98,8 @@
   }
 
   let groups = $derived.by(() => {
-    const key = (i: AppSummary) => (grouping === "app" ? i.environment.app : i.environment.server);
+    const by = grouping;
+    const key = (i: AppSummary) => (by === "app" ? i.environment.app : i.environment.server);
     const map = new Map<string, AppSummary[]>();
     for (const i of visible) map.set(key(i), [...(map.get(key(i)) ?? []), i]);
     return [...map.entries()]
@@ -111,7 +107,7 @@
       .map(([title, envs]) => ({
         title,
         envs: envs.sort((a, b) =>
-          grouping === "app" ? byEnv(a, b) : a.environment.app.localeCompare(b.environment.app) || byEnv(a, b)
+          by === "app" ? byEnv(a, b) : a.environment.app.localeCompare(b.environment.app) || byEnv(a, b)
         ),
       }));
   });
@@ -133,14 +129,70 @@
     return () => clearTimeout(timer);
   });
 
+  // Containers change less often than deploys, and reading them inspects
+  // every one, so they refresh on their own slower clock
+  let containersAt = 0;
+  async function loadContainers() {
+    containersAt = Date.now();
+    const nodes = [...new Set(items.map((i) => i.environment.server))];
+    const results = await Promise.allSettled(nodes.map((n) => api.containers.list(n)));
+    const map = new Map<string, Container[]>();
+    results.forEach((r, i) => {
+      if (r.status !== "fulfilled") return;
+      for (const c of r.value ?? []) {
+        if (!c.app || !c.env) continue;
+        const k = `${nodes[i]}/${c.app}/${c.env}`;
+        map.set(k, [...(map.get(k) ?? []), c]);
+      }
+    });
+    containers = map;
+    containersLoaded = true;
+  }
+
   async function load() {
     try {
       items = await api.apps.list();
       error = null;
       loaded = true;
+      if (Date.now() - containersAt > (deploying.length ? 5000 : 30000)) loadContainers().catch(() => {});
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't load apps";
     }
+  }
+
+  const containersOf = (i: AppSummary): Container[] =>
+    (containers.get(`${i.environment.server}/${i.environment.app}/${i.environment.name}`) ?? []).slice().sort((a, b) =>
+      label(a).localeCompare(label(b))
+    );
+  // The service a container is, the same in every environment: its compose
+  // service, or for an image app, the app itself
+  const label = (c: Container) => c.labels?.["com.docker.compose.service"] || c.app || c.name.replace(/^\//, "");
+  function health(c: Container): "live" | "deploying" | "failed" | "off" {
+    const h = c.state.Health?.Status;
+    if (c.state.Status === "restarting" || h === "unhealthy" || (c.state.Status === "exited" && c.state.ExitCode !== 0)) return "failed";
+    if (h === "starting" || c.state.Status === "created") return "deploying";
+    return c.state.Running ? "live" : "off";
+  }
+  function containerNote(c: Container) {
+    if (c.state.Running) {
+      const up = `up ${timeAgo(c.state.StartedAt).replace(" ago", "")}`;
+      const h = c.state.Health?.Status;
+      return [up, h && h !== "healthy" ? h : "", c.restarts ? `${c.restarts} ${c.restarts === 1 ? "restart" : "restarts"}` : ""].filter(Boolean).join(", ");
+    }
+    if (c.state.Status === "exited") return `exited ${c.state.ExitCode}${c.state.OOMKilled ? ", out of memory" : ""}`;
+    return c.state.Status;
+  }
+  let totals = $derived.by(() => {
+    let all = 0, running = 0;
+    for (const cs of containers.values()) for (const c of cs) (all++, c.state.Running && running++);
+    return { all, running };
+  });
+
+  // How far back an environment's recent deploys go, e.g. "5d"
+  function spanOf(h: AppSummary["history"]) {
+    const ms = Date.now() - new Date(h[0].created_at).getTime();
+    const m = ms / 60_000;
+    return m < 60 ? `${Math.max(1, Math.round(m))}m` : m < 1440 ? `${Math.round(m / 60)}h` : `${Math.round(m / 1440)}d`;
   }
 
   const href = (i: AppSummary) =>
@@ -159,7 +211,7 @@
     <span class="text-warning font-medium">#{latest.id} queued</span>
   {:else if current}
     <span class="text-muted-foreground">#{current.id}</span>
-    <span class="font-mono text-[12px]" title={current.image}>{shortImage(current.image).replace(`${item.environment.app}:`, ":")}</span>
+    <span class="font-mono text-[12px]" title={current.image}>{current.image.includes(",") ? `${current.image.split(",").length} images` : shortImage(current.image).replace(`${item.environment.app}:`, ":")}</span>
     {@render updateMark(item)}
   {:else}
     <span class="text-muted-foreground">Nothing running</span>
@@ -175,6 +227,110 @@
   {/if}
 {/snippet}
 
+<!-- An environment: one quiet line, its containers a click away -->
+{#snippet row(item: AppSummary)}
+  {@const env = item.environment}
+  {@const latest = item.latest_deployment}
+  {@const hosts = item.current_deployment?.spec?.hostnames ?? latest?.spec?.hostnames ?? []}
+  {@const cs = containersOf(item)}
+  {@const bad = cs.filter((c) => health(c) === "failed")}
+  {@const running = cs.filter((c) => c.state.Running).length}
+  {@const open = expanded.has(env.id)}
+  {@const st = stateOf(item)}
+  <li class="border-b border-border/70 last:border-0">
+    <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+    <div
+      class="grid grid-cols-[auto_minmax(0,1fr)_auto] md:grid-cols-[auto_minmax(0,13rem)_minmax(0,1fr)_5.5rem_4.5rem_auto] lg:grid-cols-[auto_minmax(0,13rem)_minmax(0,1fr)_auto_5.5rem_4.5rem_auto] items-center gap-x-4 px-3 sm:px-4 py-2.5 cursor-pointer hover:bg-plate/50 {open ? 'bg-plate/40' : ''}"
+      onclick={(e) => (e.target as HTMLElement).closest("a") || toggle(env.id)}
+    >
+      <span class="light {st === 'live' ? (bad.length ? 'light-deploying !animate-none' : 'light-live') : st === 'failed' ? 'light-failed' : st === 'deploying' ? 'light-deploying' : 'light-off'}"></span>
+      <div class="min-w-0">
+        <a href={href(item)} class="hover:text-brass">{@render envName(item, grouping === "server")}</a>
+        <p class="md:hidden text-[12px] text-muted-foreground truncate">{@render release(item)}</p>
+      </div>
+      <div class="hidden md:flex items-baseline gap-x-3 min-w-0 text-[13px]">
+        <span class="shrink-0">{@render release(item)}</span>
+        {#if bad.length}
+          <span class="text-destructive truncate">{bad.map((c) => `${label(c)} ${containerNote(c)}`).join(", ")}</span>
+        {:else if hosts.length}
+          <a href="https://{hosts[0]}" target="_blank" rel="noreferrer" class="text-link hover:underline truncate" title={hosts.join("\n")}>{hosts[0]}</a>
+          {#if hosts.length > 1}<span class="text-[12px] text-muted-foreground shrink-0">+{hosts.length - 1}</span>{/if}
+        {:else if env.expires_at}
+          <span class="text-[12px] text-muted-foreground inline-flex items-center gap-1 shrink-0"><Clock class="w-3 h-3" />{timeUntil(env.expires_at)} left</span>
+        {/if}
+      </div>
+      <span class="hidden lg:flex items-center gap-2.5">
+        <DeployHistory history={item.history} />
+        {@render historyNote(item.history)}
+      </span>
+      <span class="hidden md:inline-flex items-center gap-2 text-[12px] tabular-nums text-muted-foreground" title="{running} of {cs.length} containers running">
+        {#if cs.length}
+          <span class="inline-flex gap-[3px]">{#each cs.slice(0, 5) as c}<span class="light light-{health(c)} !w-1.5 !h-1.5 !animate-none"></span>{/each}</span>
+          <span class={bad.length ? "text-destructive" : ""}>{running}/{cs.length}</span>
+        {/if}
+      </span>
+      <span class="hidden md:block text-right text-[12px] text-muted-foreground whitespace-nowrap" title={latest ? new Date(latest.created_at).toLocaleString() : ""}>
+        {latest ? timeAgo(latest.created_at) : ""}
+      </span>
+      <button
+        class="h-7 w-7 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-muted"
+        aria-expanded={open} aria-label="{open ? 'Hide' : 'Show'} the containers of {name(item)}"
+        onclick={(e) => (e.stopPropagation(), toggle(env.id))}
+      >
+        <ChevronRight class="w-4 h-4 transition-transform {open ? 'rotate-90' : ''}" />
+      </button>
+    </div>
+
+    {#if open}
+      <div class="pl-9 sm:pl-10 pr-3 sm:pr-4 pb-3 pt-0.5 bg-plate/40">
+        {#if cs.length}
+          <ul class="divide-y divide-border/60 border-y border-border/60">
+            {#each cs as c (c.id)}
+              {@const h = health(c)}
+              <li class="grid grid-cols-[auto_minmax(0,9rem)_minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(0,10rem)_minmax(0,1fr)_auto_auto] items-center gap-x-3 py-1.5 text-[13px]">
+                <span class="light light-{h} !w-2 !h-2 {h === 'live' ? '!animate-none' : ''}"></span>
+                <span class="font-medium truncate" title={c.name.replace(/^\//, "")}>{label(c)}</span>
+                <span class="font-mono text-[12px] text-muted-foreground truncate" title={c.image}>{shortImage(c.image)}</span>
+                <span class="hidden sm:block text-[12px] whitespace-nowrap {h === 'failed' ? 'text-destructive' : 'text-muted-foreground'}">{containerNote(c)}</span>
+                {#if c.state.Running && $can("containers.shell", { server: env.server, app: env.app, env: env.name })}
+                  <a
+                    href="#/shell/{encodeURIComponent(env.server)}/{encodeURIComponent(c.id)}"
+                    class="h-6 w-6 inline-flex items-center justify-center rounded text-muted-foreground hover:text-foreground hover:bg-muted"
+                    title="Shell in {label(c)}" aria-label="Shell in {label(c)}"
+                  ><TerminalSquare class="w-3.5 h-3.5" /></a>
+                {:else}<span class="w-6"></span>{/if}
+              </li>
+            {/each}
+          </ul>
+        {:else}
+          <p class="text-[13px] text-muted-foreground py-1.5">{containersLoaded ? `No containers on ${env.server}.` : "Reading containers…"}</p>
+        {/if}
+        <p class="mt-2 flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px] text-muted-foreground">
+          <span>on {env.server}</span>
+          {#if latest?.created_by}<span>deployed by {latest.created_by}</span>{/if}
+          {#each hosts as h}
+            <a href="https://{h}" target="_blank" rel="noreferrer" class="text-link hover:underline inline-flex items-center gap-1">{h}<ExternalLink class="w-3 h-3 opacity-60" /></a>
+          {/each}
+          <a href={href(item)} class="ml-auto font-medium text-link hover:underline">Deployments and logs →</a>
+        </p>
+      </div>
+    {/if}
+  </li>
+{/snippet}
+
+<!-- What the strip shows, in words: how many, how many failed, over how long -->
+{#snippet historyNote(h: AppSummary["history"])}
+  {@const failed = h.filter((d) => d.status === "failed").length}
+  <span class="w-[6.5rem] text-[12px] leading-tight text-muted-foreground tabular-nums">
+    {#if h.length}
+      <span class="block">{h.length} {h.length === 1 ? "deploy" : "deploys"}{#if h.length > 1}<span class="opacity-75"> / {spanOf(h)}</span>{/if}</span>
+      <span class="block {failed ? 'text-destructive' : ''}">{failed ? `${failed} failed` : "none failed"}</span>
+    {:else}
+      <span class="block">no deploys</span>
+    {/if}
+  </span>
+{/snippet}
+
 {#snippet envName(item: AppSummary, withApp: boolean)}
   {@const env = item.environment}
   <span class="flex items-center gap-1.5 min-w-0">
@@ -185,6 +341,7 @@
     {/if}
   </span>
 {/snippet}
+
 
 {#if error}
   <Alert class="mb-6">{error}</Alert>
@@ -231,7 +388,8 @@ docktrine deploy dev</pre>
       <p class="text-muted-foreground mt-1.5">
         {appCount} {appCount === 1 ? "app" : "apps"} in {items.length}
         {items.length === 1 ? "environment" : "environments"}, on {servers.length}
-        {servers.length === 1 ? "server" : "servers"}.
+        {servers.length === 1 ? "node" : "nodes"}{#if totals.all}, running
+          <span class={totals.running < totals.all ? "text-warning" : ""}>{totals.running} of {totals.all} containers</span>{/if}.
       </p>
     </div>
     <div class="flex items-center gap-4 shrink-0">
@@ -263,134 +421,30 @@ docktrine deploy dev</pre>
       <Search class="w-4 h-4 absolute left-3 top-3 text-muted-foreground pointer-events-none" />
       <input bind:value={filter} type="search" placeholder="App, host, node or image" aria-label="Filter environments" class="input pl-9" />
     </div>
-    <label class="flex items-center gap-2 text-sm text-muted-foreground">
+    <label class="flex items-center gap-2 text-sm text-muted-foreground ">
       <span class="hidden sm:inline">Group by</span>
       <select bind:value={grouping} class="input w-auto h-10" aria-label="Group by">
         <option value="app">app</option>
         <option value="server">node</option>
       </select>
     </label>
-    <div class="ml-auto flex rounded-md border border-input p-0.5 bg-card" role="group" aria-label="View">
-      {#each views as { id, label, Icon }}
-        <button
-          class="h-8 px-2.5 flex items-center gap-1.5 rounded text-sm {view === id ? 'brass-fill' : 'border border-transparent text-muted-foreground hover:text-foreground'}"
-          aria-pressed={view === id}
-          onclick={() => (view = id)}
-        >
-          <Icon class="w-4 h-4" />
-          <span class="hidden sm:inline">{label}</span>
-        </button>
-      {/each}
-    </div>
   </div>
 
   {#if groups.length === 0}
     <p class="text-muted-foreground py-6">
       Nothing {shown === "all" ? "" : `${shown === "idle" ? "stopped" : shown} `}matches{query ? ` “${filter}”` : ""}.
     </p>
-  {:else if view === "ledger"}
-    <!-- The ledger: a row per environment, grouped, every fact in a column -->
-    <div class="riveted px-2 sm:px-4 py-3 overflow-x-auto">
-      <table class="w-full text-sm border-separate border-spacing-0">
-        <thead>
-          <tr class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-            <th class="font-medium pl-2 pr-3 pb-2 w-[52px]"><span class="sr-only">State</span></th>
-            <th class="font-medium pr-4 pb-2">Environment</th>
-            <th class="font-medium pr-4 pb-2">Release</th>
-            <th class="font-medium pr-4 pb-2 hidden lg:table-cell">Address</th>
-            <th class="font-medium pr-4 pb-2 hidden md:table-cell">{grouping === "app" ? "Node" : "App"}</th>
-            <th class="font-medium pr-4 pb-2 hidden sm:table-cell">Last 12</th>
-            <th class="font-medium pr-2 pb-2 text-right">Deployed</th>
-          </tr>
-        </thead>
-        {#each groups as group (group.title)}
-          <tbody>
-            <tr>
-              <th colspan="7" class="text-left pt-4 pb-1.5 px-2 border-b-2 border-border">
-                <span class="engraved text-[1.15rem]">{group.title}</span>
-                <span class="ml-2 font-normal text-[12px] text-muted-foreground">
-                  {group.envs.length} {group.envs.length === 1 ? "environment" : "environments"}
-                </span>
-              </th>
-            </tr>
-            {#each group.envs as item (item.environment.id)}
-              {@const env = item.environment}
-              {@const latest = item.latest_deployment}
-              {@const hosts = item.current_deployment?.spec?.hostnames ?? latest?.spec?.hostnames ?? []}
-              <tr class="relative group hover:bg-plate/50 [&>td]:border-b [&>td]:border-border/70 [&:last-child>td]:border-0">
-                <td class="pl-2 pr-3 py-1.5 align-middle">
-                  <Gauge status={status(item)} size={38} />
-                </td>
-                <td class="pr-4 py-1.5 max-w-[16rem]">
-                  <a href={href(item)} class="block after:absolute after:inset-0 focus-visible:ring-0 group-focus-within:underline">
-                    {@render envName(item, grouping === "server")}
-                  </a>
-                  {#if env.expires_at}
-                    <span class="text-[12px] text-muted-foreground inline-flex items-center gap-1" title="Removed in {timeUntil(env.expires_at)} unless redeployed">
-                      <Clock class="w-3 h-3" /> {env.branch}, {timeUntil(env.expires_at)} left
-                    </span>
-                  {:else}
-                    <span class="text-[12px] text-muted-foreground md:hidden">{env.server}</span>
-                  {/if}
-                </td>
-                <td class="pr-4 py-1.5 text-[13px] whitespace-nowrap">{@render release(item)}</td>
-                <td class="pr-4 py-1.5 hidden lg:table-cell max-w-[15rem]">
-                  {#if hosts.length}
-                    <a
-                      href="https://{hosts[0]}"
-                      target="_blank"
-                      rel="noreferrer"
-                      class="relative z-10 inline-flex items-center gap-1 max-w-full text-[13px] text-link hover:underline"
-                      title={hosts.join("\n")}
-                    >
-                      <span class="truncate">{hosts[0]}</span>
-                      <ExternalLink class="w-3 h-3 shrink-0 opacity-60" />
-                    </a>
-                    {#if hosts.length > 1}<span class="text-[12px] text-muted-foreground">+{hosts.length - 1}</span>{/if}
-                  {:else}
-                    <span class="text-muted-foreground">—</span>
-                  {/if}
-                </td>
-                <td class="pr-4 py-1.5 hidden md:table-cell text-[13px] text-muted-foreground whitespace-nowrap">
-                  {grouping === "app" ? env.server : env.app}
-                </td>
-                <td class="pr-4 py-1.5 hidden sm:table-cell"><DeployHistory history={item.history} /></td>
-                <td class="pr-2 py-1.5 text-right text-[13px] text-muted-foreground whitespace-nowrap">
-                  {#if latest}
-                    <span title={new Date(latest.created_at).toLocaleString()}>{timeAgo(latest.created_at)}</span>
-                    <span class="block text-[12px] truncate max-w-[9rem] ml-auto">{latest.created_by ?? ""}</span>
-                  {/if}
-                </td>
-              </tr>
-            {/each}
-          </tbody>
-        {/each}
-      </table>
-    </div>
   {:else}
-    <!-- The instrument board: a plate per group, a gauge per environment -->
-    <div class="grid lg:grid-cols-2 gap-5 items-start">
+    <div class="riveted py-1.5">
       {#each groups as group (group.title)}
-        <section class="riveted px-4 sm:px-5 pt-4 pb-4">
-          <h2 class="engraved text-[1.2rem] leading-none flex items-baseline gap-2 px-1">
-            {group.title}
-            <span class="font-sans font-normal text-[12px] text-muted-foreground">
-              {group.envs.length} {group.envs.length === 1 ? "environment" : "environments"}
-            </span>
+        <section aria-label={group.title}>
+          <h2 class="flex items-baseline gap-2 px-4 sm:px-5 pt-3 pb-1.5 border-b-2 border-border">
+            <span class="engraved text-[1.1rem]">{group.title}</span>
+            <span class="text-[12px] text-muted-foreground">{group.envs.length}</span>
           </h2>
-          <ul class="mt-3 grid grid-cols-[repeat(auto-fill,minmax(8.5rem,1fr))] gap-2">
+          <ul>
             {#each group.envs as item (item.environment.id)}
-              <li>
-                <a
-                  href={href(item)}
-                  class="h-full flex flex-col items-center text-center rounded-md px-2 pt-3 pb-2.5 bg-plate/50 border border-transparent hover:border-brass/60 hover:bg-plate"
-                >
-                  <Gauge status={status(item)} size={72} />
-                  <span class="mt-1.5 max-w-full">{@render envName(item, grouping === "server")}</span>
-                  <span class="text-[12px] max-w-full truncate">{@render release(item)}</span>
-                  <span class="mt-auto pt-2"><DeployHistory history={item.history} slots={10} /></span>
-                </a>
-              </li>
+              {@render row(item)}
             {/each}
           </ul>
         </section>
