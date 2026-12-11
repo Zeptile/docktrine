@@ -16,12 +16,20 @@ import (
 )
 
 func initCmd() *cobra.Command {
-	return &cobra.Command{
+	cmd := &cobra.Command{
 		Use:   "init [app-name]",
 		Short: "Create a " + manifest.FileName + " from what's in this repo and on your server",
 		Long: `Writes a starting ` + manifest.FileName + `. It looks at the repo for a compose file
 or Dockerfile and the port the app listens on, and, when DOCKTRINE_API_URL
-is set, asks the server for its nodes and the domain your apps use.`,
+is set, asks the server for its nodes and the domain your apps use.
+
+When the app is one imported from Portainer, it takes that over instead:
+it writes the stack as it runs to ` + takeoverCompose + `, building each
+image from this repo where it finds how (a build section in the repo's
+compose file, or a directory with a Dockerfile named after the service or
+image), moves likely secrets out of the file into Docktrine's secrets, and
+keeps the node, hostnames, volumes and ports. --from app/env names the
+environment when the app name here differs.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			if _, err := os.Stat(manifestFile); err == nil {
@@ -32,6 +40,20 @@ is set, asks the server for its nodes and the domain your apps use.`,
 				o.App = manifest.Slugify(args[0])
 			} else if wd, err := os.Getwd(); err == nil {
 				o.App = manifest.Slugify(filepath.Base(wd))
+			}
+
+			if baseURL != "" && apiKey != "" {
+				from, _ := cmd.Flags().GetString("from")
+				adopted, err := findAdopted(o.App, from)
+				if err != nil {
+					return err
+				}
+				if adopted != nil {
+					yes, _ := cmd.Flags().GetBool("yes")
+					return runTakeover(adopted, yes)
+				}
+			} else if from, _ := cmd.Flags().GetString("from"); from != "" {
+				return fmt.Errorf("--from needs DOCKTRINE_API_URL and DOCKTRINE_API_KEY")
 			}
 
 			var found []string
@@ -55,6 +77,9 @@ is set, asks the server for its nodes and the domain your apps use.`,
 			return nil
 		},
 	}
+	cmd.Flags().String("from", "", "Take over this environment (app/env) instead of the one matching the app name")
+	cmd.Flags().BoolP("yes", "y", false, "Store secrets moved out of an imported stack without asking")
+	return cmd
 }
 
 // detectSource works out how the repo builds and which port it serves.

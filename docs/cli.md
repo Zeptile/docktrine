@@ -89,6 +89,32 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 
 It prints what it assumed. Check the file, then `docktrine deploy dev`.
 
+### Taking over an imported stack
+
+When the app name (or `--from app/env`) is a stack
+[imported from Portainer](import-portainer.md), `init` takes it over
+instead of starting fresh. It writes `docktrine.compose.yml`, which is the
+stack as it runs now, with these changes:
+
+- **Images are built from the repo** wherever it finds how: a `build:`
+  section for the same service in the repo's compose file, or a directory
+  with a `Dockerfile` named after the service or the end of its image name
+  (`127.0.0.1:5000/shop-backend` → `./backend`). Deploys push them to the
+  [built-in registry](server.md#built-in-registry), so an old registry
+  isn't needed any more. Official images like `postgres:17` stay as they are.
+- **Likely secrets move out of the file**: inline values like
+  `JWT_SECRET=...` become `${JWT_SECRET}`, and `init` offers to store them
+  as secrets with the values the stack runs with (`--yes` doesn't ask).
+  The values it leaves in the file are listed, so you can check them
+  before committing it.
+- **It backs up first**: the manifest sets `backup: before: upgrade`, so
+  the first deploy, which replaces what was imported, backs up the volumes.
+- **Everything else stays**: the node, compose project, volumes, ports,
+  container names, hostnames and variables. The data stays where it is.
+
+Then `docktrine deploy prod`. The values stay visible in the environment's
+older deployments, so rotate the ones that matter.
+
 ## deploy
 
 - **Images are built for the node's platform** (say `linux/amd64`),

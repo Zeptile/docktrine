@@ -141,6 +141,9 @@ These are refused with a reason rather than guessed at:
 1. Import, and check each environment under Apps.
 2. Deploy each one from Docktrine when convenient (or pick *Redeploy now*).
    A plain container is briefly down while it's replaced.
+   For a stack whose images you build yourself, run `docktrine init` in its
+   repo: it [takes the stack over](cli.md#taking-over-an-imported-stack),
+   building the images there and pushing them to Docktrine's registry.
 3. **Don't delete imported stacks in Portainer**: that removes the compose
    project Docktrine now runs, and may offer to remove its volumes. Once
    everything is moved, remove the Portainer container and its agents instead.
