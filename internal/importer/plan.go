@@ -207,9 +207,9 @@ func Slug(s string) string {
 	return slug
 }
 
-// looksSecret says whether a variable should be kept as a secret: by its
+// LooksSecret says whether a variable should be kept as a secret: by its
 // name, as the launch form decides, or because it is a URL with a password.
-func looksSecret(name, value string) bool {
+func LooksSecret(name, value string) bool {
 	if secretName.MatchString(name) {
 		return true
 	}
@@ -561,7 +561,7 @@ func splitEnv(item *Item, vars map[string]string, keys []string) (map[string]str
 		picked[k] = true
 	}
 	for k, v := range vars {
-		secret := looksSecret(k, v)
+		secret := LooksSecret(k, v)
 		if keys != nil {
 			secret = picked[k]
 		}

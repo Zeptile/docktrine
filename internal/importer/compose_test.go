@@ -147,12 +147,12 @@ func TestHostnamesFromLabels(t *testing.T) {
 
 func TestLooksSecret(t *testing.T) {
 	for k, v := range map[string]string{"DB_PASSWORD": "x", "API_KEY": "x", "GITHUB_TOKEN": "x", "DATABASE_URL": "postgres://u:p@db/x", "SECRET_KEY_BASE": "x"} {
-		if !looksSecret(k, v) {
+		if !LooksSecret(k, v) {
 			t.Errorf("%s isn't a secret", k)
 		}
 	}
 	for k, v := range map[string]string{"APP_MODE": "production", "PUBLIC_URL": "https://example.com", "KEYBOARD": "us", "PORT": "80"} {
-		if looksSecret(k, v) {
+		if LooksSecret(k, v) {
 			t.Errorf("%s is a secret", k)
 		}
 	}
