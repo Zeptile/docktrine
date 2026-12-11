@@ -31,12 +31,13 @@ COPY . .
 
 ARG VERSION=dev
 ARG COMMIT=
+ARG DATE=
 
 # Same targets as `./build.sh cli`
 RUN for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd64 windows/arm64; do \
         os=${target%/*}; arch=${target#*/}; ext=""; [ "$os" = windows ] && ext=".exe"; \
         CGO_ENABLED=0 GOOS=$os GOARCH=$arch go build -trimpath \
-            -ldflags="-s -w -X github.com/Zeptile/docktrine/internal/version.Version=${VERSION} -X github.com/Zeptile/docktrine/internal/version.Commit=${COMMIT}" \
+            -ldflags="-s -w -X github.com/Zeptile/docktrine/internal/version.Version=${VERSION} -X github.com/Zeptile/docktrine/internal/version.Commit=${COMMIT} -X github.com/Zeptile/docktrine/internal/version.Date=${DATE}" \
             -o /cli/docktrine-$os-$arch$ext ./cmd/cli || exit 1; \
     done
 
@@ -61,9 +62,10 @@ RUN swag init -g cmd/api/main.go
 # the version from `git describe`
 ARG VERSION=dev
 ARG COMMIT=
+ARG DATE=
 
 RUN CGO_ENABLED=1 GOOS=linux go build -trimpath \
-    -ldflags="-s -w -X github.com/Zeptile/docktrine/internal/version.Version=${VERSION} -X github.com/Zeptile/docktrine/internal/version.Commit=${COMMIT}" \
+    -ldflags="-s -w -X github.com/Zeptile/docktrine/internal/version.Version=${VERSION} -X github.com/Zeptile/docktrine/internal/version.Commit=${COMMIT} -X github.com/Zeptile/docktrine/internal/version.Date=${DATE}" \
     -o /docktrine-api ./cmd/api
 
 # Same Alpine release as the builder, so the cgo binary's musl matches

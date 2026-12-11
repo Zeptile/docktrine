@@ -992,7 +992,7 @@ const json = (method: string, body?: unknown): RequestInit => ({
 
 export const api = {
   // The server's version, and the oldest CLI that works with it
-  version: (): Promise<{ version: string; commit: string; min_cli: string }> => request("/version"),
+  version: (): Promise<{ version: string; commit: string; date?: string; min_cli: string }> => request("/version"),
   selfUpdate: {
     get: (): Promise<SelfUpdate> => request("/system/update"),
     now: (): Promise<{ message: string }> => request("/system/update", { method: "POST" }),

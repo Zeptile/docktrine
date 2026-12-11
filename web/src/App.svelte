@@ -14,6 +14,7 @@
   import Invite from "./lib/components/Invite.svelte";
   import GoTo from "./lib/components/GoTo.svelte";
   import Shell from "./lib/components/Shell.svelte";
+  import Docs from "./lib/components/Docs.svelte";
   import Logo from "./lib/components/ui/Logo.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import Toaster from "./lib/components/ui/Toaster.svelte";
@@ -21,13 +22,13 @@
   import { theme, type Theme } from "./lib/theme";
   import { onMount } from "svelte";
   import { get } from "svelte/store";
-  import { Sun, Moon, Monitor, LogOut, Search } from "lucide-svelte";
+  import { Sun, Moon, Monitor, LogOut, Search, BookOpen } from "lucide-svelte";
 
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import, #/activity,
   // #/containers, #/nodes, #/registry[/<repository>],
   // #/access[/<tab>[/<item>]], #/account, #/shell/<node>[/<container>],
-  // #/invite/<token>
+  // #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
     | { page: "dashboard" | "apps" | "import" | "activity" | "containers" | "nodes" | "account" }
     | { page: "access"; tab?: string; item?: string }
@@ -36,7 +37,8 @@
     | { page: "environment"; app: string; env: string; tab?: string }
     | { page: "configure"; app: string; env: string }
     | { page: "shell"; server: string; container?: string }
-    | { page: "invite"; token: string };
+    | { page: "invite"; token: string }
+    | { page: "docs"; doc: string; anchor?: string };
 
   const simplePages = ["dashboard", "apps", "launch", "import", "activity", "containers", "nodes", "account"] as const;
 
@@ -82,6 +84,8 @@
   let themeLabel = $derived(themes.find((t) => t.id === $theme)?.label);
 
   $effect(() => {
+    // The docs set their own title, per guide
+    if (route.page === "docs") return;
     document.title =
       route.page === "environment"
         ? `${route.app}/${route.env} · Docktrine`
@@ -109,6 +113,7 @@
     if (parts[0] === "launch" && parts[1] === "image" && parts[2]) return { page: "launch", image: parts.slice(2).join("/") };
     if (parts[0] === "launch") return { page: "launch", preset: parts[1] || undefined };
     if (parts[0] === "registry") return { page: "registry", repo: parts.slice(1).join("/") || undefined };
+    if (parts[0] === "docs") return { page: "docs", doc: parts[1] || "gateway", anchor: parts.slice(2).join("/") || undefined };
     if (parts[0] === "shell" && parts[1]) return { page: "shell", server: parts[1], container: parts[2] || undefined };
     const page = simplePages.find((p) => p === parts[0]);
     return { page: page ?? "apps" };
@@ -192,6 +197,15 @@
           <Search class="w-4 h-4" />
           <kbd class="hidden lg:inline font-sans text-xs border border-white/20 rounded px-1">⌘K</kbd>
         </button>
+        <a
+          href="#/docs"
+          class="h-9 w-9 grid place-items-center rounded-md hover:text-iron-foreground hover:bg-white/10
+            {active === 'docs' ? 'text-iron-foreground bg-white/10' : 'text-iron-muted'}"
+          title="Docs and API reference"
+          aria-label="Docs and API reference"
+        >
+          <BookOpen class="w-4 h-4" />
+        </a>
         <button
           class="h-9 w-9 grid place-items-center rounded-md text-iron-muted hover:text-iron-foreground hover:bg-white/10"
           onclick={cycleTheme}
@@ -270,6 +284,8 @@
       <Access tab={route.tab} item={route.item} />
     {:else if route.page === "account"}
       <Account />
+    {:else if route.page === "docs"}
+      <Docs page={route.doc} anchor={route.anchor} />
     {:else if route.page === "shell"}
       {#key `${route.server}/${route.container ?? ""}`}
         <Shell server={route.server} container={route.container} />

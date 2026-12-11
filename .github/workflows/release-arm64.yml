@@ -59,6 +59,7 @@ jobs:
           echo "image=$image" >> "$GITHUB_OUTPUT"
           echo "digest=$digest" >> "$GITHUB_OUTPUT"
           echo "commit=$(git rev-parse --short=7 HEAD)" >> "$GITHUB_OUTPUT"
+          echo "date=$(git log -1 --format=%cs)" >> "$GITHUB_OUTPUT"
       # Same labels as release.yml's image. context: git reads the checked-out
       # tag rather than the ref this workflow was dispatched from.
       - name: Image labels
@@ -90,6 +91,7 @@ jobs:
           build-args: |
             VERSION=${{ inputs.tag }}
             COMMIT=${{ steps.release.outputs.commit }}
+            DATE=${{ steps.release.outputs.date }}
           cache-from: type=gha,scope=arm64
           cache-to: type=gha,scope=arm64,mode=max
       - name: Merge into the release tags
