@@ -3,6 +3,7 @@
   import { can, canEverywhere } from "$lib/session";
   import StatusBadge from "./ui/StatusBadge.svelte";
   import { Search } from "lucide-svelte";
+  import { GUIDES } from "$lib/docs";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
@@ -31,6 +32,8 @@
     ...($canEverywhere("users.manage") || $canEverywhere("audit.view") ? [{ href: "#/access", label: "Access", hint: "Page" }] : []),
     ...($canEverywhere("audit.view") ? [{ href: "#/access/audit", label: "Audit log", hint: "Page" }] : []),
     { href: "#/account", label: "Account and API keys", hint: "Page" },
+    { href: "#/docs", label: "Docs", hint: "Guides" },
+    { href: "#/docs/api", label: "API reference", hint: "Docs" },
   ]);
 
   let items = $derived.by<Item[]>(() => {
@@ -58,10 +61,12 @@
     const shells = q && $can("servers.shell")
       ? servers.filter((s) => $can("servers.shell", { server: s.name })).map((s) => ({ href: `#/shell/${encodeURIComponent(s.name)}`, label: `Shell on ${s.name}`, hint: "Node" }))
       : [];
-    const all = [...envItems, ...pages, ...known, ...shells];
+    // Each guide, when asked for, like "manifest" or "backups"
+    const guides = q ? GUIDES.map((g) => ({ href: `#/docs/${g.slug}`, label: g.title, hint: "Guide", words: g.blurb })) : [];
+    const all: (Item & { words?: string })[] = [...envItems, ...pages, ...known, ...shells, ...guides];
     if (!q) return all;
     const words = q.split(/\s+/);
-    return all.filter((i) => words.every((w) => i.label.toLowerCase().includes(w)));
+    return all.filter((i) => words.every((w) => `${i.label} ${i.words ?? ""}`.toLowerCase().includes(w)));
   });
 
   $effect(() => {

@@ -179,7 +179,7 @@ func psQuote(s string) string {
 
 // GetVersion godoc
 // @Summary Server version
-// @Description The server's version and commit, and the oldest CLI release that still works with it. Needs no API key.
+// @Description The server's version, the commit it was built from and that commit's date, and the oldest CLI release that still works with it. Needs no API key.
 // @Tags system
 // @Produce json
 // @Success 200 {object} interface{}
@@ -188,6 +188,7 @@ func GetVersion(c *fiber.Ctx) error {
 	return c.JSON(fiber.Map{
 		"version": version.Version,
 		"commit":  version.Commit,
+		"date":    version.Date,
 		"min_cli": version.MinCLI,
 	})
 }

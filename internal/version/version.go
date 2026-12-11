@@ -5,13 +5,15 @@
 // Builds set these with -ldflags, from `git describe --tags --dirty`:
 //
 //	go build -ldflags "-X github.com/Zeptile/docktrine/internal/version.Version=v0.1.0 \
-//	  -X github.com/Zeptile/docktrine/internal/version.Commit=abc1234"
+//	  -X github.com/Zeptile/docktrine/internal/version.Commit=abc1234 \
+//	  -X github.com/Zeptile/docktrine/internal/version.Date=2026-01-31"
 //
 // build.sh and the Dockerfile do this. A plain `go build` or `go run`
 // reports "dev".
 package version
 
 import (
+	"runtime/debug"
 	"strconv"
 	"strings"
 )
@@ -33,7 +35,31 @@ var (
 	Version = "dev"
 	// Commit is the short commit hash the build came from.
 	Commit = ""
+	// Date is the day of that commit, as YYYY-MM-DD.
+	Date = ""
 )
+
+// A build without -ldflags (go build in a checkout) still knows its commit
+// and when it was made, from what Go stamps into the binary. `go run`
+// stamps nothing, so those stay empty there.
+func init() {
+	info, ok := debug.ReadBuildInfo()
+	if !ok {
+		return
+	}
+	for _, s := range info.Settings {
+		switch s.Key {
+		case "vcs.revision":
+			if Commit == "" && len(s.Value) >= 7 {
+				Commit = s.Value[:7]
+			}
+		case "vcs.time":
+			if Date == "" && len(s.Value) >= 10 {
+				Date = s.Value[:10]
+			}
+		}
+	}
+}
 
 // String is the version with its commit, for display.
 func String() string {

@@ -12,15 +12,17 @@
 #
 # Every build is stamped with the version from `git describe` (a tag like
 # v0.4.0, or v0.4.0-3-gabc1234 between tags), so the API and CLI report
-# what they were built from. Set VERSION to override it.
+# what they were built from, with the commit and its date. Set VERSION,
+# COMMIT or DATE to override them.
 set -e
 
 cd "$(dirname "$0")"
 
 VERSION=${VERSION:-$(git describe --tags --always --dirty 2>/dev/null || echo dev)}
 COMMIT=${COMMIT:-$(git rev-parse --short HEAD 2>/dev/null || true)}
+DATE=${DATE:-$(git log -1 --format=%cs 2>/dev/null || true)}
 PKG=github.com/Zeptile/docktrine/internal/version
-LDFLAGS="-X $PKG.Version=$VERSION -X $PKG.Commit=$COMMIT"
+LDFLAGS="-X $PKG.Version=$VERSION -X $PKG.Commit=$COMMIT -X $PKG.Date=$DATE"
 
 build_local() {
 	echo "Building web UI..."
@@ -70,7 +72,7 @@ build_image() {
 	image=${IMAGE:-docktrine:latest}
 	echo "Building $image ($VERSION) for linux/amd64..."
 	docker build --platform linux/amd64 \
-		--build-arg VERSION="$VERSION" --build-arg COMMIT="$COMMIT" \
+		--build-arg VERSION="$VERSION" --build-arg COMMIT="$COMMIT" --build-arg DATE="$DATE" \
 		-t "$image" .
 	echo "Built $image. Push it with: docker push $image"
 }

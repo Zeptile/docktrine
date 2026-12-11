@@ -215,6 +215,8 @@ func main() {
 	app.Get("/cli.ps1", cli.InstallPowerShell)
 	app.Get("/cli/:file", cli.Binary)
 	app.Get("/api/version", handlers.GetVersion)
+	// The guides the web UI shows, built in; the same as on GitHub
+	app.Get("/api/docs/*", handlers.GetGuide)
 
 	// MCP clients (Claude Code, editors) control Docktrine through the same
 	// routes as below, authenticated by API key only; see cmd/api/mcp

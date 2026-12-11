@@ -9,6 +9,7 @@
   import { me, canEverywhere, loadMe } from "$lib/session";
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
+  import BuildInfo from "./ui/BuildInfo.svelte";
   import { Plus, Trash2, Pencil, Copy, Check } from "lucide-svelte";
 
   let error = $state<string | null>(null);
@@ -467,4 +468,8 @@ export DOCKTRINE_API_KEY=&lt;your key&gt;</pre>
       </ol>
     </section>
   {/if}
+  <footer class="border-t pt-6 flex flex-wrap items-baseline gap-x-4 gap-y-1">
+    <BuildInfo />
+    <a href="#/docs" class="text-xs text-link hover:underline">Docs and API reference</a>
+  </footer>
 </div>
