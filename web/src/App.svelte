@@ -3,7 +3,6 @@
   import EnvironmentDetail from "./lib/components/EnvironmentDetail.svelte";
   import ContainerList from "./lib/components/ContainerList.svelte";
   import ServerList from "./lib/components/ServerList.svelte";
-  import Activity from "./lib/components/Activity.svelte";
   import Launch from "./lib/components/Launch.svelte";
   import Import from "./lib/components/Import.svelte";
   import Access from "./lib/components/Access.svelte";
@@ -25,12 +24,12 @@
   import { Sun, Moon, Monitor, LogOut, Search, BookOpen } from "lucide-svelte";
 
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
-  // #/launch[/<catalog entry>], #/launch/image/<image>, #/import, #/activity,
+  // #/launch[/<catalog entry>], #/launch/image/<image>, #/import,
   // #/containers, #/nodes, #/registry[/<repository>],
   // #/access[/<tab>[/<item>]], #/account, #/shell/<node>[/<container>],
   // #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
-    | { page: "dashboard" | "apps" | "import" | "activity" | "containers" | "nodes" | "account" }
+    | { page: "dashboard" | "apps" | "import" | "containers" | "nodes" | "account" }
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
     | { page: "registry"; repo?: string }
@@ -40,7 +39,7 @@
     | { page: "invite"; token: string }
     | { page: "docs"; doc: string; anchor?: string };
 
-  const simplePages = ["dashboard", "apps", "launch", "import", "activity", "containers", "nodes", "account"] as const;
+  const simplePages = ["dashboard", "apps", "launch", "import", "containers", "nodes", "account"] as const;
 
   let route = $state<Route>(parse(location.hash));
   // Unknown until the first /me answers, so the sign-in page doesn't flash
@@ -49,7 +48,6 @@
 
   const nav = [
     { id: "apps", label: "Apps" },
-    { id: "activity", label: "Activity" },
     { id: "containers", label: "Containers" },
     { id: "nodes", label: "Nodes" },
   ];
@@ -65,7 +63,6 @@
     apps: "Apps",
     launch: "Launch an app",
     import: "Import from Portainer",
-    activity: "Activity",
     containers: "Containers",
     nodes: "Nodes",
     registry: "Registry",
@@ -272,8 +269,6 @@
       {#key `${route.app}/${route.env}`}
         <Launch app={route.app} env={route.env} />
       {/key}
-    {:else if route.page === "activity"}
-      <Activity />
     {:else if route.page === "containers"}
       <ContainerList />
     {:else if route.page === "nodes"}

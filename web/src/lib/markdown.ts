@@ -37,12 +37,19 @@ export function codeHTML(text: string, lang = ""): string {
   return `<div class="doc-code" data-copy="${esc(text)}">${label}<pre><code>${highlight(text, lang)}</code></pre><button class="copy" type="button" aria-label="Copy" title="Copy">${COPY}</button></div>`;
 }
 
+// The guides say docktrine.example.com; here, every snippet and sentence
+// names the address this Docktrine is actually reached at
+export function withHost(md: string, origin = location.origin): string {
+  const host = new URL(origin).host;
+  return md.replace(/https?:\/\/docktrine\.example\.com/g, origin).replace(/docktrine\.example\.com/g, host);
+}
+
 // A guide as HTML ready for the page: GitHub-style heading ids with anchors,
 // links that work here, pictures that follow the app's theme and copyable,
 // highlighted code
 export function renderGuide(md: string, doc: Guide): HTMLElement {
   const div = document.createElement("div");
-  div.innerHTML = marked.parse(md, { gfm: true, async: false });
+  div.innerHTML = marked.parse(withHost(md), { gfm: true, async: false });
   const slug = slugger();
   div.querySelectorAll("h1, h2, h3, h4").forEach((h) => {
     h.id = slug(h.textContent ?? "");
