@@ -3,7 +3,7 @@ name: Pages
 on:
   push:
     branches: [main]
-    paths: [site/**, docs/**, deploy/README.md, web/public/favicon.svg, .github/workflows/pages.yml]
+    paths: [site/**, docs/**, deploy/README.md, web/public/favicon.svg, cmd/api/**, .github/workflows/pages.yml]
   workflow_dispatch:
 
 permissions:
@@ -23,6 +23,13 @@ jobs:
       url: ${{ steps.deployment.outputs.page_url }}
     steps:
       - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The API reference reads docs/swagger.json, which is generated rather
+      # than committed; same swag version as the Dockerfile
+      - name: Generate the API spec
+        run: go run github.com/swaggo/swag/cmd/swag@v1.16.4 init -g cmd/api/main.go
       - run: site/build.sh _site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
