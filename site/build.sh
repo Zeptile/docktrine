@@ -4,6 +4,7 @@
 # Preview: site/build.sh && python3 -m http.server -d _site 8080
 set -euo pipefail
 cd "$(dirname "$0")/.."
+[ -f docs/swagger.json ] || { echo "docs/swagger.json is missing: run swag init -g cmd/api/main.go first" >&2; exit 1; }
 out="${1:-_site}"
 rm -rf "$out"
 mkdir -p "$out/docs" "$out/deploy"
