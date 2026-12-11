@@ -6,6 +6,7 @@
   import Loading from "./ui/Loading.svelte";
   import Readouts from "./ui/Readouts.svelte";
   import DeployHistory from "./DeployHistory.svelte";
+  import Gauge from "./Gauge.svelte";
   import { can, canEverywhere } from "$lib/session";
   import { updateSummary } from "$lib/updates";
   import { GitBranch, Clock, Search, ExternalLink, Rocket, ArrowUpCircle, TerminalSquare, ChevronRight } from "lucide-svelte";
@@ -243,7 +244,7 @@
       class="grid grid-cols-[auto_minmax(0,1fr)_auto] md:grid-cols-[auto_minmax(0,13rem)_minmax(0,1fr)_5.5rem_4.5rem_auto] lg:grid-cols-[auto_minmax(0,13rem)_minmax(0,1fr)_auto_5.5rem_4.5rem_auto] items-center gap-x-4 px-3 sm:px-4 py-2.5 cursor-pointer hover:bg-plate/50 {open ? 'bg-plate/40' : ''}"
       onclick={(e) => (e.target as HTMLElement).closest("a") || toggle(env.id)}
     >
-      <span class="light {st === 'live' ? (bad.length ? 'light-deploying !animate-none' : 'light-live') : st === 'failed' ? 'light-failed' : st === 'deploying' ? 'light-deploying' : 'light-off'}"></span>
+      <Gauge status={st === "idle" ? "none" : st === "live" && bad.length ? "degraded" : status(item)} size={30} sweep class="shrink-0 -my-1" />
       <div class="min-w-0">
         <a href={href(item)} class="hover:text-brass">{@render envName(item, grouping === "server")}</a>
         <p class="md:hidden text-[12px] text-muted-foreground truncate">{@render release(item)}</p>
@@ -282,7 +283,7 @@
     </div>
 
     {#if open}
-      <div class="pl-9 sm:pl-10 pr-3 sm:pr-4 pb-3 pt-0.5 bg-plate/40">
+      <div class="pl-[3.625rem] sm:pl-[3.875rem] pr-3 sm:pr-4 pb-3 pt-0.5 bg-plate/40">
         {#if cs.length}
           <ul class="divide-y divide-border/60 border-y border-border/60">
             {#each cs as c (c.id)}

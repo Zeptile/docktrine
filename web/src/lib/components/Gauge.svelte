@@ -20,6 +20,9 @@
     pending: -48,
     running: -6,
     succeeded: 96,
+    // Deployed fine, but a container has since crashed: still in the green,
+    // short of the top, with the lamp gone amber
+    degraded: 48,
   };
 
   // Gauge arc from -135° to 135°, clockwise from straight up
@@ -38,7 +41,7 @@
   let angle = $derived(angles[status] ?? angles.none);
   let swinging = $derived(status === "running" || status === "pending");
   let lamp = $derived(
-    status === "succeeded" ? "#3fae8f" : status === "failed" ? "#d8483a" : swinging ? "#f0b43c" : "#5a5045"
+    status === "succeeded" ? "#3fae8f" : status === "failed" ? "#d8483a" : swinging || status === "degraded" ? "#f0b43c" : "#5a5045"
   );
 
   // Small gauges drop the ticks and thicken the rest so they still read
