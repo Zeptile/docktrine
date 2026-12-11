@@ -49,42 +49,35 @@ environments:
 | `port` | The port the app listens on inside the container. |
 | `publish` | Ports to open on the node, as `[address:]hostPort:containerPort[/udp]`, to reach the app without a hostname. See [Publishing ports](#publishing-ports). Not available for previews. |
 | `env` | Plain environment variables, committed with the repository. |
-| `secrets` | Names of secrets to inject as environment variables. Values live in Docktrine, never in the repository. Only the names listed here are injected. |
-| `volumes` | `name:/path` creates a named volume scoped to the environment (`data` becomes `invoicer-prod-data`) and keeps it across deploys. `/host/path:/path` bind-mounts a directory on the node. |
-| `healthcheck` | An HTTP path that must answer successfully before the new version takes traffic. Docktrine runs `wget` or `curl` inside the container, so the image needs one of them. Distroless and scratch images have neither. Without a health check, the container only has to stay up for 10 seconds. |
+| `secrets` | Names of secrets to inject as environment variables. Values live in Docktrine, never in the repository. |
+| `volumes` | `name:/path` is a volume of the environment's own (`invoicer-prod-data`), kept across deploys. `/host/path:/path` mounts a node directory. |
+| `healthcheck` | An HTTP path that must answer before the new version takes traffic. Checked with `wget` or `curl` inside the container (distroless images have neither). Without one, the container just has to stay up 10 seconds. |
 | `command` | Overrides the image's command. |
 | `backup` | When deploys back up the volumes first, and how many backups to keep. See [Backups](operations.md#backups). |
 | `ttl` | Preview environments only. How long a preview lives after its last deploy, e.g. `72h`. |
 
-Paths in the file, such as the build context and compose file, are relative to
-`docktrine.yaml`. Unknown fields are rejected, so a typo fails loudly.
+Paths are relative to `docktrine.yaml`. Unknown fields are rejected, so typos fail loudly.
 
 ## Publishing ports
 
-`publish: ["8080:80"]` makes the container's port 80 reachable at port 8080 of
-the node, which is handy for trying an app before it gets a hostname.
+`publish: ["8080:80"]` opens the container's port 80 at port 8080 of the
+node, handy before an app has a hostname.
 
-- Anyone who can reach the node can use the port, and Docker's rules bypass
-  firewalls like `ufw`. `127.0.0.1:8080:80` keeps it to the node itself.
-- Only one container can hold a port. For images, a redeploy therefore stops
-  the old container before starting the new one, so there is a short outage;
-  if the new one fails, the old one is started again.
-- In compose apps the ports belong to `expose.service`, and are added to the
-  ones the compose file publishes itself.
+- Anyone who can reach the node can use it, and Docker bypasses firewalls
+  like `ufw`. `127.0.0.1:8080:80` keeps it local.
+- Only one container can hold a port, so image redeploys have a short
+  outage (the old container comes back if the new one fails).
+- In compose apps the ports go to `expose.service`.
 
 ## Images and tags
 
-With `build`, `docktrine deploy` builds and pushes `<registry>/<app>:<tag>`,
-for the platform of the environment's node unless `platform` says otherwise.
-The registry is Docktrine's [built-in one](server.md#built-in-registry), at
-the server's own address (`docktrine.example.com/<app>:<tag>`), unless the
-server sets `DOCKTRINE_REGISTRY`. The first deploy logs Docker in to the
-built-in registry with your API key; nothing else to set up. The tag defaults to the
-short git commit, with `-dirty` added when there are uncommitted changes.
-`--tag` sets it explicitly.
+With `build`, `docktrine deploy` builds `<registry>/<app>:<tag>` for the
+node's platform and pushes it to the [built-in registry](server.md#built-in-registry)
+(`docktrine.example.com/<app>:<tag>`), logging Docker in the first time.
+The tag is the short git commit (`-dirty` with uncommitted changes), or `--tag`.
 
-`--no-build` deploys a tag that has already been pushed. For example, you can
-deploy to prod exactly what you tested on dev.
+`--no-build` deploys a tag that's already pushed, e.g. exactly what you
+tested on dev.
 
 ## Compose apps
 
@@ -103,12 +96,10 @@ environments:
     secrets: [DATABASE_URL]
 ```
 
-Services with a `build:` section are built and pushed by `docktrine deploy`,
-like a `build` app: each becomes `<registry>/<app>-<service>:<tag>`, and the
-compose file sent to the node runs that image instead of building. Contexts,
-`dockerfile`, `target` and `args` work as in Compose; remote (git) contexts
-don't. Images are tagged with the git commit, so history shows what ran and
-`rollback` goes back to the images built then:
+Services with `build:` are built and pushed as
+`<registry>/<app>-<service>:<commit>`, and the node runs those images.
+`context`, `dockerfile`, `target` and `args` work as in Compose (not remote
+contexts), and `rollback` goes back to the images built then:
 
 ```yaml
 services:
@@ -120,14 +111,10 @@ services:
     image: postgres:17         # pulled as usual
 ```
 
-Docktrine runs `docker compose up` on the node with your compose file plus an
-override that adds its labels and routing. `env` and `secrets` are available
-to the compose file as `${VAR}`, and they are also set on the exposed service.
-Only services whose configuration changed are recreated. The deploy succeeds
-once the ingress routes to the exposed service.
-
-Compose stops a container before starting its replacement. A changed service
-is therefore briefly down during a deploy, unlike single-image apps.
+Docktrine runs `docker compose up` on the node with an override for its
+labels and routing. `env` and `secrets` are available as `${VAR}` and set on
+the exposed service. Only changed services are recreated, and each is
+briefly down while it is, unlike single-image apps.
 
 ## Preview environments
 
@@ -140,10 +127,9 @@ docktrine deploy preview       # → preview-feature-login
 docktrine destroy preview      # or let the ttl expire
 ```
 
-`{branch}` in a hostname becomes the branch name in DNS-safe form, so
-`feature/login` becomes `feature-login`. Each deploy restarts the `ttl`. When
-it runs out, the preview is removed within about ten minutes, volumes
-included. All previews of an app share the secrets set on `preview`.
+`{branch}` becomes the branch in DNS-safe form (`feature-login`). Each
+deploy restarts the `ttl`; when it runs out, the preview and its volumes are
+removed. Previews share the secrets set on `preview`.
 
 ## Secrets
 
@@ -153,8 +139,6 @@ docktrine secrets list prod
 docktrine secrets unset prod STRIPE_KEY
 ```
 
-Values are encrypted with AES-256-GCM by Docktrine and are never shown
-again. `list` shows names only. Changes take effect on the next deploy. A
-deploy that needs a secret which isn't set fails immediately, before touching
-the running version. The Secrets tab of an environment in the UI flags any
-missing secrets.
+Values are encrypted (AES-256-GCM) and never shown again; `list` shows
+names. Changes apply on the next deploy. A deploy missing a secret fails
+before touching what runs, and the UI's Secrets tab flags missing ones.
