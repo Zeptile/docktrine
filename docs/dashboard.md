@@ -1,7 +1,7 @@
 # Dashboard
 
-The dashboard is the first page admins see. It says in one sentence what's
-wrong, then lists everything that needs a look, worst first:
+The first page admins see: one sentence on what's wrong, then everything
+that needs a look, worst first:
 
 - deploys that failed, and which deployment still serves;
 - nodes that can't be reached;
@@ -24,28 +24,19 @@ Below that it shows:
 
 ## How it's measured
 
-Every five minutes Docktrine starts a short-lived `busybox` helper
-container on each node. It reads the host's CPU counters a second apart,
-its load and memory from `/proc`, and how full the disk under Docker's data
-directory is. The helper has no network and mounts that directory read-only.
-The registry's size and the total size of the backups are sampled at the
-same time.
-
-Samples are kept for 30 days in Docktrine's database. When you remove a
-node, its samples go with it. A disk's projection is a straight line
-fitted to its last seven days. It needs at least a day of samples, so a
-fresh install shows no projection until then.
+Every five minutes a short-lived helper container on each node (no network,
+read-only) reads CPU, load, memory and the disk under Docker's data
+directory. Registry and backup sizes are sampled at the same time. Samples
+are kept 30 days. A disk's projection is a straight line through its last
+seven days, shown after a day of samples.
 
 ## Access
 
-Seeing the dashboard needs the `dashboard.view` permission. Like the other
-[administrative permissions](access.md), it only counts in a grant that
-applies everywhere, because the page shows every node, environment and
-sign-in. The admin role has it. Everyone else lands on Apps.
+The dashboard needs `dashboard.view` everywhere, since it shows every node
+and sign-in. Admins have it; everyone else lands on Apps.
 
 ## API
 
-`GET /api/dashboard` returns everything the page shows except updates and
-the registry summary, which come from `GET /api/apps` and
-`GET /api/registry`. All series are oldest first. Node series are in
-percent; registry and backup series are in bytes.
+`GET /api/dashboard` returns the page's data (updates and registry come from
+`GET /api/apps` and `GET /api/registry`). Series are oldest first, nodes in
+percent, registry and backups in bytes.

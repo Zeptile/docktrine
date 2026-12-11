@@ -1,8 +1,7 @@
 # Server configuration
 
-The server reads its settings from environment variables. The template with
-comments is [deploy/.env.example](../deploy/.env.example). To run Docktrine
-on a gateway, see [deploy/README.md](../deploy/README.md).
+Settings are environment variables; [deploy/.env.example](../deploy/.env.example)
+is a commented template. To install, see [Running Docktrine on the gateway](../deploy/README.md).
 
 | Variable | Purpose |
 | --- | --- |
@@ -27,75 +26,57 @@ on a gateway, see [deploy/README.md](../deploy/README.md).
 
 ## Built-in registry
 
-Docktrine keeps your app images itself. The registry answers at Docktrine's
-own address, behind the same reverse proxy and certificate as the UI, so
-images are named after `DOCKTRINE_URL`'s host:
+Docktrine keeps your app images itself, at its own address and behind the
+same proxy and certificate as the UI:
 
 ```
 docktrine.example.com/shop:1.4
 docktrine.example.com/shop/worker:1.4
 ```
 
-Nothing has to be set up on your machine or on nodes: it's HTTPS, so Docker
-needs no `insecure-registries`, and nodes pull with a short-lived credential
-Docktrine gives them on each deploy. `docktrine deploy` pushes there when
-`DOCKTRINE_REGISTRY` isn't set. In local development Docker talks plain HTTP
-to `localhost:3000`, which it allows by default.
-
-Images live under `data/registry` with the rest of Docktrine's data, so back
-up `data/` as before. The **Registry** page lists repositories and tags,
-how much space they take, who pushed them and which environments run them.
+Nothing to set up: it's HTTPS, and nodes pull with a short-lived credential
+given on each deploy. `docktrine deploy` pushes there unless
+`DOCKTRINE_REGISTRY` is set. Images live in `data/registry`, so backing up
+`data/` covers them. The **Registry** page shows repositories, tags, sizes,
+who pushed them and what runs them.
 
 ### Logging in
 
-The registry takes an API key as the password; any username works.
+Use an API key as the password, with any username:
 
 ```sh
 docktrine registry                      # logs Docker in with the CLI's key
 docker push docktrine.example.com/shop:1.4
 ```
 
-Or with Docker alone: `docker login docktrine.example.com`, with an API key as
-the password. **Registry → Push an image** can make a key just for Docker.
-Passwords for signing in to the UI don't work here, since Docker stores what
-it's given on disk; a key can be revoked on its own.
-
-Behind the scenes, Docker gets a token from `/v2/token` that lasts 15 minutes
-and allows what the key's owner may do. Revoking a key or suspending its
-owner stops new tokens at once; tokens already issued run out within 15
-minutes.
+Or `docker login docktrine.example.com` with a key (**Registry → Push an
+image** can make one just for Docker). UI passwords don't work here, since
+Docker stores what it's given on disk. Docker's tokens last 15 minutes, so
+revoking a key takes effect within that time.
 
 ### Who can do what
 
-An image belongs to the app its first path component names: `shop` and
-`shop/worker` are app `shop`'s. Grants on `app:shop` cover them; grants on a
-server or one environment don't.
+An image belongs to the app named by its first path component: `shop` and
+`shop/worker` are app `shop`'s, covered by grants on `app:shop`.
 
 | Permission | Allows | Built-in roles |
 | --- | --- | --- |
-| `registry.pull` | Pull, and see the images on the Registry page | viewer, deployer, admin |
+| `registry.pull` | Pull, and see the Registry page | viewer, deployer, admin |
 | `registry.push` | Push | deployer, admin |
-| `registry.delete` | Delete tags. Granted everywhere, also cleaning up unused space | admin |
-
-Pushes, tag deletions, cleanups and refused requests are in the
-[audit log](access.md#audit-log).
+| `registry.delete` | Delete tags; granted everywhere, also clean up | admin |
 
 ### Cleaning up
 
-Deleting a tag doesn't free space at once: the layers may be shared with
-other images. **Clean up** on the Registry page,
-removes layers no image refers to, uploads that never finished, and images
-no tag points to any more (such as what `latest` pointed to before the last
-push). It never removes a layer an image still refers to, an image an
-environment runs by digest, or anything pushed in the last hour, so pushes in
-progress are safe. Once a day Docktrine also removes unreferenced layers and
-abandoned uploads by itself, keeping untagged images.
+Deleting a tag doesn't free space at once, since layers can be shared.
+**Clean up** on the Registry page removes layers and images nothing refers
+to, and unfinished uploads. It never touches what an environment runs or
+anything pushed in the last hour. Unreferenced layers are also cleaned daily.
 
 ### Reverse proxy settings
 
-Layers can be gigabytes, and Nginx limits request bodies to 1 MB by default.
-In Nginx Proxy Manager, open Docktrine's proxy host, and in the **Advanced**
-tab add:
+Layers can be gigabytes, and Nginx caps request bodies at 1 MB. In Nginx
+Proxy Manager, add to Docktrine's proxy host's **Advanced** tab (or a plain
+Nginx `server` block):
 
 ```nginx
 client_max_body_size 0;
@@ -104,29 +85,21 @@ proxy_read_timeout 900s;
 proxy_send_timeout 900s;
 ```
 
-The same lines go in the `server` block of a plain Nginx setup. Caddy and
-Traefik don't limit request bodies by default.
+Caddy and Traefik need nothing.
 
-**Cloudflare:** with the proxy on (orange cloud), Cloudflare refuses request
-bodies over 100 MB on the Free and Pro plans, so pushing a large layer fails
-with `413`. Give the registry a hostname of its own that Cloudflare only
-resolves (grey cloud), like `registry.example.com`: point it at the gateway,
-add it to Docktrine's proxy host in NPM (with a certificate that covers it),
-and set `DOCKTRINE_REGISTRY_HOST=registry.example.com`. Images are then named
-`registry.example.com/<app>:<tag>`. Pulls through the proxy aren't affected,
-but nodes use the registry's hostname too.
+**Cloudflare** refuses bodies over 100 MB on Free and Pro plans (`413`). Give
+the registry its own DNS-only (grey cloud) hostname, like
+`registry.example.com`, pointing at the gateway and added to Docktrine's
+proxy host, and set `DOCKTRINE_REGISTRY_HOST=registry.example.com`.
 
 ### Using an external registry instead
 
-Set `DOCKTRINE_REGISTRY` to keep pushing elsewhere, like `ghcr.io/your-org`,
-with `DOCKTRINE_REGISTRY_USER` and `DOCKTRINE_REGISTRY_PASSWORD` if nodes need
-a login to pull. The built-in registry keeps working alongside it; set
-`DOCKTRINE_BUILTIN_REGISTRY=false` to turn it off.
+Set `DOCKTRINE_REGISTRY` (e.g. `ghcr.io/your-org`), plus
+`DOCKTRINE_REGISTRY_USER`/`_PASSWORD` if pulls need a login. The built-in
+registry keeps working alongside; `DOCKTRINE_BUILTIN_REGISTRY=false` turns
+it off.
 
 ### Moving images from another registry
-
-To copy an image over, from any registry your Docker can reach, including an
-old one over plain HTTP:
 
 ```sh
 docker pull registry.lan:5000/shop:1.4
@@ -134,9 +107,8 @@ docker tag registry.lan:5000/shop:1.4 docktrine.example.com/shop:1.4
 docker push docktrine.example.com/shop:1.4
 ```
 
-This copies the platform Docker pulls. For images built for several
-platforms, use `docker buildx imagetools create -t docktrine.example.com/shop:1.4
-registry.lan:5000/shop:1.4`. Then unset `DOCKTRINE_REGISTRY`, restart
-Docktrine, and deploy: environments pick up the new image names on their next
-`docktrine deploy`. Environments launched from the UI keep their old image
-name until you change it under **Configure**.
+For multi-platform images, use `docker buildx imagetools create -t
+docktrine.example.com/shop:1.4 registry.lan:5000/shop:1.4`. Then unset
+`DOCKTRINE_REGISTRY` and restart. CLI deploys pick up the new names on their
+next deploy; apps launched from the UI keep theirs until changed under
+**Configure**.
