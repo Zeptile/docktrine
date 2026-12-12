@@ -71,6 +71,13 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `registry ls` | Repositories, with their size and last push. |
 | `registry tags <repo>` | Tags of a repository: digest, size, platforms, who pushed it, and which environments run it. |
 | `registry rm <repo>:<tag>` | Delete a tag. Asks first, and says if an environment runs it; `-y` doesn't ask. |
+| `routes [list]` | The load balancer's routes: source, hostnames and paths, backends, TLS, on or off. See [Routes](routes.md). |
+| `routes add` | Add a custom route: `--host` and `--backend` (repeatable), `--path`, `--tls`, `--disabled`, or `--file route.json` for every option (with an `id`, it replaces that route). `--dry-run` says what would change. Needs `routes.manage`. |
+| `routes rm <id\|name>` | Delete a custom or imported route. Asks first; `-y` doesn't. `--dry-run`. |
+| `routes test <url>` | Which route a URL would hit, and why. `-X` sets the method. |
+| `routes import` | What NPM's proxy hosts would become; `--apply` creates the imported routes, switched off. |
+| `routes move <hostname> lb\|npm` | Move a hostname between NPM and the load balancer during the migration. `--dry-run`. |
+| `lb status\|history\|revert\|pause\|resume\|safe-mode` | Repair the load balancer from a root shell on the gateway, through its local socket, with no login. See [Routes](routes.md#when-the-load-balancer-locks-you-out). |
 | `import portainer --url <url>` | Show what would be imported from Portainer; `--apply` imports. Token in `PORTAINER_TOKEN`. See [Importing from Portainer](import-portainer.md#from-the-cli). |
 | `version` | The CLI's version and the server's. See [Versions and updates](#versions-and-updates). |
 | `update` | Replace the CLI with the server's. `--check` only reports. |

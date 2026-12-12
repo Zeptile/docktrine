@@ -105,7 +105,7 @@ type Options struct {
 	MaxBodySize int64 `json:"max_body_size,omitempty"`
 	// Time to the backend's first byte, 60 s when unset. Streams after
 	// that are never cut.
-	ResponseTimeout Duration `json:"response_timeout,omitempty"`
+	ResponseTimeout Duration `json:"response_timeout,omitempty" swaggertype:"string" example:"60s"`
 	// The backend speaks HTTP/2 without TLS (gRPC)
 	H2C bool `json:"h2c,omitempty"`
 	// On unless set to false; only sent on HTTPS
@@ -144,12 +144,15 @@ type BasicAuthUser struct {
 	Username string `json:"username"`
 	// bcrypt
 	PasswordHash string `json:"password_hash"`
+	// Only on the way in: the API hashes it into PasswordHash on save, and
+	// it's never stored or returned
+	Password string `json:"password,omitempty"`
 }
 
 // RateLimit caps requests per visitor address.
 type RateLimit struct {
 	Requests int      `json:"requests"`
-	Per      Duration `json:"per"`
+	Per      Duration `json:"per" swaggertype:"string" example:"1m"`
 }
 
 // Duration is a time.Duration that reads and writes as "60s" in JSON.

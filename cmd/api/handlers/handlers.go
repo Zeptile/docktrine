@@ -11,6 +11,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/importer"
+	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
@@ -38,6 +39,8 @@ type Handler struct {
 	sampler *samplerState
 	// Updates of Docktrine itself
 	selfUpdate *selfupdate.Service
+	// The gateway's load balancer
+	lb *gateway.Manager
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {

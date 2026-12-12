@@ -46,6 +46,12 @@ const (
 	ImportRun       Permission = "import.run"
 	DashboardView   Permission = "dashboard.view"
 	DocktrineUpdate Permission = "docktrine.update"
+
+	// The load balancer: custom and imported routes, the migration from
+	// NPM, its settings and config history
+	RoutesManage Permission = "routes.manage"
+	// Backends on the WireGuard network (phase 2; nothing checks it yet)
+	NetworkRoute Permission = "network.route"
 )
 
 // Info describes a permission for people choosing them.
@@ -88,6 +94,8 @@ var Catalog = []Info{
 	{AuditView, "Administration", "Read the audit log", "Search and export the access audit log", true, ""},
 	{DashboardView, "Administration", "See the dashboard", "See every node, deploy, backup and sign-in at a glance, with usage history", true, ""},
 	{DocktrineUpdate, "Administration", "Update Docktrine", "See whether a new Docktrine release is out and install it now", true, ""},
+	{RoutesManage, "Load balancer", "Manage routes", "Add, change and delete custom routes to any address the gateway reaches, import from NPM, move hostnames between NPM and the load balancer, change its settings and revert its config", true, ""},
+	{NetworkRoute, "Load balancer", "Route to the private network", "Send a route's traffic to machines on the WireGuard network, which aren't public", true, ""},
 	{ImportRun, "Administration", "Import from other tools", "Read another tool such as Portainer and take over what it runs, on any node", true, ""},
 }
 

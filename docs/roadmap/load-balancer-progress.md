@@ -293,12 +293,79 @@ its notes.
     never reached. A known SNI with an unknown Host header used to get an
     empty `200`; now it's the 404 page. `traefik/whoami` serves TLS with
     `--cert`/`--key`, handy as a fake NPM.
-- [ ] **6. Custom routes and import.** The `routes.manage` and
+- [x] **6. Custom routes and import.** The `routes.manage` and
   `network.route` permissions, API, CLI, MCP tools with `dry_run`, the
   skill's migration and 502 playbooks, then the Routes and Migrate screens in
   the UI. Design: [Importing from NPM](load-balancer.md#importing-from-npm),
   [Surfaces](load-balancer.md#surfaces),
   [MCP server and Claude skill](load-balancer.md#mcp-server-and-claude-skill).
+
+  Notes (step 6):
+  - **What's there:** `internal/deploy/routes.go` (`SaveRoute`,
+    `DeleteRoute`, `TestRoute`, all with dry run; `RoutePlan`) and
+    `npmimport.go` (`ImportFromNPM`, `ImportHost` statuses app, import,
+    exists, flagged, skipped). `MoveHostname` gained `dryRun` and
+    `Move.Certificates`. `npm.ProxyHost` reads the fields the import needs
+    (`npm.Bool` takes `true` or `1`). Handlers in
+    `cmd/api/handlers/routes.go`, wired in `main.go` (`/api/routes...`,
+    `/api/lb/...`, listed in the design's Surfaces). 11 MCP tools in
+    `tools.go`. CLI `docktrine routes` (`cmd/cli/commands/routes.go`). UI
+    `Routes.svelte` (`#/routes`: status, Test a URL, table, add/edit drawer
+    with Check = dry run, history with Changes diff, Revert, Resume) and
+    `Migrate.svelte` (`#/routes/migrate`: NPM behind, import, per-hostname
+    Move/Back, send deploys to lb). Guide `docs/routes.md` with the two
+    playbooks; `docs/mcp.md` and `docs/cli.md` updated.
+  - **Real test:** by hand, everything on one Docker network: the real
+    server binary as root in a container, the real `docktrine-lb` image it
+    deployed, Pebble, two whoami backends and a real NPM 2.12.3 seeded
+    through its API (a host with an uploaded certificate, one HTTP-only,
+    one with advanced config). CLI: import preview and `--apply`, custom
+    route add (dry run, real), refused metadata backend, conflict with an
+    imported route, `routes test`, move back to NPM. A deployer's session:
+    list empty, create and `lb/status` 403, test says "a route you can't
+    see". Playwright: Routes page, Test a URL, Start the migration (the
+    container started), Move nas (dialog names the certificate), add a
+    route with basic auth (401 without login, 200 with), a refused
+    backend's error, Changes diff, Revert, Resume, cut-over, phone width.
+    curl through the load balancer: fall-through keeps NPM's certificate,
+    moved host gets Pebble's and a 308 on HTTP, back to NPM gets NPM's
+    again. MCP over JSON-RPC: tools listed, dry runs, wrong `confirm`
+    refused. Audit entries carry before/after without hashes.
+  - **Decisions (design updated):** `routes.manage` and `network.route`
+    are global-only (a per-hostname scope is left for later);
+    `network.route` is in the catalog but nothing checks it until phase 2.
+    Generated routes are listed to whoever can view their environment;
+    everything else, and all of `/api/lb`, needs `routes.manage`. Import
+    flags access lists (NPM doesn't give out passwords) and HTTPS
+    upstreams (no backend TLS option), and makes no generated routes:
+    app hostnames move through `MoveHostname`. An NPM host without a
+    certificate imports as `tls: none`; HSTS and WebSockets follow NPM.
+    Imported routes aren't loaded (they're off), so the import makes no
+    config version. Basic auth takes `password` on the way in
+    (`BasicAuthUser.Password`, hashed and cleared on save; a user sent
+    without one keeps its hash); hashes never leave the API. `delete_route`
+    passes `confirm` to `DELETE /api/routes/:id?confirm=<name>`. Settings
+    changes push cause `settings`. Revert in the UI pins (as the CLI);
+    Resume is in the UI and API too.
+  - **Not done, for later steps:** the skill isn't on main (it's on the
+    local branch `feature/claude-skill`, no PR): the playbooks live in
+    `docs/routes.md` for it to embed. No CLI for the settings
+    (`PATCH /api/lb/settings`, the Migrate screen); no UI for clearing
+    NPM's addresses once it's gone (step 8/9). The app's Domains section
+    doesn't link to its routes yet. No traffic or certificate column on
+    the Routes page (step 7 adds certificates). The e2e didn't deploy an
+    app, so the "app" import status and its Move were tested by unit
+    tests only (and step 5's integration test).
+  - **Traps:** `.sr-only` cells are absolutely positioned and escape an
+    `overflow-x-auto` wrapper, widening the page on phones: give the
+    wrapper `relative` (the Containers page has the same problem). NPM
+    2.12 won't start without a volume on `/etc/letsencrypt`; its first
+    admin is `admin@example.com` / `changeme`; certificate upload is
+    `POST /api/nginx/certificates` (`provider: other`) then
+    `/certificates/<id>/upload`. Files for containers go under `dist/`,
+    not the scratchpad (the Docker daemon can't see it). Caddy answers the
+    first request after a move before its certificate is ready with a
+    failed handshake; a second later it's fine.
 - [ ] **7. Certificates and alerts.** Default certificate, DNS-01 with the
   token as a secret, the staging CA, expiry warnings, the alerts table and
   dashboard panel. Design: [Certificates](load-balancer.md#certificates),

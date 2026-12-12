@@ -205,6 +205,7 @@ func main() {
 
 	handler := handlers.NewHandler(db, deployer, box)
 	handler.SetRegistry(builtin)
+	handler.SetLoadBalancer(lbGateway)
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
 	handler.StartShellJanitor(context.Background())
 	handler.StartAuditRetention(context.Background())
@@ -392,6 +393,28 @@ func main() {
 	imports.Post("/portainer/apply", act("import.apply", ""), need(access.ImportRun), handler.ApplyImport)
 	imports.Get("/runs", need(access.ImportRun), handler.ListImportRuns)
 	imports.Get("/runs/:id", need(access.ImportRun), handler.GetImportRun)
+
+	// The load balancer. Generated routes are listed to whoever can view
+	// their environment; everything else needs routes.manage everywhere
+	manageRoutes := need(access.RoutesManage)
+	routes := api.Group("/routes")
+	routes.Get("/", handler.ListRoutes)
+	routes.Post("/test", handler.TestRoute)
+	routes.Post("/move", act("route.move", ""), manageRoutes, handler.MoveHostname)
+	routes.Get("/:id", handler.GetRoute)
+	routes.Post("/", act("route.create", ""), manageRoutes, handler.SaveRoute)
+	routes.Put("/:id", act("route.update", "route"), manageRoutes, handler.SaveRoute)
+	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)
+	lbAPI := api.Group("/lb")
+	lbAPI.Get("/status", manageRoutes, handler.LBStatus)
+	lbAPI.Get("/history", manageRoutes, handler.LBHistory)
+	lbAPI.Get("/history/:id", manageRoutes, handler.LBVersion)
+	lbAPI.Post("/revert/:id", act("lb.revert", "lb"), manageRoutes, handler.LBRevert)
+	lbAPI.Post("/resume", act("lb.resume", ""), manageRoutes, handler.LBResume)
+	lbAPI.Get("/settings", manageRoutes, handler.GetLBSettings)
+	lbAPI.Patch("/settings", act("lb.settings", ""), manageRoutes, handler.UpdateLBSettings)
+	lbAPI.Get("/import", manageRoutes, handler.ImportFromNPM)
+	lbAPI.Post("/import", act("lb.import", ""), manageRoutes, handler.ImportFromNPM)
 
 	apps := api.Group("/apps")
 	apps.Get("/", handler.ListApps)

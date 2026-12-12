@@ -14,6 +14,8 @@
   import GoTo from "./lib/components/GoTo.svelte";
   import Shell from "./lib/components/Shell.svelte";
   import Docs from "./lib/components/Docs.svelte";
+  import Routes from "./lib/components/Routes.svelte";
+  import Migrate from "./lib/components/Migrate.svelte";
   import Logo from "./lib/components/ui/Logo.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import Toaster from "./lib/components/ui/Toaster.svelte";
@@ -25,7 +27,7 @@
 
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import,
-  // #/containers, #/nodes, #/registry[/<repository>],
+  // #/containers, #/nodes, #/registry[/<repository>], #/routes[/migrate],
   // #/access[/<tab>[/<item>]], #/account, #/shell/<node>[/<container>],
   // #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
@@ -33,6 +35,7 @@
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
     | { page: "registry"; repo?: string }
+    | { page: "routes"; tab?: string }
     | { page: "environment"; app: string; env: string; tab?: string }
     | { page: "configure"; app: string; env: string }
     | { page: "shell"; server: string; container?: string }
@@ -66,6 +69,7 @@
     containers: "Containers",
     nodes: "Nodes",
     registry: "Registry",
+    routes: "Routes",
     access: "Access",
     account: "Account",
     invite: "Welcome aboard",
@@ -90,6 +94,8 @@
           ? `Configure ${route.app}/${route.env} · Docktrine`
           : route.page === "shell"
             ? `Shell on ${route.server} · Docktrine`
+            : route.page === "routes" && route.tab === "migrate"
+              ? "Migrate from NPM · Docktrine"
             : `${titles[route.page]} · Docktrine`;
   });
 
@@ -109,6 +115,7 @@
     if (parts[0] === "access") return { page: "access", tab: parts[1] || undefined, item: parts.slice(2).join("/") || undefined };
     if (parts[0] === "launch" && parts[1] === "image" && parts[2]) return { page: "launch", image: parts.slice(2).join("/") };
     if (parts[0] === "launch") return { page: "launch", preset: parts[1] || undefined };
+    if (parts[0] === "routes") return { page: "routes", tab: parts[1] || undefined };
     if (parts[0] === "registry") return { page: "registry", repo: parts.slice(1).join("/") || undefined };
     if (parts[0] === "docs") return { page: "docs", doc: parts[1] || "gateway", anchor: parts.slice(2).join("/") || undefined };
     if (parts[0] === "shell" && parts[1]) return { page: "shell", server: parts[1], container: parts[2] || undefined };
@@ -179,6 +186,9 @@
         {/each}
         {#if $can("registry.pull")}
           {@render navLink("registry", "Registry")}
+        {/if}
+        {#if $canEverywhere("routes.manage")}
+          {@render navLink("routes", "Routes")}
         {/if}
         {#if $canEverywhere("users.manage") || $canEverywhere("audit.view")}
           {@render navLink("access", "Access")}
@@ -275,6 +285,8 @@
       <ServerList />
     {:else if route.page === "registry"}
       <Registry repo={route.repo} />
+    {:else if route.page === "routes"}
+      {#if route.tab === "migrate"}<Migrate />{:else}<Routes />{/if}
     {:else if route.page === "access"}
       <Access tab={route.tab} item={route.item} />
     {:else if route.page === "account"}

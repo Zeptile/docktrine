@@ -150,6 +150,129 @@ export interface Spec {
 
 export type BackupPolicy = "setup" | "upgrade" | "never";
 
+// The load balancer (docs/routes.md)
+export interface LBRoute {
+  id: number;
+  name: string;
+  kind: "http";
+  hostnames: string[];
+  match: { path_prefixes?: string[]; methods?: string[]; headers?: Record<string, string[]> };
+  backends: { address: string; weight?: number }[];
+  tls: string;
+  options: {
+    websockets?: boolean;
+    max_body_size?: number;
+    response_timeout?: string;
+    hsts?: boolean;
+    compression?: boolean;
+    redirect?: { to: string; keep_path?: boolean; code?: number };
+    // Passwords go in, never come back
+    basic_auth?: { username: string; password?: string }[];
+    allow_ips?: string[];
+    deny_ips?: string[];
+    [k: string]: unknown;
+  };
+  priority: number;
+  source: "generated" | "custom" | "system" | "imported";
+  enabled: boolean;
+  created_at: string;
+  updated_at: string;
+  // A generated route's environment
+  app?: string;
+  env?: string;
+}
+
+export interface RoutePlan {
+  action: "create" | "update" | "delete" | "none";
+  route?: LBRoute;
+  before?: LBRoute;
+  certificates?: string[];
+  dry_run: boolean;
+  loaded: boolean;
+  warning?: string;
+}
+
+export interface RouteTest {
+  url: string;
+  hostname: string;
+  path: string;
+  matched: boolean;
+  route?: LBRoute;
+  rule_hostname?: string;
+  rule_path_prefix?: string;
+  why: string;
+}
+
+export interface HostnameMove {
+  hostname: string;
+  to: "lb" | "npm";
+  changed: boolean;
+  route?: string;
+  with?: string[];
+  loaded: boolean;
+  warning?: string;
+  certificates?: string[];
+  dry_run: boolean;
+}
+
+export interface NPMImportHost {
+  npm_id: number;
+  hostnames: string[];
+  forward: string;
+  status: "app" | "import" | "exists" | "flagged" | "skipped";
+  app?: string;
+  env?: string;
+  route?: string;
+  route_id?: number;
+  flags?: string[];
+  notes?: string[];
+  on_lb: string[];
+}
+
+export interface NPMImportPlan {
+  hosts: NPMImportHost[];
+  created: number;
+  dry_run: boolean;
+}
+
+export interface LBConfigVersion {
+  id: number;
+  instance_id: number;
+  config_json?: string;
+  hash: string;
+  cause: string;
+  accepted?: boolean | null;
+  error?: string;
+  created_at: string;
+}
+
+export interface LBStatus {
+  mode: "off" | "live" | "paused" | "reverted" | "safe";
+  router: "npm" | "lb";
+  npm?: string;
+  container: string;
+  image: string;
+  want_image: string;
+  container_state: string;
+  running_hash?: string;
+  want_hash?: string;
+  in_sync: boolean;
+  pinned?: LBConfigVersion;
+  last?: LBConfigVersion;
+  error?: string;
+}
+
+export interface LBSettings {
+  router: "npm" | "lb";
+  acme_email: string;
+  acme_ca: string;
+  unknown_host: "404" | "reject";
+  nosni_default: "reject" | "default";
+  npm_http?: string;
+  npm_https?: string;
+  http3: boolean;
+}
+
 // Importing from Portainer: a plan to review, then a run that applies it
 export interface ImportEndpoint {
   id: number;
@@ -715,7 +838,8 @@ export type Permission =
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage" | "servers.shell"
   | "registry.pull" | "registry.push" | "registry.delete"
-  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "docktrine.update";
+  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "docktrine.update"
+  | "routes.manage" | "network.route";
 
 // Updates of Docktrine itself, through the installer's updater on the host
 export interface SelfUpdate {
@@ -999,6 +1123,31 @@ export const api = {
     get: (): Promise<SelfUpdate> => request("/system/update"),
     now: (): Promise<{ message: string }> => request("/system/update", { method: "POST" }),
     check: (): Promise<SelfUpdate> => request("/system/update/check", { method: "POST" }),
+  },
+
+  routes: {
+    list: (): Promise<LBRoute[]> => request("/routes"),
+    get: (id: number): Promise<LBRoute> => request(`/routes/${id}`),
+    save: (r: Partial<LBRoute>, dryRun = false): Promise<RoutePlan> =>
+      request(r.id ? `/routes/${r.id}${dryRun ? "?dry_run=true" : ""}` : `/routes${dryRun ? "?dry_run=true" : ""}`,
+        json(r.id ? "PUT" : "POST", r)),
+    remove: (id: number, dryRun = false): Promise<RoutePlan> =>
+      request(`/routes/${id}${dryRun ? "?dry_run=true" : ""}`, json("DELETE")),
+    test: (url: string, method = "GET"): Promise<RouteTest> => request("/routes/test", json("POST", { url, method })),
+    move: (hostname: string, to: "lb" | "npm", dry_run = false): Promise<HostnameMove> =>
+      request("/routes/move", json("POST", { hostname, to, dry_run })),
+  },
+
+  lb: {
+    status: (): Promise<LBStatus> => request("/lb/status"),
+    history: (limit = 50): Promise<LBConfigVersion[]> => request(`/lb/history?limit=${limit}`),
+    version: (id: number): Promise<LBConfigVersion> => request(`/lb/history/${id}`),
+    revert: (id: number): Promise<LBConfigVersion> => request(`/lb/revert/${id}`, json("POST")),
+    resume: (): Promise<LBStatus> => request("/lb/resume", json("POST")),
+    settings: (): Promise<LBSettings> => request("/lb/settings"),
+    updateSettings: (s: Partial<LBSettings>): Promise<LBSettings> => request("/lb/settings", json("PATCH", s)),
+    importPreview: (): Promise<NPMImportPlan> => request("/lb/import"),
+    import: (): Promise<NPMImportPlan> => request("/lb/import", json("POST")),
   },
 
   auth: {

@@ -32,6 +32,8 @@ const (
 	CausePause     = "pause"
 	CauseResume    = "resume"
 	CauseSafeMode  = "safe-mode"
+	// The settings changed (the router, NPM behind it)
+	CauseSettings = "settings"
 )
 
 // Modes an instance is in.
@@ -626,4 +628,13 @@ func (m *Manager) Status(ctx context.Context) (*Status, error) {
 	}
 	st.InSync = st.WantHash != "" && st.WantHash == st.RunningHash
 	return st, nil
+}
+
+// Version returns one of the instance's versions, with its config.
+func (m *Manager) Version(id int64) (*database.LBConfigVersion, error) {
+	inst, err := m.db.GetLBInstance(m.opts.InstanceName)
+	if err != nil || inst == nil {
+		return nil, err
+	}
+	return m.db.GetLBConfigVersion(inst.ID, id)
 }

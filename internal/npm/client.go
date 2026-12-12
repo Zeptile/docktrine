@@ -33,6 +33,46 @@ type ProxyHost struct {
 	ForwardScheme string   `json:"forward_scheme"`
 	ForwardHost   string   `json:"forward_host"`
 	ForwardPort   int      `json:"forward_port"`
+
+	// What the load balancer's import reads. NPM sends booleans as true
+	// and false, or 1 and 0 in older versions.
+	Enabled        Bool   `json:"enabled"`
+	CertificateID  any    `json:"certificate_id"`
+	SSLForced      Bool   `json:"ssl_forced"`
+	HSTSEnabled    Bool   `json:"hsts_enabled"`
+	HTTP2Support   Bool   `json:"http2_support"`
+	Websockets     Bool   `json:"allow_websocket_upgrade"`
+	BlockExploits  Bool   `json:"block_exploits"`
+	CachingEnabled Bool   `json:"caching_enabled"`
+	AccessListID   int64  `json:"access_list_id"`
+	AdvancedConfig string `json:"advanced_config"`
+	Locations      []any  `json:"locations"`
+}
+
+// HasCertificate reports whether NPM serves the host over HTTPS.
+func (h ProxyHost) HasCertificate() bool {
+	switch v := h.CertificateID.(type) {
+	case float64:
+		return v != 0
+	case string:
+		return v != "" && v != "0"
+	}
+	return false
+}
+
+// Bool reads true, false, 1 or 0.
+type Bool bool
+
+func (b *Bool) UnmarshalJSON(data []byte) error {
+	switch strings.TrimSpace(string(data)) {
+	case "true", "1":
+		*b = true
+	case "false", "0", "null":
+		*b = false
+	default:
+		return fmt.Errorf("not a boolean: %s", data)
+	}
+	return nil
 }
 
 func New(baseURL, email, password string) *Client {

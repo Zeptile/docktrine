@@ -24,7 +24,7 @@ only sees the tools its key has permission for:
 
 | Permission | Tools |
 | --- | --- |
-| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments` (each lists only what the key can see) |
+| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_routes`, `get_route`, `test_route` (each lists only what the key can see) |
 | `servers.view` | `node_health` |
 | `containers.view` | `get_container` |
 | `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups` |
@@ -35,6 +35,11 @@ only sees the tools its key has permission for:
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
 | `apps.destroy` | `destroy_environment` |
 | `servers.manage` | `install_ingress`, `prune_node` |
+| `routes.manage` | `set_route`, `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_status`, `lb_history`, `lb_revert` (see [Routes](routes.md)) |
+
+Tools that change routing (`set_route`, `delete_route`, `move_hostname`,
+`import_from_npm`) take `dry_run`, which returns exactly what would change,
+and `delete_route` needs `confirm` set to the route's name.
 
 Each call is checked against its target, so a `deployer` on `app:shop` can
 deploy shop and nothing else. To give an assistant less than your own

@@ -225,8 +225,9 @@ expose things that should stay private. So:
 - **Generated routes** always point at the environment's own ingress, and
   come from deploys. Deployers can only affect their own app's routes.
 - **Custom and imported routes** need the `routes.manage` permission, which
-  only admins have by default. It can be granted per hostname pattern (for
-  example `*.lab.example.com`) like other grants.
+  only admins have by default. Phase 1 makes it global-only (step 6): a
+  grant per hostname pattern (for example `*.lab.example.com`) needs a new
+  kind of scope, and is left for later.
 - **Some backends are always refused**, whoever asks: the load balancer's
   own admin socket, Docker sockets and Docker's TCP port (2375/2376),
   Docktrine's local port except for the system route, link-local and
@@ -279,7 +280,7 @@ lb_instances
 lb_config_versions
   id, instance_id, config_json, hash, cause (deploy:<id> | destroy:<app>/<env> |
   route:<id> | move:<hostname> | import | reconcile | revert:<id> | pause |
-  resume | safe-mode),
+  resume | safe-mode | settings),
   accepted (NULL when the instance didn't answer), error, created_at
 
 lb_settings
@@ -584,12 +585,17 @@ applies: unknown hostnames go to NPM.
 `internal/npm` can already list proxy hosts. The import:
 
 - Lists NPM's proxy hosts, and matches each to an environment through
-  `proxy_hosts`. Matched hosts become generated routes, and the rest become
-  imported routes.
-- Maps forward scheme, host and port, websockets, "force SSL", HTTP/2, HSTS
-  and basic access lists. NPM's "advanced" nginx snippets can't be
-  translated: those hosts are flagged and stay on NPM until someone moves
-  them by hand.
+  `proxy_hosts`. Matched hosts need nothing imported: the migration switch
+  adds them to their environment's generated route when they move. The
+  rest become imported routes.
+- Maps forward host and port, websockets, HSTS, and whether the host has a
+  certificate (`tls: none` when it hasn't). "Force SSL" off still
+  redirects to HTTPS on the load balancer, and HTTP/2 is always on. NPM's
+  "advanced" nginx snippets, custom locations, access lists (NPM's API
+  doesn't give out their passwords) and HTTPS upstreams (no backend TLS
+  option yet) can't be translated: those hosts are flagged and stay on NPM
+  until someone makes a route by hand. Caching and "block common exploits"
+  aren't carried over, and the preview says so.
 - Leaves certificates to Caddy, which requests new ones on the first
   connection, instead of copying private keys out of NPM. Custom
   certificates are uploaded again. Hostnames are moved in batches, to stay
@@ -645,13 +651,21 @@ shared with later milestones:
   certificate and traffic, with forms to add or edit custom routes. A
   **Migrate from NPM** screen does the import and the per-hostname switch.
   The app's **Domains** section shows its generated routes.
-- **CLI:** `docktrine routes [list|add|rm|move|test]`, and `docktrine lb
-  [status|history|revert|pause|resume|safe-mode]`.
+- **CLI:** `docktrine routes [list|add|rm|move|test|import]`, and
+  `docktrine lb [status|history|revert|pause|resume|safe-mode]`. `routes
+  move` is the migration switch (NPM ↔ load balancer).
 - **API and MCP:** `list_routes`, `get_route`, `set_route`, `delete_route`,
   `test_route`, `lb_status`, `lb_history`, `lb_revert`, behind the
   permissions in [Who can route where](#who-can-route-where): deployers
   change generated routes through deploys, and custom routes need
   `routes.manage`.
+- **REST** (step 6): `/api/routes` (list, get, `POST`, `PUT /:id`,
+  `DELETE /:id`, `?dry_run=true`), `/api/routes/test`, `/api/routes/move`,
+  and under `/api/lb`: `status`, `history[/:id]`, `revert/:id`, `resume`,
+  `settings` (`GET`, `PATCH`: router, NPM's addresses, unknown_host,
+  nosni_default, acme_email; cause `settings`) and `import` (`GET` is the
+  preview). Each change is audited with the route before and after, basic
+  auth hashes left out.
 - **Preflight and DNS checks** use the load balancer's addresses instead of
   NPM's.
 
