@@ -463,7 +463,7 @@
 {:else}
   <header class="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
     <div class="min-w-0">
-      <h1 class="font-slab font-bold text-[1.6rem] sm:text-[1.85rem] leading-[1.2] max-w-4xl text-balance">{headline}</h1>
+      <h1 class="font-slab font-bold text-[1.6rem] sm:text-[1.85rem] leading-[1.2] max-w-4xl text-balance break-words">{headline}</h1>
       <p class="text-muted-foreground mt-1.5">{subline}</p>
     </div>
     <div class="flex items-center gap-2 shrink-0 text-[13px] text-muted-foreground">
