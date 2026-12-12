@@ -34,7 +34,15 @@
   let W = $state(0);
   const padT = 6, padB = 18;
   let padL = $derived(Math.max(...yTicks.map((t) => unit(t).length)) * 6 + 10);
-  const padR = 64;
+  // Room at the right for the lines' labels: enough for the longest, up to
+  // a third of a narrow chart, after which they're shortened
+  let padR = $derived(
+    Math.round(Math.min(Math.max(64, Math.max(0, ...lines.map((l) => l.label.length)) * 6.2 + 10), Math.max(64, W / 3)))
+  );
+  let fit = $derived((s: string) => {
+    const max = Math.floor((padR - 8) / 6.2);
+    return s.length > max ? s.slice(0, Math.max(1, max - 1)) + "…" : s;
+  });
   let end = $derived(until ?? to);
   let x = $derived((t: number) => padL + ((t - from) / (end - from)) * Math.max(0, W - padL - padR));
   let y = $derived((v: number) => padT + (1 - Math.min(v, yMax) / yMax) * (height - padT - padB));
@@ -95,7 +103,7 @@
         {/if}
       {/each}
       {#each labels as { l, y: ly }}
-        <text x={W - padR + 6} y={ly} font-size="11" fill="currentColor" font-weight={l.strong ? 600 : 400} class={l.cls}>{l.label}</text>
+        <text x={W - padR + 6} y={ly} font-size="11" fill="currentColor" font-weight={l.strong ? 600 : 400} class={l.cls}><title>{l.label}</title>{fit(l.label)}</text>
       {/each}
     </svg>
   {/if}

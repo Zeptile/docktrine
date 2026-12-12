@@ -123,7 +123,7 @@
       </span>
     </div>
 
-    <div class="text-[13px] text-muted-foreground min-w-0 flex-1">
+    <div class="text-[13px] text-muted-foreground min-w-0 flex-1 basis-56">
       {#if !info.updater}
         Updates aren't set up here: run the installer again to turn them on.
       {:else if info.settings?.enabled}
