@@ -118,6 +118,18 @@ func TestRender(t *testing.T) {
 	rejectNoSNI := reject
 	rejectNoSNI.NoSNIDefault = NoSNIDefault
 
+	// An uploaded default certificate for connections without SNI
+	defaultCert := reject
+	defaultCert.NoSNIDefault = NoSNIDefault
+	defaultCert.DefaultCertificateID = ptr(int64(1))
+	// A DNS-01 wildcard as the default certificate: covered hostnames get
+	// no certificate of their own
+	defaultDNS := production
+	defaultDNS.NoSNIDefault = NoSNIDefault
+	defaultDNS.DNSProvider, defaultDNS.DNSToken = "cloudflare", testDNSToken
+	defaultDNS.DNSWildcards = []string{"*.apps.example.com"}
+	covered := httpRoute(1, "shop", "shop.apps.example.com", "shop.example.com")
+
 	for _, c := range []struct {
 		name     string
 		routes   []Route
@@ -131,6 +143,8 @@ func TestRender(t *testing.T) {
 		{"reject", nil, reject},
 		{"nosni-default", nil, noSNI},
 		{"reject-nosni-default", nil, rejectNoSNI},
+		{"default-cert", nil, defaultCert},
+		{"default-dns", []Route{covered}, defaultDNS},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			for i := range c.routes {
@@ -209,3 +223,37 @@ func TestRenderAdminOnSocket(t *testing.T) {
 
 // Shaped like a Cloudflare API token: Caddy's provider refuses anything else
 const testDNSToken = "0123456789abcdefghijABCDEFGHIJ0123456789"
+
+func TestFill(t *testing.T) {
+	certs := testCerts(t)
+	s := DefaultSettings()
+	s.DefaultCertificateID = ptr(int64(1))
+	s.DNSProvider, s.DNSToken = "cloudflare", testDNSToken
+	s.DNSWildcards = []string{"*.apps.example.com"}
+	config, err := Render(nil, certs, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(config), "PRIVATE KEY") || strings.Contains(string(config), testDNSToken) {
+		t.Fatal("a rendered config must not hold secrets")
+	}
+	filled, err := Fill(config, certs, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if HasSecrets(filled) || !json.Valid(filled) {
+		t.Fatalf("not filled: %s", filled)
+	}
+	for _, want := range []string{"PRIVATE KEY", testDNSToken} {
+		if !strings.Contains(string(filled), want) {
+			t.Errorf("filled config lacks %s", want)
+		}
+	}
+	s.DNSToken = ""
+	if _, err := Fill(config, certs, s); err == nil || !strings.Contains(err.Error(), "dns_token") {
+		t.Errorf("a missing token should fail: %v", err)
+	}
+	if _, err := Fill(config, nil, DefaultSettings()); err == nil || !strings.Contains(err.Error(), "key.1") {
+		t.Errorf("a missing key should fail: %v", err)
+	}
+}

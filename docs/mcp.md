@@ -35,7 +35,8 @@ only sees the tools its key has permission for:
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
 | `apps.destroy` | `destroy_environment` |
 | `servers.manage` | `install_ingress`, `prune_node` |
-| `routes.manage` | `set_route`, `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_status`, `lb_history`, `lb_revert` (see [Routes](routes.md)) |
+| `routes.manage` | `set_route`, `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_status`, `lb_history`, `lb_revert`, `list_certificates` (see [Routes](routes.md)) |
+| any | `list_alerts`: what's wrong right now; the load balancer's alerts (certificates, the instance, pending routes) only with `routes.manage` |
 
 Tools that change routing (`set_route`, `delete_route`, `move_hostname`,
 `import_from_npm`) take `dry_run`, which returns exactly what would change,

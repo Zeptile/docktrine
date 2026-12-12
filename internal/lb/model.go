@@ -238,11 +238,19 @@ type Settings struct {
 	ACMEEmail            string `json:"acme_email"`
 	ACMECA               string `json:"acme_ca"`
 	// Empty, or "cloudflare"
-	DNSProvider  string `json:"dns_provider"`
-	DNSToken     string `json:"-"`
-	UnknownHost  string `json:"unknown_host"`
-	HTTP3        bool   `json:"http3"`
-	NoSNIDefault string `json:"nosni_default"`
+	DNSProvider string `json:"dns_provider"`
+	// The provider's token: write-only, stored encrypted like secrets,
+	// and only set here when it's needed (rendering, saving)
+	DNSToken string `json:"-"`
+	// Whether a token is stored
+	DNSTokenSet bool `json:"dns_token_set"`
+	// Wildcards Caddy gets by DNS-01 even with no route for them, the
+	// default certificate when none is uploaded: every hostname they
+	// cover uses them instead of a certificate of its own
+	DNSWildcards []string `json:"dns_wildcards"`
+	UnknownHost  string   `json:"unknown_host"`
+	HTTP3        bool     `json:"http3"`
+	NoSNIDefault string   `json:"nosni_default"`
 	// Where NPM listens while it's behind the load balancer, side by side
 	// (host:port, plain HTTP and TLS): hostnames with no route go there,
 	// TLS still encrypted. Empty once NPM is gone.

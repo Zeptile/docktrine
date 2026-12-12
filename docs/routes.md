@@ -73,6 +73,34 @@ The **Migrate from NPM** screen (from the Routes page) walks through it:
 The same from the CLI: `docktrine routes import [--apply]` and
 `docktrine routes move <hostname> lb|npm [--dry-run]`.
 
+## Certificates
+
+Caddy gets a certificate for each hostname with a route, from Let's
+Encrypt (ZeroSSL as the fallback). The **Certificates** section of the
+Routes page (or `docktrine routes certs`) shows what each hostname is
+served, and holds the settings:
+
+- **Staging:** set the certificate authority to Let's Encrypt staging
+  while you try things out; its certificates aren't trusted, but mistakes
+  don't use up the real rate limits.
+- **Uploaded certificates:** upload a certificate and its key (the key is
+  stored encrypted and never shown again), then pin a route to it (TLS
+  `certificate:<id>`) or make it the **default certificate**: every
+  hostname it covers uses it instead of getting one of its own, and so do
+  connections without SNI when `nosni_default` is `default`.
+- **DNS-01:** with a DNS provider (Cloudflare: an API token with Zone.DNS
+  edit; it's write-only and stored encrypted), wildcard routes get their
+  certificates, and the wildcards you list are got even without a route
+  and become the default certificate when none is uploaded.
+
+Hostnames are checked every 10 minutes. You get an alert when a
+certificate is close to expiry: 14 days for an uploaded one, and for one
+Caddy got, when it should have renewed long ago (14 days, or a sixth of
+its life for short-lived ones). A hostname that still has no certificate
+10 minutes after its route was written raises one too. Alerts are on the
+dashboard, in `docktrine alerts` and MCP's `list_alerts`, and resolve by
+themselves.
+
 ## History, revert and resume
 
 Every config loaded into the load balancer is kept. The Routes page lists
@@ -113,9 +141,11 @@ reverting.
    started.
 5. For an app route, `get_environment`: are its containers running and
    healthy? Then `get_logs`.
-6. A certificate error on a hostname that just moved: Caddy may still be
-   getting its certificate (seconds), or DNS doesn't reach the gateway, so
-   the ACME challenge fails.
+6. A certificate error: `list_certificates` with `check` says what the
+   hostname is served (issuer, expiry, or none yet) and `list_alerts`
+   whether it's been failing. On a hostname that just moved, Caddy may
+   still be getting its certificate (seconds), or DNS doesn't reach the
+   gateway, so the ACME challenge fails.
 
 ### Migrate off NPM
 

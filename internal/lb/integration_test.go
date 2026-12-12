@@ -43,6 +43,9 @@ func TestAgainstCaddy(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if config, err = Fill(config, certs, s); err != nil {
+		t.Fatal(err)
+	}
 	if err := admin.Load(ctx, config); err != nil {
 		t.Fatal(err)
 	}
@@ -214,6 +217,9 @@ func TestAgainstCaddy(t *testing.T) {
 	}{"dns": {[]Route{wild}, dns}, "empty": {nil, prod}} {
 		cfg, err := Render(c.routes, nil, c.s)
 		if err != nil {
+			t.Fatal(err)
+		}
+		if cfg, err = Fill(cfg, nil, c.s); err != nil {
 			t.Fatal(err)
 		}
 		if err := admin.Load(ctx, cfg); err != nil {

@@ -65,6 +65,7 @@ type obj = map[string]any
 // same routes, certificates and settings always give the same bytes, so the
 // config's hash says whether an instance is up to date. Routes are expected
 // to have passed Validate; disabled and non-HTTP routes are left out.
+// Private keys and the DNS token are placeholders: Fill puts them in.
 func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	var httpsRoutes, httpRoutes []any
 	// Hostnames by the certificate they must be served with
@@ -73,6 +74,8 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	// Hostnames Caddy's HTTPS server answers; with NPM behind, every other
 	// TLS connection passes to it
 	var tlsHosts []string
+	// Hostnames a default certificate covers: Caddy gets none of their own
+	var skip []string
 
 	for _, rule := range Rules(routes) {
 		r := rule.Route
@@ -95,9 +98,20 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 			if !slices.Contains(pinned[id], rule.Hostname) {
 				pinned[id] = append(pinned[id], rule.Hostname)
 			}
-		} else if IsWildcard(rule.Hostname) && s.DNSProvider != "" &&
-			!coveredByLoaded(rule.Hostname, certs, s) && !slices.Contains(dnsSubjects, rule.Hostname) {
+		} else if coveredByDefault(rule.Hostname, certs, s) {
+			if !slices.Contains(skip, rule.Hostname) {
+				skip = append(skip, rule.Hostname)
+			}
+		} else if IsWildcard(rule.Hostname) && s.DNSProvider != "" && !slices.Contains(dnsSubjects, rule.Hostname) {
 			dnsSubjects = append(dnsSubjects, rule.Hostname)
+		}
+	}
+	// The DNS-01 default certificate, whether a route names it or not
+	if s.DNSProvider != "" {
+		for _, w := range s.DNSWildcards {
+			if !slices.Contains(dnsSubjects, w) {
+				dnsSubjects = append(dnsSubjects, w)
+			}
 		}
 	}
 
@@ -119,8 +133,11 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	if s.SideBySide() {
 		https["listener_wrappers"] = []any{fallThrough(tlsHosts, s.NPMHTTPS), obj{"wrapper": "tls"}}
 	}
-	if policies := connectionPolicies(pinned, s); policies != nil {
+	if policies := connectionPolicies(pinned, certs, s); policies != nil {
 		https["tls_connection_policies"] = policies
+	}
+	if len(skip) > 0 {
+		https["automatic_https"] = obj{"skip_certificates": skip}
 	}
 	// Plain HTTP: routes with TLS off, then the redirects to HTTPS that
 	// Caddy inserts for every other hostname it serves (after the last
@@ -210,10 +227,10 @@ func unknownHostRoute(s Settings) obj {
 
 // selfSigned reports whether the config needs the self-signed certificate
 // for hostnames with no route (unknown_host 404) or connections without
-// SNI (nosni_default default, until there's a default certificate). With
+// SNI (nosni_default default, when there's no default certificate). With
 // NPM behind, neither reaches Caddy.
 func selfSigned(s Settings) bool {
-	return !s.SideBySide() && (s.UnknownHost == UnknownHost404 || s.NoSNIDefault == NoSNIDefault)
+	return !s.SideBySide() && (s.UnknownHost == UnknownHost404 || (s.NoSNIDefault == NoSNIDefault && !s.HasDefault()))
 }
 
 func duration(d time.Duration) string { return d.String() }
@@ -400,14 +417,17 @@ func certTag(id int64) string { return "docktrine-cert-" + strconv.FormatInt(id,
 // certificate even when another loaded one covers them too, and gives
 // hostnames with no route and connections without SNI their certificate,
 // or none.
-func connectionPolicies(pinned map[int64][]string, s Settings) []any {
+func connectionPolicies(pinned map[int64][]string, certs []Certificate, s Settings) []any {
 	last := obj{}
 	var policies []any
-	if selfSigned(s) {
+	if !s.SideBySide() {
 		if s.NoSNIDefault == NoSNIDefault {
 			last["default_sni"] = UnknownHostName
-		} else if s.UnknownHost == UnknownHost404 {
-			// The fallback would answer them too
+			if name := DefaultName(certs, s); name != "" {
+				last["default_sni"] = name
+			}
+		} else if s.UnknownHost == UnknownHost404 || s.HasDefault() {
+			// The fallback, or a default certificate, would answer them
 			policies = append(policies, obj{"match": obj{"sni": []string{""}}, "drop": true})
 		}
 		if s.UnknownHost == UnknownHost404 {
@@ -456,7 +476,7 @@ func renderTLS(certs []Certificate, pinned map[int64][]string, dnsSubjects []str
 			c := findCert(certs, id)
 			pems = append(pems, obj{
 				"certificate": c.CertPEM,
-				"key":         c.KeyPEM,
+				"key":         keyPlaceholder(id),
 				"tags":        []string{certTag(id)},
 			})
 		}
@@ -468,12 +488,15 @@ func renderTLS(certs []Certificate, pinned map[int64][]string, dnsSubjects []str
 		tlsApp["certificates"] = mergeObj(tlsApp["certificates"], obj{"automate": []string{UnknownHostName}})
 		policies = append(policies, obj{"subjects": []string{UnknownHostName}, "issuers": []any{obj{"module": "internal"}}})
 	}
+	if len(s.DNSWildcards) > 0 && s.DNSProvider != "" {
+		tlsApp["certificates"] = mergeObj(tlsApp["certificates"], obj{"automate": automate(tlsApp["certificates"], s.DNSWildcards)})
+	}
 	if len(dnsSubjects) > 0 {
-		if s.DNSToken == "" {
+		if s.DNSToken == "" && !s.DNSTokenSet {
 			return nil, fmt.Errorf("dns provider %s has no token", s.DNSProvider)
 		}
 		iss := acmeIssuer(s, "")
-		iss["challenges"] = obj{"dns": obj{"provider": obj{"name": s.DNSProvider, "api_token": s.DNSToken}}}
+		iss["challenges"] = obj{"dns": obj{"provider": obj{"name": s.DNSProvider, "api_token": placeholder(dnsTokenSecret)}}}
 		policies = append(policies, obj{"subjects": dnsSubjects, "issuers": []any{iss}})
 	}
 	// The default policy, for every other name Caddy manages
@@ -496,6 +519,15 @@ func renderTLS(certs []Certificate, pinned map[int64][]string, dnsSubjects []str
 	policies = append(policies, obj{"issuers": issuers})
 	tlsApp["automation"] = obj{"policies": policies}
 	return tlsApp, nil
+}
+
+// automate adds names to a certificates object's automate list.
+func automate(certificates any, names []string) []string {
+	var out []string
+	if m, ok := certificates.(obj); ok {
+		out, _ = m["automate"].([]string)
+	}
+	return append(slices.Clone(out), names...)
 }
 
 func mergeObj(a any, b obj) obj {

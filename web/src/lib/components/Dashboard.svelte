@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { api, ApiError, type AppSummary, type Dashboard, type DashboardServer, type RegistryOverview, type Attention } from "$lib/api";
+  import { api, ApiError, type AppSummary, type Dashboard, type DashboardServer, type RegistryOverview, type Attention, type AlertRow } from "$lib/api";
   import { timeAgo, bytes, shortImage } from "$lib/format";
   import { shortCommit, shortDigest, newImages } from "$lib/updates";
   import Alert from "./ui/Alert.svelte";
@@ -16,16 +16,20 @@
   let dash = $state<Dashboard | null>(null);
   let apps = $state<AppSummary[]>([]);
   let registry = $state<RegistryOverview | null>(null);
+  let alerts = $state<AlertRow[]>([]);
   let error = $state<string | null>(null);
   let loading = $state(false);
 
   async function load() {
     loading = true;
     try {
-      const [d, a, r] = await Promise.all([api.dashboard(), api.apps.list(), api.registry.get().catch(() => null)]);
+      const [d, a, r, al] = await Promise.all([
+        api.dashboard(), api.apps.list(), api.registry.get().catch(() => null), api.alerts().catch(() => [] as AlertRow[]),
+      ]);
       dash = d;
       apps = a;
       registry = r;
+      alerts = al;
       error = null;
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't load the dashboard";
@@ -505,6 +509,31 @@
       <span class="block font-slab font-bold text-[1.6rem] leading-tight tabular-nums">{updates.length}</span>
     </a>
   </div>
+
+  {#if alerts.length}
+    <section aria-labelledby="alerts" class="mt-8" data-testid="alerts">
+      <div class="flex items-baseline justify-between gap-4 mb-3">
+        <h2 id="alerts" class="section-title">Alerts</h2>
+        <span class="text-[13px] text-muted-foreground">{alerts.length} open, worst first; they resolve by themselves</span>
+      </div>
+      <ol class="riveted px-4 sm:px-6 py-1.5">
+        {#each alerts as al (al.id)}
+          <li class="border-b last:border-0 grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3.5 gap-y-1 py-3">
+            <span class="flex h-6 items-center"><span class="light {al.severity === 'critical' ? 'light-failed' : 'light-deploying !animate-none'}"></span></span>
+            <div class="min-w-0">
+              <p>
+                <span class="font-mono text-[14px] break-all">{al.subject}</span>
+                <span class="{al.severity === 'critical' ? 'text-destructive' : 'text-warning'} font-medium ml-1">{al.kind}</span>
+              </p>
+              <p class="text-[13px] text-muted-foreground mt-0.5 break-words">{al.message}</p>
+            </div>
+            <span class="col-start-2 sm:col-start-auto text-[12px] text-muted-foreground whitespace-nowrap" title="Last seen {new Date(al.last_seen).toLocaleString()}">since {timeAgo(al.first_seen)}
+              {#if al.kind.startsWith("cert-") || al.kind.startsWith("lb-")} · <a href="#/routes" class="text-link hover:underline">Routes</a>{/if}</span>
+          </li>
+        {/each}
+      </ol>
+    </section>
+  {/if}
 
   {#if wide}
     <div bind:this={grid} bind:clientWidth={width} class="relative mt-8" style="height: {gridHeight}px">

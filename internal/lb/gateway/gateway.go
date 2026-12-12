@@ -67,6 +67,10 @@ type Options struct {
 	DockerHost string
 	// How often the reconcile loop runs
 	Interval time.Duration
+	// Where the instance's HTTPS listens, as this process reaches it, and
+	// how often each hostname's certificate is checked there
+	TLSAddress        string
+	CertCheckInterval time.Duration
 	// Not stored settings: see lb.Settings
 	ACMEDirectory string
 	ACMERoots     string
@@ -83,7 +87,7 @@ func DefaultImage() string {
 }
 
 // OptionsFromEnv are the gateway's options, with DOCKTRINE_LB_IMAGE,
-// DOCKTRINE_LB_DOCKER_HOST, and for tests DOCKTRINE_LB_NETWORK,
+// DOCKTRINE_LB_DOCKER_HOST, DOCKTRINE_LB_TLS_ADDRESS, and for tests DOCKTRINE_LB_NETWORK,
 // DOCKTRINE_LB_ACME_DIRECTORY and DOCKTRINE_LB_ACME_ROOTS.
 func OptionsFromEnv() Options {
 	o := Options{
@@ -96,6 +100,12 @@ func OptionsFromEnv() Options {
 		AdminSocket:  lb.AdminSocket,
 		DockerHost:   "unix://" + database.LocalDockerSocket,
 		Interval:     time.Minute,
+		// The installer's compose file maps it to the gateway itself
+		TLSAddress:        "host.docker.internal:443",
+		CertCheckInterval: 10 * time.Minute,
+	}
+	if v := os.Getenv("DOCKTRINE_LB_TLS_ADDRESS"); v != "" {
+		o.TLSAddress = v
 	}
 	if v := os.Getenv("DOCKTRINE_LB_IMAGE"); v != "" {
 		o.Image = v
@@ -137,6 +147,14 @@ type Manager struct {
 	admin   Admin
 	runtime Runtime
 
+	// Decrypts certificate keys and the DNS token; nil when there's no
+	// secret key (tests), so configs that need them fail
+	decrypt func([]byte) (string, error)
+
+	// The last certificate check
+	servedMu sync.Mutex
+	served   []lb.ServedCertificate
+
 	mu sync.Mutex
 	// The last thing that went wrong, cleared when a reconcile succeeds
 	lastErr string
@@ -167,12 +185,22 @@ func New(db *database.DB, opts Options, admin Admin, runtime Runtime) *Manager {
 // ctx is done.
 func (m *Manager) Run(ctx context.Context) {
 	cause := CauseReconcile
+	// The first check a minute after the start, once Caddy has loaded
+	// its certificates from storage
+	certsChecked := time.Now().Add(min(time.Minute, m.opts.CertCheckInterval) - m.opts.CertCheckInterval)
 	for {
 		wait := m.opts.Interval
 		if err := m.Reconcile(ctx, cause); err != nil && ctx.Err() == nil {
 			logger.Warn("Load balancer: " + err.Error())
 			// Something is pending: try again soon
 			wait = min(wait, RetryInterval)
+		}
+		m.updateAlerts()
+		if m.opts.CertCheckInterval > 0 && time.Since(certsChecked) >= m.opts.CertCheckInterval {
+			certsChecked = time.Now()
+			if _, err := m.CheckCertificates(ctx); err != nil && ctx.Err() == nil {
+				logger.Warn("Load balancer: certificates: " + err.Error())
+			}
 		}
 		cause = CauseReconcile
 		t := time.NewTimer(wait)
@@ -198,16 +226,36 @@ func (m *Manager) Push(cause string) {
 	}
 }
 
+// SetDecrypt gives the manager what decrypts certificate keys and the DNS
+// token (the secrets box).
+func (m *Manager) SetDecrypt(decrypt func([]byte) (string, error)) { m.decrypt = decrypt }
+
 func (m *Manager) settings() (lb.Settings, error) {
 	s, err := m.db.GetLBSettings()
 	if err != nil {
 		return s, err
 	}
 	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
+	if s.DNSTokenSet && m.decrypt != nil {
+		token, err := m.db.LBDNSToken()
+		if err != nil {
+			return s, err
+		}
+		if s.DNSToken, err = m.decrypt(token); err != nil {
+			return s, fmt.Errorf("dns token: %w", err)
+		}
+	}
 	return s, nil
 }
 
-// render is the config the database says the instance should run.
+// certificates are the uploaded certificates, with their keys when there's
+// a way to decrypt them.
+func (m *Manager) certificates() ([]lb.Certificate, error) {
+	return m.db.ListLBCertificates(m.decrypt)
+}
+
+// render is the config the database says the instance should run, its
+// secrets filled in.
 func (m *Manager) render(s lb.Settings, safe bool) ([]byte, error) {
 	var routes []lb.Route
 	var err error
@@ -220,8 +268,44 @@ func (m *Manager) render(s lb.Settings, safe bool) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	// Certificates are stored from step 7 on
-	return lb.Render(routes, nil, s)
+	certs, err := m.certificates()
+	if err != nil {
+		return nil, err
+	}
+	config, err := lb.Render(routes, certs, s)
+	if err != nil {
+		return nil, err
+	}
+	return lb.Fill(config, certs, s)
+}
+
+// fill puts today's secrets into a stored version's config.
+func (m *Manager) fill(config []byte) ([]byte, error) {
+	if !lb.HasSecrets(config) {
+		return config, nil
+	}
+	s, err := m.settings()
+	if err != nil {
+		return nil, err
+	}
+	certs, err := m.certificates()
+	if err != nil {
+		return nil, err
+	}
+	return lb.Fill(config, certs, s)
+}
+
+// redact takes the secrets out of a config before it's stored.
+func (m *Manager) redact(config []byte) ([]byte, error) {
+	s, err := m.settings()
+	if err != nil {
+		return nil, err
+	}
+	certs, err := m.certificates()
+	if err != nil {
+		return nil, err
+	}
+	return lb.Redact(config, certs, s)
 }
 
 func (m *Manager) fail(inst *database.LBInstance, status string, err error) error {
@@ -268,14 +352,19 @@ func (m *Manager) runningHash(ctx context.Context, wait bool) (string, error) {
 	}
 }
 
-// load records config as a new version, loads it, and records whether the
-// instance accepted it. It returns the version and the error to report.
+// load records config as a new version, its secrets taken out, loads it,
+// and records whether the instance accepted it. It returns the version and
+// the error to report.
 func (m *Manager) load(ctx context.Context, inst *database.LBInstance, config []byte, hash, cause string) (*database.LBConfigVersion, error) {
-	v := &database.LBConfigVersion{InstanceID: inst.ID, ConfigJSON: string(config), Hash: hash, Cause: cause}
+	stored, err := m.redact(config)
+	if err != nil {
+		return nil, err
+	}
+	v := &database.LBConfigVersion{InstanceID: inst.ID, ConfigJSON: string(stored), Hash: hash, Cause: cause}
 	if err := m.db.AddLBConfigVersion(v); err != nil {
 		return nil, err
 	}
-	err := m.admin.Load(ctx, config)
+	err = m.admin.Load(ctx, config)
 	var refused *lb.AdminError
 	switch {
 	case err == nil:
@@ -338,7 +427,9 @@ func (m *Manager) Reconcile(ctx context.Context, cause string) error {
 		if v == nil {
 			return m.fail(inst, lb.InstanceOK, fmt.Errorf("pinned to version %d, which no longer exists", *inst.PinnedVersion))
 		}
-		config = []byte(v.ConfigJSON)
+		if config, err = m.fill([]byte(v.ConfigJSON)); err != nil {
+			return m.fail(inst, lb.InstanceOK, fmt.Errorf("pinned version %d: %w", v.ID, err))
+		}
 	} else if config, err = m.render(s, false); err != nil {
 		return m.fail(inst, lb.InstanceOK, fmt.Errorf("rendering: %w", err))
 	}
@@ -452,7 +543,11 @@ func (m *Manager) Revert(ctx context.Context, id int64) (*database.LBConfigVersi
 	if _, _, err := m.prepare(ctx); err != nil {
 		return nil, err
 	}
-	return m.loadAndPin(ctx, inst, []byte(old.ConfigJSON), CauseRevert+":"+strconv.FormatInt(id, 10))
+	config, err := m.fill([]byte(old.ConfigJSON))
+	if err != nil {
+		return nil, err
+	}
+	return m.loadAndPin(ctx, inst, config, CauseRevert+":"+strconv.FormatInt(id, 10))
 }
 
 func (m *Manager) loadAndPin(ctx context.Context, inst *database.LBInstance, config []byte, cause string) (*database.LBConfigVersion, error) {
@@ -603,7 +698,9 @@ func (m *Manager) Status(ctx context.Context) (*Status, error) {
 		}
 	}
 	if st.Pinned != nil {
-		want = []byte(st.Pinned.ConfigJSON)
+		if want, err = m.fill([]byte(st.Pinned.ConfigJSON)); err != nil {
+			st.Error = err.Error()
+		}
 		st.Pinned.ConfigJSON = ""
 		switch {
 		case st.Pinned.Cause == CauseSafeMode:
