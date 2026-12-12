@@ -515,14 +515,19 @@ shared with later milestones:
 - **Notifications** (email, a webhook, ntfy) are an open question: the
   webhook is the first candidate, since it can also start an assistant.
 
+### Surfaces
+
 - **UI:** a **Routes** page listing every route, its source, status,
   certificate and traffic, with forms to add or edit custom routes. A
   **Migrate from NPM** screen does the import and the per-hostname switch.
   The app's **Domains** section shows its generated routes.
-- **CLI:** `docktrine routes [list|add|rm|move]`, `docktrine lb status`.
+- **CLI:** `docktrine routes [list|add|rm|move|test]`, and `docktrine lb
+  [status|history|revert|pause|safe-mode]`.
 - **API and MCP:** `list_routes`, `get_route`, `set_route`, `delete_route`,
-  `lb_status`, behind the existing roles (admin to change custom and system
-  routes, deployer for generated ones through deploys).
+  `test_route`, `lb_status`, `lb_history`, `lb_revert`, behind the
+  permissions in [Who can route where](#who-can-route-where): deployers
+  change generated routes through deploys, and custom routes need
+  `routes.manage`.
 - **Preflight and DNS checks** use the load balancer's addresses instead of
   NPM's.
 
@@ -717,7 +722,8 @@ own: each phase's work is done when the assistant can use it too.
 
 ## Building phase 1
 
-The order of work, each step mergeable on its own:
+The order of work, each step mergeable on its own. Progress is tracked in
+[load-balancer-progress.md](load-balancer-progress.md).
 
 1. **The image.** A `lb/` directory with the xcaddy build (Caddy, caddy-l4,
    one DNS provider to start with: Cloudflare), a release workflow next to
