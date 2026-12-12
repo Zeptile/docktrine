@@ -18,6 +18,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
@@ -153,6 +154,17 @@ func main() {
 	deployer := deploy.New(db, box, deployCfg)
 	deployer.StartJanitor(context.Background(), 10*time.Minute)
 	deployer.StartUpdateChecks(context.Background(), deploy.UpdateIntervalFromEnv())
+
+	// The load balancer on the gateway: idle until the router setting is
+	// lb. Its local admin socket is the way back in when a config locks
+	// everyone out (docktrine lb status, on the gateway).
+	lbGateway := gateway.New(db, gateway.OptionsFromEnv(), nil, nil)
+	go lbGateway.Run(context.Background())
+	go func() {
+		if err := lbGateway.ServeLocal(context.Background(), gateway.LocalSocketPath()); err != nil {
+			logger.Warn("Load balancer: local admin socket: " + err.Error())
+		}
+	}()
 
 	// Bodies stream in, so registry uploads of any size go straight to
 	// disk; LimitBody keeps everything else to what it always was

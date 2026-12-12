@@ -104,7 +104,7 @@ its notes.
     connections (log streams) are never cut on reload. Mount test binaries
     from the repo (`dist/`), not `/tmp`: the sandbox's `/tmp` isn't the one
     the Docker daemon sees.
-- [ ] **3. Instance management.** Deploying `docktrine-lb` on the gateway,
+- [x] **3. Instance management.** Deploying `docktrine-lb` on the gateway,
   the reconcile loop, config history, revert and pause, safe mode, the local
   admin socket for the CLI, `docktrine lb status`, and integration tests
   against the real image with Pebble. Design:
@@ -112,6 +112,59 @@ its notes.
   [Config history and rollback](load-balancer.md#config-history-and-rollback),
   [Emergency access](load-balancer.md#emergency-access),
   [Testing](load-balancer.md#testing).
+
+  Notes (step 3):
+  - **What's there:** `internal/lb/gateway`: `Manager` (`Run` loop every
+    minute and on `Push(cause)`, `Reconcile`, `Revert`, `Pause`, `Resume`,
+    `SafeMode`, `History`, `Status`), `docker.go` (creates, starts and
+    upgrades the `docktrine-lb` container; pulls only when the image is
+    missing, so local tags work), `local.go` (the local admin socket at
+    `data/lb.sock`, 0600, audited). `lb.Hash` hashes a config by content,
+    since Caddy hands configs back re-encoded. DB functions in
+    `internal/database/lb_instances.go`. `cmd/api/main.go` starts both;
+    `docktrine lb status|history|revert|pause|resume|safe-mode` talk to the
+    socket (no API key; default `/opt/docktrine/data/lb.sock`).
+  - **Real tests:** `lb/test-gateway.sh` (now in CI's `lb` job) runs
+    `TestAgainstDocker`: the real image on Docker, Pebble as the CA, deploy,
+    restart, stopped and removed containers, upgrade, a refused config,
+    revert, safe mode, resume. Plus an end-to-end run by hand: the real
+    server binary in a container with `router = lb`, the CLI through the
+    socket (output in the PR).
+  - **Decisions (design updated):** the instance starts only when the
+    `router` setting is `lb` (there's no command to set it yet; tests write
+    it in SQLite). Docktrine reaches the gateway's Docker through the
+    mounted socket (`DOCKTRINE_LB_DOCKER_HOST` to change it). Volumes are
+    named `docktrine-lb-data` and `docktrine-lb-admin`. Pause, revert and
+    safe mode all set `pinned_version`; the mode comes from the pinned
+    version's cause. Added `lb resume` and the causes `reconcile`,
+    `revert:<id>`, `pause`, `resume`. A refused config isn't retried until
+    the render changes; `accepted` stays NULL when the instance didn't
+    answer. Test-only env: `DOCKTRINE_LB_IMAGE`, `DOCKTRINE_LB_NETWORK`,
+    `DOCKTRINE_LB_ACME_DIRECTORY`, `DOCKTRINE_LB_ACME_ROOTS` (the last two
+    are `lb.Settings` fields that aren't stored). Safe mode adds Caddy's
+    `internal` issuer after ACME (`Settings.SelfSignedFallback`).
+  - **For later steps:** step 4 calls `Manager.Push("deploy:<id>")` after
+    writing routes and creates the system routes (safe mode renders only
+    those; today it renders none). Step 5 decides what turns the instance on
+    (router `lb`, or the migration's start) and how it's turned off: going
+    back to `npm` leaves the container running and holding 80/443. Step 6
+    exposes status/history/revert over the API and MCP (the `Manager` is
+    built in `main.go`; pass it to the handlers). Step 7: `render` passes no
+    certificates yet. Step 8: the installer must mount `/var/run/docker.sock`
+    and the `docktrine-lb-admin` volume into the docktrine container, and
+    mounting the socket keeps the "local" node (see
+    `RemoveUnusableLocalServer`), which may need hiding.
+  - **Traps:** Caddy's own `GET /config/` is compact JSON, so compare
+    hashes of decoded JSON, never bytes. Pebble's HTTPS is signed by
+    `pebble.minica.pem`; Caddy must be told to trust it
+    (`trusted_roots_pem_files`, a path inside the docktrine-lb container,
+    so the test copies it into the data volume), and its issuing root is new
+    each start (`https://pebble:15000/roots/0`). A missing roots file is an
+    easy way to make Caddy refuse a config. The test binary uses SQLite
+    (cgo), so it's linked statically to run in busybox. Host networking
+    can't be tested on this laptop (Tailscale holds :443 on one address),
+    hence `DOCKTRINE_LB_NETWORK`. The `docktrine` network here belongs to
+    an existing container (`n8n-prod-5`); leave it.
 - [ ] **4. Generated and system routes.** Deploys write routes when the
   router setting is `lb`, with the pending behaviour. A `Router` interface
   with NPM and LB implementations replaces the direct NPM calls in

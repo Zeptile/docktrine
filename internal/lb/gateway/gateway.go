@@ -1,0 +1,556 @@
+// Package gateway runs the docktrine-lb instance on the gateway: it deploys
+// and upgrades the container, pushes rendered configs, repairs drift with a
+// reconcile loop, keeps the config history, and handles revert, pause and
+// safe mode. The local admin socket (local.go) exposes those to the CLI on
+// the gateway, with no login and no load balancer in the way.
+//
+// Design: docs/roadmap/load-balancer.md, "Configuration: push, with a
+// reconcile loop", "Config history and rollback", "Emergency access".
+package gateway
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/version"
+)
+
+// Causes of a config version, besides deploy:<id> and route:<id>, which
+// the callers of Push give.
+const (
+	CauseReconcile = "reconcile"
+	CauseRevert    = "revert"
+	CausePause     = "pause"
+	CauseResume    = "resume"
+	CauseSafeMode  = "safe-mode"
+)
+
+// Modes an instance is in.
+const (
+	ModeOff      = "off"
+	ModeLive     = "live"
+	ModePaused   = "paused"
+	ModeReverted = "reverted"
+	ModeSafe     = "safe-mode"
+)
+
+// ErrOff is returned by actions that need the load balancer while the
+// router setting is still npm.
+var ErrOff = errors.New("the load balancer is off: the router setting is npm")
+
+// Options say where the instance runs and how it's reached.
+type Options struct {
+	// Its row in lb_instances
+	InstanceName string
+	Image        string
+	Container    string
+	// Docker volumes for Caddy's data (certificates, autosave) and for the
+	// admin socket, shared with the docktrine container
+	DataVolume  string
+	AdminVolume string
+	// "host" on a gateway; a Docker network in tests
+	Network string
+	// The admin socket, as this process sees it
+	AdminSocket string
+	// The gateway's Docker daemon
+	DockerHost string
+	// How often the reconcile loop runs
+	Interval time.Duration
+	// Not stored settings: see lb.Settings
+	ACMEDirectory string
+	ACMERoots     string
+}
+
+// DefaultImage is the docktrine-lb image that goes with this build: the
+// same version, or latest for a development build.
+func DefaultImage() string {
+	tag := "latest"
+	if version.IsRelease() {
+		tag = version.Version
+	}
+	return "ghcr.io/zeptile/docktrine-lb:" + tag
+}
+
+// OptionsFromEnv are the gateway's options, with DOCKTRINE_LB_IMAGE,
+// DOCKTRINE_LB_DOCKER_HOST, and for tests DOCKTRINE_LB_NETWORK,
+// DOCKTRINE_LB_ACME_DIRECTORY and DOCKTRINE_LB_ACME_ROOTS.
+func OptionsFromEnv() Options {
+	o := Options{
+		InstanceName: "gateway",
+		Image:        DefaultImage(),
+		Container:    "docktrine-lb",
+		DataVolume:   "docktrine-lb-data",
+		AdminVolume:  "docktrine-lb-admin",
+		Network:      "host",
+		AdminSocket:  lb.AdminSocket,
+		DockerHost:   "unix://" + database.LocalDockerSocket,
+		Interval:     time.Minute,
+	}
+	if v := os.Getenv("DOCKTRINE_LB_IMAGE"); v != "" {
+		o.Image = v
+	}
+	if v := os.Getenv("DOCKTRINE_LB_DOCKER_HOST"); v != "" {
+		o.DockerHost = v
+	}
+	if v := os.Getenv("DOCKTRINE_LB_NETWORK"); v != "" {
+		o.Network = v
+	}
+	o.ACMEDirectory = os.Getenv("DOCKTRINE_LB_ACME_DIRECTORY")
+	o.ACMERoots = os.Getenv("DOCKTRINE_LB_ACME_ROOTS")
+	return o
+}
+
+// Admin is the part of lb.AdminClient the manager uses.
+type Admin interface {
+	Load(ctx context.Context, config []byte) error
+	Config(ctx context.Context) ([]byte, error)
+}
+
+// Runtime deploys the instance's container.
+type Runtime interface {
+	// Ensure creates, upgrades or starts the container as needed, and
+	// reports whether it did anything (the admin API may need a moment).
+	Ensure(ctx context.Context) (changed bool, err error)
+	// Inspect reports the container's image and state, "" when it's
+	// missing.
+	Inspect(ctx context.Context) (image, state string, err error)
+}
+
+// Manager owns one instance. Every action holds its lock, so a push, the
+// reconcile loop and a revert never interleave.
+type Manager struct {
+	db      *database.DB
+	opts    Options
+	admin   Admin
+	runtime Runtime
+
+	mu sync.Mutex
+	// The last thing that went wrong, cleared when a reconcile succeeds
+	lastErr string
+	wake    chan string
+}
+
+// New returns a manager for the instance opts describes. A nil admin or
+// runtime gets the real one.
+func New(db *database.DB, opts Options, admin Admin, runtime Runtime) *Manager {
+	if admin == nil {
+		admin = lb.NewAdminClient(opts.AdminSocket)
+	}
+	if runtime == nil {
+		runtime = &dockerRuntime{opts: opts}
+	}
+	return &Manager{db: db, opts: opts, admin: admin, runtime: runtime, wake: make(chan string, 1)}
+}
+
+// Run reconciles at once, then every Interval and after each Push, until
+// ctx is done.
+func (m *Manager) Run(ctx context.Context) {
+	t := time.NewTicker(m.opts.Interval)
+	defer t.Stop()
+	cause := CauseReconcile
+	for {
+		if err := m.Reconcile(ctx, cause); err != nil && ctx.Err() == nil {
+			logger.Warn("Load balancer: " + err.Error())
+		}
+		cause = CauseReconcile
+		select {
+		case <-ctx.Done():
+			return
+		case <-t.C:
+		case cause = <-m.wake:
+		}
+	}
+}
+
+// Push asks the loop to load the config again now, after a change; cause
+// is recorded with the version (deploy:<id>, route:<id>, import). It
+// doesn't wait.
+func (m *Manager) Push(cause string) {
+	select {
+	case m.wake <- cause:
+	default:
+		// One is already waiting; it renders the latest state anyway
+	}
+}
+
+func (m *Manager) settings() (lb.Settings, error) {
+	s, err := m.db.GetLBSettings()
+	if err != nil {
+		return s, err
+	}
+	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
+	return s, nil
+}
+
+// render is the config the database says the instance should run.
+func (m *Manager) render(s lb.Settings, safe bool) ([]byte, error) {
+	var routes []lb.Route
+	var err error
+	if safe {
+		routes, err = m.db.ListLBSystemRoutes()
+		s.SelfSignedFallback = true
+	} else {
+		routes, err = m.db.ListLBRoutes()
+	}
+	if err != nil {
+		return nil, err
+	}
+	// Certificates are stored from step 7 on
+	return lb.Render(routes, nil, s)
+}
+
+func (m *Manager) fail(inst *database.LBInstance, status string, err error) error {
+	m.lastErr = err.Error()
+	if inst != nil {
+		if e := m.db.SetLBInstanceSeen(inst.ID, status, ""); e != nil {
+			logger.Warn("Load balancer: " + e.Error())
+		}
+	}
+	return err
+}
+
+// prepare makes sure the container runs and answers, and returns the
+// instance's row and the hash of what it runs.
+func (m *Manager) prepare(ctx context.Context) (*database.LBInstance, string, error) {
+	inst, err := m.db.EnsureLBInstance(m.opts.InstanceName, "unix/"+m.opts.AdminSocket)
+	if err != nil {
+		return nil, "", err
+	}
+	changed, err := m.runtime.Ensure(ctx)
+	if err != nil {
+		return inst, "", m.fail(inst, lb.InstanceFailed, err)
+	}
+	running, err := m.runningHash(ctx, changed)
+	if err != nil {
+		return inst, "", m.fail(inst, lb.InstanceUnreachable, err)
+	}
+	return inst, running, nil
+}
+
+// runningHash reads the instance's config, waiting for the admin API to
+// come up when the container just started.
+func (m *Manager) runningHash(ctx context.Context, wait bool) (string, error) {
+	deadline := time.Now().Add(20 * time.Second)
+	for {
+		config, err := m.admin.Config(ctx)
+		if err == nil {
+			return lb.Hash(config)
+		}
+		if !wait || time.Now().After(deadline) || ctx.Err() != nil {
+			return "", err
+		}
+		time.Sleep(250 * time.Millisecond)
+	}
+}
+
+// load records config as a new version, loads it, and records whether the
+// instance accepted it. It returns the version and the error to report.
+func (m *Manager) load(ctx context.Context, inst *database.LBInstance, config []byte, hash, cause string) (*database.LBConfigVersion, error) {
+	v := &database.LBConfigVersion{InstanceID: inst.ID, ConfigJSON: string(config), Hash: hash, Cause: cause}
+	if err := m.db.AddLBConfigVersion(v); err != nil {
+		return nil, err
+	}
+	err := m.admin.Load(ctx, config)
+	var refused *lb.AdminError
+	switch {
+	case err == nil:
+		accepted := true
+		v.Accepted = &accepted
+		if e := m.db.SetLBConfigVersionResult(v.ID, v.Accepted, ""); e != nil {
+			return v, e
+		}
+	case errors.As(err, &refused):
+		accepted := false
+		v.Accepted, v.Error = &accepted, refused.Message
+		if e := m.db.SetLBConfigVersionResult(v.ID, v.Accepted, refused.Message); e != nil {
+			return v, e
+		}
+		return v, m.fail(inst, lb.InstanceRefused, fmt.Errorf("version %d (%s): %w", v.ID, cause, err))
+	default:
+		// Not an answer: whether it took is unknown, so accepted stays NULL
+		v.Error = err.Error()
+		if e := m.db.SetLBConfigVersionResult(v.ID, nil, v.Error); e != nil {
+			return v, e
+		}
+		return v, m.fail(inst, lb.InstanceUnreachable, err)
+	}
+	running, err := m.runningHash(ctx, false)
+	if err != nil {
+		return v, m.fail(inst, lb.InstanceUnreachable, err)
+	}
+	m.lastErr = ""
+	return v, m.db.SetLBInstanceSeen(inst.ID, lb.InstanceOK, running)
+}
+
+// Reconcile makes the instance run what it should: the rendered config, or
+// the version it's pinned to. It loads only when the hashes differ, and
+// doesn't retry a config the instance already refused.
+func (m *Manager) Reconcile(ctx context.Context, cause string) error {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+
+	s, err := m.settings()
+	if err != nil {
+		return err
+	}
+	if s.Router != lb.RouterLB {
+		// Not started until someone turns it on: it takes 80 and 443
+		return nil
+	}
+	inst, running, err := m.prepare(ctx)
+	if err != nil {
+		return err
+	}
+
+	var config []byte
+	if inst.PinnedVersion != nil {
+		v, err := m.db.GetLBConfigVersion(inst.ID, *inst.PinnedVersion)
+		if err != nil {
+			return err
+		}
+		if v == nil {
+			return m.fail(inst, lb.InstanceOK, fmt.Errorf("pinned to version %d, which no longer exists", *inst.PinnedVersion))
+		}
+		config = []byte(v.ConfigJSON)
+	} else if config, err = m.render(s, false); err != nil {
+		return m.fail(inst, lb.InstanceOK, fmt.Errorf("rendering: %w", err))
+	}
+	want, err := lb.Hash(config)
+	if err != nil {
+		return err
+	}
+	if want == running {
+		m.lastErr = ""
+		return m.db.SetLBInstanceSeen(inst.ID, lb.InstanceOK, running)
+	}
+	if inst.PinnedVersion == nil {
+		last, err := m.db.LatestLBConfigVersion(inst.ID)
+		if err != nil {
+			return err
+		}
+		if last != nil && last.Hash == want && last.Accepted != nil && !*last.Accepted {
+			// Refused already: the instance keeps its last good config
+			// until the routes change
+			m.lastErr = fmt.Sprintf("version %d was refused: %s", last.ID, last.Error)
+			return m.db.SetLBInstanceSeen(inst.ID, lb.InstanceRefused, running)
+		}
+	}
+	if inst.PinnedVersion != nil {
+		// Repairing a pinned instance (restarted, or changed by hand)
+		cause = CauseReconcile
+	}
+	_, err = m.load(ctx, inst, config, want, cause)
+	return err
+}
+
+func (m *Manager) instance() (*database.LBInstance, error) {
+	s, err := m.settings()
+	if err != nil {
+		return nil, err
+	}
+	if s.Router != lb.RouterLB {
+		return nil, ErrOff
+	}
+	return m.db.EnsureLBInstance(m.opts.InstanceName, "unix/"+m.opts.AdminSocket)
+}
+
+// Revert loads an older version and pins the instance to it, so the
+// reconcile loop doesn't undo it a minute later. Routes are unchanged.
+func (m *Manager) Revert(ctx context.Context, id int64) (*database.LBConfigVersion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	inst, err := m.instance()
+	if err != nil {
+		return nil, err
+	}
+	old, err := m.db.GetLBConfigVersion(inst.ID, id)
+	if err != nil {
+		return nil, err
+	}
+	if old == nil {
+		return nil, fmt.Errorf("version %d doesn't exist", id)
+	}
+	if old.Accepted == nil || !*old.Accepted {
+		return nil, fmt.Errorf("version %d was never accepted, so it can't be reverted to", id)
+	}
+	if _, _, err := m.prepare(ctx); err != nil {
+		return nil, err
+	}
+	return m.loadAndPin(ctx, inst, []byte(old.ConfigJSON), CauseRevert+":"+strconv.FormatInt(id, 10))
+}
+
+func (m *Manager) loadAndPin(ctx context.Context, inst *database.LBInstance, config []byte, cause string) (*database.LBConfigVersion, error) {
+	hash, err := lb.Hash(config)
+	if err != nil {
+		return nil, err
+	}
+	v, err := m.load(ctx, inst, config, hash, cause)
+	if err != nil {
+		return v, err
+	}
+	return v, m.db.SetLBInstancePin(inst.ID, &v.ID)
+}
+
+// Pause pins the instance to what it runs now: routes still change in the
+// database, but nothing is loaded until Resume.
+func (m *Manager) Pause(ctx context.Context) (*database.LBConfigVersion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	inst, err := m.instance()
+	if err != nil {
+		return nil, err
+	}
+	if inst.PinnedVersion != nil {
+		return m.db.GetLBConfigVersion(inst.ID, *inst.PinnedVersion)
+	}
+	if _, _, err := m.prepare(ctx); err != nil {
+		return nil, err
+	}
+	config, err := m.admin.Config(ctx)
+	if err != nil {
+		return nil, m.fail(inst, lb.InstanceUnreachable, err)
+	}
+	// Recorded as a version of its own, so the pin holds what really runs
+	// even if it wasn't loaded by Docktrine
+	return m.loadAndPin(ctx, inst, config, CausePause)
+}
+
+// SafeMode loads a config with only the system routes (Docktrine and the
+// registry), with a self-signed certificate when no CA answers, and pins
+// the instance to it. Apps go down; the UI comes back.
+func (m *Manager) SafeMode(ctx context.Context) (*database.LBConfigVersion, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	inst, err := m.instance()
+	if err != nil {
+		return nil, err
+	}
+	s, err := m.settings()
+	if err != nil {
+		return nil, err
+	}
+	config, err := m.render(s, true)
+	if err != nil {
+		return nil, err
+	}
+	if _, _, err := m.prepare(ctx); err != nil {
+		return nil, err
+	}
+	return m.loadAndPin(ctx, inst, config, CauseSafeMode)
+}
+
+// Resume unpins the instance and loads what the routes render.
+func (m *Manager) Resume(ctx context.Context) error {
+	m.mu.Lock()
+	inst, err := m.instance()
+	if err == nil {
+		err = m.db.SetLBInstancePin(inst.ID, nil)
+	}
+	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
+	return m.Reconcile(ctx, CauseResume)
+}
+
+// History returns the instance's versions, newest first, without configs.
+func (m *Manager) History(limit int) ([]database.LBConfigVersion, error) {
+	inst, err := m.db.GetLBInstance(m.opts.InstanceName)
+	if err != nil || inst == nil {
+		return []database.LBConfigVersion{}, err
+	}
+	if limit <= 0 || limit > database.KeepLBConfigVersions {
+		limit = database.KeepLBConfigVersions
+	}
+	return m.db.ListLBConfigVersions(inst.ID, limit)
+}
+
+// Status is what `docktrine lb status` shows.
+type Status struct {
+	Mode           string                    `json:"mode"`
+	Instance       *database.LBInstance      `json:"instance,omitempty"`
+	Container      string                    `json:"container"`
+	Image          string                    `json:"image"`
+	WantImage      string                    `json:"want_image"`
+	ContainerState string                    `json:"container_state"`
+	RunningHash    string                    `json:"running_hash,omitempty"`
+	WantHash       string                    `json:"want_hash,omitempty"`
+	InSync         bool                      `json:"in_sync"`
+	Pinned         *database.LBConfigVersion `json:"pinned,omitempty"`
+	Last           *database.LBConfigVersion `json:"last,omitempty"`
+	Error          string                    `json:"error,omitempty"`
+}
+
+// Status looks at the instance as it is now, without changing anything.
+func (m *Manager) Status(ctx context.Context) (*Status, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	st := &Status{Mode: ModeOff, Container: m.opts.Container, WantImage: m.opts.Image, Error: m.lastErr}
+	s, err := m.settings()
+	if err != nil {
+		return nil, err
+	}
+	if st.Image, st.ContainerState, err = m.runtime.Inspect(ctx); err != nil {
+		st.Error = err.Error()
+	}
+	if st.ContainerState == "" {
+		st.ContainerState = "missing"
+	}
+	if st.Instance, err = m.db.GetLBInstance(m.opts.InstanceName); err != nil {
+		return nil, err
+	}
+	if s.Router != lb.RouterLB {
+		return st, nil
+	}
+	st.Mode = ModeLive
+	if st.Instance == nil {
+		return st, nil
+	}
+	if last, err := m.db.LatestLBConfigVersion(st.Instance.ID); err != nil {
+		return nil, err
+	} else if last != nil {
+		last.ConfigJSON = ""
+		st.Last = last
+	}
+	var want []byte
+	if p := st.Instance.PinnedVersion; p != nil {
+		if st.Pinned, err = m.db.GetLBConfigVersion(st.Instance.ID, *p); err != nil {
+			return nil, err
+		}
+	}
+	if st.Pinned != nil {
+		want = []byte(st.Pinned.ConfigJSON)
+		st.Pinned.ConfigJSON = ""
+		switch {
+		case st.Pinned.Cause == CauseSafeMode:
+			st.Mode = ModeSafe
+		case strings.HasPrefix(st.Pinned.Cause, CauseRevert):
+			st.Mode = ModeReverted
+		default:
+			st.Mode = ModePaused
+		}
+	} else if want, err = m.render(s, false); err != nil {
+		st.Error = "rendering: " + err.Error()
+	}
+	if want != nil {
+		st.WantHash, _ = lb.Hash(want)
+	}
+	if config, err := m.admin.Config(ctx); err != nil {
+		if st.Error == "" {
+			st.Error = err.Error()
+		}
+	} else {
+		st.RunningHash, _ = lb.Hash(config)
+	}
+	st.InSync = st.WantHash != "" && st.WantHash == st.RunningHash
+	return st, nil
+}

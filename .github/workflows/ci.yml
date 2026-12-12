@@ -85,3 +85,8 @@ jobs:
           cache-from: type=gha,scope=lb
           cache-to: type=gha,scope=lb,mode=max
       - run: lb/smoke-test.sh docktrine-lb:ci
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      # The instance manager against the image, with Pebble
+      - run: lb/test-gateway.sh docktrine-lb:ci
