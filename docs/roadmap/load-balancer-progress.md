@@ -228,10 +228,71 @@ its notes.
     `docktrine` network's gateway (172.18.0.1, the userland proxy), so to
     test an untrusted client, talk to Traefik's container directly on
     that network. The API key header is `X-API-Key`, not `Authorization`.
-- [ ] **5. Side by side.** The SNI fall-through to NPM, hostnames with no
+- [x] **5. Side by side.** The SNI fall-through to NPM, hostnames with no
   route, and the migration switch per hostname. Design:
   [Side by side with NPM](load-balancer.md#side-by-side-with-npm),
   [Hostnames with no route](load-balancer.md#hostnames-with-no-route).
+
+  Notes (step 5):
+  - **What's there:** `lb.Settings.NPMHTTP`/`NPMHTTPS` (columns
+    `npm_http`, `npm_https`, also added by `migrate()` for databases made
+    before), `SideBySide()`, `Active()`; `ValidateSettings` wants both or
+    neither and refuses NPM on the load balancer's own 80/443. `Render`:
+    the layer-4 fall-through (`fallThrough`), a catch-all on both servers
+    (`unknownHostRoute`), the self-signed `unknown.docktrine.invalid`
+    (`selfSigned`, `pki` app, `fallback_sni`/`default_sni`, a `drop`
+    policy for no SNI), HTTP/3 forced off while NPM is behind. New goldens
+    `side-by-side*`, `reject*`, `nosni-default`; the old ones gained the
+    catch-all. Gateway: runs when `Active()`, otherwise `stop()` stops the
+    container (`Runtime.Stop`) if an instance row exists; `Status` has
+    `router` and `npm`, shown by `docktrine lb status`.
+    `internal/deploy/move.go`: `Deployer.MoveHostname(ctx, host, "lb"|"npm")`
+    returning a `Move`; `npmRouter` now keeps moved hostnames' generated
+    route in step with each deploy (`lbRouter.only`).
+    `db.ProxyHostEnvironment(domain)`.
+  - **Real test:** `TestSideBySideAgainstDocker` in `lb/test-gateway.sh`
+    (so in CI's `lb` job): real image, Pebble, two whoami containers as
+    NPM (`npm:8443` with the `nas` test certificate, `npm-http:8080`).
+    Checks: everything falls through (TLS with and without SNI, HTTP with
+    its Host, ACME challenges), `MoveHostname` to lb gets a Pebble
+    certificate and the redirect while other hostnames stay on NPM, back
+    to npm falls through again, then without NPM: 404 page with the
+    self-signed certificate, no SNI refused, Host mismatch 404, `reject`
+    refuses TLS and closes HTTP, and off stops the container. Plus
+    `lb/test-render.sh` still passes with the catch-alls.
+  - **Decisions (design updated):** turning NPM's addresses on is what
+    starts the migration; `router` stays `npm` until the cut-over. Off
+    means stopped, not removed. One generated route per environment holds
+    only the moved hostnames. `proxy_hosts` rows and NPM's proxy hosts
+    stay while NPM is behind (the design said the row is deleted). A
+    custom/imported route moves as a whole. Bare IP over HTTPS follows
+    `nosni_default`, not `unknown_host` (the design had both).
+    `nosni_default=default` serves the self-signed certificate until step
+    7 adds the default one. Cause `move:<hostname>`.
+  - **For later steps:** step 6: no surface for the switch or the
+    settings yet: `docktrine routes move`, the API/MCP and the Migrate
+    screen should call `MoveHostname` (it returns `Move.With` and
+    `Move.Warning` to show), and something must set `npm_http`/`npm_https`
+    and `router` (validate with `ValidateSettings`; `SaveLBSettings`
+    doesn't). Import should create imported routes disabled (the switch
+    enables them); moving an NPM-only hostname today says "import it from
+    NPM first". Step 7: `nosni_default=default` should pick the default
+    certificate (`default_sni` needs one of its names). Step 8/9: NPM
+    must move to 8080/8443 before `npm_http`/`npm_https` are set, and back
+    to 80/443 after they're cleared (the container is stopped on the
+    next reconcile, within a minute). Docktrine's own hostname (system
+    route) moves to the load balancer the moment it starts. NPM sees
+    every visitor as `127.0.0.1` while behind: hostnames with NPM IP
+    access lists should move early.
+  - **Traps:** caddy-l4's wrapper module is `caddy.listeners.layer4`
+    (`"wrapper": "layer4"`), and once `listener_wrappers` is set the
+    `tls` wrapper must be listed after it. Caddy's `fallback_sni` also
+    answers an empty SNI, hence the `drop` policy. Caddy inserts its auto
+    redirects after the last route with a host matcher, so a catch-all at
+    the end is safe; its own catch-all redirect lands after ours and is
+    never reached. A known SNI with an unknown Host header used to get an
+    empty `200`; now it's the 404 page. `traefik/whoami` serves TLS with
+    `--cert`/`--key`, handy as a fake NPM.
 - [ ] **6. Custom routes and import.** The `routes.manage` and
   `network.route` permissions, API, CLI, MCP tools with `dry_run`, the
   skill's migration and 502 playbooks, then the Routes and Migrate screens in

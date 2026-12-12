@@ -43,9 +43,9 @@ const (
 	ModeSafe     = "safe-mode"
 )
 
-// ErrOff is returned by actions that need the load balancer while the
-// router setting is still npm.
-var ErrOff = errors.New("the load balancer is off: the router setting is npm")
+// ErrOff is returned by actions that need the load balancer while it's
+// off: the router setting is npm and NPM isn't behind it.
+var ErrOff = errors.New("the load balancer is off: the router setting is npm and NPM isn't behind it")
 
 // Options say where the instance runs and how it's reached.
 type Options struct {
@@ -123,6 +123,8 @@ type Runtime interface {
 	// Inspect reports the container's image and state, "" when it's
 	// missing.
 	Inspect(ctx context.Context) (image, state string, err error)
+	// Stop stops the container if it runs, and reports whether it did.
+	Stop(ctx context.Context) (stopped bool, err error)
 }
 
 // Manager owns one instance. Every action holds its lock, so a push, the
@@ -314,9 +316,10 @@ func (m *Manager) Reconcile(ctx context.Context, cause string) error {
 	if err != nil {
 		return err
 	}
-	if s.Router != lb.RouterLB {
-		// Not started until someone turns it on: it takes 80 and 443
-		return nil
+	if !s.Active() {
+		// Not started until someone turns it on, and stopped when it's
+		// turned off: it holds 80 and 443
+		return m.stop(ctx)
 	}
 	inst, running, err := m.prepare(ctx)
 	if err != nil {
@@ -394,12 +397,32 @@ func (m *Manager) SyncedAt() time.Time {
 	return m.syncedAt
 }
 
+// stop stops an instance that ran before, so whatever gets 80 and 443 back
+// (NPM on its old ports) can bind them. An install that never turned the
+// load balancer on isn't asked anything: it may not have the Docker socket.
+func (m *Manager) stop(ctx context.Context) error {
+	inst, err := m.db.GetLBInstance(m.opts.InstanceName)
+	if err != nil || inst == nil {
+		return err
+	}
+	stopped, err := m.runtime.Stop(ctx)
+	if err != nil {
+		return m.fail(nil, "", err)
+	}
+	if stopped {
+		logger.Info("Load balancer: turned off, " + m.opts.Container + " stopped")
+	}
+	m.lastErr = ""
+	m.syncedAt = time.Time{}
+	return nil
+}
+
 func (m *Manager) instance() (*database.LBInstance, error) {
 	s, err := m.settings()
 	if err != nil {
 		return nil, err
 	}
-	if s.Router != lb.RouterLB {
+	if !s.Active() {
 		return nil, ErrOff
 	}
 	return m.db.EnsureLBInstance(m.opts.InstanceName, "unix/"+m.opts.AdminSocket)
@@ -518,7 +541,11 @@ func (m *Manager) History(limit int) ([]database.LBConfigVersion, error) {
 
 // Status is what `docktrine lb status` shows.
 type Status struct {
-	Mode           string                    `json:"mode"`
+	Mode string `json:"mode"`
+	// Where deploys put their hostnames
+	Router string `json:"router"`
+	// NPM's addresses while it's behind the load balancer, else ""
+	NPM            string                    `json:"npm,omitempty"`
 	Instance       *database.LBInstance      `json:"instance,omitempty"`
 	Container      string                    `json:"container"`
 	Image          string                    `json:"image"`
@@ -550,7 +577,11 @@ func (m *Manager) Status(ctx context.Context) (*Status, error) {
 	if st.Instance, err = m.db.GetLBInstance(m.opts.InstanceName); err != nil {
 		return nil, err
 	}
-	if s.Router != lb.RouterLB {
+	st.Router = s.Router
+	if s.SideBySide() {
+		st.NPM = s.NPMHTTP + " and " + s.NPMHTTPS
+	}
+	if !s.Active() {
 		return st, nil
 	}
 	st.Mode = ModeLive

@@ -79,7 +79,10 @@ CREATE TABLE IF NOT EXISTS lb_settings (
 	dns_token BLOB,
 	unknown_host TEXT NOT NULL DEFAULT '404',
 	http3 BOOLEAN NOT NULL DEFAULT 0,
-	nosni_default TEXT NOT NULL DEFAULT 'reject'
+	nosni_default TEXT NOT NULL DEFAULT 'reject',
+	-- NPM behind the load balancer during the migration; '' once it's gone
+	npm_http TEXT NOT NULL DEFAULT '',
+	npm_https TEXT NOT NULL DEFAULT ''
 );
 
 -- An alert opens once per kind and subject, updates while it lasts, and
@@ -260,9 +263,9 @@ func (db *DB) DeleteLBRoute(id int64) error {
 func (db *DB) GetLBSettings() (lb.Settings, error) {
 	s := lb.DefaultSettings()
 	err := db.QueryRow(`SELECT router, default_certificate_id, acme_email, acme_ca, dns_provider,
-		unknown_host, http3, nosni_default FROM lb_settings WHERE id = 1`).Scan(
+		unknown_host, http3, nosni_default, npm_http, npm_https FROM lb_settings WHERE id = 1`).Scan(
 		&s.Router, &s.DefaultCertificateID, &s.ACMEEmail, &s.ACMECA, &s.DNSProvider,
-		&s.UnknownHost, &s.HTTP3, &s.NoSNIDefault)
+		&s.UnknownHost, &s.HTTP3, &s.NoSNIDefault, &s.NPMHTTP, &s.NPMHTTPS)
 	if err == sql.ErrNoRows {
 		return lb.DefaultSettings(), nil
 	}
@@ -272,8 +275,8 @@ func (db *DB) GetLBSettings() (lb.Settings, error) {
 // SaveLBSettings replaces the settings, all but the DNS token.
 func (db *DB) SaveLBSettings(s lb.Settings) error {
 	_, err := db.Exec(`INSERT INTO lb_settings (id, router, default_certificate_id, acme_email,
-		acme_ca, dns_provider, unknown_host, http3, nosni_default)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+		acme_ca, dns_provider, unknown_host, http3, nosni_default, npm_http, npm_https)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			router = excluded.router,
 			default_certificate_id = excluded.default_certificate_id,
@@ -282,9 +285,11 @@ func (db *DB) SaveLBSettings(s lb.Settings) error {
 			dns_provider = excluded.dns_provider,
 			unknown_host = excluded.unknown_host,
 			http3 = excluded.http3,
-			nosni_default = excluded.nosni_default`,
+			nosni_default = excluded.nosni_default,
+			npm_http = excluded.npm_http,
+			npm_https = excluded.npm_https`,
 		s.Router, s.DefaultCertificateID, s.ACMEEmail, s.ACMECA, s.DNSProvider,
-		s.UnknownHost, s.HTTP3, s.NoSNIDefault)
+		s.UnknownHost, s.HTTP3, s.NoSNIDefault, s.NPMHTTP, s.NPMHTTPS)
 	return err
 }
 

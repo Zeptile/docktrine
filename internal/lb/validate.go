@@ -375,5 +375,21 @@ func ValidateSettings(s Settings) error {
 	default:
 		return fmt.Errorf("nosni_default must be reject or default, not %q", s.NoSNIDefault)
 	}
+	if (s.NPMHTTP == "") != (s.NPMHTTPS == "") {
+		return fmt.Errorf("npm_http and npm_https go together: NPM is behind the load balancer on both ports, or not at all")
+	}
+	for name, addr := range map[string]string{"npm_http": s.NPMHTTP, "npm_https": s.NPMHTTPS} {
+		if addr == "" {
+			continue
+		}
+		host, port, err := net.SplitHostPort(addr)
+		if err != nil || port == "" {
+			return fmt.Errorf("%s must be host:port, not %q", name, addr)
+		}
+		// The load balancer itself, on the gateway's host network
+		if (port == "80" || port == "443") && slices.Contains([]string{"", "localhost", "127.0.0.1", "::1", "0.0.0.0", "::"}, host) {
+			return fmt.Errorf("%s %s is the load balancer's own port: move NPM to other ports (8080 and 8443) first", name, addr)
+		}
+	}
 	return nil
 }

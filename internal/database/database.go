@@ -189,6 +189,9 @@ func (db *DB) migrate() error {
 		{"users", "suspended_by", "TEXT"},
 		{"users", "suspend_reason", "TEXT"},
 		{"environments", "adoption", "TEXT"},
+		// Unreleased databases made before step 5 of the load balancer
+		{"lb_settings", "npm_http", "TEXT NOT NULL DEFAULT ''"},
+		{"lb_settings", "npm_https", "TEXT NOT NULL DEFAULT ''"},
 	}
 
 	for _, col := range columns {

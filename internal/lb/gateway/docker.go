@@ -100,6 +100,21 @@ func (r *dockerRuntime) Ensure(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+func (r *dockerRuntime) Stop(ctx context.Context) (bool, error) {
+	_, state, err := r.Inspect(ctx)
+	if err != nil || state == "" || state == "exited" || state == "created" || state == "dead" {
+		return false, err
+	}
+	cli, _ := r.client()
+	// Stopped, not removed: the volumes and the container stay for the
+	// next time it's turned on, and unless-stopped keeps it down after a
+	// reboot
+	if err := cli.ContainerStop(ctx, r.opts.Container, container.StopOptions{}); err != nil {
+		return false, fmt.Errorf("stopping %s: %w", r.opts.Container, err)
+	}
+	return true, nil
+}
+
 // pull fetches the image unless it's already there, so a locally built
 // image works too.
 func (r *dockerRuntime) pull(ctx context.Context, cli *client.Client) error {

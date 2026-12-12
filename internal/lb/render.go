@@ -20,6 +20,14 @@ const (
 	ServerHTTP  = "http"
 )
 
+// UnknownHostName is the name of the self-signed certificate hostnames
+// with no route get when unknown_host is 404: it says nothing about the
+// gateway.
+const UnknownHostName = "unknown.docktrine.invalid"
+
+// UnknownHostBody is the page they get.
+const UnknownHostBody = "No app here\n"
+
 // RouteHeader is set on every proxied request, so a backend (and anyone
 // reading its logs) can tell which route sent it.
 const RouteHeader = "X-Docktrine-Route"
@@ -62,6 +70,9 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	// Hostnames by the certificate they must be served with
 	pinned := map[int64][]string{}
 	var dnsSubjects []string
+	// Hostnames Caddy's HTTPS server answers; with NPM behind, every other
+	// TLS connection passes to it
+	var tlsHosts []string
 
 	for _, rule := range Rules(routes) {
 		r := rule.Route
@@ -74,6 +85,9 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 			continue
 		}
 		httpsRoutes = append(httpsRoutes, cr)
+		if !slices.Contains(tlsHosts, rule.Hostname) {
+			tlsHosts = append(tlsHosts, rule.Hostname)
+		}
 		if id := CertificateID(r.TLS); id != 0 {
 			if findCert(certs, id) == nil {
 				return nil, fmt.Errorf("route %q: certificate %d doesn't exist", r.Name, id)
@@ -88,26 +102,45 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	}
 
 	protocols := []string{"h1", "h2"}
-	if s.HTTP3 {
+	// HTTP/3 skips the SNI fall-through (it's UDP), so it stays off while
+	// NPM is behind
+	if s.HTTP3 && !s.SideBySide() {
 		protocols = append(protocols, "h3")
 	}
+	// A hostname with no route, or a Host header no route matches on a
+	// connection that got through: last, after every route
+	httpsRoutes = append(httpsRoutes, unknownHostRoute(s))
 	https := obj{
 		"listen":       []string{":443"},
 		"protocols":    protocols,
 		"idle_timeout": duration(idleTimeout),
-		"routes":       orEmpty(httpsRoutes),
+		"routes":       httpsRoutes,
 	}
-	if policies := connectionPolicies(pinned); policies != nil {
+	if s.SideBySide() {
+		https["listener_wrappers"] = []any{fallThrough(tlsHosts, s.NPMHTTPS), obj{"wrapper": "tls"}}
+	}
+	if policies := connectionPolicies(pinned, s); policies != nil {
 		https["tls_connection_policies"] = policies
 	}
 	// Plain HTTP: routes with TLS off, then the redirects to HTTPS that
-	// Caddy appends for every other hostname (it answers ACME HTTP-01
-	// challenges before any route).
+	// Caddy inserts for every other hostname it serves (after the last
+	// route with a host, so before the catch-all), then the catch-all:
+	// NPM while it's behind, else unknown_host. Caddy answers ACME HTTP-01
+	// challenges before any route, but only its own: NPM's reach NPM.
+	if s.SideBySide() {
+		httpRoutes = append(httpRoutes, obj{"handle": []any{obj{
+			"handler":        "reverse_proxy",
+			"upstreams":      []any{obj{"dial": s.NPMHTTP}},
+			"flush_interval": -1,
+		}}})
+	} else {
+		httpRoutes = append(httpRoutes, unknownHostRoute(s))
+	}
 	plain := obj{
 		"listen":       []string{":80"},
 		"protocols":    []string{"h1"},
 		"idle_timeout": duration(idleTimeout),
-		"routes":       orEmpty(httpRoutes),
+		"routes":       httpRoutes,
 	}
 
 	tlsApp, err := renderTLS(certs, pinned, dnsSubjects, s)
@@ -123,6 +156,11 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	}
 	if tlsApp != nil {
 		apps["tls"] = tlsApp
+	}
+	if selfSigned(s) {
+		// Caddy's own CA signs the certificate for hostnames with no
+		// route; it stays inside the container
+		apps["pki"] = obj{"certificate_authorities": obj{"local": obj{"install_trust": false}}}
 	}
 	config := obj{
 		// Explicit, though the image's CADDY_ADMIN says the same: the admin
@@ -141,11 +179,41 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	return buf.Bytes(), nil
 }
 
-func orEmpty(v []any) []any {
-	if v == nil {
-		return []any{}
+// fallThrough is the SNI fall-through to NPM, a layer-4 listener wrapper
+// in front of Caddy's TLS: a TLS connection for a hostname Caddy serves
+// goes on to it, and anything else (another hostname, no SNI, not TLS)
+// passes to NPM still encrypted, so NPM keeps its certificates.
+func fallThrough(tlsHosts []string, npm string) obj {
+	route := obj{"handle": []any{obj{
+		"handler":   "proxy",
+		"upstreams": []any{obj{"dial": []string{npm}}},
+	}}}
+	if len(tlsHosts) > 0 {
+		route["match"] = []any{obj{"not": []any{obj{"tls": obj{"sni": tlsHosts}}}}}
 	}
-	return v
+	return obj{"wrapper": "layer4", "routes": []any{route}}
+}
+
+// unknownHostRoute answers a hostname with no route: a plain 404 page,
+// or a closed connection with unknown_host reject.
+func unknownHostRoute(s Settings) obj {
+	if s.UnknownHost == UnknownHostReject {
+		return obj{"handle": []any{obj{"handler": "static_response", "abort": true}}}
+	}
+	return obj{"handle": []any{obj{
+		"handler":     "static_response",
+		"status_code": 404,
+		"headers":     obj{"Content-Type": []string{"text/plain; charset=utf-8"}},
+		"body":        UnknownHostBody,
+	}}}
+}
+
+// selfSigned reports whether the config needs the self-signed certificate
+// for hostnames with no route (unknown_host 404) or connections without
+// SNI (nosni_default default, until there's a default certificate). With
+// NPM behind, neither reaches Caddy.
+func selfSigned(s Settings) bool {
+	return !s.SideBySide() && (s.UnknownHost == UnknownHost404 || s.NoSNIDefault == NoSNIDefault)
 }
 
 func duration(d time.Duration) string { return d.String() }
@@ -329,13 +397,27 @@ func renderProxy(r *Route) obj {
 func certTag(id int64) string { return "docktrine-cert-" + strconv.FormatInt(id, 10) }
 
 // connectionPolicies makes hostnames on certificate:<id> use that
-// certificate even when another loaded one covers them too.
-func connectionPolicies(pinned map[int64][]string) []any {
-	if len(pinned) == 0 {
+// certificate even when another loaded one covers them too, and gives
+// hostnames with no route and connections without SNI their certificate,
+// or none.
+func connectionPolicies(pinned map[int64][]string, s Settings) []any {
+	last := obj{}
+	var policies []any
+	if selfSigned(s) {
+		if s.NoSNIDefault == NoSNIDefault {
+			last["default_sni"] = UnknownHostName
+		} else if s.UnknownHost == UnknownHost404 {
+			// The fallback would answer them too
+			policies = append(policies, obj{"match": obj{"sni": []string{""}}, "drop": true})
+		}
+		if s.UnknownHost == UnknownHost404 {
+			last["fallback_sni"] = UnknownHostName
+		}
+	}
+	if len(pinned) == 0 && len(last) == 0 {
 		return nil
 	}
 	ids := sortedKeys(pinned)
-	var policies []any
 	for _, id := range ids {
 		policies = append(policies, obj{
 			"match":                 obj{"sni": pinned[id]},
@@ -343,7 +425,7 @@ func connectionPolicies(pinned map[int64][]string) []any {
 		})
 	}
 	// Every other hostname: Caddy's usual choice
-	return append(policies, obj{})
+	return append(policies, last)
 }
 
 func sortedKeys[V any](m map[int64]V) []int64 {
@@ -382,6 +464,10 @@ func renderTLS(certs []Certificate, pinned map[int64][]string, dnsSubjects []str
 	}
 
 	var policies []any
+	if selfSigned(s) {
+		tlsApp["certificates"] = mergeObj(tlsApp["certificates"], obj{"automate": []string{UnknownHostName}})
+		policies = append(policies, obj{"subjects": []string{UnknownHostName}, "issuers": []any{obj{"module": "internal"}}})
+	}
 	if len(dnsSubjects) > 0 {
 		if s.DNSToken == "" {
 			return nil, fmt.Errorf("dns provider %s has no token", s.DNSProvider)
@@ -410,6 +496,19 @@ func renderTLS(certs []Certificate, pinned map[int64][]string, dnsSubjects []str
 	policies = append(policies, obj{"issuers": issuers})
 	tlsApp["automation"] = obj{"policies": policies}
 	return tlsApp, nil
+}
+
+func mergeObj(a any, b obj) obj {
+	out := obj{}
+	if m, ok := a.(obj); ok {
+		for k, v := range m {
+			out[k] = v
+		}
+	}
+	for k, v := range b {
+		out[k] = v
+	}
+	return out
 }
 
 func acmeIssuer(s Settings, ca string) obj {

@@ -278,13 +278,15 @@ lb_instances
 
 lb_config_versions
   id, instance_id, config_json, hash, cause (deploy:<id> | destroy:<app>/<env> |
-  route:<id> | import | reconcile | revert:<id> | pause | resume | safe-mode),
+  route:<id> | move:<hostname> | import | reconcile | revert:<id> | pause |
+  resume | safe-mode),
   accepted (NULL when the instance didn't answer), error, created_at
 
 lb_settings
   router (npm | lb), default_certificate_id, acme_email, acme_ca
   (production | staging), dns_provider + token (a secret), unknown_host
-  (404 | reject), http3, nosni_default
+  (404 | reject), http3, nosni_default, npm_http + npm_https (host:port of
+  NPM behind the load balancer during the migration; empty once it's gone)
 
 alerts
   id, kind, subject, severity, message, first_seen, last_seen, resolved_at
@@ -473,6 +475,47 @@ A global setting chooses where new deploys put their hostnames: `npm`
 (the default until we cut over), or `lb`. When every hostname is on the load
 balancer, NPM is stopped, and the fall-through is removed.
 
+How it's built (step 5):
+
+- **On and off.** `npm_http` and `npm_https` in `lb_settings` say where
+  NPM listens once it's behind (`127.0.0.1:8080` and `127.0.0.1:8443` on
+  the gateway); setting them is what starts the migration. The load
+  balancer runs when `router` is `lb` **or** NPM is behind it. When
+  neither holds, the reconcile loop stops the container (not removed, so
+  the volumes and certificates stay), so NPM can have 80 and 443 back. An
+  install that never ran it isn't asked anything (it may not have the
+  Docker socket).
+- **The fall-through** is a caddy-l4 listener wrapper on the `https`
+  server, in front of Caddy's TLS: a connection whose SNI is a hostname of
+  an enabled HTTPS route goes on to Caddy, and everything else (another
+  hostname, no SNI, not TLS at all) is proxied to `npm_https` untouched.
+  On 80, the `http` server ends with a catch-all `reverse_proxy` to
+  `npm_http`; Caddy inserts its HTTPS redirects for its own hostnames
+  before it, and answers only its own ACME challenges, so NPM's reach NPM.
+- **The switch** (`Deployer.MoveHostname`, cause `move:<hostname>`) moves
+  one hostname to `lb` or back to `npm`. A Docktrine app's hostname is
+  found through `proxy_hosts` and added to its environment's generated
+  route (one route per environment, holding only the hostnames moved so
+  far); an imported or custom route is enabled, and moves as a whole.
+  Moving back removes the hostname from the generated route (deleting the
+  route with the last one) or disables the route. Docktrine's own
+  hostnames (system routes) can't move back. A refusal puts the routes
+  back; an unreachable instance leaves the move pending, like a deploy.
+- **Deploys while `router` is `npm`** still write NPM's proxy hosts, and
+  also rewrite the generated route of the hostnames already moved (a new
+  node, a dropped hostname), before the containers change, as `lb`
+  deploys do. NPM keeps its proxy hosts for moved hostnames, so moving
+  back is instant. Moving back while `router` is `lb` lasts until the
+  environment's next deploy.
+- **Docktrine's own hostnames move first:** system routes are always
+  rendered, so they are on the load balancer as soon as it starts.
+
+**What NPM sees:** connections from the load balancer, not from visitors
+(on the gateway, `127.0.0.1`), so NPM's logs and IP access lists lose the
+visitor's address while it's behind. caddy-l4 could send the PROXY
+protocol, but NPM doesn't accept it without hand-edited nginx config.
+Hostnames with IP access lists move to the load balancer early.
+
 **Two things the SNI fall-through can't see:**
 
 - **HTTP/3** runs over UDP 443 and skips the TCP listener that reads SNI. A
@@ -495,7 +538,22 @@ gets the `unknown_host` setting:
 - **`reject`**: the TLS handshake is refused (and plain HTTP gets a closed
   connection), for gateways that shouldn't admit anything is there.
 
-Requests to the gateway's bare IP are treated the same way.
+Requests to the gateway's bare IP over plain HTTP are treated the same
+way. Over HTTPS they carry no SNI, so they get `nosni_default`: `reject`
+(the default) refuses the handshake, and `default` serves the default
+certificate (step 7; until then the self-signed one) and then the
+`unknown_host` answer.
+
+How it's built (step 5): both servers end with a catch-all route, after
+every route and Caddy's redirects: a `static_response` 404 with the plain
+text body `No app here`, or `abort` for `reject`. The self-signed
+certificate is for `unknown.docktrine.invalid`, signed by Caddy's
+internal CA (its trust isn't installed anywhere), and served through the
+TLS connection policy's `fallback_sni`. Since Caddy uses that fallback for
+an empty SNI too, `nosni_default` `reject` adds a policy that drops
+connections without SNI. A request whose SNI has a route but whose Host
+header doesn't gets the same catch-all. While NPM is behind, none of this
+applies: unknown hostnames go to NPM.
 
 ### Installs and upgrades
 
@@ -514,7 +572,8 @@ Requests to the gateway's bare IP are treated the same way.
   of their own): the load balancer isn't started until someone turns it on,
   since it would take ports 80 and 443.
 - **`proxy_hosts`** rows become generated routes when the migration moves
-  a hostname, and the row is deleted then. The table is dropped in phase 6.
+  a hostname. The row (and NPM's proxy host) stays while NPM is behind,
+  so a hostname can move back; the table is dropped in phase 6.
 - **Ports and the firewall.** The load balancer needs TCP 80 and 443, and
   UDP 443 for HTTP/3, open on the gateway, on IPv4 and IPv6 (Caddy listens
   on both). Preflight checks that nothing else holds them, and the installer

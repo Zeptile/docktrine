@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -126,20 +127,58 @@ type npmRouter struct{ d *Deployer }
 type npmChange struct {
 	d *Deployer
 	r routing
+	// The hostnames already moved to the load balancer
+	lb RouteChange
 }
 
-func (n *npmRouter) Routes(_ context.Context, r routing) (RouteChange, error) {
-	return &npmChange{d: n.d, r: r}, nil
+func (n *npmRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
+	c := &npmChange{d: n.d, r: r}
+	// Hostnames moved to the load balancer one at a time stay there:
+	// their route follows the deploy (a new node, a hostname dropped),
+	// and NPM keeps its proxy hosts too, so moving back is instant
+	moved, err := n.moved(r.env)
+	if err != nil {
+		return nil, err
+	}
+	if len(moved) > 0 {
+		if c.lb, err = (&lbRouter{d: n.d, only: moved}).Routes(ctx, r); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+// moved are the environment's hostnames on the load balancer while it
+// runs side by side with NPM.
+func (n *npmRouter) moved(env *database.Environment) ([]string, error) {
+	if n.d.lb == nil {
+		return nil, nil
+	}
+	s, err := n.d.db.GetLBSettings()
+	if err != nil || !s.Active() {
+		return nil, err
+	}
+	return n.d.LBHostnames(env)
 }
 
 func (c *npmChange) Commit() string {
-	if err := c.d.syncProxyHosts(c.r.env, c.r.spec, c.r.server, c.r.log); err != nil {
-		return "deployed, but hostnames were not configured: " + err.Error()
+	var warnings []string
+	if c.lb != nil {
+		if w := c.lb.Commit(); w != "" {
+			warnings = append(warnings, w)
+		}
 	}
-	return ""
+	if err := c.d.syncProxyHosts(c.r.env, c.r.spec, c.r.server, c.r.log); err != nil {
+		warnings = append(warnings, "deployed, but hostnames were not configured: "+err.Error())
+	}
+	return strings.Join(warnings, "; ")
 }
 
-func (c *npmChange) Rollback() {}
+func (c *npmChange) Rollback() {
+	if c.lb != nil {
+		c.lb.Rollback()
+	}
+}
 
 func (n *npmRouter) Remove(_ context.Context, env *database.Environment) error {
 	return n.d.removeProxyHosts(env)
@@ -149,7 +188,12 @@ func (n *npmRouter) Remove(_ context.Context, env *database.Environment) error {
 // containers change, so a route the load balancer refuses fails the deploy
 // while the old containers still serve. An unreachable instance doesn't:
 // the routes stay pending and the reconcile loop loads them later.
-type lbRouter struct{ d *Deployer }
+type lbRouter struct {
+	d *Deployer
+	// When set, only these of the deploy's hostnames: the ones moved to
+	// the load balancer while deploys still go to NPM
+	only []string
+}
 
 type lbChange struct {
 	d        *Deployer
@@ -161,11 +205,17 @@ type lbChange struct {
 
 func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 	var routes []lb.Route
-	if len(r.spec.Hostnames) > 0 {
+	hosts := r.spec.Hostnames
+	if l.only != nil {
+		hosts = slices.DeleteFunc(slices.Clone(hosts), func(h string) bool {
+			return !slices.Contains(l.only, strings.ToLower(strings.TrimSpace(h)))
+		})
+	}
+	if len(hosts) > 0 {
 		if r.server.IngressHost == "" || r.server.IngressPort == 0 {
 			return nil, fmt.Errorf("node %s has no ingress_host/ingress_port for the load balancer to forward to", r.server.Name)
 		}
-		route := lb.GeneratedRoute(r.env.App, r.env.Name, r.env.ID, r.spec.Hostnames,
+		route := lb.GeneratedRoute(r.env.App, r.env.Name, r.env.ID, hosts,
 			net.JoinHostPort(r.server.IngressHost, strconv.Itoa(r.server.IngressPort)))
 		if err := gatewayDenyList().CheckBackends(ctx, *route); err != nil {
 			return nil, fmt.Errorf("node %s's ingress: %w", r.server.Name, err)
