@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net"
+	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/registry"
@@ -159,6 +163,11 @@ func main() {
 	// lb. Its local admin socket is the way back in when a config locks
 	// everyone out (docktrine lb status, on the gateway).
 	lbGateway := gateway.New(db, gateway.OptionsFromEnv(), nil, nil)
+	deployer.SetLoadBalancer(lbGateway)
+	// Docktrine's own routes, before the first reconcile renders them
+	if err := db.ReplaceLBSystemRoutes(systemRoutes(registryURL, builtin != nil)); err != nil {
+		logger.Warn("Load balancer: system routes: " + err.Error())
+	}
 	go lbGateway.Run(context.Background())
 	go func() {
 		if err := lbGateway.ServeLocal(context.Background(), gateway.LocalSocketPath()); err != nil {
@@ -481,4 +490,26 @@ func startRegistryJanitor(ctx context.Context, store *registry.Store) {
 			}
 		}
 	}()
+}
+
+// systemRoutes are the load balancer's routes to Docktrine itself: its UI
+// and API at DOCKTRINE_URL's host, and the registry's own host when it has
+// one (DOCKTRINE_REGISTRY_HOST).
+func systemRoutes(registryURL string, registry bool) []lb.Route {
+	host := func(u string) string {
+		if !handlers.ValidPublicURL(u) {
+			return ""
+		}
+		parsed, err := url.Parse(u)
+		if err != nil {
+			return ""
+		}
+		return parsed.Hostname()
+	}
+	registryHost := ""
+	if registry {
+		registryHost = host(registryURL)
+	}
+	addr, port := deploy.DocktrineListen()
+	return lb.SystemRoutes(host(handlers.PublicURL()), registryHost, net.JoinHostPort(addr, strconv.Itoa(port)))
 }

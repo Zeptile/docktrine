@@ -191,6 +191,20 @@ What a deploy does when it can't reach the load balancer:
 - **Destroys** remove routes first, then containers, so nothing routes to a
   container that's gone.
 
+How it's built (step 4): a `Router` interface in `internal/deploy`, with an
+NPM implementation (today's proxy hosts, written after the deploy, failures
+are warnings) and a load balancer one, picked by the `router` setting at
+each deploy. The load balancer's routes are written and loaded **before the
+deploy pulls or starts anything**: the route points at the node's ingress,
+not at a container, so it doesn't need the new container to exist. If the
+deploy then fails, the previous routes are put back. A redeploy with the
+same hostnames rewrites nothing (same route ID, same `updated_at`), so it
+loads nothing and leaves nothing pending. An environment's routes are
+pending when they were updated after the last config the instance ran was
+rendered (`Manager.SyncedAt`, kept in memory: everything is pending for a
+moment after a restart). A refusal fails the deploy whatever caused it,
+even another route or a broken setting.
+
 ### Where the admin API listens
 
 Caddy's admin API has no authentication of its own. It listens on a Unix
@@ -263,8 +277,8 @@ lb_instances
   pinned_version, last_seen_at
 
 lb_config_versions
-  id, instance_id, config_json, hash, cause (deploy:<id> | route:<id> |
-  import | reconcile | revert:<id> | pause | resume | safe-mode),
+  id, instance_id, config_json, hash, cause (deploy:<id> | destroy:<app>/<env> |
+  route:<id> | import | reconcile | revert:<id> | pause | resume | safe-mode),
   accepted (NULL when the instance didn't answer), error, created_at
 
 lb_settings
@@ -282,7 +296,10 @@ alerts
 - **custom** routes are made in the UI, CLI, API or MCP, for anything that
   isn't a Docktrine app (a NAS, Home Assistant, another server).
 - **system** routes are Docktrine's own: its UI and API (`DOCKTRINE_URL`)
-  and the registry. They are created at startup and can't be deleted.
+  and the registry (`DOCKTRINE_REGISTRY_HOST`, when it has a host of its
+  own). They are created at startup and can't be deleted. They send to
+  `DOCKTRINE_LISTEN` (the installer's `127.0.0.1:3000`; `0.0.0.0` becomes
+  loopback), else `127.0.0.1` and `PORT`.
 - **imported** routes come from NPM and act like custom routes, tagged so
   the migration screen can show them.
 
@@ -373,9 +390,18 @@ each hop:
   that a visitor sent, so they can't be faked from outside.
 - **The node's Traefik:** today it runs with
   `forwardedheaders.insecure=true`, which trusts those headers from anyone
-  who can reach its port. It changes to `forwardedheaders.trustedIPs` set to
-  the gateway's address (and its WireGuard address in phase 2). A Traefik
-  update is a container swap that Docktrine already knows how to do.
+  who can reach its port. It changes to `forwardedheaders.trustedIPs`:
+  loopback; the `docktrine` network's gateway on the node, which is where
+  connections through the node's own loopback come from (an SSH tunnel's,
+  or a gateway on the same machine, through Docker's userland proxy);
+  `DOCKTRINE_PUBLIC_IP`; and `DOCKTRINE_GATEWAY_IPS` (the gateway's
+  addresses as nodes see them, its WireGuard address in phase 2), or every
+  private range while that isn't set, since joined nodes are reached at
+  their LAN or Tailscale address from one Docktrine doesn't know. Visitors
+  on the internet can't fake their address any more; something already on
+  the node (a container reaching the published port) still can. A Traefik
+  update is a container swap that Docktrine already knows how to do, and
+  existing nodes keep `insecure` until their ingress is installed again.
 - **Passed through to NPM** (side by side): a TLS connection passed through
   untouched can't get headers, and NPM can't take the PROXY protocol either,
   since it writes its own nginx `listen` lines with no option for it. So

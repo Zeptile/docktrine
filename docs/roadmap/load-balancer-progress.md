@@ -165,12 +165,69 @@ its notes.
     can't be tested on this laptop (Tailscale holds :443 on one address),
     hence `DOCKTRINE_LB_NETWORK`. The `docktrine` network here belongs to
     an existing container (`n8n-prod-5`); leave it.
-- [ ] **4. Generated and system routes.** Deploys write routes when the
+- [x] **4. Generated and system routes.** Deploys write routes when the
   router setting is `lb`, with the pending behaviour. A `Router` interface
   with NPM and LB implementations replaces the direct NPM calls in
   `internal/deploy`. Traefik switches to trusted forwarded headers. Design:
   [Deploys and the load balancer](load-balancer.md#deploys-and-the-load-balancer),
   [Visitors' addresses](load-balancer.md#visitors-addresses).
+
+  Notes (step 4):
+  - **What's there:** `internal/deploy/router.go`: `Router` (`Routes`,
+    `Remove`) and `RouteChange` (`Commit`, `Rollback`), `npmRouter` (the
+    old `syncProxyHosts`, unchanged, still after the deploy) and `lbRouter`;
+    `Deployer.SetLoadBalancer`, `RoutesPending`, `LBHostnames`.
+    `lb.GeneratedRoute` (one route per environment, named `<app>/<env>`,
+    to the node's `ingress_host:ingress_port`), `lb.SystemRoutes`. DB:
+    `ListLBEnvironmentRoutes`, `ReplaceLBEnvironmentRoutes` (returns the
+    old routes, for a rollback), `ReplaceLBSystemRoutes` (at startup in
+    `main.go`). `Manager.Apply` (a reconcile that waits and reports whether
+    the routes are live) and `Manager.SyncedAt`; the loop retries every
+    10 s after a failure. `GET /apps/{app}/{env}` has `routes_pending` and
+    lists load balancer hostnames too; the environment page shows "Routes
+    pending" under Hostnames.
+  - **Real test:** by hand, like step 3: the real server binary as root in
+    a container with `router = lb`, the real `docktrine-lb` image with
+    Pebble, Traefik installed through the API on the local node, whoami
+    deployed through the API. Checked: routes loaded before the container
+    started; visitor address through Caddy, forged headers dropped by Caddy
+    and by Traefik; system route serving `/healthz`; `docker pause
+    docktrine-lb` → deploy succeeds with "Routes pending" and a warning for
+    the new hostname, the UI line (Playwright), loaded within the next
+    10 s retry; Caddy refusing (Pebble roots file removed) → deploy fails
+    before the containers change, routes put back, nothing pending, old
+    container serving; destroy removes the route before the containers.
+  - **Decisions (design updated):** routes are written before the deploy
+    pulls anything, not between "new container healthy" and "old one
+    stopped" (that would mean hooking every deploy strategy); a failed
+    deploy puts the old routes back. Replacing keeps a route's ID by name
+    and its `updated_at` when unchanged, so a redeploy reloads nothing and
+    isn't pending, and a rollback restores the exact rows. Missing
+    `ingress_host` or a backend on the deny list fails an lb deploy (NPM
+    only warned). Traefik trusts loopback, the node's `docktrine` network
+    gateway, `DOCKTRINE_PUBLIC_IP`, and `DOCKTRINE_GATEWAY_IPS` or else
+    every private range (see Visitors' addresses). Destroys remove routes
+    on both NPM and the load balancer, whatever the setting, before the
+    containers. Cause `destroy:<app>/<env>`.
+  - **For later steps:** step 5: environments still have NPM proxy hosts
+    after the router turns to `lb` (deploys don't touch them now); going
+    back to `npm` leaves the load balancer routes in place. A hostname
+    with no route gets a TLS handshake failure today. Step 6: the API
+    hasn't got a routes endpoint yet; `routes_pending` is only on the
+    environment detail, not the app list. Manifest options for generated
+    routes (`overridden by options in docktrine.yaml`) aren't in the
+    manifest yet. Step 8/9: existing nodes keep `forwardedheaders.insecure`
+    until their ingress is installed again; set `DOCKTRINE_GATEWAY_IPS` on
+    the gateway first if nodes reach it over public addresses.
+  - **Traps:** a config Caddy refused isn't retried until the render
+    changes, even after the cause is fixed (a restored file, a restart):
+    change a route, or step 6/7 may want `lb resume` to force a retry.
+    `docker stop docktrine-lb` doesn't simulate an outage (the reconcile
+    restarts it at once); `docker pause` does. On this laptop every
+    connection to a published port from a container arrives from the
+    `docktrine` network's gateway (172.18.0.1, the userland proxy), so to
+    test an untrusted client, talk to Traefik's container directly on
+    that network. The API key header is `X-API-Key`, not `Authorization`.
 - [ ] **5. Side by side.** The SNI fall-through to NPM, hostnames with no
   route, and the migration switch per hostname. Design:
   [Side by side with NPM](load-balancer.md#side-by-side-with-npm),

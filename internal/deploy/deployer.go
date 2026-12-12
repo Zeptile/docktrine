@@ -74,6 +74,8 @@ type Deployer struct {
 	box *secrets.Box
 	cfg Config
 	mu  sync.Mutex
+	// The gateway's load balancer; nil routes through NPM only
+	lb LoadBalancer
 
 	updates *updateState
 	// What each environment is busy with besides deploying, such as a
@@ -248,24 +250,35 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess}
 	log.Printf("Deploying %s/%s to %s", spec.App, spec.Environment, server.Name)
 
-	if spec.Compose != "" || spec.Source != nil {
-		err = d.deployCompose(ctx, target, log)
-	} else {
-		err = d.deployImage(ctx, target, log)
+	// Hostnames first: a route the load balancer refuses fails the deploy
+	// while the old containers still serve
+	router, err := d.router()
+	if err != nil {
+		fail(err)
+		return
 	}
+	routes, err := router.Routes(ctx, routing{env: env, spec: spec, server: server, deploymentID: dep.ID, log: log})
 	if err != nil {
 		fail(err)
 		return
 	}
 
-	if err := d.db.SetCurrentDeployment(env.ID, dep.ID); err != nil {
+	if spec.Compose != "" || spec.Source != nil {
+		err = d.deployCompose(ctx, target, log)
+	} else {
+		err = d.deployImage(ctx, target, log)
+	}
+	if err == nil {
+		err = d.db.SetCurrentDeployment(env.ID, dep.ID)
+	}
+	if err != nil {
+		routes.Rollback()
 		fail(err)
 		return
 	}
 
-	message := ""
-	if err := d.syncProxyHosts(env, spec, server, log); err != nil {
-		message = "deployed, but hostnames were not configured: " + err.Error()
+	message := routes.Commit()
+	if message != "" {
 		log.Printf("WARNING: %s", message)
 	}
 
@@ -458,7 +471,7 @@ func (d *Deployer) dockerConfigJSON() []byte {
 	return data
 }
 
-// Destroy removes everything an environment runs: containers, its NPM hosts,
+// Destroy removes everything an environment runs: its routes, containers,
 // and with purge also its volumes. The environment record is deleted.
 // Backups are kept unless deleteBackups says otherwise, since they are
 // what's left of the data once it's purged. Purging never removes volumes
@@ -490,11 +503,12 @@ func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool)
 		}
 	}
 
+	// Routes first, so nothing routes to containers that are gone
+	if err := d.removeRoutes(ctx, env); err != nil {
+		return nil, err
+	}
 	purged, err := d.removeWorkload(ctx, server, workloadOf(env), purge, stackFiles)
 	if err != nil {
-		return purged, err
-	}
-	if err := d.removeProxyHosts(env); err != nil {
 		return purged, err
 	}
 	// Only once the rest is gone, so a failed destroy leaves the backups

@@ -144,3 +144,53 @@ func TestAlertsOpenOncePerSubject(t *testing.T) {
 		t.Errorf("a new alert after the last resolved: %v", err)
 	}
 }
+
+func TestLBSystemAndEnvironmentRoutes(t *testing.T) {
+	db, _ := openTestDB(t)
+
+	system := lb.SystemRoutes("Docktrine.example.com", "registry.example.com", "127.0.0.1:3000")
+	if len(system) != 2 || system[0].Hostnames[0] != "docktrine.example.com" {
+		t.Fatalf("system routes %+v", system)
+	}
+	if err := db.ReplaceLBSystemRoutes(system); err != nil {
+		t.Fatal(err)
+	}
+	first, _ := db.ListLBSystemRoutes()
+	// The same again at the next start changes nothing
+	if err := db.ReplaceLBSystemRoutes(lb.SystemRoutes("docktrine.example.com", "registry.example.com", "127.0.0.1:3000")); err != nil {
+		t.Fatal(err)
+	}
+	again, _ := db.ListLBSystemRoutes()
+	if len(again) != 2 || again[0].ID != first[0].ID || !again[0].UpdatedAt.Equal(first[0].UpdatedAt) {
+		t.Errorf("rewritten: %+v then %+v", first, again)
+	}
+	// The registry on Docktrine's host is one route
+	if err := db.ReplaceLBSystemRoutes(lb.SystemRoutes("docktrine.example.com", "docktrine.example.com", "127.0.0.1:3000")); err != nil {
+		t.Fatal(err)
+	}
+	if again, _ = db.ListLBSystemRoutes(); len(again) != 1 {
+		t.Errorf("system routes %+v", again)
+	}
+
+	env, _ := db.UpsertEnvironment(&manifest.Spec{App: "notes", Environment: "dev", Node: "local", Image: "notes:1"})
+	gen := lb.GeneratedRoute("notes", "dev", env.ID, []string{"docktrine.example.com"}, "10.0.0.2:8081")
+	var conflict *lb.ConflictError
+	if _, err := db.ReplaceLBEnvironmentRoutes(env.ID, []lb.Route{*gen}); !errors.As(err, &conflict) {
+		t.Fatalf("took the system route's hostname: %v", err)
+	}
+	gen = lb.GeneratedRoute("notes", "dev", env.ID, []string{"b.example.com", "A.example.com"}, "10.0.0.2:8081")
+	if prev, err := db.ReplaceLBEnvironmentRoutes(env.ID, []lb.Route{*gen}); err != nil || len(prev) != 0 {
+		t.Fatal(prev, err)
+	}
+	prev, err := db.ReplaceLBEnvironmentRoutes(env.ID, nil)
+	if err != nil || len(prev) != 1 || !slices.Equal(prev[0].Hostnames, []string{"a.example.com", "b.example.com"}) {
+		t.Fatal(prev, err)
+	}
+	if left, _ := db.ListLBEnvironmentRoutes(env.ID); len(left) != 0 {
+		t.Errorf("left %+v", left)
+	}
+	other := lb.GeneratedRoute("shop", "prod", env.ID+1, []string{"x.example.com"}, "10.0.0.2:8081")
+	if _, err := db.ReplaceLBEnvironmentRoutes(env.ID, []lb.Route{*other}); err == nil {
+		t.Error("wrote another environment's route")
+	}
+}

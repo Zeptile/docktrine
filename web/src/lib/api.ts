@@ -399,6 +399,8 @@ export interface EnvironmentDetail {
   environment: Environment;
   deployments: Deployment[];
   hostnames: string[];
+  // Its load balancer routes are written but not loaded yet
+  routes_pending?: boolean;
   containers?: ContainerStatus[];
   containers_error?: string;
   // Whether it runs anything updates can be checked for

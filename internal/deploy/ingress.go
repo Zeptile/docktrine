@@ -3,6 +3,8 @@ package deploy
 import (
 	"context"
 	"fmt"
+	"os"
+	"slices"
 	"strings"
 	"time"
 
@@ -120,6 +122,46 @@ func (d *Deployer) removeProxyHosts(env *database.Environment) error {
 	return nil
 }
 
+// privateRanges are trusted when the gateway's addresses aren't set: the
+// gateway reaches joined nodes at their LAN or Tailscale address, from its
+// own, which Docktrine doesn't know.
+var privateRanges = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7"}
+
+// ingressTrustedIPs are the addresses the ingress takes X-Forwarded-*
+// headers from, so visitors on the internet can't fake theirs: loopback;
+// the docktrine network's gateway on the node, where connections through
+// the node's own loopback come from (an SSH tunnel's, or a gateway on the
+// same machine); DOCKTRINE_PUBLIC_IP; and the gateway's addresses as nodes
+// see them, DOCKTRINE_GATEWAY_IPS (addresses or CIDRs), else every private
+// range.
+func ingressTrustedIPs(ctx context.Context, cli *client.Client) ([]string, error) {
+	trusted := []string{"127.0.0.1/32", "::1/128"}
+	add := func(ip string) {
+		ip = strings.TrimSpace(ip)
+		if ip != "" && !slices.Contains(trusted, ip) {
+			trusted = append(trusted, ip)
+		}
+	}
+	n, err := cli.NetworkInspect(ctx, Network, network.InspectOptions{})
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range n.IPAM.Config {
+		add(c.Gateway)
+	}
+	add(os.Getenv("DOCKTRINE_PUBLIC_IP"))
+	gateway := strings.TrimSpace(os.Getenv("DOCKTRINE_GATEWAY_IPS"))
+	if gateway == "" {
+		for _, r := range privateRanges {
+			add(r)
+		}
+	}
+	for _, ip := range strings.Split(gateway, ",") {
+		add(ip)
+	}
+	return trusted, nil
+}
+
 type IngressOptions struct {
 	// Port the ingress listens on, on the node. The gateway (or its SSH
 	// tunnel) must reach this port.
@@ -151,6 +193,10 @@ func (d *Deployer) InstallIngress(server *database.Server, opts IngressOptions) 
 	if err := ensureNetwork(ctx, cli); err != nil {
 		return err
 	}
+	trusted, err := ingressTrustedIPs(ctx, cli)
+	if err != nil {
+		return err
+	}
 
 	if err := cli.ContainerRemove(ctx, IngressContainer, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
 		return err
@@ -163,8 +209,9 @@ func (d *Deployer) InstallIngress(server *database.Server, opts IngressOptions) 
 			"--providers.docker.exposedbydefault=false",
 			"--providers.docker.network=" + Network,
 			"--entrypoints.web.address=:80",
-			// TLS ends at the gateway; trust its X-Forwarded-* headers.
-			"--entrypoints.web.forwardedheaders.insecure=true",
+			// TLS ends at the gateway; trust its X-Forwarded-* headers, and
+			// no one else's, so visitors' addresses can't be faked.
+			"--entrypoints.web.forwardedheaders.trustedips=" + strings.Join(trusted, ","),
 			"--ping=true",
 			// A container that just stopped leaves an unreachable IP behind
 			// until Traefik drops it; fail fast so the retry middleware moves
