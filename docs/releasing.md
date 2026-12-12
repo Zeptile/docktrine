@@ -24,6 +24,9 @@ version (`docktrine --version`).
    - The image `ghcr.io/zeptile/docktrine` for `linux/amd64` (arm64 is
      optional, see below), tagged `v0.2.0` (the exact tag, which the installer pins), `0.2.0`,
      `0.2` and `latest`.
+   - The load balancer image `ghcr.io/zeptile/docktrine-lb` (built from
+     `lb/`, see [lb/README.md](../lb/README.md)), for `linux/amd64` with
+     the same tags, so each Docktrine version pins its load balancer.
    - A GitHub Release with generated notes and these assets: CLI binaries for
      macOS and Linux (`docktrine-<os>-<arch>`), `checksums.txt` (sha256), and
      `install.sh`, the gateway installer with the version filled in
@@ -46,7 +49,9 @@ gh workflow run release-arm64.yml -f tag=v0.2.0
 It builds natively on a GitHub arm64 runner and merges the result into the
 release's image, so `v0.2.0`, `0.2.0`, and `0.2` and `latest` (if they still
 point at that release) become multi-arch. Tags that have moved on to a newer
-release are left alone. It refuses a tag that already has arm64.
+release are left alone. It refuses a tag that already has arm64. It does
+the same for `docktrine-lb` in a second job, which is skipped for releases
+made before `lb/` existed.
 
 Until then, the server cannot be installed on arm64 hosts for that version
 (`docker pull` fails with "no matching manifest"). The CLI binaries are
@@ -69,6 +74,8 @@ that. After the first release has pushed the image, once:
 
 Without this, gateways cannot pull the image anonymously. Check with
 `docker logout ghcr.io && docker pull ghcr.io/zeptile/docktrine:v0.1.0`.
+
+Do the same for `docktrine-lb` after the first release that includes it.
 
 ## Raising MinCLI
 
