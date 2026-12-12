@@ -106,6 +106,18 @@ func TestRender(t *testing.T) {
 	wild := httpRoute(1, "lab", "*.lab.example.com", "lab.example.com")
 	wild.Backends = []Backend{{Address: "nas:80"}}
 
+	// NPM behind: HTTP/3 stays off even when asked for
+	sideBySide := staging
+	sideBySide.NPMHTTP, sideBySide.NPMHTTPS = "127.0.0.1:8080", "127.0.0.1:8443"
+	sideBySide.HTTP3 = true
+
+	reject := production
+	reject.UnknownHost = UnknownHostReject
+	noSNI := production
+	noSNI.NoSNIDefault = NoSNIDefault
+	rejectNoSNI := reject
+	rejectNoSNI.NoSNIDefault = NoSNIDefault
+
 	for _, c := range []struct {
 		name     string
 		routes   []Route
@@ -114,6 +126,11 @@ func TestRender(t *testing.T) {
 		{"empty", nil, production},
 		{"full", fullRoutes(), staging},
 		{"dns", []Route{wild}, dns},
+		{"side-by-side", fullRoutes(), sideBySide},
+		{"side-by-side-empty", nil, sideBySide},
+		{"reject", nil, reject},
+		{"nosni-default", nil, noSNI},
+		{"reject-nosni-default", nil, rejectNoSNI},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			for i := range c.routes {

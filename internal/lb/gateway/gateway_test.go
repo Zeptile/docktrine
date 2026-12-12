@@ -52,9 +52,10 @@ type downErr struct{}
 
 func (*downErr) Error() string { return "dial unix: connection refused" }
 
-type fakeRuntime struct{ ensured int }
+type fakeRuntime struct{ ensured, stopped int }
 
 func (r *fakeRuntime) Ensure(context.Context) (bool, error) { r.ensured++; return false, nil }
+func (r *fakeRuntime) Stop(context.Context) (bool, error)   { r.stopped++; return true, nil }
 func (r *fakeRuntime) Inspect(context.Context) (string, string, error) {
 	return "docktrine-lb:test", "running", nil
 }
@@ -102,8 +103,8 @@ func TestOffUntilRouterIsLB(t *testing.T) {
 	if err := m.Reconcile(ctx, CauseReconcile); err != nil {
 		t.Fatal(err)
 	}
-	if rt.ensured != 0 || admin.loads != 0 {
-		t.Fatal("the load balancer started while the router is npm")
+	if rt.ensured != 0 || admin.loads != 0 || rt.stopped != 0 {
+		t.Fatal("the load balancer was started or stopped while the router is npm and it never ran")
 	}
 	if _, err := m.Pause(ctx); err != ErrOff {
 		t.Fatalf("pause while off: %v", err)
@@ -118,6 +119,46 @@ func TestOffUntilRouterIsLB(t *testing.T) {
 	}
 	if rt.ensured != 1 || admin.loads != 1 {
 		t.Fatalf("ensured %d, loads %d", rt.ensured, admin.loads)
+	}
+}
+
+func TestSideBySideTurnsItOnAndOff(t *testing.T) {
+	m, db, admin, rt := setup(t)
+	ctx := context.Background()
+	// The migration starts: NPM moves behind the load balancer, deploys
+	// still go to NPM
+	s := lb.DefaultSettings()
+	s.NPMHTTP, s.NPMHTTPS = "127.0.0.1:8080", "127.0.0.1:8443"
+	if err := db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reconcile(ctx, CauseReconcile); err != nil {
+		t.Fatal(err)
+	}
+	if rt.ensured != 1 || admin.loads != 1 || !strings.Contains(string(admin.running), "127.0.0.1:8443") {
+		t.Fatalf("ensured %d, loads %d: %s", rt.ensured, admin.loads, admin.running)
+	}
+	st, err := m.Status(ctx)
+	if err != nil || st.Mode != ModeLive || st.Router != lb.RouterNPM || st.NPM != "127.0.0.1:8080 and 127.0.0.1:8443" {
+		t.Fatalf("status %+v, %v", st, err)
+	}
+
+	// Turned off (NPM back on 80 and 443): stopped, every time it's found
+	// running
+	s.NPMHTTP, s.NPMHTTPS = "", ""
+	if err := db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := m.Reconcile(ctx, CauseReconcile); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if rt.stopped != 2 || rt.ensured != 1 || admin.loads != 1 {
+		t.Fatalf("stopped %d, ensured %d, loads %d", rt.stopped, rt.ensured, admin.loads)
+	}
+	if _, err := m.Pause(ctx); err != ErrOff {
+		t.Fatalf("pause while off: %v", err)
 	}
 }
 

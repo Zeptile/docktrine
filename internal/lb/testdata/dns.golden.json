@@ -15,7 +15,22 @@
           "protocols": [
             "h1"
           ],
-          "routes": []
+          "routes": [
+            {
+              "handle": [
+                {
+                  "body": "No app here\n",
+                  "handler": "static_response",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  },
+                  "status_code": 404
+                }
+              ]
+            }
+          ]
         },
         "https": {
           "idle_timeout": "5m0s",
@@ -193,14 +208,58 @@
                 }
               ],
               "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "body": "No app here\n",
+                  "handler": "static_response",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  },
+                  "status_code": 404
+                }
+              ]
+            }
+          ],
+          "tls_connection_policies": [
+            {
+              "drop": true,
+              "match": {
+                "sni": [
+                  ""
+                ]
+              }
+            },
+            {
+              "fallback_sni": "unknown.docktrine.invalid"
             }
           ]
+        }
+      }
+    },
+    "pki": {
+      "certificate_authorities": {
+        "local": {
+          "install_trust": false
         }
       }
     },
     "tls": {
       "automation": {
         "policies": [
+          {
+            "issuers": [
+              {
+                "module": "internal"
+              }
+            ],
+            "subjects": [
+              "unknown.docktrine.invalid"
+            ]
+          },
           {
             "issuers": [
               {
@@ -228,6 +287,11 @@
               }
             ]
           }
+        ]
+      },
+      "certificates": {
+        "automate": [
+          "unknown.docktrine.invalid"
         ]
       }
     }

@@ -240,6 +240,11 @@ type Settings struct {
 	UnknownHost  string `json:"unknown_host"`
 	HTTP3        bool   `json:"http3"`
 	NoSNIDefault string `json:"nosni_default"`
+	// Where NPM listens while it's behind the load balancer, side by side
+	// (host:port, plain HTTP and TLS): hostnames with no route go there,
+	// TLS still encrypted. Empty once NPM is gone.
+	NPMHTTP  string `json:"npm_http,omitempty"`
+	NPMHTTPS string `json:"npm_https,omitempty"`
 
 	// Not stored: an ACME directory to use instead of ACMECA's, and a PEM
 	// file of roots to trust for it, as the docktrine-lb container sees it.
@@ -262,6 +267,15 @@ func DefaultSettings() Settings {
 		NoSNIDefault: NoSNIReject,
 	}
 }
+
+// SideBySide reports whether NPM is behind the load balancer, so hostnames
+// with no route fall through to it.
+func (s Settings) SideBySide() bool { return s.NPMHTTPS != "" }
+
+// Active reports whether the load balancer runs: deploys route through it,
+// or NPM is behind it during the migration. Otherwise it's stopped, since
+// it holds ports 80 and 443.
+func (s Settings) Active() bool { return s.Router == RouterLB || s.SideBySide() }
 
 // DNS providers built into the docktrine-lb image.
 var DNSProviders = []string{"cloudflare"}

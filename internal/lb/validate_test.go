@@ -154,13 +154,22 @@ func TestValidateSettings(t *testing.T) {
 	if err := ValidateSettings(DefaultSettings()); err != nil {
 		t.Fatal(err)
 	}
+	side := DefaultSettings()
+	side.NPMHTTP, side.NPMHTTPS = "127.0.0.1:8080", "127.0.0.1:8443"
+	if err := ValidateSettings(side); err != nil || !side.SideBySide() || !side.Active() {
+		t.Fatal(err)
+	}
 	for name, mutate := range map[string]func(s *Settings){
-		"router":   func(s *Settings) { s.Router = "traefik" },
-		"ca":       func(s *Settings) { s.ACMECA = "zerossl" },
-		"provider": func(s *Settings) { s.DNSProvider, s.DNSToken = "route53", "x" },
-		"no token": func(s *Settings) { s.DNSProvider = "cloudflare" },
-		"unknown":  func(s *Settings) { s.UnknownHost = "502" },
-		"no sni":   func(s *Settings) { s.NoSNIDefault = "npm" },
+		"npm alone":   func(s *Settings) { s.NPMHTTPS = "127.0.0.1:8443" },
+		"npm no port": func(s *Settings) { s.NPMHTTP, s.NPMHTTPS = "127.0.0.1", "127.0.0.1:8443" },
+		"npm on 443":  func(s *Settings) { s.NPMHTTP, s.NPMHTTPS = "127.0.0.1:8080", "127.0.0.1:443" },
+		"npm on :80":  func(s *Settings) { s.NPMHTTP, s.NPMHTTPS = ":80", "127.0.0.1:8443" },
+		"router":      func(s *Settings) { s.Router = "traefik" },
+		"ca":          func(s *Settings) { s.ACMECA = "zerossl" },
+		"provider":    func(s *Settings) { s.DNSProvider, s.DNSToken = "route53", "x" },
+		"no token":    func(s *Settings) { s.DNSProvider = "cloudflare" },
+		"unknown":     func(s *Settings) { s.UnknownHost = "502" },
+		"no sni":      func(s *Settings) { s.NoSNIDefault = "npm" },
 	} {
 		s := DefaultSettings()
 		mutate(&s)

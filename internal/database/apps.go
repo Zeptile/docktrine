@@ -417,6 +417,17 @@ func (db *DB) SaveProxyHost(envID int64, domain string, npmID int64) error {
 	return err
 }
 
+// ProxyHostEnvironment returns the environment whose NPM proxy host serves
+// domain, or 0.
+func (db *DB) ProxyHostEnvironment(domain string) (int64, error) {
+	var id int64
+	err := db.QueryRow(`SELECT environment_id FROM proxy_hosts WHERE domain = ?`, domain).Scan(&id)
+	if err == sql.ErrNoRows {
+		return 0, nil
+	}
+	return id, err
+}
+
 func (db *DB) DeleteProxyHost(domain string) error {
 	_, err := db.Exec(`DELETE FROM proxy_hosts WHERE domain = ?`, domain)
 	return err

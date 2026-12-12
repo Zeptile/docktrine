@@ -129,6 +129,20 @@
                 }
               ],
               "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "body": "No app here\n",
+                  "handler": "static_response",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  },
+                  "status_code": 404
+                }
+              ]
             }
           ]
         },
@@ -792,9 +806,31 @@
                 }
               ],
               "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "body": "No app here\n",
+                  "handler": "static_response",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  },
+                  "status_code": 404
+                }
+              ]
             }
           ],
           "tls_connection_policies": [
+            {
+              "drop": true,
+              "match": {
+                "sni": [
+                  ""
+                ]
+              }
+            },
             {
               "certificate_selection": {
                 "any_tag": [
@@ -807,14 +843,33 @@
                 ]
               }
             },
-            {}
+            {
+              "fallback_sni": "unknown.docktrine.invalid"
+            }
           ]
+        }
+      }
+    },
+    "pki": {
+      "certificate_authorities": {
+        "local": {
+          "install_trust": false
         }
       }
     },
     "tls": {
       "automation": {
         "policies": [
+          {
+            "issuers": [
+              {
+                "module": "internal"
+              }
+            ],
+            "subjects": [
+              "unknown.docktrine.invalid"
+            ]
+          },
           {
             "issuers": [
               {
@@ -827,6 +882,9 @@
         ]
       },
       "certificates": {
+        "automate": [
+          "unknown.docktrine.invalid"
+        ],
         "load_pem": [
           {
             "certificate": "-----BEGIN CERTIFICATE-----\nMIIBizCCATKgAwIBAgIUSWErvycOGC06dOkGjssBcN+6MF4wCgYIKoZIzj0EAwIw\nHDEaMBgGA1UEAwwRKi5kZXYuZXhhbXBsZS5jb20wIBcNMjYxMjEyMDE0NTE2WhgP\nMjEyNjExMTgwMTQ1MTZaMBwxGjAYBgNVBAMMESouZGV2LmV4YW1wbGUuY29tMFkw\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKZD/ofUyv3yq9wHHB+rpnBeE68STuNfu\nC/uZTsOtM12ABuI5gMv/+f8Ae1v1EgP7B24+n2D+kg/ULDYYRQY17aNQME4wHQYD\nVR0OBBYEFL+UJWQAxn3iTxorDJ9TQmKQzBUYMA8GA1UdEwEB/wQFMAMBAf8wHAYD\nVR0RBBUwE4IRKi5kZXYuZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDRwAwRAIgSr0Y\nRtoQ8psFu+iAgcdCtlbY5Aqx8iqF1ViZKozcS0ECIDIq7SRvrasUPwJGuV/+xHiI\nB0yoTnxWfdU1mmfxzIqv\n-----END CERTIFICATE-----\n",

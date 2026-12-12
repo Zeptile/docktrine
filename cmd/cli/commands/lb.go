@@ -170,13 +170,19 @@ func printLBStatus(st *gateway.Status) {
 	mode := st.Mode
 	switch st.Mode {
 	case gateway.ModeOff:
-		mode = "off (the router setting is npm: deploys use Nginx Proxy Manager)"
+		mode = "off (the router setting is npm and NPM isn't behind it: Nginx Proxy Manager serves every hostname)"
 	case gateway.ModePaused, gateway.ModeReverted, gateway.ModeSafe:
 		if st.Pinned != nil {
 			mode += fmt.Sprintf(" at version %d; route changes wait for docktrine lb resume", st.Pinned.ID)
 		}
 	}
 	fmt.Fprintf(w, "Mode:\t%s\n", mode)
+	if st.Mode != gateway.ModeOff {
+		fmt.Fprintf(w, "Router:\t%s\n", st.Router)
+	}
+	if st.NPM != "" {
+		fmt.Fprintf(w, "NPM:\tbehind the load balancer at %s; hostnames with no route go there\n", st.NPM)
+	}
 	image := st.Image
 	if image == "" {
 		image = "-"
