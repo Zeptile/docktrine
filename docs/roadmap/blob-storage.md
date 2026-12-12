@@ -1,7 +1,8 @@
 # Milestone 3: Distributed blob storage
 
 **Status:** planned · **Depends on:** [load balancer](load-balancer.md),
-[managed databases](managed-databases.md)
+[managed databases](managed-databases.md) · **Used by:**
+[static hosting](static-hosting.md), [compute queue](compute-queue.md)
 
 The same idea as managed databases, for files. Docktrine runs a blob
 storage service across your nodes and exposes an object storage API. Data
@@ -53,6 +54,9 @@ and MCP.
   keys, the load balancer for endpoints, and the dashboard's disk
   projections.
 - Backups of volumes and database snapshots can target a bucket.
+- [Static hosting](static-hosting.md) (milestone 4) serves sites from
+  buckets, and the [compute queue](compute-queue.md) (milestone 5) keeps
+  job inputs and outputs in them.
 
 ## Design sketch
 
@@ -79,8 +83,10 @@ and MCP.
 
 - Which engine, and does it work over Docker on SSH nodes without extra
   ports open between nodes?
-- How do nodes talk to each other: a private network, WireGuard managed by
-  Docktrine, or the load balancer?
+- Nodes talk over the WireGuard network from the
+  [load balancer milestone](load-balancer.md#wireguard-network-phase-2).
+  Is its hub-and-spoke layout fast enough, or does storage need direct
+  links between nodes from the start?
 - What happens with two nodes, where erasure coding and quorum aren't
   possible?
 - Do we expose any non-S3 API (WebDAV, a simple HTTP API)?

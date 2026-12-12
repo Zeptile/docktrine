@@ -1,57 +1,70 @@
 # Milestone 1: Load balancer
 
-**Status:** next · **Replaces:** Nginx Proxy Manager on the gateway
+**Status:** in design · **Engine:** Caddy, with our own modules ·
+**Replaces:** Nginx Proxy Manager on the gateway
 
 A load balancer built into Docktrine that routes TCP, UDP and HTTP traffic
-by rules. It knows every app, environment, node and hostname already, so
-routes are created, changed and removed as apps are deployed, with no
-hand-made proxy hosts. It is built for performance and for redundant setups:
-several instances, health-checked backends, and clones started on demand.
+by rules. It already knows every app, environment, node and hostname, so it
+creates, changes and removes routes as apps deploy, with no hand-made proxy
+hosts. It is built for performance and for redundant setups: several
+instances, health-checked backends, and clones started on demand. A
+WireGuard network managed by Docktrine connects the gateway, the nodes and
+Docktrine itself, so nodes can sit anywhere, even behind NAT.
 
 ## Why
 
-- **One less dependency.** Today the gateway runs Nginx Proxy Manager and
+- **One less dependency.** Today the gateway runs Nginx Proxy Manager, and
   Docktrine drives it through its API (`internal/npm`). NPM only does HTTP
-  well, its state lives in its own database, and it can drift from what
+  well, keeps its state in its own database, and can drift from what
   Docktrine thinks is deployed.
 - **More than HTTP.** Databases (milestone 2), game servers, MQTT, SMTP,
-  DNS and anything else on raw TCP or UDP can't go through NPM's proxy hosts
-  today. Apps publish ports on nodes instead, with no failover.
+  DNS and anything else on raw TCP or UDP can't go through NPM's proxy
+  hosts. Apps publish ports on nodes instead, with no failover.
+- **Nodes anywhere.** Each node now needs an SSH tunnel or a reachable
+  address for its ingress port. A private network removes that.
 - **Redundancy.** The gateway is a single point of failure, and one
   environment runs on one node. A real load balancer is the base for
-  running an environment on several nodes and on several gateways.
+  running environments on several nodes and several gateways.
 - **Groundwork.** Managed databases need stable endpoints that follow the
   primary on failover. Blob storage needs one entry point in front of many
-  nodes.
+  nodes. Both want a private network between nodes.
 
 ## Goals
 
 - Route HTTP and HTTPS by hostname, path, header and method, and TCP and UDP
   by port, with TLS passthrough or termination (SNI for TCP).
-- Generate routes from apps automatically: an environment's hostnames,
-  published ports and ingress become routes without extra configuration.
-  Custom rules sit next to the generated ones.
-- Certificates: Let's Encrypt (HTTP-01 and DNS-01 for wildcards) and
+- Generate routes from apps: an environment's hostnames, published ports
+  and ingress become routes without extra configuration. Custom rules sit
+  next to the generated ones.
+- Certificates from Let's Encrypt (HTTP-01, and DNS-01 for wildcards), plus
   uploaded certificates, renewed automatically.
-- Several backends per route: across replicas of an environment, across
-  nodes, with health checks, weights, and draining during deploys.
-- Run more than one instance, on the gateway and on nodes, sharing one
-  configuration, and start a clone on demand when load or a failure calls
-  for it.
+- Replicas of an environment across several nodes, with health checks,
+  weights, sticky sessions, and draining during deploys.
+- Failover: a dead replica, node or load balancer instance is taken out of
+  traffic without anyone stepping in, and Docktrine replaces lost
+  replicas on healthy nodes.
+- A private WireGuard network for the gateway, the nodes and Docktrine,
+  with routes able to target addresses on it. Nodes can change IP or sit
+  behind NAT, like a desktop at home lending spare compute.
+- More than one instance, on the gateway and on nodes, sharing one
+  configuration, with clones started on demand.
 - Fast: configuration changes apply without dropping connections, and the
   data path adds as little latency as possible.
-- Visibility: per-route traffic, errors and latency in the dashboard, plus
+- Visibility: traffic, errors and latency per route in the dashboard, plus
   access logs.
-- A migration path: import NPM's proxy hosts and certificates, run both
-  side by side, then switch over.
+- Everything above can be driven by an AI assistant through the MCP server
+  and the Claude Code skill, with the same permissions and safety checks as
+  a person.
+- A migration path from NPM: import its proxy hosts, run both side by side,
+  move hostnames over one at a time, then remove NPM.
 
 ## Non-goals (for now)
 
 - A global, multi-region anycast network or a CDN.
 - A full WAF. Basic rate limits and IP allow and deny lists are in scope.
-- Replacing the per-node Traefik ingress in the first version. It can stay
-  as the in-node router until the load balancer can reach containers
-  directly.
+- Replacing the Traefik ingress on each node in the first phases. It stays
+  as the router inside each node until the load balancer can reach
+  containers directly (phase 4).
 
 ## How it fits
 
@@ -59,47 +72,703 @@ several instances, health-checked backends, and clones started on demand.
 | --- | --- |
 | NPM proxy host per hostname, created through `internal/npm` | A route per hostname, generated from the environment |
 | One ingress port per node behind NPM | The same, or the load balancer routes to containers directly |
+| An SSH tunnel or reachable address for each node's ingress | The node's address on the WireGuard network |
 | Publish a port on the node for raw TCP | A TCP or UDP route with a stable public port |
+| One environment on one node | Replicas on several nodes, with failover |
 | DNS check against the gateway | DNS check against the load balancer's addresses |
 | One gateway | One or more load balancer instances |
 
-## Design sketch
+## Decisions
 
-- **Control plane in Docktrine.** Routes, backends, certificates and
-  instances are stored in Docktrine's database. A route has a listener
-  (protocol, port, hostnames), match rules, a backend pool and policies
-  (timeouts, retries, rate limits, headers).
-- **Data plane as a container Docktrine deploys.** Each instance is a
-  container on the gateway or a node, deployed and upgraded like an app.
-  It pulls its configuration from Docktrine, or Docktrine pushes it, and
-  applies it without restarting.
-- **Engine choice is open.** Candidates: Envoy (xDS API, L4 and L7, hot
-  reload), HAProxy (fast, runtime API), Caddy (automatic TLS), or a custom
-  Go proxy for full control. Benchmarks and the TLS story decide.
-- **Generated routes.** On deploy, Docktrine computes the routes of each
-  environment from its hostnames and ports, and diffs them against what the
-  load balancer has, the same way it creates NPM proxy hosts today.
-- **Redundancy.** Several instances share configuration. Failover between
-  gateways can use a floating IP (keepalived/VRRP), DNS with health checks,
-  or both. "Clone on demand" starts another instance from the same
-  configuration on any node.
+### Engine: Caddy
+
+The data plane is Caddy, built with
+[xcaddy](https://github.com/caddyserver/xcaddy) into our own image,
+`ghcr.io/zeptile/docktrine-lb`. Why:
+
+- **The whole config is one JSON document** behind an admin API. Docktrine
+  renders it from its own database and loads it, and Caddy swaps it in
+  without dropping connections.
+- **Certificates come built in**: ACME with HTTP-01, TLS-ALPN-01 and DNS-01
+  (the provider modules are compiled in), OCSP stapling, renewal, and
+  storage that several instances can share.
+- **Our own Go modules compile in.** Middleware, layer-4 handlers, load
+  balancing policies, upstream sources, health checks and metrics can all
+  be written as Caddy modules. That's where Docktrine-specific behaviour
+  lives.
+- **TCP and UDP** come from [caddy-l4](https://github.com/mholt/caddy-l4),
+  which is compiled in from the start, because phase 1 already needs SNI
+  routing (see [Side by side with NPM](#side-by-side-with-npm)).
+- **It runs from its last config.** With `--resume`, Caddy saves every
+  loaded config and starts from it on restart. Traffic keeps flowing when
+  Docktrine is down.
+
+**When we'd leave Caddy:** if we hit a real limit, such as reload cost
+with many routes that dynamic upstreams can't fix, or work below the Go
+network stack (eBPF, kernel bypass, anycast). Then the plan is a custom Go
+proxy that keeps [certmagic](https://github.com/caddyserver/certmagic) (the
+certificate library inside Caddy). The route model below doesn't depend on
+Caddy, so a swap only replaces the renderer and the container.
+
+### Configuration: push, with a reconcile loop
+
+- Docktrine is the source of truth. Routes, certificates and instances live
+  in its SQLite database.
+- On every change (a deploy, a destroy, a route edit), Docktrine renders the
+  full Caddy config and `POST`s it to `/load`. It's idempotent: the same
+  database state always renders the same JSON.
+- A reconcile loop (every minute, and at startup) renders again, compares a
+  hash with what the instance reports (`GET /config/`), and reloads if they
+  differ. This repairs drift after an instance restarts or is changed by
+  hand.
+- Backend changes that happen often (deploys, draining, health) move to a
+  dynamic upstream source in phase 4, so they don't need a full reload.
+- **Caddy checks before it switches.** `/load` builds the whole new config
+  first and keeps the old one running if anything fails. A bad config is
+  refused and never half-applied.
+
+### Config history and rollback
+
+Every config Docktrine loads is kept in `lb_config_versions`: the rendered
+JSON, its hash, who or what caused it (a deploy, a route edit, an import),
+and whether the instance accepted it.
+
+- The **Routes** page shows the history, with a diff between any two
+  versions, and **Revert** to load an older one.
+- Reverting doesn't edit routes. It pins the instance to that version and
+  pauses the reconcile loop, with a banner saying so, until someone fixes
+  the routes and unpins it. That way a revert isn't undone a minute later.
+- Docktrine keeps the last 100 versions, and always the last one that was
+  accepted.
+- `docktrine lb history` and `docktrine lb revert <version>` do the same
+  from the CLI, and `lb_history` / `lb_revert` from MCP.
+
+### Emergency access
+
+Docktrine's own UI is a route on the load balancer, so a broken config could
+lock you out of the tool that fixes it. Three ways back in, none of them
+going through the load balancer:
+
+- **Docktrine's direct port.** It still listens on `127.0.0.1:3000` on the
+  gateway. `ssh -L 3000:127.0.0.1:3000 gateway` gives the full UI from your
+  machine. The docs and the error pages say how.
+- **The CLI on the gateway.** `docktrine lb status`, `lb history`,
+  `lb revert` and `lb pause` work through a new local admin socket that the
+  server opens in its data directory, with no login and no load balancer,
+  for whoever has a shell there (and can read that directory).
+- **A safe mode.** `docktrine lb safe-mode` loads a minimal config with
+  only the system routes (Docktrine and the registry), and a self-signed
+  certificate if needed. Apps stay down, but you can get to the UI to
+  fix them.
+
+The system routes are rendered first, and a custom or generated route can
+never shadow Docktrine's own hostname.
+
+### Deploys and the load balancer
+
+What a deploy does when it can't reach the load balancer:
+
+- **Routes for the environment are saved first**, then pushed. If the push
+  fails, the deploy **still succeeds** when the containers are healthy, and
+  its log says the routes are pending. The reconcile loop retries every 10
+  seconds while something is pending, and the environment shows
+  **Routes pending** until they're loaded.
+- **Hostnames being added** are the exception: if the first deploy of a new
+  hostname can't load its route, the deploy reports it as a warning, since
+  the app isn't reachable yet.
+- **A route that Caddy refuses** (a bad config, not an unreachable
+  instance) fails the deploy before the old container stops, so a deploy
+  never leaves traffic broken. The error says which route and why.
+- **Destroys** remove routes first, then containers, so nothing routes to a
+  container that's gone.
+
+### Where the admin API listens
+
+Caddy's admin API has no authentication of its own. It listens on a Unix
+socket in a volume shared by the `docktrine` and `docktrine-lb` containers
+on the gateway (`/run/docktrine-lb/admin.sock`), and is never on TCP.
+Instances on other machines (phase 5) are reached over the WireGuard
+network, with admin over mTLS, which Caddy supports.
+
+### Who can route where
+
+A route can send traffic to any address the gateway can reach, which could
+expose things that should stay private. So:
+
+- **Generated routes** always point at the environment's own ingress, and
+  come from deploys. Deployers can only affect their own app's routes.
+- **Custom and imported routes** need the `routes.manage` permission, which
+  only admins have by default. It can be granted per hostname pattern (for
+  example `*.lab.example.com`) like other grants.
+- **Some backends are always refused**, whoever asks: the load balancer's
+  own admin socket, Docker sockets and Docker's TCP port (2375/2376),
+  Docktrine's local port except for the system route, link-local and
+  metadata addresses (`169.254.0.0/16`, `fd00:ec2::254`), and the gateway's
+  SSH port.
+- **Backends on the WireGuard network** need a separate permission,
+  `network.route`, since they reach machines that aren't public.
+- Every change to a route is in the audit log, with the before and after.
+
+### Where TLS ends
+
+On the load balancer, for HTTP routes: it holds the certificates, and
+forwards plain HTTP to the node's ingress, as NPM does today. Once WireGuard
+is in (phase 2), that hop is encrypted by the tunnel. TCP routes can choose
+between termination and passthrough (phase 3).
+
+## Design
+
+### Data model
+
+```
+lb_routes
+  id, name
+  kind          http | tcp | udp
+  hostnames     JSON list (http, and tcp with SNI)
+  listen_port   tcp/udp only
+  match         JSON: path prefixes, methods, headers (http)
+  backends      JSON list of {address, weight}; address is host:port
+  tls           auto | certificate:<id> | none | passthrough
+  options       JSON: websockets, max body size, timeouts, headers, redirects,
+                basic auth, IP allow/deny, rate limit
+  priority      integer; higher wins when two routes match (see precedence)
+  source        generated | custom | system | imported
+  environment_id   set when generated; ON DELETE CASCADE
+  enabled, created_at, updated_at
+
+lb_certificates
+  id, name, domains, cert_pem, key_pem (encrypted like secrets),
+  expires_at, created_at
+
+lb_instances
+  id, name, server_id (NULL = the gateway Docktrine runs on),
+  admin_address, status, config_hash, pinned_version, last_seen_at
+
+lb_config_versions
+  id, instance_id, config_json, hash, cause (deploy:<id> | route:<id> |
+  import | revert | safe-mode), accepted, error, created_at
+
+lb_settings
+  router (npm | lb), default_certificate_id, acme_email, acme_ca
+  (production | staging), dns_provider + token (a secret), unknown_host
+  (404 | reject), http3, nosni_default
+
+alerts
+  id, kind, subject, severity, message, first_seen, last_seen, resolved_at
+```
+
+- **generated** routes come from an environment's `hostnames:` and are
+  rewritten on each deploy, replacing today's `proxy_hosts` rows. They can't
+  be edited, only overridden by options in `docktrine.yaml`.
+- **custom** routes are made in the UI, CLI, API or MCP, for anything that
+  isn't a Docktrine app (a NAS, Home Assistant, another server).
+- **system** routes are Docktrine's own: its UI and API (`DOCKTRINE_URL`)
+  and the registry. They are created at startup and can't be deleted.
+- **imported** routes come from NPM and act like custom routes, tagged so
+  the migration screen can show them.
+
+### Validation and precedence
+
+Routes are checked when they're saved, not discovered when traffic goes to
+the wrong place.
+
+**Conflicts are refused:**
+
+- Two routes with the same hostname, path and match rules are a conflict.
+  A deploy that would claim a hostname another environment owns fails before
+  any container starts, and names the owner.
+- A custom route can't take a hostname a generated route has, or the other
+  way around, unless someone moves it on purpose (`docktrine routes move`),
+  which is in the audit log.
+- Hostnames are checked for shape: lowercase, valid labels, at most one
+  wildcard, and only as the leftmost label (`*.dev.example.com`).
+
+**When several routes match a request, the most specific wins:**
+
+1. system routes, always first;
+2. an exact hostname before a wildcard;
+3. a longer path prefix before a shorter one;
+4. more match rules (method, headers) before fewer;
+5. then `priority`, for custom routes that need to break a tie.
+
+The renderer sorts routes in this order, so Caddy's first-match rule gives
+the same answer. The **Routes** page has a **Test a URL** box that shows
+which route a URL would hit, and why. It's also in the CLI and MCP
+(`docktrine routes test <url>`, `test_route`).
+
+**Wildcards and previews:**
+
+- A wildcard route (`*.dev.example.com`) catches hostnames no exact route
+  has. Previews (`{branch}.notes.dev.example.com`) are generated routes like
+  any other, created and removed with the preview.
+- A wildcard certificate is used for every hostname under it, when one is
+  configured (see [Certificates](#certificates)). Otherwise each hostname
+  gets its own.
+
+### Rendering
+
+One route becomes one Caddy HTTP route:
+
+```json
+{
+  "match": [{ "host": ["notes.dev.example.com"] }],
+  "handle": [{
+    "handler": "reverse_proxy",
+    "upstreams": [{ "dial": "10.0.0.12:8000" }],
+    "headers": { "request": { "set": { "X-Docktrine-Route": ["42"] } } }
+  }],
+  "terminal": true
+}
+```
+
+- Generated routes dial the node's ingress (`ingress_host:ingress_port`),
+  as NPM does now. The Traefik router on the node is unchanged, except for
+  the forwarded headers below.
+- TLS automation gets one policy per certificate mode: ACME for `auto`,
+  `load_pem` for uploaded certificates, and a DNS-01 issuer for wildcard
+  domains, when a DNS provider is configured.
+- The renderer is a pure function, `Render(routes, certs, settings) ->
+  []byte`, tested with golden files.
+
+### Visitors' addresses
+
+Apps need the visitor's real IP for logs, rate limits and geo rules. Along
+each hop:
+
+- **Load balancer to app:** Caddy sets `X-Forwarded-For`,
+  `X-Forwarded-Proto`, `X-Forwarded-Host` and `X-Real-IP`, and drops any
+  that a visitor sent, so they can't be faked from outside.
+- **The node's Traefik:** today it runs with
+  `forwardedheaders.insecure=true`, which trusts those headers from anyone
+  who can reach its port. It changes to `forwardedheaders.trustedIPs` set to
+  the gateway's address (and its WireGuard address in phase 2). A Traefik
+  update is a container swap that Docktrine already knows how to do.
+- **Passed through to NPM** (side by side): a TLS connection passed through
+  untouched can't get headers, and NPM can't take the PROXY protocol either,
+  since it writes its own nginx `listen` lines with no option for it. So
+  while a hostname is still on NPM, its app sees the gateway's address as
+  the visitor. That's an accepted limit of the side-by-side period. The
+  migration screen marks it, and hostnames whose apps rely on visitor IPs
+  (rate limits, allow lists) should move first.
+- **TCP and UDP routes** (phase 3) offer the PROXY protocol to backends per
+  route, off by default, since the backend must expect it.
+
+### Defaults for every HTTP route
+
+These are what NPM does today, or what we've had to work around:
+
+| Setting | Default | Why |
+| --- | --- | --- |
+| Request body size | unlimited, streamed | The registry pushes gigabyte layers. Nginx's 1 MB cap is why `docs/server.md` has a workaround. A route can set a limit. |
+| Request buffering | off | Uploads stream to the backend instead of filling the gateway's disk. |
+| WebSockets | on | Shells and live logs use them. Caddy handles the upgrade by itself. |
+| Read and write timeouts | none for streams, 60 s to the first byte | Long downloads and log streams shouldn't be cut. Slow backends still fail clearly. |
+| Idle connection timeout | 5 minutes | Frees connections that hang. |
+| HTTP/2 to visitors | on | |
+| gRPC and h2c backends | per route (`h2c` transport) | Off by default, since the backend must speak it. |
+| Compression | gzip and zstd for text types | Matches NPM's gzip. |
+| HSTS | on for routes on the load balancer, 6 months | Matches NPM's "HSTS" toggle, which most hosts have on. Per route. |
+| HTTP to HTTPS | redirect, except ACME challenges | Matches NPM's "force SSL". |
+
+### The gateway container
+
+`docktrine-lb` is deployed and upgraded by Docktrine, like the ingress on a
+node:
+
+- `network_mode: host` on the gateway, for 80 and 443, real client
+  addresses, and no extra NAT hop.
+- Volumes: `/data` (certificates, ACME accounts, the autosaved config) and
+  the admin socket directory.
+- The image version is pinned by Docktrine's version. An upgrade is a
+  container swap; Caddy resumes from `/data`.
+- Caddy's metrics (Prometheus) and JSON access logs are read by Docktrine
+  for the dashboard.
+
+### Side by side with NPM
+
+Only one process can own ports 80 and 443 on the gateway. So the load
+balancer takes them, and NPM moves behind it:
+
+1. NPM moves to ports 8080 and 8443 on the gateway, which is one change to
+   its port mapping.
+2. **On 443**, a caddy-l4 listener reads the SNI of each connection. If the
+   load balancer has a route for that hostname, the connection goes to
+   Caddy's HTTPS server. Otherwise it passes, still encrypted, to NPM on
+   8443, so NPM keeps its own certificates and nothing changes for those
+   hostnames.
+3. **On 80**, known hostnames are served by Caddy, which handles their
+   HTTP-01 challenges and redirects to HTTPS. Unknown hostnames are proxied
+   to NPM on 8080, so NPM's challenges keep working.
+4. **A migration switch per hostname.** Moving a hostname to the load
+   balancer creates its route; Caddy gets a certificate for it within
+   seconds, and the next connection goes to Caddy. Moving it back deletes
+   the route, and traffic falls through to NPM again.
+
+A global setting chooses where new deploys put their hostnames: `npm`
+(the default until we cut over), or `lb`. When every hostname is on the load
+balancer, NPM is stopped, and the fall-through is removed.
+
+**Two things the SNI fall-through can't see:**
+
+- **HTTP/3** runs over UDP 443 and skips the TCP listener that reads SNI. A
+  browser that learned of HTTP/3 from one hostname could try it on another
+  still served by NPM. So HTTP/3 stays **off** while NPM is in the path, and
+  turns on (with UDP 443 opened, see below) once NPM is removed.
+- **Connections without SNI** (very old clients, some scripts that connect
+  by IP) can't be matched to a hostname. They go to NPM while it's there,
+  and later get the `nosni_default` choice: reject, or the default
+  certificate.
+
+### Hostnames with no route
+
+Once NPM is gone, a request for a hostname the load balancer doesn't know
+gets the `unknown_host` setting:
+
+- **`404`** (the default): Caddy completes the handshake with a self-signed
+  certificate and serves a plain "No app here" page, with no hostnames or
+  version in it.
+- **`reject`**: the TLS handshake is refused (and plain HTTP gets a closed
+  connection), for gateways that shouldn't admit anything is there.
+
+Requests to the gateway's bare IP are treated the same way.
+
+### Installs and upgrades
+
+- **Docktrine runs on the gateway.** This is already how
+  [the installer](../../deploy/README.md) sets it up, and the load balancer
+  relies on it for the shared admin socket. A Docktrine running elsewhere
+  manages a load balancer as a remote instance (phase 5), over WireGuard
+  with mTLS.
+- **Fresh installs** get the load balancer and no NPM. The installer's NPM
+  questions go away, and `--no-npm` becomes the default. `--with-npm` stays
+  for a while, for people who want it.
+- **Upgrading an install that uses NPM** changes nothing on its own. The
+  **Routes** page offers the migration, and `router` stays `npm` until
+  someone starts it. The new tables are created, and nothing is moved.
+- **Upgrading an install without NPM** (apps with no hostnames, or a proxy
+  of their own): the load balancer isn't started until someone turns it on,
+  since it would take ports 80 and 443.
+- **`proxy_hosts`** rows become generated routes when the migration moves
+  a hostname, and the row is deleted then. The table is dropped in phase 6.
+- **Ports and the firewall.** The load balancer needs TCP 80 and 443, and
+  UDP 443 for HTTP/3, open on the gateway, on IPv4 and IPv6 (Caddy listens
+  on both). Preflight checks that nothing else holds them, and the installer
+  opens them in ufw or firewalld as it does for SSH today.
+
+### Importing from NPM
+
+`internal/npm` can already list proxy hosts. The import:
+
+- Lists NPM's proxy hosts, and matches each to an environment through
+  `proxy_hosts`. Matched hosts become generated routes, and the rest become
+  imported routes.
+- Maps forward scheme, host and port, websockets, "force SSL", HTTP/2, HSTS
+  and basic access lists. NPM's "advanced" nginx snippets can't be
+  translated: those hosts are flagged and stay on NPM until someone moves
+  them by hand.
+- Leaves certificates to Caddy, which requests new ones on the first
+  connection, instead of copying private keys out of NPM. Custom
+  certificates are uploaded again. Hostnames are moved in batches, to stay
+  well below Let's Encrypt's limits.
+- Shows a preview (what moves, what's flagged) before changing anything,
+  and moves nothing on its own: import creates disabled routes, and the
+  migration switch enables them.
+
+### Certificates
+
+- **ACME account:** the email comes from `DOCKTRINE_LETSENCRYPT_EMAIL`, as
+  now. Let's Encrypt is the default, with ZeroSSL as the fallback that
+  Caddy already supports.
+- **Staging first.** Tests and the first run of a new install can use
+  Let's Encrypt's staging CA (`acme_ca: staging`), so mistakes don't use up
+  the real rate limits. The migration screen requests a staging certificate
+  for a hostname first, then the real one.
+- **A default certificate**, like `DOCKTRINE_NPM_CERTIFICATE_ID` today: an
+  uploaded wildcard, or one Caddy gets by DNS-01, used for every hostname it
+  covers instead of one certificate per hostname.
+- **DNS-01:** the provider's API token is stored as a secret (encrypted,
+  write-only) and passed to Caddy in its config, which only Docktrine and
+  Caddy can read. Cloudflare first.
+- **No on-demand TLS for unknown names.** Caddy only gets certificates for
+  hostnames that have a route. If on-demand TLS is ever on (for wildcard
+  customers' domains), its `ask` endpoint is Docktrine, which answers yes
+  only for hostnames with a route.
+- **Expiry:** Docktrine reads each certificate's expiry from Caddy, shows it
+  on the Routes page, and raises an alert when renewal has failed and the
+  certificate has less than 14 days left.
+
+### Alerts
+
+Docktrine has nowhere to tell you that something is wrong yet. This
+milestone adds an `alerts` table and an **Alerts** panel on the dashboard,
+shared with later milestones:
+
+- **Raised by:** a certificate that failed to renew or is near expiry, an
+  instance that's unreachable or drifted, a config Caddy refused, routes
+  pending for more than 5 minutes, a backend that fails health checks
+  (phase 4), and a WireGuard peer with no handshake for 10 minutes (phase
+  2, except intermittent nodes).
+- An alert opens once, updates while it lasts, and resolves by itself when
+  the condition clears.
+- **Read through** the dashboard, `docktrine alerts`, and MCP
+  (`list_alerts`, next to `list_events`).
+- **Notifications** (email, a webhook, ntfy) are an open question: the
+  webhook is the first candidate, since it can also start an assistant.
+
+- **UI:** a **Routes** page listing every route, its source, status,
+  certificate and traffic, with forms to add or edit custom routes. A
+  **Migrate from NPM** screen does the import and the per-hostname switch.
+  The app's **Domains** section shows its generated routes.
+- **CLI:** `docktrine routes [list|add|rm|move]`, `docktrine lb status`.
+- **API and MCP:** `list_routes`, `get_route`, `set_route`, `delete_route`,
+  `lb_status`, behind the existing roles (admin to change custom and system
+  routes, deployer for generated ones through deploys).
+- **Preflight and DNS checks** use the load balancer's addresses instead of
+  NPM's.
+
+### WireGuard network (phase 2)
+
+Docktrine manages one private network, `10.88.0.0/16` by default:
+
+- **Members:** the gateway, each node, and Docktrine itself. Docktrine
+  creates the keys, gives out addresses, and writes each member's config
+  (`wg-quick`, or a small WireGuard container for hosts where we shouldn't
+  touch the system) over SSH. Node joins (`docktrine node join`) add the
+  WireGuard step.
+- **Topology:** hub and spoke through the gateway at first (nodes behind
+  NAT keep a tunnel open to the gateway with a persistent keepalive), and
+  direct links between nodes that can reach each other later, for
+  databases.
+- **Docktrine joins without privileges** using userspace WireGuard
+  (wireguard-go with its own network stack) inside the binary, so its
+  container doesn't need `NET_ADMIN`. It reaches nodes' SSH and Docker over
+  the private addresses.
+- **Routes use it:** a node's ingress address becomes its WireGuard
+  address, and custom routes can target any address on the network. The SSH
+  tunnels to node ingresses go away.
+- Keys rotate from the UI. Removing a node removes its peer everywhere.
+
+**Nodes that move or come and go.** A desktop at home, a laptop, or a server
+on a dynamic IP can be a node:
+
+- A member's private address belongs to its key, not its public IP, so it
+  never changes.
+- Nodes dial out to the gateway and keep the tunnel open. When a node's
+  public IP changes, its next packet comes from the new address and the
+  gateway updates the peer's endpoint by itself (WireGuard roaming). The node
+  needs no open ports and no dynamic DNS.
+- Docktrine reaches the node's SSH and Docker through the tunnel, so a new
+  IP doesn't matter to it either.
+- The gateway's endpoint is a DNS name. WireGuard only resolves names when
+  it starts, so members look the name up again when the handshake goes stale,
+  in case the gateway's IP changes.
+- Direct links between nodes learn each other's endpoints from Docktrine,
+  which sees every member's last endpoint on the gateway. When a direct link
+  fails, traffic goes back through the gateway.
+- A node can be marked **intermittent**, for a machine that sleeps or shuts
+  down. The scheduler never puts the only replica of something there,
+  avoids it for stateful work, and treats it going away as normal rather than
+  an incident. See [Replicas and failover](#replicas-and-failover). Such
+  nodes matter most for the [compute queue](compute-queue.md) (milestone 5).
+
+### Replicas and failover
+
+An environment can run replicas on several nodes (phase 4). Every replica is
+a backend of the environment's routes. What happens when something fails:
+
+| What fails | What happens | Who does it |
+| --- | --- | --- |
+| A replica crashes or hangs | Health checks take it out of the pool in seconds. Requests that fail to connect retry on another replica. | Caddy: active and passive health checks, retries |
+| A whole node goes down, or an intermittent node goes to sleep | All its replicas leave the pool, and traffic moves to the other nodes | Caddy |
+| …and capacity needs restoring | A replacement replica starts on a healthy node, and joins the pool without a reload | Docktrine: scheduler, dynamic upstreams |
+| A deploy | Replicas are drained and replaced one at a time, across nodes | Docktrine drives it, Caddy drains |
+| A load balancer instance | Another instance takes over the public IP (VRRP), or the DNS (health-checked records). It already shares the configuration and certificates. | Phase 5 |
+| Docktrine itself | Traffic and failover between existing replicas keep working, from the instances' last configuration. Nothing is rescheduled until Docktrine is back. | Caddy; Docktrine HA is an open question |
+
+Also: sticky sessions (by cookie or client IP), weights, load balancing
+policies (least connections, round robin, random of two), and circuit
+breaking. Backend choice is a Caddy module that Docktrine can feed with
+live data, such as node load or where data lives.
+
+**Limits that failover can't hide:**
+
+- A request in flight on a node that dies is lost, unless it's safe to
+  retry (GET and other idempotent methods, or a connection that never got
+  through).
+- WebSockets and long TCP sessions drop and have to reconnect.
+- Only stateless environments can have replicas on several nodes. Anything
+  with a volume waits for milestone 2 (replicated databases) or shared
+  storage.
+- Switching to another load balancer instance takes a few seconds with a
+  floating IP, and up to a minute with DNS.
+
+### MCP server and Claude skill
+
+Every part of this milestone is driven from the [MCP server](../mcp.md) and
+the Claude Code skill, not only the UI. An assistant should be able to set
+up a route, migrate a hostname off NPM, add a desktop to the network or
+scale an app, and explain what went wrong when
+something fails.
+
+**New MCP tools**, each behind a permission like the existing ones:
+
+| Area | Read | Change |
+| --- | --- | --- |
+| Routes | `list_routes`, `get_route`, `lb_status` (instances, config hash, certificates, errors) | `set_route`, `delete_route`, `move_hostname` (NPM ↔ load balancer) |
+| NPM import | `preview_npm_import` | `import_from_npm` (creates disabled routes) |
+| Network | `list_network` (members, addresses, last handshake, endpoint) | `create_node_invite` (a join command to run on the new machine), `remove_member`, `rotate_keys` |
+| Replicas | `get_environment` gains replicas, nodes and health | `scale_environment`, `drain_node` |
+| Failover | `list_events` (replicas lost, nodes offline, instances failed over) | none |
+
+**The same rules as today, and a few more:**
+
+- An assistant can do what its key's owner can and nothing more, and every
+  call lands in the audit log.
+- **A plan before the change.** Tools that change routing (`set_route`,
+  `move_hostname`, `import_from_npm`, `scale_environment`, `drain_node`)
+  take `dry_run`, which returns exactly what would change: routes added or
+  removed, certificates to request, replicas started or stopped. Clients
+  can show it before running it for real.
+- **Confirmation for what can't be undone easily:** `delete_route`,
+  `remove_member` and `rotate_keys` need `confirm` set to the route's name
+  or the member's name, as `destroy_environment` does now.
+- **Kept out of MCP:** Caddy's admin API, raw WireGuard keys and configs,
+  and shells on nodes. They stay in the UI and CLI.
+
+**The skill** (`docktrine skill install`) learns:
+
+- `docktrine.yaml` route options, replica counts and node labels, with
+  examples.
+- **Playbooks** to follow step by step:
+  - *A hostname returns 502 or a certificate error:* check DNS
+    (`check_dns`), the route (`get_route`), certificates (`lb_status`),
+    replica health (`get_environment`), the node's tunnel (`list_network`),
+    and then the logs.
+  - *Migrate off NPM:* preview, import, move hostnames in small batches,
+    check each one, and roll back a hostname that fails.
+  - *Add a machine as a node:* create an invite, run it there, check the
+    handshake, and label the machine (for example intermittent, or gpu).
+  - *Something failed over:* read `list_events`, explain what happened,
+    and suggest a fix (more replicas, another node, a lower limit).
+- **When to ask first:** anything that changes public traffic (moving
+  hostnames, deleting routes, draining a node with the last replicas),
+  or removes a member.
+
+The tools and the skill ship in the same release as the feature they
+cover, and the skill's version follows the CLI, so they always match.
+
+## Performance targets
+
+"Fast" needs numbers, both to check the load balancer and to know when Caddy
+has hit a limit. Measured on the gateway, against NPM first as a baseline:
+
+| What | Target |
+| --- | --- |
+| Added latency per request (HTTP/1.1 and HTTP/2, kept-alive) | under 1 ms at p50, under 5 ms at p99 |
+| New TLS handshakes per second, one core | at least NPM's |
+| Throughput through one instance | the gateway's link, not the CPU |
+| Applying a config with 1,000 routes | under 1 second, no dropped connections |
+| Applying a config with 10,000 routes | under 5 seconds |
+| Memory with 1,000 routes and certificates | under 200 MB |
+| Time from deploy to route live | under 2 seconds |
+
+A benchmark (`lb/bench`, using `k6` or `oha`) runs these against NPM and the
+load balancer on the same machine, and its results go in the docs. If
+Caddy misses a target and we can't fix it with configuration or a module,
+that's the trigger for [leaving Caddy](#engine-caddy).
+
+## Testing
+
+- **Unit:** the renderer with golden files, for every route type, option
+  and precedence case, plus the validation rules and the backend deny list.
+- **Integration:** tests that start the real `docktrine-lb` image, load
+  rendered configs over the admin socket, and send requests through it:
+  routing, precedence, headers, WebSockets, large streamed uploads, the
+  fall-through to a stub NPM, reverts and safe mode.
+- **Certificates:** [Pebble](https://github.com/letsencrypt/pebble), Let's
+  Encrypt's test server, runs next to the integration tests, so ACME
+  issuing and renewal are tested without the internet or rate limits.
+- **Failure cases:** an instance that's down during a deploy, a config Caddy
+  refuses, an instance restarted with Docktrine down, an expired
+  certificate.
+- **Load:** the benchmark above, run before each phase ships.
+- **Live:** on prd1-tor, the test app's hostname first, then the rest,
+  one at a time.
 
 ## Phases
 
-1. HTTP and HTTPS routes generated from apps, certificates, side by side
-   with NPM, import from NPM.
-2. TCP and UDP routes, TLS passthrough, published ports as routes.
-3. Several backends per route: environments on more than one node, health
-   checks, draining during deploys.
-4. Several instances, failover between gateways, clones on demand.
-5. Remove NPM.
+1. **HTTP and HTTPS routes**, generated from apps, plus custom and system
+   routes. Certificates, side by side with NPM through SNI fall-through,
+   import from NPM, migration per hostname. *(Designed above; first to
+   build.)*
+2. **WireGuard network:** the gateway, nodes and Docktrine on one private
+   network. Routes and node access over it.
+3. **TCP and UDP routes:** TLS termination and passthrough, published ports
+   as routes, and custom rules in `docktrine.yaml`.
+4. **Replicas and failover:** environments on more than one node, health
+   checks, weights, sticky sessions, draining during deploys, replacing lost
+   replicas, intermittent nodes, and dynamic upstreams fed by Docktrine.
+5. **Several instances:** shared certificate storage, failover between
+   gateways, clones on demand.
+6. **Remove NPM:** delete `internal/npm` and the fall-through.
+
+MCP tools and skill updates are part of every phase, not a phase of their
+own: each phase's work is done when the assistant can use it too.
+
+## Building phase 1
+
+The order of work, each step mergeable on its own:
+
+1. **The image.** A `lb/` directory with the xcaddy build (Caddy, caddy-l4,
+   one DNS provider to start with: Cloudflare), a release workflow next to
+   the main image (amd64 and arm64), and a smoke test.
+2. **Model, validation and renderer.** The tables, `internal/lb` with
+   validation, precedence, the backend deny list, `Render()` with golden
+   files, and an admin client over the Unix socket.
+3. **Instance management.** Deploying `docktrine-lb` on the gateway, the
+   reconcile loop, config history, revert and pause, safe mode, the local
+   admin socket for the CLI, the
+   integration tests with Pebble, and `docktrine lb status`.
+4. **Generated and system routes.** Deploys write routes when the router
+   setting is `lb`, with the pending behaviour. A `Router` interface with an
+   NPM and an LB implementation replaces the direct NPM calls in
+   `internal/deploy`. Traefik switches to trusted forwarded headers.
+5. **Side by side.** The SNI fall-through to NPM, unknown hostnames, and the
+   migration switch per hostname.
+6. **Custom routes and import.** Permissions, API, CLI, MCP tools (with
+   `dry_run`), the skill's migration and 502 playbooks, then the Routes and
+   Migrate screens in the UI.
+7. **Certificates and alerts.** Default certificate, DNS-01, staging, the
+   alerts table and panel.
+8. **Installer and benchmark.** Fresh installs without NPM, firewall rules,
+   the benchmark against NPM.
+9. **Docs and testing on prd1-tor:** move the test app's hostname
+   (`*.dev.zeptile.software`), then the rest, one at a time.
 
 ## Open questions
 
-- Which engine, and do we embed it or run it as a sidecar container?
-- Where does TLS end: on the gateway, or passthrough to nodes?
-- How do instances get configuration: push from Docktrine, or pull with a
-  watch? What happens when Docktrine is down? (Traffic must keep flowing.)
-- How do we failover the public IP on hosts without floating IPs?
-- What do custom rules look like in `docktrine.yaml`?
-- Do environments on several nodes come with this milestone or after it?
+- **DNS providers:** which do we compile in beyond Cloudflare? Each one
+  grows the image a little.
+- **`docktrine.yaml` options:** which route options do apps get in phase 1
+  (path prefixes, max body, headers)? A sketch:
+
+  ```yaml
+  routes:
+    - hostnames: [api.example.com]
+      path: /v1
+      max_body: 2GB
+  ```
+
+- **Multi-node environments:** in this milestone (phase 4), or a milestone
+  of their own? The load balancer side is in scope either way.
+- **Docktrine HA:** a second Docktrine that takes over if the first dies,
+  so rescheduling keeps working. This needs the database replicated (or on
+  milestone 2's managed databases).
+- **Scheduling:** how does Docktrine pick nodes for replicas: spread across
+  nodes first, by free resources, by labels? How many replicas does an
+  environment ask for in `docktrine.yaml`?
+- **Events for assistants:** MCP clients can't receive pushes yet, so
+  `list_events` is polled. Should Docktrine also send events to a webhook
+  that starts an assistant (for example, a scheduled Claude task)?
+- **Failover of the public IP** on hosts without floating IPs (phase 5):
+  DNS with health checks, or VRRP where the provider allows it?
