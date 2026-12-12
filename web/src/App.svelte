@@ -168,10 +168,10 @@
   <Login />
 {:else}
   <header class="bg-iron text-iron-foreground">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center gap-x-6">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center gap-x-3 sm:gap-x-6">
       <a href="#/apps" class="flex items-center gap-2.5 h-16 shrink-0" aria-label="Docktrine home">
-        <Logo class="w-9 h-9" />
-        <span class="font-slab text-2xl font-bold tracking-[0.01em]">Docktrine</span>
+        <Logo class="w-8 h-8 sm:w-9 sm:h-9" />
+        <span class="font-slab text-xl sm:text-2xl font-bold tracking-[0.01em]">Docktrine</span>
       </a>
 
       <nav
@@ -195,9 +195,9 @@
         {/if}
       </nav>
 
-      <div class="ml-auto flex items-center gap-1">
+      <div class="ml-auto flex items-center sm:gap-1">
         <button
-          class="h-9 px-2.5 flex items-center gap-2 rounded-md text-sm text-iron-muted hover:text-iron-foreground hover:bg-white/10"
+          class="h-9 px-2 sm:px-2.5 flex items-center gap-2 rounded-md text-sm text-iron-muted hover:text-iron-foreground hover:bg-white/10"
           onclick={() => (goTo = true)}
           aria-label="Go to an app or page"
         >
@@ -206,7 +206,7 @@
         </button>
         <a
           href="#/docs"
-          class="h-9 w-9 grid place-items-center rounded-md hover:text-iron-foreground hover:bg-white/10
+          class="h-9 w-8 sm:w-9 grid place-items-center rounded-md hover:text-iron-foreground hover:bg-white/10
             {active === 'docs' ? 'text-iron-foreground bg-white/10' : 'text-iron-muted'}"
           title="Docs and API reference"
           aria-label="Docs and API reference"
@@ -214,7 +214,7 @@
           <BookOpen class="w-4 h-4" />
         </a>
         <button
-          class="h-9 w-9 grid place-items-center rounded-md text-iron-muted hover:text-iron-foreground hover:bg-white/10"
+          class="h-9 w-8 sm:w-9 grid place-items-center rounded-md text-iron-muted hover:text-iron-foreground hover:bg-white/10"
           onclick={cycleTheme}
           title={themeLabel}
           aria-label="{themeLabel}, click to change"
@@ -229,7 +229,7 @@
         </button>
         <a
           href="#/account"
-          class="flex items-center gap-2 h-10 pl-1 pr-2.5 rounded-full hover:bg-white/10
+          class="flex items-center gap-2 h-10 px-1 sm:pr-2.5 rounded-full hover:bg-white/10
             {active === 'account' ? 'bg-white/10' : ''}"
           title="Your account"
         >
@@ -242,7 +242,7 @@
           </span>
         </a>
         <button
-          class="h-9 w-9 grid place-items-center rounded-md text-iron-muted hover:text-iron-foreground hover:bg-white/10"
+          class="h-9 w-8 sm:w-9 grid place-items-center rounded-md text-iron-muted hover:text-iron-foreground hover:bg-white/10"
           onclick={signOut}
           title="Sign out"
           aria-label="Sign out"
