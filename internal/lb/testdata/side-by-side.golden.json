@@ -146,6 +146,14 @@
           ]
         },
         "https": {
+          "automatic_https": {
+            "skip_certificates": [
+              "notes.dev.example.com",
+              "grpc.dev.example.com",
+              "blocked.dev.example.com",
+              "*.dev.example.com"
+            ]
+          },
           "idle_timeout": "5m0s",
           "listen": [
             ":443"
@@ -899,14 +907,14 @@
         "load_pem": [
           {
             "certificate": "-----BEGIN CERTIFICATE-----\nMIIBizCCATKgAwIBAgIUSWErvycOGC06dOkGjssBcN+6MF4wCgYIKoZIzj0EAwIw\nHDEaMBgGA1UEAwwRKi5kZXYuZXhhbXBsZS5jb20wIBcNMjYxMjEyMDE0NTE2WhgP\nMjEyNjExMTgwMTQ1MTZaMBwxGjAYBgNVBAMMESouZGV2LmV4YW1wbGUuY29tMFkw\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKZD/ofUyv3yq9wHHB+rpnBeE68STuNfu\nC/uZTsOtM12ABuI5gMv/+f8Ae1v1EgP7B24+n2D+kg/ULDYYRQY17aNQME4wHQYD\nVR0OBBYEFL+UJWQAxn3iTxorDJ9TQmKQzBUYMA8GA1UdEwEB/wQFMAMBAf8wHAYD\nVR0RBBUwE4IRKi5kZXYuZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDRwAwRAIgSr0Y\nRtoQ8psFu+iAgcdCtlbY5Aqx8iqF1ViZKozcS0ECIDIq7SRvrasUPwJGuV/+xHiI\nB0yoTnxWfdU1mmfxzIqv\n-----END CERTIFICATE-----\n",
-            "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgEu632ofeY3G2+68k\nrGx1AhJ4zM2V5F1CaHkfJ87zapyhRANCAAQpkP+h9TK/fKr3AccH6umcF4TrxJO4\n1+4L+5lOw60zXYAG4jmAy//5/wB7W/USA/sHbj6fYP6SD9QsNhhFBjXt\n-----END PRIVATE KEY-----\n",
+            "key": "{docktrine.secret.key.1}",
             "tags": [
               "docktrine-cert-1"
             ]
           },
           {
             "certificate": "-----BEGIN CERTIFICATE-----\nMIIBkjCCATigAwIBAgIUYYIYh9zfiDWWIZGAlzpA6ntkvMUwCgYIKoZIzj0EAwIw\nHjEcMBoGA1UEAwwTbmFzLmxhYi5leGFtcGxlLmNvbTAgFw0yNjEyMTIwMTQ1MTZa\nGA8yMTI2MTExODAxNDUxNlowHjEcMBoGA1UEAwwTbmFzLmxhYi5leGFtcGxlLmNv\nbTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCO6nHESYoyLuzYT/2eBbWxvEdAp\nDKgq745UhXpm74KQb1AIALXAzElmHXT3PWGcctvXhhqkNZXkfbxQWrypDLSjUjBQ\nMB0GA1UdDgQWBBQL+4q1aoMbICHwTXqzcpOvjksvvDAPBgNVHRMBAf8EBTADAQH/\nMB4GA1UdEQQXMBWCE25hcy5sYWIuZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDSAAw\nRQIhAOjNLubkzVJhu0Int4KdPYmD6IAuGscrs0POveQ2MYFfAiBD7MExaw6ZExdY\nNUbPYcbcq4dIpQfNVwCYYS2b/pYlKQ==\n-----END CERTIFICATE-----\n",
-            "key": "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQgj2u+ABkST8Exm+k1\nZ4K2gqdM1Tcib0RuLwDJRTNkyEGhRANCAAQjupxxEmKMi7s2E/9ngW1sbxHQKQyo\nKu+OVIV6Zu+CkG9QCAC1wMxJZh109z1hnHLb14YapDWV5H28UFq8qQy0\n-----END PRIVATE KEY-----\n",
+            "key": "{docktrine.secret.key.2}",
             "tags": [
               "docktrine-cert-2"
             ]

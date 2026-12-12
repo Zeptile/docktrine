@@ -271,6 +271,56 @@ export interface LBSettings {
   npm_http?: string;
   npm_https?: string;
   http3: boolean;
+  default_certificate_id?: number;
+  dns_provider: string;
+  dns_token_set: boolean;
+  dns_wildcards: string[] | null;
+}
+
+// PATCH /lb/settings: dns_token is write-only ("" removes it), and
+// default_certificate_id 0 means none
+export type LBSettingsChange = Partial<Omit<LBSettings, "default_certificate_id">> & {
+  dns_token?: string;
+  default_certificate_id?: number;
+};
+
+export interface LBCertificate {
+  id: number;
+  name: string;
+  domains: string[];
+  cert_pem: string;
+  expires_at: string;
+  created_at: string;
+}
+
+export interface ServedCertificate {
+  hostname: string;
+  issuer?: string;
+  names?: string[];
+  not_before: string;
+  not_after: string;
+  certificate_id?: number;
+  missing?: boolean;
+  error?: string;
+  checked_at: string;
+}
+
+export interface LBCertificates {
+  uploaded: LBCertificate[];
+  default_certificate_id?: number;
+  dns_wildcards: string[];
+  served: ServedCertificate[];
+}
+
+export interface AlertRow {
+  id: number;
+  kind: string;
+  subject: string;
+  severity: "warning" | "critical";
+  message: string;
+  first_seen: string;
+  last_seen: string;
+  resolved_at?: string;
 }
 
 // Importing from Portainer: a plan to review, then a run that applies it
@@ -1138,6 +1188,8 @@ export const api = {
       request("/routes/move", json("POST", { hostname, to, dry_run })),
   },
 
+  alerts: (resolved = false): Promise<AlertRow[]> => request(`/alerts${resolved ? "?resolved=true" : ""}`),
+
   lb: {
     status: (): Promise<LBStatus> => request("/lb/status"),
     history: (limit = 50): Promise<LBConfigVersion[]> => request(`/lb/history?limit=${limit}`),
@@ -1145,7 +1197,11 @@ export const api = {
     revert: (id: number): Promise<LBConfigVersion> => request(`/lb/revert/${id}`, json("POST")),
     resume: (): Promise<LBStatus> => request("/lb/resume", json("POST")),
     settings: (): Promise<LBSettings> => request("/lb/settings"),
-    updateSettings: (s: Partial<LBSettings>): Promise<LBSettings> => request("/lb/settings", json("PATCH", s)),
+    updateSettings: (s: LBSettingsChange): Promise<LBSettings> => request("/lb/settings", json("PATCH", s)),
+    certificates: (check = false): Promise<LBCertificates> => request(`/lb/certificates${check ? "?check=true" : ""}`),
+    uploadCertificate: (c: { name: string; cert_pem: string; key_pem: string }): Promise<LBCertificate> =>
+      request("/lb/certificates", json("POST", c)),
+    deleteCertificate: (id: number): Promise<void> => request(`/lb/certificates/${id}`, json("DELETE")),
     importPreview: (): Promise<NPMImportPlan> => request("/lb/import"),
     import: (): Promise<NPMImportPlan> => request("/lb/import", json("POST")),
   },

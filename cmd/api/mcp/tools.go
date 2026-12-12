@@ -665,6 +665,32 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "list_alerts", Title: "List alerts",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"resolved": flag("Include recently resolved alerts")},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("resolved") {
+				q.Set("resolved", "true")
+			}
+			return request{method: "GET", path: "/api/alerts", query: q}
+		},
+	},
+	{
+		Name: "list_certificates", Title: "List certificates",
+		Description: "Which certificate each hostname the load balancer serves gets (issuer, expiry, or none yet), the uploaded certificates (id, domains, expiry; never keys), the default one and the DNS-01 wildcards. check=true checks every hostname now instead of returning the last check.",
+		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"check": flag("Check every hostname now")},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("check") {
+				q.Set("check", "true")
+			}
+			return request{method: "GET", path: "/api/lb/certificates", query: q}
+		},
+	},
+	{
 		Name: "lb_status", Title: "Load balancer status",
 		Description: "The gateway's load balancer: mode (off, live, paused, reverted, safe), the router setting, NPM behind it, the container and image, whether the running config is the one the routes render, the last config loaded and its error.",
 		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,

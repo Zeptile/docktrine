@@ -77,6 +77,8 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `routes test <url>` | Which route a URL would hit, and why. `-X` sets the method. |
 | `routes import` | What NPM's proxy hosts would become; `--apply` creates the imported routes, switched off. |
 | `routes move <hostname> lb\|npm` | Move a hostname between NPM and the load balancer during the migration. `--dry-run`. |
+| `routes certs` | Which certificate each hostname gets (issuer, expiry, or none yet) and the uploaded ones; `--check` checks now. `routes certs add --name --cert --key` uploads one, `routes certs rm <id>` deletes it. See [Routes](routes.md#certificates). |
+| `alerts` | What's wrong right now (certificates near expiry or missing, the load balancer unreachable or refusing its config, routes waiting to load), most severe first; `--resolved` adds the ones resolved lately. |
 | `lb status\|history\|revert\|pause\|resume\|safe-mode` | Repair the load balancer from a root shell on the gateway, through its local socket, with no login. See [Routes](routes.md#when-the-load-balancer-locks-you-out). |
 | `import portainer --url <url>` | Show what would be imported from Portainer; `--apply` imports. Token in `PORTAINER_TOKEN`. See [Importing from Portainer](import-portainer.md#from-the-cli). |
 | `version` | The CLI's version and the server's. See [Versions and updates](#versions-and-updates). |

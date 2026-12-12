@@ -192,6 +192,7 @@ func (db *DB) migrate() error {
 		// Unreleased databases made before step 5 of the load balancer
 		{"lb_settings", "npm_http", "TEXT NOT NULL DEFAULT ''"},
 		{"lb_settings", "npm_https", "TEXT NOT NULL DEFAULT ''"},
+		{"lb_settings", "dns_wildcards", "TEXT NOT NULL DEFAULT '[]'"},
 	}
 
 	for _, col := range columns {

@@ -366,10 +366,79 @@ its notes.
     not the scratchpad (the Docker daemon can't see it). Caddy answers the
     first request after a move before its certificate is ready with a
     failed handshake; a second later it's fine.
-- [ ] **7. Certificates and alerts.** Default certificate, DNS-01 with the
+- [x] **7. Certificates and alerts.** Default certificate, DNS-01 with the
   token as a secret, the staging CA, expiry warnings, the alerts table and
   dashboard panel. Design: [Certificates](load-balancer.md#certificates),
   [Alerts](load-balancer.md#alerts).
+
+  Notes (step 7):
+  - **What's there:** `internal/lb/certs.go` (`ParseCertificate`,
+    `Fill`/`Redact` and the secret placeholders, `ValidateDNSToken`,
+    `DefaultName`, `ServedCertificate` with `Expiring`, `Describe`,
+    `ServedHostnames`). `Render` writes placeholders for keys and the DNS
+    token, skips certificates for hostnames a default covers, and
+    automates `Settings.DNSWildcards` (new column `dns_wildcards`, added
+    by `migrate()` too). DB: `internal/database/lb_certs.go`
+    (certificates with encrypted keys, `OpenAlert`, `ResolveAlerts`,
+    `ListAlerts`), `LBDNSToken`/`SetLBDNSToken`, `DNSTokenSet` in
+    `GetLBSettings`. Gateway: `SetDecrypt(box.Decrypt)` in `main.go`;
+    configs are filled at load and redacted before they're stored;
+    `health.go` raises `lb-instance`, `lb-routes-pending`, `cert-expiry`,
+    `cert-missing` after each reconcile and checks certificates every 10
+    minutes (`CheckCertificates`, `Served`). API: `/api/lb/certificates`
+    (GET `?check=true`, POST, DELETE), more fields on `PATCH
+    /api/lb/settings`, `/api/alerts`. `deploy.SaveRoute` now runs
+    `ValidateTLS`. CLI `docktrine alerts`, `docktrine routes certs
+    [add|rm]`. MCP `list_alerts`, `list_certificates`. UI: certificate
+    column, Certificates section (upload drawer, CA, default, DNS
+    provider/token/wildcards) on Routes; Alerts panel on the dashboard.
+    Docs: `docs/routes.md#certificates`, `cli.md`, `mcp.md`.
+  - **Real tests:** `TestCertificatesAgainstDocker` in
+    `lb/test-gateway.sh` (so in CI's `lb` job): real image and Pebble, an
+    uploaded default wildcard serving covered hostnames and no-SNI
+    connections, Pebble for the rest, a pinned certificate with 10 days
+    left opening `cert-expiry` that resolves when the route goes, a DNS-01
+    config with a token Caddy accepts, history without secrets, in sync.
+    `lb/test-render.sh` still passes. By hand: the real Docktrine image
+    (`docker build`) with its docktrine-lb, Pebble and whoami on one
+    network: CLI uploads (mismatched key refused), settings PATCH (bad
+    token refused), `routes certs --check`, `alerts`, curl and `openssl
+    s_client -noservername` through Caddy, MCP calls, every history
+    version over the API checked for keys and the token. Playwright:
+    dashboard panel, certificate column and colours, upload drawer (paste
+    and file), CA/DNS settings and write-only token, TLS options in the
+    route form, phone width.
+  - **Decisions (design updated):** secrets as placeholders in rendered
+    configs and the history, filled at load. `dns_wildcards` is new: the
+    DNS-01 default certificate. Covered hostnames go in
+    `skip_certificates`. `default_sni` is the certificate's own name
+    (certmagic matches it exactly). Expiry is read by a TLS handshake to
+    `DOCKTRINE_LB_TLS_ADDRESS` (default `host.docker.internal:443`); the
+    14 days are for uploaded certificates, ACME ones warn at
+    min(14 days, life/6). `cert-missing` is an alert kind the design
+    didn't list. Removing the DNS provider removes its token. Alerts of the
+    load balancer need `routes.manage`; the dashboard panel shows only
+    while one is open.
+  - **Not done, for later steps:** the Migrate screen doesn't do "staging
+    first, then the real one" per hostname (only the global CA switch).
+    No notifications (open question). No on-demand TLS. Step 8: the
+    gateway's firewall must let the docktrine container reach
+    `host-gateway:443` for the certificate check (or set
+    `DOCKTRINE_LB_TLS_ADDRESS`); fresh installs could set `acme_email`
+    from `DOCKTRINE_LETSENCRYPT_EMAIL` (nothing copies it yet). Step 9:
+    upload NPM's custom certificates again before moving their hostnames
+    (`routes certs add`), and expect `cert-missing` if a hostname's DNS
+    doesn't reach the gateway.
+  - **Traps:** certmagic looks `default_sni` up by exact name, so
+    `default.example.com` doesn't find `*.example.com`. Pebble issues
+    6-day certificates, which a flat 14-day rule flags forever. The
+    gateway test binary runs in busybox without the repo, so make test
+    certificates in Go (`shortCert`), not from `testdata`. The UI shows
+    its toast before `load()` finishes: in Playwright, wait for network
+    idle before touching a form the reload resets. On an empty install
+    `#/` is Apps; the dashboard is `#/dashboard`. To log in to the UI on a
+    fresh test server: `POST /api/users` with the API key, then `POST
+    /api/users/1/reset` and `/api/auth/invite/<token>` with a password.
 - [ ] **8. Installer and benchmark.** Fresh installs without NPM, upgrades
   that change nothing until the migration starts, firewall rules, and the
   benchmark against NPM with its results in the docs. Design:

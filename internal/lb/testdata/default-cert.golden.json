@@ -1,0 +1,87 @@
+{
+  "admin": {
+    "listen": "unix//run/docktrine-lb/admin.sock|0600"
+  },
+  "apps": {
+    "http": {
+      "http_port": 80,
+      "https_port": 443,
+      "servers": {
+        "http": {
+          "idle_timeout": "5m0s",
+          "listen": [
+            ":80"
+          ],
+          "protocols": [
+            "h1"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "abort": true,
+                  "handler": "static_response"
+                }
+              ]
+            }
+          ]
+        },
+        "https": {
+          "idle_timeout": "5m0s",
+          "listen": [
+            ":443"
+          ],
+          "protocols": [
+            "h1",
+            "h2"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "abort": true,
+                  "handler": "static_response"
+                }
+              ]
+            }
+          ],
+          "tls_connection_policies": [
+            {
+              "default_sni": "*.dev.example.com"
+            }
+          ]
+        }
+      }
+    },
+    "tls": {
+      "automation": {
+        "policies": [
+          {
+            "issuers": [
+              {
+                "email": "ops@example.com",
+                "module": "acme"
+              },
+              {
+                "ca": "https://acme.zerossl.com/v2/DV90",
+                "email": "ops@example.com",
+                "module": "acme"
+              }
+            ]
+          }
+        ]
+      },
+      "certificates": {
+        "load_pem": [
+          {
+            "certificate": "-----BEGIN CERTIFICATE-----\nMIIBizCCATKgAwIBAgIUSWErvycOGC06dOkGjssBcN+6MF4wCgYIKoZIzj0EAwIw\nHDEaMBgGA1UEAwwRKi5kZXYuZXhhbXBsZS5jb20wIBcNMjYxMjEyMDE0NTE2WhgP\nMjEyNjExMTgwMTQ1MTZaMBwxGjAYBgNVBAMMESouZGV2LmV4YW1wbGUuY29tMFkw\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKZD/ofUyv3yq9wHHB+rpnBeE68STuNfu\nC/uZTsOtM12ABuI5gMv/+f8Ae1v1EgP7B24+n2D+kg/ULDYYRQY17aNQME4wHQYD\nVR0OBBYEFL+UJWQAxn3iTxorDJ9TQmKQzBUYMA8GA1UdEwEB/wQFMAMBAf8wHAYD\nVR0RBBUwE4IRKi5kZXYuZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDRwAwRAIgSr0Y\nRtoQ8psFu+iAgcdCtlbY5Aqx8iqF1ViZKozcS0ECIDIq7SRvrasUPwJGuV/+xHiI\nB0yoTnxWfdU1mmfxzIqv\n-----END CERTIFICATE-----\n",
+            "key": "{docktrine.secret.key.1}",
+            "tags": [
+              "docktrine-cert-1"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

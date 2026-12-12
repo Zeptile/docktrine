@@ -163,6 +163,8 @@ func main() {
 	// lb. Its local admin socket is the way back in when a config locks
 	// everyone out (docktrine lb status, on the gateway).
 	lbGateway := gateway.New(db, gateway.OptionsFromEnv(), nil, nil)
+	// Certificate keys and the DNS token are stored encrypted
+	lbGateway.SetDecrypt(box.Decrypt)
 	deployer.SetLoadBalancer(lbGateway)
 	// Docktrine's own routes, before the first reconcile renders them
 	if err := db.ReplaceLBSystemRoutes(systemRoutes(registryURL, builtin != nil)); err != nil {
@@ -405,6 +407,8 @@ func main() {
 	routes.Post("/", act("route.create", ""), manageRoutes, handler.SaveRoute)
 	routes.Put("/:id", act("route.update", "route"), manageRoutes, handler.SaveRoute)
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)
+	// Each kind of alert is filtered by the permission it needs
+	api.Get("/alerts", handler.ListAlerts)
 	lbAPI := api.Group("/lb")
 	lbAPI.Get("/status", manageRoutes, handler.LBStatus)
 	lbAPI.Get("/history", manageRoutes, handler.LBHistory)
@@ -413,6 +417,9 @@ func main() {
 	lbAPI.Post("/resume", act("lb.resume", ""), manageRoutes, handler.LBResume)
 	lbAPI.Get("/settings", manageRoutes, handler.GetLBSettings)
 	lbAPI.Patch("/settings", act("lb.settings", ""), manageRoutes, handler.UpdateLBSettings)
+	lbAPI.Get("/certificates", manageRoutes, handler.ListLBCertificates)
+	lbAPI.Post("/certificates", act("lb.certificate.upload", ""), manageRoutes, handler.UploadLBCertificate)
+	lbAPI.Delete("/certificates/:id", act("lb.certificate.delete", ""), manageRoutes, handler.DeleteLBCertificate)
 	lbAPI.Get("/import", manageRoutes, handler.ImportFromNPM)
 	lbAPI.Post("/import", act("lb.import", ""), manageRoutes, handler.ImportFromNPM)
 

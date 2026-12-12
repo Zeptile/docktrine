@@ -82,7 +82,9 @@ CREATE TABLE IF NOT EXISTS lb_settings (
 	nosni_default TEXT NOT NULL DEFAULT 'reject',
 	-- NPM behind the load balancer during the migration; '' once it's gone
 	npm_http TEXT NOT NULL DEFAULT '',
-	npm_https TEXT NOT NULL DEFAULT ''
+	npm_https TEXT NOT NULL DEFAULT '',
+	-- JSON list of wildcards Caddy gets by DNS-01
+	dns_wildcards TEXT NOT NULL DEFAULT '[]'
 );
 
 -- An alert opens once per kind and subject, updates while it lasts, and
@@ -259,24 +261,36 @@ func (db *DB) DeleteLBRoute(id int64) error {
 
 // GetLBSettings returns the load balancer's settings, the defaults when
 // none were saved. The DNS token stays encrypted in the table and isn't
-// read here.
+// read here (LBDNSToken); DNSTokenSet says whether there's one.
 func (db *DB) GetLBSettings() (lb.Settings, error) {
 	s := lb.DefaultSettings()
+	var wildcards string
 	err := db.QueryRow(`SELECT router, default_certificate_id, acme_email, acme_ca, dns_provider,
-		unknown_host, http3, nosni_default, npm_http, npm_https FROM lb_settings WHERE id = 1`).Scan(
+		dns_token IS NOT NULL, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards
+		FROM lb_settings WHERE id = 1`).Scan(
 		&s.Router, &s.DefaultCertificateID, &s.ACMEEmail, &s.ACMECA, &s.DNSProvider,
-		&s.UnknownHost, &s.HTTP3, &s.NoSNIDefault, &s.NPMHTTP, &s.NPMHTTPS)
+		&s.DNSTokenSet, &s.UnknownHost, &s.HTTP3, &s.NoSNIDefault, &s.NPMHTTP, &s.NPMHTTPS, &wildcards)
 	if err == sql.ErrNoRows {
 		return lb.DefaultSettings(), nil
+	}
+	if err == nil {
+		err = json.Unmarshal([]byte(wildcards), &s.DNSWildcards)
+		if len(s.DNSWildcards) == 0 {
+			s.DNSWildcards = nil
+		}
 	}
 	return s, err
 }
 
 // SaveLBSettings replaces the settings, all but the DNS token.
 func (db *DB) SaveLBSettings(s lb.Settings) error {
-	_, err := db.Exec(`INSERT INTO lb_settings (id, router, default_certificate_id, acme_email,
-		acme_ca, dns_provider, unknown_host, http3, nosni_default, npm_http, npm_https)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+	wildcards, err := json.Marshal(append([]string{}, s.DNSWildcards...))
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`INSERT INTO lb_settings (id, router, default_certificate_id, acme_email,
+		acme_ca, dns_provider, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			router = excluded.router,
 			default_certificate_id = excluded.default_certificate_id,
@@ -287,9 +301,35 @@ func (db *DB) SaveLBSettings(s lb.Settings) error {
 			http3 = excluded.http3,
 			nosni_default = excluded.nosni_default,
 			npm_http = excluded.npm_http,
-			npm_https = excluded.npm_https`,
+			npm_https = excluded.npm_https,
+			dns_wildcards = excluded.dns_wildcards`,
 		s.Router, s.DefaultCertificateID, s.ACMEEmail, s.ACMECA, s.DNSProvider,
-		s.UnknownHost, s.HTTP3, s.NoSNIDefault, s.NPMHTTP, s.NPMHTTPS)
+		s.UnknownHost, s.HTTP3, s.NoSNIDefault, s.NPMHTTP, s.NPMHTTPS, string(wildcards))
+	return err
+}
+
+// LBDNSToken returns the DNS provider's token, still encrypted; nil when
+// there's none.
+func (db *DB) LBDNSToken() ([]byte, error) {
+	var token []byte
+	err := db.QueryRow(`SELECT dns_token FROM lb_settings WHERE id = 1`).Scan(&token)
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return token, err
+}
+
+// SetLBDNSToken stores the DNS provider's token, already encrypted; nil
+// removes it.
+func (db *DB) SetLBDNSToken(encrypted []byte) error {
+	if _, err := db.Exec(`INSERT OR IGNORE INTO lb_settings (id) VALUES (1)`); err != nil {
+		return err
+	}
+	var v any
+	if encrypted != nil {
+		v = encrypted
+	}
+	_, err := db.Exec(`UPDATE lb_settings SET dns_token = ? WHERE id = 1`, v)
 	return err
 }
 

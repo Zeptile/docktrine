@@ -305,7 +305,7 @@ func ValidateTLS(r Route, certs []Certificate, s Settings) error {
 		return nil
 	}
 	for _, h := range r.Hostnames {
-		if IsWildcard(h) && !coveredByLoaded(h, certs, s) {
+		if IsWildcard(h) && !coveredByDefault(h, certs, s) {
 			return fmt.Errorf("%s: a wildcard needs a DNS provider (for DNS-01) or the default certificate covering it", h)
 		}
 	}
@@ -329,6 +329,12 @@ func coveredByLoaded(h string, certs []Certificate, s Settings) bool {
 	}
 	c := findCert(certs, *s.DefaultCertificateID)
 	return c != nil && certCovers(c.Domains, h)
+}
+
+// coveredByDefault reports whether a default certificate, uploaded or by
+// DNS-01, covers h, so h needs no certificate of its own.
+func coveredByDefault(h string, certs []Certificate, s Settings) bool {
+	return coveredByLoaded(h, certs, s) || (s.DNSProvider != "" && certCovers(s.DNSWildcards, h))
 }
 
 // certCovers reports whether a certificate for domains is valid for h. A
@@ -362,8 +368,21 @@ func ValidateSettings(s Settings) error {
 	if s.DNSProvider != "" && !slices.Contains(DNSProviders, s.DNSProvider) {
 		return fmt.Errorf("dns provider %q isn't supported (%s)", s.DNSProvider, strings.Join(DNSProviders, ", "))
 	}
-	if s.DNSProvider != "" && s.DNSToken == "" {
+	if s.DNSProvider != "" && s.DNSToken == "" && !s.DNSTokenSet {
 		return fmt.Errorf("dns provider %s needs a token", s.DNSProvider)
+	}
+	if s.DNSToken != "" {
+		if err := ValidateDNSToken(s.DNSProvider, s.DNSToken); err != nil {
+			return err
+		}
+	}
+	if len(s.DNSWildcards) > 0 && s.DNSProvider == "" {
+		return fmt.Errorf("dns_wildcards need a DNS provider")
+	}
+	for _, w := range s.DNSWildcards {
+		if !IsWildcard(w) || ValidateHostname(w) != nil {
+			return fmt.Errorf("dns_wildcards: %q isn't a wildcard like *.example.com", w)
+		}
 	}
 	switch s.UnknownHost {
 	case UnknownHost404, UnknownHostReject:

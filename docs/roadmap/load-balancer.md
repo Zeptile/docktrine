@@ -285,9 +285,10 @@ lb_config_versions
 
 lb_settings
   router (npm | lb), default_certificate_id, acme_email, acme_ca
-  (production | staging), dns_provider + token (a secret), unknown_host
-  (404 | reject), http3, nosni_default, npm_http + npm_https (host:port of
-  NPM behind the load balancer during the migration; empty once it's gone)
+  (production | staging), dns_provider + token (a secret), dns_wildcards
+  (JSON list got by DNS-01), unknown_host (404 | reject), http3,
+  nosni_default, npm_http + npm_https (host:port of NPM behind the load
+  balancer during the migration; empty once it's gone)
 
 alerts
   id, kind, subject, severity, message, first_seen, last_seen, resolved_at
@@ -627,6 +628,39 @@ applies: unknown hostnames go to NPM.
   on the Routes page, and raises an alert when renewal has failed and the
   certificate has less than 14 days left.
 
+How it's built (step 7):
+
+- **Secrets stay out of the history.** `Render` writes placeholders
+  (`{docktrine.secret.key.<id>}`, `{docktrine.secret.dns_token}`) where
+  private keys and the DNS token go; `Fill` puts them in right before a
+  load, and `Redact` takes them out of a config read back from Caddy (a
+  pause). `lb_config_versions` and the API only ever hold placeholders; a
+  revert fills in today's secrets. Hashes are of the filled config, what
+  Caddy runs.
+- **The default certificate** is the uploaded `default_certificate_id`, or
+  else the DNS-01 `dns_wildcards` (a setting the design lacked: the
+  wildcards Caddy gets even with no route for them). Hostnames it covers
+  go in the HTTPS server's `automatic_https.skip_certificates`, so Caddy
+  never orders one of their own. For `nosni_default` `default`,
+  `default_sni` is the certificate's own first name, wildcard included:
+  certmagic looks it up exactly, without wildcard matching.
+- **Expiry is read by connecting**, as a visitor would, to each hostname
+  the load balancer serves (`DOCKTRINE_LB_TLS_ADDRESS`, default
+  `host.docker.internal:443`, which the installer's compose file maps to
+  the gateway) every 10 minutes, a minute after a start, or on demand
+  (`?check=true`). Caddy's admin API doesn't list certificates. A hostname
+  served the self-signed certificate of hostnames with no route, or a
+  failed handshake, has none yet.
+- **The 14 days are for uploaded certificates.** ACME ones warn at the
+  smaller of 14 days and a sixth of their life (Caddy renews at a third),
+  so 6-day certificates (Pebble, Let's Encrypt's short-lived profile)
+  don't alert all the time.
+- Saving a route checks its TLS (`ValidateTLS`): a pinned certificate must
+  exist and cover its hostnames, a wildcard needs DNS-01 or the default
+  certificate. A certificate a route is pinned to can't be deleted. A DNS
+  token is checked for Cloudflare's shape when saved, since Caddy refuses
+  the whole config otherwise; removing the provider removes the token.
+
 ### Alerts
 
 Docktrine has nowhere to tell you that something is wrong yet. This
@@ -644,6 +678,18 @@ shared with later milestones:
   (`list_alerts`, next to `list_events`).
 - **Notifications** (email, a webhook, ntfy) are an open question: the
   webhook is the first candidate, since it can also start an assistant.
+
+Built in step 7: the gateway's loop opens and resolves `lb-instance`
+(unreachable or failed: critical; refused: warning),
+`lb-routes-pending` (enabled routes written after the last config that
+loaded, more than 5 minutes ago, including while paused), `cert-expiry`
+and `cert-missing` (10 minutes after the route was written). Turning the
+load balancer off resolves them all. `GET /api/alerts` (`?resolved=true`
+adds the last 50 resolved) hides the load balancer's kinds from callers
+without `routes.manage`. The dashboard shows an **Alerts** panel above the
+cards while any is open. Drifted instances aren't an alert of their own:
+the reconcile loop repairs drift within a minute, and failing to is
+`lb-instance`.
 
 ### Surfaces
 
@@ -663,8 +709,11 @@ shared with later milestones:
   `DELETE /:id`, `?dry_run=true`), `/api/routes/test`, `/api/routes/move`,
   and under `/api/lb`: `status`, `history[/:id]`, `revert/:id`, `resume`,
   `settings` (`GET`, `PATCH`: router, NPM's addresses, unknown_host,
-  nosni_default, acme_email; cause `settings`) and `import` (`GET` is the
-  preview). Each change is audited with the route before and after, basic
+  nosni_default, acme_email, and from step 7 acme_ca,
+  default_certificate_id (0 for none), dns_provider, dns_token
+  (write-only), dns_wildcards; cause `settings`), `certificates` (`GET`,
+  `?check=true`; `POST` uploads; `DELETE /:id`) and `import` (`GET` is the
+  preview). `/api/alerts` lists alerts. Each change is audited with the route before and after, basic
   auth hashes left out.
 - **Preflight and DNS checks** use the load balancer's addresses instead of
   NPM's.

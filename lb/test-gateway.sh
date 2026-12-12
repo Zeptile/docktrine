@@ -3,7 +3,8 @@
 # the real docktrine-lb image on this machine's Docker, with Pebble as the
 # ACME CA (TestAgainstDocker): deploy, certificates, restarts, upgrade,
 # refused configs, revert, safe mode. Then the migration from NPM
-# (TestSideBySideAgainstDocker), with two whoami containers as NPM. Needs Docker and Go; touches nothing
+# (TestSideBySideAgainstDocker), with two whoami containers as NPM. Then
+# certificates and alerts (TestCertificatesAgainstDocker). Needs Docker and Go; touches nothing
 # but the containers, volumes and network it creates (all named lb-gw-*)
 # and the docktrine-lb:gw-* tags.
 #
@@ -71,5 +72,5 @@ docker run --rm --network $net --user 0 \
 	-v "$bin":/bin-test:ro \
 	-e DOCKTRINE_LB_TEST_IMAGE="$image" -e DOCKTRINE_LB_TEST_IMAGE2="$image2" \
 	-e DOCKTRINE_LB_TEST_NETWORK=$net -e DOCKTRINE_LB_TEST_PREFIX=$p \
-	"$busybox" /bin-test/gateway.test -test.run 'TestAgainstDocker|TestSideBySideAgainstDocker' -test.v ||
+	"$busybox" /bin-test/gateway.test -test.run 'TestAgainstDocker|TestSideBySideAgainstDocker|TestCertificatesAgainstDocker' -test.v ||
 	{ docker logs --tail 40 $p-lb >&2; exit 1; }

@@ -267,7 +267,7 @@
                 "challenges": {
                   "dns": {
                     "provider": {
-                      "api_token": "0123456789abcdefghijABCDEFGHIJ0123456789",
+                      "api_token": "{docktrine.secret.dns_token}",
                       "name": "cloudflare"
                     }
                   }

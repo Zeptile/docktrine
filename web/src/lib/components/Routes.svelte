@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, ApiError, type LBRoute, type LBStatus, type LBConfigVersion, type RoutePlan, type RouteTest } from "$lib/api";
+  import { api, ApiError, type LBRoute, type LBStatus, type LBConfigVersion, type RoutePlan, type RouteTest, type LBCertificates, type LBSettings, type ServedCertificate } from "$lib/api";
   import { timeAgo } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
@@ -9,13 +9,26 @@
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
   import Drawer from "./ui/Drawer.svelte";
-  import { Plus, Pencil, Trash2, LoaderCircle, Search, Undo2, Play, ArrowRightLeft } from "lucide-svelte";
+  import { Plus, Pencil, Trash2, LoaderCircle, Search, Undo2, Play, ArrowRightLeft, Upload, RefreshCw } from "lucide-svelte";
 
   let routes = $state<LBRoute[] | null>(null);
   let status = $state<LBStatus | null>(null);
   let history = $state<LBConfigVersion[]>([]);
   let error = $state<string | null>(null);
   let manage = $derived($canEverywhere("routes.manage"));
+
+  // Certificates and how they're got
+  let certs = $state<LBCertificates | null>(null);
+  let settings = $state<LBSettings | null>(null);
+  let checking = $state(false);
+  let upload = $state<{ name: string; cert: string; key: string } | null>(null);
+  let uploading = $state(false);
+  let uploadError = $state<string | null>(null);
+  type CertForm = { acme_ca: string; acme_email: string; dns_provider: string; dns_token: string; dns_wildcards: string; default_id: number };
+  let certForm = $state<CertForm | null>(null);
+  let savingCerts = $state(false);
+  let certFormError = $state<string | null>(null);
+  let served = $derived(new Map((certs?.served ?? []).map((c) => [c.hostname, c])));
 
   // Test a URL
   let testURL = $state("");
@@ -54,7 +67,8 @@
     try {
       routes = await api.routes.list();
       if (manage) {
-        [status, history] = await Promise.all([api.lb.status(), api.lb.history(30)]);
+        [status, history, certs, settings] = await Promise.all([api.lb.status(), api.lb.history(30), api.lb.certificates(), api.lb.settings()]);
+        resetCertForm();
       }
       error = null;
     } catch (e) {
@@ -240,6 +254,105 @@
     return out.filter((_, k) => out.slice(Math.max(0, k - 2), k + 3).some((o) => o.kind !== " "));
   }
 
+  function resetCertForm() {
+    if (!settings) return;
+    certForm = {
+      acme_ca: settings.acme_ca,
+      acme_email: settings.acme_email,
+      dns_provider: settings.dns_provider,
+      dns_token: "",
+      dns_wildcards: (settings.dns_wildcards ?? []).join("\n"),
+      default_id: settings.default_certificate_id ?? 0,
+    };
+  }
+
+  async function checkCerts() {
+    checking = true;
+    try {
+      certs = await api.lb.certificates(true);
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't check the certificates", "error");
+    } finally {
+      checking = false;
+    }
+  }
+
+  async function saveCertSettings() {
+    if (!certForm) return;
+    savingCerts = true;
+    certFormError = null;
+    try {
+      settings = await api.lb.updateSettings({
+        acme_ca: certForm.acme_ca,
+        acme_email: certForm.acme_email.trim(),
+        dns_provider: certForm.dns_provider,
+        ...(certForm.dns_token ? { dns_token: certForm.dns_token } : {}),
+        dns_wildcards: certForm.dns_provider ? lines(certForm.dns_wildcards) : [],
+        default_certificate_id: Number(certForm.default_id) || 0,
+      });
+      // Write-only: it's stored, and never shown again
+      certForm.dns_token = "";
+      toast("Certificate settings saved");
+      await load();
+    } catch (e) {
+      certFormError = e instanceof ApiError ? e.message : "Couldn't save the settings";
+    } finally {
+      savingCerts = false;
+    }
+  }
+
+  async function readFile(e: Event, field: "cert" | "key") {
+    const f = (e.target as HTMLInputElement).files?.[0];
+    if (f && upload) upload[field] = await f.text();
+  }
+
+  async function submitUpload() {
+    if (!upload) return;
+    uploading = true;
+    uploadError = null;
+    try {
+      const c = await api.lb.uploadCertificate({ name: upload.name, cert_pem: upload.cert, key_pem: upload.key });
+      upload = null;
+      toast(`Uploaded ${c.name} for ${c.domains.join(", ")}`);
+      await load();
+    } catch (e) {
+      uploadError = e instanceof ApiError ? e.message : "Couldn't upload the certificate";
+    } finally {
+      uploading = false;
+    }
+  }
+
+  async function removeCert(id: number, name: string) {
+    const ok = await confirmAction({
+      title: `Delete certificate ${name}?`,
+      message: certs?.default_certificate_id === id ? "It's the default certificate: hostnames it covers get certificates of their own again." : "Its key is deleted too.",
+      confirmLabel: "Delete certificate",
+      danger: true,
+    });
+    if (!ok) return;
+    try {
+      await api.lb.deleteCertificate(id);
+      toast(`Deleted certificate ${name}`);
+      await load();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't delete the certificate", "error");
+    }
+  }
+
+  const day = 86_400_000;
+  function daysLeft(c: ServedCertificate | { not_after: string }) {
+    return Math.floor((new Date(c.not_after).getTime() - Date.now()) / day);
+  }
+  // The alerts' rule (lb.ServedCertificate.Expiring): 14 days for uploaded
+  // certificates, a sixth of their life for short-lived ACME ones
+  function expiring(c: ServedCertificate) {
+    let warn = 14 * day;
+    const life = new Date(c.not_after).getTime() - new Date(c.not_before).getTime();
+    if (!c.certificate_id && life > 0) warn = Math.min(warn, life / 6);
+    return new Date(c.not_after).getTime() - Date.now() < warn;
+  }
+  const dateOf = (t: string) => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+
   const modeText: Record<string, string> = {
     off: "Off: NPM serves everything",
     live: "Live",
@@ -319,6 +432,7 @@
             <th class="font-medium px-3 py-2.5">Hostnames</th>
             <th class="font-medium px-3 py-2.5">Sends to</th>
             <th class="font-medium px-3 py-2.5">TLS</th>
+            {#if certs}<th class="font-medium px-3 py-2.5">Certificate</th>{/if}
             <th class="font-medium px-3 py-2.5">State</th>
             <th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>
           </tr>
@@ -339,6 +453,23 @@
               </td>
               <td class="px-3 py-3 font-mono text-[13px] break-all">{to(r)}</td>
               <td class="px-3 py-3 text-[13px]">{r.tls}</td>
+              {#if certs}
+                <td class="px-3 py-3 text-[13px] whitespace-nowrap" data-testid="cert-cell">
+                  {#if r.tls === "none" || !r.enabled}<span class="text-muted-foreground">-</span>
+                  {:else}
+                    {#each r.hostnames as h}
+                      {@const c = served.get(h)}
+                      <span class="block" title={c ? `${h}: ${c.missing ? c.error ?? "none yet" : `${c.issuer}, ${c.names?.join(", ")}`}, checked ${timeAgo(c.checked_at)}` : h}>
+                        {#if !c}<span class="text-muted-foreground">not checked</span>
+                        {:else if c.missing}<span class="text-destructive">none yet</span>
+                        {:else}
+                          <span class={expiring(c) ? "text-destructive" : ""}>{c.certificate_id ? "uploaded" : c.issuer}, {daysLeft(c)}d left</span>
+                        {/if}
+                      </span>
+                    {/each}
+                  {/if}
+                </td>
+              {/if}
               <td class="px-3 py-3 text-[13px] whitespace-nowrap">
                 {#if r.enabled}<span class="text-success">on</span>{:else}<span class="text-muted-foreground" title="Imported routes stay off until their hostnames move">off</span>{/if}
               </td>
@@ -355,6 +486,95 @@
         </tbody>
       </table>
     </div>
+  {/if}
+
+  {#if manage && certs && certForm}
+    <section class="mt-10" data-testid="certificates">
+      <div class="flex flex-wrap items-baseline justify-between gap-3 mb-3">
+        <h2 class="section-title">Certificates</h2>
+        <div class="flex gap-2">
+          <Button size="sm" variant="outline" onclick={checkCerts} disabled={checking}>
+            {#if checking}<LoaderCircle class="animate-spin" />{:else}<RefreshCw />{/if} Check now
+          </Button>
+          <Button size="sm" variant="outline" onclick={() => { upload = { name: "", cert: "", key: "" }; uploadError = null; }}><Upload /> Upload</Button>
+        </div>
+      </div>
+      <p class="text-sm text-muted-foreground mb-3">
+        Caddy gets a certificate for each hostname by itself. A default certificate (an uploaded wildcard, or one Caddy gets by DNS-01)
+        covers many hostnames at once. You get an alert when one has less than 14 days left.
+        {#if certs.served.length}Last checked {timeAgo(certs.served[0].checked_at)}.{/if}
+      </p>
+      {#if certs.uploaded.length}
+        <div class="riveted overflow-x-auto relative mb-4">
+          <table class="w-full text-sm" data-testid="uploaded">
+            <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
+              <tr class="border-b">
+                <th class="font-medium px-4 py-2.5">Uploaded</th>
+                <th class="font-medium px-3 py-2.5">Domains</th>
+                <th class="font-medium px-3 py-2.5">Expires</th>
+                <th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              {#each certs.uploaded as c (c.id)}
+                <tr class="border-b last:border-0 align-top">
+                  <td class="px-4 py-2.5"><span class="font-semibold">{c.name}</span>
+                    <span class="text-[12px] text-muted-foreground">#{c.id}{#if certs.default_certificate_id === c.id}, default{/if}</span></td>
+                  <td class="px-3 py-2.5 font-mono text-[13px]">{c.domains.join(" ")}</td>
+                  <td class="px-3 py-2.5 text-[13px] whitespace-nowrap {daysLeft({ not_after: c.expires_at }) < 14 ? 'text-destructive' : ''}">{dateOf(c.expires_at)}</td>
+                  <td class="px-3 py-2 text-right">
+                    <Button size="icon" variant="ghost" class="h-8 w-8 hover:text-destructive" title="Delete {c.name}" aria-label="Delete {c.name}" onclick={() => removeCert(c.id, c.name)}><Trash2 /></Button>
+                  </td>
+                </tr>
+              {/each}
+            </tbody>
+          </table>
+        </div>
+      {/if}
+      <form class="riveted px-4 sm:px-6 py-4 grid gap-4 sm:grid-cols-2" onsubmit={(e) => { e.preventDefault(); saveCertSettings(); }} data-testid="cert-settings">
+        <div>
+          <label class="label" for="c-ca">Certificate authority</label>
+          <select id="c-ca" bind:value={certForm.acme_ca} class="input">
+            <option value="production">Let's Encrypt (ZeroSSL as fallback)</option>
+            <option value="staging">Let's Encrypt staging: untrusted, for trying things out</option>
+          </select>
+        </div>
+        <div>
+          <label class="label" for="c-email">ACME email</label>
+          <input id="c-email" bind:value={certForm.acme_email} class="input" placeholder="ops@example.com" autocomplete="off" />
+        </div>
+        <div>
+          <label class="label" for="c-default">Default certificate</label>
+          <select id="c-default" bind:value={certForm.default_id} class="input">
+            <option value={0}>{certForm.dns_provider && lines(certForm.dns_wildcards).length ? "The DNS-01 wildcards below" : "None"}</option>
+            {#each certs.uploaded as c}<option value={c.id}>{c.name} ({c.domains.join(", ")})</option>{/each}
+          </select>
+        </div>
+        <div>
+          <label class="label" for="c-dns">DNS provider, for DNS-01 and wildcards</label>
+          <select id="c-dns" bind:value={certForm.dns_provider} class="input">
+            <option value="">None</option>
+            <option value="cloudflare">Cloudflare</option>
+          </select>
+        </div>
+        {#if certForm.dns_provider}
+          <div>
+            <label class="label" for="c-token">API token (Zone.DNS edit)</label>
+            <input id="c-token" type="password" bind:value={certForm.dns_token} class="input font-mono" autocomplete="off"
+              placeholder={settings?.dns_token_set && settings.dns_provider === certForm.dns_provider ? "Stored; type to replace" : ""} />
+          </div>
+          <div>
+            <label class="label" for="c-wild">Wildcards to get by DNS-01 (optional)</label>
+            <textarea id="c-wild" bind:value={certForm.dns_wildcards} class="input font-mono h-16 py-2" placeholder="*.apps.example.com" spellcheck="false"></textarea>
+          </div>
+        {/if}
+        {#if certFormError}<div class="sm:col-span-2"><Alert>{certFormError}</Alert></div>{/if}
+        <div class="sm:col-span-2 flex justify-end gap-2">
+          <Button variant="outline" type="button" onclick={resetCertForm}>Reset</Button>
+          <Button type="submit" disabled={savingCerts}>{#if savingCerts}<LoaderCircle class="animate-spin" />{/if} Save</Button>
+        </div>
+      </form>
+    </section>
   {/if}
 
   {#if manage && history.length}
@@ -433,7 +653,8 @@
           <select id="r-tls" bind:value={form.tls} class="input">
             <option value="auto">Automatic certificate</option>
             <option value="none">None (plain HTTP)</option>
-            {#if form.tls.startsWith("certificate:")}<option value={form.tls}>{form.tls}</option>{/if}
+            {#each certs?.uploaded ?? [] as c}<option value="certificate:{c.id}">Uploaded: {c.name}</option>{/each}
+            {#if form.tls.startsWith("certificate:") && !certs?.uploaded.some((c) => `certificate:${c.id}` === form?.tls)}<option value={form.tls}>{form.tls}</option>{/if}
           </select>
         </div>
       </div>
@@ -482,6 +703,34 @@
         {#if saving}<LoaderCircle class="animate-spin" />{/if}
         {plan ? (form?.id ? "Save changes" : "Create route") : "Check"}
       </Button>
+    </div>
+  {/snippet}
+</Drawer>
+
+<Drawer open={!!upload} title="Upload a certificate" subtitle="For routes pinned to it, or as the default certificate. The key is stored encrypted and never shown again." onclose={() => (upload = null)}>
+  {#if upload}
+    <form id="upload-form" class="space-y-4" onsubmit={(e) => { e.preventDefault(); submitUpload(); }}>
+      <div>
+        <label class="label" for="u-name">Name</label>
+        <input id="u-name" bind:value={upload.name} class="input" placeholder="Wildcard example.com" />
+      </div>
+      <div>
+        <label class="label" for="u-cert">Certificate (PEM, the chain after it)</label>
+        <textarea id="u-cert" bind:value={upload.cert} class="input font-mono text-[12px] h-28 py-2" placeholder="-----BEGIN CERTIFICATE-----" spellcheck="false"></textarea>
+        <input type="file" accept=".pem,.crt,.cer" class="mt-1 text-[13px]" aria-label="Certificate file" onchange={(e) => readFile(e, "cert")} />
+      </div>
+      <div>
+        <label class="label" for="u-key">Private key (PEM)</label>
+        <textarea id="u-key" bind:value={upload.key} class="input font-mono text-[12px] h-28 py-2" placeholder="-----BEGIN PRIVATE KEY-----" spellcheck="false"></textarea>
+        <input type="file" accept=".pem,.key" class="mt-1 text-[13px]" aria-label="Key file" onchange={(e) => readFile(e, "key")} />
+      </div>
+      {#if uploadError}<Alert>{uploadError}</Alert>{/if}
+    </form>
+  {/if}
+  {#snippet footer()}
+    <div class="flex justify-end gap-2">
+      <Button variant="outline" onclick={() => (upload = null)}>Cancel</Button>
+      <Button type="submit" form="upload-form" disabled={uploading}>{#if uploading}<LoaderCircle class="animate-spin" />{/if} Upload</Button>
     </div>
   {/snippet}
 </Drawer>

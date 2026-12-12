@@ -2,7 +2,10 @@ package handlers
 
 import (
 	"errors"
+	"fmt"
+	"slices"
 	"strconv"
+	"strings"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
@@ -412,6 +415,13 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		UnknownHost  *string `json:"unknown_host"`
 		NoSNIDefault *string `json:"nosni_default"`
 		ACMEEmail    *string `json:"acme_email"`
+		ACMECA       *string `json:"acme_ca"`
+		DNSProvider  *string `json:"dns_provider"`
+		// Write-only; "" removes it
+		DNSToken     *string   `json:"dns_token"`
+		DNSWildcards *[]string `json:"dns_wildcards"`
+		// 0 for none
+		DefaultCertificateID *int64 `json:"default_certificate_id"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid settings: " + err.Error()})
@@ -420,16 +430,59 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		from *string
 		to   *string
 	}{{body.Router, &s.Router}, {body.NPMHTTP, &s.NPMHTTP}, {body.NPMHTTPS, &s.NPMHTTPS},
-		{body.UnknownHost, &s.UnknownHost}, {body.NoSNIDefault, &s.NoSNIDefault}, {body.ACMEEmail, &s.ACMEEmail}} {
+		{body.UnknownHost, &s.UnknownHost}, {body.NoSNIDefault, &s.NoSNIDefault}, {body.ACMEEmail, &s.ACMEEmail},
+		{body.ACMECA, &s.ACMECA}, {body.DNSProvider, &s.DNSProvider}} {
 		if f.from != nil {
 			*f.to = *f.from
 		}
 	}
+	if body.DNSWildcards != nil {
+		s.DNSWildcards = nil
+		for _, w := range *body.DNSWildcards {
+			if w = strings.ToLower(strings.TrimSpace(w)); w != "" {
+				s.DNSWildcards = append(s.DNSWildcards, w)
+			}
+		}
+	}
+	if body.DefaultCertificateID != nil {
+		s.DefaultCertificateID = nil
+		if id := *body.DefaultCertificateID; id != 0 {
+			certs, err := h.db.ListLBCertificates(nil)
+			if err != nil {
+				return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+			}
+			if !slices.ContainsFunc(certs, func(c lb.Certificate) bool { return c.ID == id }) {
+				return c.Status(400).JSON(fiber.Map{"error": fmt.Sprintf("certificate %d doesn't exist", id)})
+			}
+			s.DefaultCertificateID = &id
+		}
+	}
+	// The token goes with its provider: none, none
+	var token []byte
+	setToken := body.DNSToken != nil || s.DNSProvider == ""
+	if body.DNSToken != nil {
+		s.DNSToken = strings.TrimSpace(*body.DNSToken)
+		s.DNSTokenSet = false
+	}
+	if s.DNSProvider == "" {
+		s.DNSToken, s.DNSTokenSet, s.DNSWildcards = "", false, nil
+	}
 	if err := lb.ValidateSettings(s); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
+	if setToken && s.DNSToken != "" {
+		if token, err = h.box.Encrypt(s.DNSToken); err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+		s.DNSToken, s.DNSTokenSet = "", true
+	}
 	if err := h.db.SaveLBSettings(s); err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if setToken {
+		if err := h.db.SetLBDNSToken(token); err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
 	}
 	middleware.AuditDetail(c, "before", before)
 	middleware.AuditDetail(c, "after", s)

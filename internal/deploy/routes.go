@@ -79,6 +79,19 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 	if err := gatewayDenyList().CheckBackends(ctx, *r); err != nil {
 		return nil, err
 	}
+	// A pinned certificate must exist and cover the hostnames; a wildcard
+	// needs DNS-01 or the default certificate
+	settings, err := d.db.GetLBSettings()
+	if err != nil {
+		return nil, err
+	}
+	certs, err := d.db.ListLBCertificates(nil)
+	if err != nil {
+		return nil, err
+	}
+	if err := lb.ValidateTLS(*r, certs, settings); err != nil {
+		return nil, err
+	}
 	routes, err := d.db.ListLBRoutes()
 	if err != nil {
 		return nil, err

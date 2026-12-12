@@ -2,8 +2,11 @@ package database
 
 import (
 	"errors"
+	"fmt"
+	"reflect"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/manifest"
@@ -108,7 +111,7 @@ func TestLBSettings(t *testing.T) {
 	db, _ := openTestDB(t)
 
 	s, err := db.GetLBSettings()
-	if err != nil || s != lb.DefaultSettings() {
+	if err != nil || !reflect.DeepEqual(s, lb.DefaultSettings()) {
 		t.Fatalf("defaults: %+v %v", s, err)
 	}
 	s.Router = lb.RouterLB
@@ -123,7 +126,7 @@ func TestLBSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	got, err := db.GetLBSettings()
-	if err != nil || got != s {
+	if err != nil || !reflect.DeepEqual(got, s) {
 		t.Fatalf("got %+v, want %+v (%v)", got, s, err)
 	}
 }
@@ -192,5 +195,92 @@ func TestLBSystemAndEnvironmentRoutes(t *testing.T) {
 	other := lb.GeneratedRoute("shop", "prod", env.ID+1, []string{"x.example.com"}, "10.0.0.2:8081")
 	if _, err := db.ReplaceLBEnvironmentRoutes(env.ID, []lb.Route{*other}); err == nil {
 		t.Error("wrote another environment's route")
+	}
+}
+
+func TestLBDNSTokenAndCertificates(t *testing.T) {
+	db, _ := openTestDB(t)
+	s := lb.DefaultSettings()
+	s.DNSProvider = "cloudflare"
+	s.DNSWildcards = []string{"*.apps.example.com"}
+	if err := db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetLBDNSToken([]byte("sealed")); err != nil {
+		t.Fatal(err)
+	}
+	// Saving the settings keeps the token
+	if err := db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := db.GetLBSettings()
+	token, _ := db.LBDNSToken()
+	if !got.DNSTokenSet || string(token) != "sealed" || got.DNSWildcards[0] != "*.apps.example.com" {
+		t.Fatalf("settings %+v, token %q", got, token)
+	}
+	if err := db.SetLBDNSToken(nil); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.GetLBSettings(); got.DNSTokenSet {
+		t.Error("the token should be gone")
+	}
+
+	c := &lb.Certificate{Name: "wild", Domains: []string{"*.example.com"}, CertPEM: "cert", ExpiresAt: time.Now().Add(time.Hour)}
+	if err := db.SaveLBCertificate(c, []byte("sealed-key")); err != nil {
+		t.Fatal(err)
+	}
+	certs, err := db.ListLBCertificates(func(b []byte) (string, error) { return "open:" + string(b), nil })
+	if err != nil || len(certs) != 1 || certs[0].KeyPEM != "open:sealed-key" || certs[0].Domains[0] != "*.example.com" {
+		t.Fatalf("certificates %+v (%v)", certs, err)
+	}
+	s.DefaultCertificateID = &c.ID
+	if err := db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	r := lb.Route{Name: "pinned", Kind: lb.KindHTTP, Hostnames: []string{"a.example.com"},
+		Backends: []lb.Backend{{Address: "app:80"}}, TLS: fmt.Sprintf("certificate:%d", c.ID), Source: lb.SourceCustom, Enabled: true}
+	if err := db.SaveLBRoute(&r); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteLBCertificate(c.ID); err == nil {
+		t.Fatal("a certificate a route uses can't be deleted")
+	}
+	if err := db.DeleteLBRoute(r.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteLBCertificate(c.ID); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := db.GetLBSettings(); got.DefaultCertificateID != nil {
+		t.Error("deleting the default certificate should clear the setting")
+	}
+}
+
+func TestAlertsResolveByThemselves(t *testing.T) {
+	db, _ := openTestDB(t)
+	for _, h := range []string{"a.example.com", "b.example.com"} {
+		if err := db.OpenAlert("cert-expiry", h, AlertWarning, "expires soon"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := db.OpenAlert("cert-expiry", "a.example.com", AlertCritical, "expires tomorrow"); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.ResolveAlerts("cert-expiry", []string{"a.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	open, _ := db.ListAlerts(false, 0)
+	if len(open) != 1 || open[0].Subject != "a.example.com" || open[0].Severity != AlertCritical || open[0].Message != "expires tomorrow" {
+		t.Fatalf("open alerts %+v", open)
+	}
+	all, _ := db.ListAlerts(true, 10)
+	if len(all) != 2 || all[1].ResolvedAt == nil {
+		t.Fatalf("all alerts %+v", all)
+	}
+	if err := db.ResolveAlerts("cert-expiry", nil); err != nil {
+		t.Fatal(err)
+	}
+	if open, _ := db.ListAlerts(false, 0); len(open) != 0 {
+		t.Fatalf("still open: %+v", open)
 	}
 }

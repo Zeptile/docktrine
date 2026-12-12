@@ -108,6 +108,15 @@ func TestSaveRoute(t *testing.T) {
 func TestTestRoute(t *testing.T) {
 	d, _, _ := moveFixture(t)
 	ctx := context.Background()
+	// A wildcard needs DNS-01
+	if _, err := d.SaveRoute(ctx, customRoute("*.lab.example.com", "10.0.0.5:80"), false); err == nil || !strings.Contains(err.Error(), "DNS") {
+		t.Fatalf("a wildcard with no DNS provider: %v", err)
+	}
+	s, _ := d.db.GetLBSettings()
+	s.DNSProvider, s.DNSTokenSet = "cloudflare", true
+	if err := d.db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
 	if _, err := d.SaveRoute(ctx, customRoute("*.lab.example.com", "10.0.0.5:80"), false); err != nil {
 		t.Fatal(err)
 	}
