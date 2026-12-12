@@ -50,3 +50,9 @@ loaded and served. Then it checks that both still work after a restart and
 in a new container on the same `/data`. It uses only containers, volumes
 and a network named `lb-smoke-*`, and removes them when it's done. CI runs
 it on every pull request.
+
+`lb/test-render.sh` checks the configs Docktrine renders (`internal/lb`)
+against the image: it loads them through Docktrine's admin client and sends
+requests through them to whoami backends (redirects, certificates,
+precedence, forwarded headers, basic auth, refused configs). It needs Go,
+uses only things named `lb-render-*`, and isn't in CI yet.

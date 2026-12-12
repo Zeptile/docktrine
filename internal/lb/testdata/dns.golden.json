@@ -1,0 +1,235 @@
+{
+  "admin": {
+    "listen": "unix//run/docktrine-lb/admin.sock|0600"
+  },
+  "apps": {
+    "http": {
+      "http_port": 80,
+      "https_port": 443,
+      "servers": {
+        "http": {
+          "idle_timeout": "5m0s",
+          "listen": [
+            ":80"
+          ],
+          "protocols": [
+            "h1"
+          ],
+          "routes": []
+        },
+        "https": {
+          "idle_timeout": "5m0s",
+          "listen": [
+            ":443"
+          ],
+          "protocols": [
+            "h1",
+            "h2",
+            "h3"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "deferred": true,
+                            "set": {
+                              "Strict-Transport-Security": [
+                                "max-age=15552000"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "handler": "encode",
+                          "match": {
+                            "headers": {
+                              "Content-Type": [
+                                "text/*",
+                                "application/json*",
+                                "application/javascript*",
+                                "application/xml*",
+                                "application/xhtml+xml*",
+                                "application/rss+xml*",
+                                "application/atom+xml*",
+                                "application/wasm*",
+                                "image/svg+xml*"
+                              ]
+                            }
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        },
+                        {
+                          "flush_interval": -1,
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Docktrine-Route": [
+                                  "1"
+                                ],
+                                "X-Real-Ip": [
+                                  "{http.request.remote.host}"
+                                ]
+                              }
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "response_header_timeout": "1m0s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "nas:80"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "host": [
+                    "lab.example.com"
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "deferred": true,
+                            "set": {
+                              "Strict-Transport-Security": [
+                                "max-age=15552000"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "handler": "encode",
+                          "match": {
+                            "headers": {
+                              "Content-Type": [
+                                "text/*",
+                                "application/json*",
+                                "application/javascript*",
+                                "application/xml*",
+                                "application/xhtml+xml*",
+                                "application/rss+xml*",
+                                "application/atom+xml*",
+                                "application/wasm*",
+                                "image/svg+xml*"
+                              ]
+                            }
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        },
+                        {
+                          "flush_interval": -1,
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Docktrine-Route": [
+                                  "1"
+                                ],
+                                "X-Real-Ip": [
+                                  "{http.request.remote.host}"
+                                ]
+                              }
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "response_header_timeout": "1m0s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "nas:80"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "host": [
+                    "*.lab.example.com"
+                  ]
+                }
+              ],
+              "terminal": true
+            }
+          ]
+        }
+      }
+    },
+    "tls": {
+      "automation": {
+        "policies": [
+          {
+            "issuers": [
+              {
+                "ca": "https://acme-staging-v02.api.letsencrypt.org/directory",
+                "challenges": {
+                  "dns": {
+                    "provider": {
+                      "api_token": "0123456789abcdefghijABCDEFGHIJ0123456789",
+                      "name": "cloudflare"
+                    }
+                  }
+                },
+                "module": "acme"
+              }
+            ],
+            "subjects": [
+              "*.lab.example.com"
+            ]
+          },
+          {
+            "issuers": [
+              {
+                "ca": "https://acme-staging-v02.api.letsencrypt.org/directory",
+                "module": "acme"
+              }
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

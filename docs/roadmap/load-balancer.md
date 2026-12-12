@@ -207,8 +207,12 @@ expose things that should stay private. So:
 - **Some backends are always refused**, whoever asks: the load balancer's
   own admin socket, Docker sockets and Docker's TCP port (2375/2376),
   Docktrine's local port except for the system route, link-local and
-  metadata addresses (`169.254.0.0/16`, `fd00:ec2::254`), and the gateway's
-  SSH port.
+  metadata addresses (`169.254.0.0/16`, `fe80::/10`, `fd00:ec2::254`), and
+  the gateway's SSH port. Backends are `host:port` only, which rules out
+  every socket. A backend given by name is looked up when the route is
+  saved and refused if it points at one of these, but a name can change
+  what it points at later, so that check is a guard against mistakes, not
+  a boundary.
 - **Backends on the WireGuard network** need a separate permission,
   `network.route`, since they reach machines that aren't public.
 - Every change to a route is in the audit log, with the before and after.
@@ -311,7 +315,9 @@ which route a URL would hit, and why. It's also in the CLI and MCP
 
 ### Rendering
 
-One route becomes one Caddy HTTP route:
+Each hostname and path prefix of a route becomes one Caddy HTTP route, so
+a route that lists both an exact hostname and a wildcard, or a long and a
+short prefix, sorts each one where precedence puts it:
 
 ```json
 {
@@ -333,6 +339,18 @@ One route becomes one Caddy HTTP route:
   domains, when a DNS provider is configured.
 - The renderer is a pure function, `Render(routes, certs, settings) ->
   []byte`, tested with golden files.
+- Two servers: `https` on 443 and `http` on 80. Routes with `tls: none` go
+  on `http`; Caddy appends its HTTP-to-HTTPS redirects after them, and
+  answers ACME HTTP-01 challenges before any route.
+- A route on `certificate:<id>` gets a TLS connection policy that picks
+  that certificate by tag, since Caddy otherwise picks any loaded
+  certificate that covers the name. Names a loaded certificate (such as the
+  default one) covers are left out of ACME by Caddy itself.
+- Settings for the options in `lb_routes.options`: IP allow and deny lists
+  answer 403, basic auth uses bcrypt hashes, response headers are set
+  deferred so they replace the backend's. **Rate limits aren't in the
+  docktrine-lb image** (they need the `caddy-ratelimit` plugin), so a route
+  with one is refused until the image adds it.
 
 ### Visitors' addresses
 

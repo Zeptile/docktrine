@@ -1,0 +1,121 @@
+package lb
+
+import (
+	"context"
+	"fmt"
+	"net"
+	"net/netip"
+	"slices"
+)
+
+// DenyList is the backends no route may use, whoever asks (see "Who can
+// route where" in the design): the load balancer's admin socket and Docker
+// sockets (any socket: backends are host:port), Docker's TCP ports,
+// Docktrine's own port except for system routes, link-local and cloud
+// metadata addresses, and the gateway's SSH port.
+type DenyList struct {
+	// The gateway's own addresses and names, besides loopback, unspecified
+	// and "localhost", which are always included
+	GatewayHosts []string
+	// Docktrine's port on the gateway; 0 skips the check
+	DocktrinePort int
+	// The gateway's SSH port; 0 means 22
+	SSHPort int
+	// Looks names up, so a name pointing at a refused address is refused
+	// too. Nil checks names as written. A name can change what it points
+	// at after it's saved, so this is a guard against mistakes, not a
+	// boundary.
+	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+}
+
+// Ports Docker's API listens on over TCP.
+var dockerPorts = []int{2375, 2376}
+
+// Link-local and cloud metadata addresses.
+var metadataPrefixes = []netip.Prefix{
+	netip.MustParsePrefix("169.254.0.0/16"),
+	netip.MustParsePrefix("fe80::/10"),
+	netip.MustParsePrefix("fd00:ec2::254/128"),
+}
+
+// Check returns an error when a route from source may not send traffic to
+// address.
+func (d DenyList) Check(ctx context.Context, address, source string) error {
+	host, port, err := splitBackend(address)
+	if err != nil {
+		return err
+	}
+	refuse := func(why string) error {
+		return fmt.Errorf("backend %s is refused: %s", address, why)
+	}
+	if slices.Contains(dockerPorts, port) {
+		return refuse("it's Docker's API port")
+	}
+
+	addrs := []netip.Addr{}
+	if a, err := netip.ParseAddr(host); err == nil {
+		addrs = append(addrs, a.Unmap())
+	} else if d.Resolve != nil && !d.isGatewayName(host) {
+		found, err := d.Resolve(ctx, host)
+		if err != nil {
+			return fmt.Errorf("backend %s: looking up %s: %v", address, host, err)
+		}
+		for _, a := range found {
+			addrs = append(addrs, a.Unmap())
+		}
+	}
+
+	onGateway := d.isGatewayName(host)
+	for _, a := range addrs {
+		for _, p := range metadataPrefixes {
+			if p.Contains(a) {
+				return refuse("link-local and metadata addresses can't be routed to")
+			}
+		}
+		if a.IsLoopback() || a.IsUnspecified() || d.isGatewayAddr(a) {
+			onGateway = true
+		}
+	}
+	if !onGateway {
+		return nil
+	}
+	sshPort := d.SSHPort
+	if sshPort == 0 {
+		sshPort = 22
+	}
+	if port == sshPort {
+		return refuse("it's the gateway's SSH port")
+	}
+	if d.DocktrinePort != 0 && port == d.DocktrinePort && source != SourceSystem {
+		return refuse("it's Docktrine's own port, which only its system route uses")
+	}
+	return nil
+}
+
+func (d DenyList) isGatewayName(host string) bool {
+	return host == "localhost" || slices.Contains(d.GatewayHosts, host)
+}
+
+func (d DenyList) isGatewayAddr(a netip.Addr) bool {
+	for _, h := range d.GatewayHosts {
+		if g, err := netip.ParseAddr(h); err == nil && g.Unmap() == a {
+			return true
+		}
+	}
+	return false
+}
+
+// SystemResolver looks names up with the system resolver, for DenyList.
+func SystemResolver(ctx context.Context, host string) ([]netip.Addr, error) {
+	return net.DefaultResolver.LookupNetIP(ctx, "ip", host)
+}
+
+// CheckBackends runs the deny list over every backend of a route.
+func (d DenyList) CheckBackends(ctx context.Context, r Route) error {
+	for _, b := range r.Backends {
+		if err := d.Check(ctx, b.Address, r.Source); err != nil {
+			return err
+		}
+	}
+	return nil
+}
