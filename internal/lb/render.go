@@ -392,7 +392,9 @@ func renderTLS(certs []Certificate, pinned map[int64][]string, dnsSubjects []str
 	}
 	// The default policy, for every other name Caddy manages
 	issuers := []any{}
-	if s.ACMECA == ACMEStaging {
+	if s.ACMEDirectory != "" {
+		issuers = append(issuers, acmeIssuer(s, s.ACMEDirectory))
+	} else if s.ACMECA == ACMEStaging {
 		issuers = append(issuers, acmeIssuer(s, letsEncryptStaging))
 	} else {
 		issuers = append(issuers, acmeIssuer(s, ""))
@@ -402,6 +404,9 @@ func renderTLS(certs []Certificate, pinned map[int64][]string, dnsSubjects []str
 			issuers = append(issuers, acmeIssuer(s, zeroSSL))
 		}
 	}
+	if s.SelfSignedFallback {
+		issuers = append(issuers, obj{"module": "internal"})
+	}
 	policies = append(policies, obj{"issuers": issuers})
 	tlsApp["automation"] = obj{"policies": policies}
 	return tlsApp, nil
@@ -409,8 +414,13 @@ func renderTLS(certs []Certificate, pinned map[int64][]string, dnsSubjects []str
 
 func acmeIssuer(s Settings, ca string) obj {
 	iss := obj{"module": "acme"}
-	if ca == "" && s.ACMECA == ACMEStaging {
+	if ca == "" && s.ACMEDirectory != "" {
+		ca = s.ACMEDirectory
+	} else if ca == "" && s.ACMECA == ACMEStaging {
 		ca = letsEncryptStaging
+	}
+	if s.ACMERoots != "" && ca == s.ACMEDirectory {
+		iss["trusted_roots_pem_files"] = []string{s.ACMERoots}
 	}
 	if ca != "" {
 		iss["ca"] = ca

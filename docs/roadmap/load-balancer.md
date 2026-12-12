@@ -139,7 +139,13 @@ and whether the instance accepted it.
   pauses the reconcile loop, with a banner saying so, until someone fixes
   the routes and unpins it. That way a revert isn't undone a minute later.
 - Docktrine keeps the last 100 versions, and always the last one that was
-  accepted.
+  accepted (and the one it's pinned to).
+- **Pause** pins the instance to what it runs now, recorded as a version of
+  its own; **safe mode** pins it to the safe config. `lb resume` unpins and
+  loads what the routes render. A pinned instance that drifts (restarted
+  from an old autosave, changed by hand) gets its pinned version back.
+- A config the instance refused isn't retried every minute: the loop waits
+  until the routes render something else.
 - `docktrine lb history` and `docktrine lb revert <version>` do the same
   from the CLI, and `lb_history` / `lb_revert` from MCP.
 
@@ -153,9 +159,12 @@ going through the load balancer:
   gateway. `ssh -L 3000:127.0.0.1:3000 gateway` gives the full UI from your
   machine. The docs and the error pages say how.
 - **The CLI on the gateway.** `docktrine lb status`, `lb history`,
-  `lb revert` and `lb pause` work through a new local admin socket that the
-  server opens in its data directory, with no login and no load balancer,
-  for whoever has a shell there (and can read that directory).
+  `lb revert`, `lb pause`, `lb resume` and `lb safe-mode` work through a
+  local admin socket that the server opens in its data directory
+  (`data/lb.sock`, mode `0600`), with no login and no load balancer, for
+  root on the gateway. The CLI looks for it at
+  `/opt/docktrine/data/lb.sock`; `--socket` or `DOCKTRINE_LB_SOCKET` point
+  elsewhere. What it changes goes in the audit log.
 - **A safe mode.** `docktrine lb safe-mode` loads a minimal config with
   only the system routes (Docktrine and the registry), and a self-signed
   certificate if needed. Apps stay down, but you can get to the UI to
@@ -250,11 +259,13 @@ lb_certificates
 
 lb_instances
   id, name, server_id (NULL = the gateway Docktrine runs on),
-  admin_address, status, config_hash, pinned_version, last_seen_at
+  admin_address, status (ok | unreachable | refused | failed), config_hash,
+  pinned_version, last_seen_at
 
 lb_config_versions
   id, instance_id, config_json, hash, cause (deploy:<id> | route:<id> |
-  import | revert | safe-mode), accepted, error, created_at
+  import | reconcile | revert:<id> | pause | resume | safe-mode),
+  accepted (NULL when the instance didn't answer), error, created_at
 
 lb_settings
   router (npm | lb), default_certificate_id, acme_email, acme_ca
@@ -395,8 +406,14 @@ These are what NPM does today, or what we've had to work around:
 ### The gateway container
 
 `docktrine-lb` is deployed and upgraded by Docktrine, like the ingress on a
-node:
+node, once the `router` setting is `lb` (it takes 80 and 443, so not
+before):
 
+- Docktrine reaches the gateway's Docker through the socket mounted into
+  its container (`/var/run/docker.sock`, or `DOCKTRINE_LB_DOCKER_HOST`), and
+  shares the admin socket through the named volume `docktrine-lb-admin`.
+  The data volume is `docktrine-lb-data`. The installer mounts both into the
+  `docktrine` container.
 - `network_mode: host` on the gateway, for 80 and 443, real client
   addresses, and no extra NAT hop.
 - Volumes: `/data` (certificates, ACME accounts, the autosaved config) and
@@ -544,7 +561,7 @@ shared with later milestones:
   **Migrate from NPM** screen does the import and the per-hostname switch.
   The app's **Domains** section shows its generated routes.
 - **CLI:** `docktrine routes [list|add|rm|move|test]`, and `docktrine lb
-  [status|history|revert|pause|safe-mode]`.
+  [status|history|revert|pause|resume|safe-mode]`.
 - **API and MCP:** `list_routes`, `get_route`, `set_route`, `delete_route`,
   `test_route`, `lb_status`, `lb_history`, `lb_revert`, behind the
   permissions in [Who can route where](#who-can-route-where): deployers

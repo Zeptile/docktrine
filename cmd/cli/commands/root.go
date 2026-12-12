@@ -57,6 +57,12 @@ Then, in a repo:
 				return nil
 			}
 
+			// lb talks to the local admin socket on the gateway, with no
+			// login
+			if cmd.Parent() != nil && cmd.Parent().Name() == "lb" {
+				return nil
+			}
+
 			if baseURL == "" {
 				return fmt.Errorf("DOCKTRINE_API_URL environment variable or --api-url flag must be set")
 			}

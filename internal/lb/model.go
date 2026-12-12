@@ -240,6 +240,16 @@ type Settings struct {
 	UnknownHost  string `json:"unknown_host"`
 	HTTP3        bool   `json:"http3"`
 	NoSNIDefault string `json:"nosni_default"`
+
+	// Not stored: an ACME directory to use instead of ACMECA's, and a PEM
+	// file of roots to trust for it, as the docktrine-lb container sees it.
+	// For tests against Pebble (DOCKTRINE_LB_ACME_DIRECTORY and
+	// DOCKTRINE_LB_ACME_ROOTS).
+	ACMEDirectory string `json:"-"`
+	ACMERoots     string `json:"-"`
+	// Not stored: when every ACME CA fails, issue a self-signed
+	// certificate, so safe mode always serves something
+	SelfSignedFallback bool `json:"-"`
 }
 
 // DefaultSettings are what a new install starts with: deploys stay on NPM
@@ -255,3 +265,16 @@ func DefaultSettings() Settings {
 
 // DNS providers built into the docktrine-lb image.
 var DNSProviders = []string{"cloudflare"}
+
+// What an instance's status column says.
+const (
+	// Running the config Docktrine wants (or the version it's pinned to)
+	InstanceOK = "ok"
+	// The admin API doesn't answer
+	InstanceUnreachable = "unreachable"
+	// Running, but refused the config Docktrine wants; it keeps the last
+	// one it accepted
+	InstanceRefused = "refused"
+	// The container couldn't be created or started
+	InstanceFailed = "failed"
+)
