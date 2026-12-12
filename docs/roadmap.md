@@ -3,22 +3,27 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/roadmap-dark.svg">
-    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, then a load balancer, managed databases and blob storage" width="860">
+    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, then a load balancer, managed databases, blob storage, static hosting and a compute queue" width="100%">
   </picture>
 </p>
 
 Docktrine today deploys apps and Compose stacks to Docker nodes. The next
-three milestones turn it into a small platform: traffic, data and files,
-each managed the way apps already are. They come in this order because each
-one leans on the one before it. Managed databases need the load balancer
-for stable TCP endpoints and failover, and blob storage reuses the
-replication, placement and snapshot tooling built for databases.
+five milestones turn it into a small platform: traffic, data, files, sites
+and background work, each managed the way apps already are. They come in
+this order because each one leans on the ones before it. Managed databases
+need the load balancer for stable TCP endpoints and failover. Blob storage
+reuses the replication, placement and snapshot tooling built for databases.
+Static hosting serves files from blob storage through the load balancer.
+The compute queue runs jobs on the scheduler and private network from the
+load balancer milestone, with inputs and outputs in blob storage.
 
 | # | Milestone | Status | In short |
 | --- | --- | --- | --- |
-| 1 | [Load balancer](roadmap/load-balancer.md) | Next | TCP, UDP and HTTP routing from rules, mapped from apps automatically. Replaces Nginx Proxy Manager. |
+| 1 | [Load balancer](roadmap/load-balancer.md) | In design | TCP, UDP and HTTP routing from rules, mapped from apps automatically, on Caddy, with replicas, failover and a WireGuard network between nodes. Replaces Nginx Proxy Manager. |
 | 2 | [Managed databases](roadmap/managed-databases.md) | Planned | Databases as a first-class resource, like RDS: replicas across nodes, snapshots, hostnames. |
 | 3 | [Blob storage](roadmap/blob-storage.md) | Planned | An object storage API spread across nodes, with sharding and protection against data loss. |
+| 4 | [Static hosting and CDN](roadmap/static-hosting.md) | Planned | Sites and assets served from blob storage and cached on the load balancer instances, like CloudFront. |
+| 5 | [Compute queue](roadmap/compute-queue.md) | Planned | Jobs placed on any node with room, spare machines included, and retried elsewhere when a node goes away. |
 
 These pages are starting points, not specs. Each one says what the milestone
 is for, how it fits what exists, a first sketch of the design and the open

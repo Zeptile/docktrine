@@ -167,18 +167,25 @@ reload, see [Development](docs/development.md).
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg">
-    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, then a built-in load balancer replacing Nginx Proxy Manager, managed databases with replicas and snapshots, and blob storage spread across nodes" width="860">
+    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, then a built-in load balancer replacing Nginx Proxy Manager, managed databases with replicas and snapshots, blob storage spread across nodes, static hosting with a CDN, and a compute queue" width="100%">
   </picture>
 </p>
 
 1. **[Load balancer](docs/roadmap/load-balancer.md).** TCP, UDP and HTTP
-   routing from rules, mapped from your apps automatically. Built for
-   performance and redundancy, and replaces Nginx Proxy Manager.
+   routing from rules, mapped from your apps automatically, with replicas
+   across nodes, failover and a WireGuard network. Replaces Nginx Proxy
+   Manager.
 2. **[Managed databases](docs/roadmap/managed-databases.md).** Like RDS on
    your own nodes: replicas across nodes, snapshots, hostnames and a UI to
    configure them.
 3. **[Blob storage](docs/roadmap/blob-storage.md).** An object storage API
    spread across nodes, with sharding and protection against data loss.
+4. **[Static hosting and CDN](docs/roadmap/static-hosting.md).** Sites and
+   assets served from blob storage and cached on your nodes, like
+   CloudFront.
+5. **[Compute queue](docs/roadmap/compute-queue.md).** Jobs placed on any
+   node with room, spare machines included, and retried elsewhere when a
+   node goes away.
 
 See the [roadmap](docs/roadmap.md) for why they come in this order.
 

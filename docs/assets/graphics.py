@@ -19,16 +19,21 @@ LOGO = ('<circle cx="16" cy="16" r="13.6" fill="none" stroke="{g}" stroke-width=
 CARDS = [
  ("today", "Docktrine today", "Shipped", "Deploy to your own Docker nodes",
   ["Apps and Compose stacks", "Nodes over SSH", "Zero-downtime deploys", "Backups, shells and MCP"]),
- ("lb", "Load balancer", "Next", "TCP · UDP · HTTP, routed by rules",
-  ["Routes mapped from your apps", "Replaces Nginx Proxy Manager", "Health checks and failover", "Clones spun up on demand"]),
+ ("lb", "Load balancer", "In design", "TCP · UDP · HTTP, routed by rules",
+  ["Routes mapped from your apps", "Replicas and failover", "WireGuard between nodes", "Replaces Nginx Proxy Manager"]),
  ("db", "Managed databases", "Planned", "Like RDS, on your own nodes",
   ["Replicas across nodes", "Snapshots and restores", "Stable hostnames", "Config and tuning in the UI"]),
  ("blob", "Blob storage", "Planned", "S3-style storage on your nodes",
   ["S3-compatible API", "Sharded across nodes", "Replication and self-repair", "Built to never lose data"]),
+ ("cdn", "Static hosting", "Planned", "Like CloudFront, on your nodes",
+  ["Sites served from blob storage", "Cached on every edge", "Atomic deploys, rollbacks", "Previews per branch"]),
+ ("queue", "Compute queue", "Planned", "Jobs on any node with room",
+  ["Jobs, fan-out and schedules", "Runs on spare machines", "Retried when a node drops", "Submitted by apps or MCP"]),
 ]
-W, H = 1200, 600
+N = len(CARDS)
 X0, GAP = 40, 24
-CW = (W - 2*X0 - 3*GAP) // 4
+CW = 263
+W, H = 2*X0 + N*CW + (N-1)*GAP, 600
 CY, CH = 214, 352
 TL = 178
 
@@ -104,13 +109,49 @@ def illo(kind, px, py, pw, ph, c):
                 else:
                     o.append(f'<rect x="{sx}" y="{sy}" width="17" height="14" rx="3.5" fill="none" stroke="{c["tileline"]}" stroke-width="1.3" stroke-dasharray="3 2.5"/>')
         o.append(flow(f"M{cx-36} {cy+46}H{cx+36}", c, "1.6s", 2))
+    elif kind == "cdn":
+        # origin bucket of shards, cached at three edges, served to visitors
+        bx, bw = px+18, 54
+        o.append(f'<rect x="{bx}" y="{cy-34}" width="{bw}" height="68" rx="9" fill="{c["tile"]}" stroke="{c["tileline"]}" stroke-width="1.5"/>')
+        for k, t in enumerate([c["gold"], c["light"], c["deep"], c["gold"], c["light"], None]):
+            sx, sy = bx + 9 + (k%2)*19, cy - 24 + (k//2)*17
+            if t:
+                o.append(f'<rect x="{sx}" y="{sy}" width="16" height="13" rx="3.5" fill="{t}"/>')
+            else:
+                o.append(f'<rect x="{sx}" y="{sy}" width="16" height="13" rx="3.5" fill="none" stroke="{c["tileline"]}" stroke-width="1.3" stroke-dasharray="3 2.5"/>')
+        ex = cx + 4
+        for dy in (-30, 0, 30):
+            o.append(flow(f"M{bx+bw+2} {cy}C{bx+bw+30} {cy} {ex-30} {cy+dy} {ex-4} {cy+dy}", c, "1.6s"))
+            o.append(flow(f"M{ex+50} {cy+dy}H{px+pw-26}", c, "1s"))
+            o.append(f'<rect x="{ex}" y="{cy+dy-12}" width="48" height="24" rx="6" fill="{c["tile"]}" stroke="{c["tileline"]}" stroke-width="1.5"/>')
+            # a page with a folded corner, cached
+            gx, gy = ex+9, cy+dy-7
+            o.append(f'<path d="M{gx} {gy}h7l4 4v10h-11z" fill="{c["gold"]}"/>')
+            o.append(f'<path d="M{ex+26} {cy+dy-3}h14M{ex+26} {cy+dy+4}h9" stroke="{c["faint"]}" stroke-width="2.3" stroke-linecap="round"/>')
+            o.append(f'<circle cx="{px+pw-18}" cy="{cy+dy}" r="4" fill="{c["faint"]}"/>')
+    elif kind == "queue":
+        # a queue of jobs flowing to three nodes; the dashed one comes and goes
+        qx = px+20
+        for k, t in enumerate([c["light"], c["gold"], c["deep"], c["gold"]]):
+            o.append(f'<rect x="{qx}" y="{cy-34+k*17}" width="44" height="13" rx="3.5" fill="{t}"/>')
+        o.append(f'<path d="M{qx-6} {cy-40}V{cy+40}" stroke="{c["tileline"]}" stroke-width="2" stroke-linecap="round"/>')
+        nx, nw = px+pw-86, 66
+        for n, dy in enumerate((-30, 0, 30)):
+            o.append(flow(f"M{qx+50} {cy}C{qx+78} {cy} {nx-30} {cy+dy} {nx-4} {cy+dy}", c, "1.4s"))
+            dash = ' stroke-dasharray="4 3"' if n == 2 else ""
+            o.append(f'<rect x="{nx}" y="{cy+dy-12}" width="{nw}" height="24" rx="6" fill="{c["tile"]}" stroke="{c["tileline"]}" stroke-width="1.5"{dash}/>')
+            o.append(f'<circle cx="{nx+10}" cy="{cy+dy}" r="3" fill="{c["gold"]}"/>')
+            o.append(f'<rect x="{nx+19}" y="{cy+dy-3}" width="38" height="6" rx="3" fill="{c["pill"]}"/>')
+            o.append(f'<rect x="{nx+19}" y="{cy+dy-3}" width="10" height="6" rx="3" fill="{c["gold"]}"><animate attributeName="width" values="6;38;6" dur="{2.2+n*.7}s" repeatCount="indefinite"/></rect>')
+        # requeue when the intermittent node drops
+        o.append(flow(f"M{nx+12} {cy+43}C{nx+12} {cy+51} {qx+22} {cy+51} {qx+22} {cy+33}", c, "1.8s", 1.6))
     return "".join(o)
 
 def svg(theme):
     c = T[theme]
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif">',
      '<title id="t">Docktrine roadmap</title>',
-     '<desc id="d">Shipped today: apps and Compose stacks, nodes over SSH, zero-downtime deploys, backups, shells and MCP. Milestone 1, next: a built-in TCP, UDP and HTTP load balancer that replaces Nginx Proxy Manager. Milestone 2: managed databases with replicas, snapshots and stable hostnames. Milestone 3: blob storage with an S3-compatible API, sharded and replicated across nodes.</desc>',
+     '<desc id="d">Shipped today: apps and Compose stacks, nodes over SSH, zero-downtime deploys, backups, shells and MCP. Milestone 1, in design: a built-in TCP, UDP and HTTP load balancer that replaces Nginx Proxy Manager. Milestone 2: managed databases with replicas, snapshots and stable hostnames. Milestone 3: blob storage with an S3-compatible API, sharded and replicated across nodes. Milestone 4: static hosting served from blob storage and cached on every edge, like CloudFront. Milestone 5: a compute queue that runs jobs on any node with room and retries them when a node drops.</desc>',
      '<defs>',
      f'<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["bg1"]}"/><stop offset="1" stop-color="{c["bg2"]}"/></linearGradient>',
      f'<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["card1"]}"/><stop offset="1" stop-color="{c["card2"]}"/></linearGradient>',
@@ -135,9 +176,9 @@ def svg(theme):
     o.append(f'<text x="{X0+73}" y="91" font-size="15" fill="{c["sub"]}">From deploying apps to running the whole platform, on your own nodes.</text>')
     # legend
     lx = W - X0
-    items = [("Planned", "hollow"), ("Next", "next"), ("Shipped", "done")]
+    items = [("Planned", "hollow"), ("In design", "next"), ("Shipped", "done")]
     for label, kind in items:
-        tw = 8.2*len(label)
+        tw = 7.6*len(label)
         o.append(f'<text x="{lx}" y="70" font-size="13" font-weight="600" fill="{c["sub"]}" text-anchor="end">{label}</text>')
         dx = lx - tw - 12
         if kind == "done": o.append(f'<circle cx="{dx}" cy="65.5" r="5.5" fill="{c["gold"]}"/>')
@@ -145,10 +186,10 @@ def svg(theme):
         else: o.append(f'<circle cx="{dx}" cy="65.5" r="5" fill="none" stroke="{c["faint"]}" stroke-width="2"/>')
         lx = dx - 22
     # timeline
-    xs = [X0 + i*(CW+GAP) + CW/2 for i in range(4)]
-    o.append(f'<path d="M{xs[0]} {TL}H{xs[3]}" stroke="{c["line"]}" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round"/>')
+    xs = [X0 + i*(CW+GAP) + CW/2 for i in range(N)]
+    o.append(f'<path d="M{xs[0]} {TL}H{xs[-1]}" stroke="{c["line"]}" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round"/>')
     o.append(f'<path d="M{xs[0]} {TL}H{xs[1]}" stroke="url(#track)" stroke-width="4" stroke-linecap="round"/>')
-    labels = ["TODAY", "MILESTONE 1", "MILESTONE 2", "MILESTONE 3"]
+    labels = ["TODAY"] + [f"MILESTONE {i}" for i in range(1, N)]
     for i, x in enumerate(xs):
         col = c["gold"] if i < 2 else c["faint"]
         o.append(f'<text x="{x}" y="{TL-22}" font-size="12" font-weight="700" letter-spacing="2" fill="{col}" text-anchor="middle">{labels[i]}</text>')
