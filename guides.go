@@ -15,7 +15,7 @@ import "embed"
 //
 //go:embed deploy/README.md
 //go:embed docs/access.md docs/cli.md docs/dashboard.md docs/import-portainer.md
-//go:embed docs/launching.md docs/manifest.md docs/mcp.md docs/operations.md
+//go:embed docs/launching.md docs/manifest.md docs/mcp.md docs/operations.md docs/routes.md
 //go:embed docs/roadmap.md docs/server.md docs/roadmap/*.md
 //go:embed docs/assets/*.svg
 var Guides embed.FS

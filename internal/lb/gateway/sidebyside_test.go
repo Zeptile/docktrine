@@ -119,7 +119,7 @@ func TestSideBySideAgainstDocker(t *testing.T) {
 	t.Log("side by side, no routes: TLS (with and without SNI), HTTP and ACME challenges pass to NPM; NPM's certificate")
 
 	// Moved: Caddy gets a certificate, the next connection goes to it
-	mv, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterLB)
+	mv, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterLB, false)
 	if err != nil || !mv.Changed || !mv.Loaded {
 		t.Fatalf("move: %+v %v", mv, err)
 	}
@@ -132,7 +132,7 @@ func TestSideBySideAgainstDocker(t *testing.T) {
 	t.Log("http://notes.example.com redirects to HTTPS; other.example.com still on NPM")
 
 	// And back: NPM again
-	if mv, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterNPM); err != nil || !mv.Changed || !mv.Loaded {
+	if mv, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterNPM, false); err != nil || !mv.Changed || !mv.Loaded {
 		t.Fatalf("move back: %+v %v", mv, err)
 	}
 	toNPM("notes.example.com")
@@ -141,7 +141,7 @@ func TestSideBySideAgainstDocker(t *testing.T) {
 	// NPM gone, deploys on the load balancer: unknown_host
 	move := func() {
 		t.Helper()
-		if _, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterLB); err != nil {
+		if _, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterLB, false); err != nil {
 			t.Fatal(err)
 		}
 	}

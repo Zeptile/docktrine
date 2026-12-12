@@ -1,0 +1,306 @@
+package deploy
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"net"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/logger"
+	"golang.org/x/crypto/bcrypt"
+)
+
+// RoutePlan is what saving or deleting a custom route did, or would do
+// with dry_run.
+type RoutePlan struct {
+	// create, update, delete or none
+	Action string    `json:"action"`
+	Route  *lb.Route `json:"route,omitempty"`
+	// The route as it was, for an update or a delete
+	Before *lb.Route `json:"before,omitempty"`
+	// Hostnames Caddy will request a certificate for
+	Certificates []string `json:"certificates,omitempty"`
+	DryRun       bool     `json:"dry_run"`
+	// The load balancer runs it; false while it's pending (off,
+	// unreachable, paused, reverted or in safe mode)
+	Loaded  bool   `json:"loaded"`
+	Warning string `json:"warning,omitempty"`
+}
+
+// RouteCause is the config version's cause for a route change.
+func RouteCause(id int64) string { return "route:" + strconv.FormatInt(id, 10) }
+
+// SaveRoute creates (ID 0) or replaces a custom or imported route, after
+// validation, the deny list and the conflict check, and loads it. Basic
+// auth passwords are hashed; a user given with neither keeps the hash it
+// had. A route Caddy refuses is put back as it was.
+func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*RoutePlan, error) {
+	p := &RoutePlan{Action: "create", DryRun: dryRun}
+	var before *lb.Route
+	if r.ID != 0 {
+		var err error
+		if before, err = d.db.GetLBRoute(r.ID); err != nil {
+			return nil, err
+		}
+		if before == nil {
+			return nil, fmt.Errorf("route %d doesn't exist", r.ID)
+		}
+		switch before.Source {
+		case lb.SourceGenerated:
+			return nil, fmt.Errorf("route %q comes from %s's deploys: change its hostnames in docktrine.yaml", before.Name, before.Name)
+		case lb.SourceSystem:
+			return nil, fmt.Errorf("route %q is Docktrine's own and can't be changed", before.Name)
+		}
+		p.Action, p.Before = "update", before
+		// Imported stays imported: the migration screen shows it
+		r.Source = before.Source
+		r.CreatedAt = before.CreatedAt
+	} else {
+		r.Source = lb.SourceCustom
+	}
+	r.EnvironmentID = nil
+	if r.Kind == "" {
+		r.Kind = lb.KindHTTP
+	}
+	if r.TLS == "" {
+		r.TLS = lb.TLSAuto
+	}
+	if err := hashPasswords(r, before); err != nil {
+		return nil, err
+	}
+	if err := lb.Validate(r); err != nil {
+		return nil, err
+	}
+	if err := gatewayDenyList().CheckBackends(ctx, *r); err != nil {
+		return nil, err
+	}
+	routes, err := d.db.ListLBRoutes()
+	if err != nil {
+		return nil, err
+	}
+	if err := lb.CheckConflicts(*r, routes); err != nil {
+		return nil, err
+	}
+	p.Route = r
+	p.Certificates = newCertificates(before, r)
+	if before != nil && sameRoute(*before, *r) {
+		p.Action = "none"
+	}
+	if dryRun || p.Action == "none" {
+		return p, nil
+	}
+
+	if err := d.db.SaveLBRoute(r); err != nil {
+		return nil, err
+	}
+	undo := func() error { return d.db.DeleteLBRoute(r.ID) }
+	if before != nil {
+		undo = func() error { b := *before; return d.db.SaveLBRoute(&b) }
+	}
+	return p, d.applyRoute(ctx, p, RouteCause(r.ID), undo)
+}
+
+// DeleteRoute deletes a custom or imported route and loads the change.
+func (d *Deployer) DeleteRoute(ctx context.Context, id int64, dryRun bool) (*RoutePlan, error) {
+	before, err := d.db.GetLBRoute(id)
+	if err != nil {
+		return nil, err
+	}
+	if before == nil {
+		return nil, fmt.Errorf("route %d doesn't exist", id)
+	}
+	switch before.Source {
+	case lb.SourceGenerated:
+		return nil, fmt.Errorf("route %q comes from deploys: remove the hostnames from docktrine.yaml, or destroy the environment", before.Name)
+	case lb.SourceSystem:
+		return nil, fmt.Errorf("route %q is Docktrine's own and can't be deleted", before.Name)
+	}
+	p := &RoutePlan{Action: "delete", Before: before, DryRun: dryRun}
+	if before.Enabled {
+		if s, err := d.db.GetLBSettings(); err == nil && s.SideBySide() {
+			p.Warning = "its hostnames fall through to NPM again"
+		} else {
+			p.Warning = "its hostnames get the page for unknown hostnames"
+		}
+	}
+	if dryRun {
+		return p, nil
+	}
+	if err := d.db.DeleteLBRoute(id); err != nil {
+		return nil, err
+	}
+	undo := func() error {
+		b := *before
+		b.ID = 0
+		return d.db.SaveLBRoute(&b)
+	}
+	return p, d.applyRoute(ctx, p, RouteCause(id), undo)
+}
+
+// applyRoute loads a route change; a refusal runs undo and fails, an
+// unreachable or paused instance leaves it pending.
+func (d *Deployer) applyRoute(ctx context.Context, p *RoutePlan, cause string, undo func() error) error {
+	if d.lb == nil {
+		return nil
+	}
+	loaded, err := d.lb.Apply(ctx, cause)
+	var refused *lb.AdminError
+	switch {
+	case errors.As(err, &refused):
+		if uerr := undo(); uerr != nil {
+			logger.Warn(fmt.Sprintf("Load balancer: putting back %s: %v", cause, uerr))
+		} else {
+			d.lb.Push(cause)
+		}
+		return fmt.Errorf("the load balancer refused the change, so nothing changed: %s", refused.Message)
+	case err != nil:
+		logger.Warn(fmt.Sprintf("Load balancer: %s is pending: %v", cause, err))
+	}
+	p.Loaded = loaded
+	return nil
+}
+
+// hashPasswords turns basic auth passwords into bcrypt hashes. A user with
+// neither keeps the hash it had before, so a form can send a route back
+// without knowing its passwords.
+func hashPasswords(r *lb.Route, before *lb.Route) error {
+	for i := range r.Options.BasicAuth {
+		u := &r.Options.BasicAuth[i]
+		switch {
+		case u.Password != "":
+			h, err := bcrypt.GenerateFromPassword([]byte(u.Password), bcrypt.DefaultCost)
+			if err != nil {
+				return err
+			}
+			u.PasswordHash, u.Password = string(h), ""
+		case u.PasswordHash == "" && before != nil:
+			for _, o := range before.Options.BasicAuth {
+				if o.Username == u.Username {
+					u.PasswordHash = o.PasswordHash
+				}
+			}
+			if u.PasswordHash == "" {
+				return fmt.Errorf("basic auth for %q needs a password", u.Username)
+			}
+		case u.PasswordHash == "":
+			return fmt.Errorf("basic auth for %q needs a password", u.Username)
+		}
+	}
+	return nil
+}
+
+// newCertificates are the hostnames of r that Caddy will request a
+// certificate for and didn't have one for before.
+func newCertificates(before, r *lb.Route) []string {
+	if !r.Enabled || r.TLS != lb.TLSAuto {
+		return nil
+	}
+	var out []string
+	for _, h := range r.Hostnames {
+		if before != nil && before.Enabled && before.TLS == lb.TLSAuto && slices.Contains(before.Hostnames, h) {
+			continue
+		}
+		out = append(out, h)
+	}
+	return out
+}
+
+// sameRoute reports whether saving b over a changes nothing.
+func sameRoute(a, b lb.Route) bool {
+	a.CreatedAt, a.UpdatedAt = b.CreatedAt, b.UpdatedAt
+	ja, err1 := json.Marshal(a)
+	jb, err2 := json.Marshal(b)
+	return err1 == nil && err2 == nil && string(ja) == string(jb)
+}
+
+// TestResult is which route a request would hit, and why.
+type TestResult struct {
+	URL      string `json:"url"`
+	Hostname string `json:"hostname"`
+	Path     string `json:"path"`
+	Matched  bool   `json:"matched"`
+	// The route, its hostname and path prefix that matched
+	Route      *lb.Route `json:"route,omitempty"`
+	RuleHost   string    `json:"rule_hostname,omitempty"`
+	RulePrefix string    `json:"rule_path_prefix,omitempty"`
+	Why        string    `json:"why"`
+}
+
+// TestRoute finds the route a request would hit, as Caddy chooses it.
+func (d *Deployer) TestRoute(rawURL, method string, headers map[string][]string) (*TestResult, error) {
+	host, path, err := splitURL(rawURL)
+	if err != nil {
+		return nil, err
+	}
+	if method == "" {
+		method = "GET"
+	}
+	routes, err := d.db.ListLBRoutes()
+	if err != nil {
+		return nil, err
+	}
+	t := &TestResult{URL: rawURL, Hostname: host, Path: path}
+	rule := lb.Find(routes, host, strings.ToUpper(method), path, headers)
+	if rule == nil {
+		s, _ := d.db.GetLBSettings()
+		switch {
+		case s.SideBySide():
+			t.Why = "no route has this hostname, path and match rules: it falls through to NPM"
+		case s.UnknownHost == lb.UnknownHostReject:
+			t.Why = "no route matches: the connection is refused (unknown_host is reject)"
+		default:
+			t.Why = "no route matches: the visitor gets the 404 page"
+		}
+		return t, nil
+	}
+	t.Matched, t.Route, t.RuleHost, t.RulePrefix = true, rule.Route, rule.Hostname, rule.PathPrefix
+	var why []string
+	if rule.Route.Source == lb.SourceSystem {
+		why = append(why, "system routes come first")
+	}
+	if lb.IsWildcard(rule.Hostname) {
+		why = append(why, "wildcard "+rule.Hostname+" (no exact hostname matched)")
+	} else {
+		why = append(why, "exact hostname "+rule.Hostname)
+	}
+	if rule.PathPrefix != "" {
+		why = append(why, "longest matching path prefix "+rule.PathPrefix)
+	} else {
+		why = append(why, "every path")
+	}
+	if n := rule.Route.Match.Rules(); n > 0 {
+		why = append(why, fmt.Sprintf("%d method/header rule(s) matched", n))
+	}
+	if rule.Route.Priority != 0 {
+		why = append(why, fmt.Sprintf("priority %d", rule.Route.Priority))
+	}
+	t.Why = strings.Join(why, "; ")
+	return t, nil
+}
+
+// splitURL reads "https://host/path", "host/path" or "host".
+func splitURL(raw string) (string, string, error) {
+	s := strings.TrimSpace(raw)
+	if i := strings.Index(s, "://"); i >= 0 {
+		s = s[i+3:]
+	}
+	host, path, _ := strings.Cut(s, "/")
+	path = "/" + path
+	if i := strings.IndexAny(path, "?#"); i >= 0 {
+		path = path[:i]
+	}
+	host = host[strings.LastIndex(host, "@")+1:]
+	if h, _, err := net.SplitHostPort(host); err == nil {
+		host = h
+	}
+	host = strings.ToLower(strings.TrimSuffix(host, "."))
+	if host == "" {
+		return "", "", fmt.Errorf("no hostname in %q", raw)
+	}
+	return host, path, nil
+}

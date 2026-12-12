@@ -38,7 +38,7 @@ func moveFixture(t *testing.T) (*Deployer, *fakeLB, routing) {
 
 func move(t *testing.T, d *Deployer, host, to string) *Move {
 	t.Helper()
-	m, err := d.MoveHostname(context.Background(), host, to)
+	m, err := d.MoveHostname(context.Background(), host, to, false)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -96,14 +96,14 @@ func TestMoveHostnameRefusals(t *testing.T) {
 		{"nas.example.com", lb.RouterLB, "import it from NPM first"},
 		{"notes.example.com", "traefik", "move to lb or npm"},
 	} {
-		if _, err := d.MoveHostname(ctx, c.host, c.to); err == nil || !strings.Contains(err.Error(), c.want) {
+		if _, err := d.MoveHostname(ctx, c.host, c.to, false); err == nil || !strings.Contains(err.Error(), c.want) {
 			t.Errorf("%s to %s: %v", c.host, c.to, err)
 		}
 	}
 
 	// Caddy refuses: nothing moved
 	f.err = &lb.AdminError{Status: 400, Message: "loading config: bad"}
-	if _, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterLB); err == nil || !strings.Contains(err.Error(), "didn't move") {
+	if _, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterLB, false); err == nil || !strings.Contains(err.Error(), "didn't move") {
 		t.Fatalf("refused: %v", err)
 	}
 	routes, _ := d.db.ListLBRoutes()
@@ -122,7 +122,7 @@ func TestMoveHostnameRefusals(t *testing.T) {
 	if err := d.db.ReplaceLBSystemRoutes(lb.SystemRoutes("docktrine.example.com", "", "127.0.0.1:3000")); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.MoveHostname(ctx, "docktrine.example.com", lb.RouterNPM); err == nil || !strings.Contains(err.Error(), "stays on the load balancer") {
+	if _, err := d.MoveHostname(ctx, "docktrine.example.com", lb.RouterNPM, false); err == nil || !strings.Contains(err.Error(), "stays on the load balancer") {
 		t.Errorf("system route: %v", err)
 	}
 
@@ -131,12 +131,12 @@ func TestMoveHostnameRefusals(t *testing.T) {
 	s, _ := d.db.GetLBSettings()
 	s.NPMHTTP, s.NPMHTTPS, s.Router = "", "", lb.RouterLB
 	d.db.SaveLBSettings(s)
-	if _, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterNPM); err == nil || !strings.Contains(err.Error(), "nowhere to fall through") {
+	if _, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterNPM, false); err == nil || !strings.Contains(err.Error(), "nowhere to fall through") {
 		t.Errorf("no NPM: %v", err)
 	}
 	s.Router = lb.RouterNPM
 	d.db.SaveLBSettings(s)
-	if _, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterLB); err == nil || !strings.Contains(err.Error(), "is off") {
+	if _, err := d.MoveHostname(ctx, "notes.example.com", lb.RouterLB, false); err == nil || !strings.Contains(err.Error(), "is off") {
 		t.Errorf("off: %v", err)
 	}
 }

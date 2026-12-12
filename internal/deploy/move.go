@@ -31,6 +31,10 @@ type Move struct {
 	Loaded bool `json:"loaded"`
 	// Something to know, such as a move the next deploy undoes
 	Warning string `json:"warning,omitempty"`
+	// Hostnames Caddy will request a certificate for
+	Certificates []string `json:"certificates,omitempty"`
+	// Nothing was changed: this is what would be
+	DryRun bool `json:"dry_run"`
 }
 
 // MoveCause is the config version's cause for a move.
@@ -43,7 +47,10 @@ func MoveCause(hostname string) string { return "move:" + hostname }
 // To npm: the route goes (or is disabled), and connections fall through to
 // NPM again, which kept its proxy host. A route Caddy refuses puts
 // everything back; an unreachable instance leaves the move pending.
-func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string) (*Move, error) {
+//
+// With dryRun, it checks everything and says what would change, changing
+// nothing.
+func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string, dryRun bool) (*Move, error) {
 	host := strings.ToLower(strings.TrimSpace(hostname))
 	if host == "" {
 		return nil, errors.New("no hostname")
@@ -67,7 +74,7 @@ func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string) (*Move
 		}
 	}
 
-	m := &Move{Hostname: host, To: to}
+	m := &Move{Hostname: host, To: to, DryRun: dryRun}
 	var undo func() error
 	switch to {
 	case lb.RouterLB:
@@ -80,7 +87,7 @@ func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string) (*Move
 	default:
 		return nil, fmt.Errorf("move to lb or npm, not %q", to)
 	}
-	if err != nil || !m.Changed {
+	if err != nil || !m.Changed || dryRun {
 		return m, err
 	}
 
@@ -186,6 +193,31 @@ func (d *Deployer) moveToNPM(m *Move, current *lb.Route, s lb.Settings) (func() 
 }
 
 func (d *Deployer) replaceEnvironmentRoutes(m *Move, env *database.Environment, routes []lb.Route) (func() error, error) {
+	if m.To == lb.RouterLB && len(routes) == 1 && routes[0].TLS == lb.TLSAuto {
+		m.Certificates = []string{m.Hostname}
+	}
+	if m.DryRun {
+		all, err := d.db.ListLBRoutes()
+		if err != nil {
+			return nil, err
+		}
+		others := slices.DeleteFunc(all, func(r lb.Route) bool {
+			return r.EnvironmentID != nil && *r.EnvironmentID == env.ID
+		})
+		for _, r := range routes {
+			if err := lb.Validate(&r); err != nil {
+				return nil, fmt.Errorf("routes for %s/%s: %w", env.App, env.Name, err)
+			}
+			if err := lb.CheckConflicts(r, others); err != nil {
+				return nil, fmt.Errorf("routes for %s/%s: %w", env.App, env.Name, err)
+			}
+		}
+		m.Changed = true
+		if m.Route == "" {
+			m.Route = env.App + "/" + env.Name
+		}
+		return nil, nil
+	}
 	previous, err := d.db.ReplaceLBEnvironmentRoutes(env.ID, routes)
 	if err != nil {
 		return nil, fmt.Errorf("routes for %s/%s: %w", env.App, env.Name, err)
@@ -202,6 +234,13 @@ func (d *Deployer) replaceEnvironmentRoutes(m *Move, env *database.Environment, 
 
 func (d *Deployer) setEnabled(m *Move, r lb.Route, enabled bool) (func() error, error) {
 	r.Enabled = enabled
+	if enabled && r.TLS == lb.TLSAuto {
+		m.Certificates = r.Hostnames
+	}
+	if m.DryRun {
+		m.Changed = true
+		return nil, nil
+	}
 	if err := d.db.SaveLBRoute(&r); err != nil {
 		return nil, fmt.Errorf("route %q: %w", r.Name, err)
 	}
