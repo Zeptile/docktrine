@@ -1,0 +1,146 @@
+package database
+
+import (
+	"errors"
+	"slices"
+	"testing"
+
+	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/manifest"
+)
+
+func TestLBRoutes(t *testing.T) {
+	db, _ := openTestDB(t)
+
+	spec := &manifest.Spec{App: "notes", Environment: "dev", Node: "local", Image: "notes:1"}
+	env, err := db.UpsertEnvironment(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	gen := &lb.Route{
+		Name: "notes dev", Kind: lb.KindHTTP, Hostnames: []string{"notes.dev.example.com"},
+		Backends: []lb.Backend{{Address: "10.0.0.12:8000"}}, TLS: lb.TLSAuto,
+		Source: lb.SourceGenerated, EnvironmentID: &env.ID, Enabled: true,
+	}
+	if err := db.SaveLBRoute(gen); err != nil {
+		t.Fatal(err)
+	}
+	custom := &lb.Route{
+		Name: "nas", Kind: lb.KindHTTP, Hostnames: []string{"nas.example.com"},
+		Match:    lb.Match{PathPrefixes: []string{"/photos/"}, Methods: []string{"get"}},
+		Backends: []lb.Backend{{Address: "192.168.1.20:5000", Weight: 2}}, TLS: "certificate:3",
+		Options: lb.Options{
+			WebSockets: new(bool), MaxBodySize: 1 << 30, ResponseTimeout: lb.Duration(5e9),
+			AllowIPs: []string{"192.168.0.0/16"},
+		},
+		Priority: 5, Source: lb.SourceCustom, Enabled: true,
+	}
+	if err := db.SaveLBRoute(custom); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := db.GetLBRoute(custom.ID)
+	if err != nil || got == nil {
+		t.Fatal(got, err)
+	}
+	if !slices.Equal(got.Match.PathPrefixes, []string{"/photos"}) || !slices.Equal(got.Match.Methods, []string{"GET"}) {
+		t.Errorf("match not normalised and stored: %+v", got.Match)
+	}
+	if got.Options.WebSockets == nil || *got.Options.WebSockets || got.Options.ResponseTimeout != lb.Duration(5e9) ||
+		got.Backends[0].Weight != 2 || got.Priority != 5 || got.TLS != "certificate:3" || got.CreatedAt.IsZero() {
+		t.Errorf("route didn't round-trip: %+v", got)
+	}
+
+	// A custom route can't take the generated route's hostname, and the
+	// failed save leaves nothing behind
+	thief := &lb.Route{
+		Name: "thief", Kind: lb.KindHTTP, Hostnames: []string{"notes.dev.example.com"},
+		Backends: []lb.Backend{{Address: "10.0.0.13:80"}}, TLS: lb.TLSAuto,
+		Source: lb.SourceCustom, Enabled: true,
+	}
+	var ce *lb.ConflictError
+	if err := db.SaveLBRoute(thief); !errors.As(err, &ce) || ce.Other.ID != gen.ID {
+		t.Fatalf("expected a conflict with the generated route, got %v", err)
+	}
+	if err := db.SaveLBRoute(&lb.Route{Name: "bad", Kind: lb.KindHTTP, Source: lb.SourceCustom}); err == nil {
+		t.Error("an invalid route should be refused")
+	}
+
+	// Updating a route doesn't conflict with itself
+	custom.Hostnames = append(custom.Hostnames, "photos.example.com")
+	if err := db.SaveLBRoute(custom); err != nil {
+		t.Fatal(err)
+	}
+	routes, err := db.ListLBRoutes()
+	if err != nil || len(routes) != 2 || len(routes[1].Hostnames) != 2 {
+		t.Fatalf("routes: %+v %v", routes, err)
+	}
+
+	system := &lb.Route{
+		Name: "docktrine", Kind: lb.KindHTTP, Hostnames: []string{"docktrine.example.com"},
+		Backends: []lb.Backend{{Address: "127.0.0.1:3000"}}, TLS: lb.TLSAuto,
+		Source: lb.SourceSystem, Enabled: true,
+	}
+	if err := db.SaveLBRoute(system); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteLBRoute(system.ID); err == nil {
+		t.Error("a system route can't be deleted")
+	}
+	if err := db.DeleteLBRoute(custom.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.DeleteLBRoute(custom.ID); err == nil {
+		t.Error("deleting a missing route should fail")
+	}
+
+	// Generated routes go with their environment
+	if _, err := db.Exec(`DELETE FROM environments WHERE id = ?`, env.ID); err != nil {
+		t.Fatal(err)
+	}
+	if r, _ := db.GetLBRoute(gen.ID); r != nil {
+		t.Error("the generated route should be deleted with its environment")
+	}
+}
+
+func TestLBSettings(t *testing.T) {
+	db, _ := openTestDB(t)
+
+	s, err := db.GetLBSettings()
+	if err != nil || s != lb.DefaultSettings() {
+		t.Fatalf("defaults: %+v %v", s, err)
+	}
+	s.Router = lb.RouterLB
+	s.ACMEEmail = "ops@example.com"
+	s.ACMECA = lb.ACMEStaging
+	s.HTTP3 = true
+	if err := db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	s.UnknownHost = lb.UnknownHostReject
+	if err := db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	got, err := db.GetLBSettings()
+	if err != nil || got != s {
+		t.Fatalf("got %+v, want %+v (%v)", got, s, err)
+	}
+}
+
+func TestAlertsOpenOncePerSubject(t *testing.T) {
+	db, _ := openTestDB(t)
+	open := `INSERT INTO alerts (kind, subject, severity, message) VALUES ('cert-expiry', 'a.example.com', 'warning', 'x')`
+	if _, err := db.Exec(open); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(open); err == nil {
+		t.Error("a second open alert for the same subject should be refused")
+	}
+	if _, err := db.Exec(`UPDATE alerts SET resolved_at = CURRENT_TIMESTAMP`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(open); err != nil {
+		t.Errorf("a new alert after the last resolved: %v", err)
+	}
+}

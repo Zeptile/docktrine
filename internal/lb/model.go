@@ -1,0 +1,257 @@
+// Package lb is Docktrine's load balancer: the routes it serves, how they're
+// checked, and the Caddy config they become. Everything here but the admin
+// client is pure; storing routes is internal/database's job, and pushing
+// configs is the reconcile loop's.
+//
+// Design: docs/roadmap/load-balancer.md.
+package lb
+
+import (
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Kinds of route. Phase 1 serves HTTP only; tcp and udp are in the model so
+// the table doesn't change when phase 3 adds them.
+const (
+	KindHTTP = "http"
+	KindTCP  = "tcp"
+	KindUDP  = "udp"
+)
+
+// Where a route came from.
+const (
+	// From an environment's hostnames, rewritten on each deploy
+	SourceGenerated = "generated"
+	// Made by someone in the UI, CLI, API or MCP
+	SourceCustom = "custom"
+	// Docktrine's own UI, API and registry; always matched first
+	SourceSystem = "system"
+	// Imported from NPM; acts like a custom route
+	SourceImported = "imported"
+)
+
+// TLS modes. A route's TLS is one of these, or TLSCertificatePrefix and a
+// certificate's ID.
+const (
+	// Caddy gets a certificate by ACME (or a loaded one covers the name)
+	TLSAuto = "auto"
+	// Plain HTTP only, no redirect
+	TLSNone = "none"
+	// The connection goes to the backend still encrypted (phase 3)
+	TLSPassthrough       = "passthrough"
+	TLSCertificatePrefix = "certificate:"
+)
+
+// Route is one row of lb_routes.
+type Route struct {
+	ID   int64  `json:"id"`
+	Name string `json:"name"`
+	Kind string `json:"kind"`
+	// Lowercase; at most one wildcard, as the leftmost label
+	Hostnames []string `json:"hostnames"`
+	// tcp and udp only
+	ListenPort int       `json:"listen_port,omitempty"`
+	Match      Match     `json:"match"`
+	Backends   []Backend `json:"backends"`
+	TLS        string    `json:"tls"`
+	Options    Options   `json:"options"`
+	// Breaks ties between routes that are otherwise as specific; higher wins
+	Priority      int       `json:"priority"`
+	Source        string    `json:"source"`
+	EnvironmentID *int64    `json:"environment_id,omitempty"`
+	Enabled       bool      `json:"enabled"`
+	CreatedAt     time.Time `json:"created_at"`
+	UpdatedAt     time.Time `json:"updated_at"`
+}
+
+// Match narrows an HTTP route beyond its hostnames.
+type Match struct {
+	// A prefix "/api" matches "/api" and "/api/...", not "/apix". None
+	// matches every path.
+	PathPrefixes []string `json:"path_prefixes,omitempty"`
+	// Upper case. None matches every method.
+	Methods []string `json:"methods,omitempty"`
+	// Each header must have one of the values given; an empty list only
+	// needs the header to be there.
+	Headers map[string][]string `json:"headers,omitempty"`
+}
+
+// Rules is how many match rules beyond the path a route has, for
+// precedence: a route that checks more is more specific.
+func (m Match) Rules() int {
+	n := len(m.Headers)
+	if len(m.Methods) > 0 {
+		n++
+	}
+	return n
+}
+
+// Backend is where a route sends traffic.
+type Backend struct {
+	// host:port
+	Address string `json:"address"`
+	// Relative share when there are several; 0 counts as 1
+	Weight int `json:"weight,omitempty"`
+}
+
+// Options change a route's defaults. The zero value is what every HTTP
+// route gets (see "Defaults for every HTTP route" in the design).
+type Options struct {
+	// On unless set to false
+	WebSockets *bool `json:"websockets,omitempty"`
+	// Bytes; 0 is unlimited and streamed
+	MaxBodySize int64 `json:"max_body_size,omitempty"`
+	// Time to the backend's first byte, 60 s when unset. Streams after
+	// that are never cut.
+	ResponseTimeout Duration `json:"response_timeout,omitempty"`
+	// The backend speaks HTTP/2 without TLS (gRPC)
+	H2C bool `json:"h2c,omitempty"`
+	// On unless set to false; only sent on HTTPS
+	HSTS *bool `json:"hsts,omitempty"`
+	// gzip and zstd for text types; on unless set to false
+	Compression *bool `json:"compression,omitempty"`
+	// Set on the request to the backend, and on the response to the visitor
+	RequestHeaders  map[string]string `json:"request_headers,omitempty"`
+	ResponseHeaders map[string]string `json:"response_headers,omitempty"`
+	// Answer with a redirect instead of proxying; the route then has no
+	// backends
+	Redirect *Redirect `json:"redirect,omitempty"`
+	// Visitors must log in; passwords are bcrypt hashes
+	BasicAuth []BasicAuthUser `json:"basic_auth,omitempty"`
+	// Addresses or CIDRs. With an allow list, everyone else gets 403;
+	// the deny list is checked first.
+	AllowIPs []string `json:"allow_ips,omitempty"`
+	DenyIPs  []string `json:"deny_ips,omitempty"`
+	// Not in the docktrine-lb image yet (it needs a Caddy plugin), so a
+	// route with one is refused
+	RateLimit *RateLimit `json:"rate_limit,omitempty"`
+}
+
+// Redirect sends visitors elsewhere.
+type Redirect struct {
+	// An absolute URL. With KeepPath, the request's path and query are
+	// added to it.
+	To       string `json:"to"`
+	KeepPath bool   `json:"keep_path,omitempty"`
+	// 301, 302, 307 or 308; 302 when unset
+	Code int `json:"code,omitempty"`
+}
+
+// BasicAuthUser is one login for a route with basic auth.
+type BasicAuthUser struct {
+	Username string `json:"username"`
+	// bcrypt
+	PasswordHash string `json:"password_hash"`
+}
+
+// RateLimit caps requests per visitor address.
+type RateLimit struct {
+	Requests int      `json:"requests"`
+	Per      Duration `json:"per"`
+}
+
+// Duration is a time.Duration that reads and writes as "60s" in JSON.
+type Duration time.Duration
+
+func (d Duration) MarshalJSON() ([]byte, error) {
+	return []byte(strconv.Quote(time.Duration(d).String())), nil
+}
+
+func (d *Duration) UnmarshalJSON(b []byte) error {
+	s, err := strconv.Unquote(string(b))
+	if err != nil {
+		// A bare number of nanoseconds, as encoding/json writes a
+		// time.Duration
+		n, nerr := strconv.ParseInt(string(b), 10, 64)
+		if nerr != nil {
+			return err
+		}
+		*d = Duration(n)
+		return nil
+	}
+	v, err := time.ParseDuration(s)
+	if err != nil {
+		return err
+	}
+	*d = Duration(v)
+	return nil
+}
+
+// CertificateID is the certificate a TLS value names, or 0.
+func CertificateID(tls string) int64 {
+	if !strings.HasPrefix(tls, TLSCertificatePrefix) {
+		return 0
+	}
+	id, err := strconv.ParseInt(strings.TrimPrefix(tls, TLSCertificatePrefix), 10, 64)
+	if err != nil || id <= 0 {
+		return 0
+	}
+	return id
+}
+
+// Certificate is an uploaded certificate (lb_certificates), with its key
+// already decrypted.
+type Certificate struct {
+	ID      int64    `json:"id"`
+	Name    string   `json:"name"`
+	Domains []string `json:"domains"`
+	CertPEM string   `json:"cert_pem"`
+	KeyPEM  string   `json:"-"`
+	// When the certificate stops being valid, read from it on upload
+	ExpiresAt time.Time `json:"expires_at"`
+	CreatedAt time.Time `json:"created_at"`
+}
+
+// Where new deploys put their hostnames.
+const (
+	RouterNPM = "npm"
+	RouterLB  = "lb"
+)
+
+// ACME CAs.
+const (
+	ACMEProduction = "production"
+	ACMEStaging    = "staging"
+)
+
+// What a hostname with no route gets.
+const (
+	UnknownHost404    = "404"
+	UnknownHostReject = "reject"
+)
+
+// What a TLS connection without SNI gets, once NPM is gone.
+const (
+	NoSNIReject  = "reject"
+	NoSNIDefault = "default"
+)
+
+// Settings is lb_settings, with the DNS provider's token already decrypted.
+type Settings struct {
+	Router               string `json:"router"`
+	DefaultCertificateID *int64 `json:"default_certificate_id,omitempty"`
+	ACMEEmail            string `json:"acme_email"`
+	ACMECA               string `json:"acme_ca"`
+	// Empty, or "cloudflare"
+	DNSProvider  string `json:"dns_provider"`
+	DNSToken     string `json:"-"`
+	UnknownHost  string `json:"unknown_host"`
+	HTTP3        bool   `json:"http3"`
+	NoSNIDefault string `json:"nosni_default"`
+}
+
+// DefaultSettings are what a new install starts with: deploys stay on NPM
+// until the migration starts.
+func DefaultSettings() Settings {
+	return Settings{
+		Router:       RouterNPM,
+		ACMECA:       ACMEProduction,
+		UnknownHost:  UnknownHost404,
+		NoSNIDefault: NoSNIReject,
+	}
+}
+
+// DNS providers built into the docktrine-lb image.
+var DNSProviders = []string{"cloudflare"}

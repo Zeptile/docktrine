@@ -1,0 +1,289 @@
+package database
+
+import (
+	"database/sql"
+	"encoding/json"
+	"fmt"
+	"time"
+
+	"github.com/Zeptile/docktrine/internal/lb"
+)
+
+// The load balancer's tables (docs/roadmap/load-balancer.md, "Data
+// model"). Routes and settings have their functions here; certificates,
+// instances and config versions get theirs with the steps that use them.
+const lbTables = `
+CREATE TABLE IF NOT EXISTS lb_routes (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	kind TEXT NOT NULL,
+	hostnames TEXT NOT NULL DEFAULT '[]',
+	listen_port INTEGER,
+	match TEXT NOT NULL DEFAULT '{}',
+	backends TEXT NOT NULL DEFAULT '[]',
+	tls TEXT NOT NULL,
+	options TEXT NOT NULL DEFAULT '{}',
+	priority INTEGER NOT NULL DEFAULT 0,
+	source TEXT NOT NULL,
+	environment_id INTEGER REFERENCES environments(id) ON DELETE CASCADE,
+	enabled BOOLEAN NOT NULL DEFAULT 1,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS lb_routes_environment ON lb_routes (environment_id);
+
+CREATE TABLE IF NOT EXISTS lb_certificates (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT NOT NULL,
+	domains TEXT NOT NULL DEFAULT '[]',
+	cert_pem TEXT NOT NULL,
+	-- Encrypted like secrets
+	key_pem BLOB NOT NULL,
+	expires_at DATETIME,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+
+-- server_id NULL is the gateway Docktrine runs on
+CREATE TABLE IF NOT EXISTS lb_instances (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT UNIQUE NOT NULL,
+	server_id INTEGER REFERENCES servers(id) ON DELETE CASCADE,
+	admin_address TEXT NOT NULL,
+	status TEXT NOT NULL DEFAULT 'unknown',
+	config_hash TEXT,
+	pinned_version TEXT,
+	last_seen_at DATETIME
+);
+
+-- cause: deploy:<id>, route:<id>, import, revert or safe-mode
+CREATE TABLE IF NOT EXISTS lb_config_versions (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	instance_id INTEGER NOT NULL REFERENCES lb_instances(id) ON DELETE CASCADE,
+	config_json TEXT NOT NULL,
+	hash TEXT NOT NULL,
+	cause TEXT NOT NULL,
+	accepted BOOLEAN,
+	error TEXT,
+	created_at DATETIME DEFAULT CURRENT_TIMESTAMP
+);
+CREATE INDEX IF NOT EXISTS lb_config_versions_instance ON lb_config_versions (instance_id, id);
+
+-- One row. dns_token is encrypted like secrets.
+CREATE TABLE IF NOT EXISTS lb_settings (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	router TEXT NOT NULL DEFAULT 'npm',
+	default_certificate_id INTEGER REFERENCES lb_certificates(id) ON DELETE SET NULL,
+	acme_email TEXT NOT NULL DEFAULT '',
+	acme_ca TEXT NOT NULL DEFAULT 'production',
+	dns_provider TEXT NOT NULL DEFAULT '',
+	dns_token BLOB,
+	unknown_host TEXT NOT NULL DEFAULT '404',
+	http3 BOOLEAN NOT NULL DEFAULT 0,
+	nosni_default TEXT NOT NULL DEFAULT 'reject'
+);
+
+-- An alert opens once per kind and subject, updates while it lasts, and
+-- resolves by itself; later ones for the same thing are new rows.
+CREATE TABLE IF NOT EXISTS alerts (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	kind TEXT NOT NULL,
+	subject TEXT NOT NULL,
+	severity TEXT NOT NULL,
+	message TEXT NOT NULL,
+	first_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+	resolved_at DATETIME
+);
+CREATE UNIQUE INDEX IF NOT EXISTS alerts_open ON alerts (kind, subject) WHERE resolved_at IS NULL;
+`
+
+const lbRouteColumns = `id, name, kind, hostnames, listen_port, match, backends, tls, options,
+	priority, source, environment_id, enabled, created_at, updated_at`
+
+func scanLBRoute(row interface{ Scan(...any) error }) (*lb.Route, error) {
+	var r lb.Route
+	var hostnames, match, backends, options string
+	var listenPort sql.NullInt64
+	err := row.Scan(&r.ID, &r.Name, &r.Kind, &hostnames, &listenPort, &match, &backends, &r.TLS,
+		&options, &r.Priority, &r.Source, &r.EnvironmentID, &r.Enabled, &r.CreatedAt, &r.UpdatedAt)
+	if err != nil {
+		return nil, err
+	}
+	r.ListenPort = int(listenPort.Int64)
+	for _, f := range []struct {
+		data string
+		into any
+	}{{hostnames, &r.Hostnames}, {match, &r.Match}, {backends, &r.Backends}, {options, &r.Options}} {
+		if err := json.Unmarshal([]byte(f.data), f.into); err != nil {
+			return nil, fmt.Errorf("route %d: %w", r.ID, err)
+		}
+	}
+	return &r, nil
+}
+
+type lbRouteJSON struct{ hostnames, match, backends, options []byte }
+
+func encodeLBRoute(r *lb.Route) (*lbRouteJSON, error) {
+	var j lbRouteJSON
+	var err error
+	if r.Hostnames == nil {
+		r.Hostnames = []string{}
+	}
+	if r.Backends == nil {
+		r.Backends = []lb.Backend{}
+	}
+	for _, f := range []struct {
+		into *[]byte
+		v    any
+	}{{&j.hostnames, r.Hostnames}, {&j.match, r.Match}, {&j.backends, r.Backends}, {&j.options, r.Options}} {
+		if *f.into, err = json.Marshal(f.v); err != nil {
+			return nil, err
+		}
+	}
+	return &j, nil
+}
+
+func listLBRoutes(q interface {
+	Query(string, ...any) (*sql.Rows, error)
+}) ([]lb.Route, error) {
+	rows, err := q.Query(`SELECT ` + lbRouteColumns + ` FROM lb_routes ORDER BY id`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	routes := []lb.Route{}
+	for rows.Next() {
+		r, err := scanLBRoute(rows)
+		if err != nil {
+			return nil, err
+		}
+		routes = append(routes, *r)
+	}
+	return routes, rows.Err()
+}
+
+// ListLBRoutes returns every route, oldest first.
+func (db *DB) ListLBRoutes() ([]lb.Route, error) { return listLBRoutes(db) }
+
+// GetLBRoute returns a route, or nil.
+func (db *DB) GetLBRoute(id int64) (*lb.Route, error) {
+	r, err := scanLBRoute(db.QueryRow(`SELECT `+lbRouteColumns+` FROM lb_routes WHERE id = ?`, id))
+	if err == sql.ErrNoRows {
+		return nil, nil
+	}
+	return r, err
+}
+
+// SaveLBRoute creates a route (ID 0) or replaces one, after lb.Validate
+// (which normalises it) and lb.CheckConflicts against every other route,
+// in one transaction so two saves can't both take a hostname. It returns
+// the *lb.ConflictError when there's one. The backend deny list needs the
+// gateway's addresses and is the caller's to check.
+func (db *DB) SaveLBRoute(r *lb.Route) error {
+	if err := lb.Validate(r); err != nil {
+		return err
+	}
+	j, err := encodeLBRoute(r)
+	if err != nil {
+		return err
+	}
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	existing, err := listLBRoutes(tx)
+	if err != nil {
+		return err
+	}
+	if err := lb.CheckConflicts(*r, existing); err != nil {
+		return err
+	}
+	var listenPort *int
+	if r.ListenPort != 0 {
+		listenPort = &r.ListenPort
+	}
+	now := time.Now().UTC()
+	if r.ID == 0 {
+		res, err := tx.Exec(`INSERT INTO lb_routes (name, kind, hostnames, listen_port, match, backends,
+			tls, options, priority, source, environment_id, enabled, created_at, updated_at)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			r.Name, r.Kind, j.hostnames, listenPort, j.match, j.backends, r.TLS, j.options,
+			r.Priority, r.Source, r.EnvironmentID, r.Enabled, now, now)
+		if err != nil {
+			return err
+		}
+		if r.ID, err = res.LastInsertId(); err != nil {
+			return err
+		}
+		r.CreatedAt = now
+	} else {
+		res, err := tx.Exec(`UPDATE lb_routes SET name = ?, kind = ?, hostnames = ?, listen_port = ?,
+			match = ?, backends = ?, tls = ?, options = ?, priority = ?, source = ?,
+			environment_id = ?, enabled = ?, updated_at = ? WHERE id = ?`,
+			r.Name, r.Kind, j.hostnames, listenPort, j.match, j.backends, r.TLS, j.options,
+			r.Priority, r.Source, r.EnvironmentID, r.Enabled, now, r.ID)
+		if err != nil {
+			return err
+		}
+		if n, _ := res.RowsAffected(); n == 0 {
+			return fmt.Errorf("route %d doesn't exist", r.ID)
+		}
+	}
+	r.UpdatedAt = now
+	return tx.Commit()
+}
+
+// DeleteLBRoute deletes a route. System routes can't be deleted.
+func (db *DB) DeleteLBRoute(id int64) error {
+	res, err := db.Exec(`DELETE FROM lb_routes WHERE id = ? AND source != ?`, id, lb.SourceSystem)
+	if err != nil {
+		return err
+	}
+	if n, _ := res.RowsAffected(); n == 0 {
+		r, err := db.GetLBRoute(id)
+		if err != nil {
+			return err
+		}
+		if r != nil {
+			return fmt.Errorf("route %q is a system route and can't be deleted", r.Name)
+		}
+		return fmt.Errorf("route %d doesn't exist", id)
+	}
+	return nil
+}
+
+// GetLBSettings returns the load balancer's settings, the defaults when
+// none were saved. The DNS token stays encrypted in the table and isn't
+// read here.
+func (db *DB) GetLBSettings() (lb.Settings, error) {
+	s := lb.DefaultSettings()
+	err := db.QueryRow(`SELECT router, default_certificate_id, acme_email, acme_ca, dns_provider,
+		unknown_host, http3, nosni_default FROM lb_settings WHERE id = 1`).Scan(
+		&s.Router, &s.DefaultCertificateID, &s.ACMEEmail, &s.ACMECA, &s.DNSProvider,
+		&s.UnknownHost, &s.HTTP3, &s.NoSNIDefault)
+	if err == sql.ErrNoRows {
+		return lb.DefaultSettings(), nil
+	}
+	return s, err
+}
+
+// SaveLBSettings replaces the settings, all but the DNS token.
+func (db *DB) SaveLBSettings(s lb.Settings) error {
+	_, err := db.Exec(`INSERT INTO lb_settings (id, router, default_certificate_id, acme_email,
+		acme_ca, dns_provider, unknown_host, http3, nosni_default)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(id) DO UPDATE SET
+			router = excluded.router,
+			default_certificate_id = excluded.default_certificate_id,
+			acme_email = excluded.acme_email,
+			acme_ca = excluded.acme_ca,
+			dns_provider = excluded.dns_provider,
+			unknown_host = excluded.unknown_host,
+			http3 = excluded.http3,
+			nosni_default = excluded.nosni_default`,
+		s.Router, s.DefaultCertificateID, s.ACMEEmail, s.ACMECA, s.DNSProvider,
+		s.UnknownHost, s.HTTP3, s.NoSNIDefault)
+	return err
+}

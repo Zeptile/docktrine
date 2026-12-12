@@ -52,7 +52,7 @@ its notes.
     arm64 locally and amd64 in CI. `curlimages/curl` runs as a non-root user
     and gets "connection refused" on the 0600 socket until `--user 0`.
     caddy-l4 needs Go ≥ 1.26.9.
-- [ ] **2. Model, validation and renderer.** The `lb_*` tables and `alerts`,
+- [x] **2. Model, validation and renderer.** The `lb_*` tables and `alerts`,
   an `internal/lb` package with route validation, precedence, the backend
   deny list, `Render()` tested with golden files, and an admin client over
   the Unix socket. Design: [Data model](load-balancer.md#data-model),
@@ -60,6 +60,50 @@ its notes.
   [Who can route where](load-balancer.md#who-can-route-where),
   [Rendering](load-balancer.md#rendering),
   [Defaults for every HTTP route](load-balancer.md#defaults-for-every-http-route).
+
+  Notes (step 2):
+  - **What's there:** `internal/lb`: `model.go` (Route, Match, Options,
+    Certificate, Settings and their constants), `validate.go` (`Validate`
+    normalises paths, methods and headers in place; `ValidateTLS`,
+    `ValidateSettings`), `precedence.go` (`Rules` sorts, `Find` is the
+    core of "Test a URL", `CheckConflicts`), `deny.go` (`DenyList`),
+    `render.go` (`Render`), `admin.go` (`AdminClient`: `Load`, `Config`,
+    `Ping`; Caddy's refusals come back as `*AdminError`). Golden files in
+    `internal/lb/testdata` (`go test ./internal/lb -run TestRender -update`,
+    then review the diff). Tables in `internal/database/lb.go`, with
+    `SaveLBRoute` (validates and checks conflicts in one transaction),
+    `GetLBRoute`, `ListLBRoutes`, `DeleteLBRoute` (refuses system routes),
+    `GetLBSettings`, `SaveLBSettings`.
+  - **Real test:** `lb/test-render.sh` builds the image, starts whoami
+    backends, and runs `TestAgainstCaddy` as root in a container next to
+    docktrine-lb: it loads the rendered configs through `AdminClient` and
+    checks redirects, HTTP/2, certificates, precedence, forwarded headers,
+    HSTS, compression, basic auth, IP deny, a refused config. Not in CI yet.
+    Step 3 can grow it into the Pebble tests.
+  - **Decisions (design updated):** one Caddy route per hostname × path
+    prefix; servers named `https` (443) and `http` (80, `tls: none` routes);
+    `certificate:<id>` pinned by a TLS connection policy and tag; rate
+    limits refused (no plugin in the image); `tcp`, `udp` and `passthrough`
+    refused until phase 3. Generated, system, and custom/imported routes
+    are three owners: a hostname can't cross owners (the `routes move` of
+    step 6 will have to change the owner on purpose).
+  - **Left for later steps:** the deny list needs the gateway's addresses,
+    Docktrine's port and the SSH port from the caller, and isn't run by
+    `SaveLBRoute` (step 4 and 6 callers). The catch-all for hostnames with
+    no route, `unknown_host` and `nosni_default` aren't rendered: step 5.
+    DNS token storage (column `lb_settings.dns_token`, untouched by
+    `SaveLBSettings`) and certificate/alert functions: step 7. Instances and
+    config versions functions: step 3. No access logs or metrics in the
+    config yet.
+  - **Traps:** Caddy's Cloudflare module refuses a token that isn't shaped
+    like one at load time, so a bad token fails the whole `/load` (step 7:
+    check the shape when it's saved). Caddy only answers an ACME challenge
+    while one is pending; other `/.well-known/acme-challenge/` requests get
+    the HTTPS redirect, which is fine. Caddy doesn't compress responses
+    under 512 bytes. Caddy reloads with an eternal grace period: old
+    connections (log streams) are never cut on reload. Mount test binaries
+    from the repo (`dist/`), not `/tmp`: the sandbox's `/tmp` isn't the one
+    the Docker daemon sees.
 - [ ] **3. Instance management.** Deploying `docktrine-lb` on the gateway,
   the reconcile loop, config history, revert and pause, safe mode, the local
   admin socket for the CLI, `docktrine lb status`, and integration tests
