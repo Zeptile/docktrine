@@ -5,7 +5,9 @@ name: Release arm64
 #   gh workflow run release-arm64.yml -f tag=v0.4.0
 # Every image tag that points at the release (v0.4.0, 0.4.0, 0.4, latest)
 # is moved to the new multi-arch image; tags that have since moved on to a
-# newer release are left alone. See docs/releasing.md.
+# newer release are left alone. The same is done for docktrine-lb (lb/),
+# which is skipped for releases made before it existed. See
+# docs/releasing.md.
 on:
   workflow_dispatch:
     inputs:
@@ -26,6 +28,18 @@ env:
 jobs:
   image:
     runs-on: ubuntu-24.04-arm
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - suffix: ""
+            title: docktrine
+            context: .
+            cache: arm64
+          - suffix: -lb
+            title: docktrine-lb
+            context: lb
+            cache: arm64-lb
     steps:
       - name: Check the tag
         run: |
@@ -44,10 +58,17 @@ jobs:
           password: ${{ secrets.GITHUB_TOKEN }}
       - name: Find the release image
         id: release
+        env:
+          SUFFIX: ${{ matrix.suffix }}
         run: |
-          image="ghcr.io/${GITHUB_REPOSITORY,,}"
-          digest=$(docker buildx imagetools inspect "$image:$TAG" --format '{{json .Manifest}}' | jq -r .digest)
+          image="ghcr.io/${GITHUB_REPOSITORY,,}${SUFFIX}"
+          digest=$(docker buildx imagetools inspect "$image:$TAG" --format '{{json .Manifest}}' | jq -r .digest || true)
           if [ -z "$digest" ] || [ "$digest" = null ]; then
+            if [ -n "$SUFFIX" ] && [ ! -f "${{ matrix.context }}/Dockerfile" ]; then
+              echo "::notice::$TAG has no ${{ matrix.context }}/Dockerfile, so no $image image; skipping"
+              echo "skip=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
             echo "::error::$image:$TAG not found. Has the Release workflow finished for $TAG?"
             exit 1
           fi
@@ -63,6 +84,7 @@ jobs:
       # Same labels as release.yml's image. context: git reads the checked-out
       # tag rather than the ref this workflow was dispatched from.
       - name: Image labels
+        if: steps.release.outputs.skip != 'true'
         id: meta
         uses: docker/metadata-action@v5
         with:
@@ -72,7 +94,10 @@ jobs:
           tags: |
             type=ref,event=tag
             type=semver,pattern={{version}}
+          labels: |
+            org.opencontainers.image.title=${{ matrix.title }}
       - name: Check the labels match the tag
+        if: steps.release.outputs.skip != 'true'
         env:
           META_VERSION: ${{ steps.meta.outputs.version }}
         run: |
@@ -81,10 +106,11 @@ jobs:
             exit 1
           fi
       - name: Build arm64 (pushed by digest only)
+        if: steps.release.outputs.skip != 'true'
         id: build
         uses: docker/build-push-action@v6
         with:
-          context: .
+          context: ${{ matrix.context }}
           platforms: linux/arm64
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ steps.release.outputs.image }},push-by-digest=true,name-canonical=true,push=true
@@ -92,9 +118,10 @@ jobs:
             VERSION=${{ inputs.tag }}
             COMMIT=${{ steps.release.outputs.commit }}
             DATE=${{ steps.release.outputs.date }}
-          cache-from: type=gha,scope=arm64
-          cache-to: type=gha,scope=arm64,mode=max
+          cache-from: type=gha,scope=${{ matrix.cache }}
+          cache-to: type=gha,scope=${{ matrix.cache }},mode=max
       - name: Merge into the release tags
+        if: steps.release.outputs.skip != 'true'
         env:
           IMAGE: ${{ steps.release.outputs.image }}
           RELEASE_DIGEST: ${{ steps.release.outputs.digest }}

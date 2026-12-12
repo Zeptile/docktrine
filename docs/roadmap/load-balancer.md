@@ -186,7 +186,11 @@ What a deploy does when it can't reach the load balancer:
 
 Caddy's admin API has no authentication of its own. It listens on a Unix
 socket in a volume shared by the `docktrine` and `docktrine-lb` containers
-on the gateway (`/run/docktrine-lb/admin.sock`), and is never on TCP.
+on the gateway (`/run/docktrine-lb/admin.sock`, mode `0600`, so only root
+in the `docktrine` container can use it), and is never on TCP. The image
+sets `CADDY_ADMIN` to the socket, so a config pushed without an `admin`
+block can't fall back to Caddy's default `localhost:2019`, which host
+networking would expose to the whole gateway.
 Instances on other machines (phase 5) are reached over the WireGuard
 network, with admin over mTLS, which Caddy supports.
 

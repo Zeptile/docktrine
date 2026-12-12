@@ -10,7 +10,7 @@ step links to, not the whole document. If a step finds the design is wrong
 or incomplete, it updates the design in the same pull request and says so in
 its notes.
 
-- [ ] **1. The image.** An `lb/` directory with an xcaddy build of Caddy,
+- [x] **1. The image.** An `lb/` directory with an xcaddy build of Caddy,
   caddy-l4 and the Cloudflare DNS provider, published as
   `ghcr.io/zeptile/docktrine-lb`. Pinned versions, a version that follows
   Docktrine's, a release workflow next to the main image's, and a smoke test:
@@ -19,6 +19,39 @@ its notes.
   [Engine: Caddy](load-balancer.md#engine-caddy),
   [Where the admin API listens](load-balancer.md#where-the-admin-api-listens),
   [The gateway container](load-balancer.md#the-gateway-container).
+
+  Notes (step 1):
+  - **What's there:** `lb/Dockerfile` (Caddy v2.11.9, caddy-l4 v0.1.3,
+    caddy-dns/cloudflare v0.2.4, xcaddy v0.4.7, Go 1.27.5, Alpine 3.22, all
+    `ARG`s at the top), `lb/smoke-test.sh`, `lb/README.md`. Release and
+    Release arm64 workflows are now matrices over `docktrine` and
+    `docktrine-lb`, same tags; arm64 skips `docktrine-lb` for tags without
+    `lb/`. CI has an `lb` job that builds and runs the smoke test. Neither
+    release workflow has run yet (no tags made); the CI job runs on this PR.
+  - **Runtime contract for step 3:** `caddy run --resume` with no
+    `--config`. Volumes `/data` (`XDG_DATA_HOME=/data`, autosave at
+    `/data/config/caddy/autosave.json`) and `/run/docktrine-lb`. Admin
+    socket `/run/docktrine-lb/admin.sock`, mode `0600`: the client must run
+    as root (the docktrine container does). Any `Host` header works on the
+    socket. Caddy runs as root, the simplest way to bind 80/443 with host
+    networking.
+    `DOCKTRINE_LB_VERSION` env and the `org.opencontainers.image.version`
+    label carry Docktrine's version, `software.zeptile.docktrine.caddy-version`
+    the Caddy one.
+  - **Decision (design updated):** `CADDY_ADMIN` points at the socket, so a
+    rendered config with no `admin` block stays off TCP. Step 2's renderer
+    should still emit the `admin` block explicitly.
+  - **For step 2's renderer:** Caddy answers a host no route matches with an
+    empty `200`, not an error. [Hostnames with no
+    route](load-balancer.md#hostnames-with-no-route) needs an explicit
+    catch-all route. Servers on a port other than 80/443 need
+    `automatic_https.disable` or Caddy tries to get certificates for them.
+  - **Traps:** the image is pure Go and cross-compiles with no `RUN` in the
+    final stage, so `--platform linux/amd64` builds here with no QEMU
+    (about 70 s), but the amd64 image can't run here; smoke tests run on
+    arm64 locally and amd64 in CI. `curlimages/curl` runs as a non-root user
+    and gets "connection refused" on the 0600 socket until `--user 0`.
+    caddy-l4 needs Go ≥ 1.26.9.
 - [ ] **2. Model, validation and renderer.** The `lb_*` tables and `alerts`,
   an `internal/lb` package with route validation, precedence, the backend
   deny list, `Render()` tested with golden files, and an admin client over

@@ -44,7 +44,7 @@ jobs:
       - name: Syntax-check shell scripts
         run: |
           shopt -s nullglob
-          for f in scripts/*.sh build.sh docker-entrypoint.sh; do
+          for f in scripts/*.sh build.sh docker-entrypoint.sh lb/*.sh; do
             echo "bash -n $f"
             bash -n "$f"
           done
@@ -65,3 +65,23 @@ jobs:
             COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+
+  # The load balancer image (lb/), built and put through its smoke test
+  lb:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build docktrine-lb
+        uses: docker/build-push-action@v6
+        with:
+          context: lb
+          platforms: linux/amd64
+          load: true
+          tags: docktrine-lb:ci
+          build-args: |
+            VERSION=ci-${{ github.sha }}
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=lb
+          cache-to: type=gha,scope=lb,mode=max
+      - run: lb/smoke-test.sh docktrine-lb:ci
