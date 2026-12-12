@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -266,6 +267,20 @@ func (h *Handler) GetAppEnvironment(c *fiber.Ctx) error {
 	for _, host := range hosts {
 		domains = append(domains, host.Domain)
 	}
+	// And the load balancer's, once deploys route through it
+	lbHosts, err := h.deployer.LBHostnames(env)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	for _, host := range lbHosts {
+		if !slices.Contains(domains, host) {
+			domains = append(domains, host)
+		}
+	}
+	pending, err := h.deployer.RoutesPending(env)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	p := middleware.GetPrincipal(c)
 	for i := range deployments {
@@ -275,6 +290,8 @@ func (h *Handler) GetAppEnvironment(c *fiber.Ctx) error {
 		"environment": env,
 		"deployments": deployments,
 		"hostnames":   domains,
+		// Its load balancer routes aren't loaded yet
+		"routes_pending": pending,
 	}
 
 	// Whether updates can be checked, and what the last check found

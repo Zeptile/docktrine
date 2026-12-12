@@ -341,6 +341,11 @@
             {/each}
           </ul>
         {/if}
+        {#if detail.routes_pending}
+          <p class="text-[13px] text-muted-foreground mt-2 flex items-center gap-1.5" title="Saved, but the load balancer hasn't loaded them yet: it's unreachable, paused, reverted or in safe mode. They load when it's back.">
+            <Clock class="w-3.5 h-3.5 shrink-0 text-warning" /> Routes pending
+          </p>
+        {/if}
         {#if current?.spec?.publish?.length}
           <p class="text-[13px] text-muted-foreground mt-3 mb-1">Ports on {environment?.server}</p>
           <ul class="space-y-1 font-mono text-[13px]">

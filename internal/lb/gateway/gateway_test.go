@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"strings"
 	"testing"
 
@@ -295,5 +296,60 @@ func TestHistoryIsTrimmed(t *testing.T) {
 	}
 	if len(h) != database.KeepLBConfigVersions+1 || h[len(h)-1].ID != good {
 		t.Fatalf("%d versions kept, oldest %d (want %d)", len(h), h[len(h)-1].ID, good)
+	}
+}
+
+func TestApplyAndSyncedAt(t *testing.T) {
+	m, db, admin, _ := setup(t)
+	ctx := context.Background()
+	turnOn(t, db)
+	if !m.SyncedAt().IsZero() {
+		t.Fatal("synced before any reconcile")
+	}
+
+	addRoute(t, db, "a.example.com")
+	loaded, err := m.Apply(ctx, "deploy:1")
+	if err != nil || !loaded {
+		t.Fatalf("loaded %v, %v", loaded, err)
+	}
+	synced := m.SyncedAt()
+	if last := history(t, m)[0]; last.Cause != "deploy:1" {
+		t.Errorf("cause %q", last.Cause)
+	}
+
+	// Unreachable: an error, nothing synced
+	admin.down = true
+	addRoute(t, db, "b.example.com")
+	if loaded, err := m.Apply(ctx, "deploy:2"); err == nil || loaded {
+		t.Fatalf("loaded %v, %v", loaded, err)
+	}
+	if !m.SyncedAt().Equal(synced) {
+		t.Error("synced while down")
+	}
+
+	// Refused: an error wrapping the AdminError
+	admin.down, admin.refuse = false, true
+	var refused *lb.AdminError
+	if _, err := m.Apply(ctx, "deploy:3"); !errors.As(err, &refused) {
+		t.Fatalf("error %v", err)
+	}
+
+	// The same render isn't tried again: still not loaded, no error
+	admin.refuse = false
+	if loaded, err := m.Apply(ctx, "deploy:3"); err != nil || loaded {
+		t.Fatalf("refused again: loaded %v, %v", loaded, err)
+	}
+
+	// Paused: no error, not loaded
+	addRoute(t, db, "d.example.com")
+	if loaded, err := m.Apply(ctx, "deploy:4"); err != nil || !loaded {
+		t.Fatalf("loaded %v, %v", loaded, err)
+	}
+	if _, err := m.Pause(ctx); err != nil {
+		t.Fatal(err)
+	}
+	addRoute(t, db, "c.example.com")
+	if loaded, err := m.Apply(ctx, "deploy:5"); err != nil || loaded {
+		t.Fatalf("paused: loaded %v, %v", loaded, err)
 	}
 }

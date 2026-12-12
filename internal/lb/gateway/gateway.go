@@ -137,7 +137,15 @@ type Manager struct {
 	// The last thing that went wrong, cleared when a reconcile succeeds
 	lastErr string
 	wake    chan string
+	// When the routes were last read for a config that the instance then
+	// ran: routes updated before it are live, later ones are pending. Zero
+	// until the first reconcile after a start.
+	syncedAt time.Time
 }
+
+// RetryInterval is how soon the loop tries again after a push failed, so
+// pending routes load soon after the instance is back.
+const RetryInterval = 10 * time.Second
 
 // New returns a manager for the instance opts describes. A nil admin or
 // runtime gets the real one.
@@ -154,19 +162,23 @@ func New(db *database.DB, opts Options, admin Admin, runtime Runtime) *Manager {
 // Run reconciles at once, then every Interval and after each Push, until
 // ctx is done.
 func (m *Manager) Run(ctx context.Context) {
-	t := time.NewTicker(m.opts.Interval)
-	defer t.Stop()
 	cause := CauseReconcile
 	for {
+		wait := m.opts.Interval
 		if err := m.Reconcile(ctx, cause); err != nil && ctx.Err() == nil {
 			logger.Warn("Load balancer: " + err.Error())
+			// Something is pending: try again soon
+			wait = min(wait, RetryInterval)
 		}
 		cause = CauseReconcile
+		t := time.NewTimer(wait)
 		select {
 		case <-ctx.Done():
+			t.Stop()
 			return
 		case <-t.C:
 		case cause = <-m.wake:
+			t.Stop()
 		}
 	}
 }
@@ -312,6 +324,7 @@ func (m *Manager) Reconcile(ctx context.Context, cause string) error {
 	}
 
 	var config []byte
+	renderedAt := time.Now()
 	if inst.PinnedVersion != nil {
 		v, err := m.db.GetLBConfigVersion(inst.ID, *inst.PinnedVersion)
 		if err != nil {
@@ -330,6 +343,9 @@ func (m *Manager) Reconcile(ctx context.Context, cause string) error {
 	}
 	if want == running {
 		m.lastErr = ""
+		if inst.PinnedVersion == nil {
+			m.syncedAt = renderedAt
+		}
 		return m.db.SetLBInstanceSeen(inst.ID, lb.InstanceOK, running)
 	}
 	if inst.PinnedVersion == nil {
@@ -348,8 +364,34 @@ func (m *Manager) Reconcile(ctx context.Context, cause string) error {
 		// Repairing a pinned instance (restarted, or changed by hand)
 		cause = CauseReconcile
 	}
-	_, err = m.load(ctx, inst, config, want, cause)
+	if _, err = m.load(ctx, inst, config, want, cause); err == nil && inst.PinnedVersion == nil {
+		m.syncedAt = renderedAt
+	}
 	return err
+}
+
+// Apply loads what the routes render now and waits for the answer, for a
+// deploy that just wrote its routes. It reports whether the routes are
+// live: false with no error when the instance is paused, reverted or in
+// safe mode, or still refuses an earlier config. A refusal is an error
+// wrapping *lb.AdminError; anything else means the instance couldn't be
+// reached and the loop retries.
+func (m *Manager) Apply(ctx context.Context, cause string) (bool, error) {
+	start := time.Now()
+	if err := m.Reconcile(ctx, cause); err != nil {
+		// Retry from the loop, which waits RetryInterval after a failure
+		m.Push(CauseReconcile)
+		return false, err
+	}
+	return !m.SyncedAt().Before(start), nil
+}
+
+// SyncedAt is when the routes were last read for a config the instance
+// runs: routes updated after it aren't live yet.
+func (m *Manager) SyncedAt() time.Time {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.syncedAt
 }
 
 func (m *Manager) instance() (*database.LBInstance, error) {
