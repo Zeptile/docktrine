@@ -463,7 +463,7 @@
 {:else}
   <header class="mb-6 flex flex-wrap items-start justify-between gap-x-6 gap-y-4">
     <div class="min-w-0">
-      <h1 class="font-slab font-bold text-[1.6rem] sm:text-[1.85rem] leading-[1.2] max-w-4xl text-balance">{headline}</h1>
+      <h1 class="font-slab font-bold text-[1.6rem] sm:text-[1.85rem] leading-[1.2] max-w-4xl text-balance break-words">{headline}</h1>
       <p class="text-muted-foreground mt-1.5">{subline}</p>
     </div>
     <div class="flex items-center gap-2 shrink-0 text-[13px] text-muted-foreground">
@@ -655,7 +655,7 @@
                   {#if a.kind === "sign-in"}
                     <span class="font-medium">{a.title}</span>
                   {:else}
-                    <a href={a.link} class="engraved text-[17px] hover:text-brass">{a.subject}</a>
+                    <a href={a.link} class="engraved text-[17px] hover:text-brass [overflow-wrap:anywhere]">{a.subject}</a>
                     <span class="{a.severity === 'failed' ? 'text-destructive' : 'text-warning'} font-medium ml-1">{a.title}</span>
                   {/if}
                 </p>
@@ -805,7 +805,7 @@
                 <span class="engraved text-[16px] group-hover:text-brass">{dep.app}/{dep.environment}</span>
                 {#if dep.status === "failed"}<span class="text-sm text-destructive">failed</span>
                 {:else if dep.status !== "succeeded"}<span class="text-sm text-warning">deploying</span>{/if}
-                {#if dep.created_by}<span class="text-sm text-muted-foreground">by {dep.created_by}</span>{/if}
+                {#if dep.created_by}<span class="hidden sm:inline text-sm text-muted-foreground">by {dep.created_by}</span>{/if}
               </span>
               <span class="font-mono text-[12px] truncate"><span class="nixie text-[12px] mr-1.5">{dep.id}</span><span class="hidden sm:inline">{shortImage(dep.image)}</span></span>
             </a>
@@ -862,12 +862,12 @@
     </div>
     <div class="riveted px-4 sm:px-5 py-2">
       {#if dash.backups.length}
-        <table class="w-full text-sm">
+        <table class="w-full text-sm table-fixed">
           <thead>
             <tr class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
               <th class="font-medium py-2 pr-3">Environment</th>
-              <th class="font-medium py-2 pr-3 text-right">Last good</th>
-              <th class="font-medium py-2 text-right">Size</th>
+              <th class="font-medium py-2 pr-3 text-right w-[5.5rem] hidden sm:table-cell">Last good</th>
+              <th class="font-medium py-2 text-right w-[4.5rem] sm:w-[7.5rem]">Size</th>
             </tr>
           </thead>
           <tbody class="[&>tr>td]:border-t [&>tr>td]:py-2.5">
@@ -876,16 +876,19 @@
                 <td class="pr-3">
                   <span class="flex items-center gap-2.5 min-w-0">
                     <span class="light {stale(b.last_good) ? 'light-failed' : 'light-live'} !w-2 !h-2"></span>
-                    <a href="#/apps/{b.app}/{b.environment}/backups" class="engraved text-[15px] truncate hover:text-brass">{b.app}/{b.environment}</a>
+                    <a href="#/apps/{b.app}/{b.environment}/backups" class="engraved text-[15px] truncate hover:text-brass" title="{b.app}/{b.environment}">{b.app}/{b.environment}</a>
+                  </span>
+                  <span class="sm:hidden block ml-[1.125rem] text-[12px] {stale(b.last_good) ? 'text-destructive font-medium' : 'text-muted-foreground'}">
+                    {b.last_good ? `last good ${timeAgo(b.last_good)}` : "never backed up"}
                   </span>
                 </td>
-                <td class="pr-3 text-right whitespace-nowrap {stale(b.last_good) ? 'text-destructive font-medium' : 'text-muted-foreground'}">
+                <td class="pr-3 text-right whitespace-nowrap hidden sm:table-cell {stale(b.last_good) ? 'text-destructive font-medium' : 'text-muted-foreground'}">
                   {b.last_good ? timeAgo(b.last_good) : "never"}
                 </td>
                 <td class="text-right tabular-nums text-muted-foreground whitespace-nowrap">
                   <span class="inline-flex items-center gap-2 justify-end">
                     {bytes(b.size)}
-                    <span class="hidden sm:block w-16 h-1.5 rounded-full bg-foreground/10">
+                    <span class="hidden sm:block w-12 h-1.5 rounded-full bg-foreground/10">
                       <span class="block h-full rounded-full bg-muted-foreground/70" style="width:{Math.max(3, (b.size / backupMax) * 100)}%"></span>
                     </span>
                   </span>
@@ -1011,9 +1014,9 @@
         {#if registry.recent_pushes?.length}
           <ul class="mt-3 border-t text-[13px]">
             {#each registry.recent_pushes.slice(0, 3) as p}
-              <li class="flex items-baseline justify-between gap-3 py-2 border-b last:border-0">
-                <span class="font-mono text-[12px] truncate">{p.repo}:{p.tag}</span>
-                <span class="text-muted-foreground whitespace-nowrap">{p.pushed_by} · {timeAgo(p.pushed_at)}</span>
+              <li class="flex flex-col sm:flex-row sm:items-baseline sm:justify-between gap-x-3 gap-y-0.5 py-2 border-b last:border-0">
+                <span class="font-mono text-[12px] truncate min-w-0">{p.repo}:{p.tag}</span>
+                <span class="text-muted-foreground truncate sm:shrink-0 sm:max-w-[50%]">{p.pushed_by} · {timeAgo(p.pushed_at)}</span>
               </li>
             {/each}
           </ul>

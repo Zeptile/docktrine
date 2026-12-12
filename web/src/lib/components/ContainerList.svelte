@@ -275,7 +275,7 @@
             <th class="font-medium pl-2 pr-3 pb-2 w-6"><span class="sr-only">State</span></th>
             <th class="font-medium pr-4 pb-2">Name</th>
             <th class="font-medium pr-4 pb-2 hidden md:table-cell">Image</th>
-            <th class="font-medium pr-4 pb-2">State</th>
+            <th class="font-medium pr-4 pb-2 hidden sm:table-cell">State</th>
             <th class="font-medium pr-4 pb-2 hidden lg:table-cell">Ports</th>
             {#if many && grouping !== "server"}<th class="font-medium pr-4 pb-2 hidden sm:table-cell">Node</th>{/if}
             {#if $can("containers.control") || $can("containers.shell")}<th class="pb-2"><span class="sr-only">Actions</span></th>{/if}
@@ -303,7 +303,7 @@
               {@const env = envOf(c)}
               <tr class="hover:bg-plate/50 [&>td]:border-b [&>td]:border-border/70 [&:last-child>td]:border-0 [&>td]:py-1.5">
                 <td class="pl-2 pr-3"><span class="light {lights[st]} block" title={c.status}></span></td>
-                <td class="pr-4 max-w-[18rem]">
+                <td class="pr-4 max-w-[11rem] sm:max-w-[18rem]">
                   <div class="font-medium truncate" title={name(c)}>{name(c)}</div>
                   <div class="text-[12px] text-muted-foreground truncate">
                     {#if env}
@@ -311,7 +311,8 @@
                         >{grouping === "owner" ? env : `${app}/${env}`}</a
                       >{#if service}, {service}{/if}
                     {:else if service}service {service}{:else}<span class="font-mono">{c.id.slice(0, 12)}</span>{/if}
-                    <span class="md:hidden font-mono">· {repo}:{tag}</span>
+                    <span class="hidden sm:inline md:hidden font-mono">· {repo}:{tag}</span>
+                    <span class="sm:hidden {tones[st]}">· {uptime(c)}</span>
                   </div>
                 </td>
                 <td class="pr-4 hidden md:table-cell max-w-[20rem]">
@@ -319,7 +320,7 @@
                     <span class="text-muted-foreground">{registry}</span>{repo}<span class="text-brass">:{tag}</span>
                   </div>
                 </td>
-                <td class="pr-4 whitespace-nowrap">
+                <td class="pr-4 whitespace-nowrap hidden sm:table-cell">
                   <div class="text-[13px] {tones[st]}">{uptime(c)}</div>
                   <div class="text-[12px] text-muted-foreground">
                     {#if health && health !== "none"}<span class={health === "unhealthy" ? "text-warning" : ""}>{health}</span
