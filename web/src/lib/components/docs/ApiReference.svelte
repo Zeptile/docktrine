@@ -178,7 +178,7 @@
       you can script. The examples below use this server's address.
     </p>
   </div>
-  <div class="grid md:grid-cols-2 gap-4 mt-6 max-w-[61rem]">
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-4 mt-6 max-w-[61rem]">
     <div class="riveted px-5 py-4">
       <h3 class="section-title mb-1">Authenticate</h3>
       <p class="text-sm text-muted-foreground">

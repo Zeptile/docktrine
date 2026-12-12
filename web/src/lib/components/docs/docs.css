@@ -12,14 +12,33 @@
   text-transform: uppercase;
   color: rgb(var(--brass));
 }
-.docs-side,
+/* Below lg the guide list is a panel that opens under its button, in the
+   flow of the page; it only follows the reader once it's a sidebar */
+.docs-side {
+  margin-bottom: 1.5rem;
+  padding: 0.5rem 0.5rem 1rem;
+  border: 1px solid rgb(var(--border));
+  border-radius: 6px;
+  background: rgb(var(--card));
+}
+@media (min-width: 1024px) {
+  .docs-side {
+    margin: 0;
+    padding: 0 0 2rem;
+    border: 0;
+    background: none;
+  }
+  .docs-side,
+  .docs-toc {
+    position: sticky;
+    top: 1rem;
+    align-self: start;
+    max-height: calc(100vh - 2rem);
+    overflow-y: auto;
+    scrollbar-width: thin;
+  }
+}
 .docs-toc {
-  position: sticky;
-  top: 1rem;
-  align-self: start;
-  max-height: calc(100vh - 2rem);
-  overflow-y: auto;
-  scrollbar-width: thin;
   padding-bottom: 2rem;
 }
 .docs-side h4,

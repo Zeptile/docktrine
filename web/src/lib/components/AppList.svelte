@@ -352,7 +352,7 @@
   {#if !error}<Loading label="Reading the gauges" />{/if}
 {:else if items.length === 0}
   <h1 class="page-title text-[2.25rem]">Nothing is deployed yet.</h1>
-  <div class="mt-8 grid md:grid-cols-2 gap-5 max-w-4xl">
+  <div class="mt-8 grid grid-cols-1 md:grid-cols-2 gap-5 max-w-4xl">
     {#if $can("apps.deploy")}
       <section class="riveted px-6 py-6">
         <h2 class="section-title">Launch from here</h2>
@@ -368,7 +368,7 @@
     <section class="riveted px-6 py-6 text-muted-foreground">
       <h2 class="section-title text-foreground">Deploy your own code</h2>
       <p class="text-sm mt-1.5">From a repository, with the CLI:</p>
-      <pre class="terminal rounded-md px-5 py-4 text-[13px] mt-3">docktrine init        <span class="opacity-60"># writes docktrine.yaml</span>
+      <pre class="terminal rounded-md px-5 py-4 text-[13px] mt-3 overflow-x-auto">docktrine init        <span class="opacity-60"># writes docktrine.yaml</span>
 docktrine deploy dev</pre>
       <p class="text-sm mt-3">It shows up here as soon as the first deploy starts.</p>
     </section>
