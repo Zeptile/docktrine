@@ -216,3 +216,43 @@ func TestKeyIsKept(t *testing.T) {
 		t.Errorf("key file: %v %v", fi.Mode(), err)
 	}
 }
+
+// syncRunner keeps the config each `wg syncconf` was given (the agent
+// removes the file once wg has it).
+type syncRunner struct {
+	fakeRunner
+	configs []string
+}
+
+func (s *syncRunner) Run(stdin []byte, name string, args ...string) (string, error) {
+	if name == "wg" && len(args) == 3 && args[0] == "syncconf" {
+		b, _ := os.ReadFile(args[2])
+		s.configs = append(s.configs, string(b))
+	}
+	return s.fakeRunner.Run(stdin, name, args...)
+}
+
+// A node has no listen port of its own: re-applying must keep the one the
+// interface has, or the gateway loses it until the next keepalive.
+func TestSyncPeersKeepsPort(t *testing.T) {
+	r := &syncRunner{fakeRunner: fakeRunner{answers: map[string]fakeAnswer{
+		"wg show wg0 listen-port": {out: "34120\n"},
+	}}}
+	a := &Agent{Run: r, Dir: t.TempDir()}
+	c := &wgnet.Config{Interface: wgnet.InterfaceConfig{Name: "wg0", Address: "10.88.0.16/16", MTU: 1420}}
+	if err := a.syncPeers(c, "cHJpdg=="); err != nil {
+		t.Fatal(err)
+	}
+	if len(r.configs) != 1 || !strings.Contains(r.configs[0], "ListenPort = 34120\n") {
+		t.Fatalf("node's port not kept: %q", r.configs)
+	}
+	// The gateway's own port wins, and isn't asked for
+	r.configs, r.calls = nil, nil
+	c.Interface.ListenPort = 51820
+	if err := a.syncPeers(c, "cHJpdg=="); err != nil {
+		t.Fatal(err)
+	}
+	if !strings.Contains(r.configs[0], "ListenPort = 51820\n") || r.ran("wg show") {
+		t.Fatalf("gateway: %q, calls %q", r.configs, r.calls)
+	}
+}

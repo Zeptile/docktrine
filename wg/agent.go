@@ -288,8 +288,18 @@ func (a *Agent) ensureInterface(name string) (string, error) {
 func (a *Agent) syncPeers(c *wgnet.Config, private string) error {
 	var b strings.Builder
 	b.WriteString("[Interface]\nPrivateKey = " + private + "\n")
-	if c.Interface.ListenPort != 0 {
-		b.WriteString("ListenPort = " + strconv.Itoa(c.Interface.ListenPort) + "\n")
+	port := c.Interface.ListenPort
+	if port == 0 {
+		// Members other than the gateway dial out from any port, but
+		// syncconf without one picks a new port on every apply, and the
+		// gateway would send to the old one until the next keepalive:
+		// keep the one the interface has
+		if out, err := a.Run.Run(nil, "wg", "show", c.Interface.Name, "listen-port"); err == nil {
+			port, _ = strconv.Atoi(strings.TrimSpace(out))
+		}
+	}
+	if port != 0 {
+		b.WriteString("ListenPort = " + strconv.Itoa(port) + "\n")
 	}
 	for _, p := range c.Peers {
 		b.WriteString("\n[Peer]\nPublicKey = " + p.PublicKey + "\n")

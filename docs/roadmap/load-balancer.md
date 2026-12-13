@@ -973,9 +973,21 @@ don't change.
   lists the member addresses (rewritten when members change) with
   `ProxyCommand docktrine-api net-dial %h %p`, a small command that joins
   its stdin and stdout to a connection through Docktrine's stack, over a
-  Unix socket only root in the container can open
-  (`/run/docktrine/net.sock`). The SSH client is unchanged, and nodes that
-  aren't on the network are untouched.
+  Unix socket only root in the container can open (`<data>/ssh/net.sock`,
+  next to the key, in a `0700` directory). The config
+  (`<data>/ssh/network_config`) lists the node addresses, then includes
+  `~/.ssh/config` and `/etc/ssh/ssh_config` under `Match all`, and the
+  wrapper passes it with `-F` only while a node is on the network, so an
+  install without one runs exactly the ssh it did. The SSH client is
+  unchanged, and nodes that aren't on the network are untouched.
+- **Joining:** Docktrine adds its own member (`.2`, the public key of the
+  key in the `network` row) once the gateway's member exists, and tells
+  the hub, which pushes its peer to the gateway at once. Its stack is
+  rebuilt only when its address or MTU changes, and its one peer is set
+  again only when its own config changes (the gateway's key, the
+  endpoint, the keepalive), not when nodes come and go. It resolves the
+  gateway's name itself (WireGuard's UAPI takes an address), at start and
+  as [Roaming](#roaming) says.
 - **Host keys:** `known_hosts` records keys per address, so moving a node
   copies its keys to the new address (`TrustHostKeys`), with no new trust
   on first use.
