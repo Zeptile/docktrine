@@ -134,6 +134,9 @@ type Manager struct {
 	// What the agent last warned about (a chain not applied yet)
 	warnings []string
 	wake     chan struct{}
+	// Called when the gateway's member or the network itself changed, so
+	// Docktrine's own member follows (userspace.Manager.Push)
+	onChange func()
 }
 
 // New returns a manager for the agent opts describes. A nil runtime gets
@@ -150,6 +153,16 @@ func New(db *database.DB, opts Options, runtime Runtime) *Manager {
 
 // SetEncrypt gives the manager what encrypts Docktrine's private key.
 func (m *Manager) SetEncrypt(encrypt func(string) ([]byte, error)) { m.encrypt = encrypt }
+
+// SetOnChange sets what's called when the gateway's member or the network
+// changes.
+func (m *Manager) SetOnChange(f func()) { m.onChange = f }
+
+func (m *Manager) changed() {
+	if m.onChange != nil {
+		m.onChange()
+	}
+}
 
 // CanRun reports why the agent can't be deployed from here, nil when it
 // can: Docktrine needs the gateway's Docker socket, which the installer
@@ -244,6 +257,7 @@ func (m *Manager) reconcile(ctx context.Context, n *wgnet.Network) error {
 			return fail(fmt.Errorf("adding the gateway: %w", err))
 		}
 		logger.Info("WireGuard: the gateway joined as " + gw.Address)
+		m.changed()
 	} else if gw.PublicKey != st.PublicKey {
 		// Its volume was lost and the agent made a new key. Nodes get the
 		// new one with their next config.
@@ -252,6 +266,7 @@ func (m *Manager) reconcile(ctx context.Context, n *wgnet.Network) error {
 			return fail(err)
 		}
 		gw.PublicKey = st.PublicKey
+		m.changed()
 	}
 
 	members, err := m.db.ListNetworkMembers()
@@ -540,6 +555,7 @@ func (m *Manager) Disable(ctx context.Context) error {
 	}
 	m.lastErr, m.warnings = "", nil
 	logger.Info("WireGuard: the network is off")
+	m.changed()
 	return nil
 }
 

@@ -212,11 +212,73 @@ databases), replicas and the scheduler's use of intermittent nodes
     if that fails; untested, since every test host had the device. Alpine's `iptables` is nft;
     `iptables-legacy` is a separate package.
 
-- [ ] **4. Docktrine on the network, unprivileged.** Userspace WireGuard in
+- [x] **4. Docktrine on the network, unprivileged.** Userspace WireGuard in
   the binary, joined as its own member, and a dialer that reaches member
   addresses. The Docker client and SSH use it for nodes that are on the
   network; others are untouched. Check that the container needs no new
   capabilities.
+
+  Notes (step 4):
+  - **New package `internal/wgnet/userspace`:** wireguard-go +
+    `tun/netstack` in the process (pinned
+    `golang.zx2c4.com/wireguard v0.0.0-20261024220952-b3bc704ef0ee`, gVisor
+    `v0.0.0-20250503011706-39ed1f5ac29c`; both `go 1.23.1`, so the go
+    directive stays 1.23.2 and the `golang:1.23-alpine` builder compiles
+    it; x/crypto, x/net, x/sys, x/text moved up with them). Its loop (30 s
+    and `Push()`) adds the `docktrine` member (.2, public key of the
+    network row's key) once the gateway's member exists, applies its
+    config through UAPI, re-resolves the gateway's name (stale after 3
+    min, then every 5), and takes the stack down when the network is off.
+    `Dial(ctx, "ip:port")` and `Contains(ip)` for Go code; `Status()`
+    (address, endpoint, last handshake, last error) isn't on any surface
+    yet: step 8's Network page can show it.
+  - **SSH:** `net-dial` is `docktrine-api net-dial [--socket p] host port`
+    (handled before the database opens), over `<data>/ssh/net.sock`
+    (`0600`, in the `0700` ssh dir), **not** `/run/docktrine` as the design
+    said: design updated. `docker.SetNetworkHosts` writes
+    `<data>/ssh/network_config` (member node addresses → ProxyCommand,
+    then `Match all` + `Include ~/.ssh/config` + `/etc/ssh/ssh_config`)
+    and adds `-F` to the wrapper only while a node is on the network; with
+    none the wrapper is byte for byte what it was. The Docker client, the
+    docker CLI and compose all go through it (they run the wrapper).
+    `tcp://` hosts on member addresses aren't routed through the stack
+    (nodes use ssh); add `client.WithDialContext(wgSelf.Dial)` if one
+    ever needs it.
+  - The hub got `SetOnChange` (called when the gateway's member is added
+    or rekeyed and after disable); Docktrine's manager calls the hub's
+    `Push` after joining, so the gateway gets `.2` within a second.
+  - **Fixed in the step 3 agent:** a node's config has no listen port, and
+    `wg syncconf` without `ListenPort` picks a **new random port on every
+    apply** (the daemon's 30 s re-apply), so the gateway sent to a dead
+    port until the node's next keepalive: one SSH dial in every 30 s
+    timed out. `syncPeers` now keeps the interface's current port when
+    the config has none (test `TestSyncPeersKeepsPort`).
+  - **Tested for real:** the real image (built with the Go 1.23 builder)
+    in a `docker:dind` gateway, unprivileged (`CapAdd=[]`, no devices,
+    CapEff `a80425fb`, Docker's default set, no NET_ADMIN); a second dind
+    as the node with sshd and the agent (member row added with sqlite,
+    config from the node golden file). Docktrine joined as .2 in the same
+    second the gateway did, handshake by hairpin to the gateway's
+    endpoint; `GET /api/containers?server=wgnode` (host
+    `ssh://root@10.88.0.16`) answered in 0.13 to 0.15 s; 30 `net-dial`s
+    in a row 0.07 to 0.11 s; `docker -H ssh://root@10.88.0.16 ps` through
+    the wrapper; `ssh -G` showed the ProxyCommand only for the member
+    address; a Docktrine restart rejoined as the same member; deleting
+    the node's member put the wrapper back; `DELETE /api/network` took
+    the stack down. Unit tests run two userspace stacks against each
+    other on loopback (join, dial, the socket, hosts, off, re-resolving).
+  - **For step 5:** join/move must call `TrustHostKeys` for the private
+    address (I appended the node's key to `known_hosts` by hand), and the
+    member row must exist before the server's host switches to it, or ssh
+    goes direct and hangs (nothing routes 10.88/16 in the container).
+    `joins.go`'s `net.DialTimeout` reachability checks to a node's SSH
+    port don't go through the stack: use `wgSelf.Dial` for member
+    addresses. Call the hub's and Docktrine's `Push()` after adding a
+    node so ssh sees it without waiting 30 s.
+  - **Traps:** `docker exec docktrine ssh …` doesn't use the wrapper (its
+    PATH is set only in Docktrine's process): use
+    `/app/data/ssh/bin/ssh`, or it dials the private address directly and
+    hangs. `ssh -G` prints the ProxyCommand with `%h %p` unexpanded.
 
 - [ ] **5. Node join over WireGuard.** `install-node.sh` (and `docktrine
   nodes join`) add the WireGuard step: the node dials out to the gateway

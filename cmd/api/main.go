@@ -29,6 +29,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/selfupdate"
 	"github.com/Zeptile/docktrine/internal/version"
 	"github.com/Zeptile/docktrine/internal/wgnet/hub"
+	"github.com/Zeptile/docktrine/internal/wgnet/userspace"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/swagger"
 	_ "github.com/mattn/go-sqlite3"
@@ -42,6 +43,13 @@ import (
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version") {
 		fmt.Println(version.String())
+		return
+	}
+	// ssh's ProxyCommand for nodes on the WireGuard network: joins stdin
+	// and stdout to a connection through Docktrine's userspace stack.
+	// Before the database: the server holds it, this only needs the socket
+	if len(os.Args) > 1 && os.Args[1] == "net-dial" {
+		netDial(os.Args[2:])
 		return
 	}
 
@@ -196,6 +204,24 @@ func main() {
 	wgHub := hub.New(db, hub.OptionsFromEnv(), nil)
 	wgHub.SetEncrypt(box.Encrypt)
 	go wgHub.Run(context.Background())
+
+	// Docktrine's own member (.2): userspace WireGuard in this process, no
+	// privileges. ssh reaches nodes on the network through it with
+	// net-dial; others are untouched. Nothing runs while the network is off.
+	netSocket := userspace.SocketPath(database.DataPath())
+	proxyCommand, err := netDialCommand(netSocket)
+	if err != nil {
+		logger.Fatal(err, "Failed to find Docktrine's own binary")
+	}
+	wgSelf := userspace.New(db, box.Decrypt, userspace.Options{
+		Joined: wgHub.Push,
+		SetHosts: func(hosts []string) error {
+			return docker.SetNetworkHosts(hosts, proxyCommand)
+		},
+	})
+	wgHub.SetOnChange(wgSelf.Push)
+	go wgSelf.Run(context.Background())
+	go wgSelf.LogServe(context.Background(), netSocket)
 
 	// Bodies stream in, so registry uploads of any size go straight to
 	// disk; LimitBody keeps everything else to what it always was
