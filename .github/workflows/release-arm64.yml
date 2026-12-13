@@ -5,8 +5,8 @@ name: Release arm64
 #   gh workflow run release-arm64.yml -f tag=v0.4.0
 # Every image tag that points at the release (v0.4.0, 0.4.0, 0.4, latest)
 # is moved to the new multi-arch image; tags that have since moved on to a
-# newer release are left alone. The same is done for docktrine-lb (lb/),
-# which is skipped for releases made before it existed. See
+# newer release are left alone. The same is done for docktrine-lb (lb/)
+# and docktrine-wg (wg/), each skipped for releases made before it existed. See
 # docs/releasing.md.
 on:
   workflow_dispatch:
@@ -35,11 +35,18 @@ jobs:
           - suffix: ""
             title: docktrine
             context: .
+            file: Dockerfile
             cache: arm64
           - suffix: -lb
             title: docktrine-lb
             context: lb
+            file: lb/Dockerfile
             cache: arm64-lb
+          - suffix: -wg
+            title: docktrine-wg
+            context: .
+            file: wg/Dockerfile
+            cache: arm64-wg
     steps:
       - name: Check the tag
         run: |
@@ -64,8 +71,8 @@ jobs:
           image="ghcr.io/${GITHUB_REPOSITORY,,}${SUFFIX}"
           digest=$(docker buildx imagetools inspect "$image:$TAG" --format '{{json .Manifest}}' | jq -r .digest || true)
           if [ -z "$digest" ] || [ "$digest" = null ]; then
-            if [ -n "$SUFFIX" ] && [ ! -f "${{ matrix.context }}/Dockerfile" ]; then
-              echo "::notice::$TAG has no ${{ matrix.context }}/Dockerfile, so no $image image; skipping"
+            if [ -n "$SUFFIX" ] && [ ! -f "${{ matrix.file }}" ]; then
+              echo "::notice::$TAG has no ${{ matrix.file }}, so no $image image; skipping"
               echo "skip=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -111,6 +118,7 @@ jobs:
         uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           platforms: linux/arm64
           labels: ${{ steps.meta.outputs.labels }}
           outputs: type=image,name=${{ steps.release.outputs.image }},push-by-digest=true,name-canonical=true,push=true

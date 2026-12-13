@@ -2180,6 +2180,79 @@ const docTemplate = `{
                 }
             }
         },
+        "/network": {
+            "get": {
+                "description": "enabled is false and the rest empty while the network is off.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "The WireGuard network, its members and the gateway's agent",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkView"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Starts docktrine-wg on the gateway, checks the CIDR against\nthe networks the gateway reaches, and makes the gateway the\nnetwork's hub. The gateway's UDP port must then be opened\n(firewall lists the commands). Only endpoint is required.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Turn the WireGuard network on",
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/hub.EnableResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "delete": {
+                "description": "Only with no nodes on it: removes the gateway's interface,\nfirewall chains and docktrine-wg container.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Turn the WireGuard network off",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/nodes": {
             "get": {
                 "description": "Get a list of all nodes, the compute machines apps run on",
@@ -3647,6 +3720,8 @@ const docTemplate = `{
                 "dashboard.view",
                 "docktrine.update",
                 "routes.manage",
+                "network.view",
+                "network.manage",
                 "network.route"
             ],
             "x-enum-varnames": [
@@ -3673,6 +3748,8 @@ const docTemplate = `{
                 "DashboardView",
                 "DocktrineUpdate",
                 "RoutesManage",
+                "NetworkView",
+                "NetworkManage",
                 "NetworkRoute"
             ]
         },
@@ -5375,6 +5452,75 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.NetworkMember": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "intermittent": {
+                    "type": "boolean"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "last_handshake_at": {
+                    "type": "string"
+                },
+                "mtu": {
+                    "type": "integer"
+                },
+                "rx_bytes": {
+                    "type": "integer"
+                },
+                "server": {
+                    "description": "The node's name; \"\" for the gateway and Docktrine",
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tx_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.NetworkView": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "firewall": {
+                    "description": "What opens the gateway's UDP port, for ufw and firewalld",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "hub": {
+                    "$ref": "#/definitions/hub.Hub"
+                },
+                "members": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.NetworkMember"
+                    }
+                },
+                "network": {
+                    "$ref": "#/definitions/wgnet.Network"
+                }
+            }
+        },
         "handlers.RegistryTag": {
             "type": "object",
             "properties": {
@@ -5840,6 +5986,66 @@ const docTemplate = `{
                 },
                 "username": {
                     "type": "string"
+                }
+            }
+        },
+        "hub.EnableResult": {
+            "type": "object",
+            "properties": {
+                "firewall": {
+                    "description": "Commands that open the UDP port on the gateway's firewall, which\nDocktrine's container can't change",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "network": {
+                    "$ref": "#/definitions/wgnet.Network"
+                },
+                "warnings": {
+                    "description": "Worth telling the user: an endpoint that's an IP, say",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "hub.Hub": {
+            "type": "object",
+            "properties": {
+                "container": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "in_sync": {
+                    "description": "Whether the gateway runs the config the database renders",
+                    "type": "boolean"
+                },
+                "listen_port": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "description": "kernel or wireguard-go; \"\" when there's no interface",
+                    "type": "string"
+                },
+                "state": {
+                    "description": "running, exited, ...; missing when there's no container",
+                    "type": "string"
+                },
+                "want_image": {
+                    "type": "string"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -6864,6 +7070,36 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "wgnet.Network": {
+            "type": "object",
+            "properties": {
+                "cidr": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "endpoint": {
+                    "description": "The gateway's public name (an IP is accepted, with a warning)",
+                    "type": "string"
+                },
+                "keepalive": {
+                    "type": "integer"
+                },
+                "listen_port": {
+                    "type": "integer"
+                },
+                "mtu": {
+                    "type": "integer"
+                },
+                "updated_at": {
                     "type": "string"
                 }
             }

@@ -28,6 +28,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/selfupdate"
 	"github.com/Zeptile/docktrine/internal/version"
+	"github.com/Zeptile/docktrine/internal/wgnet/hub"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/swagger"
 	_ "github.com/mattn/go-sqlite3"
@@ -190,6 +191,12 @@ func main() {
 		}
 	}()
 
+	// The WireGuard network's hub: docktrine-wg on the gateway. Does
+	// nothing, not even a Docker call, until the network is turned on.
+	wgHub := hub.New(db, hub.OptionsFromEnv(), nil)
+	wgHub.SetEncrypt(box.Encrypt)
+	go wgHub.Run(context.Background())
+
 	// Bodies stream in, so registry uploads of any size go straight to
 	// disk; LimitBody keeps everything else to what it always was
 	app := fiber.New(fiber.Config{StreamRequestBody: true, BodyLimit: middleware.BodyLimit})
@@ -221,6 +228,7 @@ func main() {
 	handler := handlers.NewHandler(db, deployer, box)
 	handler.SetRegistry(builtin)
 	handler.SetLoadBalancer(lbGateway)
+	handler.SetNetwork(wgHub)
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
 	handler.StartShellJanitor(context.Background())
 	handler.StartAuditRetention(context.Background())
@@ -422,6 +430,11 @@ func main() {
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)
 	// Each kind of alert is filtered by the permission it needs
 	api.Get("/alerts", handler.ListAlerts)
+	// The WireGuard network
+	network := api.Group("/network")
+	network.Get("/", need(access.NetworkView), handler.GetNetwork)
+	network.Post("/", act("network.enable", ""), need(access.NetworkManage), handler.EnableNetwork)
+	network.Delete("/", act("network.disable", ""), need(access.NetworkManage), handler.DisableNetwork)
 	lbAPI := api.Group("/lb")
 	lbAPI.Get("/status", manageRoutes, handler.LBStatus)
 	lbAPI.Get("/history", manageRoutes, handler.LBHistory)

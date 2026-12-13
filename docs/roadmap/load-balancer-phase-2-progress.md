@@ -142,13 +142,75 @@ databases), replicas and the scheduler's use of intermittent nodes
     created). Trap: a privileged container's `ip link add … type
     wireguard` autoloads the host's `wireguard` module, no sudo needed.
 
-- [ ] **3. The agent and the gateway's hub.** The `docktrine-wg` image
+- [x] **3. The agent and the gateway's hub.** The `docktrine-wg` image
   (`wg/`, a release workflow next to `docktrine-lb`, a smoke test), running
   on the gateway as the design says, the forward rule, the `network.view`
   and `network.manage` permissions, the reconcile loop that pushes peers
   and reads back handshakes and endpoints, the firewall rule for the UDP port (installer
   for fresh installs; documented for upgrades), and `docktrine network
   status` plus the API and MCP read tools. Off until turned on.
+
+  Notes (step 3):
+  - **The agent** is Go in `wg/` (package main, in the root module so it
+    imports `internal/wgnet`'s `Config`); the image builds from the repo
+    root with `-f wg/Dockerfile` (alpine + `wg`, `ip`, both iptables,
+    wireguard-go). Commands: `run` (daemon), `apply`, `status`, `down`,
+    `overlaps <cidr>`, `version`. It shells out to `ip`/`wg`/`iptables`
+    (no wgctrl, no new Go modules). `wg syncconf` sets peers, so unchanged
+    peers keep sessions; chains are checked with `iptables -C` + a rule
+    count and only refilled on drift. The daemon re-applies its saved
+    config every 30 s (`DOCKTRINE_WG_INTERVAL`), so the agent repairs
+    hand changes itself; Docktrine's loop only compares hashes. A flock in
+    the state dir keeps the daemon and `docker exec` apart.
+    `wg/smoke-test.sh` (CI job `wg`, after `sudo modprobe wireguard`).
+  - **The hub** is `internal/wgnet/hub` (like `internal/lb/gateway`):
+    `Enable` (validate, start the agent, refuse a CIDR clash via
+    `overlaps`, make Docktrine's key, store, apply; undoes everything on
+    failure), `Disable` (refused while nodes are members; `down`, remove
+    the container, keep the volume, `DeleteNetwork`), `Reconcile` (every
+    30 s and on `Push()`; adds the gateway member from the agent's key,
+    re-applies on a hash mismatch or a missing interface, writes
+    handshakes/endpoints/traffic back with `SetNetworkMemberSeen`),
+    `Status`. With no network row it makes no Docker call. Step 4/5 should
+    call `Push()` after adding a member. New DB helpers:
+    `SetNetworkMemberPublicKey` (the gateway's key after a lost volume,
+    trusted since it's our own socket) and `DeleteNetwork`.
+  - **Surfaces:** `GET/POST/DELETE /api/network` (audited as
+    `network.enable`/`network.disable`), `docktrine network
+    [status|enable|disable]`, MCP `list_network`. The API never returns
+    public keys or config hashes (MCP gets the same view).
+    `network.view` (deployers, admins) and `network.manage` (admins), both
+    global-only, in a new "Network" group. The installer's opt-in
+    `--wireguard` / `--wireguard-port` opens the UDP port in ufw/firewalld
+    on fresh installs and prints how to turn the network on; `network
+    enable` prints the commands for upgrades. Release workflows got a
+    `file:` per matrix entry (`release-arm64` skips on a missing
+    `matrix.file`). The design is updated (agent commands and its own
+    loop, forwarding, turning it off, the installer flag).
+  - **Tested for real:** the real Docktrine image and the agent in a
+    privileged `docker:dind` gateway (its namespace is the "host"): enable
+    (wg0 kernel at .1, chain first in FORWARD), a clashing CIDR refused
+    with nothing left behind, a node agent outside the gateway (member row
+    added by hand with sqlite) whose peer the loop pushed within 15 s and
+    whose handshake/endpoint/traffic came back, the agent container
+    removed (tunnel stayed up, Docktrine recreated it in 24 s), `wg0`
+    deleted (back in 26 s), a Docktrine restart, MCP `list_network`,
+    disable refused with a node then done (wg0 and chains gone, key
+    volume kept, same key on re-enable). The installer's ufw step ran in an
+    Ubuntu container with real ufw (functions sourced, not a full install).
+  - **Not done, for later steps:** `rotate` (step 8); `PATCH /api/network`
+    and members' endpoints (not needed yet); nodes' firewall chains are
+    rendered and the smoke test applies them, but nothing deploys the agent
+    on a node (step 5). `network-hub` alert (step 8): the hub's last error
+    is in `GET /api/network`'s `hub.error` and logged.
+  - **Traps:** containers can't write `/proc/sys` (ip_forward): Docker
+    sets it on the gateway, and `apply` fails with the `sysctl` command
+    otherwise. Nested Docker in dind needs `--dns 1.1.1.1` to pull.
+    Deleting a server with the `sqlite3` CLI doesn't cascade (foreign keys
+    are off per connection); go through Docktrine. The agent's container
+    asks for `/dev/net/tun` (for wireguard-go) and is recreated without it
+    if that fails; untested, since every test host had the device. Alpine's `iptables` is nft;
+    `iptables-legacy` is a separate package.
 
 - [ ] **4. Docktrine on the network, unprivileged.** Userspace WireGuard in
   the binary, joined as its own member, and a dialer that reaches member

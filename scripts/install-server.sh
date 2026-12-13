@@ -59,6 +59,13 @@ Options:
                       ports are free; turn it on later on the Routes page
   --no-firewall       Leave ufw and firewalld alone (by default, ports 80
                       and 443 are opened in them for the load balancer)
+  --wireguard         Open UDP 51820 in ufw or firewalld for Docktrine's
+                      private WireGuard network, which nodes dial in to.
+                      Turn the network on afterwards with: docktrine
+                      network enable --endpoint <this machine's public name>
+  --wireguard-port PORT
+                      The same, with another UDP port (give it to network
+                      enable as --port)
   --with-npm          Route app hostnames through Nginx Proxy Manager
                       instead of the load balancer
   --npm-url URL       Nginx Proxy Manager's admin API as Docktrine reaches it,
@@ -81,10 +88,11 @@ Options:
   -y, --yes           Don't ask questions or for confirmation
   -h, --help          Show this help
 
---url, --registry, --port, --public, --listen, --proxy-network, --no-lb and
---no-firewall only apply to a new install: an upgrade never turns the load
-balancer on. The NPM options also set up NPM on an existing install that
-doesn't have it yet. Later, change them in <dir>/.env or
+--url, --registry, --port, --public, --listen, --proxy-network, --no-lb,
+--no-firewall and --wireguard only apply to a new install: an upgrade never
+turns the load balancer on, and `docktrine network enable` prints the
+firewall command to run on an upgraded gateway. The NPM options also set up
+NPM on an existing install that doesn't have it yet. Later, change them in <dir>/.env or
 <dir>/docker-compose.yml and run: docker compose up -d
 EOF
 }
@@ -279,6 +287,7 @@ parse_args() {
 	PROXY_CONTAINER="" PROXY_KIND="" PROXY_NETWORKS=""
 	NPM_URL="" NPM_EMAIL="" NPM_PASSWORD="${DOCKTRINE_NPM_PASSWORD:-}" LE_EMAIL="" NPM_SETUP=0
 	NO_NPM=0 LB_SETUP=1 NO_FIREWALL=0 ROUTER="" PORTS_BUSY="" FIREWALL=""
+	WG_PORT=""
 	VERSION="" UPGRADE=0 FORCE=0
 	IMAGE_REPO=""
 	AUTO_UPDATE="" AUTO=0 UNATTENDED=0 UPDATE_BY="nightly update"
@@ -305,6 +314,8 @@ parse_args() {
 		--with-npm) NPM_SETUP=1; shift ;;
 		--no-lb) LB_SETUP=0; shift ;;
 		--no-firewall) NO_FIREWALL=1; shift ;;
+		--wireguard) WG_PORT="${WG_PORT:-51820}"; shift ;;
+		--wireguard-port) WG_PORT="${2:-}"; shift 2 || shift ;;
 		--letsencrypt-email) LE_EMAIL="${2:-}"; shift 2 || shift ;;
 		--letsencrypt-email=*) LE_EMAIL="${1#*=}"; shift ;;
 		--no-npm) NO_NPM=1; shift ;;
@@ -352,6 +363,12 @@ parse_args() {
 		*[!0-9]* | "") die "--port must be a number: $PORT" ;;
 		esac
 		[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "--port must be between 1 and 65535: $PORT"
+	fi
+	if [ -n "$WG_PORT" ]; then
+		case "$WG_PORT" in
+		*[!0-9]*) die "--wireguard-port must be a number: $WG_PORT" ;;
+		esac
+		[ "$WG_PORT" -ge 1 ] && [ "$WG_PORT" -le 65535 ] || die "--wireguard-port must be between 1 and 65535: $WG_PORT"
 	fi
 	if [ -n "$LISTEN_ARG" ]; then
 		[ -z "$PORT" ] && [ "$PUBLIC" -eq 0 ] || die "--listen already says the address and port: leave out --port and --public."
@@ -815,6 +832,7 @@ ask_settings() {
 	else
 		choose_proxy_network
 		ask_npm "$PROXY_NETWORK"
+		[ -z "$WG_PORT" ] || detect_firewall
 	fi
 
 	[ "$ASSUME_YES" -eq 0 ] && have_tty || return 0
@@ -897,6 +915,9 @@ show_plan() {
 			if [ -n "$FIREWALL" ]; then
 				printf '  • allow TCP 80 and 443 and UDP 443 (HTTP/3) in %s\n' "$FIREWALL"
 			fi
+		fi
+		if [ -n "$WG_PORT" ] && [ -n "$FIREWALL" ]; then
+			printf '  • allow UDP %s in %s, for the private WireGuard network\n' "$WG_PORT" "$FIREWALL"
 		fi
 		;;
 	keep)
@@ -1027,6 +1048,25 @@ setup_firewall() {
 		warn "Some $FIREWALL rules for ports 80 and 443 couldn't be added: see $LOG_FILE"
 	else
 		ok "Allowed TCP 80 and 443 and UDP 443 in $FIREWALL"
+	fi
+}
+
+# setup_wg_firewall: opens the WireGuard network's UDP port (--wireguard),
+# which the gateway's docktrine-wg listens on once the network is on
+setup_wg_firewall() {
+	[ -n "$WG_PORT" ] && [ -n "$FIREWALL" ] || return 0
+	local failed=0
+	case "$FIREWALL" in
+	ufw) ufw allow "$WG_PORT/udp" comment 'docktrine-wg' >>"$LOG_FILE" 2>&1 || failed=1 ;;
+	firewalld)
+		firewall-cmd --permanent --add-port="$WG_PORT/udp" >>"$LOG_FILE" 2>&1 || failed=1
+		firewall-cmd --reload >>"$LOG_FILE" 2>&1 || failed=1
+		;;
+	esac
+	if [ "$failed" -eq 1 ]; then
+		warn "The $FIREWALL rule for UDP $WG_PORT couldn't be added: see $LOG_FILE"
+	else
+		ok "Allowed UDP $WG_PORT in $FIREWALL, for the WireGuard network"
 	fi
 }
 
@@ -1507,6 +1547,7 @@ install() {
 	pull_image "$TARGET_IMAGE"
 	write_files
 	[ "$ROUTER" != lb ] || setup_firewall
+	setup_wg_firewall
 	if ! start; then
 		show_logs
 		die "Docktrine didn't become healthy." \
@@ -1919,6 +1960,7 @@ finish() {
 		else
 			proxy_help "$listen" "$port" "$url"
 		fi
+		[ -z "$WG_PORT" ] || wg_help
 		if [ -z "$url" ]; then
 			printf '\n'
 			warn "Set DOCKTRINE_URL in $INSTALL_DIR/.env to the address people will use, then run"
@@ -1982,6 +2024,18 @@ lb_help() {
 	if [ -z "$FIREWALL" ]; then
 		printf '  If a firewall in front of this machine filters traffic, open TCP 80 and 443\n'
 		printf '  and UDP 443 in it.\n'
+	fi
+}
+
+# wg_help: turning the WireGuard network on, after --wireguard
+wg_help() {
+	local port_arg=""
+	[ "$WG_PORT" = 51820 ] || port_arg=" --port $WG_PORT"
+	printf '\n%sThe private network%s\n' "$BOLD" "$RESET"
+	printf '  Point a DNS name (e.g. wg.example.com) at this machine, then turn it on:\n'
+	printf '    docktrine network enable --endpoint wg.example.com%s\n' "$port_arg"
+	if [ -z "$FIREWALL" ]; then
+		printf '  If a firewall in front of this machine filters traffic, open UDP %s in it.\n' "$WG_PORT"
 	fi
 }
 

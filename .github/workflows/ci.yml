@@ -44,7 +44,7 @@ jobs:
       - name: Syntax-check shell scripts
         run: |
           shopt -s nullglob
-          for f in scripts/*.sh build.sh docker-entrypoint.sh lb/*.sh; do
+          for f in scripts/*.sh build.sh docker-entrypoint.sh lb/*.sh wg/*.sh; do
             echo "bash -n $f"
             bash -n "$f"
           done
@@ -90,3 +90,26 @@ jobs:
           go-version-file: go.mod
       # The instance manager against the image, with Pebble
       - run: lb/test-gateway.sh docktrine-lb:ci
+
+  # The WireGuard agent (wg/), built and put through its smoke test
+  wg:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: docker/setup-buildx-action@v3
+      - name: Build docktrine-wg
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: wg/Dockerfile
+          platforms: linux/amd64
+          load: true
+          tags: docktrine-wg:ci
+          build-args: |
+            VERSION=ci-${{ github.sha }}
+            COMMIT=${{ github.sha }}
+          cache-from: type=gha,scope=wg
+          cache-to: type=gha,scope=wg,mode=max
+      # Containers can't load kernel modules
+      - run: sudo modprobe wireguard
+      - run: wg/smoke-test.sh docktrine-wg:ci
