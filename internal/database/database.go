@@ -168,6 +168,7 @@ func (db *DB) createTables() error {
 		samplesTable,
 		samplesIndex,
 		lbTables,
+		networkTables,
 	}
 
 	for _, query := range queries {
