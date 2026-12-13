@@ -34,6 +34,11 @@ questions. Flesh them out into a design when the milestone starts.
 - **Same model as apps.** A new resource is created, configured, deployed,
   backed up and destroyed the way an environment is, from the UI, the CLI,
   the API and MCP.
+- **One entry in the UI's navigation.** A new resource's page is one item
+  in `web/src/lib/nav.ts`, in its group: Jobs under Compute, the private
+  Network under Infrastructure, Sites under Traffic, Databases and Storage
+  under Data. The header, its More menu, the phone menu and Go to (⌘K) all
+  read that list.
 - **Automatic wiring.** Docktrine already knows the apps, nodes, ports and
   hostnames. New features read that instead of asking for it again.
 - **Nodes over SSH, no agents where possible.** If a milestone does need
