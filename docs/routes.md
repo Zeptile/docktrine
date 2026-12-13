@@ -61,8 +61,10 @@ The **Migrate from NPM** screen (from the Routes page) walks through it:
    encrypted, so nothing changes yet.
 2. **Import NPM's proxy hosts.** The ones that aren't Docktrine apps become
    imported routes, switched off. Hosts with advanced nginx configuration,
-   custom locations, access lists or HTTPS upstreams can't be translated:
-   they stay on NPM until someone makes a route for them by hand.
+   custom locations, access lists, HTTPS upstreams or a container name as
+   the destination (which the load balancer, on the host's network, can't
+   resolve) can't be translated: they stay on NPM until someone makes a
+   route for them by hand.
    Certificates aren't copied; Caddy gets new ones as hostnames move.
 3. **Move hostnames, a few at a time.** Moving one gives it a route on the
    load balancer from the next connection. An app's hostname moves through

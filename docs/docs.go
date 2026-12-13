@@ -15,6 +15,37 @@ const docTemplate = `{
     "host": "{{.Host}}",
     "basePath": "{{.BasePath}}",
     "paths": {
+        "/alerts": {
+            "get": {
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes) need routes.manage; others get none of them.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Open alerts, and recently resolved ones with resolved=true",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Include resolved alerts",
+                        "name": "resolved",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/database.Alert"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/apps": {
             "get": {
                 "description": "Every deployed environment with its latest deployment",
@@ -1838,6 +1869,262 @@ const docTemplate = `{
                 }
             }
         },
+        "/lb/certificates": {
+            "get": {
+                "description": "Served is the last check (every 10 minutes); check=true\nchecks every hostname now.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Uploaded certificates and what each hostname is served",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Check now",
+                        "name": "check",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.CertificatesView"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "For routes with tls certificate:\u003cid\u003e, or as the default\ncertificate (default_certificate_id in the settings). The\nkey is stored encrypted and never returned.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Upload a certificate and its key",
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/lb.Certificate"
+                        }
+                    }
+                }
+            }
+        },
+        "/lb/certificates/{id}": {
+            "delete": {
+                "description": "Refused while a route uses it. Deleting the default\ncertificate leaves no default.",
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Delete an uploaded certificate",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Certificate ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/lb/history": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "The configs loaded into the load balancer, newest first",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "How many",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/database.LBConfigVersion"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/lb/history/{id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "One config version, with the config",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Version",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.LBConfigVersion"
+                        }
+                    }
+                }
+            }
+        },
+        "/lb/import": {
+            "post": {
+                "description": "GET is the preview. POST creates disabled imported routes\n(with dry_run, only says which).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Preview or run the import of NPM's proxy hosts",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.ImportPlan"
+                        }
+                    }
+                }
+            }
+        },
+        "/lb/resume": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Unpin the load balancer and load what the routes render",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gateway.Status"
+                        }
+                    }
+                }
+            }
+        },
+        "/lb/revert/{id}": {
+            "post": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Load an older config and pin the load balancer to it",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Version",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.LBConfigVersion"
+                        }
+                    }
+                }
+            }
+        },
+        "/lb/settings": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "The load balancer's settings",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/lb.Settings"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "Fields left out keep their value. Setting npm_http and\nnpm_https starts the migration; router lb sends new deploys\nthrough the load balancer.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Change the load balancer's settings",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/lb.Settings"
+                        }
+                    }
+                }
+            }
+        },
+        "/lb/status": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "The load balancer's status",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gateway.Status"
+                        }
+                    }
+                }
+            }
+        },
         "/me": {
             "get": {
                 "description": "The user (if any) and role behind this request",
@@ -2490,6 +2777,167 @@ const docTemplate = `{
                 }
             }
         },
+        "/routes": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "List load balancer routes",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.RouteView"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "POST creates, PUT /routes/{id} replaces. Basic auth users\ntake a password (hashed on save); one sent without keeps its\nold one. With dry_run, nothing changes: the reply is the plan.\nWithout enabled, a new route is on and a replaced one keeps\nits state.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Create or change a custom route",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.RoutePlan"
+                        }
+                    }
+                }
+            }
+        },
+        "/routes/move": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Move a hostname between NPM and the load balancer",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.Move"
+                        }
+                    }
+                }
+            }
+        },
+        "/routes/test": {
+            "post": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Which route a URL would hit, and why",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.TestResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/routes/{id}": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Get a load balancer route",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RouteView"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Delete a custom or imported route",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "When given, must be the route's name",
+                        "name": "confirm",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.RoutePlan"
+                        }
+                    }
+                }
+            }
+        },
         "/stacks/inspect": {
             "post": {
                 "description": "Read a compose stack, from a public Git repository or pasted compose text, to fill in the launch form: its services, ports and the variables it reads",
@@ -2553,6 +3001,26 @@ const docTemplate = `{
                     "409": {
                         "description": "Conflict",
                         "schema": {}
+                    }
+                }
+            }
+        },
+        "/system/update/check": {
+            "post": {
+                "description": "Like GET /system/update, but looks at the releases on GitHub now instead of reusing the last look, which is otherwise kept for 6 hours. Needs docktrine.update.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Check for Docktrine updates now",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/selfupdate.Overview"
+                        }
                     }
                 }
             }
@@ -3089,7 +3557,7 @@ const docTemplate = `{
         },
         "/version": {
             "get": {
-                "description": "The server's version and commit, and the oldest CLI release that still works with it. Needs no API key.",
+                "description": "The server's version, the commit it was built from and that commit's date, and the oldest CLI release that still works with it. Needs no API key.",
                 "produces": [
                     "application/json"
                 ],
@@ -3177,7 +3645,9 @@ const docTemplate = `{
                 "audit.view",
                 "import.run",
                 "dashboard.view",
-                "docktrine.update"
+                "docktrine.update",
+                "routes.manage",
+                "network.route"
             ],
             "x-enum-varnames": [
                 "AppsView",
@@ -3201,7 +3671,9 @@ const docTemplate = `{
                 "AuditView",
                 "ImportRun",
                 "DashboardView",
-                "DocktrineUpdate"
+                "DocktrineUpdate",
+                "RoutesManage",
+                "NetworkRoute"
             ]
         },
         "access.Scope": {
@@ -3375,6 +3847,35 @@ const docTemplate = `{
                 },
                 "value": {
                     "description": "A starting value; empty means leave it to the person, or the default",
+                    "type": "string"
+                }
+            }
+        },
+        "database.Alert": {
+            "type": "object",
+            "properties": {
+                "first_seen": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "last_seen": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "resolved_at": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "subject": {
                     "type": "string"
                 }
             }
@@ -3641,6 +4142,68 @@ const docTemplate = `{
                 },
                 "update": {
                     "type": "boolean"
+                }
+            }
+        },
+        "database.LBConfigVersion": {
+            "type": "object",
+            "properties": {
+                "accepted": {
+                    "description": "nil until the instance answered",
+                    "type": "boolean"
+                },
+                "cause": {
+                    "type": "string"
+                },
+                "config_json": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "hash": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "instance_id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "database.LBInstance": {
+            "type": "object",
+            "properties": {
+                "admin_address": {
+                    "type": "string"
+                },
+                "config_hash": {
+                    "description": "The hash of the config the instance last reported running",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "last_seen_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "pinned_version": {
+                    "description": "Set while the instance is pinned to a version: reverted, paused or in\nsafe mode. The reconcile loop leaves it alone.",
+                    "type": "integer"
+                },
+                "server_id": {
+                    "description": "nil for the gateway Docktrine runs on",
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
                 }
             }
         },
@@ -3931,6 +4494,126 @@ const docTemplate = `{
                 }
             }
         },
+        "deploy.ImportHost": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "For an app's hostnames",
+                    "type": "string"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "flags": {
+                    "description": "Why it can't be imported",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "forward": {
+                    "description": "scheme://host:port",
+                    "type": "string"
+                },
+                "hostnames": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "notes": {
+                    "description": "What's different once it's on the load balancer",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "npm_id": {
+                    "type": "integer"
+                },
+                "on_lb": {
+                    "description": "Hostnames the load balancer serves now; the rest fall through to NPM",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "route": {
+                    "description": "The route that has (or will have) these hostnames",
+                    "type": "string"
+                },
+                "route_id": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.ImportPlan": {
+            "type": "object",
+            "properties": {
+                "created": {
+                    "description": "Routes created (or that would be, with dry_run)",
+                    "type": "integer"
+                },
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "hosts": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.ImportHost"
+                    }
+                }
+            }
+        },
+        "deploy.Move": {
+            "type": "object",
+            "properties": {
+                "certificates": {
+                    "description": "Hostnames Caddy will request a certificate for",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "changed": {
+                    "description": "False when it was already there",
+                    "type": "boolean"
+                },
+                "dry_run": {
+                    "description": "Nothing was changed: this is what would be",
+                    "type": "boolean"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "loaded": {
+                    "description": "The load balancer runs the change; false while it's pending (the\ninstance is unreachable, paused, reverted or in safe mode)",
+                    "type": "boolean"
+                },
+                "route": {
+                    "description": "The route that serves it on the load balancer, or stopped serving it",
+                    "type": "string"
+                },
+                "to": {
+                    "description": "lb or npm",
+                    "type": "string"
+                },
+                "warning": {
+                    "description": "Something to know, such as a move the next deploy undoes",
+                    "type": "string"
+                },
+                "with": {
+                    "description": "Other hostnames that moved with it: a custom or imported route moves\nas a whole",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "deploy.PreflightPort": {
             "type": "object",
             "properties": {
@@ -4054,6 +4737,43 @@ const docTemplate = `{
                 }
             }
         },
+        "deploy.RoutePlan": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "create, update, delete or none",
+                    "type": "string"
+                },
+                "before": {
+                    "description": "The route as it was, for an update or a delete",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.Route"
+                        }
+                    ]
+                },
+                "certificates": {
+                    "description": "Hostnames Caddy will request a certificate for",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "loaded": {
+                    "description": "The load balancer runs it; false while it's pending (off,\nunreachable, paused, reverted or in safe mode)",
+                    "type": "boolean"
+                },
+                "route": {
+                    "$ref": "#/definitions/lb.Route"
+                },
+                "warning": {
+                    "type": "string"
+                }
+            }
+        },
         "deploy.StackInfo": {
             "type": "object",
             "properties": {
@@ -4159,6 +4879,40 @@ const docTemplate = `{
                 },
                 "suggested": {
                     "description": "A starting value from .env.example, which applies only if set",
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.TestResult": {
+            "type": "object",
+            "properties": {
+                "hostname": {
+                    "type": "string"
+                },
+                "matched": {
+                    "type": "boolean"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "route": {
+                    "description": "The route, its hostname and path prefix that matched",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.Route"
+                        }
+                    ]
+                },
+                "rule_hostname": {
+                    "type": "string"
+                },
+                "rule_path_prefix": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "why": {
                     "type": "string"
                 }
             }
@@ -4305,6 +5059,55 @@ const docTemplate = `{
                 }
             }
         },
+        "gateway.Status": {
+            "type": "object",
+            "properties": {
+                "container": {
+                    "type": "string"
+                },
+                "container_state": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "in_sync": {
+                    "type": "boolean"
+                },
+                "instance": {
+                    "$ref": "#/definitions/database.LBInstance"
+                },
+                "last": {
+                    "$ref": "#/definitions/database.LBConfigVersion"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "npm": {
+                    "description": "NPM's addresses while it's behind the load balancer, else \"\"",
+                    "type": "string"
+                },
+                "pinned": {
+                    "$ref": "#/definitions/database.LBConfigVersion"
+                },
+                "router": {
+                    "description": "Where deploys put their hostnames",
+                    "type": "string"
+                },
+                "running_hash": {
+                    "type": "string"
+                },
+                "want_hash": {
+                    "type": "string"
+                },
+                "want_image": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.AccessHour": {
             "type": "object",
             "properties": {
@@ -4343,6 +5146,32 @@ const docTemplate = `{
                 },
                 "title": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.CertificatesView": {
+            "type": "object",
+            "properties": {
+                "default_certificate_id": {
+                    "type": "integer"
+                },
+                "dns_wildcards": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "served": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.ServedCertificate"
+                    }
+                },
+                "uploaded": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.Certificate"
+                    }
                 }
             }
         },
@@ -4591,6 +5420,71 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "handlers.RouteView": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "backends": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.Backend"
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "environment_id": {
+                    "type": "integer"
+                },
+                "hostnames": {
+                    "description": "Lowercase; at most one wildcard, as the leftmost label",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "listen_port": {
+                    "description": "tcp and udp only",
+                    "type": "integer"
+                },
+                "match": {
+                    "$ref": "#/definitions/lb.Match"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "$ref": "#/definitions/lb.Options"
+                },
+                "priority": {
+                    "description": "Breaks ties between routes that are otherwise as specific; higher wins",
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "tls": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
                 }
             }
         },
@@ -5370,6 +6264,343 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "lb.Backend": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "host:port",
+                    "type": "string"
+                },
+                "weight": {
+                    "description": "Relative share when there are several; 0 counts as 1",
+                    "type": "integer"
+                }
+            }
+        },
+        "lb.BasicAuthUser": {
+            "type": "object",
+            "properties": {
+                "password": {
+                    "description": "Only on the way in: the API hashes it into PasswordHash on save, and\nit's never stored or returned",
+                    "type": "string"
+                },
+                "password_hash": {
+                    "description": "bcrypt",
+                    "type": "string"
+                },
+                "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "lb.Certificate": {
+            "type": "object",
+            "properties": {
+                "cert_pem": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "domains": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "expires_at": {
+                    "description": "When the certificate stops being valid, read from it on upload",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "lb.Match": {
+            "type": "object",
+            "properties": {
+                "headers": {
+                    "description": "Each header must have one of the values given; an empty list only\nneeds the header to be there.",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
+                "methods": {
+                    "description": "Upper case. None matches every method.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "path_prefixes": {
+                    "description": "A prefix \"/api\" matches \"/api\" and \"/api/...\", not \"/apix\". None\nmatches every path.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "lb.Options": {
+            "type": "object",
+            "properties": {
+                "allow_ips": {
+                    "description": "Addresses or CIDRs. With an allow list, everyone else gets 403;\nthe deny list is checked first.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "basic_auth": {
+                    "description": "Visitors must log in; passwords are bcrypt hashes",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.BasicAuthUser"
+                    }
+                },
+                "compression": {
+                    "description": "gzip and zstd for text types; on unless set to false",
+                    "type": "boolean"
+                },
+                "deny_ips": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "h2c": {
+                    "description": "The backend speaks HTTP/2 without TLS (gRPC)",
+                    "type": "boolean"
+                },
+                "hsts": {
+                    "description": "On unless set to false; only sent on HTTPS",
+                    "type": "boolean"
+                },
+                "max_body_size": {
+                    "description": "Bytes; 0 is unlimited and streamed",
+                    "type": "integer"
+                },
+                "rate_limit": {
+                    "description": "Not in the docktrine-lb image yet (it needs a Caddy plugin), so a\nroute with one is refused",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.RateLimit"
+                        }
+                    ]
+                },
+                "redirect": {
+                    "description": "Answer with a redirect instead of proxying; the route then has no\nbackends",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.Redirect"
+                        }
+                    ]
+                },
+                "request_headers": {
+                    "description": "Set on the request to the backend, and on the response to the visitor",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "response_headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "response_timeout": {
+                    "description": "Time to the backend's first byte, 60 s when unset. Streams after\nthat are never cut.",
+                    "type": "string",
+                    "example": "60s"
+                },
+                "websockets": {
+                    "description": "On unless set to false",
+                    "type": "boolean"
+                }
+            }
+        },
+        "lb.RateLimit": {
+            "type": "object",
+            "properties": {
+                "per": {
+                    "type": "string",
+                    "example": "1m"
+                },
+                "requests": {
+                    "type": "integer"
+                }
+            }
+        },
+        "lb.Redirect": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "301, 302, 307 or 308; 302 when unset",
+                    "type": "integer"
+                },
+                "keep_path": {
+                    "type": "boolean"
+                },
+                "to": {
+                    "description": "An absolute URL. With KeepPath, the request's path and query are\nadded to it.",
+                    "type": "string"
+                }
+            }
+        },
+        "lb.Route": {
+            "type": "object",
+            "properties": {
+                "backends": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.Backend"
+                    }
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "environment_id": {
+                    "type": "integer"
+                },
+                "hostnames": {
+                    "description": "Lowercase; at most one wildcard, as the leftmost label",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "listen_port": {
+                    "description": "tcp and udp only",
+                    "type": "integer"
+                },
+                "match": {
+                    "$ref": "#/definitions/lb.Match"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "$ref": "#/definitions/lb.Options"
+                },
+                "priority": {
+                    "description": "Breaks ties between routes that are otherwise as specific; higher wins",
+                    "type": "integer"
+                },
+                "source": {
+                    "type": "string"
+                },
+                "tls": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "lb.ServedCertificate": {
+            "type": "object",
+            "properties": {
+                "certificate_id": {
+                    "description": "The uploaded certificate it is, when it's one",
+                    "type": "integer"
+                },
+                "checked_at": {
+                    "description": "When it was looked at",
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "type": "string"
+                },
+                "issuer": {
+                    "type": "string"
+                },
+                "missing": {
+                    "description": "None yet: the hostname gets the self-signed certificate of hostnames\nwith no route, or a failed handshake",
+                    "type": "boolean"
+                },
+                "names": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "not_after": {
+                    "type": "string"
+                },
+                "not_before": {
+                    "type": "string"
+                }
+            }
+        },
+        "lb.Settings": {
+            "type": "object",
+            "properties": {
+                "acme_ca": {
+                    "type": "string"
+                },
+                "acme_email": {
+                    "type": "string"
+                },
+                "default_certificate_id": {
+                    "type": "integer"
+                },
+                "dns_provider": {
+                    "description": "Empty, or \"cloudflare\"",
+                    "type": "string"
+                },
+                "dns_token_set": {
+                    "description": "Whether a token is stored",
+                    "type": "boolean"
+                },
+                "dns_wildcards": {
+                    "description": "Wildcards Caddy gets by DNS-01 even with no route for them, the\ndefault certificate when none is uploaded: every hostname they\ncover uses them instead of a certificate of its own",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "http3": {
+                    "type": "boolean"
+                },
+                "nosni_default": {
+                    "type": "string"
+                },
+                "npm_http": {
+                    "description": "Where NPM listens while it's behind the load balancer, side by side\n(host:port, plain HTTP and TLS): hostnames with no route go there,\nTLS still encrypted. Empty once NPM is gone.",
+                    "type": "string"
+                },
+                "npm_https": {
+                    "type": "string"
+                },
+                "router": {
+                    "type": "string"
+                },
+                "unknown_host": {
+                    "type": "string"
                 }
             }
         },

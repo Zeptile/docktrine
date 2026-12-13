@@ -130,7 +130,10 @@
       name: f.name.trim() || lines(f.hostnames)[0] || "",
       kind: "http",
       hostnames: lines(f.hostnames),
-      backends: lines(f.backends).map((address) => ({ address })),
+      // Keep the weights the form doesn't show, by address
+      backends: lines(f.backends).map(
+        (address) => editing?.backends.find((b) => b.address === address) ?? { address },
+      ),
       match: { ...(editing?.match ?? {}), path_prefixes: lines(f.paths) },
       tls: f.tls,
       enabled: f.enabled,

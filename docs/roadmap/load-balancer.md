@@ -612,11 +612,10 @@ applies: unknown hostnames go to NPM.
   often forwards to other containers by name (`gitea:3000`). The load
   balancer runs on the host's network, where those names don't resolve,
   so such a route answers 502 once it moves. Found in the step 9
-  rehearsal; the import copies the name as is today, and neither the
-  preview nor the move's dry run warns. Until that's fixed, the migration
-  runbook changes these backends by hand before the move. The fix, for a
-  later step: the import flags forward hosts that aren't IP addresses or
-  names the host resolves, and the renderer (or the import) turns a
+  rehearsal. The import flags forward hosts that look like container
+  names (no dot, or `host.docker.internal`) and leaves them on NPM; the
+  migration runbook gives those containers a loopback port and adds their
+  routes by hand. Still to do: the renderer (or the import) turns a
   container name on the gateway's Docker into something the host reaches.
   A container's IP is not enough: it changes when the container is
   recreated.
