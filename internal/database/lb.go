@@ -282,6 +282,16 @@ func (db *DB) GetLBSettings() (lb.Settings, error) {
 	return s, err
 }
 
+// SeedLBSettings saves s only when no settings are saved yet, and reports
+// whether it did.
+func (db *DB) SeedLBSettings(s lb.Settings) (bool, error) {
+	var n int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM lb_settings WHERE id = 1`).Scan(&n); err != nil || n > 0 {
+		return false, err
+	}
+	return true, db.SaveLBSettings(s)
+}
+
 // SaveLBSettings replaces the settings, all but the DNS token.
 func (db *DB) SaveLBSettings(s lb.Settings) error {
 	wildcards, err := json.Marshal(append([]string{}, s.DNSWildcards...))

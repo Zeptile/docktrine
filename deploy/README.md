@@ -26,18 +26,23 @@ It then:
 1. installs Docker if it's missing,
 2. writes `docker-compose.yml` and `.env` to `/opt/docktrine`, pinned to the
    release (`ghcr.io/zeptile/docktrine:vX.Y.Z`),
-3. starts Docktrine on `127.0.0.1:3000` and prints the first API key.
+3. starts Docktrine on `127.0.0.1:3000` and prints the first API key,
+4. starts Docktrine's [load balancer](#load-balancer) on ports 80 and 443,
+   when nothing else holds them, and opens them in ufw or firewalld if one
+   is on.
 
 App images go to the [built-in registry](../docs/server.md#built-in-registry)
 unless you pass `--registry`.
 
-**A reverse proxy in Docker** (Nginx Proxy Manager, Traefik, Caddy) can't
+**A reverse proxy already on 80 or 443** keeps them: the load balancer
+stays off, and the installer says what holds them. **A reverse proxy in
+Docker** (Nginx Proxy Manager, Traefik, Caddy) can't
 reach the host's `127.0.0.1`, so the installer offers to join its network;
 the proxy then forwards to `http://docktrine:3000`. On Docker's default
 bridge, Docktrine listens on the bridge address instead (often
 `172.17.0.1:3000`).
 
-**With Nginx Proxy Manager**, the installer asks for an NPM user (a
+**With Nginx Proxy Manager** (`--with-npm`), the installer asks for an NPM user (a
 dedicated one is best) and a Let's Encrypt email. Docktrine uses them to
 create a proxy host and certificate for each app hostname. It checks the
 login and asks again if NPM refuses it.
@@ -53,10 +58,13 @@ Options go after `bash -s --`, e.g. `... | sudo bash -s -- --url https://docktri
 | `--public` | Listen on every address. Without TLS in front, keys travel in clear text |
 | `--listen ADDR` | Listen on this address and port, e.g. `172.17.0.1:3000` |
 | `--proxy-network NET` / `--no-proxy-network` | Join this proxy network, or don't look for one |
-| `--npm-email EMAIL` | NPM user to sign in as; password asked for or read from `DOCKTRINE_NPM_PASSWORD` |
-| `--npm-url URL` | NPM's admin API, when the installer can't work it out |
-| `--letsencrypt-email EMAIL` | Email for Let's Encrypt |
-| `--no-npm` | Don't set up Nginx Proxy Manager |
+| `--letsencrypt-email EMAIL` | Email for Let's Encrypt (optional) |
+| `--no-lb` | Don't start the load balancer; route hostnames yourself |
+| `--no-firewall` | Leave ufw and firewalld alone |
+| `--with-npm` | Route hostnames through Nginx Proxy Manager instead of the load balancer |
+| `--npm-email EMAIL` | NPM user to sign in as (implies `--with-npm`); password asked for or read from `DOCKTRINE_NPM_PASSWORD` |
+| `--npm-url URL` | NPM's admin API, when the installer can't work it out (implies `--with-npm`) |
+| `--no-npm` | Don't set up Nginx Proxy Manager (the default) |
 | `--version vX.Y.Z` | Install this release instead of the latest |
 | `--upgrade [vX.Y.Z]` | Upgrade an existing install ([more](#upgrades-and-backups)) |
 | `--force` | Allow going back to an older release |
@@ -70,8 +78,11 @@ editing, run `docker compose up -d` there.
 
 Then:
 
-1. **Put it behind your reverse proxy with TLS**, forwarding to the address
-   the installer printed ([details](#5-expose-the-ui-through-a-reverse-proxy)).
+1. **Point DNS at the gateway**: Docktrine's hostname and your apps'. The
+   load balancer gets each a certificate on its first visit. Without the
+   load balancer, put Docktrine **behind your reverse proxy with TLS**,
+   forwarding to the address the installer printed
+   ([details](#5-expose-the-ui-through-a-reverse-proxy)).
 2. **Sign in** with the printed API key and [invite yourself](#users-and-api-keys).
    Then delete `data/initial-api-key`.
 3. **Install the CLI**: `curl -fsSL https://docktrine.example.com/cli.sh | sh`
@@ -152,7 +163,9 @@ push it, and set `DOCKTRINE_IMAGE` to it (or build on the gateway with no push).
 
 ### 5. Expose the UI through a reverse proxy
 
-Put a proxy with TLS in front of `127.0.0.1:3000` (`DOCKTRINE_LISTEN`):
+With the [load balancer](#load-balancer) on, skip this: it serves
+`DOCKTRINE_URL`'s host itself. Otherwise, put a proxy with TLS in front of
+`127.0.0.1:3000` (`DOCKTRINE_LISTEN`):
 
 - **Nginx Proxy Manager**: a proxy host for `docktrine.example.com` with SSL
   and **Websockets Support** on (for shells). NPM runs in Docker, so either
@@ -247,6 +260,47 @@ gateway, get a fresh admin invite or an admin key:
 docker compose exec docktrine /app/docktrine-api invite alex
 docker compose exec docktrine /app/docktrine-api create-key alex
 ```
+
+## Load balancer
+
+Docktrine runs its own load balancer, the `docktrine-lb` container (Caddy),
+on the gateway: it serves ports 80 and 443 on the host's network, routes app
+hostnames and `DOCKTRINE_URL`'s host, and gets certificates from Let's
+Encrypt. See [Routes](../docs/routes.md). Docktrine starts and upgrades the
+container itself, through two mounts in `docker-compose.yml`:
+
+```yaml
+services:
+  docktrine:
+    volumes:
+      # ...
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docktrine-lb-admin:/run/docktrine-lb
+
+volumes:
+  docktrine-lb-admin:
+    name: docktrine-lb-admin
+```
+
+New installs have them, and `.env` says how hostnames are routed on the
+first start: `DOCKTRINE_ROUTER=lb` when ports 80 and 443 were free, empty
+otherwise (`DOCKTRINE_LOCAL_NODE=false` keeps the mounted socket from
+making the gateway a node). After that, the router is a setting on the
+**Routes** page.
+
+The load balancer needs TCP 80 and 443, and UDP 443 for HTTP/3, open on the
+gateway, IPv4 and IPv6. The installer opens them in ufw or firewalld when
+one is on (`--no-firewall` to skip); open them yourself in any firewall in
+front of the machine.
+
+**Upgrades change nothing here.** An install from before the load balancer
+keeps its proxy: NPM keeps routing until someone starts the migration on the
+Routes page, and an install without NPM has no load balancer until someone
+turns it on. Turning it on needs the two mounts above: add them, run
+`docker compose up -d` in `/opt/docktrine`, then use the Routes page. Until
+then it says what's missing. Mounting the socket on an older install adds a
+`local` node; set `DOCKTRINE_LOCAL_NODE=false` in `.env` to drop it (only
+while nothing runs on it).
 
 ## Upgrades and backups
 

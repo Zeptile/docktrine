@@ -77,7 +77,7 @@ func TestRemoveUnusableLocalServer(t *testing.T) {
 		if _, err := db.Exec(`UPDATE servers SET host = ? WHERE name = 'local'`, "unix://"+missing); err != nil {
 			t.Fatal(err)
 		}
-		removed, err := db.RemoveUnusableLocalServer(missing)
+		removed, err := db.RemoveUnusableLocalServer(missing, false)
 		if err != nil || !removed {
 			t.Fatalf("removed = %v, %v", removed, err)
 		}
@@ -98,7 +98,21 @@ func TestRemoveUnusableLocalServer(t *testing.T) {
 		if _, err := db.Exec(`UPDATE servers SET host = ? WHERE name = 'local'`, "unix://"+present); err != nil {
 			t.Fatal(err)
 		}
-		if removed, err := db.RemoveUnusableLocalServer(present); err != nil || removed {
+		if removed, err := db.RemoveUnusableLocalServer(present, false); err != nil || removed {
+			t.Fatalf("removed = %v, %v", removed, err)
+		}
+	})
+
+	t.Run("socket mounted, not wanted", func(t *testing.T) {
+		db, _ := openTestDB(t)
+		present := filepath.Join(t.TempDir(), "docker.sock")
+		if err := os.WriteFile(present, nil, 0o600); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := db.Exec(`UPDATE servers SET host = ? WHERE name = 'local'`, "unix://"+present); err != nil {
+			t.Fatal(err)
+		}
+		if removed, err := db.RemoveUnusableLocalServer(present, true); err != nil || !removed {
 			t.Fatalf("removed = %v, %v", removed, err)
 		}
 	})
@@ -108,7 +122,7 @@ func TestRemoveUnusableLocalServer(t *testing.T) {
 		if _, err := db.Exec(`UPDATE servers SET host = 'ssh://deploy@box' WHERE name = 'local'`); err != nil {
 			t.Fatal(err)
 		}
-		if removed, err := db.RemoveUnusableLocalServer(missing); err != nil || removed {
+		if removed, err := db.RemoveUnusableLocalServer(missing, false); err != nil || removed {
 			t.Fatalf("removed = %v, %v", removed, err)
 		}
 	})
@@ -121,7 +135,7 @@ func TestRemoveUnusableLocalServer(t *testing.T) {
 		if _, err := db.UpsertEnvironment(&manifest.Spec{App: "shop", Environment: "prod", Node: "local"}); err != nil {
 			t.Fatal(err)
 		}
-		if removed, err := db.RemoveUnusableLocalServer(missing); err != nil || removed {
+		if removed, err := db.RemoveUnusableLocalServer(missing, false); err != nil || removed {
 			t.Fatalf("removed = %v, %v", removed, err)
 		}
 	})

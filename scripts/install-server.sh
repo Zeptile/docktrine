@@ -50,14 +50,25 @@ Options:
                       installer looks for Nginx Proxy Manager, Traefik or
                       Caddy running in Docker and offers to join theirs
   --no-proxy-network  Don't look for a reverse proxy in Docker
+  --letsencrypt-email EMAIL
+                      Email for Let's Encrypt (optional): the load balancer
+                      (or NPM) gives it with certificate requests
+  --no-lb             Don't start Docktrine's load balancer, which serves
+                      ports 80 and 443 on this machine and routes app
+                      hostnames with automatic HTTPS. It starts when both
+                      ports are free; turn it on later on the Routes page
+  --no-firewall       Leave ufw and firewalld alone (by default, ports 80
+                      and 443 are opened in them for the load balancer)
+  --with-npm          Route app hostnames through Nginx Proxy Manager
+                      instead of the load balancer
   --npm-url URL       Nginx Proxy Manager's admin API as Docktrine reaches it,
-                      e.g. http://npm:81 (found for you when NPM runs here)
+                      e.g. http://npm:81 (found for you when NPM runs here).
+                      Implies --with-npm
   --npm-email EMAIL   NPM user Docktrine signs in as, to create proxy hosts and
                       certificates for apps. Its password is asked for, or
-                      read from DOCKTRINE_NPM_PASSWORD in the environment
-  --letsencrypt-email EMAIL
-                      Email for Let's Encrypt certificates NPM requests
-  --no-npm            Don't set up Nginx Proxy Manager
+                      read from DOCKTRINE_NPM_PASSWORD in the environment.
+                      Implies --with-npm
+  --no-npm            Don't set up Nginx Proxy Manager (the default)
   --version VERSION   Install this release, e.g. v0.4.0 (default: latest)
   --upgrade [VERSION] Upgrade an existing install to VERSION or the latest
                       release, backing up data/ first
@@ -70,9 +81,10 @@ Options:
   -y, --yes           Don't ask questions or for confirmation
   -h, --help          Show this help
 
---url, --registry, --port, --public, --listen and --proxy-network only
-apply to a new install. The NPM options also set up NPM on an existing
-install that doesn't have it yet. Later, change them in <dir>/.env or
+--url, --registry, --port, --public, --listen, --proxy-network, --no-lb and
+--no-firewall only apply to a new install: an upgrade never turns the load
+balancer on. The NPM options also set up NPM on an existing install that
+doesn't have it yet. Later, change them in <dir>/.env or
 <dir>/docker-compose.yml and run: docker compose up -d
 EOF
 }
@@ -265,7 +277,8 @@ parse_args() {
 	PORT="" PUBLIC=0 LISTEN_ARG=""
 	PROXY_NETWORK="" PROXY_NETWORK_SET=0 PROXY_DETECT=1
 	PROXY_CONTAINER="" PROXY_KIND="" PROXY_NETWORKS=""
-	NPM_URL="" NPM_EMAIL="" NPM_PASSWORD="${DOCKTRINE_NPM_PASSWORD:-}" LE_EMAIL="" NPM_SETUP=1
+	NPM_URL="" NPM_EMAIL="" NPM_PASSWORD="${DOCKTRINE_NPM_PASSWORD:-}" LE_EMAIL="" NPM_SETUP=0
+	NO_NPM=0 LB_SETUP=1 NO_FIREWALL=0 ROUTER="" PORTS_BUSY="" FIREWALL=""
 	VERSION="" UPGRADE=0 FORCE=0
 	IMAGE_REPO=""
 	AUTO_UPDATE="" AUTO=0 UNATTENDED=0 UPDATE_BY="nightly update"
@@ -285,13 +298,16 @@ parse_args() {
 		--proxy-network) PROXY_NETWORK="${2:-}"; PROXY_NETWORK_SET=1; shift 2 || shift ;;
 		--proxy-network=*) PROXY_NETWORK="${1#*=}"; PROXY_NETWORK_SET=1; shift ;;
 		--no-proxy-network) PROXY_DETECT=0; shift ;;
-		--npm-url) NPM_URL="${2:-}"; shift 2 || shift ;;
-		--npm-url=*) NPM_URL="${1#*=}"; shift ;;
-		--npm-email) NPM_EMAIL="${2:-}"; shift 2 || shift ;;
-		--npm-email=*) NPM_EMAIL="${1#*=}"; shift ;;
+		--npm-url) NPM_URL="${2:-}"; NPM_SETUP=1; shift 2 || shift ;;
+		--npm-url=*) NPM_URL="${1#*=}"; NPM_SETUP=1; shift ;;
+		--npm-email) NPM_EMAIL="${2:-}"; NPM_SETUP=1; shift 2 || shift ;;
+		--npm-email=*) NPM_EMAIL="${1#*=}"; NPM_SETUP=1; shift ;;
+		--with-npm) NPM_SETUP=1; shift ;;
+		--no-lb) LB_SETUP=0; shift ;;
+		--no-firewall) NO_FIREWALL=1; shift ;;
 		--letsencrypt-email) LE_EMAIL="${2:-}"; shift 2 || shift ;;
 		--letsencrypt-email=*) LE_EMAIL="${1#*=}"; shift ;;
-		--no-npm) NPM_SETUP=0; shift ;;
+		--no-npm) NO_NPM=1; shift ;;
 		--version) VERSION="${2:-}"; shift 2 || shift ;;
 		--version=*) VERSION="${1#*=}"; shift ;;
 		--upgrade)
@@ -319,6 +335,10 @@ parse_args() {
 		*) usage >&2; die "Unknown option: $1" ;;
 		esac
 	done
+
+	if [ "$NO_NPM" -eq 1 ]; then
+		[ "$NPM_SETUP" -eq 0 ] || die "--no-npm can't go with --with-npm, --npm-url or --npm-email."
+	fi
 
 	URL="${URL%/}"
 	if [ -n "$URL" ]; then
@@ -360,6 +380,10 @@ parse_args() {
 		*) die "--npm-url must start with http:// or https://: $NPM_URL" ;;
 		esac
 	fi
+	case "$LE_EMAIL" in
+	"" | ?*@?*.?*) ;;
+	*) die "--letsencrypt-email isn't an email address: $LE_EMAIL" ;;
+	esac
 	case "$NPM_PASSWORD" in
 	*"'"*) die "The NPM password contains a single quote, which .env can't hold as is." \
 		"Give Docktrine's NPM user a password without one." ;;
@@ -785,14 +809,25 @@ ask_settings() {
 	if [ "$PROXY_NETWORK_SET" -eq 1 ] && docker_ready && ! docker network inspect "$PROXY_NETWORK" >/dev/null 2>&1; then
 		die "There's no Docker network called $PROXY_NETWORK." "See: docker network ls"
 	fi
-	choose_proxy_network
-	ask_npm "$PROXY_NETWORK"
+	choose_router
+	if [ "$ROUTER" = lb ]; then
+		detect_firewall
+	else
+		choose_proxy_network
+		ask_npm "$PROXY_NETWORK"
+	fi
 
 	[ "$ASSUME_YES" -eq 0 ] && have_tty || return 0
 	if [ "$URL_SET" -eq 0 ]; then
-		printf '\nThe address people and new nodes will open Docktrine at, usually through a\n'
-		printf 'reverse proxy with TLS, e.g. https://docktrine.example.com. Leave it empty\n'
-		printf 'to set it later in %s/.env.\n' "$INSTALL_DIR"
+		if [ "$ROUTER" = lb ]; then
+			printf '\nThe address people and new nodes will open Docktrine at, e.g.\n'
+			printf 'https://docktrine.example.com. Point its DNS at this machine: the load\n'
+			printf 'balancer gets it a certificate. Leave it empty to set it later in %s/.env.\n' "$INSTALL_DIR"
+		else
+			printf '\nThe address people and new nodes will open Docktrine at, usually through a\n'
+			printf 'reverse proxy with TLS, e.g. https://docktrine.example.com. Leave it empty\n'
+			printf 'to set it later in %s/.env.\n' "$INSTALL_DIR"
+		fi
 		while :; do
 			URL="$(ask "Public URL")"
 			URL="${URL%/}"
@@ -807,6 +842,16 @@ ask_settings() {
 		printf 'the same certificate. Leave this empty to use it (recommended), or name an\n'
 		printf 'external registry to push to instead, e.g. ghcr.io/your-org.\n'
 		REGISTRY="$(ask "External image registry (empty for the built-in one)")"
+	fi
+	if [ "$ROUTER" = lb ] && [ -z "$LE_EMAIL" ]; then
+		printf '\nLet'"'"'s Encrypt can email you about certificates that fail to renew.\n'
+		while :; do
+			LE_EMAIL="$(ask "Email for Let's Encrypt (optional)")"
+			case "$LE_EMAIL" in
+			"" | ?*@?*.?*) break ;;
+			*) warn "That isn't an email address." ;;
+			esac
+		done
 	fi
 }
 
@@ -845,6 +890,14 @@ show_plan() {
 		if [ -n "$NPM_URL" ] && [ -n "$NPM_EMAIL" ]; then
 			printf '  • sign in to Nginx Proxy Manager at %s as %s\n' "$NPM_URL" "$NPM_EMAIL"
 		fi
+		printf '  • give Docktrine Docker'"'"'s socket, to run its load balancer on this machine\n'
+		if [ "$ROUTER" = lb ]; then
+			printf '  • start the load balancer on ports 80 and 443, with HTTPS certificates from\n'
+			printf '    Let'"'"'s Encrypt for %s and your apps'"'"' hostnames\n' "$(url_host "${URL:-https://(DOCKTRINE_URL)}")"
+			if [ -n "$FIREWALL" ]; then
+				printf '  • allow TCP 80 and 443 and UDP 443 (HTTP/3) in %s\n' "$FIREWALL"
+			fi
+		fi
 		;;
 	keep)
 		if [ -n "$NPM_URL" ] && [ -n "$NPM_EMAIL" ]; then
@@ -879,6 +932,12 @@ show_plan() {
 		info "and Docker's published ports bypass ufw and firewalld rules."
 		printf '\n'
 	fi
+	if [ "$ACTION" = install ] && [ -n "$PORTS_BUSY" ]; then
+		warn "Ports in use here: $PORTS_BUSY. The load balancer needs 80 and 443, so it stays off."
+		info "Route hostnames with your own proxy, or free the ports and turn the load balancer"
+		info "on under Routes (or run this again with --with-npm to use Nginx Proxy Manager)."
+		printf '\n'
+	fi
 	if [ -n "${RESTORE:-}" ]; then
 		warn "The database goes back to how it was when that backup was taken: deploys, users,"
 		info "keys and secrets changed since are lost (they stay in the new backup of $CURRENT_VERSION)."
@@ -889,6 +948,97 @@ show_plan() {
 	fi
 	confirm "Continue?" || die "Cancelled. Nothing was changed."
 	printf '\n'
+}
+
+# ---------------------------------------------------------------- load balancer
+
+# port_holder PORT: what listens on TCP PORT here, empty when nothing does
+port_holder() {
+	local port="$1" who=""
+	if command -v ss >/dev/null 2>&1; then
+		if [ -n "$(ss -Hltn "sport = :$port" 2>/dev/null)" ]; then
+			who="$(ss -Hltnp "sport = :$port" 2>/dev/null | sed -n 's/.*users:(("\([^"]*\)".*/\1/p' | sort -u | paste -sd, -)"
+			who="${who:-another program}"
+		fi
+	elif awk -v p="$(printf ':%04X' "$port")" '$4 == "0A" && substr($2, length($2) - 4) == p { found = 1 } END { exit !found }' \
+		/proc/net/tcp /proc/net/tcp6 2>/dev/null; then
+		who="another program"
+	fi
+	# Published by a container, which ss doesn't show without Docker's
+	# userland proxy
+	if [ -z "$who" ] && docker_ready; then
+		who="$(docker ps --format '{{.Names}} {{.Ports}}' 2>/dev/null |
+			awk -v p=":$port->" 'index($0, p) { print $1 }' | paste -sd, -)"
+		[ -z "$who" ] || who="container $who"
+	fi
+	printf '%s' "$who"
+}
+
+# ports_busy: the ports the load balancer needs that something else holds,
+# e.g. "80 (nginx), 443 (nginx)"
+ports_busy() {
+	local port who out=""
+	for port in 80 443; do
+		who="$(port_holder "$port")"
+		[ -z "$who" ] || out="${out:+$out, }$port ($who)"
+	done
+	printf '%s' "$out"
+}
+
+# choose_router: how a new install routes app hostnames. Sets ROUTER (lb,
+# npm, or empty for neither) and PORTS_BUSY.
+choose_router() {
+	ROUTER="" PORTS_BUSY=""
+	if [ "$NPM_SETUP" -eq 1 ]; then
+		ROUTER=npm
+	elif [ "$LB_SETUP" -eq 1 ]; then
+		PORTS_BUSY="$(ports_busy)"
+		[ -n "$PORTS_BUSY" ] || ROUTER=lb
+	fi
+}
+
+# detect_firewall: sets FIREWALL (ufw, firewalld or empty). Only a firewall
+# that's already on is touched. The load balancer uses the host's network,
+# so its ports go through the INPUT chain like any program's.
+detect_firewall() {
+	FIREWALL=""
+	[ "$NO_FIREWALL" -eq 0 ] || return 0
+	if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
+		FIREWALL=ufw
+	elif command -v firewall-cmd >/dev/null 2>&1 && [ "$(firewall-cmd --state 2>/dev/null)" = running ]; then
+		FIREWALL=firewalld
+	fi
+}
+
+# setup_firewall: opens TCP 80 and 443 and UDP 443 (HTTP/3), IPv4 and IPv6
+setup_firewall() {
+	[ -n "$FIREWALL" ] || return 0
+	local rule failed=0
+	for rule in 80/tcp 443/tcp 443/udp; do
+		case "$FIREWALL" in
+		ufw) ufw allow "$rule" comment 'docktrine-lb' >>"$LOG_FILE" 2>&1 || failed=1 ;;
+		firewalld) firewall-cmd --permanent --add-port="$rule" >>"$LOG_FILE" 2>&1 || failed=1 ;;
+		esac
+	done
+	if [ "$FIREWALL" = firewalld ]; then
+		firewall-cmd --reload >>"$LOG_FILE" 2>&1 || failed=1
+	fi
+	if [ "$failed" -eq 1 ]; then
+		warn "Some $FIREWALL rules for ports 80 and 443 couldn't be added: see $LOG_FILE"
+	else
+		ok "Allowed TCP 80 and 443 and UDP 443 in $FIREWALL"
+	fi
+}
+
+# wait_lb: waits for Docktrine to start the docktrine-lb container, which
+# pulls its image first
+wait_lb() {
+	local start=$SECONDS
+	while [ $((SECONDS - start)) -lt "$HEALTH_TIMEOUT" ]; do
+		[ "$(docker inspect -f '{{.State.Running}}' docktrine-lb 2>/dev/null)" != true ] || return 0
+		sleep 2
+	done
+	return 1
 }
 
 # ---------------------------------------------------------------- docker
@@ -1007,6 +1157,13 @@ EOF
 #     name: <your proxy's network, see `docker network ls`>
 EOF
 	fi
+	cat <<'EOF'
+
+volumes:
+  # The load balancer's admin socket, shared with the docktrine-lb container
+  docktrine-lb-admin:
+    name: docktrine-lb-admin
+EOF
 }
 
 write_compose_base() {
@@ -1033,9 +1190,15 @@ services:
       # SSH key, known_hosts and config for reaching the nodes; copied into
       # place with the right permissions at startup
       - ./ssh:/ssh:ro
+      # The load balancer: Docktrine runs the docktrine-lb container on this
+      # machine's Docker and loads its config through the admin socket.
+      # Access to the socket is root on this machine.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - docktrine-lb-admin:/run/docktrine-lb
     extra_hosts:
       # Lets Docktrine reach services on this machine itself, such as SSH
-      # tunnel endpoints or a reverse proxy's admin API
+      # tunnel endpoints, a reverse proxy's admin API, or the load balancer
+      # (to check the certificates it serves)
       - "host.docker.internal:host-gateway"
 EOF
 }
@@ -1077,6 +1240,17 @@ DOCKTRINE_REGISTRY_HOST=
 DOCKTRINE_REGISTRY_USER=
 DOCKTRINE_REGISTRY_PASSWORD=
 
+# How app hostnames are routed, read on the first start only (then on the
+# Routes page): lb runs Docktrine's load balancer on ports 80 and 443 with
+# automatic HTTPS; npm or empty leaves it off, for Nginx Proxy Manager (below)
+# or a proxy of your own.
+DOCKTRINE_ROUTER=$ROUTER
+# Email Let's Encrypt can write to about certificates (optional)
+DOCKTRINE_LETSENCRYPT_EMAIL=$LE_EMAIL
+# Docker's socket is mounted for the load balancer, not to make this
+# machine a node: add it as one like any other if you want to.
+DOCKTRINE_LOCAL_NODE=false
+
 # Optional: Nginx Proxy Manager admin API, used to create proxy hosts and
 # certificates for apps; without it, route app hostnames yourself. For NPM
 # on this machine: http://host.docker.internal:81, or http://<container>:81
@@ -1086,7 +1260,6 @@ ${NPM_HINT:+$NPM_HINT
 }DOCKTRINE_NPM_URL=$NPM_URL
 DOCKTRINE_NPM_EMAIL=$NPM_EMAIL
 DOCKTRINE_NPM_PASSWORD=$(env_quote "$NPM_PASSWORD")
-DOCKTRINE_LETSENCRYPT_EMAIL=$LE_EMAIL
 # Optional: reuse an existing certificate (e.g. a wildcard) instead of
 # requesting one per hostname. Its ID is in NPM's SSL Certificates page URL.
 DOCKTRINE_NPM_CERTIFICATE_ID=
@@ -1333,6 +1506,7 @@ start() {
 install() {
 	pull_image "$TARGET_IMAGE"
 	write_files
+	[ "$ROUTER" != lb ] || setup_firewall
 	if ! start; then
 		show_logs
 		die "Docktrine didn't become healthy." \
@@ -1340,6 +1514,14 @@ install() {
 			"Fix the cause (often a setting in $INSTALL_DIR/.env), then run this again."
 	fi
 	ok "Docktrine $TARGET_VERSION is running"
+	if [ "$ROUTER" = lb ]; then
+		if run_logged "Starting the load balancer" wait_lb; then
+			ok "The load balancer is running on ports 80 and 443"
+		else
+			warn "The load balancer (docktrine-lb) didn't start. Docktrine retries every minute;"
+			info "see: cd $INSTALL_DIR && docker compose logs docktrine | grep -i 'load balancer'"
+		fi
+	fi
 }
 
 keep() {
@@ -1732,7 +1914,11 @@ finish() {
 	fi
 
 	if [ "$ACTION" = install ]; then
-		proxy_help "$listen" "$port" "$url"
+		if [ "$ROUTER" = lb ]; then
+			lb_help "$url"
+		else
+			proxy_help "$listen" "$port" "$url"
+		fi
 		if [ -z "$url" ]; then
 			printf '\n'
 			warn "Set DOCKTRINE_URL in $INSTALL_DIR/.env to the address people will use, then run"
@@ -1741,11 +1927,16 @@ finish() {
 	fi
 
 	proxy_hint
-	if [ -z "$(env_value DOCKTRINE_NPM_URL)" ] && [ -n "$(npm_container)" ]; then
+	if [ -z "$(env_value DOCKTRINE_NPM_URL)" ] && [ "$(env_value DOCKTRINE_ROUTER)" != lb ] && [ -n "$(npm_container)" ]; then
 		printf '\n'
 		warn "Nginx Proxy Manager runs here, but Docktrine isn't set up to use it, so app"
-		info "hostnames won't get proxy hosts. Run this installer again to set it up, or set"
-		info "DOCKTRINE_NPM_URL, DOCKTRINE_NPM_EMAIL and DOCKTRINE_NPM_PASSWORD in $INSTALL_DIR/.env."
+		info "hostnames won't get proxy hosts. Run this installer again with --with-npm to set"
+		info "it up, or move to Docktrine's load balancer from the Routes page."
+	fi
+	if [ "$ACTION" != install ] && ! grep -q 'docker\.sock' "$INSTALL_DIR/docker-compose.yml" 2>/dev/null; then
+		printf '\n'
+		info "Docktrine's load balancer needs two more mounts in docker-compose.yml before it"
+		info "can be turned on: see https://github.com/$GITHUB_REPO/blob/main/deploy/README.md#load-balancer"
 	fi
 
 	local site="${url:-http://127.0.0.1:$port}"
@@ -1777,6 +1968,21 @@ finish() {
 	info "To remove Docktrine: docker compose down, then delete $INSTALL_DIR"
 	info "(that deletes the database and every stored secret)."
 	printf '\n'
+}
+
+# lb_help URL: what the load balancer needs to serve Docktrine and the apps
+lb_help() {
+	local host
+	host="$(url_host "${1:-https://docktrine.example.com}")"
+	printf '\n%sThe load balancer%s\n' "$BOLD" "$RESET"
+	printf '  docktrine-lb serves ports 80 and 443 here. Point the DNS of %s,\n' "$host"
+	printf '  and of your apps'"'"' hostnames, at this machine: each gets a certificate from\n'
+	printf '  Let'"'"'s Encrypt on its first visit. Routes and certificates are on the Routes\n'
+	printf '  page; docktrine lb status (on this machine) shows the load balancer itself.\n'
+	if [ -z "$FIREWALL" ]; then
+		printf '  If a firewall in front of this machine filters traffic, open TCP 80 and 443\n'
+		printf '  and UDP 443 in it.\n'
+	fi
 }
 
 # proxy_help LISTEN PORT URL: where a reverse proxy should forward to

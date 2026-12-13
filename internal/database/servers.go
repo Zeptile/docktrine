@@ -198,10 +198,12 @@ const (
 
 // RemoveUnusableLocalServer removes the server added on first start when
 // it can't work: Docktrine runs in a container without the Docker socket
-// mounted, as the installer sets it up. Only while it's still as added
-// (same address) and no environment runs on it. Reports whether it did.
-func (db *DB) RemoveUnusableLocalServer(socket string) (bool, error) {
-	if _, err := os.Stat(socket); err == nil || !errors.Is(err, os.ErrNotExist) {
+// mounted, as older installers set it up. Or when it isn't wanted: the
+// installer mounts the socket for the load balancer only, and sets
+// DOCKTRINE_LOCAL_NODE=false. Only while it's still as added (same
+// address) and no environment runs on it. Reports whether it did.
+func (db *DB) RemoveUnusableLocalServer(socket string, unwanted bool) (bool, error) {
+	if _, err := os.Stat(socket); !unwanted && (err == nil || !errors.Is(err, os.ErrNotExist)) {
 		return false, nil
 	}
 	s, err := db.GetServerByName(LocalServerName)
