@@ -861,6 +861,9 @@ at once, whether it's awake or not.
   message, and `network enable` checks the gateway and Docker's networks.
   The CIDR can't change once a member exists (that would re-address
   everyone).
+- **The CIDR** is IPv4, private (RFC 1918 or `100.64.0.0/10`), written as
+  its base address, and `/8` to `/27` (a `/27` holds nodes `.16` to
+  `.30`; the broadcast address is never given out).
 
 #### How members run WireGuard
 
@@ -891,6 +894,28 @@ volume Docktrine owns.
   - On nodes: on `wg0`, accept SSH only from Docktrine's address and the
     ingress port only from the gateway's, and drop the rest (in `INPUT`
     and in `DOCKER-USER`, since published ports skip `INPUT`).
+- **The config `apply` takes** (`internal/wgnet`, `Render`), one per
+  member, with golden files in `internal/wgnet/testdata`:
+
+  ```
+  interface   name wg0, address (member's address with the network's
+              prefix, e.g. 10.88.0.16/16), mtu, listen_port (gateway only)
+  peers       public_key, allowed_ips, and for members dialing the
+              gateway: endpoint (name:port) and persistent_keepalive
+  firewall    chains: name, from (the built-in chain that jumps to it),
+              jump (the jump's match, e.g. -i wg0), rules (each the
+              arguments of one iptables -A); the agent owns, flushes and
+              refills them
+  sysctls     net.ipv4.ip_forward=1 on the gateway
+  ```
+
+  **No private key is ever in it:** members keep their own, and Docktrine
+  adds its own in memory, so configs, hashes and golden files are safe to
+  log. The gateway's peers are every member but itself and those
+  `leaving`, sorted by address; a node's and Docktrine's only peer is the
+  gateway, with the whole CIDR. A node's `DOCKTRINE-WG-DOCKER` chain
+  matches the ingress with `--ctorigdstport`, because a published port is
+  DNATed to the container's port before `DOCKER-USER` sees it.
 - **Peers and the reconcile loop,** like the load balancer's: Docktrine
   renders each member's config from the database (the same database state
   always gives the same config) and pushes it on every change: a member

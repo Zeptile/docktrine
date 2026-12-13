@@ -98,12 +98,49 @@ databases), replicas and the scheduler's use of intermittent nodes
   - Trap for testing: the host needs the `wireguard` module loaded
     (`modprobe wireguard`); containers can't load it.
 
-- [ ] **2. Model, addresses and config rendering.** The tables and
+- [x] **2. Model, addresses and config rendering.** The tables and
   migrations, address allocation and retirement, Docktrine's own key
   (encrypted like secrets), status from handshake times, and a renderer
   for each member's config (the agent's `apply` JSON, firewall chains
   included) with golden-file tests. No network changes yet; nothing calls
   it outside tests.
+
+  Notes (step 2):
+  - New pure package `internal/wgnet`: `Network`/`Member` and their
+    validation, `ParseCIDR`, `ReservedAddress`/`NodeAddress`,
+    `HandshakeStatus`, `GenerateKey`/`PublicKey`/`CheckKey` (stdlib
+    `crypto/ecdh`, no new module), and `Render` → `Config` (`JSON()`,
+    `Hash()`). Golden files in `internal/wgnet/testdata` (`go test
+    ./internal/wgnet -update` rewrites them). Storage is
+    `internal/database/network.go`: `networkTables`, `CreateNetwork`
+    (takes Docktrine's private key already encrypted, like certificates),
+    `NetworkPrivateKey(box.Decrypt)`, `AddNetworkMember` (allocates in one
+    transaction), `RemoveNetworkMember`, `SetNetworkMemberSeen`,
+    `SetNetworkMemberConfigHash`. Nothing calls any of it yet.
+  - Decisions (written into the design): the `apply` JSON's shape; **no
+    private key in any rendered config** (step 4 adds Docktrine's in
+    memory); the gateway's peers skip `leaving` members; CIDR must be
+    private IPv4, base address, /8 to /27. A trigger releases an address
+    whenever a member row goes, including the cascade from deleting a
+    server, so step 5 needn't remember to.
+  - `SetNetworkMemberSeen` keeps the last known handshake when the gateway
+    reports none (it restarted), so the status ages from that. It's for
+    nodes and Docktrine; the gateway's own status is the loop's call
+    (agent answers → up), not handshakes.
+  - For step 3's agent: chains are flushed and refilled on each apply, the
+    jump goes first in `from` (`iptables -I <from> 1 <jump> -j <name>`);
+    `DOCKER-USER` exists only once Docker has started. Endpoints are
+    `name:port`; `wg set` resolves the name once, so re-resolving is the
+    agent's job (step 7).
+  - For steps 5/6: `Render` takes the node's SSH port and ingress port as
+    `NodeAccess` (0 ingress: nothing let in). `servers.ingress_port` today
+    is the *gateway* side of the SSH tunnel, not the node's port, so
+    don't pass it as is.
+  - Tested for real: the four golden configs applied with `wg`, `ip` and
+    `iptables` in a throwaway privileged Alpine container (all accepted),
+    and the API started on a copy of the dev database (tables and trigger
+    created). Trap: a privileged container's `ip link add … type
+    wireguard` autoloads the host's `wireguard` module, no sudo needed.
 
 - [ ] **3. The agent and the gateway's hub.** The `docktrine-wg` image
   (`wg/`, a release workflow next to `docktrine-lb`, a smoke test), running
