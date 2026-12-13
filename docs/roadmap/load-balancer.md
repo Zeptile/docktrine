@@ -566,13 +566,24 @@ applies: unknown hostnames go to NPM.
   with mTLS.
 - **Fresh installs** get the load balancer and no NPM. The installer's NPM
   questions go away, and `--no-npm` becomes the default. `--with-npm` stays
-  for a while, for people who want it.
+  for a while, for people who want it. The installer mounts the Docker
+  socket and the admin volume on every new install, and writes
+  `DOCKTRINE_ROUTER=lb` to `.env` when nothing holds ports 80 and 443
+  (else it's left empty, the load balancer stays off, and the installer
+  says what holds them; `--no-lb` leaves it off too). Docktrine reads
+  `DOCKTRINE_ROUTER` and `DOCKTRINE_LETSENCRYPT_EMAIL` (as the ACME email)
+  only while no settings are saved. `DOCKTRINE_LOCAL_NODE=false` keeps the
+  mounted socket from making the gateway a node.
 - **Upgrading an install that uses NPM** changes nothing on its own. The
   **Routes** page offers the migration, and `router` stays `npm` until
   someone starts it. The new tables are created, and nothing is moved.
 - **Upgrading an install without NPM** (apps with no hostnames, or a proxy
   of their own): the load balancer isn't started until someone turns it on,
   since it would take ports 80 and 443.
+- **Upgrades never touch `docker-compose.yml`**, so installs from before the
+  load balancer lack the socket and volume mounts. Turning the load
+  balancer on (or starting the migration) checks for them first and says
+  what to add (`409`); the installer prints the same hint after an upgrade.
 - **`proxy_hosts`** rows become generated routes when the migration moves
   a hostname. The row (and NPM's proxy host) stays while NPM is behind,
   so a hostname can move back; the table is dropped in phase 6.
@@ -864,8 +875,13 @@ has hit a limit. Measured on the gateway, against NPM first as a baseline:
 | Memory with 1,000 routes and certificates | under 200 MB |
 | Time from deploy to route live | under 2 seconds |
 
-A benchmark (`lb/bench`, using `k6` or `oha`) runs these against NPM and the
-load balancer on the same machine, and its results go in the docs. If
+A benchmark (`lb/bench`, using `oha`) runs these against NPM and the
+load balancer on the same machine, and its results go in the docs:
+[lb-benchmark.md](../lb-benchmark.md). The first run met every target but
+two: new TLS handshakes per core (Caddy's default post-quantum key exchange
+costs ~20%; X25519 only beats NPM, so it's configuration, and the default
+stays) and dropped connections while a config loads (~0.15% of requests on
+idle kept-alive connections, which browsers retry). If
 Caddy misses a target and we can't fix it with configuration or a module,
 that's the trigger for [leaving Caddy](#engine-caddy).
 

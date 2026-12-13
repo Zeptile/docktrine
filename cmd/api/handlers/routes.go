@@ -470,6 +470,12 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 	if err := lb.ValidateSettings(s); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
+	// Starting it on an install that can't run it would only fail later
+	if s.Active() && !before.Active() && h.lb != nil {
+		if err := h.lb.CanRun(); err != nil {
+			return c.Status(409).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
 	if setToken && s.DNSToken != "" {
 		if token, err = h.box.Encrypt(s.DNSToken); err != nil {
 			return c.Status(500).JSON(fiber.Map{"error": err.Error()})

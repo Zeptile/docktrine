@@ -284,3 +284,22 @@ func TestAlertsResolveByThemselves(t *testing.T) {
 		t.Fatalf("still open: %+v", open)
 	}
 }
+
+func TestSeedLBSettings(t *testing.T) {
+	db, _ := openTestDB(t)
+
+	first := lb.DefaultSettings()
+	first.Router = lb.RouterLB
+	first.ACMEEmail = "ops@example.com"
+	if seeded, err := db.SeedLBSettings(first); err != nil || !seeded {
+		t.Fatalf("first: %v %v", seeded, err)
+	}
+	// Saved settings win: a restart with other env changes nothing
+	second := lb.DefaultSettings()
+	if seeded, err := db.SeedLBSettings(second); err != nil || seeded {
+		t.Fatalf("second: %v %v", seeded, err)
+	}
+	if got, err := db.GetLBSettings(); err != nil || !reflect.DeepEqual(got, first) {
+		t.Fatalf("got %+v, want %+v (%v)", got, first, err)
+	}
+}

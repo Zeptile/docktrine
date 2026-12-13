@@ -12,7 +12,9 @@ is a commented template. To install, see [Running Docktrine on the gateway](../d
 | `DOCKTRINE_BUILTIN_REGISTRY` | Set to `false` to turn the built-in registry off. On by default. |
 | `DOCKTRINE_REGISTRY_HOST` | Optional. A hostname of the built-in registry's own, served over HTTPS by the same Docktrine, when `DOCKTRINE_URL`'s can't take large uploads (see [Cloudflare](#reverse-proxy-settings)). Defaults to `DOCKTRINE_URL`'s host. |
 | `DOCKTRINE_NPM_URL`, `DOCKTRINE_NPM_EMAIL`, `DOCKTRINE_NPM_PASSWORD` | NPM admin API, used to create proxy hosts and certificates. |
-| `DOCKTRINE_LETSENCRYPT_EMAIL` | Contact address for new Let's Encrypt certificates. |
+| `DOCKTRINE_LETSENCRYPT_EMAIL` | Contact address for new Let's Encrypt certificates. A new install also gives it to the load balancer (its ACME email on the Routes page). |
+| `DOCKTRINE_ROUTER` | How app hostnames are routed on the first start: `lb` starts the [load balancer](../deploy/README.md#load-balancer), `npm` or empty leaves it off. Read only while no load balancer settings are saved; after that it's a setting on the Routes page. The installer writes `lb` when ports 80 and 443 are free. |
+| `DOCKTRINE_LOCAL_NODE` | `false` removes the `local` node Docktrine adds on its first start (only while nothing runs on it), for a container that has Docker's socket for the load balancer only. |
 | `DOCKTRINE_NPM_CERTIFICATE_ID` | Optional. Reuse an existing certificate, such as a wildcard, instead of requesting one per hostname. |
 | `DOCKTRINE_SECRET_KEY` | Master key for secrets: 64 hex characters from `openssl rand -hex 32`. If unset, Docktrine generates `data/secret.key` on first start. Losing this key means losing every stored secret. |
 | `CONFIG_PATH` | Where the database and keys are kept. Defaults to `data`. |

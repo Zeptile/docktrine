@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"sync"
@@ -179,6 +180,28 @@ func New(db *database.DB, opts Options, admin Admin, runtime Runtime) *Manager {
 		runtime = &dockerRuntime{opts: opts}
 	}
 	return &Manager{db: db, opts: opts, admin: admin, runtime: runtime, wake: make(chan string, 1)}
+}
+
+// CanRun reports why the instance can't be deployed from here, nil when it
+// can: Docktrine needs the gateway's Docker socket and the admin socket's
+// volume, which the installer mounts into its container (installs from
+// before the load balancer have neither).
+func (m *Manager) CanRun() error {
+	missing := ""
+	if sock, ok := strings.CutPrefix(m.opts.DockerHost, "unix://"); ok {
+		if _, err := os.Stat(sock); err != nil {
+			missing = sock
+		}
+	}
+	if _, err := os.Stat(filepath.Dir(m.opts.AdminSocket)); err != nil {
+		missing = strings.TrimPrefix(missing+" and "+filepath.Dir(m.opts.AdminSocket), " and ")
+	}
+	if missing != "" {
+		return fmt.Errorf("Docktrine's container has no %s, so it can't run the load balancer: "+
+			"mount /var/run/docker.sock and the docktrine-lb-admin volume (at %s) into it, "+
+			"as deploy/README.md shows, then try again", missing, filepath.Dir(m.opts.AdminSocket))
+	}
+	return nil
 }
 
 // Run reconciles at once, then every Interval and after each Push, until

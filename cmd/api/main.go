@@ -103,10 +103,15 @@ func main() {
 		logger.Fatal(err, "Failed to clean up interrupted backups")
 	}
 
-	// In a container without the Docker socket, as the installer runs it,
-	// the "local" node added on first start can never connect
-	if removed, err := db.RemoveUnusableLocalServer(database.LocalDockerSocket); err != nil {
+	// In a container without the Docker socket, as older installers ran
+	// it, the "local" node added on first start can never connect. The
+	// installer now mounts the socket for the load balancer only, and says
+	// so with DOCKTRINE_LOCAL_NODE=false.
+	unwanted := os.Getenv("DOCKTRINE_LOCAL_NODE") == "false"
+	if removed, err := db.RemoveUnusableLocalServer(database.LocalDockerSocket, unwanted); err != nil {
 		logger.Warn("Failed to check the local node: " + err.Error())
+	} else if removed && unwanted {
+		logger.Info("Removed the \"local\" node: DOCKTRINE_LOCAL_NODE is false")
 	} else if removed {
 		logger.Info("Removed the \"local\" node: " + database.LocalDockerSocket + " isn't mounted, so it can't be reached")
 	}
@@ -162,6 +167,14 @@ func main() {
 	// The load balancer on the gateway: idle until the router setting is
 	// lb. Its local admin socket is the way back in when a config locks
 	// everyone out (docktrine lb status, on the gateway).
+	// A new install starts with the router its installer chose
+	if s, ok := lbSettingsFromEnv(); ok {
+		if seeded, err := db.SeedLBSettings(s); err != nil {
+			logger.Warn("Load balancer: settings: " + err.Error())
+		} else if seeded {
+			logger.Info("Load balancer: router " + s.Router + " (DOCKTRINE_ROUTER)")
+		}
+	}
 	lbGateway := gateway.New(db, gateway.OptionsFromEnv(), nil, nil)
 	// Certificate keys and the DNS token are stored encrypted
 	lbGateway.SetDecrypt(box.Decrypt)
@@ -520,6 +533,28 @@ func startRegistryJanitor(ctx context.Context, store *registry.Store) {
 			}
 		}
 	}()
+}
+
+// lbSettingsFromEnv are the load balancer settings a new install starts
+// with: DOCKTRINE_ROUTER (npm or lb; the installer writes lb when ports 80
+// and 443 are free) and DOCKTRINE_LETSENCRYPT_EMAIL for ACME. Only used
+// while no settings are saved, so an upgrade changes nothing.
+func lbSettingsFromEnv() (lb.Settings, bool) {
+	router := strings.TrimSpace(os.Getenv("DOCKTRINE_ROUTER"))
+	email := strings.TrimSpace(os.Getenv("DOCKTRINE_LETSENCRYPT_EMAIL"))
+	if router == "" && email == "" {
+		return lb.Settings{}, false
+	}
+	s := lb.DefaultSettings()
+	if router != "" {
+		s.Router = router
+	}
+	s.ACMEEmail = email
+	if err := lb.ValidateSettings(s); err != nil {
+		logger.Warn("Ignoring DOCKTRINE_ROUTER and DOCKTRINE_LETSENCRYPT_EMAIL: " + err.Error())
+		return lb.Settings{}, false
+	}
+	return s, true
 }
 
 // systemRoutes are the load balancer's routes to Docktrine itself: its UI

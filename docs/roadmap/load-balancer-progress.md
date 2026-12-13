@@ -439,11 +439,65 @@ its notes.
     `#/` is Apps; the dashboard is `#/dashboard`. To log in to the UI on a
     fresh test server: `POST /api/users` with the API key, then `POST
     /api/users/1/reset` and `/api/auth/invite/<token>` with a password.
-- [ ] **8. Installer and benchmark.** Fresh installs without NPM, upgrades
+- [x] **8. Installer and benchmark.** Fresh installs without NPM, upgrades
   that change nothing until the migration starts, firewall rules, and the
   benchmark against NPM with its results in the docs. Design:
   [Installs and upgrades](load-balancer.md#installs-and-upgrades),
   [Performance targets](load-balancer.md#performance-targets).
+
+  Notes (step 8):
+  - **What's there:** `scripts/install-server.sh`: new installs mount
+    `/var/run/docker.sock` and the `docktrine-lb-admin` volume, write
+    `DOCKTRINE_ROUTER=lb` when nothing holds 80/443 (`port_holder`: ss, then
+    `/proc/net/tcp`, then `docker ps` ports) and open TCP 80/443 + UDP 443
+    in ufw or firewalld when one is on, then wait for `docktrine-lb`.
+    Options: `--with-npm` (the old NPM flow; `--npm-url`/`--npm-email`
+    imply it), `--no-lb`, `--no-firewall`; `--no-npm` is the default now.
+    `--letsencrypt-email` is checked and asked for with the load balancer.
+    Upgrades leave `docker-compose.yml` alone and print a hint when it has
+    no socket mount. Go: `lbSettingsFromEnv` + `SeedLBSettings` (env read
+    only while no settings row exists), `DOCKTRINE_LOCAL_NODE=false`
+    removes the `local` node even with the socket mounted,
+    `Manager.CanRun` makes `PATCH /api/lb/settings` answer 409 when
+    turning the load balancer on (or starting the migration) without the
+    mounts. Docs: `deploy/README.md#load-balancer`, the example compose
+    file, `docs/server.md` (new env), `docs/lb-benchmark.md`. Benchmark:
+    `lb/bench/bench.sh` + `lb/bench` (Go: `apply`, `live`, `npm`).
+  - **Real tests:** a systemd Ubuntu 24.04 container with Docker 29 and ufw
+    on (recipe in memory: privileged, nested `/var/lib/docker` and
+    `/var/lib/containerd` volumes), images built from this branch as
+    `v0.2.99` and `docker load`ed in. Fresh install: Caddy on host 80/443,
+    ufw rules v4+v6, router `lb` and ACME email seeded, no `local` node,
+    Docktrine's hostname served through Caddy (308 to HTTPS). Port 80 held
+    by a container: router left empty, warning names `docker-proxy`; then
+    freed and turned on through the API: `docktrine-lb` starts. Upgrade:
+    main's installer and image (`v0.2.98`, `--no-npm`), then `--upgrade
+    v0.2.99`: only `DOCKTRINE_IMAGE` changed, router `npm`, no container;
+    PATCH router lb → 409 naming the missing mounts; mounts added → starts.
+    Benchmark: full run on this laptop, numbers in `docs/lb-benchmark.md`.
+  - **Decisions (design updated):** `DOCKTRINE_ROUTER` is a first-start
+    seed, not a live setting. Every new install gets the socket, even when
+    80/443 are busy, so turning the load balancer on later needs no compose
+    edit. Benchmark results: all targets met but two. Handshakes per core
+    are ~83% of NPM's because Caddy offers X25519MLKEM768; X25519 only gives
+    106%. I kept the post-quantum default (the user may want to decide).
+    About 0.15% of requests failed during config loads: they were on idle
+    kept-alive connections that Caddy closes as the old config stops.
+  - **For step 9:** the runbook's prd1-tor upgrade changes nothing by
+    itself: add the two mounts (and `DOCKTRINE_LOCAL_NODE=false`) to its
+    compose file first, or the Migrate screen gets the 409. Its firewall
+    needs UDP 443 only if HTTP/3 is turned on (`http3` is off by default).
+    NPM opens a new backend connection per request, which is worth knowing
+    when comparing before and after.
+  - **Traps:** Let's Encrypt refuses `example.com` contact emails
+    (`invalidContact`), and a refused email blocks every certificate, so
+    don't test with one. `dist/lb-bench` was a stale binary from a test
+    build; results go to `dist/lb-bench-results`. Runs right after one
+    another starve NPM of local ports (974 req/s instead of 3,191), so the
+    script waits for TIME_WAIT to clear. Memory must be measured before the
+    10,000-route loads, or Caddy keeps those certificates cached (884 MiB).
+    oha only publishes `:latest`, so it's pinned by digest. The M1 Max's
+    CPUs 0-1 are efficiency cores; the default pinning avoids them.
 - [ ] **9. Migration runbook for prd1-tor.** Write the step-by-step runbook
   for moving the real gateway over: the test app's hostname first, then the
   rest one at a time, with checks and a way back for each. Docs only: **don't
