@@ -498,8 +498,50 @@ its notes.
     10,000-route loads, or Caddy keeps those certificates cached (884 MiB).
     oha only publishes `:latest`, so it's pinned by digest. The M1 Max's
     CPUs 0-1 are efficiency cores; the default pinning avoids them.
-- [ ] **9. Migration runbook for prd1-tor.** Write the step-by-step runbook
+- [x] **9. Migration runbook for prd1-tor.** Write the step-by-step runbook
   for moving the real gateway over: the test app's hostname first, then the
   rest one at a time, with checks and a way back for each. Docs only: **don't
   touch prd1-tor**. The migration itself runs later, in a normal session
   with the user there.
+
+  Notes (step 9):
+  - **What's there:** [lb-migration-prd1-tor.md](lb-migration-prd1-tor.md):
+    rules for the session, a read-only survey, then phases 1-8 (upgrade,
+    mounts, NPM behind the load balancer, import, `notes` first, the rest
+    one at a time, router `lb`, NPM goes), each with commands, a check and
+    a way back, plus "Afterwards" (HTTP/3, ingress reinstall, DNS-01
+    default) and the rehearsal's real output. Everything runs on the
+    gateway against `127.0.0.1:3000`, so it keeps working whatever happens
+    to 80/443.
+  - **Real test:** every phase rehearsed in a systemd Ubuntu container as
+    the gateway (recipe in memory), NPM 2.12.3 on 80/443 from its own
+    compose file, Docktrine installed `--with-npm` then stripped of the
+    mounts, `notes/dev` on the `local` node, two whoami hosts, Pebble as
+    the CA. Phase 3's outage: 3.8 s with the image pulled. Both ways back
+    (phase 8's, then the global one from a fully moved state) put NPM's
+    certificates back on every hostname, and `docktrine-lb` stayed stopped.
+    Phase 1 (upgrade) not repeated: step 8 tested it.
+  - **Found (design updated, not fixed):** NPM forwards to containers by
+    name; the load balancer is on the host's network, so an imported route
+    to `gitea:3000` answers **502** after the move, and neither the import
+    preview nor the dry run warns. The runbook checks every destination
+    with `getent hosts` in the survey and changes such backends by hand.
+    Fix for a later step: flag them in the import, and resolve container
+    names on the gateway's Docker to something durable (a container IP
+    changes on recreate). Also: for ~5 s after a move, new handshakes to
+    that hostname fail until Caddy has the certificate (gymstrack goes
+    last, at a quiet hour).
+  - **For the migration session:** the user tags a release first (none has
+    the load balancer yet). The survey answers what this runbook can't
+    know without touching prd1-tor: where NPM's compose file is, whether
+    prd1-tor is a node (`DOCKTRINE_LOCAL_NODE`), which destinations are
+    container names, which hosts have access lists or uploaded
+    certificates. After a global way back, moved hostnames stay marked as
+    moved in Docktrine: move them to `npm` before starting again.
+  - **Traps:** copy the compose file *before* editing it (the first draft
+    didn't, in both places). `https://127.0.0.1/` sends no SNI and is
+    refused once NPM is gone; check the 404 page with `--resolve`.
+    `PUT /api/nodes/<name>` (not PATCH) sets `ingress_host`; without it a
+    deploy only warns and NPM gets no proxy host. A Docktrine with no
+    `DOCKTRINE_NPM_CERTIFICATE_ID` asks NPM for a Let's Encrypt
+    certificate per host, which fails offline with a 500.

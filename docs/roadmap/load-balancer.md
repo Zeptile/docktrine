@@ -608,6 +608,18 @@ applies: unknown hostnames go to NPM.
   option yet) can't be translated: those hosts are flagged and stay on NPM
   until someone makes a route by hand. Caching and "block common exploits"
   aren't carried over, and the preview says so.
+- **Forward hosts only Docker can resolve.** NPM runs in a container and
+  often forwards to other containers by name (`gitea:3000`). The load
+  balancer runs on the host's network, where those names don't resolve,
+  so such a route answers 502 once it moves. Found in the step 9
+  rehearsal; the import copies the name as is today, and neither the
+  preview nor the move's dry run warns. Until that's fixed, the migration
+  runbook changes these backends by hand before the move. The fix, for a
+  later step: the import flags forward hosts that aren't IP addresses or
+  names the host resolves, and the renderer (or the import) turns a
+  container name on the gateway's Docker into something the host reaches.
+  A container's IP is not enough: it changes when the container is
+  recreated.
 - Leaves certificates to Caddy, which requests new ones on the first
   connection, instead of copying private keys out of NPM. Custom
   certificates are uploaded again. Hostnames are moved in batches, to stay
@@ -952,7 +964,8 @@ The order of work, each step mergeable on its own. Progress is tracked in
 8. **Installer and benchmark.** Fresh installs without NPM, firewall rules,
    the benchmark against NPM.
 9. **Docs and testing on prd1-tor:** move the test app's hostname
-   (`*.dev.zeptile.software`), then the rest, one at a time.
+   (`*.dev.zeptile.software`), then the rest, one at a time: the
+   [runbook](lb-migration-prd1-tor.md).
 
 ## Open questions
 
