@@ -4,6 +4,7 @@
   import StatusBadge from "./ui/StatusBadge.svelte";
   import { Search } from "lucide-svelte";
   import { GUIDES } from "$lib/docs";
+  import { navFor, type Holds } from "$lib/nav";
 
   let { open = $bindable(false) }: { open?: boolean } = $props();
 
@@ -21,19 +22,19 @@
     env?: AppSummary;
   }
 
-  let pages = $derived<Item[]>([
-    ...($canEverywhere("dashboard.view") ? [{ href: "#/dashboard", label: "Dashboard", hint: "Page" }] : []),
-    { href: "#/apps", label: "Apps", hint: "Page" },
-    ...($can("apps.deploy") ? [{ href: "#/launch", label: "Launch an app", hint: "Page" }] : []),
-    ...($canEverywhere("import.run") ? [{ href: "#/import", label: "Import from Portainer", hint: "Page" }] : []),
-    { href: "#/containers", label: "Containers", hint: "Page" },
-    { href: "#/nodes", label: "Nodes", hint: "Page" },
-    ...($canEverywhere("users.manage") || $canEverywhere("audit.view") ? [{ href: "#/access", label: "Access", hint: "Page" }] : []),
-    ...($canEverywhere("audit.view") ? [{ href: "#/access/audit", label: "Audit log", hint: "Page" }] : []),
-    { href: "#/account", label: "Account and API keys", hint: "Page" },
-    { href: "#/docs", label: "Docs", hint: "Guides" },
-    { href: "#/docs/api", label: "API reference", hint: "Docs" },
-  ]);
+  // The main pages and the ones under them, from $lib/nav
+  let pages = $derived.by<Item[]>(() => {
+    const h: Holds = { can: (p) => $can(p), everywhere: (p) => $canEverywhere(p) };
+    return [
+      ...navFor(h).flatMap((i) => [
+        { href: i.href, label: i.label, hint: "Page" },
+        ...(i.pages ?? []).filter((p) => !p.visible || p.visible(h)).map((p) => ({ href: p.href, label: p.label, hint: i.label })),
+      ]),
+      { href: "#/account", label: "Account and API keys", hint: "Page" },
+      { href: "#/docs", label: "Docs", hint: "Guides" },
+      { href: "#/docs/api", label: "API reference", hint: "Docs" },
+    ];
+  });
 
   let items = $derived.by<Item[]>(() => {
     const q = query.trim().toLowerCase();

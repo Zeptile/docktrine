@@ -16,14 +16,12 @@
   import Docs from "./lib/components/Docs.svelte";
   import Routes from "./lib/components/Routes.svelte";
   import Migrate from "./lib/components/Migrate.svelte";
-  import Logo from "./lib/components/ui/Logo.svelte";
+  import Header from "./lib/components/Header.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import Toaster from "./lib/components/ui/Toaster.svelte";
-  import { me, can, canEverywhere, loadMe, signOut, displayName } from "./lib/session";
-  import { theme, type Theme } from "./lib/theme";
+  import { me, canEverywhere, loadMe } from "./lib/session";
   import { onMount } from "svelte";
   import { get } from "svelte/store";
-  import { Sun, Moon, Monitor, LogOut, Search, BookOpen } from "lucide-svelte";
 
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import,
@@ -49,18 +47,6 @@
   let checked = $state(false);
   let goTo = $state(false);
 
-  const nav = [
-    { id: "apps", label: "Apps" },
-    { id: "containers", label: "Containers" },
-    { id: "nodes", label: "Nodes" },
-  ];
-
-  const themes: { id: Theme; label: string }[] = [
-    { id: "system", label: "Match system theme" },
-    { id: "light", label: "Light theme" },
-    { id: "dark", label: "Dark theme" },
-  ];
-
   const titles: Record<string, string> = {
     dashboard: "Dashboard",
     apps: "Apps",
@@ -82,7 +68,6 @@
         ? route.container ? "containers" : "nodes"
         : route.page
   );
-  let themeLabel = $derived(themes.find((t) => t.id === $theme)?.label);
 
   $effect(() => {
     // The docs set their own title, per guide
@@ -123,16 +108,6 @@
     return { page: page ?? "apps" };
   }
 
-  function cycleTheme() {
-    const i = themes.findIndex((t) => t.id === $theme);
-    theme.set(themes[(i + 1) % themes.length].id);
-  }
-
-  function initials(name: string) {
-    const words = name.trim().split(/[\s._-]+/).filter(Boolean);
-    return ((words[0]?.[0] ?? "?") + (words[1]?.[0] ?? "")).toUpperCase();
-  }
-
   onMount(() => {
     loadMe().finally(() => {
       checked = true;
@@ -167,92 +142,7 @@
 {:else if !$me}
   <Login />
 {:else}
-  <header class="bg-iron text-iron-foreground">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 flex flex-wrap items-center gap-x-3 sm:gap-x-6">
-      <a href="#/apps" class="flex items-center gap-2.5 h-16 shrink-0" aria-label="Docktrine home">
-        <Logo class="w-8 h-8 sm:w-9 sm:h-9" />
-        <span class="font-slab text-xl sm:text-2xl font-bold tracking-[0.01em]">Docktrine</span>
-      </a>
-
-      <nav
-        class="order-last md:order-none basis-full md:basis-auto flex gap-1 overflow-x-auto pb-3 md:pb-0"
-        aria-label="Main"
-      >
-        {#if $canEverywhere("dashboard.view")}
-          {@render navLink("dashboard", "Dashboard")}
-        {/if}
-        {#each nav as item}
-          {@render navLink(item.id, item.label)}
-        {/each}
-        {#if $can("registry.pull")}
-          {@render navLink("registry", "Registry")}
-        {/if}
-        {#if $canEverywhere("routes.manage")}
-          {@render navLink("routes", "Routes")}
-        {/if}
-        {#if $canEverywhere("users.manage") || $canEverywhere("audit.view")}
-          {@render navLink("access", "Access")}
-        {/if}
-      </nav>
-
-      <div class="ml-auto flex items-center sm:gap-1">
-        <button
-          class="h-9 px-2 sm:px-2.5 flex items-center gap-2 rounded-md text-sm text-iron-muted hover:text-iron-foreground hover:bg-white/10"
-          onclick={() => (goTo = true)}
-          aria-label="Go to an app or page"
-        >
-          <Search class="w-4 h-4" />
-          <kbd class="hidden lg:inline font-sans text-xs border border-white/20 rounded px-1">⌘K</kbd>
-        </button>
-        <a
-          href="#/docs"
-          class="h-9 w-8 sm:w-9 grid place-items-center rounded-md hover:text-iron-foreground hover:bg-white/10
-            {active === 'docs' ? 'text-iron-foreground bg-white/10' : 'text-iron-muted'}"
-          title="Docs and API reference"
-          aria-label="Docs and API reference"
-        >
-          <BookOpen class="w-4 h-4" />
-        </a>
-        <button
-          class="h-9 w-8 sm:w-9 grid place-items-center rounded-md text-iron-muted hover:text-iron-foreground hover:bg-white/10"
-          onclick={cycleTheme}
-          title={themeLabel}
-          aria-label="{themeLabel}, click to change"
-        >
-          {#if $theme === "light"}
-            <Sun class="w-4 h-4" />
-          {:else if $theme === "dark"}
-            <Moon class="w-4 h-4" />
-          {:else}
-            <Monitor class="w-4 h-4" />
-          {/if}
-        </button>
-        <a
-          href="#/account"
-          class="flex items-center gap-2 h-10 px-1 sm:pr-2.5 rounded-full hover:bg-white/10
-            {active === 'account' ? 'bg-white/10' : ''}"
-          title="Your account"
-        >
-          <span class="w-8 h-8 rounded-full brass-fill grid place-items-center text-xs font-bold">
-            {initials(displayName($me))}
-          </span>
-          <span class="hidden sm:block text-sm leading-tight">
-            {displayName($me)}
-            <span class="block text-[11px] text-iron-muted">{$me.role === "none" ? "no access" : $me.role}{$me.via === "key" ? ", API key" : ""}</span>
-          </span>
-        </a>
-        <button
-          class="h-9 w-8 sm:w-9 grid place-items-center rounded-md text-iron-muted hover:text-iron-foreground hover:bg-white/10"
-          onclick={signOut}
-          title="Sign out"
-          aria-label="Sign out"
-        >
-          <LogOut class="w-4 h-4" />
-        </button>
-      </div>
-    </div>
-  </header>
-  <div class="brass-trim" aria-hidden="true"></div>
+  <Header {active} ongoto={() => (goTo = true)} />
 
   <main class="max-w-7xl mx-auto px-4 sm:px-6 py-8 lg:py-10">
     {#if $me.via === "key" && !$me.user}
@@ -302,17 +192,6 @@
 
   <GoTo bind:open={goTo} />
 {/if}
-
-{#snippet navLink(id: string, label: string)}
-  <a
-    href="#/{id}"
-    aria-current={active === id ? "page" : undefined}
-    class="h-9 px-2 sm:px-3 flex-1 md:flex-none flex items-center justify-center rounded-md text-sm whitespace-nowrap
-      {active === id ? 'brass-fill font-semibold' : 'text-iron-muted hover:text-iron-foreground hover:bg-white/10'}"
-  >
-    {label}
-  </a>
-{/snippet}
 
 <ConfirmDialog />
 <Toaster />
