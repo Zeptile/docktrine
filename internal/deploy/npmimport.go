@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -162,6 +163,9 @@ func (d *Deployer) planImport(ctx context.Context, h npm.ProxyHost, routes []lb.
 	if h.ForwardScheme == "https" {
 		ih.Flags = append(ih.Flags, "it forwards over HTTPS, which the load balancer doesn't do yet")
 	}
+	if dockerOnlyName(h.ForwardHost) {
+		ih.Flags = append(ih.Flags, fmt.Sprintf("it forwards to %s, a name only Docker resolves: the load balancer runs on the host's network and would answer 502. Give the container a port on the host (127.0.0.1:<port>) and add the route by hand", h.ForwardHost))
+	}
 
 	r := &lb.Route{
 		Name: ih.Hostnames[0], Kind: lb.KindHTTP, Hostnames: ih.Hostnames,
@@ -217,4 +221,18 @@ func onLB(hostnames []string, routes []lb.Route) []string {
 		}
 	}
 	return out
+}
+
+// dockerOnlyName reports whether a forward host is a name the gateway's host
+// can't resolve, though NPM in a container can: a container or service name
+// (no dot), or Docker's host.docker.internal.
+func dockerOnlyName(host string) bool {
+	host = strings.ToLower(strings.TrimSuffix(strings.TrimSpace(host), "."))
+	if host == "" || host == "localhost" {
+		return false
+	}
+	if _, err := netip.ParseAddr(host); err == nil {
+		return false
+	}
+	return !strings.Contains(host, ".") || host == "host.docker.internal" || host == "gateway.docker.internal"
 }

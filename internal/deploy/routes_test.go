@@ -166,6 +166,7 @@ func TestImportFromNPM(t *testing.T) {
 		{"id": 3, "domain_names": []string{"wiki.example.com"}, "forward_scheme": "http", "forward_host": "192.168.1.30", "forward_port": 80, "enabled": true, "certificate_id": 0, "advanced_config": "location /x { }"},
 		{"id": 4, "domain_names": []string{"old.example.com"}, "forward_scheme": "http", "forward_host": "192.168.1.31", "forward_port": 80, "enabled": false, "certificate_id": 0},
 		{"id": 5, "domain_names": []string{"docker.example.com"}, "forward_scheme": "http", "forward_host": "127.0.0.1", "forward_port": 2375, "enabled": true, "certificate_id": 0},
+		{"id": 6, "domain_names": []string{"git.example.com"}, "forward_scheme": "http", "forward_host": "gitea", "forward_port": 3000, "enabled": true, "certificate_id": 0},
 	}
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
@@ -184,11 +185,14 @@ func TestImportFromNPM(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := []string{ImportApp, ImportNew, ImportFlagged, ImportSkipped, ImportFlagged}
+	want := []string{ImportApp, ImportNew, ImportFlagged, ImportSkipped, ImportFlagged, ImportFlagged}
 	for i, h := range preview.Hosts {
 		if h.Status != want[i] {
 			t.Errorf("host %d: %s (%v), want %s", h.NPMID, h.Status, h.Flags, want[i])
 		}
+	}
+	if f := preview.Hosts[5].Flags; len(f) != 1 || !strings.Contains(f[0], "only Docker resolves") {
+		t.Errorf("container name flags: %v", f)
 	}
 	if preview.Hosts[0].App != "notes" || preview.Hosts[0].Env != "dev" || preview.Created != 1 {
 		t.Errorf("preview %+v", preview)
@@ -219,5 +223,16 @@ func TestImportFromNPM(t *testing.T) {
 	m := move(t, d, "photos.example.com", lb.RouterLB)
 	if !slices.Equal(m.With, []string{"nas.example.com"}) {
 		t.Errorf("move %+v", m)
+	}
+}
+
+func TestDockerOnlyName(t *testing.T) {
+	for host, want := range map[string]bool{
+		"gitea": true, "Gitea": true, "host.docker.internal": true, "kimai-prod": true,
+		"192.168.1.20": false, "::1": false, "localhost": false, "nas.lan": false, "app.example.com": false,
+	} {
+		if got := dockerOnlyName(host); got != want {
+			t.Errorf("%s: %v, want %v", host, got, want)
+		}
 	}
 }

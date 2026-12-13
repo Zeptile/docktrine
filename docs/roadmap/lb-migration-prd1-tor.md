@@ -100,9 +100,11 @@ dig +short <each hostname>          # all should be prd1-tor's address
 **Can the host reach every destination?** The load balancer runs on the
 host's network, not in Docker's, so a destination that is a container name
 (`gitea:3000`) doesn't resolve there and answers **502** once its hostname
-moves. The import copies destinations as they are, and nothing warns
-(found in the [rehearsal](#rehearsal)). On the gateway, for each NPM
-destination and each node's `ingress_host`:
+moves (found in the [rehearsal](#rehearsal)). Phase 4's import flags
+destinations that are container names (no dot, or `host.docker.internal`)
+and leaves them on NPM, but a dotted name only Docker resolves still gets
+through. On the gateway, for each NPM destination and each node's
+`ingress_host`:
 
 ```sh
 getent hosts <destination host> || echo "only Docker resolves this"
@@ -128,6 +130,11 @@ Answers to have before going on:
 - **Anything else on 80/443**, or a firewall in front of the machine (the
   provider's), which must allow TCP 80 and 443 to prd1-tor. They already do
   for NPM, so this is only a check.
+- **The host's firewall** (`ufw status verbose` above). Docker's published
+  ports bypass ufw and firewalld, so NPM works without any rule for 80/443;
+  the load balancer runs on the host's network and doesn't. If ufw or
+  firewalld is active and doesn't allow TCP 80 and 443 already, phase 2
+  adds the rules, or every hostname goes dark in phase 3.
 
 ## Phase 1: upgrade Docktrine
 
@@ -183,16 +190,29 @@ docker compose up -d
 
 Docktrine restarts (a few seconds; apps aren't touched).
 
+**The host's firewall**, if the survey found ufw or firewalld active
+without 80/443 allowed. Nothing changes for traffic while NPM still holds
+the ports through Docker. The rules also let Docktrine's container reach
+`host.docker.internal:443` for the certificate check.
+
+```sh
+ufw allow 80/tcp comment docktrine-lb && ufw allow 443/tcp comment docktrine-lb
+# or: firewall-cmd --permanent --add-port=80/tcp --add-port=443/tcp && firewall-cmd --reload
+```
+
 **Check:**
 
 ```sh
 docker compose ps                                   # healthy
+ufw status | grep docktrine-lb                      # if ufw is active: 80/tcp and 443/tcp
 api $A/nodes | jq -r '.[].name'                      # same nodes as before, no new "local"
 docker ps -a --filter name=docktrine-lb             # still nothing
 ```
 
 **Way back:** `cp docker-compose.yml.pre-lb docker-compose.yml`, take
-`DOCKTRINE_LOCAL_NODE` out of `.env`, `docker compose up -d`.
+`DOCKTRINE_LOCAL_NODE` out of `.env`, `docker compose up -d`. The firewall
+rules can stay; to remove them, `ufw delete allow 80/tcp` and `ufw delete
+allow 443/tcp`.
 
 ## Phase 3: put NPM behind the load balancer
 
@@ -283,7 +303,7 @@ docktrine routes import --apply    # creates imported routes, switched off
 
 Changes nothing for traffic: imported routes are off until a hostname
 moves. **Flagged** hosts (advanced config, custom locations, access lists,
-HTTPS upstreams) and **skipped** ones stay on NPM: each needs a route made
+HTTPS upstreams, container-name destinations) and **skipped** ones stay on NPM: each needs a route made
 by hand (`docktrine routes add`, off until moved) or stays on NPM until
 phase 8. **App** hosts aren't imported: they move through their
 environment's route.
@@ -353,13 +373,23 @@ list) need a backend the host reaches before they move, or they answer
   route to the node's ingress, which the survey checked.
 - Anything else: give the container a port on loopback
   (`127.0.0.1:<port>:<port>`), which recreates it, so only with the user's
-  yes for that app; or leave the hostname on NPM until the import learns
-  to resolve container names (see the design's
+  yes for that app; or leave the hostname on NPM until the load balancer
+  can resolve container names (see the design's
   [Importing from NPM](load-balancer.md#importing-from-npm)). Pointing
   the route at the container's IP works (the rehearsal did) but breaks
   the next time the container is recreated.
 
-Changing an imported route's backend, before its move:
+The import flags container-name destinations and creates no route for
+them; once the container has its loopback port, add the route by hand, off
+until it moves:
+
+```sh
+docktrine routes add --host <hostname> --backend 127.0.0.1:<port> --disabled --dry-run
+docktrine routes add --host <hostname> --backend 127.0.0.1:<port> --disabled
+```
+
+A dotted name only Docker resolves is imported as is. Changing an imported
+route's backend, before its move:
 
 ```sh
 docktrine routes list --json | jq '.[] | select(.name=="<route>") | .backends=[{"address":"127.0.0.1:<port>"}]' > route.json

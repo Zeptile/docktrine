@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"slices"
@@ -133,6 +134,8 @@ func (h *Handler) GetRoute(c *fiber.Ctx) error {
 // @Description POST creates, PUT /routes/{id} replaces. Basic auth users
 // @Description take a password (hashed on save); one sent without keeps its
 // @Description old one. With dry_run, nothing changes: the reply is the plan.
+// @Description Without enabled, a new route is on and a replaced one keeps
+// @Description its state.
 // @Tags routes
 // @Accept json
 // @Produce json
@@ -144,11 +147,26 @@ func (h *Handler) SaveRoute(c *fiber.Ctx) error {
 	if err := c.BodyParser(&r); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid route: " + err.Error()})
 	}
+	// Without "enabled", a new route is on (as in the CLI and the UI) and a
+	// replaced one keeps its state, rather than going off unnoticed
+	var fields map[string]json.RawMessage
+	_ = json.Unmarshal(c.Body(), &fields)
+	_, hasEnabled := fields["enabled"]
 	r.ID = 0
 	if c.Method() == fiber.MethodPut {
 		r.ID, _ = strconv.ParseInt(c.Params("id"), 10, 64)
-	} else if r.Name == "" && len(r.Hostnames) > 0 {
-		r.Name = r.Hostnames[0]
+		if !hasEnabled {
+			if before, err := h.db.GetLBRoute(r.ID); err == nil && before != nil {
+				r.Enabled = before.Enabled
+			}
+		}
+	} else {
+		if r.Name == "" && len(r.Hostnames) > 0 {
+			r.Name = r.Hostnames[0]
+		}
+		if !hasEnabled {
+			r.Enabled = true
+		}
 	}
 	plan, err := h.deployer.SaveRoute(c.UserContext(), &r, c.QueryBool("dry_run"))
 	if err != nil {
