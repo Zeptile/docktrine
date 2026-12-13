@@ -16,6 +16,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/selfupdate"
+	"github.com/Zeptile/docktrine/internal/wgnet/hub"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/go-connections/nat"
 	"github.com/gofiber/fiber/v2"
@@ -41,6 +42,8 @@ type Handler struct {
 	selfUpdate *selfupdate.Service
 	// The gateway's load balancer
 	lb *gateway.Manager
+	// The WireGuard network's hub on the gateway
+	network *hub.Manager
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {

@@ -392,3 +392,34 @@ func (db *DB) SetNetworkMemberConfigHash(id int64, hash string) error {
 		nullString(hash), time.Now().UTC(), id)
 	return err
 }
+
+// SetNetworkMemberPublicKey replaces a member's public key. Only for the
+// gateway, whose agent Docktrine reaches through the local Docker socket:
+// a new key there means its volume was lost, not a stranger.
+func (db *DB) SetNetworkMemberPublicKey(id int64, key string) error {
+	if err := wgnet.CheckKey(key); err != nil {
+		return err
+	}
+	_, err := db.Exec(`UPDATE network_members SET public_key = ?, config_hash = NULL, updated_at = ? WHERE id = ?`,
+		key, time.Now().UTC(), id)
+	if err != nil && strings.Contains(err.Error(), "network_members.public_key") {
+		return fmt.Errorf("another member already has that public key")
+	}
+	return err
+}
+
+// DeleteNetwork turns the network off: the network, its members and the
+// record of addresses given out (a new network may have another CIDR).
+func (db *DB) DeleteNetwork() error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	for _, q := range []string{`DELETE FROM network_members`, `DELETE FROM network_addresses`, `DELETE FROM network`} {
+		if _, err := tx.Exec(q); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}

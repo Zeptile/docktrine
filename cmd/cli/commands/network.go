@@ -1,0 +1,202 @@
+package commands
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+	"strings"
+	"text/tabwriter"
+	"time"
+
+	"github.com/spf13/cobra"
+)
+
+var (
+	networkJSON   bool
+	networkYes    bool
+	networkEnable struct {
+		endpoint, cidr string
+		port           int
+	}
+)
+
+var networkCmd = &cobra.Command{
+	Use:   "network",
+	Short: "The private WireGuard network",
+	Long: `Docktrine's private WireGuard network: the gateway is its hub, and nodes
+dial out to it, so they need no open port and can change IP or sit behind
+NAT. Seeing it needs network.view; turning it on and off, network.manage.
+
+  docktrine network                                  # status
+  docktrine network enable --endpoint wg.example.com # turn it on
+  docktrine network disable                          # off, once no node is on it`,
+	Args: cobra.NoArgs,
+	RunE: func(cmd *cobra.Command, args []string) error { return networkStatus() },
+}
+
+func init() {
+	networkCmd.PersistentFlags().BoolVar(&networkJSON, "json", false, "Print the raw JSON")
+
+	status := &cobra.Command{Use: "status", Short: "Show the network, its members and the gateway's agent", Args: cobra.NoArgs,
+		RunE: func(cmd *cobra.Command, args []string) error { return networkStatus() }}
+
+	enable := &cobra.Command{Use: "enable", Short: "Turn the network on, with the gateway as its hub", Args: cobra.NoArgs,
+		RunE: enableNetwork}
+	enable.Flags().StringVar(&networkEnable.endpoint, "endpoint", "", "The gateway's public DNS name, e.g. wg.example.com (required)")
+	enable.Flags().StringVar(&networkEnable.cidr, "cidr", "", "The network's private range (default 10.88.0.0/16)")
+	enable.Flags().IntVar(&networkEnable.port, "port", 0, "The gateway's UDP port (default 51820)")
+
+	disable := &cobra.Command{Use: "disable", Short: "Turn the network off; only once no node is on it", Args: cobra.NoArgs,
+		RunE: disableNetwork}
+	disable.Flags().BoolVarP(&networkYes, "yes", "y", false, "Don't ask")
+
+	networkCmd.AddCommand(status, enable, disable)
+	rootCmd.AddCommand(networkCmd)
+}
+
+type networkView struct {
+	Enabled bool `json:"enabled"`
+	Network *struct {
+		CIDR       string `json:"cidr"`
+		ListenPort int    `json:"listen_port"`
+		Endpoint   string `json:"endpoint"`
+		MTU        int    `json:"mtu"`
+		Keepalive  int    `json:"keepalive"`
+	} `json:"network"`
+	Members []struct {
+		Kind            string     `json:"kind"`
+		Server          string     `json:"server"`
+		Address         string     `json:"address"`
+		Status          string     `json:"status"`
+		LastHandshakeAt *time.Time `json:"last_handshake_at"`
+		Endpoint        string     `json:"endpoint"`
+		RxBytes         int64      `json:"rx_bytes"`
+		TxBytes         int64      `json:"tx_bytes"`
+	} `json:"members"`
+	Hub *struct {
+		Container  string   `json:"container"`
+		Image      string   `json:"image"`
+		State      string   `json:"state"`
+		Mode       string   `json:"mode"`
+		ListenPort int      `json:"listen_port"`
+		InSync     bool     `json:"in_sync"`
+		Warnings   []string `json:"warnings"`
+		Error      string   `json:"error"`
+	} `json:"hub"`
+	Firewall []string `json:"firewall"`
+}
+
+func networkStatus() error {
+	var raw json.RawMessage
+	if err := apiJSON("GET", "/network", nil, &raw); err != nil {
+		return err
+	}
+	if networkJSON {
+		fmt.Println(string(raw))
+		return nil
+	}
+	var v networkView
+	if err := json.Unmarshal(raw, &v); err != nil {
+		return err
+	}
+	if !v.Enabled || v.Network == nil {
+		fmt.Println("The network is off. Turn it on with: docktrine network enable --endpoint <the gateway's public name>")
+		return nil
+	}
+	n := v.Network
+	fmt.Printf("Network:   %s, gateway at %s:%d/udp (MTU %d, keepalive %ds)\n", n.CIDR, n.Endpoint, n.ListenPort, n.MTU, n.Keepalive)
+	if h := v.Hub; h != nil {
+		state := h.State
+		if h.Mode != "" {
+			state += ", " + h.Mode
+		}
+		if h.State == "running" {
+			if h.InSync {
+				state += ", config applied"
+			} else {
+				state += ", config NOT applied yet"
+			}
+		}
+		fmt.Printf("Hub:       %s (%s), %s\n", h.Container, h.Image, state)
+		for _, w := range h.Warnings {
+			fmt.Println("Warning:   " + w)
+		}
+		if h.Error != "" {
+			fmt.Println("Error:     " + h.Error)
+		}
+	}
+	fmt.Println()
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "MEMBER\tADDRESS\tSTATUS\tLAST HANDSHAKE\tENDPOINT\tRX / TX")
+	for _, m := range v.Members {
+		name := m.Kind
+		if m.Server != "" {
+			name = m.Server
+		}
+		handshake, traffic := "-", "-"
+		if m.LastHandshakeAt != nil {
+			handshake = time.Since(*m.LastHandshakeAt).Round(time.Second).String() + " ago"
+		}
+		if m.Kind != "gateway" {
+			traffic = humanBytes(m.RxBytes) + " / " + humanBytes(m.TxBytes)
+		} else {
+			handshake = "(the hub)"
+		}
+		endpoint := m.Endpoint
+		if endpoint == "" {
+			endpoint = "-"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, m.Address, m.Status, handshake, endpoint, traffic)
+	}
+	w.Flush()
+	if len(v.Firewall) > 0 {
+		fmt.Printf("\nThe gateway's firewall must let %d/udp in: %s\n", n.ListenPort, strings.Join(v.Firewall, "  or  "))
+	}
+	return nil
+}
+
+func enableNetwork(cmd *cobra.Command, args []string) error {
+	if networkEnable.endpoint == "" {
+		return fmt.Errorf("--endpoint is required: a public DNS name that points at the gateway, e.g. wg.example.com")
+	}
+	body := map[string]any{"endpoint": networkEnable.endpoint}
+	if networkEnable.cidr != "" {
+		body["cidr"] = networkEnable.cidr
+	}
+	if networkEnable.port != 0 {
+		body["listen_port"] = networkEnable.port
+	}
+	var res struct {
+		Network struct {
+			CIDR       string `json:"cidr"`
+			Endpoint   string `json:"endpoint"`
+			ListenPort int    `json:"listen_port"`
+		} `json:"network"`
+		Warnings []string `json:"warnings"`
+		Firewall []string `json:"firewall"`
+	}
+	if err := apiJSON("POST", "/network", body, &res); err != nil {
+		return err
+	}
+	fmt.Printf("The network is on: %s, with the gateway as its hub (%s:%d/udp).\n",
+		res.Network.CIDR, res.Network.Endpoint, res.Network.ListenPort)
+	for _, w := range res.Warnings {
+		fmt.Println("Warning: " + w)
+	}
+	fmt.Printf("\nOpen %d/udp on the gateway's firewall (Docktrine's container can't), and on your cloud provider's if it has one:\n", res.Network.ListenPort)
+	for _, c := range res.Firewall {
+		fmt.Println("  " + c)
+	}
+	return nil
+}
+
+func disableNetwork(cmd *cobra.Command, args []string) error {
+	if !networkYes && !confirm("Turn the WireGuard network off? The gateway's wg0 and its firewall chains are removed") {
+		return fmt.Errorf("cancelled")
+	}
+	if err := apiJSON("DELETE", "/network", nil, nil); err != nil {
+		return err
+	}
+	fmt.Println("The network is off.")
+	return nil
+}

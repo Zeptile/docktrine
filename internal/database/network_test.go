@@ -196,3 +196,54 @@ func TestNetwork(t *testing.T) {
 		t.Fatal(len(members), err)
 	}
 }
+
+func TestNetworkGatewayKeyAndDelete(t *testing.T) {
+	db, _ := openTestDB(t)
+	if err := db.CreateNetwork(&wgnet.Network{Endpoint: "wg.example.com", Enabled: true}, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	gw := &wgnet.Member{Kind: wgnet.KindGateway, PublicKey: mustKey(t)}
+	if err := db.AddNetworkMember(gw); err != nil {
+		t.Fatal(err)
+	}
+	other := &wgnet.Member{Kind: wgnet.KindDocktrine, PublicKey: mustKey(t)}
+	if err := db.AddNetworkMember(other); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetNetworkMemberConfigHash(gw.ID, "abc"); err != nil {
+		t.Fatal(err)
+	}
+	key := mustKey(t)
+	if err := db.SetNetworkMemberPublicKey(gw.ID, key); err != nil {
+		t.Fatal(err)
+	}
+	got, _ := db.GetNetworkMember(gw.ID)
+	if got.PublicKey != key || got.ConfigHash != "" {
+		t.Errorf("after a new key: %+v", got)
+	}
+	if err := db.SetNetworkMemberPublicKey(gw.ID, other.PublicKey); err == nil || !strings.Contains(err.Error(), "already has") {
+		t.Errorf("took another member's key: %v", err)
+	}
+	if err := db.SetNetworkMemberPublicKey(gw.ID, "nope"); err == nil {
+		t.Error("took a bad key")
+	}
+
+	if err := db.DeleteNetwork(); err != nil {
+		t.Fatal(err)
+	}
+	if n, _ := db.GetNetwork(); n != nil {
+		t.Error("network still there")
+	}
+	if m, _ := db.ListNetworkMembers(); len(m) != 0 {
+		t.Errorf("members left: %+v", m)
+	}
+	// On again, with another CIDR: the old addresses don't follow it
+	if err := db.CreateNetwork(&wgnet.Network{Endpoint: "wg.example.com", CIDR: "10.99.0.0/24"}, []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	var n int
+	db.QueryRow(`SELECT COUNT(*) FROM network_addresses`).Scan(&n)
+	if n != 0 {
+		t.Errorf("%d addresses left from the old network", n)
+	}
+}

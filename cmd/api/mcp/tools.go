@@ -550,6 +550,15 @@ var tools = []tool{
 		},
 	},
 
+	// The WireGuard network: keys and configs stay out of MCP
+
+	{
+		Name: "list_network", Title: "List the private network",
+		Description: "Docktrine's private WireGuard network: whether it's on, its CIDR and the gateway's endpoint (name and UDP port), each member (the gateway as hub, Docktrine, and nodes) with its address, status (joining, up, stale, down, asleep, leaving), last handshake, the endpoint the gateway last saw it at and its traffic, and the gateway's agent (docktrine-wg: container state, kernel or wireguard-go, whether its config is applied, warnings and the last error). firewall lists the commands that open the gateway's UDP port. No keys.",
+		Permission:  access.NetworkView, ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/network"} },
+	},
+
 	// The load balancer: generated routes are visible to whoever sees their
 	// environment; the rest needs routes.manage
 

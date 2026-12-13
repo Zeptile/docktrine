@@ -885,8 +885,24 @@ volume Docktrine owns.
 - **Commands,** run by Docktrine through the Docker API (`docker exec`,
   which reaches the gateway through its socket and nodes the way every
   Docker call does): `apply` (the member's desired config as JSON on
-  stdin; idempotent), `status` (JSON: public key, peers, last handshakes,
-  endpoints, traffic), `rotate` and `rotate --commit`.
+  stdin; idempotent: what already matches isn't touched, so peers keep
+  their sessions and the firewall has no gap), `status` (JSON: public key,
+  the applied config's hash, kernel or wireguard-go, peers, last
+  handshakes, endpoints, traffic), `down` (removes the interface, the
+  chains and the saved config, keeps the key), `overlaps <cidr>` (the
+  host's routes the CIDR would clash with, for `network enable` and the
+  join), and from step 8 `rotate` and `rotate --commit`. The agent's Go
+  code is in `wg/` and imports `internal/wgnet`'s `Config`, so the image
+  builds from the repository's root (`-f wg/Dockerfile`).
+- **The agent keeps its own config applied:** it saves what `apply` gave
+  it and applies it again at start and every 30 seconds, so a rebooted
+  host, a deleted `wg0` or a peer or rule changed by hand comes back
+  without Docktrine. It uses `iptables-nft` or `iptables-legacy`,
+  whichever holds the host's rules (like Kubernetes' iptables-wrapper).
+- **Forwarding:** `/proc/sys` is read-only in a container that isn't
+  privileged, so the agent can't set `net.ipv4.ip_forward`. Docker sets it
+  on any host with a bridge network; when it's off, `apply` fails with
+  the `sysctl` command to run on the host.
 - **The firewall inside the tunnel** is the agent's too (iptables, in its
   own chains, removed when the member leaves):
   - On the gateway: forward `wg0` to `wg0` only from Docktrine's address
@@ -921,9 +937,18 @@ volume Docktrine owns.
   always gives the same config) and pushes it on every change: a member
   added, moved, removed or rotated. A loop on the gateway every 30 seconds
   (and at startup) runs `status`, writes handshakes, endpoints and traffic
-  back to `network_members`, and runs `apply` again when the hash differs,
-  which repairs a restarted gateway or a peer changed by hand. Nodes are
-  checked every 5 minutes, and only while their handshake is fresh.
+  back to `network_members`, and runs `apply` again when the hash differs
+  or the interface is missing (a volume lost, or the agent's container
+  replaced). It also recreates the agent's container when it's gone. With
+  the network off it makes no Docker call at all. Nodes are checked every
+  5 minutes, and only while their handshake is fresh.
+- **Turning it off** (`DELETE /api/network`, only with no nodes on it)
+  runs `down` on the gateway and removes the agent's container; its
+  volume, and so the gateway's key, stays for the next time. The
+  network's rows go, `network_addresses` included, since a new network
+  may have another CIDR. A gateway whose key changed (its volume was
+  lost) is trusted with the new key, since Docktrine reaches that agent
+  through the local Docker socket.
 - **MTU** 1420 (WireGuard's default for a 1500 link), per member when a
   link needs less (PPPoE, a tunnel inside a tunnel). Docktrine's own
   interface uses the network's.
@@ -974,9 +999,10 @@ resolves to later, can reach a node's SSH through the load balancer (`.1`).
 
 - **Gateway:** UDP `listen_port` open to the internet. The installer opens
   it with ufw or firewalld, like 80 and 443, on fresh installs that turn
-  the network on. An upgraded gateway gets the command to run from
-  `network enable` (and the docs): Docktrine's container can't change the
-  host's firewall. A cloud provider's firewall is the user's to open; the
+  the network on (`--wireguard`, or `--wireguard-port PORT`, opens the
+  port in step 3; step 9 makes the installer turn the network on too). An
+  upgraded gateway gets the command to run from `network enable` (and the
+  docs): Docktrine's container can't change the host's firewall. A cloud provider's firewall is the user's to open; the
   first node's join says so when it gets no handshake.
 - **Nodes:** nothing inbound. They dial out, and a stateful firewall lets
   the replies in. A node that joins over the network opens no SSH port to
@@ -1052,7 +1078,9 @@ boundary.
   removing members, rotating keys, intermittent; admins only), both
   global-only, like `routes.manage`. `network.route` gates custom routes
   to member addresses.
-- **API:** `GET /api/network` (the network and its members with status),
+- **API:** `GET /api/network` (the network and its members with status,
+  the gateway's agent, and the firewall commands; never public keys or
+  config hashes, so MCP doesn't get them either),
   `POST /api/network` (turn it on: endpoint, CIDR, port), `PATCH
   /api/network` (endpoint, MTU, keepalive), `DELETE /api/network` (off,
   only with no nodes as members), `POST /api/network/members` (`{server}`:
