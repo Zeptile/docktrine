@@ -235,9 +235,9 @@
 
 <header class="riveted px-6 py-6 sm:px-8 flex flex-wrap items-center gap-x-7 gap-y-4">
   <Gauge status={latest?.status ?? "none"} size={124} sweep class="shrink-0" />
-  <div class="min-w-0 flex-1">
+  <div class="min-w-0 flex-1 basis-60">
     <a href="#/apps" class="engraved text-lg text-muted-foreground hover:text-brass">{app} /</a>
-    <h1 class="font-slab font-bold text-[2.5rem] sm:text-[3rem] leading-none mt-0.5 break-all flex flex-wrap items-center gap-x-5 gap-y-2">
+    <h1 class="font-slab font-bold text-[2.25rem] sm:text-[3rem] leading-none mt-0.5 [overflow-wrap:anywhere] flex flex-wrap items-center gap-x-5 gap-y-2">
       {env}
       {#if latest && isRunning(latest)}
         <StatusBadge status={latest.status} class="font-sans font-normal text-sm" />
@@ -389,16 +389,16 @@
     </div>
   </dl>
 
-  <nav class="mt-10 border-b flex gap-6 mb-6" aria-label="Environment">
+  <nav class="mt-10 border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Environment">
     {#each tabs as t}
       <a
         href={t.id === "history" ? base : `${base}/${t.id}`}
         aria-current={activeTab === t.id ? "page" : undefined}
-        class="relative py-2.5 text-sm font-medium {activeTab === t.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}"
+        class="relative shrink-0 whitespace-nowrap py-2.5 text-sm font-medium {activeTab === t.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}"
       >
         {t.label}
         {#if activeTab === t.id}
-          <span class="absolute inset-x-0 -bottom-px h-[3px] bg-brass"></span>
+          <span class="absolute inset-x-0 bottom-0 h-[3px] bg-brass"></span>
         {/if}
       </a>
     {/each}

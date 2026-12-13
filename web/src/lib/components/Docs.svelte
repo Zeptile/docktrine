@@ -3,7 +3,7 @@
   import { GUIDE_GROUPS, GUIDES, REPO, fetchGuide, guideBySlug } from "$lib/docs";
   import ApiReference from "./docs/ApiReference.svelte";
   import BuildInfo from "./ui/BuildInfo.svelte";
-  import { Menu, Pencil } from "lucide-svelte";
+  import { ChevronDown, Menu, Pencil } from "lucide-svelte";
   import "./docs/docs.css";
 
   // #/docs/<guide>[/<heading>], or #/docs/api[/<endpoint or tag>]
@@ -31,7 +31,6 @@
     if (!doc) return;
     status = "loading";
     toc = [];
-    menuOpen = false;
     let stale = false;
     Promise.all([fetchGuide(doc.path), import("$lib/markdown")])
       .then(async ([md, { renderGuide }]) => {
@@ -50,6 +49,13 @@
       })
       .catch(() => !stale && (status = "failed"));
     return () => (stale = true);
+  });
+
+  // On a phone the guide list opens over the page; following any link closes it
+  $effect(() => {
+    void page;
+    void anchor;
+    menuOpen = false;
   });
 
   // A new heading in the same guide scrolls to it
@@ -115,10 +121,21 @@
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-  class="docs grid gap-x-10 lg:grid-cols-[13rem_minmax(0,1fr)] {guide && toc.length > 1 ? 'xl:grid-cols-[13rem_minmax(0,1fr)_12rem]' : ''}"
+  class="docs grid grid-cols-1 gap-x-10 lg:grid-cols-[13rem_minmax(0,1fr)] {guide && toc.length > 1 ? 'xl:grid-cols-[13rem_minmax(0,1fr)_12rem]' : ''}"
   onclick={onClick}
 >
-  <aside class="docs-side {menuOpen ? '' : 'hidden'} lg:block" aria-label="Guides">
+  <button
+    class="docs-menu-toggle lg:hidden mb-4 h-10 px-3 w-full flex items-center gap-2 rounded-md border border-input bg-card text-sm"
+    aria-expanded={menuOpen}
+    aria-controls="docs-guides"
+    onclick={() => (menuOpen = !menuOpen)}
+  >
+    <Menu class="w-4 h-4 shrink-0" />
+    <span class="truncate"><span class="text-muted-foreground">Guides /</span> {guide?.title ?? (page === "api" ? "API reference" : "Docs")}</span>
+    <ChevronDown class="w-4 h-4 ml-auto shrink-0 transition-transform {menuOpen ? 'rotate-180' : ''}" />
+  </button>
+
+  <aside id="docs-guides" class="docs-side {menuOpen ? '' : 'hidden'} lg:block" aria-label="Guides">
     {#each GUIDE_GROUPS as g}
       <h4>{g.group}</h4>
       {#each g.items as d}
@@ -137,10 +154,6 @@
   </aside>
 
   <article class="min-w-0">
-    <button class="lg:hidden mb-4 h-9 px-3 inline-flex items-center gap-2 rounded-md border border-input bg-card text-sm" onclick={() => (menuOpen = !menuOpen)}>
-      <Menu class="w-4 h-4" /> All guides
-    </button>
-
     {#if page === "api"}
       <ApiReference {anchor} bind:tags={apiTags} />
     {:else if !guide}
