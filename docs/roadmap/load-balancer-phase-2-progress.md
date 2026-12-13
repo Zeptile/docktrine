@@ -32,7 +32,7 @@ Out of this phase, by design: direct links between nodes (later, for
 databases), replicas and the scheduler's use of intermittent nodes
 (phase 4), TCP and UDP routes (phase 3).
 
-- [ ] **1. Design and build order.** Expand the WireGuard section of
+- [x] **1. Design and build order.** Expand the WireGuard section of
   [load-balancer.md](load-balancer.md#wireguard-network-phase-2) the way
   phase 1's sections are written, and add a "Building phase 2" order. If it
   differs from the steps below, change this checklist in the same pull
@@ -69,14 +69,47 @@ databases), replicas and the scheduler's use of intermittent nodes
   - **Testing:** how to run a gateway and two nodes, one behind a NAT that
     changes its source address, in systemd containers.
 
-- [ ] **2. Model, addresses and config rendering.** The tables and
-  migrations, address allocation, key handling as designed, and a renderer
-  for each member's WireGuard config with golden-file tests. No network
-  changes yet; nothing calls it outside tests.
+  Notes (step 1):
+  - The design is in [WireGuard network (phase 2)](load-balancer.md#wireguard-network-phase-2)
+    and the order in [Building phase 2](load-balancer.md#building-phase-2).
+    It changes the old sketch: **members make their own keys** (only
+    Docktrine's own private key is in the database), and members run a
+    **`docktrine-wg` container** (host network, `NET_ADMIN`, kernel `wg0`,
+    wireguard-go fallback), not `wg-quick`. The interface outlives the
+    container.
+  - Hub and spoke: the gateway forwards only Docktrine's address (`.2`) to
+    nodes, never node to node. Nodes accept SSH on `wg0` only from `.2`
+    and the ingress only from `.1` (the load balancer): that's the real
+    boundary; the deny list stays a guard.
+  - SSH and Docker both run through the `ssh` binary, so Docktrine's
+    userspace stack is reached by a `ProxyCommand docktrine-api net-dial`
+    that the existing ssh wrapper (`internal/docker/sshsetup.go`) adds for
+    member addresses only. Moving a node must copy its host keys to the
+    new address (`TrustHostKeys`).
+  - Docktrine on the gateway reaches the endpoint by hairpin, so its own
+    handshake doesn't prove the UDP port is open; the first node does.
+  - MCP names follow the existing MCP section: `list_network`,
+    `join_network`, `remove_member`, `rotate_keys`, `set_member`.
+  - Checklist changes: step 3 now builds the `docktrine-wg` image and
+    release workflow and adds the `network.view` and `network.manage`
+    permissions; step 5 includes removal (step 8 keeps keys, alerts and UI).
+  - Trap for step 4: wireguard-go's netstack pulls in gVisor. Pin versions
+    that build with the builder image's Go, and don't `go mod tidy`.
+  - Trap for testing: the host needs the `wireguard` module loaded
+    (`modprobe wireguard`); containers can't load it.
 
-- [ ] **3. The gateway's hub.** WireGuard running on the gateway as the
-  design says, the reconcile loop that pushes peers and reads back
-  handshakes and endpoints, the firewall rule for the UDP port (installer
+- [ ] **2. Model, addresses and config rendering.** The tables and
+  migrations, address allocation and retirement, Docktrine's own key
+  (encrypted like secrets), status from handshake times, and a renderer
+  for each member's config (the agent's `apply` JSON, firewall chains
+  included) with golden-file tests. No network changes yet; nothing calls
+  it outside tests.
+
+- [ ] **3. The agent and the gateway's hub.** The `docktrine-wg` image
+  (`wg/`, a release workflow next to `docktrine-lb`, a smoke test), running
+  on the gateway as the design says, the forward rule, the `network.view`
+  and `network.manage` permissions, the reconcile loop that pushes peers
+  and reads back handshakes and endpoints, the firewall rule for the UDP port (installer
   for fresh installs; documented for upgrades), and `docktrine network
   status` plus the API and MCP read tools. Off until turned on.
 
@@ -105,9 +138,9 @@ databases), replicas and the scheduler's use of intermittent nodes
   handshake goes stale. Nodes can be marked intermittent: shown as asleep,
   not down, and no alerts while they're away.
 
-- [ ] **8. Keys, removal and the UI.** Key rotation from the UI, CLI and
-  MCP, the network's screen (members, addresses, last handshake, endpoint,
-  traffic), member alerts on the dashboard, and the skill's playbooks
+- [ ] **8. Keys, alerts and the UI.** Key rotation (with its fallback)
+  from the UI, CLI and MCP, the network's screen (members, addresses, last
+  handshake, endpoint, traffic), member alerts on the dashboard, and the skill's playbooks
   (joining a node, a node that went quiet, rotating keys). Drive the UI with
   Playwright.
 
