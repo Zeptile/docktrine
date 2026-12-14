@@ -154,8 +154,10 @@ export type BackupPolicy = "setup" | "upgrade" | "never";
 export interface LBRoute {
   id: number;
   name: string;
-  kind: "http";
+  kind: "http" | "tcp" | "udp";
   hostnames: string[];
+  // tcp and udp: the gateway port they take
+  listen_port?: number;
   match: { path_prefixes?: string[]; methods?: string[]; headers?: Record<string, string[]> };
   backends: { address: string; weight?: number }[];
   tls: string;
@@ -170,6 +172,11 @@ export interface LBRoute {
     basic_auth?: { username: string; password?: string }[];
     allow_ips?: string[];
     deny_ips?: string[];
+    // tcp and udp
+    proxy_protocol?: "off" | "v1" | "v2";
+    idle_timeout?: string;
+    starttls?: string;
+    alpn?: string[];
     [k: string]: unknown;
   };
   priority: number;
@@ -187,9 +194,32 @@ export interface RoutePlan {
   route?: LBRoute;
   before?: LBRoute;
   certificates?: string[];
+  // tcp and udp: gateway ports the change opens and closes, as tcp/5432
+  open_ports?: string[];
+  close_ports?: string[];
   dry_run: boolean;
   loaded: boolean;
   warning?: string;
+}
+
+// POST /routes/test with tcp://host:port or udp://:port
+export interface PortTest {
+  url: string;
+  kind: "tcp" | "udp";
+  port: number;
+  sni?: string;
+  matched: boolean;
+  route?: LBRoute;
+  rule_hostname?: string;
+  why: string;
+}
+
+export interface LBPortStatus {
+  port: string;
+  routes: string[];
+  state: "open" | "failed" | "unmanaged" | "taken" | "not loaded";
+  held_by?: string;
+  message?: string;
 }
 
 export interface RouteTest {
@@ -260,6 +290,9 @@ export interface LBStatus {
   pinned?: LBConfigVersion;
   last?: LBConfigVersion;
   error?: string;
+  // tcp and udp routes: the gateway's firewall and the ports routes listen on
+  firewall?: string;
+  ports?: LBPortStatus[];
 }
 
 export interface LBSettings {
@@ -275,6 +308,8 @@ export interface LBSettings {
   dns_provider: string;
   dns_token_set: boolean;
   dns_wildcards: string[] | null;
+  // Ports apps may ask for TCP and UDP routes on, e.g. "5432,27015-27030"
+  app_ports?: string;
 }
 
 // PATCH /lb/settings: dns_token is write-only ("" removes it), and
@@ -1226,6 +1261,7 @@ export const api = {
     remove: (id: number, dryRun = false): Promise<RoutePlan> =>
       request(`/routes/${id}${dryRun ? "?dry_run=true" : ""}`, json("DELETE")),
     test: (url: string, method = "GET"): Promise<RouteTest> => request("/routes/test", json("POST", { url, method })),
+    testPort: (url: string, sni = ""): Promise<PortTest> => request("/routes/test", json("POST", { url, sni })),
     move: (hostname: string, to: "lb" | "npm", dry_run = false): Promise<HostnameMove> =>
       request("/routes/move", json("POST", { hostname, to, dry_run })),
   },

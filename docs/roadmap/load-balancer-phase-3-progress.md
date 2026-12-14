@@ -252,11 +252,69 @@ re-pushing node configs), which are WireGuard work.
     here). Saving a route should say a cloud provider's firewall is the
     user's (design). Step 6 pushes node configs; nodes don't use `ports`.
 
-- [ ] **4. Custom TCP and UDP routes.** API, CLI, MCP (with `dry_run`) and
+- [x] **4. Custom TCP and UDP routes.** API, CLI, MCP (with `dry_run`) and
   the Routes screen: create, change, delete, enable, and test a TCP or UDP
   route. Tested for real with a TCP and a UDP echo behind the gateway, on
   a node over WireGuard and on a plain address. Drive the UI with
   Playwright.
+
+  Notes:
+  - **What changed:** `deploy.SaveRoute` takes tcp and udp (guard gone;
+    `tls` defaults to `auto` only for HTTP), calls
+    `Reserved.CheckListenPort` (`reservedPorts()`: Docktrine's port and
+    `network.listen_port`; SSH stays the default 22, as in the deny list),
+    and `RoutePlan` gained `open_ports`/`close_ports` (`portChanges`: a port
+    shared with another enabled route, and tcp/443, never count) plus the
+    "a cloud provider's firewall is yours" warning; deleting says which
+    port closes. `lb.FindL4` (find_l4.go) mirrors `renderL4`'s order;
+    `deploy.TestPort` and `POST /api/routes/test` take `tcp://host:port`
+    and `udp://:port` (+ `sni`; a hostname in the URL is the SNI) and reply
+    with a `PortTestResult`; `gateway.Manager.TakenPorts()` feeds it. A new
+    tcp/udp route without a name is `tcp-<port>`. CLI: `routes add --tcp/
+    --udp PORT --to … [--allow] [--deny] [--idle-timeout]`, `routes
+    enable|disable`, `routes test tcp://…` (`--sni`), KIND and PORT
+    columns. MCP: `set_route`/`test_route` descriptions and `sni`. UI:
+    kind select, gateway port, per-kind fields (HTTP-only fields hidden,
+    UDP idle timeout and the "sessions restart on every load" note), the
+    port's state under State (port open, Port taken, Firewall failed, …),
+    a power button to turn routes on/off, the gateway firewall in the
+    status bar, `tcp://`/`udp://` in Test a URL. `api.ts` gained the
+    tcp/udp options, `app_ports`, `ports`/`firewall` in LB status.
+  - **Decisions:** the UI and CLI only offer plain TCP (`tls: none`) and
+    no PROXY protocol yet; the API and MCP already accept every mode
+    `Validate` does. Step 5 adds the TLS modes (and SNI hostnames, already
+    shown when `tls` isn't none) and `--proxy-protocol` to the form and the
+    CLI. `routes test` reads the routes only: `connect=true` (dial the
+    backend, the TLS handshake for terminating routes) is left to step 5,
+    where the handshake matters.
+  - **Tested for real:** two privileged `docker:dind` (gateway from the
+    installer with local `v0.2.99` images and `--wireguard-endpoint`; a
+    node joined over WireGuard at 10.88.0.16) and a plain `alpine/socat`
+    machine. From the laptop: TCP and UDP echoes through the gateway to the
+    plain address (7100) and to the node over WireGuard (7200), all four
+    answered; `lb status` listed the four ports open (iptables). A TCP
+    session to 7200 stayed open while `tcp-7100` was disabled (connection
+    refused on 7100) and re-enabled, and a route added and deleted.
+    Refused: tcp 3000, 22, udp 51820, a second route on tcp/7200. MCP over
+    `/mcp`: `set_route` dry run for udp and `test_route` with `sni`.
+    Playwright (19 checks, no console errors): list, form per kind, dry-run
+    plan with ports, Port taken for a port `socat` held on the gateway, edit
+    (port change opens/closes), test, turn off/on, delete.
+  - **Traps:**
+    - Go returns `hostnames: null` for tcp/udp routes: the UI crashed in
+      the plan (spinner forever) until `targets()` took `?? []`.
+    - The node's `DOCKTRINE-WG-INPUT` drops everything but SSH and the
+      ingress: the node-backed echo needed hand-added `-s 10.88.0.1 -p
+      tcp|udp --dport 7200 -j ACCEPT` rules (step 6 pushes them).
+    - dind needs `--dns 1.1.1.1`, or `apk add` fails; the node needs the
+      wg image loaded by hand (`docker save | docker exec -i … load`).
+    - Routes render the table before `lb status` answers: wait for
+      `lb-status` in Playwright before reading port states.
+  - **For later steps:** step 5: TLS modes and PROXY protocol in the form
+    and CLI, `connect=true`. Step 6: an app's Domains section listing its
+    TCP and UDP routes, and `app_ports` in a settings form (only in the API
+    and `api.ts` so far). `docs/swagger.*` still not regenerated (no
+    `swag` here).
 
 - [ ] **5. TLS for TCP, and the PROXY protocol.** Termination with an
   automatic or uploaded certificate, passthrough by SNI (on 443 next to

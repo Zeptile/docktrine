@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, ApiError, type LBRoute, type LBStatus, type LBConfigVersion, type RoutePlan, type RouteTest, type LBCertificates, type LBSettings, type ServedCertificate } from "$lib/api";
+  import { api, ApiError, type LBRoute, type LBStatus, type LBConfigVersion, type RoutePlan, type RouteTest, type PortTest, type LBPortStatus, type LBCertificates, type LBSettings, type ServedCertificate } from "$lib/api";
   import { timeAgo } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
@@ -9,7 +9,7 @@
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
   import Drawer from "./ui/Drawer.svelte";
-  import { Plus, Pencil, Trash2, LoaderCircle, Search, Undo2, Play, ArrowRightLeft, Upload, RefreshCw } from "lucide-svelte";
+  import { Plus, Pencil, Trash2, LoaderCircle, Search, Undo2, Play, ArrowRightLeft, Upload, RefreshCw, Power } from "lucide-svelte";
 
   let routes = $state<LBRoute[] | null>(null);
   let status = $state<LBStatus | null>(null);
@@ -34,11 +34,15 @@
   let testURL = $state("");
   let testing = $state(false);
   let tested = $state<RouteTest | null>(null);
+  let testedPort = $state<PortTest | null>(null);
 
   // The add/edit form
   type Form = {
     id?: number;
     name: string;
+    kind: "http" | "tcp" | "udp";
+    listenPort: string;
+    idleTimeout: string;
     hostnames: string;
     backends: string;
     paths: string;
@@ -83,15 +87,35 @@
     system: "Docktrine",
   };
 
+  const isL4 = (r: { kind: string }) => r.kind === "tcp" || r.kind === "udp";
+  const portKey = (r: LBRoute) => `${r.kind}/${r.listen_port}`;
+
   function targets(r: LBRoute) {
-    const paths = r.match.path_prefixes?.length ? r.match.path_prefixes : [""];
-    return r.hostnames.flatMap((h) => paths.map((p) => h + p));
+    // tcp and udp: the gateway port, then the SNI names
+    // A tcp or udp route's hostnames may come back null
+    const hosts = r.hostnames ?? [];
+    if (isL4(r)) return [portKey(r), ...hosts.map((h) => `SNI ${h}`)];
+    const paths = r.match?.path_prefixes?.length ? r.match.path_prefixes : [""];
+    return hosts.flatMap((h) => paths.map((p) => h + p));
   }
 
   function to(r: LBRoute) {
     if (r.options.redirect) return `redirect to ${r.options.redirect.to}`;
     return r.backends.map((b) => b.address).join(", ");
   }
+
+  // A tcp or udp route's port on the gateway, as lb status sees it
+  function portState(r: LBRoute): LBPortStatus | undefined {
+    if (!isL4(r) || !r.enabled) return undefined;
+    return status?.ports?.find((p) => p.port === portKey(r) && p.routes.includes(r.name));
+  }
+  const portLabel: Record<string, string> = {
+    open: "port open",
+    failed: "Firewall failed",
+    unmanaged: "open it in your firewall",
+    taken: "Port taken",
+    "not loaded": "not loaded yet",
+  };
 
   const lines = (s: string) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
 
@@ -103,7 +127,10 @@
     form = {
       id: r?.id,
       name: r?.name ?? "",
-      hostnames: r?.hostnames.join("\n") ?? "",
+      kind: r?.kind ?? "http",
+      listenPort: r?.listen_port ? String(r.listen_port) : "",
+      idleTimeout: r?.options.idle_timeout ?? "",
+      hostnames: r?.hostnames?.join("\n") ?? "",
       backends: r?.backends.map((b) => b.address).join("\n") ?? "",
       paths: r?.match.path_prefixes?.join("\n") ?? "",
       tls: r?.tls ?? "auto",
@@ -121,20 +148,32 @@
   function toRoute(f: Form): Partial<LBRoute> {
     // Keep the options the form doesn't show
     const options: LBRoute["options"] = { ...(editing?.options ?? {}) };
-    options.websockets = f.websockets ? undefined : false;
-    options.hsts = f.hsts ? undefined : false;
     options.allow_ips = lines(f.allowIPs);
-    options.basic_auth = f.authUser ? [{ username: f.authUser, password: f.authPassword || undefined }] : undefined;
+    const l4 = isL4(f);
+    if (l4) {
+      // HTTP's options don't apply
+      for (const k of ["websockets", "hsts", "basic_auth", "max_body_size", "response_timeout", "compression", "redirect"]) delete options[k];
+      options.idle_timeout = f.kind === "udp" && f.idleTimeout.trim() ? f.idleTimeout.trim() : undefined;
+    } else {
+      options.websockets = f.websockets ? undefined : false;
+      options.hsts = f.hsts ? undefined : false;
+      options.basic_auth = f.authUser ? [{ username: f.authUser, password: f.authPassword || undefined }] : undefined;
+      for (const k of ["proxy_protocol", "idle_timeout", "starttls", "alpn"]) delete options[k];
+    }
+    const port = Number(f.listenPort) || 0;
+    // tcp takes SNI names only with TLS; udp never
+    const hostnames = f.kind === "udp" || (f.kind === "tcp" && f.tls === "none") ? [] : lines(f.hostnames);
     return {
       id: f.id,
-      name: f.name.trim() || lines(f.hostnames)[0] || "",
-      kind: "http",
-      hostnames: lines(f.hostnames),
+      name: f.name.trim() || (l4 ? (port ? `${f.kind}-${port}` : "") : lines(f.hostnames)[0] || ""),
+      kind: f.kind,
+      listen_port: l4 ? port : undefined,
+      hostnames,
       // Keep the weights the form doesn't show, by address
       backends: lines(f.backends).map(
         (address) => editing?.backends.find((b) => b.address === address) ?? { address },
       ),
-      match: { ...(editing?.match ?? {}), path_prefixes: lines(f.paths) },
+      match: l4 ? {} : { ...(editing?.match ?? {}), path_prefixes: lines(f.paths) },
       tls: f.tls,
       enabled: f.enabled,
       priority: Number(f.priority) || 0,
@@ -175,7 +214,7 @@
     }
     const ok = await confirmAction({
       title: `Delete route ${r.name}?`,
-      message: `${r.hostnames.join(", ")}${p.warning ? `: ${p.warning}` : ""}.`,
+      message: `${targets(r).join(", ")}${p.warning ? `: ${p.warning}` : ""}.`,
       confirmLabel: "Delete route",
       danger: true,
     });
@@ -189,13 +228,32 @@
     }
   }
 
+  // Turn a route on or off, sending the rest back as it is
+  async function toggle(r: LBRoute) {
+    try {
+      const p = await api.routes.save({ ...r, enabled: !r.enabled });
+      toast(r.enabled ? `Route ${r.name} is off` : p.loaded ? `Route ${r.name} is live` : `Route ${r.name} is on; the load balancer will load it when it can`);
+      await load();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't change the route", "error");
+    }
+  }
+
   async function test() {
-    if (!testURL.trim()) return;
+    const url = testURL.trim();
+    if (!url) return;
     testing = true;
     try {
-      tested = await api.routes.test(testURL.trim());
+      if (/^(tcp|udp):\/\//i.test(url)) {
+        tested = null;
+        testedPort = await api.routes.testPort(url);
+      } else {
+        testedPort = null;
+        tested = await api.routes.test(url);
+      }
     } catch (e) {
       tested = null;
+      testedPort = null;
       toast(e instanceof ApiError ? e.message : "Couldn't test the URL", "error");
     } finally {
       testing = false;
@@ -369,7 +427,7 @@
   <div>
     <h1 class="page-title">Routes</h1>
     <p class="text-muted-foreground mt-1.5">
-      Which hostnames the load balancer sends where: apps' routes from their deploys, Docktrine's own, and custom routes to anything else.
+      Which hostnames and gateway ports the load balancer sends where: apps' routes from their deploys, Docktrine's own, and custom routes to anything else.
     </p>
   </div>
   {#if manage}
@@ -392,6 +450,7 @@
       <span><span class="text-muted-foreground">Load balancer:</span> <strong>{modeText[status.mode] ?? status.mode}</strong></span>
       <span><span class="text-muted-foreground">New deploys go to:</span> {status.router === "lb" ? "the load balancer" : "NPM"}</span>
       {#if status.npm}<span><span class="text-muted-foreground">NPM behind it at:</span> <span class="font-mono text-[13px]">{status.npm}</span></span>{/if}
+      {#if status.firewall}<span><span class="text-muted-foreground">Gateway firewall:</span> {status.firewall}</span>{/if}
       {#if status.mode !== "off"}
         <span class={status.in_sync ? "text-success" : "text-warning"}>{status.in_sync ? "Running what the routes say" : "Not running what the routes say yet"}</span>
       {/if}
@@ -407,7 +466,7 @@
 
   <form class="mb-8 flex flex-wrap gap-2 items-center" onsubmit={(e) => { e.preventDefault(); test(); }}>
     <label for="test-url" class="text-sm font-medium">Test a URL</label>
-    <input id="test-url" bind:value={testURL} class="input font-mono flex-1 min-w-[16rem]" placeholder="https://nas.example.com/photos" autocomplete="off" spellcheck="false" />
+    <input id="test-url" bind:value={testURL} class="input font-mono flex-1 min-w-[16rem]" placeholder="https://nas.example.com/photos, tcp://db.example.com:5432, udp://:27015" autocomplete="off" spellcheck="false" />
     <Button variant="outline" type="submit" disabled={testing}>
       {#if testing}<LoaderCircle class="animate-spin" />{:else}<Search />{/if} Test
     </Button>
@@ -422,6 +481,15 @@
         {/if}
       </p>
     {/if}
+    {#if testedPort}
+      <p class="basis-full text-sm" data-testid="test-result">
+        <span class="font-mono">{testedPort.kind}/{testedPort.port}</span>{#if testedPort.sni}&nbsp;(SNI <span class="font-mono">{testedPort.sni}</span>){/if}{#if testedPort.route}
+          → {#if !testedPort.matched}<span class="text-warning">not loaded:</span>{/if} route <strong>{testedPort.route.name}</strong>
+          ({sourceLabel[testedPort.route.source]}) → <span class="font-mono">{to(testedPort.route)}</span>.
+          <span class="text-muted-foreground">Because: {testedPort.why}.</span>
+        {:else}: {testedPort.why}.{/if}
+      </p>
+    {/if}
   </form>
 
   {#if routes.length === 0}
@@ -432,7 +500,7 @@
         <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
           <tr class="border-b">
             <th class="font-medium px-4 py-2.5">Route</th>
-            <th class="font-medium px-3 py-2.5">Hostnames</th>
+            <th class="font-medium px-3 py-2.5">Hostnames or port</th>
             <th class="font-medium px-3 py-2.5">Sends to</th>
             <th class="font-medium px-3 py-2.5">TLS</th>
             {#if certs}<th class="font-medium px-3 py-2.5">Certificate</th>{/if}
@@ -460,7 +528,7 @@
                 <td class="px-3 py-3 text-[13px] whitespace-nowrap" data-testid="cert-cell">
                   {#if r.tls === "none" || !r.enabled}<span class="text-muted-foreground">-</span>
                   {:else}
-                    {#each r.hostnames as h}
+                    {#each r.hostnames ?? [] as h}
                       {@const c = served.get(h)}
                       <span class="block" title={c ? `${h}: ${c.missing ? c.error ?? "none yet" : `${c.issuer}, ${c.names?.join(", ")}`}, checked ${timeAgo(c.checked_at)}` : h}>
                         {#if !c}<span class="text-muted-foreground">not checked</span>
@@ -473,12 +541,18 @@
                   {/if}
                 </td>
               {/if}
-              <td class="px-3 py-3 text-[13px] whitespace-nowrap">
-                {#if r.enabled}<span class="text-success">on</span>{:else}<span class="text-muted-foreground" title="Imported routes stay off until their hostnames move">off</span>{/if}
+              <td class="px-3 py-3 text-[13px] whitespace-nowrap" data-testid="route-state">
+                {#if r.enabled}<span class="text-success">on</span>{:else}<span class="text-muted-foreground" title={isL4(r) ? "Off routes keep their port: no other route can take it" : "Imported routes stay off until their hostnames move"}>off</span>{/if}
+                {#if portState(r)}
+                  {@const ps = portState(r)!}
+                  <span class="block {ps.state === 'open' ? 'text-muted-foreground' : ps.state === 'not loaded' || ps.state === 'unmanaged' ? 'text-warning' : 'text-destructive'}"
+                    title={[ps.held_by ? `held by ${ps.held_by}` : "", ps.message ?? ""].filter(Boolean).join(": ")}>{portLabel[ps.state] ?? ps.state}</span>
+                {/if}
               </td>
               <td class="px-3 py-2.5">
                 {#if manage && (r.source === "custom" || r.source === "imported")}
                   <div class="flex items-center justify-end gap-1">
+                    <Button size="icon" variant="ghost" class="h-8 w-8" title="{r.enabled ? 'Turn off' : 'Turn on'} {r.name}" aria-label="{r.enabled ? 'Turn off' : 'Turn on'} {r.name}" onclick={() => toggle(r)}><Power /></Button>
                     <Button size="icon" variant="ghost" class="h-8 w-8" title="Edit {r.name}" aria-label="Edit {r.name}" onclick={() => openForm(r)}><Pencil /></Button>
                     <Button size="icon" variant="ghost" class="h-8 w-8 hover:text-destructive" title="Delete {r.name}" aria-label="Delete {r.name}" onclick={() => remove(r)}><Trash2 /></Button>
                   </div>
@@ -635,13 +709,37 @@
   {/if}
 </Drawer>
 
-<Drawer open={!!form} title={form?.id ? `Edit ${editing?.name}` : "Add a route"} subtitle="For anything that isn't a Docktrine app: a NAS, Home Assistant, another server" onclose={() => (form = null)}>
+<Drawer open={!!form} title={form?.id ? `Edit ${editing?.name}` : "Add a route"} subtitle="For anything that isn't a Docktrine app: a NAS, Home Assistant, a database, a game server" onclose={() => (form = null)}>
   {#if form}
     <form id="route-form" class="space-y-4" onsubmit={(e) => { e.preventDefault(); submit(); }} oninput={() => (plan = null)}>
-      <div>
-        <label class="label" for="r-hosts">Hostnames</label>
-        <textarea id="r-hosts" bind:value={form.hostnames} class="input font-mono h-20 py-2" placeholder={"nas.example.com\n*.lab.example.com"} spellcheck="false"></textarea>
+      <div class="grid grid-cols-2 gap-3">
+        <div>
+          <label class="label" for="r-kind">Kind</label>
+          <select id="r-kind" bind:value={form.kind} class="input" onchange={() => { if (form) form.tls = form.kind === "http" ? "auto" : "none"; }}>
+            <option value="http">HTTP: by hostname</option>
+            <option value="tcp">TCP: a port on the gateway</option>
+            <option value="udp">UDP: a port on the gateway</option>
+          </select>
+        </div>
+        {#if form.kind !== "http"}
+          <div>
+            <label class="label" for="r-port">Gateway port</label>
+            <input id="r-port" type="number" min="1" max="65535" bind:value={form.listenPort} class="input font-mono" placeholder={form.kind === "tcp" ? "5432" : "27015"} />
+          </div>
+        {/if}
       </div>
+      {#if form.kind !== "http"}
+        <p class="text-[13px] text-muted-foreground -mt-1">
+          The gateway opens the port in its own firewall while the route is on. A cloud provider's firewall in front of it is yours to open.
+          {#if form.kind === "udp"}Every change to the load balancer (any route, a pause, a revert) starts UDP sessions again: clients are still answered, from a new source port.{/if}
+        </p>
+      {/if}
+      {#if form.kind === "http" || (form.kind === "tcp" && form.tls !== "none")}
+        <div>
+          <label class="label" for="r-hosts">{form.kind === "tcp" ? "SNI hostnames" : "Hostnames"}</label>
+          <textarea id="r-hosts" bind:value={form.hostnames} class="input font-mono h-20 py-2" placeholder={"nas.example.com\n*.lab.example.com"} spellcheck="false"></textarea>
+        </div>
+      {/if}
       <div>
         <label class="label" for="r-backends">Backends (host:port)</label>
         <textarea id="r-backends" bind:value={form.backends} class="input font-mono h-16 py-2" placeholder="192.168.1.20:5000" spellcheck="false"></textarea>
@@ -649,18 +747,34 @@
       <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="label" for="r-name">Name</label>
-          <input id="r-name" bind:value={form.name} class="input" placeholder="The first hostname" />
+          <input id="r-name" bind:value={form.name} class="input" placeholder={form.kind === "http" ? "The first hostname" : `${form.kind}-${form.listenPort || "port"}`} />
         </div>
-        <div>
-          <label class="label" for="r-tls">TLS</label>
-          <select id="r-tls" bind:value={form.tls} class="input">
-            <option value="auto">Automatic certificate</option>
-            <option value="none">None (plain HTTP)</option>
-            {#each certs?.uploaded ?? [] as c}<option value="certificate:{c.id}">Uploaded: {c.name}</option>{/each}
-            {#if form.tls.startsWith("certificate:") && !certs?.uploaded.some((c) => `certificate:${c.id}` === form?.tls)}<option value={form.tls}>{form.tls}</option>{/if}
-          </select>
-        </div>
+        {#if form.kind === "http"}
+          <div>
+            <label class="label" for="r-tls">TLS</label>
+            <select id="r-tls" bind:value={form.tls} class="input">
+              <option value="auto">Automatic certificate</option>
+              <option value="none">None (plain HTTP)</option>
+              {#each certs?.uploaded ?? [] as c}<option value="certificate:{c.id}">Uploaded: {c.name}</option>{/each}
+              {#if form.tls.startsWith("certificate:") && !certs?.uploaded.some((c) => `certificate:${c.id}` === form?.tls)}<option value={form.tls}>{form.tls}</option>{/if}
+            </select>
+          </div>
+        {:else if form.kind === "tcp"}
+          <div>
+            <label class="label" for="r-tls">TLS</label>
+            <select id="r-tls" bind:value={form.tls} class="input">
+              <option value="none">None: plain TCP</option>
+              {#if form.tls !== "none"}<option value={form.tls}>{form.tls}</option>{/if}
+            </select>
+          </div>
+        {:else}
+          <div>
+            <label class="label" for="r-idle">Session idle timeout</label>
+            <input id="r-idle" bind:value={form.idleTimeout} class="input font-mono" placeholder="60s" />
+          </div>
+        {/if}
       </div>
+      {#if form.kind === "http"}
       <div>
         <label class="label" for="r-paths">Path prefixes (optional)</label>
         <textarea id="r-paths" bind:value={form.paths} class="input font-mono h-14 py-2" placeholder="Every path" spellcheck="false"></textarea>
@@ -676,14 +790,17 @@
             placeholder={form.hadAuth ? "Unchanged" : ""} />
         </div>
       </div>
+      {/if}
       <div>
         <label class="label" for="r-allow">Only from these addresses (optional)</label>
         <textarea id="r-allow" bind:value={form.allowIPs} class="input font-mono h-14 py-2" placeholder="192.168.1.0/24" spellcheck="false"></textarea>
       </div>
       <div class="flex flex-wrap gap-x-6 gap-y-2 text-sm">
         <label class="flex items-center gap-2"><input type="checkbox" bind:checked={form.enabled} class="accent-[rgb(var(--brass))]" /> Enabled</label>
-        <label class="flex items-center gap-2"><input type="checkbox" bind:checked={form.websockets} class="accent-[rgb(var(--brass))]" /> WebSockets</label>
-        <label class="flex items-center gap-2"><input type="checkbox" bind:checked={form.hsts} class="accent-[rgb(var(--brass))]" /> HSTS</label>
+        {#if form.kind === "http"}
+          <label class="flex items-center gap-2"><input type="checkbox" bind:checked={form.websockets} class="accent-[rgb(var(--brass))]" /> WebSockets</label>
+          <label class="flex items-center gap-2"><input type="checkbox" bind:checked={form.hsts} class="accent-[rgb(var(--brass))]" /> HSTS</label>
+        {/if}
         <label class="flex items-center gap-2">Priority <input type="number" bind:value={form.priority} class="input h-8 w-20" /></label>
       </div>
       {#if formError}<Alert>{formError}</Alert>{/if}
@@ -693,6 +810,8 @@
             {#if plan.action === "none"}Nothing changes.
             {:else}This {plan.action === "create" ? "creates" : "changes"} route <strong>{plan.route?.name}</strong>: {plan.route ? targets(plan.route).join(", ") : ""} → {plan.route ? to(plan.route) : ""}.{/if}
             {#if plan.certificates?.length}<br />Caddy requests certificates for {plan.certificates.join(", ")}.{/if}
+            {#if plan.open_ports?.length}<br />The gateway opens {plan.open_ports.join(", ")} in its firewall.{/if}
+            {#if plan.close_ports?.length}<br />The gateway closes {plan.close_ports.join(", ")}.{/if}
             {#if plan.route && !plan.route.enabled}<br />It's off: nothing is served until it's enabled.{/if}
           </div>
         </Alert>
