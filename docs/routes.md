@@ -58,6 +58,133 @@ a URL hits and why: system routes first, then an exact hostname before a
 wildcard, a longer path prefix, more method and header rules, and then
 `priority`.
 
+## TCP and UDP routes
+
+A TCP or UDP route puts a port of the gateway in front of a backend, for
+databases, game servers, DNS, Git over SSH or anything else that isn't
+HTTP. Apps ask for theirs in `docktrine.yaml`
+([TCP and UDP routes](manifest.md#tcp-and-udp-routes)); custom ones are
+made here. On the **Routes** page, **Add a route** and pick TCP or UDP and
+the gateway port; or from the CLI:
+
+```sh
+docktrine routes add --tcp 7000 --to 192.168.1.20:7000
+docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --tls auto --host db.example.com --postgres --allow 198.51.100.7/32
+docktrine routes add --tcp 443 --to 10.88.0.17:443 --tls passthrough --host git.example.com
+docktrine routes add --udp 27015 --to 10.88.0.16:27015 --idle-timeout 2m
+docktrine routes disable tcp-7000          # the port closes; enable opens it again
+docktrine routes test tcp://db.example.com:5432 --connect
+docktrine lb status                        # the open ports, and the gateway's firewall
+```
+
+**Ports.** One route per port and protocol (`tcp/53` and `udp/53` are
+two). A disabled route keeps its port. Refused: TCP 22 (the gateway's SSH),
+80, 3000 (Docktrine), 2375 and 2376 (Docker), NPM's ports while it's behind
+the load balancer, and UDP 443 (HTTP/3) and the WireGuard port. TCP 443 is
+only for routes chosen by SNI (TLS below), next to the HTTP routes.
+
+**The gateway's firewall.** Docktrine opens a route's port in the gateway's
+own firewall when the route is loaded, and closes it when the route goes:
+in its own iptables chain (`DOCKTRINE-LB-INPUT`, with ufw or no firewall),
+or as a runtime port in firewalld (never a permanent one). Rules Docktrine
+didn't add are left alone, and a rule removed by hand is back within 30
+seconds. It's done by the `docktrine-wg` agent, which runs on the gateway
+whenever a TCP or UDP route exists, even with the private network off.
+**A cloud provider's firewall** in front of the gateway (security groups,
+Hetzner's firewall) is yours to open.
+
+**A port something else holds** (another container publishing it, a
+service on the gateway) isn't taken from it: the route is left out of the
+load balancer's config, with a **Port taken** state and an `lb-port-taken`
+alert, and every other route keeps working. Once the port is free, the next
+check (within a minute) loads it. Moving a port to the gateway is in
+[Moving a published port to the gateway](#moving-a-published-port-to-the-gateway).
+
+**TLS** (TCP only):
+
+- `none` (the default): bytes go through as they are.
+- `auto` or `certificate:<id>`: the load balancer ends TLS with a
+  certificate for the route's hostnames (Caddy gets it over HTTP-01 on 80,
+  so the hostname must point at the gateway) and sends plain TCP on. For
+  Postgres add `--postgres` (`starttls: postgres`): clients ask for TLS in
+  plain text first. A client connecting by IP sends no hostname and gets
+  the route's first hostname's certificate. These certificates are checked
+  and alerted on like HTTP ones. One Postgres route per port.
+- `passthrough`: the backend ends TLS with its own certificate; the load
+  balancer only reads the hostname the client asks for (SNI). Docktrine
+  doesn't check or alert on those certificates (they aren't its own);
+  `routes test --connect` shows what a client gets.
+
+TCP routes with TLS can share a port when their hostnames differ (an exact
+hostname wins over a wildcard). On 443, HTTP routes and TCP routes share
+the port by hostname, and a hostname no route has goes to NPM (during the
+migration) or the 404 page. A TCP wildcard can't cover an HTTP route's
+hostname.
+
+**Visitors' addresses.** The backend sees the gateway's address. For
+backends that understand it, `--proxy-protocol v1` (TCP) or `v2` sends the
+visitor's address first. Off by default: a backend that doesn't expect it
+breaks.
+
+**UDP** has no connections: a client's packets are a session, kept until
+it's quiet for the idle timeout (60 seconds by default). **Sessions restart
+whenever the load balancer loads a new config** (any route change): the
+next packet starts a new session from a new gateway port. Clients are still
+answered; protocols that tie a session to the server's port (some games,
+WireGuard behind it) reconnect.
+
+**Testing.** `routes test tcp://host:port` (or `udp://:port`, MCP
+`test_route`) says which route a port hits and why. With `--connect` it
+also dials each backend from Docktrine and, with TLS, does the handshake
+through the gateway, showing the certificate a client gets. It can't prove
+the firewall (it doesn't come from outside): try from another machine,
+`nc -vz gateway 7000` or `nc -vzu gateway 27015`.
+
+**Upgrading** changes nothing until the first TCP or UDP route exists: no
+port opens, no firewall rule is added, and the `docktrine-wg` agent doesn't
+start (unless the private network is on). Deleting the last route closes
+its port and stops the agent again.
+
+### Moving a published port to the gateway
+
+A port published on a node (`publish: ["5432:5432"]`, `ports:` in
+compose, `docker run -p`) can move to the gateway, so it stops being public
+on the node and the gateway's firewall, allow lists and TLS apply.
+
+**An app on a node on the [private network](network.md):**
+
+1. An admin allows the port for apps: `docktrine routes app-ports 5432`.
+2. In `docktrine.yaml`, add a `routes:` entry for the port and drop the
+   port from `publish:` (or the compose file's `ports:`), then deploy. The
+   gateway's port is free, so it answers once the deploy is done.
+3. Point clients at the gateway (its address, or a hostname on it).
+
+**A port published on the gateway's own machine** (a container started by
+hand, or an app on the gateway added to Docktrine as an SSH node, which
+`routes:` can't use: it isn't on the private network): publish it on
+`127.0.0.1` at another port, and give it a custom route. In this order, so
+clients see about a second without it:
+
+```sh
+docktrine routes add --tcp 5432 --to 127.0.0.1:15432 --name db --disabled
+# republish: -p 127.0.0.1:15432:5432 instead of -p 5432:5432
+docker rm -f db && docker run -d --name db -p 127.0.0.1:15432:5432 ...
+docktrine routes enable db                  # loads it at once
+```
+
+A route enabled while the old container still holds the port shows **Port
+taken**, and loads at the next check once the port is free: up to a
+minute without it.
+
+Either way, check from outside: `nc -vz gateway 5432` (or the client), and
+`docktrine lb status` lists the port open.
+
+A container bound to the node's private address (every app route's port)
+fails to start if Docker starts it before the private network is up at
+boot; Docker doesn't try again. After a node reboots, `docktrine lb status`
+on the gateway still lists the port open, but nothing answers: redeploy the
+app or `docker start` the container on the node.
+
 ## Moving off NPM
 
 The **Migrate from NPM** screen (from the Routes page) walks through it:
@@ -155,6 +282,57 @@ reverting.
    whether it's been failing. On a hostname that just moved, Caddy may
    still be getting its certificate (seconds), or DNS doesn't reach the
    gateway, so the ACME challenge fails.
+
+### Expose a database
+
+1. Ask what may connect: an app on another network, the user's own
+   address, everyone? Prefer an `allow` list; a database open to the whole
+   internet is rarely what's wanted.
+2. `lb_status`: is the load balancer live? Without it there are no TCP
+   routes.
+3. For an app (the database is in its `docktrine.yaml`): the port must be
+   in the app ports (an admin: `docktrine routes app-ports 5432`), and its
+   node on the private network (`list_nodes`, `network status`). Add a
+   `routes:` entry with `tls: auto`, a hostname pointing at the gateway,
+   `options: { starttls: postgres, allow: [...] }` (for Postgres), and
+   deploy. Drop the port from `publish:` once clients use the gateway.
+4. For anything else, `set_route` with `kind: tcp`, `listen_port`, `tls:
+   auto`, the hostname, `options.starttls: postgres` and `allow_ips`, with
+   `dry_run` first: show the ports it opens and the certificate it gets.
+5. `test_route` `tcp://<hostname>:5432` with `connect`: the backend
+   answers, and the handshake shows the load balancer's certificate for
+   the hostname. A missing certificate right after: `check_dns` the
+   hostname (HTTP-01 needs it at the gateway).
+6. Give the user the client side: `psql "host=<hostname> port=5432
+   sslmode=verify-full sslrootcert=system user=…"`, and say a cloud
+   provider's firewall must let the port in.
+
+### A port that won't open
+
+A client can't connect to a TCP or UDP route's port.
+
+1. `test_route` `tcp://<gateway>:<port>` (or `udp://:<port>`): does a route
+   have the port, and is it on? Then `connect`: does the backend answer
+   from Docktrine?
+2. `lb_status`, its ports: the port's firewall state and whether something
+   else holds it.
+   - **Port taken:** another program or a container publishing it on the
+     gateway. `list_alerts` (`lb-port-taken`) names the port; the user
+     stops the other one (or picks another port). The route loads within
+     a minute of the port coming free.
+   - **Firewall failed:** the gateway's agent couldn't add the rule
+     (`lb-firewall`, critical). `get_logs` isn't for this: the user runs
+     `docker logs docktrine-wg` on the gateway.
+   - **Open** and still nothing: the cloud provider's firewall in front of
+     the gateway, which Docktrine can't see. Ask the user to open the port
+     there (TCP or UDP).
+3. For an app's route on another node, the backend is the node's private
+   address: `node_health` for the node, and whether its container is
+   running (`get_environment`). After a node reboot the container may be
+   stopped: see [Moving a published port to the
+   gateway](#moving-a-published-port-to-the-gateway).
+4. TLS: a client by IP needs the route's certificate to match what it
+   checks; passthrough needs the client to send the hostname (SNI).
 
 ### Migrate off NPM
 
