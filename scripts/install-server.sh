@@ -59,13 +59,16 @@ Options:
                       ports are free; turn it on later on the Routes page
   --no-firewall       Leave ufw and firewalld alone (by default, ports 80
                       and 443 are opened in them for the load balancer)
-  --wireguard         Open UDP 51820 in ufw or firewalld for Docktrine's
-                      private WireGuard network, which nodes dial in to.
-                      Turn the network on afterwards with: docktrine
-                      network enable --endpoint <this machine's public name>
+  --wireguard-endpoint NAME
+                      Turn on Docktrine's private WireGuard network, which
+                      nodes dial in to, with NAME (a DNS name pointing at
+                      this machine, e.g. wg.example.com) as its address,
+                      and open UDP 51820 in ufw or firewalld
+  --wireguard         Open the port only (asks for the name when it can);
+                      turn the network on later with: docktrine network
+                      enable --endpoint <this machine's public name>
   --wireguard-port PORT
-                      The same, with another UDP port (give it to network
-                      enable as --port)
+                      Another UDP port for it (default: 51820)
   --with-npm          Route app hostnames through Nginx Proxy Manager
                       instead of the load balancer
   --npm-url URL       Nginx Proxy Manager's admin API as Docktrine reaches it,
@@ -89,9 +92,9 @@ Options:
   -h, --help          Show this help
 
 --url, --registry, --port, --public, --listen, --proxy-network, --no-lb,
---no-firewall and --wireguard only apply to a new install: an upgrade never
-turns the load balancer on, and `docktrine network enable` prints the
-firewall command to run on an upgraded gateway. The NPM options also set up
+--no-firewall and the --wireguard options only apply to a new install: an
+upgrade never turns the load balancer or the network on, and `docktrine
+network enable` prints the firewall command to run on an upgraded gateway. The NPM options also set up
 NPM on an existing install that doesn't have it yet. Later, change them in <dir>/.env or
 <dir>/docker-compose.yml and run: docker compose up -d
 EOF
@@ -287,7 +290,7 @@ parse_args() {
 	PROXY_CONTAINER="" PROXY_KIND="" PROXY_NETWORKS=""
 	NPM_URL="" NPM_EMAIL="" NPM_PASSWORD="${DOCKTRINE_NPM_PASSWORD:-}" LE_EMAIL="" NPM_SETUP=0
 	NO_NPM=0 LB_SETUP=1 NO_FIREWALL=0 ROUTER="" PORTS_BUSY="" FIREWALL=""
-	WG_PORT=""
+	WG_PORT="" WG_ENDPOINT=""
 	VERSION="" UPGRADE=0 FORCE=0
 	IMAGE_REPO=""
 	AUTO_UPDATE="" AUTO=0 UNATTENDED=0 UPDATE_BY="nightly update"
@@ -316,6 +319,8 @@ parse_args() {
 		--no-firewall) NO_FIREWALL=1; shift ;;
 		--wireguard) WG_PORT="${WG_PORT:-51820}"; shift ;;
 		--wireguard-port) WG_PORT="${2:-}"; shift 2 || shift ;;
+		--wireguard-endpoint) WG_ENDPOINT="${2:-}"; WG_PORT="${WG_PORT:-51820}"; shift 2 || shift ;;
+		--wireguard-endpoint=*) WG_ENDPOINT="${1#*=}"; WG_PORT="${WG_PORT:-51820}"; shift ;;
 		--letsencrypt-email) LE_EMAIL="${2:-}"; shift 2 || shift ;;
 		--letsencrypt-email=*) LE_EMAIL="${1#*=}"; shift ;;
 		--no-npm) NO_NPM=1; shift ;;
@@ -369,6 +374,9 @@ parse_args() {
 		*[!0-9]*) die "--wireguard-port must be a number: $WG_PORT" ;;
 		esac
 		[ "$WG_PORT" -ge 1 ] && [ "$WG_PORT" -le 65535 ] || die "--wireguard-port must be between 1 and 65535: $WG_PORT"
+	fi
+	if [ -n "$WG_ENDPOINT" ]; then
+		valid_wg_endpoint "$WG_ENDPOINT" || die "--wireguard-endpoint takes a DNS name (or an address), without a port: $WG_ENDPOINT"
 	fi
 	if [ -n "$LISTEN_ARG" ]; then
 		[ -z "$PORT" ] && [ "$PUBLIC" -eq 0 ] || die "--listen already says the address and port: leave out --port and --public."
@@ -812,6 +820,12 @@ ask_settings() {
 			info "Change them in $INSTALL_DIR/.env (DOCKTRINE_URL, DOCKTRINE_REGISTRY, DOCKTRINE_LISTEN),"
 			info "then run: cd $INSTALL_DIR && docker compose up -d"
 		fi
+		if [ -n "$WG_PORT" ]; then
+			warn "Docktrine is already installed, so the --wireguard options are ignored."
+			info "Turn the network on with: docktrine network enable --endpoint <this machine's public name>"
+			info "(it prints the firewall command to run here)."
+			WG_PORT="" WG_ENDPOINT=""
+		fi
 		npm_settings_for_existing
 		return 0
 	fi
@@ -860,6 +874,16 @@ ask_settings() {
 		printf 'the same certificate. Leave this empty to use it (recommended), or name an\n'
 		printf 'external registry to push to instead, e.g. ghcr.io/your-org.\n'
 		REGISTRY="$(ask "External image registry (empty for the built-in one)")"
+	fi
+	if [ -n "$WG_PORT" ] && [ -z "$WG_ENDPOINT" ]; then
+		printf '\nNodes dial in to the private WireGuard network at a DNS name that points at\n'
+		printf 'this machine, e.g. wg.example.com (not one behind a proxy such as Cloudflare'"'"'s:\n'
+		printf 'it carries no UDP). Leave it empty to turn the network on later.\n'
+		while :; do
+			WG_ENDPOINT="$(ask "WireGuard name (optional)")"
+			[ -z "$WG_ENDPOINT" ] || valid_wg_endpoint "$WG_ENDPOINT" && break
+			warn "A DNS name (or an address), without a port."
+		done
 	fi
 	if [ "$ROUTER" = lb ] && [ -z "$LE_EMAIL" ]; then
 		printf '\nLet'"'"'s Encrypt can email you about certificates that fail to renew.\n'
@@ -915,6 +939,10 @@ show_plan() {
 			if [ -n "$FIREWALL" ]; then
 				printf '  • allow TCP 80 and 443 and UDP 443 (HTTP/3) in %s\n' "$FIREWALL"
 			fi
+		fi
+		if [ -n "$WG_ENDPOINT" ]; then
+			printf '  • turn on the private WireGuard network (docktrine-wg), which nodes dial\n'
+			printf '    in to at %s:%s/udp\n' "$WG_ENDPOINT" "$WG_PORT"
 		fi
 		if [ -n "$WG_PORT" ] && [ -n "$FIREWALL" ]; then
 			printf '  • allow UDP %s in %s, for the private WireGuard network\n' "$WG_PORT" "$FIREWALL"
@@ -1079,6 +1107,26 @@ wait_lb() {
 		sleep 2
 	done
 	return 1
+}
+
+# wait_wg: waits for Docktrine to start docktrine-wg and bring up wg0
+wait_wg() {
+	local start=$SECONDS
+	while [ $((SECONDS - start)) -lt "$HEALTH_TIMEOUT" ]; do
+		if [ "$(docker inspect -f '{{.State.Running}}' docktrine-wg 2>/dev/null)" = true ] &&
+			docker exec docktrine-wg ip link show wg0 >/dev/null 2>&1; then
+			return 0
+		fi
+		sleep 2
+	done
+	return 1
+}
+
+# valid_wg_endpoint NAME: a DNS name or an IPv4 address, without a port
+valid_wg_endpoint() {
+	case "$1" in
+	"" | *[!0-9a-zA-Z.-]* | .* | *. | -*) return 1 ;;
+	esac
 }
 
 # ---------------------------------------------------------------- docker
@@ -1287,6 +1335,13 @@ DOCKTRINE_REGISTRY_PASSWORD=
 DOCKTRINE_ROUTER=$ROUTER
 # Email Let's Encrypt can write to about certificates (optional)
 DOCKTRINE_LETSENCRYPT_EMAIL=$LE_EMAIL
+# The private WireGuard network nodes dial in to, turned on at the first
+# start only (then with docktrine network): the gateway's public DNS name
+# (empty: off), its UDP port and the network's range (empty: 51820 and
+# 10.88.0.0/16).
+DOCKTRINE_NETWORK_ENDPOINT=$WG_ENDPOINT
+DOCKTRINE_NETWORK_PORT=${WG_ENDPOINT:+$WG_PORT}
+DOCKTRINE_NETWORK_CIDR=
 # Docker's socket is mounted for the load balancer, not to make this
 # machine a node: add it as one like any other if you want to.
 DOCKTRINE_LOCAL_NODE=false
@@ -1561,6 +1616,14 @@ install() {
 		else
 			warn "The load balancer (docktrine-lb) didn't start. Docktrine retries every minute;"
 			info "see: cd $INSTALL_DIR && docker compose logs docktrine | grep -i 'load balancer'"
+		fi
+	fi
+	if [ -n "$WG_ENDPOINT" ]; then
+		if run_logged "Turning on the WireGuard network" wait_wg; then
+			ok "The WireGuard network is on: wg0 listens on UDP $WG_PORT"
+		else
+			warn "The WireGuard network isn't on yet. Docktrine tries again every minute;"
+			info "see: cd $INSTALL_DIR && docker compose logs docktrine | grep -i wireguard"
 		fi
 	fi
 }
@@ -2027,11 +2090,20 @@ lb_help() {
 	fi
 }
 
-# wg_help: turning the WireGuard network on, after --wireguard
+# wg_help: the WireGuard network, after --wireguard or --wireguard-endpoint
 wg_help() {
 	local port_arg=""
 	[ "$WG_PORT" = 51820 ] || port_arg=" --port $WG_PORT"
 	printf '\n%sThe private network%s\n' "$BOLD" "$RESET"
+	if [ -n "$WG_ENDPOINT" ]; then
+		printf '  Point %s at this machine, if it doesn'"'"'t yet: nodes dial in to it.\n' "$WG_ENDPOINT"
+		printf '  New nodes join over it by default (Nodes → Add node); move existing ones\n'
+		printf '  with docktrine network join <node>. See it with docktrine network status.\n'
+		if [ -z "$FIREWALL" ]; then
+			printf '  If a firewall in front of this machine filters traffic, open UDP %s in it.\n' "$WG_PORT"
+		fi
+		return 0
+	fi
 	printf '  Point a DNS name (e.g. wg.example.com) at this machine, then turn it on:\n'
 	printf '    docktrine network enable --endpoint wg.example.com%s\n' "$port_arg"
 	if [ -z "$FIREWALL" ]; then

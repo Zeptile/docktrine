@@ -1041,10 +1041,16 @@ resolves to later, can reach a node's SSH through the load balancer (`.1`).
 
 - **Gateway:** UDP `listen_port` open to the internet. The installer opens
   it with ufw or firewalld, like 80 and 443, on fresh installs that turn
-  the network on (`--wireguard`, or `--wireguard-port PORT`, opens the
-  port in step 3; step 9 makes the installer turn the network on too). An
-  upgraded gateway gets the command to run from `network enable` (and the
-  docs): Docktrine's container can't change the host's firewall. A cloud provider's firewall is the user's to open; the
+  the network on. `--wireguard-endpoint NAME` turns it on too: the
+  installer writes `DOCKTRINE_NETWORK_ENDPOINT` (and `_PORT`, `_CIDR`) to
+  `.env`, and Docktrine turns the network on from them at its first start,
+  trying again every minute while the agent can't start, then records in
+  `docktrine_meta` (`network_seeded`) that it did, so turning the network
+  off later sticks. `--wireguard` alone only opens the port (and asks for
+  the name when it can). An upgrade never writes `.env`, so the network
+  stays off; an upgraded gateway gets the command to run from `network
+  enable` (and the docs): Docktrine's container can't change the host's
+  firewall. A cloud provider's firewall is the user's to open; the
   first node's join says so when it gets no handshake.
 - **Nodes:** nothing inbound. They dial out, and a stateful firewall lets
   the replies in. A node that joins over the network opens no SSH port to
@@ -1478,8 +1484,9 @@ step mergeable on its own. Progress is tracked in
    Playwright.
 9. **Installs, upgrades and the prd1-tor runbook.** Fresh installs can
    turn the network on; an upgrade leaves it off. The runbook for moving
-   prd1-tor's nodes over one at a time, rehearsed locally; latency and
-   throughput over WireGuard against the SSH tunnel; how-to docs.
+   prd1-tor's nodes over one at a time, rehearsed locally (the
+   [runbook](wireguard-prd1-tor.md)); latency and throughput over
+   WireGuard against the SSH tunnel; how-to docs.
 
 ## Open questions
 

@@ -219,3 +219,27 @@ func mustNetwork(t *testing.T, db *database.DB) *wgnet.Network {
 	}
 	return n
 }
+
+// The gateway's own machine added as a node over SSH: its docktrine-wg is
+// the hub's, and the move is refused without touching it
+func TestMoveRefusesGateway(t *testing.T) {
+	ns := setupNodes(t)
+	ns.node.key = ns.gw.key
+	ns.node.state = "running"
+	_, err := ns.m.MoveNode(context.Background(), ns.server, nil)
+	if !errors.Is(err, ErrGatewayNode) || !strings.Contains(err.Error(), "10.88.0.1") {
+		t.Fatalf("moved the gateway: %v", err)
+	}
+	for _, c := range ns.node.calls {
+		if c != "status" {
+			t.Errorf("ran %v on the gateway's agent", ns.node.calls)
+			break
+		}
+	}
+	if ns.node.ensured != 0 || ns.node.state != "running" {
+		t.Errorf("ensured %d, state %q", ns.node.ensured, ns.node.state)
+	}
+	if m, _ := ns.db.GetNetworkMemberByServer(ns.server.ID); m != nil {
+		t.Errorf("a member: %+v", m)
+	}
+}

@@ -55,3 +55,30 @@ func (db *DB) CheckVersion(current string, release, allowDowngrade bool) (warnin
 		ON CONFLICT(key) DO UPDATE SET value = excluded.value`, metaHighestVersion, current)
 	return "", err
 }
+
+const metaNetworkSeeded = "network_seeded"
+
+// NetworkSeeded reports whether the network the installer asked for
+// (DOCKTRINE_NETWORK_ENDPOINT) was turned on once, or found on already.
+// After that the setting is ignored, so turning the network off sticks.
+func (db *DB) NetworkSeeded() (bool, error) {
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS docktrine_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+		return false, err
+	}
+	var v string
+	err := db.QueryRow(`SELECT value FROM docktrine_meta WHERE key = ?`, metaNetworkSeeded).Scan(&v)
+	if errors.Is(err, sql.ErrNoRows) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+// MarkNetworkSeeded records that the installer's network was turned on.
+func (db *DB) MarkNetworkSeeded() error {
+	if _, err := db.Exec(`CREATE TABLE IF NOT EXISTS docktrine_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`); err != nil {
+		return err
+	}
+	_, err := db.Exec(`INSERT INTO docktrine_meta (key, value) VALUES (?, CURRENT_TIMESTAMP)
+		ON CONFLICT(key) DO NOTHING`, metaNetworkSeeded)
+	return err
+}

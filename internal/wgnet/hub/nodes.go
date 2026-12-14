@@ -62,6 +62,7 @@ var (
 	ErrHubDown     = errors.New("the gateway's agent isn't up")
 	ErrNotMoved    = errors.New("that node joined over the network")
 	ErrUnsupported = errors.New("that node isn't reached over SSH")
+	ErrGatewayNode = errors.New("that node is the gateway")
 )
 
 // How long a node gets to shake hands and answer SSH over the tunnel.
@@ -365,6 +366,16 @@ func (m *Manager) MoveNode(ctx context.Context, s *database.Server, progress fun
 	_, state, err := agent.Inspect(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("connecting to %s: %w", s.Name, err)
+	}
+	// The gateway's own machine, added as a node over SSH: its docktrine-wg
+	// is the hub's, so don't touch it (undoing would take the hub down)
+	if state == "running" {
+		if st, err := agentStatusOf(ctx, agent, false); err == nil {
+			if gw, err := m.gatewayMember(); err == nil && gw != nil && st.PublicKey == gw.PublicKey {
+				return nil, fmt.Errorf("%w: %s runs the gateway's docktrine-wg, so it's the gateway's own machine, on the network already as %s",
+					ErrGatewayNode, s.Name, gw.Address)
+			}
+		}
 	}
 	removeAgent := func() {
 		ctx := context.WithoutCancel(ctx)

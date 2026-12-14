@@ -225,6 +225,14 @@ func main() {
 	wgHub.SetSelf(wgSelf)
 	go wgSelf.Run(context.Background())
 	go wgSelf.LogServe(context.Background(), netSocket)
+	// A new install starts with the network its installer asked for
+	// (--wireguard-endpoint), once: an upgrade has no such setting, and
+	// turning the network off later sticks
+	if n, ok, err := hub.SeedFromEnv(); err != nil {
+		logger.Warn("WireGuard: ignoring DOCKTRINE_NETWORK_ENDPOINT: " + err.Error())
+	} else if ok {
+		go wgHub.Seed(context.Background(), n, time.Minute)
+	}
 
 	// Bodies stream in, so registry uploads of any size go straight to
 	// disk; LimitBody keeps everything else to what it always was

@@ -61,6 +61,7 @@ Options go after `bash -s --`, e.g. `... | sudo bash -s -- --url https://docktri
 | `--letsencrypt-email EMAIL` | Email for Let's Encrypt (optional) |
 | `--no-lb` | Don't start the load balancer; route hostnames yourself |
 | `--no-firewall` | Leave ufw and firewalld alone |
+| `--wireguard-endpoint NAME` | Turn on the [private network](../docs/network.md) nodes dial in to, at this DNS name, and open UDP 51820 (`--wireguard-port` for another). `--wireguard` alone only opens the port |
 | `--with-npm` | Route hostnames through Nginx Proxy Manager instead of the load balancer |
 | `--npm-email EMAIL` | NPM user to sign in as (implies `--with-npm`); password asked for or read from `DOCKTRINE_NPM_PASSWORD` |
 | `--npm-url URL` | NPM's admin API, when the installer can't work it out (implies `--with-npm`) |
