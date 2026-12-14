@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -39,6 +40,12 @@ type Agent struct {
 	ProcSys string
 	// Logs what changed; nil: quiet
 	Log func(string)
+	// Looks endpoint names up (IPv4); nil: the system's resolver
+	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+	// nil: time.Now
+	Now func() time.Time
+	// When each peer's endpoint name was last looked up, by public key
+	resolvedAt map[string]time.Time
 }
 
 func (a *Agent) keyPath() string    { return filepath.Join(a.Dir, "private.key") }
@@ -186,7 +193,9 @@ func (a *Agent) Apply(c *wgnet.Config) (*ApplyResult, error) {
 	} else if changed != "" {
 		res.Changed = append(res.Changed, changed)
 	}
-	if err := a.syncPeers(c, private); err != nil {
+	warnings, err := a.syncPeers(c, private)
+	res.Warnings = append(res.Warnings, warnings...)
+	if err != nil {
 		return res, err
 	}
 	if changed, err := a.ensureAddress(c.Interface); err != nil {
@@ -284,8 +293,13 @@ func (a *Agent) ensureInterface(name string) (string, error) {
 }
 
 // syncPeers sets the key, the port and the peers with `wg syncconf`, which
-// changes only what differs: peers that stay keep their sessions.
-func (a *Agent) syncPeers(c *wgnet.Config, private string) error {
+// changes only what differs: peers that stay keep their sessions. Endpoint
+// names are resolved here, not by wg (see endpoints).
+func (a *Agent) syncPeers(c *wgnet.Config, private string) ([]string, error) {
+	endpoints, warnings, err := a.endpoints(c)
+	if err != nil {
+		return warnings, err
+	}
 	var b strings.Builder
 	b.WriteString("[Interface]\nPrivateKey = " + private + "\n")
 	port := c.Interface.ListenPort
@@ -306,8 +320,8 @@ func (a *Agent) syncPeers(c *wgnet.Config, private string) error {
 		if len(p.AllowedIPs) > 0 {
 			b.WriteString("AllowedIPs = " + strings.Join(p.AllowedIPs, ", ") + "\n")
 		}
-		if p.Endpoint != "" {
-			b.WriteString("Endpoint = " + p.Endpoint + "\n")
+		if ep := endpoints[p.PublicKey]; ep != "" {
+			b.WriteString("Endpoint = " + ep + "\n")
 		}
 		if p.PersistentKeepalive != 0 {
 			b.WriteString("PersistentKeepalive = " + strconv.Itoa(p.PersistentKeepalive) + "\n")
@@ -317,24 +331,24 @@ func (a *Agent) syncPeers(c *wgnet.Config, private string) error {
 	// as soon as wg has it
 	f, err := os.CreateTemp(a.Dir, ".wg-*.conf")
 	if err != nil {
-		return err
+		return warnings, err
 	}
 	defer os.Remove(f.Name())
 	if err := f.Chmod(0o600); err != nil {
 		f.Close()
-		return err
+		return warnings, err
 	}
 	if _, err := f.WriteString(b.String()); err != nil {
 		f.Close()
-		return err
+		return warnings, err
 	}
 	if err := f.Close(); err != nil {
-		return err
+		return warnings, err
 	}
 	if out, err := a.Run.Run(nil, "wg", "syncconf", c.Interface.Name, f.Name()); err != nil {
-		return fmt.Errorf("wg syncconf: %s", strings.TrimSpace(out))
+		return warnings, fmt.Errorf("wg syncconf: %s", strings.TrimSpace(out))
 	}
-	return nil
+	return warnings, nil
 }
 
 // ensureAddress gives the interface its address (and only that), its MTU,

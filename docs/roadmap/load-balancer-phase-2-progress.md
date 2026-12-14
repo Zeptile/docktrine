@@ -445,11 +445,67 @@ databases), replicas and the scheduler's use of intermittent nodes
     Traefik answers 404 for a few seconds after a reinstall, until it has
     read the containers.
 
-- [ ] **7. Roaming and intermittent nodes.** A node whose public IP changes
+- [x] **7. Roaming and intermittent nodes.** A node whose public IP changes
   keeps its address and its routes with no action (test it by changing the
   NAT's source address). Members re-resolve the gateway's name when a
   handshake goes stale. Nodes can be marked intermittent: shown as asleep,
   not down, and no alerts while they're away.
+
+  Notes (step 7):
+  - **Roaming of nodes needed no code:** the gateway learns a node's new
+    endpoint from its packets, and the loop already read it back.
+  - **The agent resolves the gateway's name itself** (`wg/endpoint.go`),
+    IPv4, 5 s timeout, and gives `wg syncconf` an address. Before, `wg`
+    resolved the name on every 30 s re-apply, so a DNS outage stalled
+    `apply` (wg retries) while holding the lock, and skipped the firewall
+    repair. Now: looked up when there's no endpoint yet or the config's
+    port changed, else only when the handshake is over 3 min old, then
+    every 5 min (in the daemon's memory; an `apply` exec is a new process
+    and looks up when stale). A failed lookup keeps the current endpoint
+    with a warning; with none it's an error (a join fails clearly).
+    `syncPeers` now returns warnings. Docktrine's own stack already did
+    this (step 4). Design and `wg/README.md` updated.
+  - **Intermittent:** `PATCH /api/network/members/:node` `{intermittent}`
+    (by node name, like leave; design said `:id`: updated), audited as
+    `network.set`, `network.manage`; `docktrine network set <node>
+    --intermittent[=false]`; MCP `set_member` (`docs/mcp.md`). The status
+    is worked out again at once (`SetNetworkMemberIntermittent`), so
+    clearing the flag on an asleep node shows stale or down straight
+    away. `network status` shows `(intermittent)`. Nothing on the network
+    changes, so nothing is pushed.
+  - **Not done, for step 8:** the `network-member` alert must skip
+    intermittent members (status `asleep` never alerts); MTU in
+    `set_member`/PATCH (needs a push to the node); the node pass (re-push
+    node configs, e.g. after a gateway key change) is still missing. Maybe
+    `nodes join --intermittent` for laptops. The Network page should show
+    the intermittent toggle.
+  - **Tested for real** (privileged `docker:dind` gateway with the real
+    Docktrine image and agent; an Alpine router on `wan` and an internal
+    `lan-b`, masquerading with `SNAT`; node B, a dind on `lan-b` only, joined
+    with the default command): gateway saw B at `172.31.70.20:37546`;
+    SNAT swapped to `.21` + `conntrack -F` → gateway's endpoint
+    `172.31.70.21:37546` 27 s later, address `10.88.0.16` kept, `GET
+    /api/containers?server=node-b` 200 in 0.13 s, `docktrine-wg probe
+    10.88.0.16:8880` from the gateway 404 (Traefik). **Gateway moved:**
+    `.11` added, `wg.test` changed, `.10` removed: node agent logged
+    `wg.test moved from 172.31.70.10 to 172.31.70.11` 3m15s later and
+    the API answered again (0.13–0.15 s), probe 404; Docktrine's stack
+    re-resolved too. **Intermittent:** CLI set it (audit
+    `{"intermittent":true}`), all UDP from `lan-b` dropped: `asleep
+    (intermittent)` at 3m26s; MCP `set_member false` → `stale` at once
+    (unknown node: 404, `local`: "isn't on the network", `{}`: 400); at
+    10m26s `down`; marked again → `asleep` at once; UDP back → `up` and
+    200. `wg/smoke-test.sh` passes with the new agent.
+  - **Traps:** a gateway that keeps its old address next to the new one
+    answers handshakes from the **old** one (seen: initiations from `.10`
+    every 5 s), so the node roams straight back to it: remove the old
+    address (`promote_secondaries=1` first, or deleting the primary drops
+    the secondary too). The agent's container has a **copy** of the host's
+    `/etc/hosts` made at creation: edit it inside the agent (`cat >`,
+    `sed -i` fails on the bind mount). After a gateway move, the NAT gave
+    B a new source port; fine. `swag` isn't installed: `GOFLAGS=-mod=mod
+    go run github.com/swaggo/swag/cmd/swag@v1.16.4 init -g
+    cmd/api/main.go` regenerates `docs/docs.go` and leaves go.mod alone.
 
 - [ ] **8. Keys, alerts and the UI.** Key rotation (with its fallback)
   from the UI, CLI and MCP, the network's screen (members, addresses, last

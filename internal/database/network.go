@@ -386,6 +386,27 @@ func (db *DB) SetNetworkMemberSeen(id int64, seen MemberSeen, now time.Time) (st
 	return status, err
 }
 
+// SetNetworkMemberIntermittent marks a member as intermittent (asleep, not
+// down, when it's away) or not, and works its status out again from its
+// last handshake, so the change shows at once.
+func (db *DB) SetNetworkMemberIntermittent(id int64, intermittent bool, now time.Time) (*wgnet.Member, error) {
+	m, err := db.GetNetworkMember(id)
+	if err != nil || m == nil {
+		return m, err
+	}
+	current := m.Status
+	if current == wgnet.StatusAsleep && !intermittent {
+		// asleep says nothing about the handshake: start from down
+		current = wgnet.StatusDown
+	}
+	status := wgnet.HandshakeStatus(current, m.LastHandshakeAt, intermittent, now)
+	if _, err := db.Exec(`UPDATE network_members SET intermittent = ?, status = ?, updated_at = ? WHERE id = ?`,
+		intermittent, status, now.UTC(), id); err != nil {
+		return nil, err
+	}
+	return db.GetNetworkMember(id)
+}
+
 // SetNetworkMemberConfigHash records the hash of the config a member applied.
 func (db *DB) SetNetworkMemberConfigHash(id int64, hash string) error {
 	_, err := db.Exec(`UPDATE network_members SET config_hash = ?, updated_at = ? WHERE id = ?`,

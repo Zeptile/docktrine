@@ -221,3 +221,56 @@ func (h *Handler) RemoveNodeFromNetwork(c *fiber.Ctx) error {
 	}
 	return c.JSON(back)
 }
+
+type setMemberRequest struct {
+	// A machine that sleeps or shuts down: asleep instead of stale or
+	// down while it's away, and no alerts
+	Intermittent *bool `json:"intermittent"`
+}
+
+// SetNetworkMember godoc
+// @Summary Change a node's settings on the WireGuard network
+// @Description intermittent marks a node that sleeps or shuts down (a
+// @Description laptop, a desktop at home): while it's away its status is
+// @Description asleep instead of stale or down, and it raises no alerts.
+// @Description Nothing on the network changes.
+// @Tags network
+// @Accept json
+// @Produce json
+// @Param node path string true "Node name"
+// @Param body body setMemberRequest true "What to change"
+// @Success 200 {object} NetworkMember
+// @Failure 400 {object} interface{}
+// @Failure 404 {object} interface{}
+// @Router /network/members/{node} [patch]
+func (h *Handler) SetNetworkMember(c *fiber.Ctx) error {
+	var req setMemberRequest
+	if err := c.BodyParser(&req); err != nil || req.Intermittent == nil {
+		return c.Status(400).JSON(fiber.Map{"error": "give what to change: {\"intermittent\": true|false}"})
+	}
+	server, err := h.db.GetServerByName(c.Params("node"))
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if server == nil {
+		return c.Status(404).JSON(fiber.Map{"error": "node not found"})
+	}
+	middleware.AuditTarget(c, "server:"+server.Name)
+	m, err := h.db.GetNetworkMemberByServer(server.ID)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if m == nil {
+		return c.Status(404).JSON(fiber.Map{"error": server.Name + " isn't on the network"})
+	}
+	if m, err = h.db.SetNetworkMemberIntermittent(m.ID, *req.Intermittent, time.Now()); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if m == nil {
+		return c.Status(404).JSON(fiber.Map{"error": server.Name + " isn't on the network"})
+	}
+	middleware.AuditDetail(c, "intermittent", m.Intermittent)
+	return c.JSON(NetworkMember{ID: m.ID, Kind: m.Kind, Server: server.Name, Address: m.Address, Status: m.Status,
+		Intermittent: m.Intermittent, MTU: m.MTU, LastHandshakeAt: m.LastHandshakeAt, Endpoint: m.Endpoint,
+		RxBytes: m.RxBytes, TxBytes: m.TxBytes, CreatedAt: m.CreatedAt})
+}
