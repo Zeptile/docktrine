@@ -70,6 +70,11 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 	if r.TLS == "" {
 		r.TLS = lb.TLSAuto
 	}
+	// The model takes tcp and udp routes, but their ports aren't opened
+	// on the gateway yet (load balancer phase 3, step 3)
+	if r.Kind != lb.KindHTTP {
+		return nil, fmt.Errorf("%s routes aren't supported yet; only http", r.Kind)
+	}
 	if err := hashPasswords(r, before); err != nil {
 		return nil, err
 	}

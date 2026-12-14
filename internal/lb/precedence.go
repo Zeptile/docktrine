@@ -179,23 +179,81 @@ func owner(r Route) string {
 
 // CheckConflicts returns a *ConflictError when r can't sit alongside the
 // existing routes: one of its hostnames has another owner, or another route
-// has the same hostname, path and match rules. A route with r's ID is the
-// one being replaced and is skipped. Disabled routes still own their
-// hostnames.
+// has the same hostname, path and match rules; for tcp and udp, another
+// route has its port (SNI routes share one when their hostnames differ);
+// and on 443, a hostname is on both an http and a tcp route, or a tcp
+// wildcard covers an http route's hostname. A route with r's ID is the one
+// being replaced and is skipped. Disabled routes still own their hostnames
+// and ports.
 func CheckConflicts(r Route, existing []Route) error {
 	for _, o := range existing {
-		if r.ID != 0 && o.ID == r.ID || o.Kind != r.Kind {
+		if r.ID != 0 && o.ID == r.ID {
 			continue
 		}
-		for _, h := range r.Hostnames {
-			if !slices.Contains(o.Hostnames, h) {
-				continue
+		var err error
+		switch {
+		case r.Kind == KindHTTP && o.Kind == KindHTTP:
+			err = httpConflict(r, o)
+		case r.Kind == o.Kind:
+			err = portConflict(r, o)
+		case r.Kind == KindHTTP && o.Kind == KindTCP && o.ListenPort == 443:
+			err = conflict443(o, r, o)
+		case r.Kind == KindTCP && r.ListenPort == 443 && o.Kind == KindHTTP:
+			err = conflict443(r, o, o)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func httpConflict(r, o Route) error {
+	for _, h := range r.Hostnames {
+		if !slices.Contains(o.Hostnames, h) {
+			continue
+		}
+		if owner(o) != owner(r) {
+			return &ConflictError{Hostname: h, Other: o, Reason: "the hostname belongs to another route"}
+		}
+		if samePaths(r.Match.PathPrefixes, o.Match.PathPrefixes) && sameRules(r.Match, o.Match) {
+			return &ConflictError{Hostname: h, Other: o, Reason: "another route has the same hostname, paths and match rules"}
+		}
+	}
+	return nil
+}
+
+// portConflict: one route per port and protocol, except tcp routes chosen
+// by SNI, which share a port when no hostname is on both. An exact name
+// under another's wildcard is fine: the exact one is matched first.
+func portConflict(r, o Route) error {
+	if r.ListenPort != o.ListenPort {
+		return nil
+	}
+	port := fmt.Sprintf("port %d/%s", r.ListenPort, r.Kind)
+	if !r.UsesSNI() || !o.UsesSNI() {
+		return &ConflictError{Hostname: port, Other: o, Reason: "another route has the port; only tcp routes chosen by SNI can share one"}
+	}
+	for _, h := range r.Hostnames {
+		if slices.Contains(o.Hostnames, h) {
+			return &ConflictError{Hostname: h, Other: o, Reason: port + " has another route for this hostname"}
+		}
+	}
+	return nil
+}
+
+// conflict443 checks a tcp route on 443 against an http route: the layer4
+// listener wrapper sees the connection first and can't hand it back once
+// it has matched, so a tcp route mustn't catch an http route's hostname.
+// An exact tcp name under an http wildcard is fine (exact wins).
+func conflict443(tcp, http, other Route) error {
+	for _, t := range tcp.Hostnames {
+		for _, h := range http.Hostnames {
+			if t == h {
+				return &ConflictError{Hostname: t, Other: other, Reason: "the hostname is on an http route and a tcp route on 443; it can only be on one"}
 			}
-			if owner(o) != owner(r) {
-				return &ConflictError{Hostname: h, Other: o, Reason: "the hostname belongs to another route"}
-			}
-			if samePaths(r.Match.PathPrefixes, o.Match.PathPrefixes) && sameRules(r.Match, o.Match) {
-				return &ConflictError{Hostname: h, Other: o, Reason: "another route has the same hostname, paths and match rules"}
+			if IsWildcard(t) && !IsWildcard(h) && hostMatches(t, h) {
+				return &ConflictError{Hostname: h, Other: other, Reason: fmt.Sprintf("a tcp route on 443 for %s would catch this http hostname", t)}
 			}
 		}
 	}
