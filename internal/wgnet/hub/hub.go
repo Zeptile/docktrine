@@ -84,6 +84,9 @@ type Runtime interface {
 	Remove(ctx context.Context) error
 	// Exec runs `docktrine-wg args...` with stdin, and returns its stdout.
 	Exec(ctx context.Context, stdin []byte, args ...string) ([]byte, error)
+	// SetDBus has Ensure give the container the host's system D-Bus
+	// socket (firewalld), recreating it if it hasn't.
+	SetDBus(bool)
 }
 
 // AgentError is the agent refusing a command, with what it said.
@@ -148,6 +151,14 @@ type Manager struct {
 	// Fakes for tests; nil: the node's Docker, Docktrine's known_hosts
 	connectNode func(*database.Server) (NodeAgent, error)
 	trustKeys   func(host string, port int, keys []string) error
+
+	// The load balancer's tcp and udp ports (ports.go): what it last asked
+	// for, or before it has (portsSet), what the agent had (portsAdopted)
+	ports        []wgnet.Port
+	portsSet     bool
+	portsAdopted bool
+	// The agent needs the system D-Bus socket: the gateway runs firewalld
+	dbus bool
 }
 
 // New returns a manager for the agent opts describes. A nil runtime gets
@@ -236,6 +247,10 @@ func (m *Manager) Reconcile(ctx context.Context) error {
 	}
 	if n == nil || !n.Enabled {
 		m.lastErr, m.warnings = "", nil
+		if m.portsSet {
+			// The agent runs for the load balancer's ports alone
+			return m.reconcilePorts(ctx)
+		}
 		return nil
 	}
 	err = m.reconcile(ctx, n)
@@ -291,7 +306,8 @@ func (m *Manager) reconcile(ctx context.Context, n *wgnet.Network) error {
 	if err != nil {
 		return err
 	}
-	config, err := wgnet.Render(*n, members, *gw, wgnet.NodeAccess{})
+	m.adoptPorts(ctx)
+	config, err := m.gatewayConfig(*n, members, *gw)
 	if err != nil {
 		return fail(fmt.Errorf("rendering the gateway's config: %w", err))
 	}
@@ -562,7 +578,19 @@ func (m *Manager) Disable(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if state != "" {
+	if state != "" && len(m.ports) > 0 {
+		// The load balancer still needs the agent for its ports: it drops
+		// the interface and its chains and keeps them open
+		if _, err := m.runtime.Ensure(ctx); err != nil {
+			return err
+		}
+		if _, err := m.agentStatus(ctx, true); err != nil {
+			return err
+		}
+		if err := m.apply(ctx, portsConfig(m.ports)); err != nil {
+			return err
+		}
+	} else if state != "" {
 		if state != "running" {
 			if _, err := m.runtime.Ensure(ctx); err != nil {
 				return err
@@ -660,7 +688,7 @@ func (m *Manager) Status(ctx context.Context) (*Status, error) {
 		if mem.Kind != wgnet.KindGateway {
 			continue
 		}
-		config, err := wgnet.Render(*n, st.Members, mem, wgnet.NodeAccess{})
+		config, err := m.gatewayConfig(*n, st.Members, mem)
 		if err != nil {
 			h.Error = "rendering: " + err.Error()
 			break

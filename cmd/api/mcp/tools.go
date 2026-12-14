@@ -752,7 +752,7 @@ var tools = []tool{
 	},
 	{
 		Name: "lb_status", Title: "Load balancer status",
-		Description: "The gateway's load balancer: mode (off, live, paused, reverted, safe), the router setting, NPM behind it, the container and image, whether the running config is the one the routes render, the last config loaded and its error.",
+		Description: "The gateway's load balancer: mode (off, live, paused, reverted, safe), the router setting, NPM behind it, the container and image, whether the running config is the one the routes render, the last config loaded and its error, and for tcp and udp routes the gateway's firewall (iptables, firewalld or unknown) and each port with its routes and state: open, failed (not open in the firewall), unmanaged (the user's own nftables: open it there), taken (something else on the gateway holds it, so its routes aren't loaded; held_by and message say what and what to do) or not loaded.",
 		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/lb/status"} },
 	},

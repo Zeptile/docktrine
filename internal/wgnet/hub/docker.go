@@ -6,8 +6,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
@@ -22,7 +24,15 @@ import (
 type dockerRuntime struct {
 	opts Options
 	cli  *client.Client
+	// Mount the host's system D-Bus socket (firewalld)
+	dbus bool
 }
+
+// dbusSocket is where the system bus listens, on the host and in the
+// agent's container.
+const dbusSocket = "/run/dbus/system_bus_socket"
+
+func (r *dockerRuntime) SetDBus(on bool) { r.dbus = on }
 
 func (r *dockerRuntime) client() (*client.Client, error) {
 	if r.cli != nil {
@@ -52,11 +62,29 @@ func (r *dockerRuntime) Inspect(ctx context.Context) (string, string, error) {
 }
 
 func (r *dockerRuntime) Ensure(ctx context.Context) (bool, error) {
-	img, state, err := r.Inspect(ctx)
+	cli, err := r.client()
 	if err != nil {
 		return false, err
 	}
-	cli, _ := r.client()
+	img, state := "", ""
+	c, err := cli.ContainerInspect(ctx, r.opts.Container)
+	switch {
+	case errdefs.IsNotFound(err):
+	case err != nil:
+		return false, fmt.Errorf("the gateway's Docker at %s: %w", r.opts.DockerHost, err)
+	default:
+		img, state = c.Config.Image, c.State.Status
+		for _, mnt := range c.Mounts {
+			if mnt.Destination == dbusSocket {
+				// Once it has the socket, it keeps it
+				r.dbus = true
+			}
+		}
+		if r.dbus && !slices.ContainsFunc(c.Mounts, func(m types.MountPoint) bool { return m.Destination == dbusSocket }) {
+			// Recreated below, with the socket
+			img = "(no D-Bus socket)"
+		}
+	}
 	switch {
 	case img == r.opts.Image && state == "running":
 		return false, nil
@@ -105,6 +133,10 @@ func (r *dockerRuntime) create(ctx context.Context, cli *client.Client, tun bool
 			{Type: mount.TypeVolume, Source: r.opts.DataVolume, Target: "/var/lib/docktrine-wg"},
 		},
 		LogConfig: container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
+	}
+	if r.dbus {
+		// firewalld's ports are opened over it
+		host.Mounts = append(host.Mounts, mount.Mount{Type: mount.TypeBind, Source: dbusSocket, Target: dbusSocket})
 	}
 	if tun {
 		host.Devices = []container.DeviceMapping{{PathOnHost: "/dev/net/tun", PathInContainer: "/dev/net/tun", CgroupPermissions: "rwm"}}

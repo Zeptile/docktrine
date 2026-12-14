@@ -23,6 +23,9 @@ const (
 	ChainInput = "DOCKTRINE-WG-INPUT"
 	// Nodes: what reaches published ports from wg0 (they skip INPUT)
 	ChainDocker = "DOCKTRINE-WG-DOCKER"
+	// Gateway: the load balancer's tcp and udp route ports, jumped to
+	// first from INPUT, in iptables and ip6tables
+	ChainLBInput = "DOCKTRINE-LB-INPUT"
 )
 
 // Config is what a member's agent applies (`docktrine-wg apply`, as JSON
@@ -30,13 +33,22 @@ const (
 // Docktrine adds its own in memory. The same database state always renders
 // the same Config, byte for byte.
 type Config struct {
+	// No Name: no interface (the gateway with the network off, running the
+	// agent only for Ports)
 	Interface InterfaceConfig `json:"interface"`
 	Peers     []Peer          `json:"peers"`
 	// Chains the agent owns; empty for Docktrine, which has no interface
 	Firewall []Chain `json:"firewall"`
 	// Kernel settings the member needs, by sysctl name
 	Sysctls map[string]string `json:"sysctls,omitempty"`
+	// The gateway only: ports its load balancer listens on for tcp and udp
+	// routes, opened in the host's firewall (ChainLBInput, or firewalld's
+	// runtime config)
+	Ports []Port `json:"ports,omitempty"`
 }
+
+// HasInterface reports whether the config makes a WireGuard interface.
+func (c *Config) HasInterface() bool { return c.Interface.Name != "" }
 
 type InterfaceConfig struct {
 	Name string `json:"name"`

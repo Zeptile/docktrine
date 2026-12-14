@@ -38,6 +38,11 @@ type Agent struct {
 	Userspace bool
 	// Where sysctls are read and written (/proc/sys)
 	ProcSys string
+	// Where bound sockets are read (/proc/net)
+	ProcNet string
+	// The host's system D-Bus socket, for firewalld; mounted only on
+	// gateways that run firewalld
+	DBusSocket string
 	// Logs what changed; nil: quiet
 	Log func(string)
 	// Looks endpoint names up (IPv4); nil: the system's resolver
@@ -120,16 +125,21 @@ func ParseConfig(b []byte) (*wgnet.Config, error) {
 	if err := dec.Decode(&c); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
-	if c.Interface.Name == "" || len(c.Interface.Name) > 15 || strings.ContainsAny(c.Interface.Name, "/ \t") {
+	if err := wgnet.CheckPorts(c.Ports); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	if !c.HasInterface() {
+		// The gateway's ports alone, with the network off
+		if c.Interface != (wgnet.InterfaceConfig{}) || len(c.Peers) > 0 || len(c.Firewall) > 0 || len(c.Sysctls) > 0 {
+			return nil, fmt.Errorf("config: no interface name, so only ports can be set")
+		}
+	} else if len(c.Interface.Name) > 15 || strings.ContainsAny(c.Interface.Name, "/ \t") {
 		return nil, fmt.Errorf("config: interface name %q", c.Interface.Name)
-	}
-	if _, err := netip.ParsePrefix(c.Interface.Address); err != nil {
+	} else if _, err := netip.ParsePrefix(c.Interface.Address); err != nil {
 		return nil, fmt.Errorf("config: interface address: %w", err)
-	}
-	if c.Interface.MTU < 1280 || c.Interface.MTU > 9000 {
+	} else if c.Interface.MTU < 1280 || c.Interface.MTU > 9000 {
 		return nil, fmt.Errorf("config: MTU %d", c.Interface.MTU)
-	}
-	if c.Interface.ListenPort < 0 || c.Interface.ListenPort > 65535 {
+	} else if c.Interface.ListenPort < 0 || c.Interface.ListenPort > 65535 {
 		return nil, fmt.Errorf("config: listen port %d", c.Interface.ListenPort)
 	}
 	for _, p := range c.Peers {
@@ -177,6 +187,12 @@ func (a *Agent) Apply(c *wgnet.Config) (*ApplyResult, error) {
 		return nil, err
 	}
 	res := &ApplyResult{PublicKey: public, ConfigHash: hash, Changed: []string{}, Warnings: []string{}}
+	if !c.HasInterface() {
+		if err := a.applyWithoutInterface(c, res); err != nil {
+			return res, err
+		}
+		return res, a.save(c, res)
+	}
 
 	// Forwarding first: the gateway's chain is useless without it
 	for _, k := range sortedKeys(c.Sysctls) {
@@ -209,13 +225,55 @@ func (a *Agent) Apply(c *wgnet.Config) (*ApplyResult, error) {
 	if err != nil {
 		return res, err
 	}
+	a.applyPorts(c.Ports, res)
+	return res, a.save(c, res)
+}
 
+// applyWithoutInterface applies a config of ports only: the network is off
+// (or was turned off), so an interface and chains of the agent's go.
+func (a *Agent) applyWithoutInterface(c *wgnet.Config, res *ApplyResult) error {
+	prev, err := a.Saved()
+	if err != nil {
+		return err
+	}
+	if prev != nil && prev.HasInterface() {
+		if kind := a.linkKind(prev.Interface.Name); kind == "wireguard" || kind == "tun" {
+			if out, err := a.Run.Run(nil, "ip", "link", "del", "dev", prev.Interface.Name); err != nil {
+				return fmt.Errorf("ip link del %s: %s", prev.Interface.Name, strings.TrimSpace(out))
+			}
+			res.Changed = append(res.Changed, "removed interface "+prev.Interface.Name)
+		}
+	}
+	changed, warnings, err := a.syncFirewall(nil)
+	res.Changed = append(res.Changed, changed...)
+	res.Warnings = append(res.Warnings, warnings...)
+	if err != nil {
+		return err
+	}
+	a.applyPorts(c.Ports, res)
+	return nil
+}
+
+// applyPorts opens the config's ports. A port that can't be opened is a
+// warning, not a failed apply: the tunnel doesn't depend on it, and
+// `ports` reports it.
+func (a *Agent) applyPorts(ports []wgnet.Port, res *ApplyResult) {
+	changed, err := a.syncPorts(ports)
+	res.Changed = append(res.Changed, changed...)
+	if err != nil {
+		res.Warnings = append(res.Warnings, "ports: "+err.Error())
+	}
+	a.recordPortsError(err)
+}
+
+// save keeps c as the config the daemon re-applies, and logs what changed.
+func (a *Agent) save(c *wgnet.Config, res *ApplyResult) error {
 	b, err := c.JSON()
 	if err != nil {
-		return res, err
+		return err
 	}
 	if err := writeFile(a.configPath(), append(b, '\n'), 0o600); err != nil {
-		return res, err
+		return err
 	}
 	for _, s := range res.Changed {
 		a.logf("applied: %s", s)
@@ -223,7 +281,7 @@ func (a *Agent) Apply(c *wgnet.Config) (*ApplyResult, error) {
 	for _, s := range res.Warnings {
 		a.logf("warning: %s", s)
 	}
-	return res, nil
+	return nil
 }
 
 func (a *Agent) sysctl(name, want string) (bool, error) {
@@ -406,16 +464,19 @@ func (a *Agent) ensureAddress(ic wgnet.InterfaceConfig) ([]string, error) {
 	return changed, nil
 }
 
-func (a *Agent) ipt(args ...string) (string, error) {
+func (a *Agent) ipt(args ...string) (string, error) { return a.iptWith(a.IPTables, args...) }
+
+// iptWith runs bin (iptables or ip6tables, nft or legacy).
+func (a *Agent) iptWith(bin string, args ...string) (string, error) {
 	// -w: wait for the xtables lock Docker holds while it changes rules
-	return a.Run.Run(nil, a.IPTables, append([]string{"-w", "5"}, args...)...)
+	return a.Run.Run(nil, bin, append([]string{"-w", "5"}, args...)...)
 }
 
 // chainInSync reports whether chain holds exactly rules: as many rules,
 // and each one found by `iptables -C` (which compares them the way
 // iptables writes them, so `-p tcp --dport 22` matches `-p tcp -m tcp`).
-func (a *Agent) chainInSync(ch wgnet.Chain) bool {
-	out, err := a.ipt("-S", ch.Name)
+func (a *Agent) chainInSync(bin string, ch wgnet.Chain) bool {
+	out, err := a.iptWith(bin, "-S", ch.Name)
 	if err != nil {
 		return false
 	}
@@ -429,7 +490,7 @@ func (a *Agent) chainInSync(ch wgnet.Chain) bool {
 		return false
 	}
 	for _, r := range ch.Rules {
-		if _, err := a.ipt(append([]string{"-C", ch.Name}, r...)...); err != nil {
+		if _, err := a.iptWith(bin, append([]string{"-C", ch.Name}, r...)...); err != nil {
 			return false
 		}
 	}
@@ -448,31 +509,10 @@ func (a *Agent) syncFirewall(chains []wgnet.Chain) (changed, warnings []string, 
 			warnings = append(warnings, fmt.Sprintf("chain %s isn't there yet, so %s isn't applied", ch.From, ch.Name))
 			continue
 		}
-		if _, err := a.ipt("-S", ch.Name); err != nil {
-			if out, err := a.ipt("-N", ch.Name); err != nil {
-				return changed, warnings, fmt.Errorf("%s -N %s: %s", a.IPTables, ch.Name, strings.TrimSpace(out))
-			}
-		}
-		if !a.chainInSync(ch) {
-			// Filled before the jump exists, or refilled in place: the
-			// jump only ever leads to a complete chain, except for the
-			// moment between -F and the last -A
-			if out, err := a.ipt("-F", ch.Name); err != nil {
-				return changed, warnings, fmt.Errorf("%s -F %s: %s", a.IPTables, ch.Name, strings.TrimSpace(out))
-			}
-			for _, r := range ch.Rules {
-				if out, err := a.ipt(append([]string{"-A", ch.Name}, r...)...); err != nil {
-					return changed, warnings, fmt.Errorf("%s -A %s %s: %s", a.IPTables, ch.Name, strings.Join(r, " "), strings.TrimSpace(out))
-				}
-			}
-			changed = append(changed, "chain "+ch.Name)
-		}
-		jump := append(append([]string{}, ch.Jump...), "-j", ch.Name)
-		if _, err := a.ipt(append([]string{"-C", ch.From}, jump...)...); err != nil {
-			if out, err := a.ipt(append([]string{"-I", ch.From, "1"}, jump...)...); err != nil {
-				return changed, warnings, fmt.Errorf("%s -I %s: %s", a.IPTables, ch.From, strings.TrimSpace(out))
-			}
-			changed = append(changed, "jump "+ch.From+" -> "+ch.Name)
+		done, err := a.syncChain(a.IPTables, ch)
+		changed = append(changed, done...)
+		if err != nil {
+			return changed, warnings, err
 		}
 	}
 	removed, err := a.removeChains(want)
@@ -480,17 +520,57 @@ func (a *Agent) syncFirewall(chains []wgnet.Chain) (changed, warnings []string, 
 	return changed, warnings, err
 }
 
+// syncChain makes ch in bin's filter table hold exactly its rules, and
+// puts the jump to it first in its parent when it isn't there.
+func (a *Agent) syncChain(bin string, ch wgnet.Chain) (changed []string, err error) {
+	if _, err := a.iptWith(bin, "-S", ch.Name); err != nil {
+		if out, err := a.iptWith(bin, "-N", ch.Name); err != nil {
+			return changed, fmt.Errorf("%s -N %s: %s", bin, ch.Name, strings.TrimSpace(out))
+		}
+	}
+	if !a.chainInSync(bin, ch) {
+		// Filled before the jump exists, or refilled in place: the
+		// jump only ever leads to a complete chain, except for the
+		// moment between -F and the last -A
+		if out, err := a.iptWith(bin, "-F", ch.Name); err != nil {
+			return changed, fmt.Errorf("%s -F %s: %s", bin, ch.Name, strings.TrimSpace(out))
+		}
+		for _, r := range ch.Rules {
+			if out, err := a.iptWith(bin, append([]string{"-A", ch.Name}, r...)...); err != nil {
+				return changed, fmt.Errorf("%s -A %s %s: %s", bin, ch.Name, strings.Join(r, " "), strings.TrimSpace(out))
+			}
+		}
+		changed = append(changed, "chain "+ch.Name)
+	}
+	jump := append(append([]string{}, ch.Jump...), "-j", ch.Name)
+	if _, err := a.iptWith(bin, append([]string{"-C", ch.From}, jump...)...); err != nil {
+		if out, err := a.iptWith(bin, append([]string{"-I", ch.From, "1"}, jump...)...); err != nil {
+			return changed, fmt.Errorf("%s -I %s: %s", bin, ch.From, strings.TrimSpace(out))
+		}
+		changed = append(changed, "jump "+ch.From+" -> "+ch.Name)
+	}
+	return changed, nil
+}
+
 // removeChains removes the agent's chains not in keep, and every jump to
 // them.
 func (a *Agent) removeChains(keep map[string]bool) ([]string, error) {
-	out, err := a.ipt("-S")
+	return a.removeChainsWith(a.IPTables, func(name string) bool {
+		return strings.HasPrefix(name, chainPrefix) && !keep[name]
+	})
+}
+
+// removeChainsWith removes the chains of bin's filter table that remove
+// says go, and every jump to them.
+func (a *Agent) removeChainsWith(bin string, remove func(name string) bool) ([]string, error) {
+	out, err := a.iptWith(bin, "-S")
 	if err != nil {
-		return nil, fmt.Errorf("%s -S: %s", a.IPTables, strings.TrimSpace(out))
+		return nil, fmt.Errorf("%s -S: %s", bin, strings.TrimSpace(out))
 	}
 	var removed []string
 	gone := map[string]bool{}
 	for _, line := range strings.Split(out, "\n") {
-		if name, ok := strings.CutPrefix(line, "-N "); ok && strings.HasPrefix(name, chainPrefix) && !keep[name] {
+		if name, ok := strings.CutPrefix(line, "-N "); ok && remove(name) {
 			gone[name] = true
 		}
 	}
@@ -503,16 +583,16 @@ func (a *Agent) removeChains(keep map[string]bool) ([]string, error) {
 		if len(f) < 4 || f[0] != "-A" || f[len(f)-2] != "-j" || !gone[f[len(f)-1]] || gone[f[1]] {
 			continue
 		}
-		if out, err := a.ipt(append([]string{"-D"}, f[1:]...)...); err != nil {
-			return removed, fmt.Errorf("%s -D %s: %s", a.IPTables, strings.Join(f[1:], " "), strings.TrimSpace(out))
+		if out, err := a.iptWith(bin, append([]string{"-D"}, f[1:]...)...); err != nil {
+			return removed, fmt.Errorf("%s -D %s: %s", bin, strings.Join(f[1:], " "), strings.TrimSpace(out))
 		}
 	}
 	for _, name := range sortedKeys(gone) {
-		if out, err := a.ipt("-F", name); err != nil {
-			return removed, fmt.Errorf("%s -F %s: %s", a.IPTables, name, strings.TrimSpace(out))
+		if out, err := a.iptWith(bin, "-F", name); err != nil {
+			return removed, fmt.Errorf("%s -F %s: %s", bin, name, strings.TrimSpace(out))
 		}
-		if out, err := a.ipt("-X", name); err != nil {
-			return removed, fmt.Errorf("%s -X %s: %s", a.IPTables, name, strings.TrimSpace(out))
+		if out, err := a.iptWith(bin, "-X", name); err != nil {
+			return removed, fmt.Errorf("%s -X %s: %s", bin, name, strings.TrimSpace(out))
 		}
 		removed = append(removed, "removed chain "+name)
 	}
@@ -527,6 +607,14 @@ func (a *Agent) Down(name string) ([]string, error) {
 	if err != nil {
 		return removed, err
 	}
+	// The load balancer's ports too: Docktrine downs the agent once neither
+	// the network nor a tcp or udp route needs it
+	ports, err := a.syncPorts(nil)
+	removed = append(removed, ports...)
+	if err != nil {
+		return removed, err
+	}
+	os.Remove(a.portsErrorPath())
 	if a.linkKind(name) != "" {
 		if out, err := a.Run.Run(nil, "ip", "link", "del", "dev", name); err != nil {
 			return removed, fmt.Errorf("ip link del %s: %s", name, strings.TrimSpace(out))

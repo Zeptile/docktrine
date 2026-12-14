@@ -24,10 +24,16 @@ const (
 	// A hostname still has no certificate CertMissingAfter after its route
 	// was written
 	AlertCertMissing = "cert-missing"
+	// Something else on the gateway holds a tcp or udp route's port (one
+	// per port)
+	AlertPortTaken = "lb-port-taken"
+	// A loaded tcp or udp route's port isn't open in the gateway's
+	// firewall (one per port)
+	AlertFirewall = "lb-firewall"
 )
 
 // AlertKinds are every kind above, for whoever lists them.
-var AlertKinds = []string{AlertInstance, AlertRoutesPending, AlertCertExpiry, AlertCertMissing}
+var AlertKinds = []string{AlertInstance, AlertRoutesPending, AlertCertExpiry, AlertCertMissing, AlertPortTaken, AlertFirewall}
 
 // How long before something counts as wrong.
 const (
@@ -69,7 +75,11 @@ func (m *Manager) instanceAlerts() error {
 
 	m.mu.Lock()
 	lastErr, synced := m.lastErr, m.syncedAt
+	err = m.portAlerts(context.Background())
 	m.mu.Unlock()
+	if err != nil {
+		return err
+	}
 	switch inst.Status {
 	case lb.InstanceUnreachable, lb.InstanceFailed:
 		if err := m.db.OpenAlert(AlertInstance, name, database.AlertCritical,
