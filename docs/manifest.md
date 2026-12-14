@@ -130,7 +130,13 @@ environments:
 - `publish:` still opens a port on the node itself. A deploy that does both
   for the same container port says so in its log; drop it from `publish:`
   once clients use the gateway.
-- `tls` and `options` are as in [custom TCP routes](routes.md):
+- **After a node reboots**, a container whose port is bound to the node's
+  private address can fail to start (Docker started it before WireGuard
+  was up) and isn't retried: redeploy, or `docker start` it on the node.
+- The gateway's own machine, added as an SSH node, can't use `routes:` yet
+  (it isn't on the private network): see [moving a published
+  port](routes.md#moving-a-published-port-to-the-gateway).
+- `tls` and `options` are as in [custom TCP routes](routes.md#tcp-and-udp-routes):
   `starttls: postgres` for Postgres behind `tls: auto`, `alpn`,
   `allow`/`deny`, `idle_timeout` (UDP) and `proxy_protocol` (`v1` for TCP,
   `v2`), only for backends that expect it.

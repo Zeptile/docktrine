@@ -449,7 +449,7 @@ re-pushing node configs), which are WireGuard work.
     tcp/udp routes yet (the Routes screen does). `docs/swagger.*` still
     not regenerated (no `swag`).
 
-- [ ] **7. Installs, docs and the prd1-tor survey.** Upgrades change
+- [x] **7. Installs, docs and the prd1-tor survey.** Upgrades change
   nothing until a TCP or UDP route exists. User docs in `docs/routes.md`
   and the manifest docs, the skill's playbooks (expose a database, a port
   that won't open). A short benchmark: TCP throughput and connection setup
@@ -457,3 +457,52 @@ re-pushing node configs), which are WireGuard work.
   moving any raw ports prd1-tor's apps publish today onto the gateway,
   rehearsed locally, written so the survey is read-only. Don't touch
   prd1-tor.
+
+  Notes:
+  - **What changed:** docs and a benchmark, no product code.
+    `docs/routes.md`: "TCP and UDP routes" (ports, the gateway's firewall,
+    port taken, TLS modes, PROXY, UDP sessions, testing, upgrades),
+    "Moving a published port to the gateway", and the playbooks "Expose a
+    database" and "A port that won't open" (the skill embeds this file).
+    `docs/manifest.md`: the reboot note and the gateway-as-SSH-node limit.
+    `docs/lb-benchmark.md`: "TCP routes", from `lb/bench/bench-l4.sh` and
+    `bench serve|l4|tcp` (`lb/bench/l4.go`). Runbook:
+    `docs/roadmap/l4-ports-prd1-tor.md` (survey, upgrade, path A
+    `routes:` on a WireGuard node, path B a custom route to a port
+    republished on `127.0.0.1`, checks, ways back, rehearsal).
+  - **Installs:** nothing needed changing. Upgrade tested for real in a
+    `docker:dind` gateway with the installer: v0.2.98 (`milestone/lb`,
+    before phase 3) with a container publishing 5432, then `--upgrade
+    v0.2.99`: containers, `iptables-save` and listeners identical, same
+    config hash `26c24ddce592` and no new load, no `DOCKTRINE-LB-INPUT`, no
+    `docktrine-wg`. Adding a tcp route started the agent; deleting the last
+    removed the chain and the agent.
+  - **Benchmark** (laptop, lb on the host network, client to the bridge
+    address): open-connection round trip +0.1 ms, new connection +0.4 ms
+    p50, ~5,300 new connections a second on one proxy core (published port:
+    62,000), one connection 6.4-7.3 Gbit/s, 8 connections on 2 cores
+    21 Gbit/s; the published port is in-kernel DNAT, so it's far faster.
+  - **Design gaps found (written in the design's Apps section, not
+    built):** the installer sets `DOCKTRINE_LOCAL_NODE=false`, so apps on
+    the gateway's own machine run on an `ssh://` node to itself, which
+    `routes:` refuses (not on WireGuard, can't join: it's the hub). The
+    runbook's path B works around it. A later step could treat that node
+    as local (`isLocalNode` in `deploy/approutes.go`). Route containers
+    bound to a WireGuard address still aren't restarted after a node
+    reboot (only the ingress is, by `watchIngresses`): documented only.
+  - **Traps:**
+    - A route enabled while the port is still held stays out for up to a
+      minute after the port frees (the loop's `Interval`; a route change
+      pushes at once). Rehearsed: 53 s without the port that way, 1.2 s by
+      creating the route `--disabled`, republishing, then `routes enable`.
+    - The laptop's Tailscale holds :443 on its own address: the bench's
+      `l4` drops Caddy's HTTP app so the host-network lb doesn't bind 80/443.
+    - `wg/Dockerfile` builds from the repo root: `docker build -f
+      wg/Dockerfile .`.
+    - `pgrep -f` with a pattern also matches your own shell's command
+      line: kill by the exact PID.
+  - **For later:** `docs/swagger.*` still not regenerated (no `swag`). The
+    route dry-run doesn't say a port is taken right now (it says so once
+    saved); the plan could. No app Domains section lists tcp/udp routes
+    yet (step 6's note), and the destroy prompt still says "containers and
+    hostnames".

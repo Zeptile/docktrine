@@ -1593,6 +1593,17 @@ environments:
   gateway's own machine is a `unix://` node. Moves between NPM and the
   load balancer, and an ingress rerouted when a node moves, keep an
   environment's tcp and udp routes.
+- **Found in step 7 (not built):** the installer sets
+  `DOCKTRINE_LOCAL_NODE=false`, so on a real gateway the apps on its own
+  machine run on an `ssh://` node to itself. That node can't join the
+  network (it's the hub) and isn't `unix://`, so `routes:` refuses it.
+  Until Docktrine recognises the gateway's own SSH node as local (publish
+  on `127.0.0.1`, no push), such ports move with a custom route to a port
+  published on `127.0.0.1` ([runbook](l4-ports-prd1-tor.md), path B). Also
+  open: a container bound to a node's WireGuard address fails to start if
+  Docker starts it before `wg0` at boot, and nothing restarts it (the
+  ingress has `watchIngresses`; route containers don't). Documented in
+  `docs/routes.md`.
 - **The HTTP options question** ([Open questions](#open-questions)) is
   settled here: `http:` takes `max_body`, `headers` (response headers, set
   as for custom routes) and `allow`/`deny`, applied to all of the
@@ -1975,7 +1986,8 @@ mergeable on its own. Progress is tracked in
    the skill's playbooks. A benchmark of TCP throughput and connection
    setup through the gateway against a port published directly. A
    runbook, rehearsed locally, for moving prd1-tor's raw published ports
-   onto the gateway, with a read-only survey.
+   onto the gateway, with a read-only survey: [l4-ports-prd1-tor.md](l4-ports-prd1-tor.md).
+   Numbers in [docs/lb-benchmark.md](../lb-benchmark.md#tcp-routes).
 
 ## Open questions
 

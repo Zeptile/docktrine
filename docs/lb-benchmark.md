@@ -75,6 +75,39 @@ change (a deploy, a route edit), not on a timer, and a load that changes
 nothing is skipped. Going from 10,000 routes back to 1,000 took 2.2 s, as
 Caddy stops the bigger config first.
 
+## TCP routes
+
+A [TCP route](routes.md#tcp-and-udp-routes) through docktrine-lb against
+the same backend's port published by Docker, measured on 2026-12-14 on the
+same machine with [`lb/bench/bench-l4.sh`](../lb/bench/bench-l4.sh)
+(docktrine-lb v0.2.99, plain TCP, no TLS). As on a gateway, docktrine-lb
+runs on the host's network and the backend (a Go echo server and a sink,
+CPUs 6-7) on a bridge network. The client (CPUs 8-9) runs on the host and
+connects to the bridge's address: to the route's port (Caddy on CPUs 2-3,
+then the backend) or to the published port (Docker's DNAT, in the kernel).
+Two runs; the second's p99s where they differ.
+
+| What | Published port | Through the gateway | |
+| --- | --- | --- | --- |
+| Round trip on an open connection, 2,000 a second | p50 0.08 ms, p99 0.3-0.6 ms | p50 0.17-0.19 ms, p99 0.6-1.8 ms | +0.1 ms |
+| New connection (connect, a byte there and back, close), 500 a second | p50 0.26 ms, p99 1.1-1.8 ms | p50 0.67-0.69 ms, p99 3.1 ms | +0.4 ms |
+| Most new connections a second, one proxy core | 62,000 | 5,340 (p99 40-45 ms at that rate) | |
+| Throughput, one connection | 8.5 GB/s (68 Gbit/s) | 0.8-0.9 GB/s (6.4-7.3 Gbit/s) | |
+| Throughput, 8 connections, 2 proxy cores | 16.9 GB/s (135 Gbit/s) | 2.7 GB/s (21 Gbit/s) | |
+| Memory with two routes | | 22 MiB | |
+
+A published port costs nothing measurable here: the kernel rewrites the
+address and the bytes never leave it. The load balancer copies every byte
+through Caddy, so it adds a tenth of a millisecond to each round trip and
+under half a millisecond to a new connection, and one connection tops out
+at about 7 Gbit/s on one core. That's above what a gateway's network link
+carries (1 to 10 Gbit/s on most servers), so the link is the limit, as for
+HTTP. The connection rate is the real cost: about 5,300 new connections a
+second on a core, against a database's or game server's tens. A service
+that opens thousands of short connections a second (a busy DNS over TCP, a
+connection-per-request API) is better left on a published port, or given
+more cores.
+
 ## Running it
 
 ```sh
@@ -88,3 +121,13 @@ volumes and a network named `lb-bench-*` and removes them at the end. Raw
 oha results go to `dist/lb-bench-results`. `lb/bench` (Go) loads configs and
 sets NPM up; `bench apply -curves x25519` gives the handshake comparison
 above.
+
+```sh
+lb/bench/bench-l4.sh                       # TCP routes; builds docktrine-lb:bench
+lb/bench/bench-l4.sh ghcr.io/zeptile/docktrine-lb:v0.3.0
+```
+
+It needs Docker, Go, jq and `ss`, and about two minutes. It uses host
+ports 17000, 17001, 19000 and 19001 (`ECHO_PORT`, `SINK_PORT`) and creates
+containers, volumes and a network named `lb-bench-l4-*`. `bench serve`,
+`bench l4` and `bench tcp` are its Go half.
