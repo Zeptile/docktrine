@@ -558,6 +558,29 @@ var tools = []tool{
 		Permission:  access.NetworkView, ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/network"} },
 	},
+	{
+		Name: "join_network", Title: "Move a node onto the private network",
+		Description: "Moves a node Docktrine reaches over SSH onto the WireGuard network: starts docktrine-wg on it, gives it an address, checks SSH and Docker over the tunnel, then points the node at its private address. Any failed check undoes everything. Takes up to a minute or two. Its public SSH and ingress stay as they are; remove_member moves it back. New machines join over the network with the join command instead.",
+		Permission:  access.NetworkManage,
+		Properties:  map[string]any{"node": str("Node name")}, Required: []string{"node"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/network/members", body: map[string]any{"server": a.str("node")}}
+		},
+	},
+	{
+		Name: "remove_member", Title: "Move a node off the private network",
+		Description: "Moves a node that joined the WireGuard network with join_network back to its old address: checks SSH there first, then removes its peer from the gateway and docktrine-wg from the node. A node that joined over the network has no old address (409): it can only be removed from Docktrine.",
+		Permission:  access.NetworkManage, Destructive: true,
+		Properties: map[string]any{
+			"node":    str("Node name"),
+			"confirm": str("Must repeat the node's name, to confirm"),
+		},
+		Required: []string{"node", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("node"))
+			return request{method: "DELETE", path: "/api/network/members/" + url.PathEscape(a.str("node"))}
+		},
+	},
 
 	// The load balancer: generated routes are visible to whoever sees their
 	// environment; the rest needs routes.manage

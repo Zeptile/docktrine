@@ -19,7 +19,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"fmt"
-	"io"
 	"log"
 	"os"
 	"os/exec"
@@ -85,9 +84,11 @@ func main() {
 		daemon(a, dir)
 	case "apply":
 		defer unlock()
-		in, err := io.ReadAll(os.Stdin)
-		if err != nil {
-			fail(err)
+		// One JSON value, not up to EOF: through `docker exec` over SSH
+		// (a node's Docker), closing stdin doesn't always reach the agent
+		var in json.RawMessage
+		if err := json.NewDecoder(os.Stdin).Decode(&in); err != nil {
+			fail(fmt.Errorf("config: %w", err))
 		}
 		c, err := ParseConfig(in)
 		if err != nil {

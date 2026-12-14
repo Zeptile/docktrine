@@ -4,6 +4,7 @@ import (
 	"errors"
 	"time"
 
+	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 	"github.com/Zeptile/docktrine/internal/wgnet/hub"
@@ -127,4 +128,96 @@ func (h *Handler) DisableNetwork(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.JSON(fiber.Map{"enabled": false})
+}
+
+type moveNodeRequest struct {
+	Server string `json:"server"`
+}
+
+// networkNodeError maps the hub's node errors to statuses.
+func networkNodeError(c *fiber.Ctx, err error) error {
+	status := 500
+	switch {
+	case errors.Is(err, database.ErrNoNetwork):
+		return c.Status(409).JSON(fiber.Map{"error": "the network is off: turn it on with docktrine network enable"})
+	case errors.Is(err, hub.ErrNotMoved):
+		return c.Status(409).JSON(fiber.Map{"error": "this node joined over the network, so it has no address to go back to: remove it from Docktrine instead (docktrine nodes remove)"})
+	case errors.Is(err, hub.ErrMember), errors.Is(err, hub.ErrNotMember), errors.Is(err, hub.ErrHubDown),
+		errors.Is(err, hub.ErrOverlap), errors.Is(err, hub.ErrUnsupported):
+		status = 409
+	}
+	return c.Status(status).JSON(fiber.Map{"error": err.Error()})
+}
+
+// MoveNodeToNetwork godoc
+// @Summary Move a node onto the WireGuard network
+// @Description Starts docktrine-wg on the node over its current SSH
+// @Description connection, gives it an address, checks SSH and Docker over
+// @Description the tunnel, then points the node's host at its private
+// @Description address. Any failure undoes what was done. Takes up to a
+// @Description minute or two.
+// @Tags network
+// @Accept json
+// @Produce json
+// @Param body body moveNodeRequest true "The node"
+// @Success 200 {object} database.Server
+// @Failure 404 {object} interface{}
+// @Failure 409 {object} interface{}
+// @Router /network/members [post]
+func (h *Handler) MoveNodeToNetwork(c *fiber.Ctx) error {
+	var req moveNodeRequest
+	if err := c.BodyParser(&req); err != nil || req.Server == "" {
+		return c.Status(400).JSON(fiber.Map{"error": "give the node to move: {\"server\": \"<name>\"}"})
+	}
+	server, err := h.db.GetServerByName(req.Server)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if server == nil {
+		return c.Status(404).JSON(fiber.Map{"error": "node not found"})
+	}
+	middleware.AuditTarget(c, "server:"+server.Name)
+	moved, err := h.network.MoveNode(c.UserContext(), server, nil)
+	if err != nil {
+		return networkNodeError(c, err)
+	}
+	if m, _ := h.db.GetNetworkMemberByServer(server.ID); m != nil {
+		middleware.AuditDetail(c, "address", m.Address)
+	}
+	return c.JSON(moved)
+}
+
+// RemoveNodeFromNetwork godoc
+// @Summary Move a node back off the WireGuard network
+// @Description For a node that moved over: checks SSH at its old address,
+// @Description switches back to it, then removes its peer from the gateway
+// @Description and docktrine-wg from the node. A node that joined over the
+// @Description network can't leave it (409): remove it from Docktrine.
+// @Tags network
+// @Produce json
+// @Param node path string true "Node name"
+// @Success 200 {object} database.Server
+// @Failure 404 {object} interface{}
+// @Failure 409 {object} interface{}
+// @Router /network/members/{node} [delete]
+func (h *Handler) RemoveNodeFromNetwork(c *fiber.Ctx) error {
+	server, err := h.db.GetServerByName(c.Params("node"))
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if server == nil {
+		return c.Status(404).JSON(fiber.Map{"error": "node not found"})
+	}
+	if confirm := c.Query("confirm"); confirm != "" && confirm != server.Name {
+		return c.Status(400).JSON(fiber.Map{"error": "confirm must be the node's name"})
+	}
+	middleware.AuditTarget(c, "server:"+server.Name)
+	back, err := h.network.LeaveNode(c.UserContext(), server, nil)
+	if errors.Is(err, hub.ErrNotMember) {
+		return c.Status(404).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err != nil {
+		return networkNodeError(c, err)
+	}
+	return c.JSON(back)
 }

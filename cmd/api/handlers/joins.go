@@ -3,6 +3,8 @@ package handlers
 import (
 	"bufio"
 	"context"
+	"encoding/base64"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net"
@@ -18,7 +20,9 @@ import (
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/wgnet"
 	"github.com/Zeptile/docktrine/scripts"
+	"github.com/docker/docker/api/types/system"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -48,6 +52,9 @@ type createJoinRequest struct {
 	Address     string `json:"address"`
 	// Where nodes reach Docktrine: the UI sends its own origin
 	BaseURL string `json:"base_url"`
+	// Join over the WireGuard network (no inbound port on the node); the
+	// default while the network is on
+	Network *bool `json:"network"`
 }
 
 type joinResponse struct {
@@ -204,8 +211,23 @@ func (h *Handler) CreateNodeJoin(c *fiber.Ctx) error {
 	if _, err := docker.GatewayPublicKey(); err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
+	network := false
+	if h.network != nil {
+		_, err := h.network.Ready()
+		switch {
+		case req.Network == nil:
+			network = err == nil
+		case *req.Network && err != nil:
+			return c.Status(409).JSON(fiber.Map{"error": "nodes can't join over the network: " + err.Error()})
+		default:
+			network = *req.Network
+		}
+	} else if req.Network != nil && *req.Network {
+		return c.Status(409).JSON(fiber.Map{"error": "the network is off"})
+	}
 
 	join := &database.NodeJoin{
+		Network:     network,
 		Name:        req.Name,
 		IngressPort: req.IngressPort,
 		Address:     req.Address,
@@ -352,8 +374,19 @@ func (h *Handler) JoinInfo(c *fiber.Ctx) error {
 		}
 		return c.Status(status).SendString(out)
 	}
-	return c.SendString(fmt.Sprintf("name=%s\nssh_user=%s\ningress_port=%d\npublic_key=%s\n",
-		join.Name, JoinSSHUser, join.IngressPort, key))
+	out := fmt.Sprintf("name=%s\nssh_user=%s\ningress_port=%d\npublic_key=%s\n",
+		join.Name, JoinSSHUser, join.IngressPort, key)
+	if join.Network {
+		// The script starts the node's agent and checks the CIDR against
+		// its routes before it calls back
+		n, err := h.network.Ready()
+		if err != nil {
+			return c.Status(409).SendString("error=This command joins over Docktrine's WireGuard network, which isn't ready: " + err.Error() + "\n")
+		}
+		out += fmt.Sprintf("network=1\nnetwork_cidr=%s\nwg_image=%s\nwg_endpoint=%s:%d\n",
+			n.CIDR, h.network.Image(), n.Endpoint, n.ListenPort)
+	}
+	return c.SendString(out)
 }
 
 // nodeReport is what the install script posts about the machine.
@@ -368,6 +401,8 @@ type nodeReport struct {
 	// Addresses where port 22 isn't the node's sshd: Tailscale SSH
 	// answers there instead
 	skip []string
+	// The node's WireGuard public key, joining over the network
+	wgKey string
 }
 
 // tailscaleSSHHint explains skipped addresses.
@@ -467,6 +502,25 @@ func (s *joinStream) send(kind, format string, args ...any) {
 // @Param token path string true "Join token"
 // @Router /join/{token} [post]
 func (h *Handler) Join(c *fiber.Ctx) error {
+	return h.join(c, false)
+}
+
+// JoinOverNetwork godoc
+// @Summary Join a node over the WireGuard network
+// @Description Called by the install script on a new node whose agent
+// @Description (docktrine-wg) is running: public_key is its WireGuard key.
+// @Description Streams progress as text lines, and the node's config as a
+// @Description "config <base64 JSON>" line for the script to apply.
+// @Tags servers
+// @Accept x-www-form-urlencoded
+// @Produce plain
+// @Param token path string true "Join token"
+// @Router /join/{token}/network [post]
+func (h *Handler) JoinOverNetwork(c *fiber.Ctx) error {
+	return h.join(c, true)
+}
+
+func (h *Handler) join(c *fiber.Ctx, overNetwork bool) error {
 	// Recorded below, once the outcome is known
 	middleware.AuditSkip(c)
 	c.Set(fiber.HeaderContentType, "text/plain; charset=utf-8")
@@ -477,9 +531,21 @@ func (h *Handler) Join(c *fiber.Ctx) error {
 	if status != 200 {
 		return c.Status(status).SendString("error " + message + "\n")
 	}
+	if join.Network != overNetwork {
+		if join.Network {
+			return c.Status(400).SendString("error This command joins over Docktrine's WireGuard network, and this script doesn't: run the command again to get the current script.\n")
+		}
+		return c.Status(400).SendString("error This join command isn't for the WireGuard network.\n")
+	}
 	report, err := readNodeReport(c)
 	if err != nil {
 		return c.Status(400).SendString("error " + err.Error() + "\n")
+	}
+	if overNetwork {
+		report.wgKey = strings.TrimSpace(string(c.Request().PostArgs().Peek("public_key")))
+		if err := wgnet.CheckKey(report.wgKey); err != nil {
+			return c.Status(400).SendString("error The node's WireGuard key: " + err.Error() + "\n")
+		}
 	}
 	if err := h.db.ClaimNodeJoin(join.ID); err != nil {
 		if errors.Is(err, database.ErrJoinBusy) {
@@ -507,7 +573,16 @@ func (h *Handler) Join(c *fiber.Ctx) error {
 			}
 		}()
 
-		server, warnings, err := h.joinNode(join, report, out)
+		var (
+			server   *database.Server
+			warnings []string
+			err      error
+		)
+		if overNetwork {
+			server, warnings, err = h.joinOverNetwork(join, report, out)
+		} else {
+			server, warnings, err = h.joinNode(join, report, out)
+		}
 		close(done)
 
 		event := &database.AuditEvent{
@@ -803,4 +878,99 @@ func humanBytes(n int64) string {
 		return fmt.Sprintf("%.1f GB", float64(n)/gb)
 	}
 	return fmt.Sprintf("%d MB", n>>20)
+}
+
+// joinOverNetwork adds a node whose agent dials out to the gateway: it
+// gets an address, its config goes back to the script to apply, and
+// Docktrine reaches its SSH and Docker over the tunnel. The node opens no
+// port. On failure the node is removed again.
+func (h *Handler) joinOverNetwork(join *database.NodeJoin, r *nodeReport, out *joinStream) (*database.Server, []string, error) {
+	ctx := context.Background()
+	if _, err := h.network.Ready(); err != nil {
+		return nil, nil, fmt.Errorf("Docktrine's WireGuard network isn't ready: %w", err)
+	}
+	name, err := h.joinName(join, r)
+	if err != nil {
+		return nil, nil, err
+	}
+	if existing, err := h.db.GetServerByName(name); err != nil {
+		return nil, nil, err
+	} else if existing != nil {
+		return nil, nil, fmt.Errorf("there's already a node named %s; remove it in Docktrine or get a command with another name", name)
+	}
+
+	// The host points at the node's address once it has one (AddNode)
+	server := &database.Server{
+		Name:        name,
+		Host:        docker.SSHURL(JoinSSHUser, "joining.invalid", r.sshPort),
+		IngressPort: join.IngressPort,
+	}
+	if r.hostname != "" && !strings.EqualFold(r.hostname, name) {
+		server.Description = r.hostname
+	}
+	if err := h.db.CreateServer(server); err != nil {
+		return nil, nil, err
+	}
+	fail := func(err error) (*database.Server, []string, error) {
+		if e := h.network.DropNode(ctx, server); e != nil {
+			logger.Warn("WireGuard: " + e.Error())
+		}
+		if e := h.db.DeleteServer(server.Name); e != nil {
+			logger.Error(e, "Failed to remove a node whose join failed")
+		}
+		return nil, nil, err
+	}
+
+	member, config, err := h.network.AddNode(ctx, server, r.wgKey, "", r.hostKeys)
+	if err != nil {
+		return fail(err)
+	}
+	out.send("ok", "This node is %s on Docktrine's WireGuard network", member.Address)
+	b, err := json.Marshal(config)
+	if err != nil {
+		return fail(err)
+	}
+	out.send("config", "%s", base64.StdEncoding.EncodeToString(b))
+
+	out.send("step", "Waiting for the tunnel to the gateway")
+	if err := h.network.WaitForNode(ctx, member, r.sshPort); err != nil {
+		return fail(err)
+	}
+	cctx, cancel := context.WithTimeout(ctx, 20*time.Second)
+	cli, err := docker.Connect(server)
+	if err == nil {
+		var info system.Info
+		info, err = cli.Info(cctx)
+		cli.Close()
+		if err == nil {
+			out.send("ok", "Connected to %s@%s over WireGuard: Docker %s, %d CPUs, %s of memory",
+				JoinSSHUser, member.Address, info.ServerVersion, info.NCPU, humanBytes(info.MemTotal))
+			if osName := strings.TrimSpace(info.OperatingSystem); osName != "" {
+				if server.Description != "" {
+					server.Description += ", " + osName
+				} else {
+					server.Description = osName
+				}
+			}
+		}
+	}
+	cancel()
+	if err != nil {
+		return fail(fmt.Errorf("Docker over the network: %w", explainSSHError(err)))
+	}
+	if err := h.db.UpdateServer(server); err != nil {
+		return fail(err)
+	}
+	out.send("ok", "Added the node %s to Docktrine", name)
+
+	var warnings []string
+	out.send("step", "Starting the ingress on port %d (Docktrine pulls Traefik the first time)", join.IngressPort)
+	if err := h.deployer.InstallIngress(server, deploy.IngressOptions{Port: join.IngressPort}); err != nil {
+		msg := fmt.Sprintf("The ingress didn't start: %v. Fix it, then install it again under Nodes > %s > Ingress.", err, name)
+		out.send("warn", "%s", msg)
+		warnings = append(warnings, msg)
+		return server, warnings, nil
+	}
+	out.send("ok", "The ingress is running on port %d; the gateway reaches it at %s over WireGuard", join.IngressPort, member.Address)
+	return server, warnings, nil
 }

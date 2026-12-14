@@ -125,6 +125,13 @@ func (h *Handler) DeleteServer(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{"error": "node not found"})
 	}
 
+	// A node on the WireGuard network leaves it first: its agent stops and
+	// its peer goes from the gateway (no Docker call for other nodes)
+	if h.network != nil {
+		if err := h.network.DropNode(c.UserContext(), exists); err != nil {
+			logger.Warn("WireGuard: " + err.Error())
+		}
+	}
 	if err := h.db.DeleteServer(name); err != nil {
 		logger.Error(err, "Failed to delete node")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})

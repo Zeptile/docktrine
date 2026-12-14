@@ -137,6 +137,13 @@ type Manager struct {
 	// Called when the gateway's member or the network itself changed, so
 	// Docktrine's own member follows (userspace.Manager.Push)
 	onChange func()
+
+	// Nodes joining, moving and leaving, one at a time (see nodes.go)
+	nodeMu sync.Mutex
+	self   Self
+	// Fakes for tests; nil: the node's Docker, Docktrine's known_hosts
+	connectNode func(*database.Server) (NodeAgent, error)
+	trustKeys   func(host string, port int, keys []string) error
 }
 
 // New returns a manager for the agent opts describes. A nil runtime gets
@@ -356,9 +363,14 @@ func (m *Manager) gatewayMember() (*wgnet.Member, error) {
 // agentStatus asks the agent for its status, waiting for it to start when
 // its container just did.
 func (m *Manager) agentStatus(ctx context.Context, wait bool) (*AgentStatus, error) {
+	return agentStatusOf(ctx, m.runtime, wait)
+}
+
+// agentStatusOf asks any member's agent for its status.
+func agentStatusOf(ctx context.Context, runtime Runtime, wait bool) (*AgentStatus, error) {
 	deadline := time.Now().Add(15 * time.Second)
 	for {
-		out, err := m.runtime.Exec(ctx, nil, "status")
+		out, err := runtime.Exec(ctx, nil, "status")
 		if err == nil {
 			var st AgentStatus
 			if err := json.Unmarshal(out, &st); err != nil {

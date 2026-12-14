@@ -33,6 +33,7 @@ const nodeJoinsTable = `CREATE TABLE IF NOT EXISTS node_joins (
 	server_name TEXT NOT NULL DEFAULT '',
 	error TEXT NOT NULL DEFAULT '',
 	created_by TEXT NOT NULL DEFAULT '',
+	network BOOLEAN NOT NULL DEFAULT 0,
 	created_at DATETIME NOT NULL,
 	expires_at DATETIME NOT NULL,
 	updated_at DATETIME NOT NULL
@@ -44,8 +45,10 @@ type NodeJoin struct {
 	Name        string `json:"name"`
 	IngressPort int    `json:"ingress_port"`
 	// Address the gateway reaches the node at; empty means find out
-	Address    string    `json:"address"`
-	BaseURL    string    `json:"base_url"`
+	Address string `json:"address"`
+	BaseURL string `json:"base_url"`
+	// Joins over the WireGuard network: no inbound port on the node
+	Network    bool      `json:"network"`
 	Status     string    `json:"status"`
 	ServerName string    `json:"server_name"`
 	Error      string    `json:"error"`
@@ -61,12 +64,12 @@ func (j *NodeJoin) Expired() bool {
 	return j.Status != JoinJoined && time.Now().After(j.ExpiresAt)
 }
 
-const joinColumns = `id, name, ingress_port, address, base_url, status, server_name,
+const joinColumns = `id, name, ingress_port, address, base_url, network, status, server_name,
 	error, created_by, created_at, expires_at, updated_at`
 
 func scanJoin(row interface{ Scan(...any) error }) (*NodeJoin, error) {
 	var j NodeJoin
-	err := row.Scan(&j.ID, &j.Name, &j.IngressPort, &j.Address, &j.BaseURL, &j.Status,
+	err := row.Scan(&j.ID, &j.Name, &j.IngressPort, &j.Address, &j.BaseURL, &j.Network, &j.Status,
 		&j.ServerName, &j.Error, &j.CreatedBy, &j.CreatedAt, &j.ExpiresAt, &j.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
@@ -89,9 +92,9 @@ func (db *DB) CreateNodeJoin(j *NodeJoin) (string, error) {
 	j.UpdatedAt = now
 	j.ExpiresAt = now.Add(JoinLifetime)
 	res, err := db.Exec(`INSERT INTO node_joins
-		(token_hash, name, ingress_port, address, base_url, status, created_by, created_at, expires_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		hashToken(token), j.Name, j.IngressPort, j.Address, j.BaseURL, j.Status,
+		(token_hash, name, ingress_port, address, base_url, network, status, created_by, created_at, expires_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		hashToken(token), j.Name, j.IngressPort, j.Address, j.BaseURL, j.Network, j.Status,
 		j.CreatedBy, j.CreatedAt, j.ExpiresAt, j.UpdatedAt)
 	if err != nil {
 		return "", err

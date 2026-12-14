@@ -194,6 +194,7 @@ func (db *DB) migrate() error {
 		{"lb_settings", "npm_http", "TEXT NOT NULL DEFAULT ''"},
 		{"lb_settings", "npm_https", "TEXT NOT NULL DEFAULT ''"},
 		{"lb_settings", "dns_wildcards", "TEXT NOT NULL DEFAULT '[]'"},
+		{"node_joins", "network", "BOOLEAN NOT NULL DEFAULT 0"},
 	}
 
 	for _, col := range columns {

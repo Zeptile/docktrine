@@ -885,7 +885,8 @@ volume Docktrine owns.
 - **Commands,** run by Docktrine through the Docker API (`docker exec`,
   which reaches the gateway through its socket and nodes the way every
   Docker call does): `apply` (the member's desired config as JSON on
-  stdin; idempotent: what already matches isn't touched, so peers keep
+  stdin, read as one JSON value, not to EOF: closing stdin of an exec over
+  SSH doesn't reach the agent; idempotent: what already matches isn't touched, so peers keep
   their sessions and the firewall has no gap), `status` (JSON: public key,
   the applied config's hash, kernel or wireguard-go, peers, last
   handshakes, endpoints, traffic), `down` (removes the interface, the
@@ -1041,12 +1042,37 @@ Docktrine already reaches over SSH:
    ingress. If any check fails, Docktrine undoes the steps before it, in
    reverse, and says which one failed.
 
-**The way back** is `docktrine network leave <node>`: it puts `host` and
-the ingress back from `moved_from`, checks SSH over the old address, then
-removes the peer from the gateway and the agent and its firewall chains
-from the node. A node that joined over the network has no way back to
-public SSH: leaving removes it, like `docktrine nodes rm`. Removing a node
-removes its peer, and its address stays retired.
+Step 5 builds steps 1 to 4; switching the ingress (5) is step 6's, with
+routes over the network. The host keys for step 3 are read from the
+node's `/etc/ssh/ssh_host_*_key.pub` by a one-off container of the agent's
+image over the current connection, so a node whose keys Docktrine never
+recorded (added by hand) moves too.
+
+**The way back** is `docktrine network leave <node>`: it checks SSH and
+Docker at the old address first (and stays on the network if that fails),
+puts `host` and the ingress back from `moved_from`, then removes the peer
+from the gateway and the agent and its firewall chains from the node. A
+node that joined over the network has no way back to public SSH: leaving
+is refused (409), and it is removed with `docktrine nodes remove`.
+Removing a node removes its peer, and its address stays retired.
+
+**Removing a node reached through the tunnel** can't run `down` over a
+`docker exec`: `down` takes away the tunnel the exec runs through, and the
+exec never returns. Docktrine removes the agent's container first (`wg0`
+outlives it), then starts a one-off, self-removing container of the
+agent's image that runs `down`, without waiting for it.
+
+**A new machine joining over the network:** the join (`network: true`,
+the default while the network is ready) gives the install script the
+CIDR, the agent's image and the endpoint. The script starts
+`docktrine-wg` itself, refuses a CIDR clash (`overlaps`), skips the
+firewall step, and posts its report with the agent's public key to `POST
+/api/join/:token/network`. Docktrine creates the node at its new address
+(`host` and `ingress_host`), trusts its host keys there, pushes the peer,
+and streams back a `config <base64 JSON>` line that the script pipes into
+`docktrine-wg apply`. It then waits up to a minute for SSH over the
+tunnel, checks Docker and starts the ingress. On failure the node and its
+member are removed, and the script takes its agent down.
 
 What Docktrine doesn't do: close the node's public SSH, or stop the SSH
 tunnel the gateway ran to its ingress. Both are outside Docktrine; the
@@ -1097,7 +1123,8 @@ boundary.
   /api/network` (endpoint, MTU, keepalive), `DELETE /api/network` (off,
   only with no nodes as members), `POST /api/network/members` (`{server}`:
   move a node over), `PATCH /api/network/members/:id` (intermittent, MTU),
-  `DELETE /api/network/members/:id` (leave), `POST
+  `DELETE /api/network/members/:node` (leave, by node name; `?confirm=`
+must be the node's name when given), `POST
   /api/network/members/:id/rotate`. Joins add `POST
   /api/join/:token/network`. Each change is audited.
 - **CLI:** `docktrine network [status|enable|disable|join|leave|rotate|set]`;

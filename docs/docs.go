@@ -1581,6 +1581,31 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/join/{token}/network": {
+            "post": {
+                "description": "Called by the install script on a new node whose agent\n(docktrine-wg) is running: public_key is its WireGuard key.\nStreams progress as text lines, and the node's config as a\n\"config \u003cbase64 JSON\u003e\" line for the script to apply.",
+                "consumes": [
+                    "application/x-www-form-urlencoded"
+                ],
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "servers"
+                ],
+                "summary": "Join a node over the WireGuard network",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Join token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {}
+            }
+        },
         "/joins": {
             "get": {
                 "description": "Joins still waiting for their node, and those that ended in the last day",
@@ -2241,6 +2266,85 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/network/members": {
+            "post": {
+                "description": "Starts docktrine-wg on the node over its current SSH\nconnection, gives it an address, checks SSH and Docker over\nthe tunnel, then points the node's host at its private\naddress. Any failure undoes what was done. Takes up to a\nminute or two.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Move a node onto the WireGuard network",
+                "parameters": [
+                    {
+                        "description": "The node",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.moveNodeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.Server"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/network/members/{node}": {
+            "delete": {
+                "description": "For a node that moved over: checks SSH at its old address,\nswitches back to it, then removes its peer from the gateway\nand docktrine-wg from the node. A node that joined over the\nnetwork can't leave it (409): remove it from Docktrine.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Move a node back off the WireGuard network",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "node",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.Server"
+                        }
                     },
                     "404": {
                         "description": "Not Found",
@@ -4357,6 +4461,10 @@ const docTemplate = `{
                     "description": "Name of the node; empty takes the machine's hostname",
                     "type": "string"
                 },
+                "network": {
+                    "description": "Joins over the WireGuard network: no inbound port on the node",
+                    "type": "boolean"
+                },
                 "server_name": {
                     "type": "string"
                 },
@@ -5708,6 +5816,10 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "network": {
+                    "description": "Join over the WireGuard network (no inbound port on the node); the\ndefault while the network is on",
+                    "type": "boolean"
                 }
             }
         },
@@ -5815,6 +5927,10 @@ const docTemplate = `{
                     "description": "Name of the node; empty takes the machine's hostname",
                     "type": "string"
                 },
+                "network": {
+                    "description": "Joins over the WireGuard network: no inbound port on the node",
+                    "type": "boolean"
+                },
                 "server_name": {
                     "type": "string"
                 },
@@ -5836,6 +5952,14 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.moveNodeRequest": {
+            "type": "object",
+            "properties": {
+                "server": {
                     "type": "string"
                 }
             }
