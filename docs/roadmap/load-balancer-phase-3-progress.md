@@ -39,7 +39,7 @@ Out of this phase: replicas, health checks and failover for TCP and UDP
 backends (phase 4), and phase 2's leftovers (the gateway's key rotation and
 re-pushing node configs), which are WireGuard work.
 
-- [ ] **1. Design and build order.** Expand the TCP and UDP parts of
+- [x] **1. Design and build order.** Expand the TCP and UDP parts of
   [load-balancer.md](load-balancer.md) the way phase 1's and phase 2's
   sections are written, and add a "Building phase 3" order. If it differs
   from the steps below, change this checklist in the same pull request.
@@ -79,14 +79,65 @@ re-pushing node configs), which are WireGuard work.
     and a TLS service passed through by SNI, all from a client outside the
     gateway's Docker.
 
+  Notes:
+  - **Where it is:** [TCP and UDP routes (phase 3)](load-balancer.md#tcp-and-udp-routes-phase-3)
+    (before Replicas and failover) and
+    [Building phase 3](load-balancer.md#building-phase-3). Also touched:
+    the data model's `options` and `lb_settings.app_ports`, the alerts
+    list, links from "Where TLS ends" and "Visitors' addresses", and the
+    `docktrine.yaml` options open question, now settled (`http:` takes
+    `max_body`, `headers`, `allow`/`deny`; no paths, since the node's
+    Traefik routes by Host only).
+  - **Spiked against the real image** (built `lb/` locally, caddy-l4
+    v0.1.3, configs posted to a TCP admin on a bridge network): TCP and
+    UDP echo, passthrough by SNI on 443 with an unmatched SNI falling to
+    Caddy's HTTP route, Postgres termination both by `SSLRequest`
+    (`postgres` matcher, `postgres_tls`, `tls`, proxy) and by direct TLS (a
+    second route matching `tls`), and open TCP and UDP sessions surviving
+    loads that add or remove *other* layer4 servers. Removing a route's own
+    server: its open TCP connection carried on, its UDP session died.
+  - **Decisions:** the firewall is the gateway's `docktrine-wg` agent (runs
+    without the network when a TCP or UDP route exists; own iptables chain
+    `DOCKTRINE-LB-INPUT` first in INPUT for ufw/none, firewalld's runtime
+    ports over D-Bus, never permanent rules); ports opened are those in the
+    config Caddy runs, so revert and safe mode stay consistent; a taken
+    port is left out of the render with an alert, not a refused config;
+    apps' ports need the node on WireGuard (published on its member address
+    at a node port from 40000-40999) and a port in admin-set
+    `lb_settings.app_ports` (empty by default); TCP routes on 443 only by
+    SNI, and a TCP wildcard can't cover an HTTP route's hostname (the
+    layer4 wrapper can't hand a matched connection back).
+  - **Traps for later steps:**
+    - Caddy decodes strictly: an unknown field refuses the whole config.
+      The layer4 server's UDP field is `idle_timeout` (default 30s);
+      `matching_timeout` is 3s.
+    - psql 18 sends ALPN `postgresql` even on the `SSLRequest` path; without
+      `alpn: ["postgresql"]` in the connection policy the handshake fails
+      (`no application protocol`). Clients by IP send no SNI: set
+      `default_sni`, or Caddy says `no certificate available`.
+    - Docker containers on this laptop can't reach the host's ports
+      (`host-gateway` connections time out): run test backends in
+      containers on the same network.
+    - Step 6 must push the node's agent config with the route's node ports:
+      the node's `DOCKTRINE-WG-INPUT`/`-DOCKER` chains only let the ingress
+      port in from `.1`. UDP needs `-p udp` rules there too.
+    - Not checked in the spike: HTTP-01 for names only a layer4 route uses
+      (step 5, Pebble), and Postgres routes sharing a port by SNI after
+      `postgres_tls` (step 5; until then one per port).
+    - The checklist's steps match the build order; steps 2, 3 and 6 got a
+      few words of detail from the design.
+
 - [ ] **2. Model, validation and rendering.** Validation for TCP and UDP
   routes (reserved and duplicate ports, TLS modes per kind, backends
   through the deny list), precedence with HTTP routes on 443, and the
-  caddy-l4 rendering with golden files. Load the rendered config into the
-  real `docktrine-lb` image in a test. Nothing creates such a route yet.
+  caddy-l4 rendering with golden files, and `lb_settings.app_ports`. Load
+  the rendered config into the real `docktrine-lb` image in a test, with an
+  open TCP and UDP session surviving a change to another route. Nothing
+  creates such a route yet.
 
 - [ ] **3. Listeners and the firewall.** Routes' ports opened and closed on
-  the gateway as the design says, with the reconcile loop putting back a
+  the gateway as the design says (the `docktrine-wg` agent, also without
+  the network; ufw and firewalld), with the reconcile loop putting back a
   rule that went missing. A port something else holds raises an alert
   instead of breaking the config. `docktrine lb status` lists the open
   ports.
@@ -106,7 +157,8 @@ re-pushing node configs), which are WireGuard work.
 
 - [ ] **6. Apps' TCP and UDP routes.** `docktrine.yaml` as designed:
   deploys write their TCP and UDP routes (generated, to the node's
-  WireGuard address), destroys remove them, port conflicts between apps
+  WireGuard address, with the node's firewall pushed), destroys remove them,
+  ports limited to `app_ports`, port conflicts between apps
   fail the deploy with a clear error, and the HTTP route options agreed in
   step 1. Manifest docs and `docktrine init` updated. Deploy a compose app
   with a database port and a UDP service, and reach both from outside.
