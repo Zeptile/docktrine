@@ -196,7 +196,7 @@ func (d *Deployer) planImport(ctx context.Context, h npm.ProxyHost, routes []lb.
 	}
 	if err := lb.Validate(r); err != nil {
 		ih.Flags = append(ih.Flags, err.Error())
-	} else if err := gatewayDenyList().CheckBackends(ctx, *r); err != nil {
+	} else if err := d.denyList().CheckBackends(ctx, *r); err != nil {
 		ih.Flags = append(ih.Flags, err.Error())
 	} else if err := lb.CheckConflicts(*r, routes); err != nil {
 		ih.Flags = append(ih.Flags, err.Error())

@@ -50,7 +50,12 @@ const (
 	// The load balancer: custom and imported routes, the migration from
 	// NPM, its settings and config history
 	RoutesManage Permission = "routes.manage"
-	// Backends on the WireGuard network (phase 2; nothing checks it yet)
+	// The WireGuard network: seeing its members, and turning it on and
+	// moving nodes onto it
+	NetworkView   Permission = "network.view"
+	NetworkManage Permission = "network.manage"
+	// Custom routes to backends on the WireGuard network, on top of
+	// routes.manage
 	NetworkRoute Permission = "network.route"
 )
 
@@ -95,6 +100,8 @@ var Catalog = []Info{
 	{DashboardView, "Administration", "See the dashboard", "See every node, deploy, backup and sign-in at a glance, with usage history", true, ""},
 	{DocktrineUpdate, "Administration", "Update Docktrine", "See whether a new Docktrine release is out and install it now", true, ""},
 	{RoutesManage, "Load balancer", "Manage routes", "Add, change and delete custom routes to any address the gateway reaches, import from NPM, move hostnames between NPM and the load balancer, change its settings and revert its config", true, ""},
+	{NetworkView, "Network", "View the network", "See the private WireGuard network: its members, their addresses, status, last handshake and endpoint", true, ""},
+	{NetworkManage, "Network", "Manage the network", "Turn the private WireGuard network on and off, move nodes onto it and off it, rotate keys", true, ""},
 	{NetworkRoute, "Load balancer", "Route to the private network", "Send a route's traffic to machines on the WireGuard network, which aren't public", true, ""},
 	{ImportRun, "Administration", "Import from other tools", "Read another tool such as Portainer and take over what it runs, on any node", true, ""},
 }
@@ -128,7 +135,7 @@ var viewerPerms = []Permission{AppsView, ContainersView, ServersView, RegistryPu
 
 var deployerPerms = append(append([]Permission{}, viewerPerms...),
 	AppsDeploy, AppsDestroy, SecretsWrite, BackupsManage,
-	ContainersControl, ContainersCreate, ContainersShell, RegistryPush)
+	ContainersControl, ContainersCreate, ContainersShell, RegistryPush, NetworkView)
 
 // BuiltinPermissions returns a built-in role's permissions, or nil.
 func BuiltinPermissions(role string) []Permission {

@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/binary"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -136,5 +137,65 @@ func TestTrustHostKeysUnknownTypes(t *testing.T) {
 
 	if err := TrustHostKeys("node", 22, []string{"garbage", mismatched}); err == nil {
 		t.Error("want an error when no key is usable")
+	}
+}
+
+// ssh -G prints the settings ssh would use for a host, so the real ssh
+// checks the wrapper's config.
+func TestSetNetworkHosts(t *testing.T) {
+	if _, err := exec.LookPath("ssh"); err != nil {
+		t.Skip("no ssh client")
+	}
+	dir := t.TempDir()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if err := os.MkdirAll(filepath.Join(home, ".ssh"), 0700); err != nil {
+		t.Fatal(err)
+	}
+	// The user's own settings must still apply to other hosts
+	if err := os.WriteFile(filepath.Join(home, ".ssh", "config"), []byte("Host old.example\n\tPort 2200\n"), 0600); err != nil {
+		t.Fatal(err)
+	}
+	if err := SetupSSH(dir); err != nil {
+		t.Fatal(err)
+	}
+	wrapper := filepath.Join(dir, "ssh", "bin", "ssh")
+	settings := func(host string) string {
+		out, err := exec.Command(wrapper, "-G", host).CombinedOutput()
+		if err != nil {
+			t.Fatalf("ssh -G %s: %v\n%s", host, err, out)
+		}
+		return string(out)
+	}
+	proxy := "'/app/docktrine-api' net-dial --socket '/app/data/ssh/net.sock' %h %p"
+
+	if err := SetNetworkHosts([]string{"10.88.0.16", "10.88.0.17"}, proxy); err != nil {
+		t.Fatal(err)
+	}
+	for _, h := range []string{"10.88.0.16", "10.88.0.17"} {
+		if s := settings(h); !strings.Contains(s, "proxycommand '/app/docktrine-api' net-dial --socket '/app/data/ssh/net.sock' %h %p") {
+			t.Errorf("%s doesn't go through net-dial:\n%s", h, s)
+		}
+	}
+	other := settings("old.example")
+	if strings.Contains(other, "proxycommand") || !strings.Contains(other, "port 2200") {
+		t.Errorf("another host changed:\n%s", other)
+	}
+	if s := settings("10.88.0.18"); strings.Contains(s, "proxycommand") {
+		t.Errorf("an address that isn't a member goes through net-dial:\n%s", s)
+	}
+
+	// No hosts: the wrapper is back as it was and the config is gone
+	if err := SetNetworkHosts(nil, proxy); err != nil {
+		t.Fatal(err)
+	}
+	if s := settings("10.88.0.16"); strings.Contains(s, "proxycommand") {
+		t.Errorf("still proxied with no hosts:\n%s", s)
+	}
+	if _, err := os.Stat(filepath.Join(dir, "ssh", NetworkConfigName)); !os.IsNotExist(err) {
+		t.Errorf("config left behind: %v", err)
+	}
+	if err := SetNetworkHosts([]string{"not-an-address"}, proxy); err == nil {
+		t.Error("a name was accepted as a member address")
 	}
 }

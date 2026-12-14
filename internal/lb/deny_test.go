@@ -70,3 +70,63 @@ func TestDenyList(t *testing.T) {
 		t.Error("CheckBackends should check every backend")
 	}
 }
+
+func TestDenyListNetwork(t *testing.T) {
+	d := DenyList{
+		GatewayHosts:     []string{"203.0.113.10", "10.88.0.1"},
+		DocktrinePort:    3000,
+		Network:          netip.MustParsePrefix("10.88.0.0/16"),
+		NetworkDocktrine: netip.MustParseAddr("10.88.0.2"),
+		NetworkSSH:       map[netip.Addr]int{netip.MustParseAddr("10.88.0.16"): 2222},
+		Resolve: func(_ context.Context, host string) ([]netip.Addr, error) {
+			if host == "node.wg.lan" {
+				return []netip.Addr{netip.MustParseAddr("10.88.0.16")}, nil
+			}
+			return []netip.Addr{netip.MustParseAddr("198.51.100.7")}, nil
+		},
+	}
+	ctx := context.Background()
+	for _, c := range []struct {
+		addr    string
+		refused bool
+	}{
+		{"10.88.0.16:8880", false},
+		{"10.88.0.16:2222", true},
+		{"node.wg.lan:2222", true},
+		{"10.88.0.16:22", false},
+		{"10.88.0.17:22", false},
+		{"10.88.0.2:80", true},
+		{"10.88.0.2:8080", true},
+		{"10.88.0.1:22", true},
+		{"10.88.0.1:3000", true},
+		{"10.88.0.1:8080", false},
+	} {
+		err := d.Check(ctx, c.addr, SourceCustom)
+		if (err != nil) != c.refused {
+			t.Errorf("%s: refused %v, want %v (%v)", c.addr, err != nil, c.refused, err)
+		}
+	}
+
+	for _, c := range []struct {
+		backends []string
+		want     string
+	}{
+		{[]string{"198.51.100.7:80"}, ""},
+		{[]string{"198.51.100.7:80", "10.88.0.16:8080"}, "10.88.0.16:8080"},
+		{[]string{"node.wg.lan:80"}, "node.wg.lan:80"},
+		{[]string{"example.com:80"}, ""},
+	} {
+		r := Route{}
+		for _, b := range c.backends {
+			r.Backends = append(r.Backends, Backend{Address: b})
+		}
+		got, err := d.OnNetwork(ctx, r)
+		if err != nil || got != c.want {
+			t.Errorf("%v: on the network %q, %v; want %q", c.backends, got, err, c.want)
+		}
+	}
+	// With the network off nothing is on it
+	if got, _ := (DenyList{}).OnNetwork(ctx, Route{Backends: []Backend{{Address: "10.88.0.16:80"}}}); got != "" {
+		t.Errorf("network off: %q", got)
+	}
+}

@@ -401,7 +401,8 @@ each hop:
   `DOCKTRINE_PUBLIC_IP`; and `DOCKTRINE_GATEWAY_IPS` (the gateway's
   addresses as nodes see them, its WireGuard address in phase 2), or every
   private range while that isn't set, since joined nodes are reached at
-  their LAN or Tailscale address from one Docktrine doesn't know. Visitors
+  their LAN or Tailscale address from one Docktrine doesn't know; on the
+  WireGuard network, the gateway's address there (`.1`), always. Visitors
   on the internet can't fake their address any more; something already on
   the node (a container reaching the published port) still can. A Traefik
   update is a container swap that Docktrine already knows how to do, and
@@ -742,48 +743,522 @@ the reconcile loop repairs drift within a minute, and failing to is
 
 ### WireGuard network (phase 2)
 
-Docktrine manages one private network, `10.88.0.0/16` by default:
+Docktrine runs one private WireGuard network for the gateway, the nodes and
+itself. Routes and node access go over it, and nodes can change IP or sit
+behind NAT. It's off until an admin turns it on, and **nothing changes for
+an install that doesn't**: existing nodes keep SSH and their ingress as they
+are until each one is moved over.
 
-- **Members:** the gateway, each node, and Docktrine itself. Docktrine
-  creates the keys, gives out addresses, and writes each member's config
-  (`wg-quick`, or a small WireGuard container for hosts where we shouldn't
-  touch the system) over SSH. Node joins (`docktrine node join`) add the
-  WireGuard step.
-- **Topology:** hub and spoke through the gateway at first (nodes behind
-  NAT keep a tunnel open to the gateway with a persistent keepalive), and
-  direct links between nodes that can reach each other later, for
-  databases.
-- **Docktrine joins without privileges** using userspace WireGuard
-  (wireguard-go with its own network stack) inside the binary, so its
-  container doesn't need `NET_ADMIN`. It reaches nodes' SSH and Docker over
-  the private addresses.
-- **Routes use it:** a node's ingress address becomes its WireGuard
-  address, and custom routes can target any address on the network. The SSH
-  tunnels to node ingresses go away.
-- Keys rotate from the UI. Removing a node removes its peer everywhere.
+**Topology:** hub and spoke through the gateway. Every member has one peer,
+the gateway, except the gateway, which has them all. The gateway forwards
+only Docktrine's traffic to nodes, never node to node: direct links between
+nodes (for databases) come later, and so do load balancer instances on
+other machines (phase 5).
+
+```
+ Docktrine (.2)           node A (.16)             node B (.17)
+ userspace, inside        on a LAN or a            behind NAT,
+ its container            public address           keepalive 25 s
+       │                        │                        │
+       └─────────── each dials UDP to the endpoint ──────┘
+                                │
+                                ▼
+          gateway (.1): docktrine-wg, kernel wg0, 51820/udp
+          docktrine-lb (host network) reaches nodes through wg0
+```
+
+#### Network data model
+
+```
+network                 one row; no row means the network is off
+  id = 1
+  cidr          10.88.0.0/16 by default; fixed once a member exists
+  listen_port   51820 (UDP, on the gateway)
+  endpoint      the gateway's public name, e.g. wg.example.com (an IP is
+                accepted with a warning: it can't follow the gateway)
+  mtu           1420
+  keepalive     25 (seconds; nodes and Docktrine, not the gateway)
+  docktrine_private_key   encrypted like secrets: the only private key
+                          Docktrine holds (see Keys)
+  enabled, created_at, updated_at
+
+network_members
+  id
+  kind          gateway | docktrine | node
+  server_id     nodes only; REFERENCES servers(id) ON DELETE CASCADE
+  address       unique; from the CIDR (see Addresses)
+  public_key    unique
+  pending_public_key, rotation_started_at   while a key rotation runs
+  mtu           NULL = the network's
+  intermittent  boolean
+  status        joining | up | stale | down | asleep | leaving
+  last_handshake_at, endpoint (ip:port the gateway last saw),
+  rx_bytes, tx_bytes       read back by the reconcile loop
+  config_hash   of the config last applied to this member
+  moved_from    JSON: the server's host, ingress_host and ingress_port
+                before it moved over, for the way back; NULL for nodes
+                that joined over the network
+  created_at, updated_at
+
+network_addresses
+  address (primary key), last_used_at   every address ever given out
+```
+
+- **Migrations:** three new tables, made with `CREATE TABLE IF NOT EXISTS`
+  like the rest. Nothing is added to `servers`: a node on the network
+  keeps its row, and moving it over rewrites `host` (to
+  `ssh://user@<address>:<port>`) and `ingress_host`, saving the old values
+  in `moved_from`.
+- **Status** comes from the last handshake. With a 25-second keepalive,
+  WireGuard renews the handshake every two minutes, so: `up` under 3
+  minutes, `stale` from 3 to 10, `down` after 10 (an alert), and `asleep`
+  instead of `stale` or `down` for intermittent members.
+
+#### Keys
+
+**Each member makes its own key**; only public keys reach Docktrine, and a
+private key never leaves the machine that uses it:
+
+- Nodes and the gateway: `docktrine-wg` (below) generates the key on first
+  start into its volume (`/var/lib/docktrine-wg/private.key`, `0600`) and
+  reports the public key.
+- Docktrine: its own key is in the `network` row, encrypted like secrets.
+  It's the one private key in the database, and only reaches Docktrine's
+  own member.
+
+A stolen database or backup then gives no way into the network: Docktrine
+has to approve a new peer on the gateway before a key works.
+
+**Rotation** without dropping a node that's asleep:
+
+1. Docktrine asks the member for a new key (`docktrine-wg rotate`). It
+   generates one next to the old, keeps using the old, and returns the new
+   public key, which goes in `pending_public_key`.
+2. Docktrine swaps the peer's key on the gateway (same address, so its
+   routes don't change), then tells the member to switch.
+3. The member switches and waits for a handshake. If none comes within a
+   minute it goes back to the old key; Docktrine sees no handshake for the
+   new key within two minutes and puts the old one back on the gateway.
+   Either way the member stays reachable.
+
+A member that is `stale`, `down` or `asleep` doesn't start a rotation: the
+rotation waits as `pending` and runs after its next handshake. Revoking a
+key that may be stolen is different: removing the member removes the peer
+at once, whether it's awake or not.
+
+Built in step 8 (only **nodes'** keys rotate; the gateway's would strand
+every node until each gets a new config, and Docktrine's needs its next
+private key stored before the swap, so both wait for a later step):
+
+- The agent: `docktrine-wg rotate` makes `next.key` beside `private.key`
+  (or reports the one already made) and prints both public keys; `rotate
+  switch` writes `switch.json` (due in 3 s) and returns at once, so the
+  answer still comes back over the old tunnel. The daemon checks for it
+  every second, `wg set private-key`s the next key, nudges a handshake
+  (re-setting `persistent-keepalive` sends one), and renames `next.key`
+  over `private.key` once the gateway's handshake is newer than the switch;
+  after a minute without, it puts the old key back and deletes `next.key`.
+  A switch found over a minute late (the daemon was down) isn't run.
+- Docktrine: `pending_public_key` set means **switching** (the gateway
+  renders the member with it: `Member.GatewayKey`), `rotation_started_at`
+  alone means **pending** (asked for while the node wasn't up), and a new
+  `rotation_error` column says why the last one failed. The hub's loop
+  commits a switching key when the gateway reports a handshake with it at
+  or after `rotation_started_at`, or after two minutes clears it (the
+  gateway gets the old key back on the next pass), so a Docktrine restart
+  mid-rotation still ends one way or the other. It starts pending
+  rotations once their node is `up` again.
+- Docktrine closes its connection to the node (ssh through the tunnel)
+  **before** the gateway swaps keys: closing waits for ssh, which hangs on
+  a tunnel a failed switch left dead.
+
+#### Addresses
+
+- `.1` is the gateway, `.2` is Docktrine, `.3` to `.15` are kept for more
+  gateways and load balancer instances (phase 5), and nodes get `.16` up.
+- An address belongs to a member, not to its public IP, so roaming never
+  changes it, and a key rotation keeps it.
+- Allocation takes the lowest address that was never given out
+  (`network_addresses`). Once the range runs out, it takes the one unused
+  the longest. A removed node's address isn't given to the next node, so a
+  stale firewall rule or a node coming back with an old config can't reach
+  something new.
+- **The CIDR must not overlap** a network a member already routes: the
+  join and the move check the node's routes (`ip route`) and refuse with a
+  message, and `network enable` checks the gateway and Docker's networks.
+  The CIDR can't change once a member exists (that would re-address
+  everyone).
+- **The CIDR** is IPv4, private (RFC 1918 or `100.64.0.0/10`), written as
+  its base address, and `/8` to `/27` (a `/27` holds nodes `.16` to
+  `.30`; the broadcast address is never given out).
+
+#### How members run WireGuard
+
+In a small container, **`docktrine-wg`** (`ghcr.io/zeptile/docktrine-wg`,
+built from `wg/` and released next to `docktrine-lb`, amd64 and arm64,
+pinned by Docktrine's version), on the gateway and on nodes. Not `wg-quick`
+on the host: Docktrine already deploys and upgrades containers on every
+node, it needs no packages per distribution, and its config sits in a
+volume Docktrine owns.
+
+- **Runs with** `network_mode: host`, `cap_add: NET_ADMIN`, `restart:
+  unless-stopped`, and a volume for its key and config. It makes the kernel
+  interface `wg0` in the host's network (WireGuard is in Linux since 5.6),
+  and falls back to wireguard-go with `/dev/net/tun` when the module is
+  missing.
+- **It's an agent, not the tunnel:** the interface lives in the host's
+  kernel, so stopping or upgrading the container leaves the tunnel up. On
+  start it makes the interface match its config, then keeps it there.
+- **Commands,** run by Docktrine through the Docker API (`docker exec`,
+  which reaches the gateway through its socket and nodes the way every
+  Docker call does): `apply` (the member's desired config as JSON on
+  stdin, read as one JSON value, not to EOF: closing stdin of an exec over
+  SSH doesn't reach the agent; idempotent: what already matches isn't touched, so peers keep
+  their sessions and the firewall has no gap), `status` (JSON: public key,
+  the applied config's hash, kernel or wireguard-go, peers, last
+  handshakes, endpoints, traffic), `down` (removes the interface, the
+  chains and the saved config, keeps the key), `overlaps <cidr>` (the
+  host's routes the CIDR would clash with, for `network enable` and the
+  join), `probe <host:port>` (the HTTP status an address answers with,
+  from the host's network: on the gateway, the load balancer's path to a
+  node's ingress, from `.1`), and from step 8 `rotate` and `rotate switch` (see Keys). The agent's Go
+  code is in `wg/` and imports `internal/wgnet`'s `Config`, so the image
+  builds from the repository's root (`-f wg/Dockerfile`).
+- **The agent keeps its own config applied:** it saves what `apply` gave
+  it and applies it again at start and every 30 seconds, so a rebooted
+  host, a deleted `wg0` or a peer or rule changed by hand comes back
+  without Docktrine. It uses `iptables-nft` or `iptables-legacy`,
+  whichever holds the host's rules (like Kubernetes' iptables-wrapper).
+- **Forwarding:** `/proc/sys` is read-only in a container that isn't
+  privileged, so the agent can't set `net.ipv4.ip_forward`. Docker sets it
+  on any host with a bridge network; when it's off, `apply` fails with
+  the `sysctl` command to run on the host.
+- **The firewall inside the tunnel** is the agent's too (iptables, in its
+  own chains, removed when the member leaves):
+  - On the gateway: forward `wg0` to `wg0` only from Docktrine's address
+    (plus replies). Nodes can't reach each other through it.
+  - On nodes: on `wg0`, accept SSH only from Docktrine's address and the
+    ingress port only from the gateway's, and drop the rest (in `INPUT`
+    and in `DOCKER-USER`, since published ports skip `INPUT`).
+- **The config `apply` takes** (`internal/wgnet`, `Render`), one per
+  member, with golden files in `internal/wgnet/testdata`:
+
+  ```
+  interface   name wg0, address (member's address with the network's
+              prefix, e.g. 10.88.0.16/16), mtu, listen_port (gateway only)
+  peers       public_key, allowed_ips, and for members dialing the
+              gateway: endpoint (name:port) and persistent_keepalive
+  firewall    chains: name, from (the built-in chain that jumps to it),
+              jump (the jump's match, e.g. -i wg0), rules (each the
+              arguments of one iptables -A); the agent owns, flushes and
+              refills them
+  sysctls     net.ipv4.ip_forward=1 on the gateway
+  ```
+
+  **No private key is ever in it:** members keep their own, and Docktrine
+  adds its own in memory, so configs, hashes and golden files are safe to
+  log. The gateway's peers are every member but itself and those
+  `leaving`, sorted by address; a node's and Docktrine's only peer is the
+  gateway, with the whole CIDR. A node's `DOCKTRINE-WG-DOCKER` chain
+  matches the ingress with `--ctorigdstport`, because a published port is
+  DNATed to the container's port before `DOCKER-USER` sees it.
+- **Peers and the reconcile loop,** like the load balancer's: Docktrine
+  renders each member's config from the database (the same database state
+  always gives the same config) and pushes it on every change: a member
+  added, moved, removed or rotated. A loop on the gateway every 30 seconds
+  (and at startup) runs `status`, writes handshakes, endpoints and traffic
+  back to `network_members`, and runs `apply` again when the hash differs
+  or the interface is missing (a volume lost, or the agent's container
+  replaced). It also recreates the agent's container when it's gone. With
+  the network off it makes no Docker call at all. Nodes are checked every
+  5 minutes, and only while their handshake is fresh.
+- **Turning it off** (`DELETE /api/network`, only with no nodes on it)
+  runs `down` on the gateway and removes the agent's container; its
+  volume, and so the gateway's key, stays for the next time. The
+  network's rows go, `network_addresses` included, since a new network
+  may have another CIDR. A gateway whose key changed (its volume was
+  lost) is trusted with the new key, since Docktrine reaches that agent
+  through the local Docker socket.
+- **MTU** 1420 (WireGuard's default for a 1500 link), per member when a
+  link needs less (PPPoE, a tunnel inside a tunnel). Docktrine's own
+  interface uses the network's.
+- **Keepalive** 25 seconds on nodes and on Docktrine, which keeps NAT
+  mappings open and handshakes fresh. The gateway sends none: it answers.
+
+#### Docktrine without privileges
+
+Docktrine joins as its own member (`.2`) with **userspace WireGuard inside
+the binary**: wireguard-go with its gVisor network stack
+(`golang.zx2c4.com/wireguard/tun/netstack`). The stack lives in
+Docktrine's process: no interface, no `NET_ADMIN`, no `/dev/net/tun`, only
+a UDP socket out to the gateway's endpoint. The container's capabilities
+don't change.
+
+- **Dialing:** a `Dialer` in Docktrine sends addresses in the CIDR through
+  the stack, and everything else as before.
+- **SSH and Docker:** both go through the `ssh` binary (Docker's API runs
+  over `ssh … docker system dial-stdio`). Docktrine's ssh wrapper
+  (`<data>/ssh/bin/ssh`) already adds its own options to every ssh
+  command, including `docker compose` and git. It gains an ssh config that
+  lists the member addresses (rewritten when members change) with
+  `ProxyCommand docktrine-api net-dial %h %p`, a small command that joins
+  its stdin and stdout to a connection through Docktrine's stack, over a
+  Unix socket only root in the container can open (`<data>/ssh/net.sock`,
+  next to the key, in a `0700` directory). The config
+  (`<data>/ssh/network_config`) lists the node addresses, then includes
+  `~/.ssh/config` and `/etc/ssh/ssh_config` under `Match all`, and the
+  wrapper passes it with `-F` only while a node is on the network, so an
+  install without one runs exactly the ssh it did. The SSH client is
+  unchanged, and nodes that aren't on the network are untouched.
+- **Joining:** Docktrine adds its own member (`.2`, the public key of the
+  key in the `network` row) once the gateway's member exists, and tells
+  the hub, which pushes its peer to the gateway at once. Its stack is
+  rebuilt only when its address or MTU changes, and its one peer is set
+  again only when its own config changes (the gateway's key, the
+  endpoint, the keepalive), not when nodes come and go. It resolves the
+  gateway's name itself (WireGuard's UAPI takes an address), at start and
+  as [Roaming](#roaming) says.
+- **Host keys:** `known_hosts` records keys per address, so moving a node
+  copies its keys to the new address (`TrustHostKeys`), with no new trust
+  on first use.
+- **On the gateway,** Docktrine's packets go from its container to the
+  gateway's endpoint name. When that resolves to the gateway's own public
+  address, the packets don't leave the machine, which is fine, but it
+  means Docktrine's handshake doesn't prove the port is open to the
+  internet. The first node does.
+- **The load balancer** runs on the gateway's host network, so it reaches
+  nodes through the gateway's kernel `wg0`, with no help from Docktrine.
+  Its connections come from `.1`, which the node's ingress trusts for
+  forwarded headers (added to `ingressTrustedIPs` for nodes on the
+  network). NPM, during the migration, reaches them the same way through
+  Docker's NAT.
+
+Docktrine on a separate address is also a boundary: a node accepts SSH
+over the tunnel only from `.2`, so no route, whatever its backend name
+resolves to later, can reach a node's SSH through the load balancer (`.1`).
+
+#### Firewall
+
+- **Gateway:** UDP `listen_port` open to the internet. The installer opens
+  it with ufw or firewalld, like 80 and 443, on fresh installs that turn
+  the network on. `--wireguard-endpoint NAME` turns it on too: the
+  installer writes `DOCKTRINE_NETWORK_ENDPOINT` (and `_PORT`, `_CIDR`) to
+  `.env`, and Docktrine turns the network on from them at its first start,
+  trying again every minute while the agent can't start, then records in
+  `docktrine_meta` (`network_seeded`) that it did, so turning the network
+  off later sticks. `--wireguard` alone only opens the port (and asks for
+  the name when it can). An upgrade never writes `.env`, so the network
+  stays off; an upgraded gateway gets the command to run from `network
+  enable` (and the docs): Docktrine's container can't change the host's
+  firewall. A cloud provider's firewall is the user's to open; the
+  first node's join says so when it gets no handshake.
+- **Nodes:** nothing inbound. They dial out, and a stateful firewall lets
+  the replies in. A node that joins over the network opens no SSH port to
+  the gateway (`install-node.sh` skips that step).
+
+#### Moving an existing node over
+
+`docktrine network join <node>` (and the API, MCP and UI), for a node
+Docktrine already reaches over SSH:
+
+1. **Check:** the node's kernel or `/dev/net/tun`, a CIDR clash with its
+   routes, the gateway's hub up.
+2. **Start the agent** on the node over the current connection; it makes
+   its key. Docktrine gives it an address, adds the peer on the gateway,
+   pushes the node's config, and waits up to a minute for a handshake.
+3. **Check over the tunnel:** SSH and `docker version` to the private
+   address, through Docktrine's stack, with the node's host keys.
+4. **Switch SSH:** `host` becomes the private address; the old one goes in
+   `moved_from`.
+5. **Switch the ingress:** re-apply the node's config so its firewall
+   lets `.1` in on the ingress port (the port Traefik publishes on the
+   node, read from its container, not `ingress_port`, which for a tunnel
+   is the gateway's end). An ingress published on given addresses
+   (`127.0.0.1` for an SSH tunnel) is restarted on those **and** the
+   private address, so the tunnel keeps working until it's retired; one
+   on every address already answers there and is restarted only when it
+   doesn't trust `.1`'s forwarded headers. Then the gateway's agent
+   `probe`s the address (the load balancer's path, from `.1`), and only
+   then `ingress_host` and `ingress_port` become the address and the
+   node's port, and every generated route whose backend was the old
+   ingress is rewritten to it and loaded. If any check fails, Docktrine
+   undoes the steps before it, in reverse, and says which one failed. A
+   node with no ingress keeps its `ingress_host`.
+
+How the ingress listened goes in `moved_from` (`ingress_bind`, when the
+move restarted it), for the way back. The host keys for step 3 are read from the
+node's `/etc/ssh/ssh_host_*_key.pub` by a one-off container of the agent's
+image over the current connection, so a node whose keys Docktrine never
+recorded (added by hand) moves too.
+
+**The way back** is `docktrine network leave <node>`: it checks SSH and
+Docker at the old address first (and stays on the network if that fails),
+restarts the ingress where it listened before, points the generated routes
+back at the old ingress, puts `host` and the ingress back from
+`moved_from`, then removes the peer
+from the gateway and the agent and its firewall chains from the node. A
+node that joined over the network has no way back to public SSH: leaving
+is refused (409), and it is removed with `docktrine nodes remove`.
+Removing a node removes its peer, and its address stays retired.
+
+**Removing a node reached through the tunnel** can't run `down` over a
+`docker exec`: `down` takes away the tunnel the exec runs through, and the
+exec never returns. Docktrine removes the agent's container first (`wg0`
+outlives it), then starts a one-off, self-removing container of the
+agent's image that runs `down`, without waiting for it.
+
+**A new machine joining over the network:** the join (`network: true`,
+the default while the network is ready) gives the install script the
+CIDR, the agent's image and the endpoint. The script starts
+`docktrine-wg` itself, refuses a CIDR clash (`overlaps`), skips the
+firewall step, and posts its report with the agent's public key to `POST
+/api/join/:token/network`. Docktrine creates the node at its new address
+(`host` and `ingress_host`), trusts its host keys there, pushes the peer,
+and streams back a `config <base64 JSON>` line that the script pipes into
+`docktrine-wg apply`. It then waits up to a minute for SSH over the
+tunnel, checks Docker and starts the ingress, published on the node's
+private address only, so it needs no public port either (its firewall lets
+in only `.1`). On failure the node and its member are removed, and the
+script takes its agent down.
+
+**The ingress after a reboot:** Docker can't publish a port on an address
+that doesn't exist yet, and at boot it may start Traefik before the agent
+brings `wg0` up; the start fails (`cannot assign requested address`) and
+Docker doesn't try again. So the hub's loop starts a node's ingress that is
+there but stopped, for nodes whose `ingress_host` is their address: when
+the node's endpoint changes (a reboot gives `wg0` a new port, and a node
+that comes back from behind a NAT shows up from a new one) and every 10
+minutes otherwise. Any ingress Docktrine installs on a node on the network
+trusts `.1` for forwarded headers, and listens on the node's private
+address unless told otherwise (`--bind`).
+
+What Docktrine doesn't do: close the node's public SSH, or stop the SSH
+tunnel the gateway ran to its ingress. Both are outside Docktrine; the
+docs (step 9) say how, once the node has run over the network for a
+while.
+
+#### The deny list
+
+Member addresses become valid backends for custom routes, with
+`network.route` on top of `routes.manage` (checked when a route is saved,
+with names looked up; a name that doesn't resolve is let through, like the
+rest of the list). Generated routes reach nodes'
+ingresses through `ingress_host` and need nothing new. Refused whoever
+asks, on top of today's list:
+
+- Docktrine's address (`.2`), any port: it has no services, and the
+  stack is Docktrine's own.
+- The gateway's address (`.1`), treated like the gateway's other
+  addresses: its SSH port and Docktrine's port are refused.
+- Each node's SSH port at its member address, and Docker's ports (already
+  refused everywhere).
+
+Like the rest of the list, this checks names when the route is saved and
+is a guard against mistakes; the node's firewall inside the tunnel is the
+boundary.
+
+#### Roaming
+
+- **The gateway follows nodes by itself:** a node whose public IP changes
+  sends its next keepalive from the new address, and WireGuard updates the
+  peer's endpoint. The reconcile loop reads it back, so the UI shows the
+  new endpoint. Docktrine never writes a node's endpoint to the gateway.
+- **Members follow the gateway:** WireGuard resolves the endpoint name only
+  when it's set. The agent (and Docktrine's stack) looks the name up again
+  when the handshake with the gateway is older than 3 minutes, and every 5
+  minutes after that until it's fresh, and sets the new address if it
+  changed.
+- **The agent resolves the name itself** (IPv4, 5-second timeout) and gives
+  `wg syncconf` an address, never the name: `wg` would look the name up on
+  every 30-second re-apply, and with DNS down it retries for a long time
+  while holding the agent's lock. While the handshake is fresh it keeps the
+  endpoint the interface has (which may be one WireGuard roamed to); a
+  failed lookup keeps it too, with a warning, and is an error only when
+  there's no endpoint yet (a join). The config's port changing means a
+  lookup at once.
+- **When the gateway moves, the old address must go:** a gateway that
+  still has its old address can keep answering from it (seen in testing,
+  with both on one interface), and nodes roam back to it, where nothing
+  gets through. Moving the gateway means taking the old address away.
+
+#### Network surfaces
+
+- **Permissions:** `network.view` (members, addresses, status; deployers
+  and admins by default) and `network.manage` (turning it on, moving and
+  removing members, rotating keys, intermittent; admins only), both
+  global-only, like `routes.manage`. `network.route` gates custom routes
+  to member addresses.
+- **API:** `GET /api/network` (the network and its members with status,
+  the gateway's agent, and the firewall commands; never public keys or
+  config hashes, so MCP doesn't get them either),
+  `POST /api/network` (turn it on: endpoint, CIDR, port), `PATCH
+  /api/network` (endpoint, MTU, keepalive), `DELETE /api/network` (off,
+  only with no nodes as members), `POST /api/network/members` (`{server}`:
+  move a node over), `PATCH /api/network/members/:node` (by node name, like
+  leaving; `intermittent` from step 7, MTU still to come),
+  `DELETE /api/network/members/:node` (leave, by node name; `?confirm=`
+must be the node's name when given), `POST
+  /api/network/members/:node/rotate` (by node name; 200 rotated, 202 pending, 502 fell back with `rotation_error`). Joins add `POST
+  /api/join/:token/network`. Each change is audited.
+- **CLI:** `docktrine network [status|enable|disable|join|leave|rotate|set]`;
+  `docktrine nodes join` takes `--network` (the default once the network
+  is on).
+- **MCP:** `list_network` (read), `join_network` (move a node over),
+  `remove_member` (leave) and `rotate_keys`, which need `confirm` set to
+  the member's name (see [MCP server and Claude skill](#mcp-server-and-claude-skill)),
+  and `set_member` (intermittent; MTU to come). Keys and configs stay out of MCP.
+- **UI:** a **Network** page (it holds the gateway and Docktrine too, not
+  only nodes): members with address, status, last handshake, endpoint and
+  traffic, and rotate, intermittent and leave. On **Nodes**, a column for
+  the node's network status and a **Move to the network** action. Built
+  in step 8: the Nodes page has cards, not a table, so the status is a
+  **Network** line in each card. Alerts are visible to callers with
+  `network.view` only, like the load balancer's with `routes.manage`.
+- **Alerts:** `network-member` when a member is `down` (no handshake for
+  10 minutes; never for intermittent ones, which show as asleep), and
+  `network-hub` when the gateway's agent isn't running or refuses its
+  config. Both critical, and they resolve by themselves.
+- **Skill:** (in [docs/network.md](../network.md), for the skill to embed, like
+  the routes playbooks) playbooks for joining a node over the network, a node that
+  went quiet (asleep or down, then the endpoint, then the firewall), and
+  rotating keys.
+
+#### Testing the network
+
+Locally, with the systemd-container recipe for nodes, all on one host
+(the host's kernel needs the `wireguard` module loaded, since containers
+can't load modules):
+
+- **Gateway:** a container from the server installer's test image, running
+  Docktrine and `docktrine-wg`, on a Docker network `wan`, with the
+  endpoint name `wg.test` in each member's `/etc/hosts`.
+- **Node A:** on `wan`, reachable directly. Moved over from SSH, then back.
+- **Node B, behind NAT:** on an internal network `lan-b` only, with its
+  default route through a router container on both networks that
+  masquerades. Joins over the network with no inbound port. Changing the
+  router's source address (a second address on `wan` and an `SNAT` rule
+  swapped to it, then `conntrack -F`) must leave B's address, SSH and
+  routes working, with the new endpoint on the gateway.
+- **The gateway moves:** give it a second address on `wan`, change
+  `wg.test` on the nodes, then remove the old address (with
+  `promote_secondaries` on, or the new one goes too); they re-resolve once
+  the handshake goes stale. The agent's container has its own copy of the
+  host's `/etc/hosts`, made when it was created: change it there too.
+- **Fallbacks:** the agent with wireguard-go instead of the module, and a
+  node with no handshake (UDP blocked) that the move undoes cleanly.
+- **Unit:** config rendering with golden files, address allocation and
+  retirement, rotation states, status from handshake times, and the deny
+  list's new rules.
 
 **Nodes that move or come and go.** A desktop at home, a laptop, or a server
-on a dynamic IP can be a node:
-
-- A member's private address belongs to its key, not its public IP, so it
-  never changes.
-- Nodes dial out to the gateway and keep the tunnel open. When a node's
-  public IP changes, its next packet comes from the new address and the
-  gateway updates the peer's endpoint by itself (WireGuard roaming). The node
-  needs no open ports and no dynamic DNS.
-- Docktrine reaches the node's SSH and Docker through the tunnel, so a new
-  IP doesn't matter to it either.
-- The gateway's endpoint is a DNS name. WireGuard only resolves names when
-  it starts, so members look the name up again when the handshake goes stale,
-  in case the gateway's IP changes.
-- Direct links between nodes learn each other's endpoints from Docktrine,
-  which sees every member's last endpoint on the gateway. When a direct link
-  fails, traffic goes back through the gateway.
-- A node can be marked **intermittent**, for a machine that sleeps or shuts
-  down. The scheduler never puts the only replica of something there,
-  avoids it for stateful work, and treats it going away as normal rather than
-  an incident. See [Replicas and failover](#replicas-and-failover). Such
-  nodes matter most for the [compute queue](compute-queue.md) (milestone 5).
+on a dynamic IP can be a node: it dials out, needs no open ports and no
+dynamic DNS, and keeps its address when its IP changes. A node can be
+marked **intermittent**, for a machine that sleeps or shuts down: it shows
+as asleep instead of down and raises no alerts. From phase 4 the scheduler
+never puts the only replica of something there, avoids it for stateful
+work, and treats it going away as normal rather than an incident. See
+[Replicas and failover](#replicas-and-failover). Such nodes matter most for
+the [compute queue](compute-queue.md) (milestone 5).
 
 ### Replicas and failover
 
@@ -965,6 +1440,53 @@ The order of work, each step mergeable on its own. Progress is tracked in
 9. **Docs and testing on prd1-tor:** move the test app's hostname
    (`*.dev.zeptile.software`), then the rest, one at a time: the
    [runbook](lb-migration-prd1-tor.md).
+
+## Building phase 2
+
+The [WireGuard network](#wireguard-network-phase-2), in this order, each
+step mergeable on its own. Progress is tracked in
+[load-balancer-phase-2-progress.md](load-balancer-phase-2-progress.md).
+
+1. **Design and build order.** This section and the one it builds.
+2. **Model, addresses and config rendering.** The three tables, address
+   allocation and retirement, the reserved addresses, status from
+   handshake times, Docktrine's own key (encrypted like secrets), and a
+   renderer for each member's config (the agent's `apply` JSON, firewall
+   chains included) with golden files. Nothing calls it outside tests.
+3. **The agent and the gateway's hub.** The `docktrine-wg` image (`wg/`,
+   its release workflow next to `docktrine-lb`, a smoke test), deployed on
+   the gateway when the network is turned on, the reconcile loop, the
+   gateway's forward rule, the firewall rule for the UDP port (installer
+   for fresh installs; the command for upgrades), `network.view` and
+   `network.manage`, and `docktrine network status|enable|disable` with
+   the API and MCP read tool (`list_network`). Off until turned on.
+4. **Docktrine on the network, unprivileged.** wireguard-go with its
+   netstack in the binary as member `.2`, the dialer, `net-dial` and the
+   ssh wrapper's config, re-resolving the gateway's name. The Docker
+   client and SSH use it for nodes on the network; others are untouched.
+   The container needs no new capabilities.
+5. **Node join over WireGuard.** `POST /api/join/:token/network` and the
+   agent in `install-node.sh` (no inbound port), the node's firewall
+   chains, `docktrine network join|leave` for existing nodes with the
+   checks and undo, host keys at the new address, and removing a node
+   removes its peer.
+6. **Routes over the network.** A node on the network gets its private
+   address as its ingress, trusted for forwarded headers, so generated
+   routes reach it without the SSH tunnel. Custom routes to member
+   addresses with `network.route`, and the deny list's new rules. Deploy
+   an app to a node on the network and reach it through the load balancer.
+7. **Roaming and intermittent nodes.** The NAT test with a changing source
+   address, the gateway changing address, the intermittent flag and the
+   asleep status, and no alerts while such a node is away.
+8. **Keys, alerts and the UI.** Rotation (UI, CLI, MCP) with its fallback,
+   the Network page and the Nodes column, `network-member` and
+   `network-hub` alerts, and the skill's playbooks. Driven with
+   Playwright.
+9. **Installs, upgrades and the prd1-tor runbook.** Fresh installs can
+   turn the network on; an upgrade leaves it off. The runbook for moving
+   prd1-tor's nodes over one at a time, rehearsed locally (the
+   [runbook](wireguard-prd1-tor.md)); latency and throughput over
+   WireGuard against the SSH tunnel; how-to docs.
 
 ## Open questions
 

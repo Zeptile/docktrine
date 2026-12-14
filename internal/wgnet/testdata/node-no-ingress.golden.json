@@ -1,0 +1,73 @@
+{
+  "interface": {
+    "name": "wg0",
+    "address": "10.88.0.17/16",
+    "mtu": 1380
+  },
+  "peers": [
+    {
+      "public_key": "hJ2ZbQx1Jm3GIxv0W5f2b5mtDnN9a0nPpQ1yW3bWtBk=",
+      "allowed_ips": [
+        "10.88.0.0/16"
+      ],
+      "endpoint": "wg.example.com:51820",
+      "persistent_keepalive": 25
+    }
+  ],
+  "firewall": [
+    {
+      "name": "DOCKTRINE-WG-INPUT",
+      "from": "INPUT",
+      "jump": [
+        "-i",
+        "wg0"
+      ],
+      "rules": [
+        [
+          "-s",
+          "10.88.0.2/32",
+          "-p",
+          "tcp",
+          "--dport",
+          "2222",
+          "-j",
+          "ACCEPT"
+        ],
+        [
+          "-m",
+          "conntrack",
+          "--ctstate",
+          "ESTABLISHED,RELATED",
+          "-j",
+          "ACCEPT"
+        ],
+        [
+          "-j",
+          "DROP"
+        ]
+      ]
+    },
+    {
+      "name": "DOCKTRINE-WG-DOCKER",
+      "from": "DOCKER-USER",
+      "jump": [
+        "-i",
+        "wg0"
+      ],
+      "rules": [
+        [
+          "-m",
+          "conntrack",
+          "--ctstate",
+          "ESTABLISHED,RELATED",
+          "-j",
+          "RETURN"
+        ],
+        [
+          "-j",
+          "DROP"
+        ]
+      ]
+    }
+  ]
+}

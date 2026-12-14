@@ -62,7 +62,7 @@ deploy says what it asked for.
 | Role | Permissions |
 | --- | --- |
 | viewer | `apps.view`, `containers.view`, `servers.view`, `registry.pull` |
-| deployer | A viewer's, plus `apps.deploy`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push` |
+| deployer | A viewer's, plus `apps.deploy`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
 | admin | Everything |
 
 The built-in roles can't be changed. Make your own under **Access → Roles**,

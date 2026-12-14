@@ -1,0 +1,229 @@
+package wgnet
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"fmt"
+	"net"
+	"net/netip"
+	"sort"
+	"strconv"
+)
+
+// Interface is the name of the WireGuard interface on every member.
+const Interface = "wg0"
+
+// The agent's own iptables chains, in the filter table. It flushes and
+// refills them on every apply, and removes them when the member leaves.
+const (
+	// Gateway: forwards wg0 to wg0 only from Docktrine
+	ChainForward = "DOCKTRINE-WG-FORWARD"
+	// Nodes: what reaches the host from wg0
+	ChainInput = "DOCKTRINE-WG-INPUT"
+	// Nodes: what reaches published ports from wg0 (they skip INPUT)
+	ChainDocker = "DOCKTRINE-WG-DOCKER"
+)
+
+// Config is what a member's agent applies (`docktrine-wg apply`, as JSON
+// on stdin). It never holds a private key: each member keeps its own, and
+// Docktrine adds its own in memory. The same database state always renders
+// the same Config, byte for byte.
+type Config struct {
+	Interface InterfaceConfig `json:"interface"`
+	Peers     []Peer          `json:"peers"`
+	// Chains the agent owns; empty for Docktrine, which has no interface
+	Firewall []Chain `json:"firewall"`
+	// Kernel settings the member needs, by sysctl name
+	Sysctls map[string]string `json:"sysctls,omitempty"`
+}
+
+type InterfaceConfig struct {
+	Name string `json:"name"`
+	// The member's address with the network's prefix, e.g. 10.88.0.16/16
+	Address string `json:"address"`
+	// The gateway only; other members dial out from any port
+	ListenPort int `json:"listen_port,omitempty"`
+	MTU        int `json:"mtu"`
+}
+
+type Peer struct {
+	PublicKey  string   `json:"public_key"`
+	AllowedIPs []string `json:"allowed_ips"`
+	// host:port to dial; only members dial the gateway, which learns their
+	// endpoints from their packets. A name is resolved by the agent, and
+	// again when the handshake goes stale.
+	Endpoint            string `json:"endpoint,omitempty"`
+	PersistentKeepalive int    `json:"persistent_keepalive,omitempty"`
+}
+
+// Chain is one of the agent's chains: the agent makes Name in the filter
+// table, puts a jump to it first in From (matched by Jump, e.g. ["-i",
+// "wg0"]), and fills it with Rules, each the arguments of one `iptables -A
+// <Name>`.
+type Chain struct {
+	Name  string     `json:"name"`
+	From  string     `json:"from"`
+	Jump  []string   `json:"jump"`
+	Rules [][]string `json:"rules"`
+}
+
+// NodeAccess is what a node's firewall lets in over the tunnel: SSH (and
+// Docker through it) from Docktrine, and the ingress from the gateway.
+type NodeAccess struct {
+	// 0: 22
+	SSHPort int
+	// The port the node's ingress listens on; 0: none, nothing is let in
+	IngressPort int
+}
+
+// Render renders the config of member self. members is every member of the
+// network (self included); access is for a node only.
+func Render(n Network, members []Member, self Member, access NodeAccess) (*Config, error) {
+	prefix, err := ParseCIDR(n.CIDR)
+	if err != nil {
+		return nil, err
+	}
+	addr, err := memberAddress(prefix, self)
+	if err != nil {
+		return nil, err
+	}
+	mtu := n.MTU
+	if self.MTU != 0 {
+		mtu = self.MTU
+	}
+	c := &Config{
+		Interface: InterfaceConfig{
+			Name:    Interface,
+			Address: netip.PrefixFrom(addr, prefix.Bits()).String(),
+			MTU:     mtu,
+		},
+		Peers:    []Peer{},
+		Firewall: []Chain{},
+	}
+	docktrine := At(prefix, DocktrineOffset).String() + "/32"
+	gateway := At(prefix, GatewayOffset).String() + "/32"
+
+	switch self.Kind {
+	case KindGateway:
+		c.Interface.ListenPort = n.ListenPort
+		peers := []Member{}
+		for _, m := range members {
+			if m.Kind == KindGateway || m.Status == StatusLeaving {
+				continue
+			}
+			if _, err := memberAddress(prefix, m); err != nil {
+				return nil, err
+			}
+			peers = append(peers, m)
+		}
+		sort.Slice(peers, func(i, j int) bool {
+			return netip.MustParseAddr(peers[i].Address).Less(netip.MustParseAddr(peers[j].Address))
+		})
+		for _, m := range peers {
+			if err := CheckKey(m.GatewayKey()); err != nil {
+				return nil, fmt.Errorf("member %s: %w", m.Address, err)
+			}
+			c.Peers = append(c.Peers, Peer{PublicKey: m.GatewayKey(), AllowedIPs: []string{m.Address + "/32"}})
+		}
+		c.Firewall = append(c.Firewall, Chain{
+			Name: ChainForward, From: "FORWARD", Jump: []string{"-i", Interface, "-o", Interface},
+			Rules: [][]string{
+				{"-s", docktrine, "-j", "ACCEPT"},
+				{"-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"},
+				{"-j", "DROP"},
+			},
+		})
+		c.Sysctls = map[string]string{"net.ipv4.ip_forward": "1"}
+
+	case KindNode, KindDocktrine:
+		var hub *Member
+		for i := range members {
+			if members[i].Kind == KindGateway {
+				hub = &members[i]
+			}
+		}
+		if hub == nil {
+			return nil, fmt.Errorf("the gateway hasn't joined the network yet")
+		}
+		if err := CheckKey(hub.PublicKey); err != nil {
+			return nil, fmt.Errorf("gateway: %w", err)
+		}
+		c.Peers = append(c.Peers, Peer{
+			PublicKey:           hub.PublicKey,
+			AllowedIPs:          []string{prefix.String()},
+			Endpoint:            net.JoinHostPort(n.Endpoint, strconv.Itoa(n.ListenPort)),
+			PersistentKeepalive: n.Keepalive,
+		})
+		if self.Kind == KindNode {
+			ssh := access.SSHPort
+			if ssh == 0 {
+				ssh = 22
+			}
+			input := [][]string{
+				{"-s", docktrine, "-p", "tcp", "--dport", strconv.Itoa(ssh), "-j", "ACCEPT"},
+			}
+			docker := [][]string{
+				{"-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "RETURN"},
+			}
+			if access.IngressPort != 0 {
+				port := strconv.Itoa(access.IngressPort)
+				input = append(input, []string{"-s", gateway, "-p", "tcp", "--dport", port, "-j", "ACCEPT"})
+				// Published ports are DNATed before the filter sees them, so
+				// match the port the gateway dialed
+				docker = append(docker, []string{"-s", gateway, "-p", "tcp", "-m", "conntrack",
+					"--ctorigdstport", port, "-j", "RETURN"})
+			}
+			input = append(input,
+				[]string{"-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "ACCEPT"},
+				[]string{"-j", "DROP"})
+			docker = append(docker, []string{"-j", "DROP"})
+			c.Firewall = append(c.Firewall,
+				Chain{Name: ChainInput, From: "INPUT", Jump: []string{"-i", Interface}, Rules: input},
+				Chain{Name: ChainDocker, From: "DOCKER-USER", Jump: []string{"-i", Interface}, Rules: docker})
+		}
+
+	default:
+		return nil, fmt.Errorf("unknown member kind %q", self.Kind)
+	}
+	return c, nil
+}
+
+// memberAddress checks that m's address is where its kind belongs: the
+// gateway and Docktrine on theirs, nodes in the node range.
+func memberAddress(p netip.Prefix, m Member) (netip.Addr, error) {
+	a, err := netip.ParseAddr(m.Address)
+	if err != nil || !p.Contains(a) {
+		return netip.Addr{}, fmt.Errorf("%s member: address %q isn't in %s", m.Kind, m.Address, p)
+	}
+	switch m.Kind {
+	case KindGateway, KindDocktrine:
+		want, _ := ReservedAddress(p, m.Kind)
+		if a != want {
+			return netip.Addr{}, fmt.Errorf("%s member: address %s, want %s", m.Kind, a, want)
+		}
+	case KindNode:
+		if a.Less(At(p, FirstNodeOffset)) || a == At(p, size(p)-1) {
+			return netip.Addr{}, fmt.Errorf("node member: address %s is reserved", a)
+		}
+	default:
+		return netip.Addr{}, fmt.Errorf("unknown member kind %q", m.Kind)
+	}
+	return a, nil
+}
+
+// JSON is the config as the agent reads it.
+func (c *Config) JSON() ([]byte, error) {
+	return json.MarshalIndent(c, "", "  ")
+}
+
+// Hash identifies a config by its content; it goes in the member's
+// config_hash once applied.
+func (c *Config) Hash() (string, error) {
+	b, err := json.Marshal(c)
+	if err != nil {
+		return "", err
+	}
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:]), nil
+}

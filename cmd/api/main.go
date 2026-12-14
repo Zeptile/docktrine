@@ -28,6 +28,8 @@ import (
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/selfupdate"
 	"github.com/Zeptile/docktrine/internal/version"
+	"github.com/Zeptile/docktrine/internal/wgnet/hub"
+	"github.com/Zeptile/docktrine/internal/wgnet/userspace"
 	"github.com/gofiber/fiber/v2"
 	"github.com/gofiber/swagger"
 	_ "github.com/mattn/go-sqlite3"
@@ -41,6 +43,13 @@ import (
 func main() {
 	if len(os.Args) > 1 && (os.Args[1] == "version" || os.Args[1] == "--version") {
 		fmt.Println(version.String())
+		return
+	}
+	// ssh's ProxyCommand for nodes on the WireGuard network: joins stdin
+	// and stdout to a connection through Docktrine's userspace stack.
+	// Before the database: the server holds it, this only needs the socket
+	if len(os.Args) > 1 && os.Args[1] == "net-dial" {
+		netDial(os.Args[2:])
 		return
 	}
 
@@ -190,6 +199,41 @@ func main() {
 		}
 	}()
 
+	// The WireGuard network's hub: docktrine-wg on the gateway. Does
+	// nothing, not even a Docker call, until the network is turned on.
+	wgHub := hub.New(db, hub.OptionsFromEnv(), nil)
+	wgHub.SetEncrypt(box.Encrypt)
+	// Nodes on the network get their private address as their ingress
+	wgHub.SetIngress(deployer)
+	go wgHub.Run(context.Background())
+
+	// Docktrine's own member (.2): userspace WireGuard in this process, no
+	// privileges. ssh reaches nodes on the network through it with
+	// net-dial; others are untouched. Nothing runs while the network is off.
+	netSocket := userspace.SocketPath(database.DataPath())
+	proxyCommand, err := netDialCommand(netSocket)
+	if err != nil {
+		logger.Fatal(err, "Failed to find Docktrine's own binary")
+	}
+	wgSelf := userspace.New(db, box.Decrypt, userspace.Options{
+		Joined: wgHub.Push,
+		SetHosts: func(hosts []string) error {
+			return docker.SetNetworkHosts(hosts, proxyCommand)
+		},
+	})
+	wgHub.SetOnChange(wgSelf.Push)
+	wgHub.SetSelf(wgSelf)
+	go wgSelf.Run(context.Background())
+	go wgSelf.LogServe(context.Background(), netSocket)
+	// A new install starts with the network its installer asked for
+	// (--wireguard-endpoint), once: an upgrade has no such setting, and
+	// turning the network off later sticks
+	if n, ok, err := hub.SeedFromEnv(); err != nil {
+		logger.Warn("WireGuard: ignoring DOCKTRINE_NETWORK_ENDPOINT: " + err.Error())
+	} else if ok {
+		go wgHub.Seed(context.Background(), n, time.Minute)
+	}
+
 	// Bodies stream in, so registry uploads of any size go straight to
 	// disk; LimitBody keeps everything else to what it always was
 	app := fiber.New(fiber.Config{StreamRequestBody: true, BodyLimit: middleware.BodyLimit})
@@ -221,6 +265,7 @@ func main() {
 	handler := handlers.NewHandler(db, deployer, box)
 	handler.SetRegistry(builtin)
 	handler.SetLoadBalancer(lbGateway)
+	handler.SetNetwork(wgHub)
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
 	handler.StartShellJanitor(context.Background())
 	handler.StartAuditRetention(context.Background())
@@ -242,6 +287,7 @@ func main() {
 	app.Get("/join/:token", handler.JoinScript)
 	app.Get("/api/join/:token", handler.JoinInfo)
 	app.Post("/api/join/:token", handler.Join)
+	app.Post("/api/join/:token/network", handler.JoinOverNetwork)
 
 	// The CLI, built with the server so they always match, and the scripts
 	// that install it: `curl -fsSL <url>/cli.sh | sh`, or `irm <url>/cli.ps1
@@ -422,6 +468,15 @@ func main() {
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)
 	// Each kind of alert is filtered by the permission it needs
 	api.Get("/alerts", handler.ListAlerts)
+	// The WireGuard network
+	network := api.Group("/network")
+	network.Get("/", need(access.NetworkView), handler.GetNetwork)
+	network.Post("/", act("network.enable", ""), need(access.NetworkManage), handler.EnableNetwork)
+	network.Delete("/", act("network.disable", ""), need(access.NetworkManage), handler.DisableNetwork)
+	network.Post("/members", act("network.join", ""), need(access.NetworkManage), handler.MoveNodeToNetwork)
+	network.Delete("/members/:node", act("network.leave", ""), need(access.NetworkManage), handler.RemoveNodeFromNetwork)
+	network.Patch("/members/:node", act("network.set", ""), need(access.NetworkManage), handler.SetNetworkMember)
+	network.Post("/members/:node/rotate", act("network.rotate", ""), need(access.NetworkManage), handler.RotateNetworkKey)
 	lbAPI := api.Group("/lb")
 	lbAPI.Get("/status", manageRoutes, handler.LBStatus)
 	lbAPI.Get("/history", manageRoutes, handler.LBHistory)

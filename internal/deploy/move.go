@@ -148,7 +148,7 @@ func (d *Deployer) moveToLB(ctx context.Context, m *Move, current *lb.Route) (fu
 	}
 	route := lb.GeneratedRoute(env.App, env.Name, env.ID, hosts,
 		net.JoinHostPort(server.IngressHost, strconv.Itoa(server.IngressPort)))
-	if err := gatewayDenyList().CheckBackends(ctx, *route); err != nil {
+	if err := d.denyList().CheckBackends(ctx, *route); err != nil {
 		return nil, fmt.Errorf("node %s's ingress: %w", server.Name, err)
 	}
 	return d.replaceEnvironmentRoutes(m, env, []lb.Route{*route})

@@ -550,6 +550,66 @@ var tools = []tool{
 		},
 	},
 
+	// The WireGuard network: keys and configs stay out of MCP
+
+	{
+		Name: "list_network", Title: "List the private network",
+		Description: "Docktrine's private WireGuard network: whether it's on, its CIDR and the gateway's endpoint (name and UDP port), each member (the gateway as hub, Docktrine, and nodes) with its address, status (joining, up, stale, down, asleep, leaving), last handshake, the endpoint the gateway last saw it at and its traffic, and the gateway's agent (docktrine-wg: container state, kernel or wireguard-go, whether its config is applied, warnings and the last error). firewall lists the commands that open the gateway's UDP port. No keys.",
+		Permission:  access.NetworkView, ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/network"} },
+	},
+	{
+		Name: "join_network", Title: "Move a node onto the private network",
+		Description: "Moves a node Docktrine reaches over SSH onto the WireGuard network: starts docktrine-wg on it, gives it an address, checks SSH and Docker over the tunnel, then points the node at its private address. Its ingress follows: it listens on the private address too, the gateway checks it answers there, and its apps' routes go through the network. Any failed check undoes everything. Takes up to a minute or two. Its public SSH stays as it is; remove_member moves it back. New machines join over the network with the join command instead.",
+		Permission:  access.NetworkManage,
+		Properties:  map[string]any{"node": str("Node name")}, Required: []string{"node"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/network/members", body: map[string]any{"server": a.str("node")}}
+		},
+	},
+	{
+		Name: "set_member", Title: "Change a node's network settings",
+		Description: "Marks a node on the WireGuard network as intermittent or not. An intermittent node (a laptop, a desktop at home, a machine that sleeps or shuts down) shows as asleep instead of stale or down while it's away, and raises no alerts. Nothing on the network changes. Returns the member with its status worked out again.",
+		Permission:  access.NetworkManage, Idempotent: true,
+		Properties: map[string]any{
+			"node":         str("Node name"),
+			"intermittent": flag("true: asleep, not down, while it's away"),
+		},
+		Required: []string{"node", "intermittent"},
+		Build: func(a *args) request {
+			return request{method: "PATCH", path: "/api/network/members/" + url.PathEscape(a.str("node")),
+				body: map[string]any{"intermittent": a.boolean("intermittent")}}
+		},
+	},
+	{
+		Name: "remove_member", Title: "Move a node off the private network",
+		Description: "Moves a node that joined the WireGuard network with join_network back to its old address: checks SSH there first, puts its ingress and routes back, then removes its peer from the gateway and docktrine-wg from the node. A node that joined over the network has no old address (409): it can only be removed from Docktrine.",
+		Permission:  access.NetworkManage, Destructive: true,
+		Properties: map[string]any{
+			"node":    str("Node name"),
+			"confirm": str("Must repeat the node's name, to confirm"),
+		},
+		Required: []string{"node", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("node"))
+			return request{method: "DELETE", path: "/api/network/members/" + url.PathEscape(a.str("node"))}
+		},
+	},
+	{
+		Name: "rotate_keys", Title: "Rotate a node's WireGuard key",
+		Description: "Gives a node on the WireGuard network a new key: the node makes it and switches to it, and the gateway swaps its peer (same address, same routes). Waits up to two minutes for a handshake with the new key; with none, both go back to the old key and the error says so (the node stays reachable). A node that's asleep, stale or down can't be reached: the rotation waits (rotation pending) and runs after its next handshake; list_network shows how it ended (rotation_error). Only nodes' keys rotate. To shut out a key that may be stolen at once, remove the node instead.",
+		Permission:  access.NetworkManage,
+		Properties: map[string]any{
+			"node":    str("Node name"),
+			"confirm": str("Must repeat the node's name, to confirm"),
+		},
+		Required: []string{"node", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("node"))
+			return request{method: "POST", path: "/api/network/members/" + url.PathEscape(a.str("node")) + "/rotate"}
+		},
+	},
+
 	// The load balancer: generated routes are visible to whoever sees their
 	// environment; the rest needs routes.manage
 
@@ -589,7 +649,7 @@ var tools = []tool{
 	},
 	{
 		Name: "set_route", Title: "Create or change a route",
-		Description: `Create a custom route (no id) or replace a custom or imported one (id). The route: {name, hostnames, backends: [{address: "host:port", weight}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port). Use dry_run first: it returns exactly what would change and which certificates Caddy would request. Changes public traffic: ask the user before running it for real.`,
+		Description: `Create a custom route (no id) or replace a custom or imported one (id). The route: {name, hostnames, backends: [{address: "host:port", weight}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port; on the WireGuard network, Docktrine's address and nodes' SSH). Backends on the WireGuard network (see list_network) also need the network.route permission. Use dry_run first: it returns exactly what would change and which certificates Caddy would request. Changes public traffic: ask the user before running it for real.`,
 		Permission:  access.RoutesManage,
 		Properties: map[string]any{
 			"id":      num("The route to replace; leave out to create one"),
@@ -666,7 +726,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) and the gateway's WireGuard agent not working (network-hub). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage; network alerts need network.view.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts")},
 		Build: func(a *args) request {
