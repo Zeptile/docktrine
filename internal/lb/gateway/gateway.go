@@ -23,6 +23,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/version"
+	"github.com/Zeptile/docktrine/internal/wgnet"
 )
 
 // Causes of a config version, besides deploy:<id> and route:<id>, which
@@ -164,6 +165,19 @@ type Manager struct {
 	// ran: routes updated before it are live, later ones are pending. Zero
 	// until the first reconcile after a start.
 	syncedAt time.Time
+
+	// The gateway's agent, which opens tcp and udp routes' ports (ports.go)
+	firewall Firewall
+	// The ports last opened (portsKnown once asked), what the agent said,
+	// and why opening them failed
+	portsKnown  bool
+	portsOpen   []string
+	portsReport *wgnet.PortsReport
+	portsErr    string
+	// Ports something else holds, and what (addresses); inUse are those
+	// Caddy itself couldn't bind
+	taken map[string]string
+	inUse map[string]time.Time
 }
 
 // RetryInterval is how soon the loop tries again after a push failed, so
@@ -259,6 +273,7 @@ func (m *Manager) settings() (lb.Settings, error) {
 		return s, err
 	}
 	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
+	s.TakenPorts = m.takenKeys()
 	if s.DNSTokenSet && m.decrypt != nil {
 		token, err := m.db.LBDNSToken()
 		if err != nil {
@@ -387,7 +402,11 @@ func (m *Manager) load(ctx context.Context, inst *database.LBInstance, config []
 	if err := m.db.AddLBConfigVersion(v); err != nil {
 		return nil, err
 	}
+	// Its new ports open before it listens on them; the ones it drops
+	// close once it runs
+	m.openFor(ctx, config)
 	err = m.admin.Load(ctx, config)
+	defer m.settlePorts(ctx)
 	var refused *lb.AdminError
 	switch {
 	case err == nil:
@@ -439,54 +458,87 @@ func (m *Manager) Reconcile(ctx context.Context, cause string) error {
 	if err != nil {
 		return err
 	}
+	if inst.PinnedVersion == nil {
+		if err := m.detectTaken(ctx, s); err != nil {
+			return m.fail(inst, lb.InstanceOK, fmt.Errorf("rendering: %w", err))
+		}
+	}
+	// A port Caddy says it can't bind is left out and the rest loads: up to
+	// twice, for a port the bound-ports report missed
+	for range 3 {
+		retry, err := m.reconcileOnce(ctx, inst, running, cause)
+		if !retry {
+			return err
+		}
+	}
+	return nil
+}
 
+// reconcileOnce renders and loads once; retry says Caddy couldn't bind a
+// port that's now marked taken, so it's worth rendering again.
+func (m *Manager) reconcileOnce(ctx context.Context, inst *database.LBInstance, running, cause string) (retry bool, err error) {
+	s, err := m.settings()
+	if err != nil {
+		return false, err
+	}
 	var config []byte
 	renderedAt := time.Now()
 	if inst.PinnedVersion != nil {
 		v, err := m.db.GetLBConfigVersion(inst.ID, *inst.PinnedVersion)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if v == nil {
-			return m.fail(inst, lb.InstanceOK, fmt.Errorf("pinned to version %d, which no longer exists", *inst.PinnedVersion))
+			return false, m.fail(inst, lb.InstanceOK, fmt.Errorf("pinned to version %d, which no longer exists", *inst.PinnedVersion))
 		}
 		if config, err = m.fill([]byte(v.ConfigJSON)); err != nil {
-			return m.fail(inst, lb.InstanceOK, fmt.Errorf("pinned version %d: %w", v.ID, err))
+			return false, m.fail(inst, lb.InstanceOK, fmt.Errorf("pinned version %d: %w", v.ID, err))
 		}
 	} else if config, err = m.render(s, false); err != nil {
-		return m.fail(inst, lb.InstanceOK, fmt.Errorf("rendering: %w", err))
+		return false, m.fail(inst, lb.InstanceOK, fmt.Errorf("rendering: %w", err))
 	}
 	want, err := lb.Hash(config)
 	if err != nil {
-		return err
+		return false, err
 	}
 	if want == running {
 		m.lastErr = ""
 		if inst.PinnedVersion == nil {
 			m.syncedAt = renderedAt
 		}
-		return m.db.SetLBInstanceSeen(inst.ID, lb.InstanceOK, running)
+		// A rule that went missing, or ports still open from before a
+		// restart of Docktrine
+		m.settlePorts(ctx)
+		return false, m.db.SetLBInstanceSeen(inst.ID, lb.InstanceOK, running)
 	}
 	if inst.PinnedVersion == nil {
 		last, err := m.db.LatestLBConfigVersion(inst.ID)
 		if err != nil {
-			return err
+			return false, err
 		}
 		if last != nil && last.Hash == want && last.Accepted != nil && !*last.Accepted {
+			if m.markInUse(last.Error) {
+				return true, nil
+			}
 			// Refused already: the instance keeps its last good config
 			// until the routes change
 			m.lastErr = fmt.Sprintf("version %d was refused: %s", last.ID, last.Error)
-			return m.db.SetLBInstanceSeen(inst.ID, lb.InstanceRefused, running)
+			return false, m.db.SetLBInstanceSeen(inst.ID, lb.InstanceRefused, running)
 		}
 	}
 	if inst.PinnedVersion != nil {
 		// Repairing a pinned instance (restarted, or changed by hand)
 		cause = CauseReconcile
 	}
-	if _, err = m.load(ctx, inst, config, want, cause); err == nil && inst.PinnedVersion == nil {
+	v, err := m.load(ctx, inst, config, want, cause)
+	if err == nil && inst.PinnedVersion == nil {
 		m.syncedAt = renderedAt
 	}
-	return err
+	if err != nil && v != nil && inst.PinnedVersion == nil && m.markInUse(v.Error) {
+		// Caddy still runs what it ran: render again without the port
+		return true, nil
+	}
+	return false, err
 }
 
 // Apply loads what the routes render now and waits for the answer, for a
@@ -528,6 +580,9 @@ func (m *Manager) stop(ctx context.Context) error {
 	if stopped {
 		logger.Info("Load balancer: turned off, " + m.opts.Container + " stopped")
 	}
+	// Nothing listens on the routes' ports any more
+	m.setPorts(ctx, nil)
+	m.taken, m.inUse = nil, nil
 	m.lastErr = ""
 	m.syncedAt = time.Time{}
 	return nil
@@ -677,6 +732,10 @@ type Status struct {
 	Pinned         *database.LBConfigVersion `json:"pinned,omitempty"`
 	Last           *database.LBConfigVersion `json:"last,omitempty"`
 	Error          string                    `json:"error,omitempty"`
+	// The gateway's firewall (iptables, firewalld or unknown) and the ports
+	// tcp and udp routes listen on; empty with none
+	Firewall string       `json:"firewall,omitempty"`
+	Ports    []PortStatus `json:"ports,omitempty"`
 }
 
 // Status looks at the instance as it is now, without changing anything.
@@ -739,7 +798,8 @@ func (m *Manager) Status(ctx context.Context) (*Status, error) {
 	if want != nil {
 		st.WantHash, _ = lb.Hash(want)
 	}
-	if config, err := m.admin.Config(ctx); err != nil {
+	config, err := m.admin.Config(ctx)
+	if err != nil {
 		if st.Error == "" {
 			st.Error = err.Error()
 		}
@@ -747,6 +807,11 @@ func (m *Manager) Status(ctx context.Context) (*Status, error) {
 		st.RunningHash, _ = lb.Hash(config)
 	}
 	st.InSync = st.WantHash != "" && st.WantHash == st.RunningHash
+	routes, err := m.db.ListLBRoutes()
+	if err != nil {
+		return nil, err
+	}
+	st.Ports, st.Firewall = m.portStatuses(ctx, routes, config)
 	return st, nil
 }
 

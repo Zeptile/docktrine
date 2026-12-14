@@ -188,12 +188,69 @@ re-pushing node configs), which are WireGuard work.
       here) and `web/src/lib/api.ts` lacks `app_ports` and the new
       options: step 4, with the API and the Routes screen.
 
-- [ ] **3. Listeners and the firewall.** Routes' ports opened and closed on
+- [x] **3. Listeners and the firewall.** Routes' ports opened and closed on
   the gateway as the design says (the `docktrine-wg` agent, also without
   the network; ufw and firewalld), with the reconcile loop putting back a
   rule that went missing. A port something else holds raises an alert
   instead of breaking the config. `docktrine lb status` lists the open
   ports.
+
+  Notes:
+  - **What changed:** `internal/wgnet/ports.go` (`Port`, `PortsReport`,
+    `Listener`), `Config.Ports` (`omitempty`, so existing configs hash the
+    same) and `ChainLBInput`. Agent: `wg/ports.go` (the chain in iptables
+    and ip6tables, firewalld over `dbus-send`, `/proc/net` listeners), a
+    `ports` command, ports-only configs; `nftables` and `dbus` in the
+    image. Hub: `internal/wgnet/hub/ports.go` (`SetPorts`, `Report`, the
+    agent with the network off, removing it when nothing needs it, the
+    D-Bus recreate; `Runtime.SetDBus`). Load balancer:
+    `internal/lb/gateway/ports.go` (open before load, settle after,
+    `detectTaken`, the `address already in use` retry, `lb-port-taken` and
+    `lb-firewall`, `Status.Ports`); `lb.ConfigPorts`, `PortKey`,
+    `PortInUse`, `RoutesOnPort`, `Settings.TakenPorts` (renderL4 skips
+    them). `main.go` wires `lbGateway.SetFirewall(wgHub)` and starts the
+    load balancer's loop after it. CLI `lb status` prints a ports table;
+    the MCP `lb_status` description says so.
+  - **Decisions** (also in the design, "Built in step 3" under The
+    firewall): ports come from the layer4 servers of the config Caddy
+    runs, never from the routes; a taken port is never opened; port
+    failures are warnings, not failed applies; an `address already in
+    use` refusal leaves the port out for 5 minutes; pinned configs aren't
+    filtered; with the network on, Docktrine restarting adopts the
+    agent's ports.
+  - **Tested for real:** ufw in a systemd Ubuntu gateway with Docktrine, the
+    load balancer and the agent from local images (routes written into the
+    DB with sqlite3, since nothing creates them until step 4): TCP and UDP
+    echoes from the laptop, a rule deleted by hand back in 30 s, a port
+    held by `socat` (alert, left out, not opened, other routes up, then
+    freed and loaded), deleting routes closes ports and removes the agent,
+    the network on together with ports, no gap during a Docktrine restart,
+    network off keeping the ports. firewalld: the agent alone, sharing the
+    namespace of a Fedora container running firewalld (no systemd): seen
+    as firewalld without D-Bus, then ports added in the runtime config
+    only, back 22 s after `firewall-cmd --reload`, and a user's permanent
+    port left alone through `down`. Not tested for real: Docktrine's own
+    recreate of the agent with D-Bus on a firewalld host (unit-tested).
+  - **Traps:**
+    - **Never boot `/sbin/init` in a `--privileged` container on the
+      laptop:** a Fedora systemd gateway took over the screen with a
+      console the user couldn't leave. Run firewalld without systemd
+      (`dbus-daemon --system --fork; firewalld --nofork`, `NET_ADMIN`
+      only) and put the agent in its network namespace.
+    - Parallel `docker build`s of Docktrine's image killed `npm ci` (exit
+      146): build it alone.
+    - In Docktrine's container the local socket is `/app/data/lb.sock`:
+      `lb status --socket /app/data/lb.sock` (the default path is the
+      installer's).
+    - Caddy's real refusal is `loading new config: layer4 app module:
+      start: listen tcp :7002: bind: address already in use`.
+    - The agent makes a WireGuard key on first start even with the network
+      off; harmless.
+  - **For later steps:** step 4 should show Port taken and Firewall failed
+    on the Routes screen and add `ports`/`firewall` to `web/src/lib/api.ts`'s
+    LB status type; `docs/swagger.*` still isn't regenerated (no `swag`
+    here). Saving a route should say a cloud provider's firewall is the
+    user's (design). Step 6 pushes node configs; nodes don't use `ports`.
 
 - [ ] **4. Custom TCP and UDP routes.** API, CLI, MCP (with `dry_run`) and
   the Routes screen: create, change, delete, enable, and test a TCP or UDP

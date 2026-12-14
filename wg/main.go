@@ -7,11 +7,16 @@
 //	docktrine-wg               the daemon: apply the saved config, keep it applied
 //	docktrine-wg apply         the member's config as JSON on stdin (idempotent)
 //	docktrine-wg status        JSON: public key, interface, peers and handshakes
-//	docktrine-wg down          remove the interface and the firewall chains
+//	docktrine-wg ports         JSON: the firewall, the load balancer's ports and
+//	                           whether each is open, and the host's bound sockets
+//	docktrine-wg down          remove the interface, the firewall chains and ports
 //	docktrine-wg overlaps CIDR the host's routes that CIDR would clash with
 //	docktrine-wg probe HOST:PORT  JSON: the HTTP status HOST:PORT answers with,
 //	                           from the host's network (the load balancer's path)
 //	docktrine-wg rotate [switch]  a new key, then switching to it (rotate.go)
+//
+// On a gateway with the network off, it runs for the load balancer's tcp
+// and udp ports alone: a config with no interface, only ports.
 //
 // The private key is made on first use, in the state directory, and never
 // leaves it. Design: docs/roadmap/load-balancer.md, "How members run
@@ -55,13 +60,16 @@ func main() {
 		Run:       execRunner{},
 		Userspace: os.Getenv("DOCKTRINE_WG_USERSPACE") == "1",
 		ProcSys:   envOr("DOCKTRINE_WG_PROC_SYS", "/proc/sys"),
+		ProcNet:   envOr("DOCKTRINE_WG_PROC_NET", "/proc/net"),
+		// The installer's path; the container gets it only with firewalld
+		DBusSocket: envOr("DOCKTRINE_WG_DBUS_SOCKET", "/run/dbus/system_bus_socket"),
 	}
 	cmd := "run"
 	if len(os.Args) > 1 {
 		cmd = os.Args[1]
 	}
 	switch cmd {
-	case "run", "status", "apply", "down", "overlaps", "rotate":
+	case "run", "status", "apply", "down", "overlaps", "rotate", "ports":
 	case "version", "--version":
 		fmt.Println(version)
 		return
@@ -77,7 +85,7 @@ func main() {
 		printJSON(res)
 		return
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, down, overlaps CIDR, probe HOST:PORT, rotate [switch] or version\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down, overlaps CIDR, probe HOST:PORT, rotate [switch] or version\n", cmd)
 		os.Exit(2)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -120,6 +128,13 @@ func main() {
 			fail(err)
 		}
 		printJSON(st)
+	case "ports":
+		defer unlock()
+		r, err := a.Ports()
+		if err != nil {
+			fail(err)
+		}
+		printJSON(r)
 	case "down":
 		defer unlock()
 		removed, err := a.Down(wgnet.Interface)

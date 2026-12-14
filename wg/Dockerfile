@@ -36,8 +36,9 @@ LABEL org.opencontainers.image.source="https://github.com/Zeptile/docktrine" \
       org.opencontainers.image.revision="${COMMIT}"
 
 # wg, ip, both iptables (the agent uses whichever the host's rules are in),
-# and wireguard-go for hosts whose kernel has no WireGuard
-RUN apk add --no-cache wireguard-tools-wg iproute2 iptables iptables-legacy wireguard-go
+# wireguard-go for hosts whose kernel has no WireGuard, nft to tell
+# firewalld's ruleset apart, and dbus-send to open ports in firewalld
+RUN apk add --no-cache wireguard-tools-wg iproute2 iptables iptables-legacy wireguard-go nftables dbus
 
 COPY --from=builder /out/docktrine-wg /usr/bin/docktrine-wg
 

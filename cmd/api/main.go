@@ -192,7 +192,6 @@ func main() {
 	if err := db.ReplaceLBSystemRoutes(systemRoutes(registryURL, builtin != nil)); err != nil {
 		logger.Warn("Load balancer: system routes: " + err.Error())
 	}
-	go lbGateway.Run(context.Background())
 	go func() {
 		if err := lbGateway.ServeLocal(context.Background(), gateway.LocalSocketPath()); err != nil {
 			logger.Warn("Load balancer: local admin socket: " + err.Error())
@@ -206,6 +205,10 @@ func main() {
 	// Nodes on the network get their private address as their ingress
 	wgHub.SetIngress(deployer)
 	go wgHub.Run(context.Background())
+	// The same agent opens tcp and udp routes' ports on the gateway; it
+	// runs for them alone when the network is off
+	lbGateway.SetFirewall(wgHub)
+	go lbGateway.Run(context.Background())
 
 	// Docktrine's own member (.2): userspace WireGuard in this process, no
 	// privileges. ssh reaches nodes on the network through it with

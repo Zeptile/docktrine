@@ -2,9 +2,13 @@ package lb
 
 import (
 	"cmp"
+	"encoding/json"
 	"fmt"
+	"net"
+	"regexp"
 	"slices"
 	"strconv"
+	"strings"
 	"time"
 )
 
@@ -36,6 +40,81 @@ type l4Entry struct {
 // ServerName is the layer4 server a tcp or udp route goes in.
 func ServerName(kind string, port int) string { return kind + "-" + strconv.Itoa(port) }
 
+// PortKey names a gateway port the way the firewall and status do:
+// "tcp/5432".
+func PortKey(kind string, port int) string { return kind + "/" + strconv.Itoa(port) }
+
+// ConfigPorts lists the ports a rendered config's layer4 servers listen
+// on, as PortKeys, sorted: the ports the gateway's firewall opens for it.
+// TCP 443 isn't among them (it's the HTTPS server's, open since install).
+func ConfigPorts(config []byte) ([]string, error) {
+	var c struct {
+		Apps struct {
+			Layer4 struct {
+				Servers map[string]struct {
+					Listen []string `json:"listen"`
+				} `json:"servers"`
+			} `json:"layer4"`
+		} `json:"apps"`
+	}
+	if len(config) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(config, &c); err != nil {
+		return nil, err
+	}
+	var ports []string
+	for _, srv := range c.Apps.Layer4.Servers {
+		for _, l := range srv.Listen {
+			network, addr, ok := strings.Cut(l, "/")
+			if !ok {
+				continue
+			}
+			_, port, err := net.SplitHostPort(addr)
+			if err != nil {
+				continue
+			}
+			n, err := strconv.Atoi(port)
+			if err != nil {
+				continue
+			}
+			kind := strings.TrimRight(network, "46")
+			if kind == KindTCP || kind == KindUDP {
+				ports = append(ports, PortKey(kind, n))
+			}
+		}
+	}
+	slices.Sort(ports)
+	return slices.Compact(ports), nil
+}
+
+// RoutesOnPort are the names of the enabled routes that listen on key.
+func RoutesOnPort(routes []Route, key string) []string {
+	var names []string
+	for _, r := range routes {
+		if r.Enabled && (r.Kind == KindTCP || r.Kind == KindUDP) && PortKey(r.Kind, r.ListenPort) == key {
+			names = append(names, r.Name)
+		}
+	}
+	return names
+}
+
+// addressInUse reads the port out of Caddy refusing a config because a
+// listener couldn't bind: "listen tcp :5432: bind: address already in
+// use", as a PortKey.
+var addressInUse = regexp.MustCompile(`listen (tcp|udp)[46]? [^ ]*:(\d+): bind: address already in use`)
+
+// PortInUse is the port a refusal says something else holds, "" when it
+// says nothing of the kind.
+func PortInUse(refusal string) string {
+	m := addressInUse.FindStringSubmatch(refusal)
+	if m == nil {
+		return ""
+	}
+	n, _ := strconv.Atoi(m[2])
+	return PortKey(m[1], n)
+}
+
 // renderL4 renders the enabled tcp and udp routes: one layer4 server per
 // port and protocol, except tcp on 443, which goes in front of the HTTPS
 // server. Inside a server, SNI routes go exact names first, then
@@ -47,6 +126,10 @@ func renderL4(routes []Route, certs []Certificate, s Settings) (*l4Rendered, err
 	for i := range routes {
 		r := &routes[i]
 		if !r.Enabled || (r.Kind != KindTCP && r.Kind != KindUDP) {
+			continue
+		}
+		if s.TakenPorts[PortKey(r.Kind, r.ListenPort)] && !(r.Kind == KindTCP && r.ListenPort == 443) {
+			// Something else holds it: Caddy would refuse the whole config
 			continue
 		}
 		name := ServerName(r.Kind, r.ListenPort)

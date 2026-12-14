@@ -300,6 +300,10 @@ type Settings struct {
 	// Not stored: when every ACME CA fails, issue a self-signed
 	// certificate, so safe mode always serves something
 	SelfSignedFallback bool `json:"-"`
+	// Not stored: gateway ports something else holds ("tcp/5432", see
+	// PortKey); their tcp and udp routes are left out of the render, so
+	// the rest of the config still loads
+	TakenPorts map[string]bool `json:"-"`
 }
 
 // DefaultSettings are what a new install starts with: deploys stay on NPM

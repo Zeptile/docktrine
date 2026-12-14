@@ -1402,6 +1402,37 @@ go on until they end (seen in the spike: the route's listener closes, its
 connections don't, and conntrack keeps them through the firewall).
 Restarting `docktrine-lb` ends them. A UDP route's sessions end with it.
 
+Built in step 3, with what the design above left open:
+
+- **The agent:** a config with no interface name has only `ports`
+  (ParseConfig refuses anything else in it), and applying one removes a
+  `wg0` the previous config made. `docktrine-wg ports` reports the
+  firewall (`iptables`, `firewalld` or `unknown`), whether it has D-Bus,
+  each port and whether it's open now, the last error opening them, and
+  the host's bound sockets. firewalld is told apart by its `inet
+  firewalld` nftables table (`nft` and `dbus-send` are in the image);
+  `unknown` is a dropping input chain in any other nftables table. A port
+  that can't be opened is a warning, never a failed apply, so it can't
+  take the tunnel down. The D-Bus mount is sticky: once the container has
+  it, upgrades keep it.
+- **Never opening a taken port:** taken ports are found before anything
+  opens, so a service someone else runs on the gateway isn't exposed by
+  Docktrine's rule. A port Caddy refuses with `address already in use`
+  that the report missed is left out for 5 minutes, then tried again.
+- **Pinned configs** (revert, pause, safe mode) open their ports like any
+  other, but taken ports aren't left out of them: a stored version is
+  loaded as it is.
+- **Docktrine restarting** with the network on keeps the agent's ports
+  (the hub adopts them from `ports`) until the load balancer says which
+  it wants, so there's no gap.
+- **`lb status` and `/api/lb/status`** list each port with a state: `open`,
+  `failed`, `unmanaged`, `taken` or `not loaded` (its routes aren't in
+  the config Caddy runs yet).
+- **firewalld quirk:** a port the user opened in the runtime config only
+  (not `--permanent`) is gone after `firewall-cmd --reload`; the agent then
+  opens it and counts it as its own. Ports the user made permanent are
+  never touched.
+
 #### TLS for TCP routes
 
 - **`none`:** bytes in, bytes out.

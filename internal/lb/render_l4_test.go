@@ -150,3 +150,59 @@ func TestRenderL4Shape(t *testing.T) {
 		t.Error("a config with no enabled tcp or udp route must be the HTTP-only config")
 	}
 }
+
+func TestTakenPortsAndConfigPorts(t *testing.T) {
+	certs := testCerts(t)
+	s := DefaultSettings()
+	s.DefaultCertificateID = ptr(int64(1))
+	routes := l4Routes()
+	for i := range routes {
+		if err := Validate(&routes[i]); err != nil {
+			t.Fatal(err)
+		}
+	}
+	all, err := Render(routes, certs, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports, err := ConfigPorts(all)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "tcp/5432 tcp/7000 tcp/7010 tcp/7011 tcp/7443 tcp/7445 tcp/8883 udp/7000 udp/7053"
+	if got := strings.Join(ports, " "); got != want {
+		t.Errorf("ports %s\nwant  %s", got, want)
+	}
+
+	// 5432 and udp 7000 taken; 443 can't be (it's Caddy's own)
+	s.TakenPorts = map[string]bool{"tcp/5432": true, "udp/7000": true, "tcp/443": true}
+	out, err := Render(routes, certs, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ports, _ = ConfigPorts(out)
+	if got := strings.Join(ports, " "); got != "tcp/7000 tcp/7010 tcp/7011 tcp/7443 tcp/7445 tcp/8883 udp/7053" {
+		t.Errorf("with taken ports: %s", got)
+	}
+	if !strings.Contains(string(out), "pass.dev.example.com") {
+		t.Error("the 443 passthrough route was left out")
+	}
+	if got := RoutesOnPort(routes, "tcp/5432"); len(got) != 1 || got[0] != "db" {
+		t.Errorf("routes on 5432: %v", got)
+	}
+	if p, _ := ConfigPorts(nil); p != nil {
+		t.Errorf("no config: %v", p)
+	}
+}
+
+func TestPortInUse(t *testing.T) {
+	for in, want := range map[string]string{
+		`loading new config: loading layer4 app module: start: listen tcp :5432: bind: address already in use`: "tcp/5432",
+		`listen udp6 [::]:53: bind: address already in use`:                                                    "udp/53",
+		`listening on :443: permission denied`:                                                                 "",
+	} {
+		if got := PortInUse(in); got != want {
+			t.Errorf("%q: %q, want %q", in, got, want)
+		}
+	}
+}

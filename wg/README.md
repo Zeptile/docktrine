@@ -18,7 +18,8 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg` (`run`) | The daemon: applies the saved config at start and every 30 s (`DOCKTRINE_WG_INTERVAL`), so a restarted host or a peer or rule changed by hand comes back |
 | `docktrine-wg apply` | Applies the config on stdin (`internal/wgnet`'s `Config`, as JSON) and saves it; idempotent, and prints what changed |
 | `docktrine-wg status` | JSON: public key, the applied config's hash, the interface (kernel or wireguard-go, listen port) and each peer's endpoint, last handshake and traffic |
-| `docktrine-wg down` | Removes `wg0`, its firewall chains and the saved config; keeps the key |
+| `docktrine-wg ports` | JSON: the host's firewall (`iptables`, `firewalld` or `unknown`), the config's `ports` and whether each is open now, the last error opening them, and the sockets bound on the host (from `/proc/net`) |
+| `docktrine-wg down` | Removes `wg0`, its firewall chains, the ports it opened and the saved config; keeps the key |
 | `docktrine-wg overlaps <cidr>` | The host's routes that the CIDR would clash with |
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
 | `docktrine-wg rotate` | Makes the next key beside the current one (or reports the one already made) and prints both public keys; nothing changes yet |
@@ -30,6 +31,18 @@ is over 3 minutes old, every 5 minutes until it's fresh. That's how nodes
 follow a gateway whose address changed. A failed lookup keeps the address
 the interface has. In a container, `/etc/hosts` is a copy made when the
 container was created: names belong in DNS.
+
+On the gateway it also opens the load balancer's tcp and udp route ports
+(the config's `ports`), and runs for those alone while the network is off:
+a config with no interface name has only ports. With ufw or no firewall
+manager they go in its chain `DOCKTRINE-LB-INPUT` (iptables and ip6tables,
+jumped to first from `INPUT`), so `ufw status` doesn't list them; with
+firewalld (its nftables table is there) they're added to the default
+zone's runtime config over the system D-Bus, never `--permanent`, which
+needs `/run/dbus/system_bus_socket` mounted (Docktrine recreates the
+container with it when the report says firewalld). A port firewalld had
+open already is the user's and is never removed. A port that can't be
+opened is a warning, not a failed apply.
 
 The firewall chains are its own (`DOCKTRINE-WG-*`, filter table): it fills
 them, puts a jump to each first in its parent chain, and removes any it

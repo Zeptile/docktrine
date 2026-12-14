@@ -212,6 +212,36 @@ func printLBStatus(st *gateway.Status) {
 		fmt.Fprintf(w, "Error:\t%s\n", st.Error)
 	}
 	w.Flush()
+	printLBPorts(st)
+}
+
+// printLBPorts lists the gateway ports tcp and udp routes listen on.
+func printLBPorts(st *gateway.Status) {
+	if len(st.Ports) == 0 {
+		return
+	}
+	firewall := st.Firewall
+	switch firewall {
+	case "iptables":
+		firewall = "iptables (ufw or none): Docktrine's DOCKTRINE-LB-INPUT chain, not listed by ufw status"
+	case "firewalld":
+		firewall = "firewalld: runtime ports in the default zone, not --permanent"
+	case "unknown":
+		firewall = "unknown (an nftables ruleset of your own): open the ports below in it yourself"
+	case "":
+		firewall = "not known yet"
+	}
+	fmt.Printf("\nPorts (firewall: %s; a cloud provider's firewall is yours to open):\n", firewall)
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "  PORT\tSTATE\tROUTES\tNOTE")
+	for _, p := range st.Ports {
+		note := p.Message
+		if p.HeldBy != "" {
+			note = "bound on " + p.HeldBy + "; " + note
+		}
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", p.Port, p.State, strings.Join(p.Routes, ", "), note)
+	}
+	w.Flush()
 }
 
 func acceptedText(v *database.LBConfigVersion) string {
