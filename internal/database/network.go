@@ -146,14 +146,14 @@ func (db *DB) NetworkPrivateKey(decrypt func([]byte) (string, error)) (string, e
 
 const memberColumns = `id, kind, server_id, address, public_key, COALESCE(pending_public_key, ''), rotation_started_at,
 	COALESCE(mtu, 0), intermittent, status, last_handshake_at, COALESCE(endpoint, ''), rx_bytes, tx_bytes,
-	COALESCE(config_hash, ''), COALESCE(moved_from, ''), created_at, updated_at`
+	COALESCE(config_hash, ''), COALESCE(moved_from, ''), COALESCE(rotation_error, ''), created_at, updated_at`
 
 func scanMember(row interface{ Scan(...any) error }) (*wgnet.Member, error) {
 	var m wgnet.Member
 	var rotation, handshake sql.NullTime
 	if err := row.Scan(&m.ID, &m.Kind, &m.ServerID, &m.Address, &m.PublicKey, &m.PendingPublicKey, &rotation,
 		&m.MTU, &m.Intermittent, &m.Status, &handshake, &m.Endpoint, &m.RxBytes, &m.TxBytes,
-		&m.ConfigHash, &m.MovedFrom, &m.CreatedAt, &m.UpdatedAt); err != nil {
+		&m.ConfigHash, &m.MovedFrom, &m.RotationError, &m.CreatedAt, &m.UpdatedAt); err != nil {
 		return nil, err
 	}
 	if rotation.Valid {
@@ -426,6 +426,45 @@ func (db *DB) SetNetworkMemberPublicKey(id int64, key string) error {
 	if err != nil && strings.Contains(err.Error(), "network_members.public_key") {
 		return fmt.Errorf("another member already has that public key")
 	}
+	return err
+}
+
+// RequestNetworkMemberRotation asks for a key rotation of a member that
+// isn't up: it waits as pending and starts after its next handshake.
+func (db *DB) RequestNetworkMemberRotation(id int64, now time.Time) error {
+	_, err := db.Exec(`UPDATE network_members SET rotation_started_at = ?, pending_public_key = NULL, rotation_error = NULL,
+		updated_at = ? WHERE id = ? AND pending_public_key IS NULL`, now.UTC(), now.UTC(), id)
+	return err
+}
+
+// StartNetworkMemberSwitch records the member's next key: from now on the
+// gateway knows it by that key (wgnet.Member.GatewayKey), until a handshake
+// with it commits it or the rotation fails.
+func (db *DB) StartNetworkMemberSwitch(id int64, pending string, now time.Time) error {
+	if err := wgnet.CheckKey(pending); err != nil {
+		return err
+	}
+	_, err := db.Exec(`UPDATE network_members SET pending_public_key = ?, rotation_started_at = ?, rotation_error = NULL,
+		updated_at = ? WHERE id = ?`, pending, now.UTC(), now.UTC(), id)
+	return err
+}
+
+// CommitNetworkMemberRotation makes the pending key the member's key.
+func (db *DB) CommitNetworkMemberRotation(id int64) error {
+	_, err := db.Exec(`UPDATE network_members SET public_key = pending_public_key, pending_public_key = NULL,
+		rotation_started_at = NULL, rotation_error = NULL, config_hash = NULL, updated_at = ?
+		WHERE id = ? AND pending_public_key IS NOT NULL`, time.Now().UTC(), id)
+	if err != nil && strings.Contains(err.Error(), "network_members.public_key") {
+		return fmt.Errorf("another member already has that public key")
+	}
+	return err
+}
+
+// FailNetworkMemberRotation ends a rotation, pending or switching, keeping
+// the old key, with why (empty: cancelled).
+func (db *DB) FailNetworkMemberRotation(id int64, reason string) error {
+	_, err := db.Exec(`UPDATE network_members SET pending_public_key = NULL, rotation_started_at = NULL,
+		rotation_error = ?, updated_at = ? WHERE id = ?`, nullString(reason), time.Now().UTC(), id)
 	return err
 }
 

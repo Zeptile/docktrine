@@ -34,6 +34,7 @@ NAT. Seeing it needs network.view; turning it on and off, network.manage.
   docktrine network join web-1                       # move a node onto it
   docktrine network leave web-1                      # and back to its old address
   docktrine network set laptop --intermittent        # asleep, not down, when it's away
+  docktrine network rotate web-1                     # a new key for the node
   docktrine network disable                          # off, once no node is on it`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error { return networkStatus() },
@@ -80,7 +81,17 @@ changes.`,
 		RunE: setNetworkMember}
 	set.Flags().BoolVar(&networkIntermittent, "intermittent", false, "Asleep, not down, while it's away")
 
-	networkCmd.AddCommand(status, enable, disable, join, leave, set)
+	rotate := &cobra.Command{Use: "rotate <node>", Short: "Give a node a new WireGuard key", Args: cobra.ExactArgs(1),
+		Long: `The node makes a new key and switches to it, and the gateway swaps its peer
+to it: same address, same routes. With no handshake on the new key within
+two minutes both go back to the old one, so the node stays reachable. A node
+that's asleep, stale or down can't be reached: its rotation waits and runs
+after its next handshake. To shut out a key that may be stolen at once,
+remove the node instead.`,
+		RunE: rotateNetworkKey}
+	rotate.Flags().BoolVarP(&networkYes, "yes", "y", false, "Don't ask")
+
+	networkCmd.AddCommand(status, enable, disable, join, leave, set, rotate)
 	rootCmd.AddCommand(networkCmd)
 }
 
@@ -103,6 +114,8 @@ type networkView struct {
 		Endpoint        string     `json:"endpoint"`
 		RxBytes         int64      `json:"rx_bytes"`
 		TxBytes         int64      `json:"tx_bytes"`
+		Rotation        string     `json:"rotation"`
+		RotationError   string     `json:"rotation_error"`
 	} `json:"members"`
 	Hub *struct {
 		Container  string   `json:"container"`
@@ -181,9 +194,17 @@ func networkStatus() error {
 		if m.Intermittent {
 			status += " (intermittent)"
 		}
+		if m.Rotation != "" {
+			status += " (key rotation " + m.Rotation + ")"
+		}
 		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, m.Address, status, handshake, endpoint, traffic)
 	}
 	w.Flush()
+	for _, m := range v.Members {
+		if m.RotationError != "" {
+			fmt.Printf("\n%s's last key rotation failed: %s\n", m.Server, m.RotationError)
+		}
+	}
 	if len(v.Firewall) > 0 {
 		fmt.Printf("\nThe gateway's firewall must let %d/udp in: %s\n", n.ListenPort, strings.Join(v.Firewall, "  or  "))
 	}
@@ -281,5 +302,27 @@ func setNetworkMember(cmd *cobra.Command, args []string) error {
 	} else {
 		fmt.Printf("%s isn't intermittent any more: stale, then down, when it goes quiet (now %s).\n", m.Server, m.Status)
 	}
+	return nil
+}
+
+func rotateNetworkKey(cmd *cobra.Command, args []string) error {
+	node := args[0]
+	if !networkYes && !confirm(fmt.Sprintf("Give %s a new WireGuard key?", node)) {
+		return fmt.Errorf("cancelled")
+	}
+	fmt.Printf("Rotating %s's key (this takes up to two minutes when the node is up)...\n", node)
+	var m struct {
+		Status   string `json:"status"`
+		Rotation string `json:"rotation"`
+	}
+	if err := apiJSON("POST", "/network/members/"+url.PathEscape(node)+"/rotate?confirm="+url.QueryEscape(node), nil, &m); err != nil {
+		return err
+	}
+	if m.Rotation == "pending" {
+		fmt.Printf("%s is %s, so its agent can't be reached: the rotation runs after its next handshake.\n", node, m.Status)
+		fmt.Println("docktrine network shows when it's done.")
+		return nil
+	}
+	fmt.Printf("%s has a new key, and the gateway shook hands with it. Its old key no longer works.\n", node)
 	return nil
 }

@@ -846,6 +846,32 @@ rotation waits as `pending` and runs after its next handshake. Revoking a
 key that may be stolen is different: removing the member removes the peer
 at once, whether it's awake or not.
 
+Built in step 8 (only **nodes'** keys rotate; the gateway's would strand
+every node until each gets a new config, and Docktrine's needs its next
+private key stored before the swap, so both wait for a later step):
+
+- The agent: `docktrine-wg rotate` makes `next.key` beside `private.key`
+  (or reports the one already made) and prints both public keys; `rotate
+  switch` writes `switch.json` (due in 3 s) and returns at once, so the
+  answer still comes back over the old tunnel. The daemon checks for it
+  every second, `wg set private-key`s the next key, nudges a handshake
+  (re-setting `persistent-keepalive` sends one), and renames `next.key`
+  over `private.key` once the gateway's handshake is newer than the switch;
+  after a minute without, it puts the old key back and deletes `next.key`.
+  A switch found over a minute late (the daemon was down) isn't run.
+- Docktrine: `pending_public_key` set means **switching** (the gateway
+  renders the member with it: `Member.GatewayKey`), `rotation_started_at`
+  alone means **pending** (asked for while the node wasn't up), and a new
+  `rotation_error` column says why the last one failed. The hub's loop
+  commits a switching key when the gateway reports a handshake with it at
+  or after `rotation_started_at`, or after two minutes clears it (the
+  gateway gets the old key back on the next pass), so a Docktrine restart
+  mid-rotation still ends one way or the other. It starts pending
+  rotations once their node is `up` again.
+- Docktrine closes its connection to the node (ssh through the tunnel)
+  **before** the gateway swaps keys: closing waits for ssh, which hangs on
+  a tunnel a failed switch left dead.
+
 #### Addresses
 
 - `.1` is the gateway, `.2` is Docktrine, `.3` to `.15` are kept for more
@@ -895,7 +921,7 @@ volume Docktrine owns.
   host's routes the CIDR would clash with, for `network enable` and the
   join), `probe <host:port>` (the HTTP status an address answers with,
   from the host's network: on the gateway, the load balancer's path to a
-  node's ingress, from `.1`), and from step 8 `rotate` and `rotate --commit`. The agent's Go
+  node's ingress, from `.1`), and from step 8 `rotate` and `rotate switch` (see Keys). The agent's Go
   code is in `wg/` and imports `internal/wgnet`'s `Config`, so the image
   builds from the repository's root (`-f wg/Dockerfile`).
 - **The agent keeps its own config applied:** it saves what `apply` gave
@@ -1166,7 +1192,7 @@ boundary.
   leaving; `intermittent` from step 7, MTU still to come),
   `DELETE /api/network/members/:node` (leave, by node name; `?confirm=`
 must be the node's name when given), `POST
-  /api/network/members/:id/rotate`. Joins add `POST
+  /api/network/members/:node/rotate` (by node name; 200 rotated, 202 pending, 502 fell back with `rotation_error`). Joins add `POST
   /api/join/:token/network`. Each change is audited.
 - **CLI:** `docktrine network [status|enable|disable|join|leave|rotate|set]`;
   `docktrine nodes join` takes `--network` (the default once the network
@@ -1178,12 +1204,16 @@ must be the node's name when given), `POST
 - **UI:** a **Network** page (it holds the gateway and Docktrine too, not
   only nodes): members with address, status, last handshake, endpoint and
   traffic, and rotate, intermittent and leave. On **Nodes**, a column for
-  the node's network status and a **Move to the network** action.
+  the node's network status and a **Move to the network** action. Built
+  in step 8: the Nodes page has cards, not a table, so the status is a
+  **Network** line in each card. Alerts are visible to callers with
+  `network.view` only, like the load balancer's with `routes.manage`.
 - **Alerts:** `network-member` when a member is `down` (no handshake for
   10 minutes; never for intermittent ones, which show as asleep), and
   `network-hub` when the gateway's agent isn't running or refuses its
   config. Both critical, and they resolve by themselves.
-- **Skill:** playbooks for joining a node over the network, a node that
+- **Skill:** (in [docs/network.md](../network.md), for the skill to embed, like
+  the routes playbooks) playbooks for joining a node over the network, a node that
   went quiet (asleep or down, then the endpoint, then the firewall), and
   rotating keys.
 

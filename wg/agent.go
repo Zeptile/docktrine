@@ -554,6 +554,8 @@ type Status struct {
 		ListenPort int    `json:"listen_port"`
 	} `json:"interface"`
 	Peers []PeerStatus `json:"peers"`
+	// The next key while a rotation is under way (see rotate.go)
+	PendingPublicKey string `json:"pending_public_key,omitempty"`
 }
 
 type PeerStatus struct {
@@ -573,6 +575,11 @@ func (a *Agent) GetStatus() (*Status, error) {
 		return nil, err
 	}
 	st := &Status{PublicKey: public, Peers: []PeerStatus{}}
+	if _, err := os.Stat(a.nextKeyPath()); err == nil {
+		if _, next, err := a.nextKey(); err == nil {
+			st.PendingPublicKey = next
+		}
+	}
 	st.Interface.Name = wgnet.Interface
 	c, err := a.Saved()
 	if err != nil {

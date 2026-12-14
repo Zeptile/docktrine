@@ -193,11 +193,16 @@ func (m *Manager) CanRun() error {
 func (m *Manager) Run(ctx context.Context) {
 	for {
 		wait := m.opts.Interval
-		if err := m.Reconcile(ctx); err != nil && ctx.Err() == nil {
+		err := m.Reconcile(ctx)
+		if err != nil && ctx.Err() == nil {
 			logger.Warn("WireGuard: " + err.Error())
 			wait = min(wait, 10*time.Second)
 		} else {
 			m.watchIngresses(ctx)
+			m.startPendingRotations(ctx)
+		}
+		if ctx.Err() == nil {
+			m.updateAlerts(err)
 		}
 		t := time.NewTimer(wait)
 		select {
@@ -335,9 +340,15 @@ func (m *Manager) recordPeers(st *AgentStatus, members []wgnet.Member) error {
 		if mem.Kind == wgnet.KindGateway || mem.Status == wgnet.StatusLeaving {
 			continue
 		}
-		i, ok := byKey[mem.PublicKey]
+		i, ok := byKey[mem.GatewayKey()]
 		if !ok {
-			// Not on the gateway yet: the next apply adds it
+			// Not on the gateway yet: the next apply adds it. A rotation
+			// can still time out
+			if changed, err := m.finishRotation(mem, nil, now); err != nil {
+				return err
+			} else if changed {
+				m.Push()
+			}
 			continue
 		}
 		p := st.Peers[i]
@@ -348,6 +359,12 @@ func (m *Manager) recordPeers(st *AgentStatus, members []wgnet.Member) error {
 		}
 		if _, err := m.db.SetNetworkMemberSeen(mem.ID, seen, now); err != nil {
 			return err
+		}
+		if changed, err := m.finishRotation(mem, seen.LastHandshakeAt, now); err != nil {
+			return err
+		} else if changed {
+			// The gateway gets the old key back on the next pass
+			m.Push()
 		}
 	}
 	return nil

@@ -507,11 +507,88 @@ databases), replicas and the scheduler's use of intermittent nodes
     go run github.com/swaggo/swag/cmd/swag@v1.16.4 init -g
     cmd/api/main.go` regenerates `docs/docs.go` and leaves go.mod alone.
 
-- [ ] **8. Keys, alerts and the UI.** Key rotation (with its fallback)
+- [x] **8. Keys, alerts and the UI.** Key rotation (with its fallback)
   from the UI, CLI and MCP, the network's screen (members, addresses, last
   handshake, endpoint, traffic), member alerts on the dashboard, and the skill's playbooks
   (joining a node, a node that went quiet, rotating keys). Drive the UI with
   Playwright.
+
+  Notes (step 8):
+  - **Rotation, nodes only.** The agent got `rotate` (makes `next.key`,
+    prints both public keys) and `rotate switch` (writes `switch.json`, due
+    in 3 s, returns at once); the daemon polls for it every second
+    (`wg/rotate.go`, `RunSwitch`), switches with `wg set private-key`,
+    nudges a handshake, and keeps the key or goes back after 1 min.
+    Docktrine's half is `internal/wgnet/hub/rotate.go`: no new state
+    column, `pending_public_key` set = switching (the gateway renders
+    `Member.GatewayKey()`), `rotation_started_at` alone = pending; a new
+    `rotation_error` column (migration). The loop's `recordPeers` commits
+    or falls back (2 min, `RotationTimeout`), so a restart mid-rotation
+    still ends; `startPendingRotations` runs the pending ones once their
+    node is `up`. `POST /api/network/members/:node/rotate` (by name, design
+    said `:id`; 200/202 pending/502 fell back), audited `network.rotate`;
+    `docktrine network rotate <node>`; MCP `rotate_keys` (`confirm`).
+    **Not done:** the gateway's key (strands every node until it gets a
+    new config: needs the node pass still missing since step 5) and
+    Docktrine's own (its next private key must be stored before the swap).
+    The endpoint takes a node's name, so neither can be asked for; design
+    updated.
+  - **Alerts** (`internal/wgnet/hub/alerts.go`, after every loop pass):
+    `network-member` (subject: node name; never intermittent ones),
+    `network-hub` (subject `gateway`, the loop's error). Both critical,
+    resolved when clear or when the network is off. `GET /api/alerts`
+    shows them only with `network.view`. The dashboard's panel already
+    listed every kind; it now links them to the Network page.
+  - **UI:** `#/network` (Infrastructure group, `network.view`): summary,
+    hub state and error, members table (address, status, handshake,
+    endpoint, traffic, rotation state and last error), and for
+    `network.manage` the intermittent toggle, Rotate key and Leave.
+    Polls every 15 s. Nodes cards got a **Network** line and **Move to the
+    network** (SSH nodes, not members, network on). `network.view` and
+    `network.manage` were missing from the UI's `Permission` type.
+  - **Playbooks** are in the new `docs/network.md` (embedded, in the docs
+    list), like the routes playbooks in `docs/routes.md`; step 9 can grow
+    it into the how-to.
+  - **Bugs found testing for real:** (1) after `rotate switch`, closing
+    the node's Docker client waits for ssh, which hangs on the tunnel when
+    the switch fails: the request held `nodeMu` for 9 min. Now the client
+    is closed before the gateway swaps (bounded at 2 s). (2) Step 6's
+    `watchIngresses` dialled a node that wasn't up on every pass, ~50 s
+    each (ssh banner timeout), so the loop and its alerts ran every ~80 s;
+    it now only checks nodes that are `up`. Checked after the fix: node's
+    UDP dropped, no ingress check in 11 min, `network-member` opened 9 s
+    after the 10-minute mark and its `last_seen` moved every 30 s.
+  - **Tested for real** (privileged `docker:dind` gateway with the real
+    Docktrine and agent images, a dind node joined with the real install
+    command over the network): rotate while up took 16 s, gateway and
+    node both on the new key, `GET /api/containers?server=node-a` 200 in
+    0.13 s. Fallback (node's UDP to 51820 dropped the moment
+    `switch.json` appeared): node "no handshake with the new key within
+    1m0s; back on the old key", the request returned after 2m02s with the
+    error, the gateway had the old key back, API 200 over the tunnel once
+    UDP was back. Down alert: UDP dropped 00:42:53, `network-member`
+    open at 00:52:23 ("no WireGuard handshake … for 11m0s (last from
+    172.19.0.3:41119)"); marked intermittent → asleep, alert resolved;
+    rotate → 202 pending; UDP back → "node-a is up again; rotating its
+    key" → new key in use 30 s later, both sides on it. `network-hub`:
+    agent container and image removed on the gateway → alert in 30 s
+    ("pull access denied"), image back → resolved in 5 s, agent
+    recreated, tunnels never dropped. Playwright (Vite on 5178 against
+    it): nav link, summary, hub state, three member rows, rotation error
+    shown then cleared by a Rotate key (confirm dialog, "Rotating…",
+    toast), intermittent on/off, Nodes' Network line ("up at
+    10.88.0.16"), Move button on an SSH node with the move refused while
+    the hub was down, dashboard alert with its Network link.
+  - **Traps:** the Nodes page is legacy-mode Svelte: a
+    function that reads a component variable in the template doesn't
+    redraw when that variable changes; pass it as an argument. `local`
+    (the gateway's own node) sorts first on Nodes, so check cards by name.
+    To fail a switch on purpose, watch the node's volume for
+    `switch.json` and drop its UDP then: you have 3 s. Not tested: a
+    viewer (no `network.view`) not seeing the network alerts (one-line
+    filter, like the load balancer's).
+  - **For step 9:** the node pass (re-push node configs) is still
+    missing, and with it gateway rotation; MTU in `set_member`.
 
 - [ ] **9. Installs, upgrades and the prd1-tor runbook.** Fresh installs
   can create the network; an upgrade leaves it off. Write and rehearse,

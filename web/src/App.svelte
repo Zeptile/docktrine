@@ -15,6 +15,7 @@
   import Shell from "./lib/components/Shell.svelte";
   import Docs from "./lib/components/Docs.svelte";
   import Routes from "./lib/components/Routes.svelte";
+  import Network from "./lib/components/Network.svelte";
   import Migrate from "./lib/components/Migrate.svelte";
   import Header from "./lib/components/Header.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
@@ -25,11 +26,11 @@
 
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import,
-  // #/containers, #/nodes, #/registry[/<repository>], #/routes[/migrate],
+  // #/containers, #/nodes, #/network, #/registry[/<repository>], #/routes[/migrate],
   // #/access[/<tab>[/<item>]], #/account, #/shell/<node>[/<container>],
   // #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
-    | { page: "dashboard" | "apps" | "import" | "containers" | "nodes" | "account" }
+    | { page: "dashboard" | "apps" | "import" | "containers" | "nodes" | "network" | "account" }
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
     | { page: "registry"; repo?: string }
@@ -40,7 +41,7 @@
     | { page: "invite"; token: string }
     | { page: "docs"; doc: string; anchor?: string };
 
-  const simplePages = ["dashboard", "apps", "launch", "import", "containers", "nodes", "account"] as const;
+  const simplePages = ["dashboard", "apps", "launch", "import", "containers", "nodes", "network", "account"] as const;
 
   let route = $state<Route>(parse(location.hash));
   // Unknown until the first /me answers, so the sign-in page doesn't flash
@@ -54,6 +55,7 @@
     import: "Import from Portainer",
     containers: "Containers",
     nodes: "Nodes",
+    network: "Network",
     registry: "Registry",
     routes: "Routes",
     access: "Access",
@@ -173,6 +175,8 @@
       <ContainerList />
     {:else if route.page === "nodes"}
       <ServerList />
+    {:else if route.page === "network"}
+      <Network />
     {:else if route.page === "registry"}
       <Registry repo={route.repo} />
     {:else if route.page === "routes"}

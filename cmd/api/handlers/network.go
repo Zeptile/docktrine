@@ -29,7 +29,18 @@ type NetworkMember struct {
 	Endpoint        string     `json:"endpoint,omitempty"`
 	RxBytes         int64      `json:"rx_bytes"`
 	TxBytes         int64      `json:"tx_bytes"`
-	CreatedAt       time.Time  `json:"created_at"`
+	// A key rotation: pending (waiting for the node to be up) or switching
+	Rotation          string     `json:"rotation,omitempty"`
+	RotationStartedAt *time.Time `json:"rotation_started_at,omitempty"`
+	// Why the last rotation failed
+	RotationError string    `json:"rotation_error,omitempty"`
+	CreatedAt     time.Time `json:"created_at"`
+}
+
+func memberView(m wgnet.Member, server string) NetworkMember {
+	return NetworkMember{ID: m.ID, Kind: m.Kind, Server: server, Address: m.Address, Status: m.Status, Intermittent: m.Intermittent,
+		MTU: m.MTU, LastHandshakeAt: m.LastHandshakeAt, Endpoint: m.Endpoint, RxBytes: m.RxBytes, TxBytes: m.TxBytes,
+		Rotation: m.Rotation(), RotationStartedAt: m.RotationStartedAt, RotationError: m.RotationError, CreatedAt: m.CreatedAt}
 }
 
 // NetworkView is the network as GET /api/network shows it.
@@ -62,13 +73,11 @@ func (h *Handler) GetNetwork(c *fiber.Ctx) error {
 	}
 	v := NetworkView{Enabled: st.Enabled, Network: st.Network, Hub: st.Hub, Firewall: st.Firewall, Members: []NetworkMember{}}
 	for _, m := range st.Members {
-		nm := NetworkMember{ID: m.ID, Kind: m.Kind, Address: m.Address, Status: m.Status, Intermittent: m.Intermittent,
-			MTU: m.MTU, LastHandshakeAt: m.LastHandshakeAt, Endpoint: m.Endpoint, RxBytes: m.RxBytes, TxBytes: m.TxBytes,
-			CreatedAt: m.CreatedAt}
+		name := ""
 		if m.ServerID != nil {
-			nm.Server = names[*m.ServerID]
+			name = names[*m.ServerID]
 		}
-		v.Members = append(v.Members, nm)
+		v.Members = append(v.Members, memberView(m, name))
 	}
 	return c.JSON(v)
 }
@@ -270,7 +279,59 @@ func (h *Handler) SetNetworkMember(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{"error": server.Name + " isn't on the network"})
 	}
 	middleware.AuditDetail(c, "intermittent", m.Intermittent)
-	return c.JSON(NetworkMember{ID: m.ID, Kind: m.Kind, Server: server.Name, Address: m.Address, Status: m.Status,
-		Intermittent: m.Intermittent, MTU: m.MTU, LastHandshakeAt: m.LastHandshakeAt, Endpoint: m.Endpoint,
-		RxBytes: m.RxBytes, TxBytes: m.TxBytes, CreatedAt: m.CreatedAt})
+	return c.JSON(memberView(*m, server.Name))
+}
+
+// RotateNetworkKey godoc
+// @Summary Rotate a node's WireGuard key
+// @Description The node makes a new key and switches to it, and the gateway
+// @Description swaps its peer to it (same address, same routes). With no
+// @Description handshake on the new key within two minutes both go back to
+// @Description the old one, and rotation_error says why (502). A node that
+// @Description isn't up (asleep, stale or down) can't be reached: the
+// @Description rotation waits as pending and runs after its next handshake
+// @Description (202). Only nodes' keys rotate. To shut out a key that may be
+// @Description stolen at once, remove the node instead.
+// @Tags network
+// @Produce json
+// @Param node path string true "Node name"
+// @Param confirm query string false "The node's name, when given"
+// @Success 200 {object} NetworkMember
+// @Success 202 {object} NetworkMember
+// @Failure 404 {object} interface{}
+// @Failure 409 {object} interface{}
+// @Failure 502 {object} NetworkMember
+// @Router /network/members/{node}/rotate [post]
+func (h *Handler) RotateNetworkKey(c *fiber.Ctx) error {
+	server, err := h.db.GetServerByName(c.Params("node"))
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if server == nil {
+		return c.Status(404).JSON(fiber.Map{"error": "node not found"})
+	}
+	if confirm := c.Query("confirm"); confirm != "" && confirm != server.Name {
+		return c.Status(400).JSON(fiber.Map{"error": "confirm must be the node's name"})
+	}
+	middleware.AuditTarget(c, "server:"+server.Name)
+	m, err := h.network.RotateNode(c.UserContext(), server)
+	switch {
+	case errors.Is(err, hub.ErrNotMember):
+		return c.Status(404).JSON(fiber.Map{"error": server.Name + " isn't on the network"})
+	case errors.Is(err, hub.ErrRotating):
+		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
+	case err != nil && m == nil:
+		return c.Status(502).JSON(fiber.Map{"error": err.Error()})
+	case err != nil:
+		middleware.AuditDetail(c, "result", "failed")
+		v := memberView(*m, server.Name)
+		return c.Status(502).JSON(fiber.Map{"error": err.Error(), "member": v})
+	}
+	v := memberView(*m, server.Name)
+	if v.Rotation == wgnet.RotationPending {
+		middleware.AuditDetail(c, "result", "pending")
+		return c.Status(202).JSON(v)
+	}
+	middleware.AuditDetail(c, "result", "rotated")
+	return c.JSON(v)
 }

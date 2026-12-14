@@ -53,16 +53,17 @@ type nodeSetup struct {
 	self   *fakeSelf
 	trust  map[string][]string
 	server *database.Server
+	gw     *fakeAgent
 }
 
 func setupNodes(t *testing.T) *nodeSetup {
-	m, db, _ := setup(t)
+	m, db, gw := setup(t)
 	ctx := context.Background()
 	if _, err := m.Enable(ctx, wgnet.Network{Endpoint: "wg.test"}); err != nil {
 		t.Fatal(err)
 	}
 	_, nkey, _ := wgnet.GenerateKey()
-	ns := &nodeSetup{m: m, db: db, node: &fakeNode{fakeAgent: fakeAgent{key: nkey}},
+	ns := &nodeSetup{m: m, db: db, gw: gw, node: &fakeNode{fakeAgent: fakeAgent{key: nkey}},
 		self: &fakeSelf{reachable: map[string]bool{}}, trust: map[string][]string{}}
 	m.SetSelf(ns.self)
 	m.connectNode = func(s *database.Server) (NodeAgent, error) { ns.node.host = s.Host; return ns.node, nil }

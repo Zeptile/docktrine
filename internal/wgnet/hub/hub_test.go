@@ -26,6 +26,8 @@ type fakeAgent struct {
 	removed  int
 	// Addresses probe gets no answer from
 	unreachable map[string]bool
+	// The next key, once rotate made it
+	next string
 }
 
 func (f *fakeAgent) Ensure(context.Context) (bool, error) {
@@ -66,6 +68,14 @@ func (f *fakeAgent) Exec(_ context.Context, stdin []byte, args ...string) ([]byt
 		return json.Marshal(map[string]any{"config_hash": hash, "changed": []string{"peers"}, "warnings": []string{}})
 	case "overlaps":
 		return json.Marshal(map[string]any{"routes": f.overlaps})
+	case "rotate":
+		if f.next == "" {
+			_, f.next, _ = wgnet.GenerateKey()
+		}
+		if len(args) > 1 {
+			f.calls[len(f.calls)-1] = "rotate switch"
+		}
+		return json.Marshal(map[string]any{"public_key": f.key, "pending_public_key": f.next})
 	case "down":
 		f.applied, f.mode = nil, ""
 		return []byte(`{"removed":["interface wg0"]}`), nil

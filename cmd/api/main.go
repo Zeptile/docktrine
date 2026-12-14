@@ -468,6 +468,7 @@ func main() {
 	network.Post("/members", act("network.join", ""), need(access.NetworkManage), handler.MoveNodeToNetwork)
 	network.Delete("/members/:node", act("network.leave", ""), need(access.NetworkManage), handler.RemoveNodeFromNetwork)
 	network.Patch("/members/:node", act("network.set", ""), need(access.NetworkManage), handler.SetNetworkMember)
+	network.Post("/members/:node/rotate", act("network.rotate", ""), need(access.NetworkManage), handler.RotateNetworkKey)
 	lbAPI := api.Group("/lb")
 	lbAPI.Get("/status", manageRoutes, handler.LBStatus)
 	lbAPI.Get("/history", manageRoutes, handler.LBHistory)

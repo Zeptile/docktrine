@@ -35,6 +35,7 @@ const GROUPS: { group: string; items: Omit<Guide, "group">[] }[] = [
     items: [
       { slug: "access", path: "docs/access.md", title: "Access & audit log", blurb: "Roles, scoped grants, teams, API keys" },
       { slug: "routes", path: "docs/routes.md", title: "Routes & load balancer", blurb: "Custom routes, the move off NPM, playbooks" },
+      { slug: "network", path: "docs/network.md", title: "Private network", blurb: "WireGuard between nodes, key rotation, playbooks" },
       { slug: "mcp", path: "docs/mcp.md", title: "AI assistants (MCP)", blurb: "Run Docktrine from Claude Code and others" },
     ],
   },
