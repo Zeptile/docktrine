@@ -248,6 +248,8 @@ func (h *Handler) auditRoute(c *fiber.Ctx, p *deploy.RoutePlan) {
 // @Description An http(s) URL, or tcp://host:port and udp://:port for tcp
 // @Description and udp routes (sni: the TLS server name, when the host is
 // @Description an address); those reply with a deploy.PortTestResult.
+// @Description With connect (tcp), Docktrine also dials the backends and
+// @Description does the TLS handshake through the gateway's port.
 // @Tags routes
 // @Accept json
 // @Produce json
@@ -259,6 +261,8 @@ func (h *Handler) TestRoute(c *fiber.Ctx) error {
 		Method  string              `json:"method"`
 		Headers map[string][]string `json:"headers"`
 		SNI     string              `json:"sni"`
+		// tcp: also dial the backends, and do the TLS handshake
+		Connect bool `json:"connect"`
 	}
 	if err := c.BodyParser(&body); err != nil || body.URL == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "url is required"})
@@ -281,6 +285,9 @@ func (h *Handler) TestRoute(c *fiber.Ctx) error {
 				t.Route, t.Why = nil, "a route you can't see matches"
 			} else {
 				t.Route = &views[0].Route
+				if body.Connect && h.lb != nil && t.Matched {
+					t.Connect = h.lb.Connect(c.UserContext(), t.Route, t.SNI)
+				}
 			}
 		}
 		return c.JSON(t)

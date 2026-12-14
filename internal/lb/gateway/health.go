@@ -3,8 +3,11 @@ package gateway
 import (
 	"context"
 	"crypto/tls"
+	"crypto/x509"
 	"fmt"
+	"io"
 	"net"
+	"strconv"
 	"strings"
 	"time"
 
@@ -119,7 +122,8 @@ func (m *Manager) instanceAlerts() error {
 }
 
 // CheckCertificates connects to the load balancer as a visitor would, for
-// each hostname it serves over TLS, and reads the certificate it gets: its
+// each hostname it serves over TLS (on 443, or a tcp route's own port),
+// and reads the certificate it gets: its
 // issuer and expiry, or that it has none yet. It raises or resolves the
 // certificate alerts, and keeps the result for Certificates.
 func (m *Manager) CheckCertificates(ctx context.Context) ([]lb.ServedCertificate, error) {
@@ -139,18 +143,13 @@ func (m *Manager) CheckCertificates(ctx context.Context) ([]lb.ServedCertificate
 	if err != nil {
 		return nil, err
 	}
-	written := map[string]time.Time{}
-	for _, rule := range lb.Rules(routes) {
-		if t, ok := written[rule.Hostname]; !ok || rule.Route.UpdatedAt.After(t) {
-			written[rule.Hostname] = rule.Route.UpdatedAt
-		}
-	}
 
 	now := time.Now()
 	served := []lb.ServedCertificate{}
 	var expiring, missing []string
-	for _, h := range lb.ServedHostnames(routes) {
-		sc := m.servedCertificate(ctx, h, certs, now)
+	for _, target := range lb.CertTargets(routes, m.TakenPorts()) {
+		h := target.Hostname
+		sc := m.servedCertificate(ctx, target, certs, now)
 		served = append(served, sc)
 		switch {
 		case sc.Expiring(now):
@@ -168,7 +167,7 @@ func (m *Manager) CheckCertificates(ctx context.Context) ([]lb.ServedCertificate
 			if err := m.db.OpenAlert(AlertCertExpiry, h, severity, msg); err != nil {
 				return nil, err
 			}
-		case sc.Missing && now.Sub(written[h]) > CertMissingAfter:
+		case sc.Missing && now.Sub(target.Written) > CertMissingAfter:
 			missing = append(missing, h)
 			msg := fmt.Sprintf("%s has no certificate yet: visitors get a certificate error", h)
 			if sc.Error != "" {
@@ -189,26 +188,74 @@ func (m *Manager) CheckCertificates(ctx context.Context) ([]lb.ServedCertificate
 	return served, nil
 }
 
-// servedCertificate is the certificate the load balancer gives hostname.
-func (m *Manager) servedCertificate(ctx context.Context, hostname string, certs []lb.Certificate, now time.Time) lb.ServedCertificate {
+// servedCertificate is the certificate the load balancer gives a
+// hostname on its port: 443, or a tcp route's (after an SSLRequest for
+// Postgres, as psql sends).
+func (m *Manager) servedCertificate(ctx context.Context, target lb.CertTarget, certs []lb.Certificate, now time.Time) lb.ServedCertificate {
 	ctx, cancel := context.WithTimeout(ctx, certCheckTimeout)
 	defer cancel()
-	d := tls.Dialer{
-		NetDialer: &net.Dialer{},
-		// Reading what's served, not trusting it: Pebble, staging and
-		// self-signed certificates are reported too
-		Config: &tls.Config{ServerName: lb.CheckName(hostname), InsecureSkipVerify: true},
+	hostname := target.Hostname
+	failed := func(err error) lb.ServedCertificate {
+		return lb.ServedCertificate{Hostname: hostname, Port: target.Port, Missing: true, Error: err.Error(), CheckedAt: now.UTC()}
 	}
-	conn, err := d.DialContext(ctx, "tcp", m.opts.TLSAddress)
+	leaf, err := HandshakeLeaf(ctx, m.PortAddress(target.Port), lb.CheckName(hostname), target.Postgres)
 	if err != nil {
-		return lb.ServedCertificate{Hostname: hostname, Missing: true, Error: err.Error(), CheckedAt: now.UTC()}
+		return failed(err)
 	}
-	defer conn.Close()
-	peer := conn.(*tls.Conn).ConnectionState().PeerCertificates
+	sc := lb.Describe(hostname, leaf, certs, now)
+	sc.Port = target.Port
+	return sc
+}
+
+// PortAddress is where Docktrine reaches a gateway port: TLSAddress's
+// host, with port in place of 443.
+func (m *Manager) PortAddress(port int) string {
+	host, p, err := net.SplitHostPort(m.opts.TLSAddress)
+	if err != nil || port == 0 || strconv.Itoa(port) == p {
+		return m.opts.TLSAddress
+	}
+	return net.JoinHostPort(host, strconv.Itoa(port))
+}
+
+// sslRequest is what a Postgres client sends to ask for TLS: length 8,
+// code 80877103.
+var sslRequest = []byte{0, 0, 0, 8, 0x04, 0xd2, 0x16, 0x2f}
+
+// HandshakeLeaf connects to address, does a TLS handshake as serverName
+// (after an SSLRequest when postgres) and returns the certificate it gets,
+// without trusting it: Pebble, staging and self-signed ones are read too.
+func HandshakeLeaf(ctx context.Context, address, serverName string, postgres bool) (*x509.Certificate, error) {
+	raw, err := (&net.Dialer{}).DialContext(ctx, "tcp", address)
+	if err != nil {
+		return nil, err
+	}
+	defer raw.Close()
+	if dl, ok := ctx.Deadline(); ok {
+		_ = raw.SetDeadline(dl)
+	}
+	cfg := &tls.Config{ServerName: serverName, InsecureSkipVerify: true}
+	if postgres {
+		if _, err := raw.Write(sslRequest); err != nil {
+			return nil, err
+		}
+		answer := make([]byte, 1)
+		if _, err := io.ReadFull(raw, answer); err != nil {
+			return nil, fmt.Errorf("no answer to the SSLRequest: %w", err)
+		}
+		if answer[0] != 'S' {
+			return nil, fmt.Errorf("the SSLRequest was refused (%q)", answer[0])
+		}
+		cfg.NextProtos = []string{"postgresql"}
+	}
+	conn := tls.Client(raw, cfg)
+	if err := conn.HandshakeContext(ctx); err != nil {
+		return nil, err
+	}
+	peer := conn.ConnectionState().PeerCertificates
 	if len(peer) == 0 {
-		return lb.ServedCertificate{Hostname: hostname, Missing: true, Error: "no certificate", CheckedAt: now.UTC()}
+		return nil, fmt.Errorf("no certificate")
 	}
-	return lb.Describe(hostname, peer[0], certs, now)
+	return peer[0], nil
 }
 
 // timeLeft says how long is left in days, or hours under two days.

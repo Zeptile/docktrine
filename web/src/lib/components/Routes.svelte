@@ -35,6 +35,7 @@
   let testing = $state(false);
   let tested = $state<RouteTest | null>(null);
   let testedPort = $state<PortTest | null>(null);
+  let testConnect = $state(false);
 
   // The add/edit form
   type Form = {
@@ -43,6 +44,8 @@
     kind: "http" | "tcp" | "udp";
     listenPort: string;
     idleTimeout: string;
+    proxyProtocol: string;
+    postgres: boolean;
     hostnames: string;
     backends: string;
     paths: string;
@@ -88,6 +91,8 @@
   };
 
   const isL4 = (r: { kind: string }) => r.kind === "tcp" || r.kind === "udp";
+  // A tcp route's TLS mode ends TLS on the gateway (auto or an uploaded certificate)
+  const terminates = (tls: string) => tls === "auto" || tls.startsWith("certificate:");
   const portKey = (r: LBRoute) => `${r.kind}/${r.listen_port}`;
 
   function targets(r: LBRoute) {
@@ -130,6 +135,8 @@
       kind: r?.kind ?? "http",
       listenPort: r?.listen_port ? String(r.listen_port) : "",
       idleTimeout: r?.options.idle_timeout ?? "",
+      proxyProtocol: r?.options.proxy_protocol ?? "off",
+      postgres: r?.options.starttls === "postgres",
       hostnames: r?.hostnames?.join("\n") ?? "",
       backends: r?.backends.map((b) => b.address).join("\n") ?? "",
       paths: r?.match.path_prefixes?.join("\n") ?? "",
@@ -154,6 +161,11 @@
       // HTTP's options don't apply
       for (const k of ["websockets", "hsts", "basic_auth", "max_body_size", "response_timeout", "compression", "redirect"]) delete options[k];
       options.idle_timeout = f.kind === "udp" && f.idleTimeout.trim() ? f.idleTimeout.trim() : undefined;
+      options.proxy_protocol = f.proxyProtocol === "off" ? undefined : (f.proxyProtocol as "v1" | "v2");
+      // Only a route that ends TLS takes these
+      const ends = f.kind === "tcp" && terminates(f.tls);
+      options.starttls = ends && f.postgres ? "postgres" : undefined;
+      if (!ends) delete options.alpn;
     } else {
       options.websockets = f.websockets ? undefined : false;
       options.hsts = f.hsts ? undefined : false;
@@ -246,7 +258,7 @@
     try {
       if (/^(tcp|udp):\/\//i.test(url)) {
         tested = null;
-        testedPort = await api.routes.testPort(url);
+        testedPort = await api.routes.testPort(url, "", testConnect && /^tcp:/i.test(url));
       } else {
         testedPort = null;
         tested = await api.routes.test(url);
@@ -467,6 +479,9 @@
   <form class="mb-8 flex flex-wrap gap-2 items-center" onsubmit={(e) => { e.preventDefault(); test(); }}>
     <label for="test-url" class="text-sm font-medium">Test a URL</label>
     <input id="test-url" bind:value={testURL} class="input font-mono flex-1 min-w-[16rem]" placeholder="https://nas.example.com/photos, tcp://db.example.com:5432, udp://:27015" autocomplete="off" spellcheck="false" />
+    {#if /^tcp:\/\//i.test(testURL.trim())}
+      <label class="flex items-center gap-2 text-sm" title="Dial the backends from Docktrine and do the TLS handshake through the gateway"><input type="checkbox" bind:checked={testConnect} class="accent-[rgb(var(--brass))]" /> Connect</label>
+    {/if}
     <Button variant="outline" type="submit" disabled={testing}>
       {#if testing}<LoaderCircle class="animate-spin" />{:else}<Search />{/if} Test
     </Button>
@@ -488,6 +503,16 @@
           ({sourceLabel[testedPort.route.source]}) → <span class="font-mono">{to(testedPort.route)}</span>.
           <span class="text-muted-foreground">Because: {testedPort.why}.</span>
         {:else}: {testedPort.why}.{/if}
+        {#if testedPort.connect}
+          {#each testedPort.connect.backends ?? [] as b}
+            <span class="block" data-testid="connect-backend">Backend <span class="font-mono">{b.address}</span>: {#if b.ok}<span class="text-success">connected</span> in {b.ms} ms{:else}<span class="text-destructive">{b.error}</span>{/if}</span>
+          {/each}
+          {#if testedPort.connect.certificate}
+            {@const c = testedPort.connect.certificate}
+            <span class="block" data-testid="connect-tls">TLS on port {c.port} as <span class="font-mono">{c.hostname}</span>: {#if c.missing}<span class="text-destructive">{c.error}</span>{:else}{c.names?.join(", ")}, issued by {c.issuer}, {daysLeft(c)}d left{/if}</span>
+          {/if}
+          {#if testedPort.connect.note}<span class="block text-muted-foreground">{testedPort.connect.note}</span>{/if}
+        {/if}
       </p>
     {/if}
   </form>
@@ -527,6 +552,7 @@
               {#if certs}
                 <td class="px-3 py-3 text-[13px] whitespace-nowrap" data-testid="cert-cell">
                   {#if r.tls === "none" || !r.enabled}<span class="text-muted-foreground">-</span>
+                  {:else if r.tls === "passthrough"}<span class="text-muted-foreground" title="Passed through: the backend holds the certificate">the backend's</span>
                   {:else}
                     {#each r.hostnames ?? [] as h}
                       {@const c = served.get(h)}
@@ -715,7 +741,7 @@
       <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="label" for="r-kind">Kind</label>
-          <select id="r-kind" bind:value={form.kind} class="input" onchange={() => { if (form) form.tls = form.kind === "http" ? "auto" : "none"; }}>
+          <select id="r-kind" bind:value={form.kind} class="input" onchange={() => { if (form) { form.tls = form.kind === "http" ? "auto" : "none"; if (form.kind === "udp" && form.proxyProtocol === "v1") form.proxyProtocol = "off"; } }}>
             <option value="http">HTTP: by hostname</option>
             <option value="tcp">TCP: a port on the gateway</option>
             <option value="udp">UDP: a port on the gateway</option>
@@ -764,7 +790,10 @@
             <label class="label" for="r-tls">TLS</label>
             <select id="r-tls" bind:value={form.tls} class="input">
               <option value="none">None: plain TCP</option>
-              {#if form.tls !== "none"}<option value={form.tls}>{form.tls}</option>{/if}
+              <option value="passthrough">Passthrough: the backend ends TLS</option>
+              <option value="auto">Ended here: automatic certificate</option>
+              {#each certs?.uploaded ?? [] as c}<option value="certificate:{c.id}">Ended here: uploaded {c.name}</option>{/each}
+              {#if form.tls.startsWith("certificate:") && !certs?.uploaded.some((c) => `certificate:${c.id}` === form?.tls)}<option value={form.tls}>{form.tls}</option>{/if}
             </select>
           </div>
         {:else}
@@ -774,6 +803,27 @@
           </div>
         {/if}
       </div>
+      {#if form.kind === "tcp" && form.tls !== "none"}
+        <p class="text-[13px] text-muted-foreground -mt-1" data-testid="tls-note">
+          {#if form.tls === "passthrough"}The connection stays encrypted to the backend, which holds the certificate; the gateway picks the route by the SNI hostnames.
+          {:else}The gateway ends TLS and sends plain TCP to the backend.{#if form.tls === "auto"} Caddy gets the certificate over HTTP on port 80: the hostnames' DNS must point at the gateway.{/if}{/if}
+          {#if Number(form.listenPort) === 443}On 443, these hostnames are matched before HTTP routes; a hostname can't be on both.{/if}
+        </p>
+        {#if terminates(form.tls)}
+          <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={form.postgres} class="accent-[rgb(var(--brass))]" /> The backend is Postgres (clients ask for TLS first; the route takes its port alone)</label>
+        {/if}
+      {/if}
+      {#if form.kind !== "http"}
+        <div>
+          <label class="label" for="r-proxy">Visitor's address (PROXY protocol)</label>
+          <select id="r-proxy" bind:value={form.proxyProtocol} class="input">
+            <option value="off">Off: the backend sees the gateway's address</option>
+            {#if form.kind === "tcp"}<option value="v1">v1 (text)</option>{/if}
+            <option value="v2">v2 (binary)</option>
+          </select>
+          {#if form.proxyProtocol !== "off"}<p class="text-[13px] text-muted-foreground mt-1">Only for backends that expect it (nginx, HAProxy, Traefik, many mail and game servers): others read the header as garbage. Postgres, MySQL and Redis don't take it.</p>{/if}
+        </div>
+      {/if}
       {#if form.kind === "http"}
       <div>
         <label class="label" for="r-paths">Path prefixes (optional)</label>

@@ -212,6 +212,12 @@ export interface PortTest {
   route?: LBRoute;
   rule_hostname?: string;
   why: string;
+  // With connect: the backends dialed, and the TLS handshake through the gateway
+  connect?: {
+    backends?: { address: string; ok: boolean; error?: string; ms: number }[];
+    certificate?: ServedCertificate;
+    note?: string;
+  };
 }
 
 export interface LBPortStatus {
@@ -330,6 +336,8 @@ export interface LBCertificate {
 
 export interface ServedCertificate {
   hostname: string;
+  // The gateway port it was checked on: 443, or a tcp route's
+  port?: number;
   issuer?: string;
   names?: string[];
   not_before: string;
@@ -1261,7 +1269,7 @@ export const api = {
     remove: (id: number, dryRun = false): Promise<RoutePlan> =>
       request(`/routes/${id}${dryRun ? "?dry_run=true" : ""}`, json("DELETE")),
     test: (url: string, method = "GET"): Promise<RouteTest> => request("/routes/test", json("POST", { url, method })),
-    testPort: (url: string, sni = ""): Promise<PortTest> => request("/routes/test", json("POST", { url, sni })),
+    testPort: (url: string, sni = "", connect = false): Promise<PortTest> => request("/routes/test", json("POST", { url, sni, connect })),
     move: (hostname: string, to: "lb" | "npm", dry_run = false): Promise<HostnameMove> =>
       request("/routes/move", json("POST", { hostname, to, dry_run })),
   },

@@ -4,7 +4,10 @@
 # ACME CA (TestAgainstDocker): deploy, certificates, restarts, upgrade,
 # refused configs, revert, safe mode. Then the migration from NPM
 # (TestSideBySideAgainstDocker), with two whoami containers as NPM. Then
-# certificates and alerts (TestCertificatesAgainstDocker). Needs Docker and Go; touches nothing
+# certificates and alerts (TestCertificatesAgainstDocker). Then TLS for
+# tcp routes and the PROXY protocol (TestTCPTLSAgainstDocker), with a
+# Pebble that validates HTTP-01 for real (names resolved by
+# pebble-challtestsrv), Postgres and psql 18. Needs Docker and Go; touches nothing
 # but the containers, volumes and network it creates (all named lb-gw-*)
 # and the docktrine-lb:gw-* tags.
 #
@@ -16,6 +19,9 @@ here="$(cd "$(dirname "$0")" && pwd)"
 root="$(dirname "$here")"
 image="${1:-}"
 pebble=ghcr.io/letsencrypt/pebble:2.8.0
+challtestsrv=ghcr.io/letsencrypt/pebble-challtestsrv:2.8.0
+postgres=postgres:16-alpine
+psql=postgres:18-alpine
 whoami=traefik/whoami:v1.10.3
 busybox=busybox:1.37
 
@@ -25,7 +31,7 @@ net=$p-net
 bin="$root/dist/lb-gateway-test"
 
 cleanup() {
-	docker rm -f $p-lb $p-app $p-pebble $p-npm $p-npm-http >/dev/null 2>&1 || true
+	docker rm -f $p-lb $p-app $p-pebble $p-npm $p-npm-http $p-challtestsrv $p-postgres >/dev/null 2>&1 || true
 	docker volume rm $p-data $p-admin >/dev/null 2>&1 || true
 	docker network rm $net >/dev/null 2>&1 || true
 	docker rmi docktrine-lb:gw-b >/dev/null 2>&1 || true
@@ -66,6 +72,8 @@ docker run --rm -v $p-data:/data -v "$bin":/bin-test "$busybox" true
 docker cp $p-pebble:/test/certs/pebble.minica.pem "$bin/pebble.minica.pem"
 docker run --rm -v $p-data:/data -v "$bin":/bin-test:ro "$busybox" cp /bin-test/pebble.minica.pem /data/
 
+# DOCKTRINE_LB_TEST_ONLY=tcp-tls skips straight to the last phase
+if [ "${DOCKTRINE_LB_TEST_ONLY:-}" != tcp-tls ]; then
 docker run --rm --network $net --user 0 \
 	-v /var/run/docker.sock:/var/run/docker.sock \
 	-v $p-admin:/run/docktrine-lb \
@@ -74,3 +82,32 @@ docker run --rm --network $net --user 0 \
 	-e DOCKTRINE_LB_TEST_NETWORK=$net -e DOCKTRINE_LB_TEST_PREFIX=$p \
 	"$busybox" /bin-test/gateway.test -test.run 'TestAgainstDocker|TestSideBySideAgainstDocker|TestCertificatesAgainstDocker' -test.v ||
 	{ docker logs --tail 40 $p-lb >&2; exit 1; }
+fi
+
+# TLS for tcp routes: a Pebble that checks HTTP-01 on port 80 for real,
+# with challtestsrv answering every name with the load balancer's address
+# (the test sets it), and a fresh load balancer
+docker rm -f $p-lb $p-pebble >/dev/null 2>&1 || true
+docker volume rm $p-data $p-admin >/dev/null 2>&1 || true
+docker pull -q $challtestsrv >/dev/null
+docker pull -q $psql >/dev/null
+docker run -d --name $p-challtestsrv --network $net --network-alias challtestsrv "$challtestsrv" \
+	-defaultIPv6 "" -http01 "" -https01 "" -tlsalpn01 "" -doh "" >/dev/null
+cat >"$bin/pebble.json" <<'JSON'
+{"pebble": {"listenAddress": "0.0.0.0:14000", "managementListenAddress": "0.0.0.0:15000",
+  "certificate": "test/certs/localhost/cert.pem", "privateKey": "test/certs/localhost/key.pem",
+  "httpPort": 80, "tlsPort": 5001, "ocspResponderURL": "", "externalAccountBindingRequired": false}}
+JSON
+docker run -d --name $p-pebble --network $net --network-alias pebble -e PEBBLE_VA_NOSLEEP=1 \
+	-v "$bin/pebble.json":/pebble.json:ro "$pebble" -config /pebble.json -dnsserver challtestsrv:8053 >/dev/null
+docker run -d --name $p-postgres --network $net --network-alias postgres -e POSTGRES_PASSWORD=secret "$postgres" >/dev/null
+docker volume create $p-data >/dev/null
+docker run --rm -v $p-data:/data -v "$bin":/bin-test:ro "$busybox" cp /bin-test/pebble.minica.pem /data/
+docker run --rm --network $net --network-alias tester --user 0 \
+	-v /var/run/docker.sock:/var/run/docker.sock \
+	-v $p-admin:/run/docktrine-lb \
+	-v "$bin":/bin-test:ro \
+	-e DOCKTRINE_LB_TEST_IMAGE="$image" -e DOCKTRINE_LB_TEST_STRICT_PEBBLE=1 \
+	-e DOCKTRINE_LB_TEST_NETWORK=$net -e DOCKTRINE_LB_TEST_PREFIX=$p \
+	"$busybox" /bin-test/gateway.test -test.run 'TestTCPTLSAgainstDocker' -test.v ||
+	{ docker logs --tail 60 $p-lb >&2; docker logs --tail 20 $p-pebble >&2; exit 1; }

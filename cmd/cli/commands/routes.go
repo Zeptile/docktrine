@@ -25,10 +25,14 @@ var (
 		tcp, udp        int
 		allow, deny     []string
 		idleTimeout     time.Duration
+		proxyProtocol   string
+		postgres        bool
+		alpn            []string
 	}
-	routeTestMethod string
-	routeTestSNI    string
-	importApply     bool
+	routeTestMethod  string
+	routeTestSNI     string
+	routeTestConnect bool
+	importApply      bool
 )
 
 var routesCmd = &cobra.Command{
@@ -42,11 +46,14 @@ the routes.manage permission.
   docktrine routes add --host nas.example.com --backend 192.168.1.20:5000
   docktrine routes add --file route.json --dry-run    # see what would change
   docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --allow 203.0.113.0/24
+  docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --tls auto --host db.example.com --postgres
+  docktrine routes add --tcp 443 --to 10.88.0.17:443 --tls passthrough --host git.example.com
   docktrine routes add --udp 27015 --to 10.88.0.16:27015 --idle-timeout 2m
   docktrine routes disable tcp-5432                   # or enable
   docktrine routes rm nas.example.com
   docktrine routes test https://nas.example.com/photos
   docktrine routes test tcp://db.example.com:5432     # or udp://:27015
+  docktrine routes test tcp://db.example.com:5432 --connect   # dial it too
   docktrine routes import                             # preview NPM's proxy hosts
   docktrine routes import --apply                     # create them, disabled
   docktrine routes move nas.example.com lb            # NPM -> load balancer`,
@@ -66,12 +73,15 @@ func init() {
 	add.Flags().StringSliceVar(&routeAdd.backends, "backend", nil, "Backend host:port, repeatable")
 	add.Flags().StringSliceVar(&routeAdd.backends, "to", nil, "Same as --backend")
 	add.Flags().StringSliceVar(&routeAdd.paths, "path", nil, "Path prefix, repeatable; every path if left out")
-	add.Flags().StringVar(&routeAdd.tls, "tls", "", "auto, none or certificate:<id> (auto for HTTP; none for --tcp, which also takes passthrough)")
+	add.Flags().StringVar(&routeAdd.tls, "tls", "", "auto, none or certificate:<id> (auto for HTTP; none for --tcp, which also takes passthrough); with TLS, --tcp needs --host (SNI names)")
 	add.Flags().IntVar(&routeAdd.tcp, "tcp", 0, "A TCP route on this gateway port, instead of an HTTP route")
 	add.Flags().IntVar(&routeAdd.udp, "udp", 0, "A UDP route on this gateway port, instead of an HTTP route")
 	add.Flags().StringSliceVar(&routeAdd.allow, "allow", nil, "Only these client addresses or CIDRs, repeatable")
 	add.Flags().StringSliceVar(&routeAdd.deny, "deny", nil, "Refuse these client addresses or CIDRs, repeatable")
 	add.Flags().DurationVar(&routeAdd.idleTimeout, "idle-timeout", 0, "--udp: how long a client's session lasts with no packets (default 60s)")
+	add.Flags().StringVar(&routeAdd.proxyProtocol, "proxy-protocol", "", "--tcp/--udp: send the visitor's address to the backend: v1 (tcp) or v2; only for backends that expect it")
+	add.Flags().BoolVar(&routeAdd.postgres, "postgres", false, "--tcp with --tls auto|certificate:<id>: the backend is Postgres (clients ask for TLS in plain text first)")
+	add.Flags().StringSliceVar(&routeAdd.alpn, "alpn", nil, "--tcp ending TLS: protocols to offer (ALPN), repeatable")
 	add.Flags().BoolVar(&routeAdd.disabled, "disabled", false, "Create it disabled")
 	add.Flags().StringVarP(&routeAdd.file, "file", "f", "", "The route as JSON, for every option (see the API's /routes); with an id, replaces that route")
 	add.Flags().BoolVar(&routesDryRun, "dry-run", false, "Only say what would change")
@@ -93,6 +103,7 @@ func init() {
 	test := &cobra.Command{Use: "test <url>", Short: "Which route a URL (or tcp://host:port, udp://:port) would hit, and why", Args: cobra.ExactArgs(1), RunE: testRoute}
 	test.Flags().StringVarP(&routeTestMethod, "method", "X", "GET", "HTTP method")
 	test.Flags().StringVar(&routeTestSNI, "sni", "", "tcp: the TLS server name the client sends, when the host is an address")
+	test.Flags().BoolVar(&routeTestConnect, "connect", false, "tcp: also dial the backends and do the TLS handshake through the gateway")
 
 	imp := &cobra.Command{Use: "import", Short: "Preview NPM's proxy hosts as routes; --apply creates them, disabled", Args: cobra.NoArgs, RunE: importRoutes}
 	imp.Flags().BoolVar(&importApply, "apply", false, "Create the imported routes (disabled: move hostnames to enable them)")
@@ -140,10 +151,11 @@ type routeTest struct {
 	Route    *lb.Route `json:"route"`
 	Why      string    `json:"why"`
 	// tcp:// and udp://
-	Kind     string `json:"kind"`
-	Port     int    `json:"port"`
-	SNI      string `json:"sni"`
-	RuleHost string `json:"rule_hostname"`
+	Kind     string          `json:"kind"`
+	Port     int             `json:"port"`
+	SNI      string          `json:"sni"`
+	RuleHost string          `json:"rule_hostname"`
+	Connect  *lb.PortConnect `json:"connect"`
 }
 
 type importPlan struct {
@@ -268,6 +280,13 @@ func addRoute(cmd *cobra.Command, args []string) error {
 				return fmt.Errorf("--idle-timeout is for --udp routes")
 			}
 			r.Options.IdleTimeout = lb.Duration(routeAdd.idleTimeout)
+		}
+		if (routeAdd.proxyProtocol != "" || routeAdd.postgres || len(routeAdd.alpn) > 0) && r.Kind == lb.KindHTTP {
+			return fmt.Errorf("--proxy-protocol, --postgres and --alpn are for --tcp (and --udp for --proxy-protocol v2)")
+		}
+		r.Options.ProxyProtocol, r.Options.ALPN = routeAdd.proxyProtocol, routeAdd.alpn
+		if routeAdd.postgres {
+			r.Options.StartTLS = lb.StartTLSPostgres
 		}
 		if (r.Kind == lb.KindHTTP && len(routeAdd.hosts) == 0) || len(routeAdd.backends) == 0 {
 			return fmt.Errorf("give --host and --backend (or --tcp/--udp and --to), or --file")
@@ -418,7 +437,7 @@ func moveRoute(cmd *cobra.Command, args []string) error {
 
 func testRoute(cmd *cobra.Command, args []string) error {
 	var t routeTest
-	if err := apiJSON("POST", "/routes/test", map[string]any{"url": args[0], "method": routeTestMethod, "sni": routeTestSNI}, &t); err != nil {
+	if err := apiJSON("POST", "/routes/test", map[string]any{"url": args[0], "method": routeTestMethod, "sni": routeTestSNI, "connect": routeTestConnect}, &t); err != nil {
 		return err
 	}
 	if routesJSON {
@@ -439,6 +458,7 @@ func testRoute(cmd *cobra.Command, args []string) error {
 		}
 		fmt.Printf("%s %s route %q (%d, %s) -> %s\n", at, verb, t.Route.Name, t.Route.ID, t.Route.Source, routeTo(*t.Route))
 		fmt.Printf("  Because: %s\n", t.Why)
+		printConnect(t.Connect)
 		return nil
 	}
 	if !t.Matched {
@@ -452,6 +472,31 @@ func testRoute(cmd *cobra.Command, args []string) error {
 	fmt.Printf("%s%s -> route %q (%d, %s) -> %s\n", t.Hostname, t.Path, t.Route.Name, t.Route.ID, t.Route.Source, routeTo(*t.Route))
 	fmt.Printf("  Because: %s\n", t.Why)
 	return nil
+}
+
+// printConnect prints what routes test --connect found.
+func printConnect(c *lb.PortConnect) {
+	if c == nil {
+		return
+	}
+	for _, b := range c.Backends {
+		if b.OK {
+			fmt.Printf("  Backend %s: connected in %d ms\n", b.Address, b.Millis)
+		} else {
+			fmt.Printf("  Backend %s: %s\n", b.Address, b.Error)
+		}
+	}
+	if sc := c.Certificate; sc != nil {
+		if sc.Missing {
+			fmt.Printf("  TLS on port %d as %s: %s\n", sc.Port, sc.Hostname, sc.Error)
+		} else {
+			fmt.Printf("  TLS on port %d as %s: %s, issued by %s, until %s\n", sc.Port, sc.Hostname,
+				strings.Join(sc.Names, " "), sc.Issuer, sc.NotAfter.Format(time.DateOnly))
+		}
+	}
+	if c.Note != "" {
+		fmt.Printf("  %s\n", c.Note)
+	}
 }
 
 func importRoutes(cmd *cobra.Command, args []string) error {
