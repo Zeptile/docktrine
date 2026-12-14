@@ -590,10 +590,63 @@ databases), replicas and the scheduler's use of intermittent nodes
   - **For step 9:** the node pass (re-push node configs) is still
     missing, and with it gateway rotation; MTU in `set_member`.
 
-- [ ] **9. Installs, upgrades and the prd1-tor runbook.** Fresh installs
+- [x] **9. Installs, upgrades and the prd1-tor runbook.** Fresh installs
   can create the network; an upgrade leaves it off. Write and rehearse,
   locally, the runbook for turning it on at prd1-tor and moving its nodes
   over one at a time, each with a check and a way back. Measure latency and
   throughput to a node over WireGuard against the SSH tunnel. Docs on how to
   use it in `docs/`. Don't touch prd1-tor: the move runs later, with the
   user.
+
+  Notes (step 9):
+  - **Fresh installs:** `install-server.sh --wireguard-endpoint NAME`
+    (implies `--wireguard`, so the UDP port is opened) writes
+    `DOCKTRINE_NETWORK_ENDPOINT`, `_PORT`, `_CIDR` to `.env`; plain
+    `--wireguard` asks for the name on a TTY, else only opens the port as
+    before. Docktrine reads them like `DOCKTRINE_ROUTER`, but "first start"
+    is a `docktrine_meta` key, `network_seeded` (new helpers in
+    `internal/database/meta.go`), set once the network is on or found on:
+    `hub.SeedFromEnv` + `Manager.Seed` (`internal/wgnet/hub/seed.go`),
+    retried every minute while `Enable` fails, given up on a CIDR clash
+    (until the next start). So a network turned off later stays off. The
+    installer waits for `wg0` in `docktrine-wg` (`wait_wg`). **Upgrades**
+    never write `.env`, and the installer now warns that `--wireguard*`
+    is ignored on one. Design's Firewall section, `docs/server.md` and
+    `deploy/README.md` updated.
+  - **Guard added:** the gateway's own machine added as an SSH node
+    (prd1-tor might be): `network join` found the hub's `docktrine-wg`
+    and, on the duplicate-key failure, would have run `down` on it. Now
+    `MoveNode` asks a running agent's key first and refuses with
+    `ErrGatewayNode` (409) before touching anything (`TestMoveRefusesGateway`).
+  - **Runbook:** `docs/roadmap/wireguard-prd1-tor.md` (survey, upgrade,
+    enable, one node at a time, afterwards, rehearsal output). Linked from
+    the design's build order. **How-to:** `docs/network.md` grew "Turning
+    it on", "Joining nodes" (with retiring tunnels and public SSH) and
+    "Performance".
+  - **Tested for real** (three privileged `docker:dind`: gateway, nodes A
+    and B; images built here with fake tags v0.2.98/v0.2.99): a fresh
+    install with `--wireguard-endpoint 172.31.90.10` came up with `wg0`
+    and both members, `network disable` + `docker compose restart` stayed
+    off. Then the runbook: v0.2.98 installed without the network, node A
+    joined the old way, app deployed; `--upgrade v0.2.99
+    --wireguard-endpoint …` warned and left it off (no agent); enable
+    0.29 s; move node A 0.76 s, Docker API over the tunnel 26–35 ms, app
+    200 at the private ingress; leave 0.36 s and join again; the gateway
+    as an SSH node refused in 0.14 s with the hub untouched; node B joined
+    over the network in 7 s; node A's public SSH dropped → API still 200,
+    `leave` refused after 1m35s. Benchmark numbers are in `docs/network.md`.
+  - **Not tested:** the installer's interactive WireGuard question (no TTY
+    in the test; the validator and flag parsing were checked by hand).
+    The tunnel-ingress move wasn't repeated (step 6 tested it; no API sets
+    `ingress_host` by hand).
+  - **Traps:** right after `enable` or a move, status says `joining` for
+    up to 30 s although the handshake is done: the loop reads handshakes
+    back every 30 s. `netem` limits WireGuard throughput per packet (its
+    UDP isn't GSO-batched; the public path with GSO off got the same 54
+    MiB/s), and its default 1000-packet queue drops WireGuard first: raise
+    `limit` and don't read throughput from it. In dind, use the gateway's
+    IP as endpoint or `extra_hosts` in the compose file: Docktrine's
+    container can't resolve test names otherwise.
+  - **Still missing** (from step 8): the node pass that re-pushes node
+    configs, so the gateway's key can't rotate yet; MTU in `set_member`.
+    The runbook warns that arm64 nodes need the arm64 `docktrine-wg`.

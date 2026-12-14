@@ -12,6 +12,123 @@ or down for a node marked intermittent (no alert), **joining** before the
 first handshake. A gateway whose agent stops or refuses its config raises
 `network-hub`. Both alerts resolve by themselves.
 
+## Turning it on
+
+You need a DNS name that points at the gateway (the machine Docktrine runs
+on), e.g. `wg.example.com`. Nodes dial in to it on UDP 51820, so it can't
+be a name behind a proxy that carries only HTTP, such as Cloudflare's
+orange cloud: make it a plain A record. If the gateway's address changes,
+change the record; nodes follow it within a few minutes.
+
+**A new install:** give the installer the name.
+
+```sh
+curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install.sh |
+  sudo bash -s -- --wireguard-endpoint wg.example.com
+```
+
+It opens UDP 51820 in ufw or firewalld, writes `DOCKTRINE_NETWORK_ENDPOINT`
+to `.env`, and Docktrine turns the network on at its first start
+(`--wireguard-port` for another port). That setting is read once: turned
+off later, the network stays off. `--wireguard` alone opens the port and
+asks for the name, or leaves the network for later.
+
+**An existing install:** upgrading never turns the network on. When you
+want it, on the gateway:
+
+```sh
+sudo ufw allow 51820/udp          # or: firewall-cmd --permanent --add-port=51820/udp && firewall-cmd --reload
+docktrine network enable --endpoint wg.example.com
+docktrine network status          # gateway up, in sync
+```
+
+A firewall in front of the machine (your cloud provider's) must let UDP
+51820 in too; the first node's join says so when it gets no handshake.
+`--cidr` picks another private range when `10.88.0.0/16` is taken where
+the gateway or a node is (Docktrine checks and refuses a clash). `network
+disable` turns it off again, once no node is on it.
+
+The gateway's kernel needs WireGuard (Linux 5.6 or later has it). Nodes
+without it fall back to wireguard-go, which needs `/dev/net/tun`.
+
+## Joining nodes
+
+- **A new machine:** **Nodes → Add node** (or `docktrine nodes join`)
+  gives a command to run on it. While the network is on, the node joins
+  over it: it dials out to the gateway, opens no port at all, and
+  Docktrine reaches its SSH and Docker, and the load balancer its apps,
+  at its private address. `--network=false` joins it the old way.
+- **A node Docktrine already reaches over SSH:** `docktrine network join
+  <node>` (or **Move to the network** on Nodes). Docktrine starts the agent
+  on it, waits for a handshake, checks SSH, Docker and the ingress over the
+  tunnel, and only then switches the node's SSH and its apps' routes to
+  the private address. If a check fails, everything goes back and the
+  error says which one. Nothing on the node restarts except its ingress
+  when it listened on given addresses only (an SSH tunnel's `127.0.0.1`),
+  which then listens on the private address too.
+- **The way back:** `docktrine network leave <node>` checks the old
+  address first, then puts SSH, the ingress and the routes back as they
+  were and takes the agent off the node. A node that joined over the
+  network has no old address: remove it instead (`docktrine nodes
+  remove`).
+
+The gateway's own machine is the network's hub: it can't join as a node
+too (if you added it as an SSH node, `network join` refuses it). A `local`
+node (Docktrine's Docker socket) needs no network.
+
+### Once a node has run on it for a while
+
+Docktrine doesn't close what the node used before, so the way back keeps
+working. When you no longer need it:
+
+- **An SSH tunnel to the node's ingress** (`ssh -L` on the gateway, from
+  before the network): stop it and remove its service. Routes stopped using
+  it when the node moved.
+- **The node's public SSH:** Docktrine now comes over the tunnel, from
+  `10.88.0.2` only. Close port 22 to the outside (e.g. `ufw delete allow
+  22/tcp`), keeping a way in of your own (your provider's console, or SSH
+  over another path). After that, `network leave` fails its first check
+  (the old address doesn't answer) and leaves the node on the network.
+- **The ingress's public port:** a node that moved still publishes it where
+  it did before. Reinstalling the ingress (`docktrine nodes ingress <node>
+  --port <port>`) publishes it on the private address only; it restarts
+  Traefik, so every app on the node blinks.
+
+### Performance
+
+From the gateway to an app behind a node's ingress (nginx, measured
+2026-12-14 on an Apple M1 Max, arm64, with
+[oha](https://github.com/hatoo/oha) and curl; two runs agreed within a few
+percent):
+
+| | SSH tunnel | WireGuard | Public address |
+| --- | --- | --- | --- |
+| Request, connection kept alive (p50 / p99) | 0.50 / 3.5 ms | 0.53 / 3.5 ms | 0.29 / 1.8 ms |
+| Request on a new connection (p50) | 1.11 ms | 0.82 ms | 0.50 ms |
+| Download, one stream | 738 MiB/s | 445 MiB/s | 868 MiB/s |
+| With 20 ms between them: request kept alive (p50) | 22.3 ms | 21.9 ms | 21.5 ms |
+| With 20 ms: request on a new connection (p50) | 44.7 ms | 43.2 ms | 42.6 ms |
+| With 20 ms: download, one stream | 88 MiB/s | (see below) | 127 MiB/s |
+
+Docktrine's own calls to a node's Docker (listing its containers, 30 in a
+row): 27 to 28 ms median over WireGuard, 22 ms over SSH directly.
+
+Requests cost the same either way. A new connection is quicker over
+WireGuard, which has no SSH channel to open. Between containers on one
+machine the SSH tunnel moved bulk data faster; either is far more than a
+gateway's link. Over a real link, one SSH connection is capped by its
+window, about 2 MB per round trip (88 MiB/s measured at 20 ms; by the same
+sum about 20 MB/s at 100 ms), and WireGuard has no such cap. The 20 ms runs added the delay with Linux's `netem`,
+which costs per packet: WireGuard's unbatched packets got 50 MiB/s through
+it, and so did the public path with batching (GSO) turned off, so that row
+measures `netem`, not WireGuard. Measure a real link with a large file
+through both paths.
+
+WireGuard runs in the kernel on the gateway and the nodes, so the load
+balancer's traffic to apps costs little. Docktrine's own traffic (SSH to
+nodes, Docker's API) goes through WireGuard in its own process, which is
+slower but small: deploys and logs, not your users' requests.
+
 ## Rotating a node's key
 
 Each member makes its own key; Docktrine only ever sees public keys.

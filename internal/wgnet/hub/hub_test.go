@@ -270,3 +270,73 @@ func TestEnableUndoes(t *testing.T) {
 		t.Errorf("no socket: %v", err)
 	}
 }
+
+func TestSeed(t *testing.T) {
+	t.Setenv("DOCKTRINE_NETWORK_ENDPOINT", "")
+	if _, ok, err := SeedFromEnv(); ok || err != nil {
+		t.Errorf("no endpoint: %v %v", ok, err)
+	}
+	t.Setenv("DOCKTRINE_NETWORK_ENDPOINT", "wg.example.com")
+	t.Setenv("DOCKTRINE_NETWORK_PORT", "nope")
+	if _, _, err := SeedFromEnv(); err == nil {
+		t.Error("a bad port was taken")
+	}
+	t.Setenv("DOCKTRINE_NETWORK_PORT", "51999")
+	t.Setenv("DOCKTRINE_NETWORK_CIDR", "8.8.0.0/16")
+	if _, _, err := SeedFromEnv(); err == nil {
+		t.Error("a public CIDR was taken")
+	}
+	t.Setenv("DOCKTRINE_NETWORK_CIDR", "")
+	n, ok, err := SeedFromEnv()
+	if !ok || err != nil || n.ListenPort != 51999 || n.Endpoint != "wg.example.com" {
+		t.Fatalf("seed: %+v %v %v", n, ok, err)
+	}
+
+	m, db, agent := setup(t)
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// The agent can't start at first: tried again
+	agent.overlaps = []string{"10.88.0.0/24 dev br-x"}
+	m.Seed(ctx, n, time.Millisecond)
+	if got, _ := db.GetNetwork(); got != nil {
+		t.Fatalf("on despite a clash: %+v", got)
+	}
+	if seeded, _ := db.NetworkSeeded(); seeded {
+		t.Fatal("a clash marked it seeded")
+	}
+	agent.overlaps = nil
+
+	m.Seed(ctx, n, time.Millisecond)
+	got, _ := db.GetNetwork()
+	if got == nil || got.ListenPort != 51999 || got.Endpoint != "wg.example.com" {
+		t.Fatalf("not on: %+v", got)
+	}
+	if seeded, _ := db.NetworkSeeded(); !seeded {
+		t.Fatal("not marked seeded")
+	}
+
+	// Turned off by hand: the next start leaves it off
+	if err := m.Disable(ctx); err != nil {
+		t.Fatal(err)
+	}
+	m.Seed(ctx, n, time.Millisecond)
+	if got, _ := db.GetNetwork(); got != nil {
+		t.Errorf("seeded again after being turned off: %+v", got)
+	}
+}
+
+func TestSeedFindsNetworkOn(t *testing.T) {
+	m, db, _ := setup(t)
+	ctx := context.Background()
+	if _, err := m.Enable(ctx, wgnet.Network{Endpoint: "wg.example.com"}); err != nil {
+		t.Fatal(err)
+	}
+	m.Seed(ctx, wgnet.Network{Endpoint: "other.example.com"}, time.Millisecond)
+	if got, _ := db.GetNetwork(); got.Endpoint != "wg.example.com" {
+		t.Errorf("changed: %+v", got)
+	}
+	if seeded, _ := db.NetworkSeeded(); !seeded {
+		t.Error("not marked seeded")
+	}
+}
