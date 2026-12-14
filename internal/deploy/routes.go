@@ -372,6 +372,8 @@ type PortTestResult struct {
 	// The hostname the SNI matched
 	RuleHost string `json:"rule_hostname,omitempty"`
 	Why      string `json:"why"`
+	// With connect: the backends dialed, and the TLS handshake
+	Connect *lb.PortConnect `json:"connect,omitempty"`
 }
 
 // IsPortURL reports whether a test URL is tcp:// or udp://.

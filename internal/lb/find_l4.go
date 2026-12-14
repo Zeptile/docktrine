@@ -91,3 +91,23 @@ func FindL4(routes []Route, kind string, port int, sni string, s Settings) L4Mat
 	}
 	return L4Match{Route: f.r, Hostname: f.host, Why: why}
 }
+
+// PortConnect is what testing a tcp route with connect found: each backend
+// dialed from Docktrine, and for a route with TLS, the handshake through
+// the gateway's port. It doesn't prove the gateway's firewall, since it
+// doesn't come from outside.
+type PortConnect struct {
+	Backends []BackendDial `json:"backends,omitempty"`
+	// The certificate a client gets through the gateway: the load
+	// balancer's when it ends TLS, the backend's when it passes it through
+	Certificate *ServedCertificate `json:"certificate,omitempty"`
+	Note        string             `json:"note,omitempty"`
+}
+
+// BackendDial is one backend's TCP connect.
+type BackendDial struct {
+	Address string `json:"address"`
+	OK      bool   `json:"ok"`
+	Error   string `json:"error,omitempty"`
+	Millis  int64  `json:"ms"`
+}

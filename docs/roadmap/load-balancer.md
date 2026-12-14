@@ -1439,19 +1439,20 @@ Built in step 3, with what the design above left open:
 - **Termination** (`auto` or `certificate:<id>`): Caddy's `tls` handler with
   a connection policy for the route, then the proxy, so the backend gets
   plain TCP. `auto` names are added to the TLS app's managed certificates,
-  and Caddy gets them by HTTP-01 on 80: the HTTP server should answer
-  challenges for every name Caddy manages, NPM behind or not (not tried in
-  the spike, which used Caddy's internal CA; step 5 checks it with
-  Pebble). Uploaded certificates are picked by tag, as for HTTP. A port with
+  and Caddy gets them by HTTP-01 on 80: the HTTP server answers challenges
+  for every name Caddy manages, NPM behind or not (step 5 checked it
+  against a Pebble that validates for real, a name only a Postgres route
+  has, with NPM behind). Uploaded certificates are picked by tag, as for HTTP. A port with
   one terminating route sets `default_sni` to its first hostname, so
   clients that connect by IP (no SNI) still get a certificate.
 - **Postgres** (`starttls: postgres`): a route matching `postgres` runs
   `postgres_tls` (it answers the `SSLRequest`), then `tls`, then the
   proxy; a second route matching `tls` takes direct TLS from PostgreSQL 17+
-  clients (`sslnegotiation=direct`). Tested with psql 18 against
-  Postgres 16 behind the gateway. Whether several Postgres routes can
-  share a port by SNI after `postgres_tls` is for step 5 to find out; until
-  then a Postgres route takes its port alone. MySQL's and SMTP's in-band
+  clients (`sslnegotiation=direct`). Tested with psql 18 (`sslmode=verify-full`, both
+  `sslnegotiation` modes) against Postgres 16 behind the gateway. A
+  Postgres route takes its port alone: sharing one by SNI after
+  `postgres_tls` would need a `subroute` handler per SNI, and wasn't
+  built (step 5 left it; a second database gets a second port). MySQL's and SMTP's in-band
   TLS aren't supported: their routes use `none` or `passthrough`.
 - **Passthrough:** matched on the `tls` SNI, proxied still encrypted. The
   backend holds the certificate.
@@ -1470,7 +1471,11 @@ Built in step 3, with what the design above left open:
   wildcard, then `priority`.
 - Certificates for TCP hostnames are checked like HTTP ones (expiry by
   connecting, `cert-expiry`, `cert-missing`), dialing the route's port
-  (with an `SSLRequest` first for Postgres).
+  (with an `SSLRequest` and ALPN `postgresql` first for Postgres). Only
+  routes that end TLS: a passed-through certificate is the backend's. A
+  hostname on an HTTP route and a TCP route is checked once, on 443; a
+  route on a taken port isn't loaded, so it isn't checked (`lb-port-taken`
+  says why). A failed handshake counts as missing.
 
 #### UDP
 
@@ -1640,9 +1645,11 @@ environments:
   above, with `?dry_run=true` listing ports to open and close and
   certificates to get. `/api/routes/test` also takes `tcp://host:port` and
   `udp://:port` (with `sni` for TCP): which route, and why. With
-  `connect=true` it also dials the backend from the gateway (TCP connect,
-  the TLS handshake for terminating routes); it can't prove the gateway's
-  firewall, since it doesn't come from outside. `lb_settings` gains
+  `connect=true` (TCP) it also dials each backend from Docktrine, and for
+  a route with TLS does the handshake through the gateway's port, returning
+  the certificate a client gets (the load balancer's when it ends TLS, the
+  backend's when passed through; none while the load balancer is off); it
+  can't prove the gateway's firewall, since it doesn't come from outside. `lb_settings` gains
   `app_ports`. `/api/lb/status` lists each port: route, firewall state
   (open, failed, unmanaged) and whether something else holds it.
 - **CLI:** `docktrine routes add NAME --tcp 5432 --to 10.88.0.16:5432

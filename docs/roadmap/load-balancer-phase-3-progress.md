@@ -316,12 +316,69 @@ re-pushing node configs), which are WireGuard work.
     and `api.ts` so far). `docs/swagger.*` still not regenerated (no
     `swag` here).
 
-- [ ] **5. TLS for TCP, and the PROXY protocol.** Termination with an
+- [x] **5. TLS for TCP, and the PROXY protocol.** Termination with an
   automatic or uploaded certificate, passthrough by SNI (on 443 next to
   HTTP routes and the NPM fall-through, if the design allows it, and on
   other ports), certificate checks and alerts for TCP hostnames, and the
   PROXY protocol per route. Tested with Postgres behind termination and a
   TLS service passed through.
+
+  Notes:
+  - **What changed:** rendering was already step 2's, so this step is the
+    checks and the surfaces. `lb.CertTargets` (replaces
+    `ServedHostnames`): HTTP hostnames on 443, then terminating tcp
+    routes' on their own port, skipping taken ports. `CheckCertificates`
+    dials each target through `gateway.HandshakeLeaf` (an `SSLRequest`
+    and ALPN `postgresql` first for Postgres) at `Manager.PortAddress`
+    (`TLSAddress`'s host, the route's port); `ServedCertificate.Port`.
+    `Manager.Connect` (gateway/connect.go) backs `connect` on `POST
+    /api/routes/test`, `routes test --connect` and MCP `test_route`:
+    each backend dialed from Docktrine, then the handshake through the
+    gateway (`lb.PortConnect` in `PortTestResult.Connect`). CLI `routes
+    add` gained `--proxy-protocol`, `--postgres`, `--alpn` (`--tls
+    passthrough|auto|certificate:<id>` with `--host` already worked). The
+    Routes form: TCP TLS modes (none, passthrough, automatic, uploaded),
+    a Postgres box when TLS ends here, the PROXY protocol select (no v1
+    for UDP), notes for HTTP-01 and 443; passthrough routes' certificate
+    column says "the backend's"; a Connect box in Test a URL for
+    `tcp://`. `set_route`'s MCP text explains the TLS modes and PROXY.
+  - **Decisions:** passthrough hostnames aren't certificate-checked (the
+    backend's certificate isn't ours to alert on), but `connect` shows it.
+    A hostname on an HTTP and a TCP route is checked once, on 443. A
+    failed TCP handshake counts as missing (same `cert-missing` grace).
+    `connect` skips the handshake while the load balancer is off and says
+    so. Postgres routes still take their port alone: sharing by SNI after
+    `postgres_tls` needs a `subroute` per SNI; not built, design says so.
+    No ALPN field in the form (API/CLI only; Postgres sets its own).
+  - **Tested for real:** `lb/test-gateway.sh` has a new last phase,
+    `TestTCPTLSAgainstDocker` (`DOCKTRINE_LB_TEST_ONLY=tcp-tls` runs only
+    it): a strict Pebble (no `VA_ALWAYS_VALID`, `httpPort` 80) resolving
+    names through `pebble-challtestsrv` set to the load balancer's
+    address, NPM behind, Postgres 16. psql 18 `sslmode=verify-full` by
+    `SSLRequest` and by `sslnegotiation=direct` through the gateway with a
+    Pebble certificate got over HTTP-01 for a name only the tcp route has
+    (asserted in Caddy's log); passthrough by SNI on 443 next to an HTTP
+    route and NPM's fall-through; on 7443 passthrough next to an uploaded
+    certificate ending TLS with PROXY v1, unknown SNI closed; PROXY v2 on
+    7002 (backend saw the test container's address); the check read
+    `db.example.test` on 5432 and `b.example.test` on 7443 and opened
+    `cert-expiry` for the expiring upload; `Connect` dialed Postgres and a
+    closed port. The whole script passes. CLI, MCP and the form against a
+    throwaway API; Playwright, 19 checks, no console errors.
+  - **Traps:**
+    - Pebble's `-dnsserver` takes `challtestsrv:8053` by name; give
+      challtestsrv `-defaultIPv6 ""` or Pebble tries `::1`. The test sets
+      the A answer with `/set-default-ipv4` once the load balancer is up.
+    - The test container needs `--network-alias tester` for backends.
+    - Playwright: sign in through the form (the API key in localStorage
+      isn't enough; 401), and fetch with `X-API-Key`. There's a "Check
+      now" button, so use `exact: true` for "Check". The cached browser
+      is `chromium_headless_shell-1255/chrome-headless-shell-linux-arm64`.
+  - **For later steps:** step 6's generated routes can use every TLS mode
+    and `proxy_protocol` as is. Step 7: the "expose a database" playbook
+    can use `routes test --connect` and `lb status`; `docs/routes.md`
+    should say passthrough certificates aren't checked, and one Postgres
+    route per port. `docs/swagger.*` still not regenerated (no `swag`).
 
 - [ ] **6. Apps' TCP and UDP routes.** `docktrine.yaml` as designed:
   deploys write their TCP and UDP routes (generated, to the node's
