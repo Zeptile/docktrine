@@ -141,6 +141,10 @@ type Manager struct {
 	// Nodes joining, moving and leaving, one at a time (see nodes.go)
 	nodeMu sync.Mutex
 	self   Self
+	// The nodes' ingresses and the routes to them (deploy.Deployer)
+	ingress Ingress
+	// What watchIngresses last saw of each node, by member; the loop's own
+	ingressSeen map[int64]ingressSeen
 	// Fakes for tests; nil: the node's Docker, Docktrine's known_hosts
 	connectNode func(*database.Server) (NodeAgent, error)
 	trustKeys   func(host string, port int, keys []string) error
@@ -155,7 +159,7 @@ func New(db *database.DB, opts Options, runtime Runtime) *Manager {
 	if opts.Interval <= 0 {
 		opts.Interval = 30 * time.Second
 	}
-	return &Manager{db: db, opts: opts, runtime: runtime, wake: make(chan struct{}, 1)}
+	return &Manager{db: db, opts: opts, runtime: runtime, wake: make(chan struct{}, 1), ingressSeen: map[int64]ingressSeen{}}
 }
 
 // SetEncrypt gives the manager what encrypts Docktrine's private key.
@@ -192,6 +196,8 @@ func (m *Manager) Run(ctx context.Context) {
 		if err := m.Reconcile(ctx); err != nil && ctx.Err() == nil {
 			logger.Warn("WireGuard: " + err.Error())
 			wait = min(wait, 10*time.Second)
+		} else {
+			m.watchIngresses(ctx)
 		}
 		t := time.NewTimer(wait)
 		select {

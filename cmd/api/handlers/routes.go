@@ -168,6 +168,13 @@ func (h *Handler) SaveRoute(c *fiber.Ctx) error {
 			r.Enabled = true
 		}
 	}
+	// Machines on the WireGuard network aren't public: routing to them
+	// takes network.route on top of routes.manage
+	if backend, err := h.deployer.RouteOnNetwork(c.UserContext(), r); err != nil {
+		return routeError(c, err)
+	} else if backend != "" && !middleware.GetPrincipal(c).CanGlobally(access.NetworkRoute) {
+		return c.Status(403).JSON(fiber.Map{"error": fmt.Sprintf("backend %s is on the WireGuard network: routing to it needs the network.route permission", backend)})
+	}
 	plan, err := h.deployer.SaveRoute(c.UserContext(), &r, c.QueryBool("dry_run"))
 	if err != nil {
 		return routeError(c, err)

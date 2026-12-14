@@ -56,13 +56,16 @@ func init() {
 	join := &cobra.Command{Use: "join <node>", Short: "Move a node Docktrine reaches over SSH onto the network", Args: cobra.ExactArgs(1),
 		Long: `Starts docktrine-wg on the node over its current connection, gives it an
 address, checks SSH and Docker over the tunnel, then points the node at its
-private address. If any check fails, everything is undone. Its ingress and
-public SSH stay as they are; "docktrine network leave" moves it back.`,
+private address. Its ingress follows: it listens on the private address too
+(an SSH tunnel to it keeps working), the gateway checks it answers there,
+and its apps' routes go through the network. If any check fails, everything
+is undone. Its public SSH stays as it is; "docktrine network leave" moves
+it back.`,
 		RunE: joinNetwork}
 
 	leave := &cobra.Command{Use: "leave <node>", Short: "Move a node back to the address it had before it joined", Args: cobra.ExactArgs(1),
-		Long: `Checks SSH at the node's old address, switches back to it, then removes the
-node's peer from the gateway and docktrine-wg from the node. A node that
+		Long: `Checks SSH at the node's old address, puts its ingress and its apps' routes
+back where they were, switches back to it, then removes the node's peer from the gateway and docktrine-wg from the node. A node that
 joined over the network has no old address: remove it with "docktrine nodes remove".`,
 		RunE: leaveNetwork}
 	leave.Flags().BoolVarP(&networkYes, "yes", "y", false, "Don't ask")

@@ -8,12 +8,14 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"net/netip"
 	"net/url"
 	"strconv"
 	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/wgnet"
@@ -320,6 +322,9 @@ type movedFrom struct {
 	Host        string `json:"host"`
 	IngressHost string `json:"ingress_host"`
 	IngressPort int    `json:"ingress_port"`
+	// Where the ingress listened ("" for every address) when moving
+	// restarted it; nil: it wasn't
+	IngressBind *string `json:"ingress_bind,omitempty"`
 }
 
 // MoveNode moves a node Docktrine reaches over SSH onto the network: it
@@ -328,8 +333,8 @@ type movedFrom struct {
 // points the node's host at its private address. Any failure undoes the
 // steps before it. progress is told each step.
 //
-// The ingress stays where it is: moving it to the private address is part
-// of routes over the network.
+// Then its ingress moves to the private address too (moveIngress), so the
+// load balancer reaches it through the tunnel.
 func (m *Manager) MoveNode(ctx context.Context, s *database.Server, progress func(string)) (*database.Server, error) {
 	m.nodeMu.Lock()
 	defer m.nodeMu.Unlock()
@@ -403,8 +408,22 @@ func (m *Manager) MoveNode(ctx context.Context, s *database.Server, progress fun
 		return nil, fmt.Errorf("reading %s's SSH host keys: %w", s.Name, err)
 	}
 
+	// How its ingress listens, for the way back
+	var binding *deploy.IngressBinding
+	if m.ingress != nil {
+		if binding, err = m.ingress.GetIngressBinding(ctx, s); err != nil {
+			removeAgent()
+			return nil, fmt.Errorf("reading %s's ingress: %w", s.Name, err)
+		}
+	}
+
 	// 2. Its address, its peer on the gateway, its config
-	from, _ := json.Marshal(movedFrom{Host: s.Host, IngressHost: s.IngressHost, IngressPort: s.IngressPort})
+	mf := movedFrom{Host: s.Host, IngressHost: s.IngressHost, IngressPort: s.IngressPort}
+	if binding != nil && binding.Port != 0 && (!binding.Everywhere() || !binding.Trusts(wgnet.At(mustPrefix(n.CIDR), wgnet.GatewayOffset).String())) {
+		bind := binding.Bind()
+		mf.IngressBind = &bind
+	}
+	from, _ := json.Marshal(mf)
 	member, config, err := m.addNode(ctx, s, st.PublicKey, string(from), hostKeys)
 	if err != nil {
 		removeAgent()
@@ -447,8 +466,29 @@ func (m *Manager) MoveNode(ctx context.Context, s *database.Server, progress fun
 		return nil, err
 	}
 	progress(fmt.Sprintf("%s is reached at %s", s.Name, moved.Host))
+
+	// 5. The ingress switches over
+	if binding != nil && binding.Port != 0 {
+		switched, _, err := m.moveIngress(ctx, &moved, member, agent, binding, progress)
+		if err != nil {
+			if e := m.db.UpdateServer(s); e != nil {
+				logger.Warn("WireGuard: " + s.Name + ": " + e.Error())
+			}
+			undo()
+			return nil, err
+		}
+		moved = *switched
+		progress(fmt.Sprintf("The load balancer reaches %s at %s:%d", s.Name, moved.IngressHost, moved.IngressPort))
+	} else if m.ingress != nil {
+		progress(s.Name + " has no ingress, so it stays as it is (install it with docktrine nodes ingress)")
+	}
 	logger.Info(fmt.Sprintf("WireGuard: %s moved onto the network (%s, was %s)", s.Name, moved.Host, s.Host))
 	return &moved, nil
+}
+
+func mustPrefix(cidr string) netip.Prefix {
+	p, _ := wgnet.ParseCIDR(cidr)
+	return p
 }
 
 func (m *Manager) applyNode(ctx context.Context, agent NodeAgent, member *wgnet.Member, config *wgnet.Config) error {
@@ -522,12 +562,19 @@ func (m *Manager) LeaveNode(ctx context.Context, s *database.Server, progress fu
 	}
 	defer agent.Close()
 
-	// 2. Switch back, then take it off the network
-	if err := m.db.UpdateServer(&back); err != nil {
+	// 2. The ingress and its routes go back, then SSH, then it leaves the
+	// network. Leaving first, so the ingress no longer counts it a member
+	if err := m.db.SetNetworkMemberStatus(member.ID, wgnet.StatusLeaving); err != nil {
 		return nil, err
 	}
-	if err := m.db.SetNetworkMemberStatus(member.ID, wgnet.StatusLeaving); err != nil {
-		logger.Warn("WireGuard: " + err.Error())
+	if err := m.leaveIngress(ctx, s, member, from, progress); err != nil {
+		if e := m.db.SetNetworkMemberStatus(member.ID, wgnet.StatusUp); e != nil {
+			logger.Warn("WireGuard: " + e.Error())
+		}
+		return nil, fmt.Errorf("%w; %s stays on the network", err, s.Name)
+	}
+	if err := m.db.UpdateServer(&back); err != nil {
+		return nil, err
 	}
 	progress("Removing " + s.Name + " from the network")
 	m.removeMember(ctx, member, t.Port)

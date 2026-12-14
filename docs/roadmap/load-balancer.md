@@ -401,7 +401,8 @@ each hop:
   `DOCKTRINE_PUBLIC_IP`; and `DOCKTRINE_GATEWAY_IPS` (the gateway's
   addresses as nodes see them, its WireGuard address in phase 2), or every
   private range while that isn't set, since joined nodes are reached at
-  their LAN or Tailscale address from one Docktrine doesn't know. Visitors
+  their LAN or Tailscale address from one Docktrine doesn't know; on the
+  WireGuard network, the gateway's address there (`.1`), always. Visitors
   on the internet can't fake their address any more; something already on
   the node (a container reaching the published port) still can. A Traefik
   update is a container swap that Docktrine already knows how to do, and
@@ -892,7 +893,9 @@ volume Docktrine owns.
   handshakes, endpoints, traffic), `down` (removes the interface, the
   chains and the saved config, keeps the key), `overlaps <cidr>` (the
   host's routes the CIDR would clash with, for `network enable` and the
-  join), and from step 8 `rotate` and `rotate --commit`. The agent's Go
+  join), `probe <host:port>` (the HTTP status an address answers with,
+  from the host's network: on the gateway, the load balancer's path to a
+  node's ingress, from `.1`), and from step 8 `rotate` and `rotate --commit`. The agent's Go
   code is in `wg/` and imports `internal/wgnet`'s `Config`, so the image
   builds from the repository's root (`-f wg/Dockerfile`).
 - **The agent keeps its own config applied:** it saves what `apply` gave
@@ -1035,22 +1038,32 @@ Docktrine already reaches over SSH:
    address, through Docktrine's stack, with the node's host keys.
 4. **Switch SSH:** `host` becomes the private address; the old one goes in
    `moved_from`.
-5. **Switch the ingress:** rebind it to the private address (only if it
-   was bound to `127.0.0.1` for an SSH tunnel; one that listens on all
-   addresses already answers there), set `ingress_host`, re-render the
-   routes, and send a request through the load balancer to the node's
-   ingress. If any check fails, Docktrine undoes the steps before it, in
-   reverse, and says which one failed.
+5. **Switch the ingress:** re-apply the node's config so its firewall
+   lets `.1` in on the ingress port (the port Traefik publishes on the
+   node, read from its container, not `ingress_port`, which for a tunnel
+   is the gateway's end). An ingress published on given addresses
+   (`127.0.0.1` for an SSH tunnel) is restarted on those **and** the
+   private address, so the tunnel keeps working until it's retired; one
+   on every address already answers there and is restarted only when it
+   doesn't trust `.1`'s forwarded headers. Then the gateway's agent
+   `probe`s the address (the load balancer's path, from `.1`), and only
+   then `ingress_host` and `ingress_port` become the address and the
+   node's port, and every generated route whose backend was the old
+   ingress is rewritten to it and loaded. If any check fails, Docktrine
+   undoes the steps before it, in reverse, and says which one failed. A
+   node with no ingress keeps its `ingress_host`.
 
-Step 5 builds steps 1 to 4; switching the ingress (5) is step 6's, with
-routes over the network. The host keys for step 3 are read from the
+How the ingress listened goes in `moved_from` (`ingress_bind`, when the
+move restarted it), for the way back. The host keys for step 3 are read from the
 node's `/etc/ssh/ssh_host_*_key.pub` by a one-off container of the agent's
 image over the current connection, so a node whose keys Docktrine never
 recorded (added by hand) moves too.
 
 **The way back** is `docktrine network leave <node>`: it checks SSH and
 Docker at the old address first (and stays on the network if that fails),
-puts `host` and the ingress back from `moved_from`, then removes the peer
+restarts the ingress where it listened before, points the generated routes
+back at the old ingress, puts `host` and the ingress back from
+`moved_from`, then removes the peer
 from the gateway and the agent and its firewall chains from the node. A
 node that joined over the network has no way back to public SSH: leaving
 is refused (409), and it is removed with `docktrine nodes remove`.
@@ -1071,8 +1084,21 @@ firewall step, and posts its report with the agent's public key to `POST
 (`host` and `ingress_host`), trusts its host keys there, pushes the peer,
 and streams back a `config <base64 JSON>` line that the script pipes into
 `docktrine-wg apply`. It then waits up to a minute for SSH over the
-tunnel, checks Docker and starts the ingress. On failure the node and its
-member are removed, and the script takes its agent down.
+tunnel, checks Docker and starts the ingress, published on the node's
+private address only, so it needs no public port either (its firewall lets
+in only `.1`). On failure the node and its member are removed, and the
+script takes its agent down.
+
+**The ingress after a reboot:** Docker can't publish a port on an address
+that doesn't exist yet, and at boot it may start Traefik before the agent
+brings `wg0` up; the start fails (`cannot assign requested address`) and
+Docker doesn't try again. So the hub's loop starts a node's ingress that is
+there but stopped, for nodes whose `ingress_host` is their address: when
+the node's endpoint changes (a reboot gives `wg0` a new port, and a node
+that comes back from behind a NAT shows up from a new one) and every 10
+minutes otherwise. Any ingress Docktrine installs on a node on the network
+trusts `.1` for forwarded headers, and listens on the node's private
+address unless told otherwise (`--bind`).
 
 What Docktrine doesn't do: close the node's public SSH, or stop the SSH
 tunnel the gateway ran to its ingress. Both are outside Docktrine; the
@@ -1082,7 +1108,9 @@ while.
 #### The deny list
 
 Member addresses become valid backends for custom routes, with
-`network.route` on top of `routes.manage`. Generated routes reach nodes'
+`network.route` on top of `routes.manage` (checked when a route is saved,
+with names looked up; a name that doesn't resolve is let through, like the
+rest of the list). Generated routes reach nodes'
 ingresses through `ingress_host` and need nothing new. Refused whoever
 asks, on top of today's list:
 

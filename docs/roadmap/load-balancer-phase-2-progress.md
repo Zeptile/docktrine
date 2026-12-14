@@ -356,11 +356,94 @@ databases), replicas and the scheduler's use of intermittent nodes
     API in scripts. With `--network host`, the agent reads the node's own
     `/etc/hosts`, so `wg.test` goes there in tests.
 
-- [ ] **6. Routes over the network.** A node on the network gets its
+- [x] **6. Routes over the network.** A node on the network gets its
   WireGuard address as its ingress, so generated routes reach it without
   SSH tunnels (retire the tunnel for that node). Custom routes can target
   any member address; update the deny list as designed. Deploy an app to a
   node on the network and reach it through the load balancer.
+
+  Notes (step 6):
+  - **Move, step 5 of the design** (`internal/wgnet/hub/ingress.go`,
+    `moveIngress`): after SSH switches, the node's config is re-applied
+    (its firewall lets `.1` in on the ingress port), an ingress published
+    on given addresses (`127.0.0.1` for a tunnel) is restarted on those
+    **plus** the private address, so the old tunnel keeps working until
+    it's retired; one on every address is restarted only if it doesn't
+    trust `.1`. Then the gateway's agent runs the new `docktrine-wg probe
+    <addr:port>` (the load balancer's netns, from `.1`), and only then
+    `ingress_host`/`ingress_port` become the address and the port Traefik
+    publishes (read from its container: `ingress_port` was the tunnel's
+    gateway end), and generated routes whose backend was the old ingress
+    are rewritten and loaded (`deploy.RerouteIngress`). Any failure undoes
+    it all. `moved_from` gains `ingress_bind` (set when the move restarted
+    the ingress); `leave` restarts it there and points the routes back
+    before removing the member. The hub gets the deployer with
+    `SetIngress` (an interface, `hub.Ingress`); the hub now imports
+    `internal/deploy`.
+  - **Joined-over-network nodes** now publish their ingress on the private
+    address only (`InstallIngress` defaults `Bind` to it when
+    `ingress_host` is the member's address), so they need no public port
+    for it either. `IngressOptions.Bind` takes several addresses, comma
+    separated. Any ingress installed on a member trusts `.1/32`.
+  - **Decision: bind to the address, and restart after a reboot.** Tested:
+    Docker can't publish on an address that doesn't exist yet (`cannot
+    assign requested address`) and never retries a failed start at boot.
+    So the hub's loop (`watchIngresses`, after each successful reconcile)
+    starts a member's ingress that **failed** to start (`State.Error`
+    set; one stopped by hand stays stopped), checked when the node's
+    endpoint changes (a reboot gives `wg0` a new port) and every 10 min.
+    Design updated.
+  - **Deny list** (`lb.DenyList.Network*`, built by `Deployer.denyList()`,
+    which replaced `gatewayDenyList()`): `.2` refused on any port, `.1`
+    added to the gateway's hosts (its SSH and Docktrine's port), each
+    node's SSH port at its address. **`network.route`** is checked in the
+    `SaveRoute` handler (so MCP's `set_route` too) for custom/imported
+    routes with a backend in the CIDR, names looked up; generated routes
+    don't need it. Not checked: `move_hostname` enabling an imported route
+    that already points at a member (only someone with `network.route`
+    could have saved it, unless it was imported from NPM).
+  - **Not done:** NPM proxy hosts aren't rewritten by a move: they follow
+    on the app's next deploy (`UpdateForward` with the new
+    `ingress_host`), and keep working meanwhile through the loopback
+    binding and the old tunnel. Retiring the tunnel itself stays outside
+    Docktrine (step 9's docs). A gateway key change still strands nodes
+    until their config is pushed again (step 7/8: a node pass).
+  - **Tested for real** (three privileged `docker:dind` on a user network:
+    gateway with the real Docktrine, docktrine-lb and docktrine-wg images,
+    `DOCKTRINE_ROUTER=lb`; nodes A and B; `traefik/whoami` as the app):
+    node A joined the old way, its ingress reinstalled on `127.0.0.1`, an
+    SSH tunnel on the gateway (`127.0.0.1:18001`), `ingress_host` set to
+    it, `who.s6.test` deployed and reached through the LB. `POST
+    /api/network/members` took 3.4 s: ingress on `127.0.0.1:8880` and
+    `10.88.0.16:8880`, trusts `10.88.0.1/32`, route backend
+    `10.88.0.16:8880`, chains let `.1` in on 8880; through the LB
+    `X-Forwarded-For: 127.0.0.1, 10.88.0.1`, still 200 with the tunnel
+    killed; a spoofed `X-Forwarded-For` from another machine dropped, real
+    address kept; node A's 8880 unreachable from outside. Reboot with the
+    agent held back: Traefik `Exited (128)` with the bind error, LB 502;
+    started the agent, LB 200 again 17 s later (hub log "started node-a's
+    ingress"). Stopped by hand + Docktrine restart: stayed stopped.
+    `leave` (1.6 s): back to `127.0.0.1` only, `.1` no longer trusted,
+    route back to `127.0.0.1:18001`, LB 200 once the tunnel was up again.
+    A move with the gateway's TCP to 8880 dropped on the node failed after
+    21 s ("the gateway can't reach node-a's ingress at 10.88.0.18:8880:
+    … Client.Timeout") and undid everything (host, ingress, routes,
+    member, wg0); addresses .16–.20 never reused. A redeploy wrote the
+    private address. Node B joined over the network: ingress only on
+    `10.88.0.20:8880`, app deployed and reached through the LB, port
+    closed from outside; reinstalling without `--bind` kept it there.
+    Deny list over the API: `.2:80`, `.16:22`, `.1:22`, `.1:3000`
+    refused; `.16:8880` and `.1:9000` allowed. A user with a custom role
+    of only `routes.manage`: 403 for `10.88.0.16:8880` (API and MCP
+    `set_route`), allowed for a public backend, and allowed once the role
+    got `network.route`.
+  - **Traps:** Alpine's sshd has `AllowTcpForwarding no`, so an SSH
+    tunnel to a test node needs it turned on. A dind restart rewrites
+    `/etc/hosts` (re-add `wg.test`) and doesn't start a hand-started
+    sshd. The agent usually wins the race at boot; hold it back
+    (`docker update --restart no docktrine-wg`) to see the failure.
+    Traefik answers 404 for a few seconds after a reinstall, until it has
+    read the containers.
 
 - [ ] **7. Roaming and intermittent nodes.** A node whose public IP changes
   keeps its address and its routes with no action (test it by changing the

@@ -76,7 +76,7 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 	if err := lb.Validate(r); err != nil {
 		return nil, err
 	}
-	if err := gatewayDenyList().CheckBackends(ctx, *r); err != nil {
+	if err := d.denyList().CheckBackends(ctx, *r); err != nil {
 		return nil, err
 	}
 	// A pinned certificate must exist and cover the hostnames; a wildcard

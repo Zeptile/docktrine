@@ -203,6 +203,8 @@ func main() {
 	// nothing, not even a Docker call, until the network is turned on.
 	wgHub := hub.New(db, hub.OptionsFromEnv(), nil)
 	wgHub.SetEncrypt(box.Encrypt)
+	// Nodes on the network get their private address as their ingress
+	wgHub.SetIngress(deployer)
 	go wgHub.Run(context.Background())
 
 	// Docktrine's own member (.2): userspace WireGuard in this process, no
