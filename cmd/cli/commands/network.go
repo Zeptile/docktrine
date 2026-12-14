@@ -3,6 +3,7 @@ package commands
 import (
 	"encoding/json"
 	"fmt"
+	"net/url"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -29,6 +30,8 @@ NAT. Seeing it needs network.view; turning it on and off, network.manage.
 
   docktrine network                                  # status
   docktrine network enable --endpoint wg.example.com # turn it on
+  docktrine network join web-1                       # move a node onto it
+  docktrine network leave web-1                      # and back to its old address
   docktrine network disable                          # off, once no node is on it`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error { return networkStatus() },
@@ -50,7 +53,21 @@ func init() {
 		RunE: disableNetwork}
 	disable.Flags().BoolVarP(&networkYes, "yes", "y", false, "Don't ask")
 
-	networkCmd.AddCommand(status, enable, disable)
+	join := &cobra.Command{Use: "join <node>", Short: "Move a node Docktrine reaches over SSH onto the network", Args: cobra.ExactArgs(1),
+		Long: `Starts docktrine-wg on the node over its current connection, gives it an
+address, checks SSH and Docker over the tunnel, then points the node at its
+private address. If any check fails, everything is undone. Its ingress and
+public SSH stay as they are; "docktrine network leave" moves it back.`,
+		RunE: joinNetwork}
+
+	leave := &cobra.Command{Use: "leave <node>", Short: "Move a node back to the address it had before it joined", Args: cobra.ExactArgs(1),
+		Long: `Checks SSH at the node's old address, switches back to it, then removes the
+node's peer from the gateway and docktrine-wg from the node. A node that
+joined over the network has no old address: remove it with "docktrine nodes remove".`,
+		RunE: leaveNetwork}
+	leave.Flags().BoolVarP(&networkYes, "yes", "y", false, "Don't ask")
+
+	networkCmd.AddCommand(status, enable, disable, join, leave)
 	rootCmd.AddCommand(networkCmd)
 }
 
@@ -198,5 +215,33 @@ func disableNetwork(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	fmt.Println("The network is off.")
+	return nil
+}
+
+type movedNode struct {
+	Name string `json:"name"`
+	Host string `json:"host"`
+}
+
+func joinNetwork(cmd *cobra.Command, args []string) error {
+	fmt.Printf("Moving %s onto the network (this takes up to a minute or two)...\n", args[0])
+	var s movedNode
+	if err := apiJSON("POST", "/network/members", map[string]any{"server": args[0]}, &s); err != nil {
+		return err
+	}
+	fmt.Printf("%s is on the network: Docktrine reaches it at %s.\n", s.Name, s.Host)
+	fmt.Printf("Its public SSH still works; to go back: docktrine network leave %s\n", s.Name)
+	return nil
+}
+
+func leaveNetwork(cmd *cobra.Command, args []string) error {
+	if !networkYes && !confirm(fmt.Sprintf("Move %s off the WireGuard network, back to its old address?", args[0])) {
+		return fmt.Errorf("cancelled")
+	}
+	var s movedNode
+	if err := apiJSON("DELETE", "/network/members/"+url.PathEscape(args[0])+"?confirm="+url.QueryEscape(args[0]), nil, &s); err != nil {
+		return err
+	}
+	fmt.Printf("%s left the network: Docktrine reaches it at %s again.\n", s.Name, s.Host)
 	return nil
 }

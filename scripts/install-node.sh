@@ -6,6 +6,10 @@
 # creates the user Docktrine signs in as, then connects the node to your
 # Docktrine server, which records it and starts its ingress.
 #
+# When Docktrine's WireGuard network is on, the node joins over it: it runs
+# docktrine-wg, which dials out to the gateway, so it opens no port and
+# Docktrine reaches its SSH over the tunnel.
+#
 # Get the command for a new node from Docktrine (Nodes > Add node, or
 # `docktrine nodes join`). It looks like:
 #
@@ -204,6 +208,13 @@ fetch_join() {
 	SSH_USER="${SSH_USER:-docktrine}"
 	INGRESS_PORT="$(field ingress_port)"
 	GATEWAY_KEY="$(field public_key)"
+	NETWORK="$(field network)"
+	NETWORK_CIDR="$(field network_cidr)"
+	WG_IMAGE="$(field wg_image)"
+	WG_ENDPOINT="$(field wg_endpoint)"
+	if [ "$NETWORK" = 1 ] && { [ -z "$NETWORK_CIDR" ] || [ -z "$WG_IMAGE" ]; }; then
+		die "Docktrine didn't say how to join its WireGuard network." "Is $DOCKTRINE_URL up to date?"
+	fi
 	[ -n "$GATEWAY_KEY" ] || die "Docktrine didn't send its SSH key." "Is $DOCKTRINE_URL a Docktrine server?"
 }
 
@@ -231,6 +242,10 @@ show_plan() {
 		printf '  • create a user %s that Docktrine signs in as with its SSH key\n' "$SSH_USER"
 	fi
 	printf '    %s(it joins the docker group, which can do anything a root user can)%s\n' "$DIM" "$RESET"
+	if [ "$NETWORK" = 1 ]; then
+		printf '  • run docktrine-wg, which dials out to the gateway (%s/udp) over WireGuard:\n' "$WG_ENDPOINT"
+		printf '    %sDocktrine reaches this machine through it, so it needs no open port%s\n' "$DIM" "$RESET"
+	fi
 	printf '  • start the Docktrine ingress, a Traefik container, on port %s\n' "$INGRESS_PORT"
 	if [ -n "$FIREWALL" ] && [ -n "$FIREWALL_SOURCES" ]; then
 		printf '  • allow SSH and port %s from %s in %s\n' "$INGRESS_PORT" "$(firewall_sources_text)" "$FIREWALL_NAME"
@@ -427,6 +442,8 @@ detect_firewall() {
 	FIREWALL_SOURCES=""
 	FIREWALL_UNDO=()
 	[ "$NO_FIREWALL" -eq 1 ] && return 0
+	# Over WireGuard the node dials out: nothing to let in
+	[ "$NETWORK" = 1 ] && return 0
 	if command -v ufw >/dev/null 2>&1 && ufw status 2>/dev/null | grep -q '^Status: active'; then
 		FIREWALL="ufw"
 		FIREWALL_NAME="ufw"
@@ -541,6 +558,82 @@ setup_firewall() {
 	ok "$FIREWALL_NAME allows SSH ($SSH_PORT) and the ingress ($INGRESS_PORT) from $(firewall_sources_text)"
 }
 
+# ---------------------------------------------------------------- wireguard
+
+WG_CONTAINER="docktrine-wg"
+
+wg_agent() {
+	docker exec -i "$WG_CONTAINER" docktrine-wg "$@"
+}
+
+# setup_wireguard: runs docktrine-wg (the agent keeps wg0 in this machine's
+# network, and its key in a volume), checks the network's range against
+# this machine's routes, and sets WG_KEY to the agent's public key
+setup_wireguard() {
+	[ "$NETWORK" = 1 ] || return 0
+	local image state
+	image="$(docker inspect -f '{{.Config.Image}}' "$WG_CONTAINER" 2>/dev/null || true)"
+	state="$(docker inspect -f '{{.State.Status}}' "$WG_CONTAINER" 2>/dev/null || true)"
+	if [ "$image" != "$WG_IMAGE" ] || [ "$state" != running ]; then
+		if [ "$image" = "$WG_IMAGE" ]; then
+			docker start "$WG_CONTAINER" >>"$LOG_FILE" 2>&1 || die "Couldn't start $WG_CONTAINER." "See $LOG_FILE."
+		else
+			if ! docker image inspect "$WG_IMAGE" >/dev/null 2>&1; then
+				run_logged "Pulling $WG_IMAGE" docker pull "$WG_IMAGE" ||
+					die "Couldn't pull $WG_IMAGE." "See $LOG_FILE."
+			fi
+			[ -n "$image" ] && docker rm -f "$WG_CONTAINER" >>"$LOG_FILE" 2>&1
+			# /dev/net/tun is for wireguard-go, when the kernel has no WireGuard
+			local tun=()
+			[ -c /dev/net/tun ] && tun=(--device /dev/net/tun)
+			docker run -d --name "$WG_CONTAINER" --network host --cap-add NET_ADMIN \
+				--restart unless-stopped --label docktrine.role=wg \
+				--log-opt max-size=10m --log-opt max-file=3 \
+				-v docktrine-wg-data:/var/lib/docktrine-wg "${tun[@]}" "$WG_IMAGE" >>"$LOG_FILE" 2>&1 ||
+				die "Couldn't start $WG_CONTAINER." "See $LOG_FILE."
+		fi
+	fi
+	local status="" i
+	for i in $(seq 1 30); do
+		status="$(wg_agent status 2>>"$LOG_FILE")" && break
+		status=""
+		sleep 0.5
+	done
+	[ -n "$status" ] || die "$WG_CONTAINER didn't answer." "Check: docker logs $WG_CONTAINER  (log: $LOG_FILE)"
+	WG_KEY="$(printf '%s\n' "$status" | grep -o '"public_key": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')"
+	[ -n "$WG_KEY" ] || die "$WG_CONTAINER reported no key." "Check: docker logs $WG_CONTAINER"
+
+	local overlaps
+	overlaps="$(wg_agent overlaps "$NETWORK_CIDR" 2>>"$LOG_FILE" | tr -d ' \n')" ||
+		die "$WG_CONTAINER couldn't read this machine's routes." "See $LOG_FILE."
+	if [ "$overlaps" != '{"routes":[]}' ]; then
+		wg_cleanup
+		die "Docktrine's WireGuard network ($NETWORK_CIDR) clashes with networks this machine already reaches: $overlaps" \
+			"Join without the network (get a command with --network=false), or remove the clashing route."
+	fi
+	ok "docktrine-wg is running (WireGuard key ${WG_KEY:0:8}…)"
+}
+
+# wg_apply: applies the config Docktrine sent (base64 JSON)
+wg_apply() {
+	local out
+	if out="$(printf '%s' "$1" | base64 -d | wg_agent apply 2>&1)"; then
+		printf '%s\n' "$out" >>"$LOG_FILE"
+		ok "WireGuard is up; dialing the gateway at $WG_ENDPOINT"
+	else
+		printf '%s\n' "$out" >>"$LOG_FILE"
+		warn "docktrine-wg couldn't apply its config: $out"
+	fi
+}
+
+# wg_cleanup: takes wg0 and the agent down after a failed join; the key
+# stays in its volume for the next try
+wg_cleanup() {
+	[ "$NETWORK" = 1 ] || return 0
+	wg_agent down >>"$LOG_FILE" 2>&1 || true
+	docker rm -f "$WG_CONTAINER" >>"$LOG_FILE" 2>&1 || true
+}
+
 # ---------------------------------------------------------------- join
 
 # Addresses Docktrine can try, the one the default route uses first.
@@ -587,6 +680,11 @@ join() {
 	for key in /etc/ssh/ssh_host_*_key.pub; do
 		[ -r "$key" ] && args+=(--data-urlencode "host_key=$(cat "$key")")
 	done
+	local url="$DOCKTRINE_URL/api/join/$JOIN_TOKEN"
+	if [ "$NETWORK" = 1 ]; then
+		url="$url/network"
+		args+=(--data-urlencode "public_key=$WG_KEY")
+	fi
 
 	printf '\n%sConnecting to Docktrine%s\n' "$BOLD" "$RESET"
 	# Docktrine streams its progress, one line per event
@@ -599,17 +697,19 @@ join() {
 		ok) ok "$text" ;;
 		warn) warn "$text"; WARNINGS=$((WARNINGS + 1)) ;;
 		info) info "$text" ;;
+		config) wg_apply "$text" ;;
 		joined) result="$text" ;;
 		error) failure="$text" ;;
 		error=*) failure="${line#error=}" ;;
 		esac
 	done < <(curl -sS -N -X POST -A "docktrine-node-installer" --connect-timeout 15 --max-time 900 \
-		"${args[@]}" "$DOCKTRINE_URL/api/join/$JOIN_TOKEN" 2>&1 || echo "error Lost the connection to Docktrine before it finished.")
+		"${args[@]}" "$url" 2>&1 || echo "error Lost the connection to Docktrine before it finished.")
 
 	if [ -n "$result" ]; then
 		NODE_NAME="$result"
 		return 0
 	fi
+	wg_cleanup
 	die "${failure:-Docktrine stopped before this node was added.}" \
 		"Fix what's above, then run the same command again: it picks up where it left off."
 }
@@ -650,6 +750,7 @@ main() {
 	setup_user
 	setup_sshd
 	setup_firewall
+	setup_wireguard
 	join
 	finish
 }

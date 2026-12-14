@@ -280,12 +280,81 @@ databases), replicas and the scheduler's use of intermittent nodes
     `/app/data/ssh/bin/ssh`, or it dials the private address directly and
     hangs. `ssh -G` prints the ProxyCommand with `%h %p` unexpanded.
 
-- [ ] **5. Node join over WireGuard.** `install-node.sh` (and `docktrine
+- [x] **5. Node join over WireGuard.** `install-node.sh` (and `docktrine
   nodes join`) add the WireGuard step: the node dials out to the gateway
   with a keepalive, needs no inbound port, and Docktrine reaches its SSH
   and Docker over the private address. An existing node moves over with
   one command and a check, and moves back; removing a node removes its
   peer everywhere.
+
+  Notes (step 5):
+  - **Hub, `internal/wgnet/hub/nodes.go`:** `Ready` (network on, gateway
+    up), `AddNode` (member + host keys at the address + synchronous push
+    to the gateway and Docktrine's ssh settings; returns the node's
+    config), `WaitForNode` (an SSH banner through Docktrine's stack, 1
+    min), `MoveNode`, `LeaveNode`, `DropNode`, `NodeAccess`. The hub gets
+    Docktrine's stack with `SetSelf` (an interface: `Reconcile`, `Dial`).
+    Node operations take their own `nodeMu`, not `mu`, since they call the
+    hub's `Reconcile`. Unit tests with a fake node and stack
+    (`nodes_test.go`).
+  - **`NodeAccess` rule:** SSH on the port in the node's `host`; the
+    ingress port is let in from `.1` only when `ingress_host` is the
+    member's address. Joined-over-network nodes get that at once
+    (`host` and `ingress_host` = the address); moved nodes keep their old
+    ingress until **step 6** switches `ingress_host` (the rule then lets
+    the port in, but `ingress_port` must be the node's port then, not a
+    tunnel's gateway end). Step 6 also needs to re-push nodes' configs
+    when that changes: nothing reconciles node configs periodically yet
+    (only the gateway's). A gateway key change would strand nodes until
+    then; worth a node pass in step 6 or 7.
+  - **Joins:** `node_joins.network` (migration column); `POST /api/joins`
+    takes `network` (default: on while `Ready`), CLI `docktrine nodes join
+    --network[=false]`. `JoinInfo` adds `network`, `network_cidr`,
+    `wg_image`, `wg_endpoint`. The script runs `docktrine-wg` itself,
+    checks `overlaps`, skips the firewall step, posts to `POST
+    /api/join/:token/network` with `public_key`, and applies the streamed
+    `config <base64>` line; on failure Docktrine removes the server and
+    member and the script runs `down` and removes the agent (key volume
+    kept). The ingress still binds all addresses (as before): binding it
+    to the private address is risky at boot (wg0 may not exist yet), left
+    for step 6 to decide.
+  - **Move/leave:** `POST /api/network/members {server}`, `DELETE
+    /api/network/members/:node` (by name, not id: design updated),
+    `docktrine network join|leave`, MCP `join_network`, `remove_member`
+    (`confirm` = node name). Leave is refused (409) for a node that joined
+    over the network. Deleting a server calls `DropNode` first.
+  - **Bugs found testing for real:** (1) `apply` over a node's Docker
+    (exec through ssh dial-stdio) never saw stdin's EOF and hung forever;
+    the agent now reads one JSON value (`wg/main.go`), and node applies
+    have a 1-minute timeout. (2) Running `down` on a node through its own
+    tunnel hangs the exec (the reply can't come back), and `StdCopy`
+    ignored ctx: `Exec` now closes the stream on ctx, and `DropNode`
+    uses `Teardown` (remove the agent's container, then a detached
+    self-removing `down` container). Design updated for both.
+  - **Tested for real** (three privileged `docker:dind`: gateway with the
+    real Docktrine image + agent, node A, node B; images loaded with
+    `docker save | docker load`): node A joined the old way (SSH, ingress
+    reached) with `network:false`; `docktrine network join node-a` moved
+    it in ~1 s; with node A's public SSH dropped, `GET
+    /api/containers?server=node-a` answered in 0.14 s over the tunnel;
+    `leave` refused (20 s, stays on) while the old address was blocked,
+    then worked once unblocked (agent, wg0, chains gone); a move with the
+    node's UDP to 51820 dropped failed after 1 min with "no handshake" and
+    left no member, agent, wg0, chains or known_hosts entry; addresses
+    .16–.22 never reused. Node B, with all new inbound TCP dropped, joined
+    with the default command in 6 s (chains: SSH from .2, 8880 from .1);
+    the gateway's netns got Traefik's 404 from `10.88.0.19:8880`; a rerun
+    of the command said "already joined"; a join with UDP blocked failed
+    cleanly and the same command then succeeded; `DELETE /api/nodes/node-b`
+    took 0.4 s and left the gateway with 2 peers, ssh config with node A
+    only, and nothing on node B. MCP `join_network` moved node A;
+    `remove_member` refused a wrong `confirm` and a joined node (409).
+  - **Traps:** Alpine's `useradd` leaves the password locked (`!`), and
+    sshd without PAM refuses such users: in test nodes run `usermod -p '*'
+    docktrine` first. The CLI's `DOCKTRINE_API_URL` is the base URL
+    without `/api`. `docktrine nodes remove` prompts (no `-y`): use the
+    API in scripts. With `--network host`, the agent reads the node's own
+    `/etc/hosts`, so `wg.test` goes there in tests.
 
 - [ ] **6. Routes over the network.** A node on the network gets its
   WireGuard address as its ingress, so generated routes reach it without

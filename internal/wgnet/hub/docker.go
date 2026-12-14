@@ -152,6 +152,10 @@ func (r *dockerRuntime) Exec(ctx context.Context, stdin []byte, args ...string) 
 		return nil, fmt.Errorf("docktrine-wg %s: %w", args[0], err)
 	}
 	defer resp.Close()
+	// Reading the output ignores ctx: a connection that went quiet (a node
+	// whose tunnel this exec just took down) would block forever
+	stop := context.AfterFunc(ctx, resp.Close)
+	defer stop()
 	if stdin != nil {
 		if _, err := resp.Conn.Write(stdin); err != nil {
 			return nil, err

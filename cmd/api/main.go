@@ -220,6 +220,7 @@ func main() {
 		},
 	})
 	wgHub.SetOnChange(wgSelf.Push)
+	wgHub.SetSelf(wgSelf)
 	go wgSelf.Run(context.Background())
 	go wgSelf.LogServe(context.Background(), netSocket)
 
@@ -276,6 +277,7 @@ func main() {
 	app.Get("/join/:token", handler.JoinScript)
 	app.Get("/api/join/:token", handler.JoinInfo)
 	app.Post("/api/join/:token", handler.Join)
+	app.Post("/api/join/:token/network", handler.JoinOverNetwork)
 
 	// The CLI, built with the server so they always match, and the scripts
 	// that install it: `curl -fsSL <url>/cli.sh | sh`, or `irm <url>/cli.ps1
@@ -461,6 +463,8 @@ func main() {
 	network.Get("/", need(access.NetworkView), handler.GetNetwork)
 	network.Post("/", act("network.enable", ""), need(access.NetworkManage), handler.EnableNetwork)
 	network.Delete("/", act("network.disable", ""), need(access.NetworkManage), handler.DisableNetwork)
+	network.Post("/members", act("network.join", ""), need(access.NetworkManage), handler.MoveNodeToNetwork)
+	network.Delete("/members/:node", act("network.leave", ""), need(access.NetworkManage), handler.RemoveNodeFromNetwork)
 	lbAPI := api.Group("/lb")
 	lbAPI.Get("/status", manageRoutes, handler.LBStatus)
 	lbAPI.Get("/history", manageRoutes, handler.LBHistory)
