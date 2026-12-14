@@ -161,7 +161,11 @@ func (h *Handler) SaveRoute(c *fiber.Ctx) error {
 			}
 		}
 	} else {
-		if r.Name == "" && len(r.Hostnames) > 0 {
+		switch {
+		case r.Name != "":
+		case (r.Kind == lb.KindTCP || r.Kind == lb.KindUDP) && r.ListenPort > 0:
+			r.Name = lb.ServerName(r.Kind, r.ListenPort)
+		case len(r.Hostnames) > 0:
 			r.Name = r.Hostnames[0]
 		}
 		if !hasEnabled {
@@ -241,6 +245,9 @@ func (h *Handler) auditRoute(c *fiber.Ctx, p *deploy.RoutePlan) {
 
 // TestRoute godoc
 // @Summary Which route a URL would hit, and why
+// @Description An http(s) URL, or tcp://host:port and udp://:port for tcp
+// @Description and udp routes (sni: the TLS server name, when the host is
+// @Description an address); those reply with a deploy.PortTestResult.
 // @Tags routes
 // @Accept json
 // @Produce json
@@ -251,9 +258,32 @@ func (h *Handler) TestRoute(c *fiber.Ctx) error {
 		URL     string              `json:"url"`
 		Method  string              `json:"method"`
 		Headers map[string][]string `json:"headers"`
+		SNI     string              `json:"sni"`
 	}
 	if err := c.BodyParser(&body); err != nil || body.URL == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "url is required"})
+	}
+	if deploy.IsPortURL(body.URL) {
+		var taken map[string]bool
+		if h.lb != nil {
+			taken = h.lb.TakenPorts()
+		}
+		t, err := h.deployer.TestPort(body.URL, body.SNI, taken)
+		if err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+		if t.Route != nil {
+			views, err := h.visibleRoutes(c, []lb.Route{*t.Route})
+			if err != nil {
+				return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+			}
+			if len(views) == 0 {
+				t.Route, t.Why = nil, "a route you can't see matches"
+			} else {
+				t.Route = &views[0].Route
+			}
+		}
+		return c.JSON(t)
 	}
 	t, err := h.deployer.TestRoute(body.URL, body.Method, body.Headers)
 	if err != nil {

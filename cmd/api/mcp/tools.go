@@ -628,16 +628,17 @@ var tools = []tool{
 	},
 	{
 		Name: "test_route", Title: "Test a URL",
-		Description: "Which route a URL would hit on the load balancer, and why (system routes first, exact hostname before wildcard, longer path prefix, more match rules, priority), or what happens when none matches (falls through to NPM, 404 page, or refused).",
+		Description: "Which route a URL would hit on the load balancer, and why (system routes first, exact hostname before wildcard, longer path prefix, more match rules, priority), or what happens when none matches (falls through to NPM, 404 page, or refused). For tcp and udp routes, give tcp://host:port or udp://:port: which route takes a connection to that gateway port (a route alone on its port takes every connection; routes sharing a port are chosen by SNI, exact before wildcard), or why none does (no route, unknown SNI, or the port taken by something else on the gateway). It reads the routes; it doesn't connect.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{
-			"url":     str("The URL, e.g. https://nas.example.com/photos"),
+			"url":     str("The URL, e.g. https://nas.example.com/photos, tcp://db.example.com:5432 or udp://:27015"),
+			"sni":     str("tcp: the TLS server name the client sends, when the URL's host is an address (a hostname is used as the SNI)"),
 			"method":  str("HTTP method; GET if left out"),
 			"headers": obj(`Request headers, as {"Name": ["value"]}`),
 		},
 		Required: []string{"url"},
 		Build: func(a *args) request {
-			body := map[string]any{"url": a.str("url"), "method": a.str("method")}
+			body := map[string]any{"url": a.str("url"), "method": a.str("method"), "sni": a.str("sni")}
 			if h := a.object("headers", false); h != nil {
 				body["headers"] = h
 			}
@@ -649,7 +650,7 @@ var tools = []tool{
 	},
 	{
 		Name: "set_route", Title: "Create or change a route",
-		Description: `Create a custom route (no id) or replace a custom or imported one (id). The route: {name, hostnames, backends: [{address: "host:port", weight}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port; on the WireGuard network, Docktrine's address and nodes' SSH). Backends on the WireGuard network (see list_network) also need the network.route permission. Use dry_run first: it returns exactly what would change and which certificates Caddy would request. Changes public traffic: ask the user before running it for real.`,
+		Description: `Create a custom route (no id) or replace a custom or imported one (id). An HTTP route: {name, hostnames, backends: [{address: "host:port", weight}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. A TCP or UDP route takes a port on the gateway: {kind: "tcp"|"udp", listen_port, name (default tcp-<port>), backends, tls (tcp: none by default, passthrough, auto or certificate:<id>, the last three with SNI hostnames; udp: none), options: {allow_ips, deny_ips, proxy_protocol: off|v1|v2, idle_timeout (udp, e.g. "2m", default 60s), starttls: postgres, alpn}, enabled}. One route per port and protocol, except tcp routes chosen by SNI; reserved ports (SSH, 80, Docktrine's, Docker's, the WireGuard port, 443 except by SNI) are refused. The gateway opens and closes the port in its own firewall (the plan's open_ports and close_ports); a cloud provider's firewall is the user's. Every change to the load balancer restarts UDP sessions (clients get a new source port). Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port; on the WireGuard network, Docktrine's address and nodes' SSH). Backends on the WireGuard network (see list_network) also need the network.route permission. Use dry_run first: it returns exactly what would change, which certificates Caddy would request and which gateway ports open or close. Changes public traffic: ask the user before running it for real.`,
 		Permission:  access.RoutesManage,
 		Properties: map[string]any{
 			"id":      num("The route to replace; leave out to create one"),

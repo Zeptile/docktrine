@@ -212,6 +212,14 @@ func (m *Manager) markInUse(refusal string) bool {
 	return true
 }
 
+// TakenPorts are the ports something else on the gateway holds, whose
+// routes are left out of the render, as PortKeys.
+func (m *Manager) TakenPorts() map[string]bool {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.takenKeys()
+}
+
 func (m *Manager) takenKeys() map[string]bool {
 	if len(m.taken) == 0 {
 		return nil

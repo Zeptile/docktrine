@@ -236,3 +236,71 @@ func TestDockerOnlyName(t *testing.T) {
 		}
 	}
 }
+
+func TestSaveL4Route(t *testing.T) {
+	d, f, _ := moveFixture(t)
+	ctx := context.Background()
+	tcp := func(port int) *lb.Route {
+		return &lb.Route{Name: "echo", Kind: lb.KindTCP, ListenPort: port, Enabled: true,
+			Backends: []lb.Backend{{Address: "192.168.1.20:7000"}}}
+	}
+
+	p, err := d.SaveRoute(ctx, tcp(7000), true)
+	if err != nil || p.Action != "create" || !slices.Equal(p.OpenPorts, []string{"tcp/7000"}) || p.Route.TLS != lb.TLSNone ||
+		len(p.Certificates) != 0 || !strings.Contains(p.Warning, "cloud provider") {
+		t.Fatalf("dry run %+v, %v", p, err)
+	}
+	r := tcp(7000)
+	if p, err = d.SaveRoute(ctx, r, false); err != nil || !p.Loaded {
+		t.Fatalf("create %+v, %v", p, err)
+	}
+
+	// Reserved ports, and one route per port and protocol
+	for port, want := range map[int]string{22: "SSH", 80: "HTTP", 3000: "Docktrine", 443: "HTTPS", 7000: "port"} {
+		if _, err := d.SaveRoute(ctx, tcp(port), true); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("port %d: %v", port, err)
+		}
+	}
+	udp := &lb.Route{Name: "game", Kind: lb.KindUDP, ListenPort: 51820, Enabled: true,
+		Backends: []lb.Backend{{Address: "192.168.1.20:27015"}}}
+	if _, err := d.SaveRoute(ctx, udp, true); err == nil || !strings.Contains(err.Error(), "WireGuard") {
+		t.Errorf("udp 51820: %v", err)
+	}
+	udp.ListenPort = 7000 // tcp/7000 and udp/7000 are different ports
+	if p, err := d.SaveRoute(ctx, udp, false); err != nil || !slices.Equal(p.OpenPorts, []string{"udp/7000"}) {
+		t.Fatalf("udp %+v, %v", p, err)
+	}
+
+	// Moving and disabling close the old port; deleting closes it
+	moved := *r
+	moved.ListenPort = 7001
+	if p, err := d.SaveRoute(ctx, &moved, true); err != nil || !slices.Equal(p.OpenPorts, []string{"tcp/7001"}) || !slices.Equal(p.ClosePorts, []string{"tcp/7000"}) {
+		t.Fatalf("move %+v, %v", p, err)
+	}
+	off := *r
+	off.Enabled = false
+	if p, err := d.SaveRoute(ctx, &off, true); err != nil || len(p.OpenPorts) != 0 || !slices.Equal(p.ClosePorts, []string{"tcp/7000"}) {
+		t.Fatalf("disable %+v, %v", p, err)
+	}
+	if p, err := d.DeleteRoute(ctx, r.ID, false); err != nil || !slices.Equal(p.ClosePorts, []string{"tcp/7000"}) || !strings.Contains(p.Warning, "closes tcp/7000") {
+		t.Fatalf("delete %+v, %v", p, err)
+	}
+	if len(f.applied) != 3 {
+		t.Errorf("applied %v", f.applied)
+	}
+
+	// Which route a port takes
+	pt, err := d.TestPort("udp://:7000", "", nil)
+	if err != nil || !pt.Matched || pt.Route.Name != "game" {
+		t.Fatalf("test udp %+v, %v", pt, err)
+	}
+	if pt, err = d.TestPort("udp://:7000", "", map[string]bool{"udp/7000": true}); err != nil || pt.Matched || pt.Route == nil {
+		t.Fatalf("taken %+v, %v", pt, err)
+	}
+	if pt, err = d.TestPort("tcp://db.example.com:7000", "", nil); err != nil || pt.Matched || pt.SNI != "db.example.com" {
+		t.Fatalf("test tcp %+v, %v", pt, err)
+	}
+	if _, err = d.TestPort("tcp://db.example.com", "", nil); err == nil {
+		t.Error("a port is needed")
+	}
+}
