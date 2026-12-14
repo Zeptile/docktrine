@@ -204,6 +204,7 @@ func main() {
 	wgHub.SetEncrypt(box.Encrypt)
 	// Nodes on the network get their private address as their ingress
 	wgHub.SetIngress(deployer)
+	deployer.SetNodeFirewall(wgHub)
 	go wgHub.Run(context.Background())
 	// The same agent opens tcp and udp routes' ports on the gateway; it
 	// runs for them alone when the network is off

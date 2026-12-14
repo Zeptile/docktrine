@@ -179,12 +179,22 @@ func (d *Deployer) RerouteIngress(ctx context.Context, from, to, cause string) (
 		return 0, nil, err
 	}
 	byEnv := map[int64][]lb.Route{}
+	changed := 0
 	for _, r := range routes {
 		if r.Source != lb.SourceGenerated || r.EnvironmentID == nil || len(r.Backends) == 0 {
 			continue
 		}
 		if !slices.ContainsFunc(r.Backends, func(b lb.Backend) bool { return b.Address == from }) {
 			continue
+		}
+		if _, seen := byEnv[*r.EnvironmentID]; !seen {
+			// The environment's other routes (tcp and udp) stay as they are
+			for _, o := range routes {
+				if o.ID != r.ID && o.Source == lb.SourceGenerated && o.EnvironmentID != nil && *o.EnvironmentID == *r.EnvironmentID &&
+					!slices.ContainsFunc(o.Backends, func(b lb.Backend) bool { return b.Address == from }) {
+					byEnv[*r.EnvironmentID] = append(byEnv[*r.EnvironmentID], o)
+				}
+			}
 		}
 		next := r
 		next.Backends = slices.Clone(r.Backends)
@@ -194,18 +204,17 @@ func (d *Deployer) RerouteIngress(ctx context.Context, from, to, cause string) (
 			}
 		}
 		byEnv[*r.EnvironmentID] = append(byEnv[*r.EnvironmentID], next)
+		changed++
 	}
 	if len(byEnv) == 0 {
 		return 0, func() {}, nil
 	}
 	deny := d.denyList()
-	changed := 0
 	for _, rs := range byEnv {
 		for _, r := range rs {
 			if err := deny.CheckBackends(ctx, r); err != nil {
 				return 0, nil, err
 			}
-			changed++
 		}
 	}
 	previous := map[int64][]lb.Route{}

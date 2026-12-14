@@ -143,15 +143,20 @@ func (d *Deployer) moveToLB(ctx context.Context, m *Move, current *lb.Route) (fu
 	if err != nil {
 		return nil, err
 	}
+	var options lb.Options
 	for _, r := range existing {
-		hosts = append(hosts, r.Hostnames...)
+		if r.Kind == lb.KindHTTP {
+			hosts = append(hosts, r.Hostnames...)
+			options = r.Options
+		}
 	}
 	route := lb.GeneratedRoute(env.App, env.Name, env.ID, hosts,
 		net.JoinHostPort(server.IngressHost, strconv.Itoa(server.IngressPort)))
+	route.Options = options
 	if err := d.denyList().CheckBackends(ctx, *route); err != nil {
 		return nil, fmt.Errorf("node %s's ingress: %w", server.Name, err)
 	}
-	return d.replaceEnvironmentRoutes(m, env, []lb.Route{*route})
+	return d.replaceEnvironmentRoutes(m, env, append([]lb.Route{*route}, l4Routes(existing)...))
 }
 
 // moveToNPM takes host off the load balancer and returns how to undo it.
@@ -175,11 +180,16 @@ func (d *Deployer) moveToNPM(m *Move, current *lb.Route, s lb.Settings) (func() 
 		if err != nil {
 			return nil, err
 		}
-		var routes []lb.Route
+		existing, err := d.db.ListLBEnvironmentRoutes(env.ID)
+		if err != nil {
+			return nil, err
+		}
+		// Its tcp and udp routes stay
+		routes := l4Routes(existing)
 		if rest := others(current.Hostnames, m.Hostname); len(rest) > 0 {
 			r := *current
 			r.ID, r.Hostnames = 0, rest
-			routes = []lb.Route{r}
+			routes = append([]lb.Route{r}, routes...)
 		}
 		if s.Router == lb.RouterLB {
 			m.Warning = "the router setting is lb: the next deploy of " + env.App + "/" + env.Name + " puts it back on the load balancer"
@@ -193,7 +203,7 @@ func (d *Deployer) moveToNPM(m *Move, current *lb.Route, s lb.Settings) (func() 
 }
 
 func (d *Deployer) replaceEnvironmentRoutes(m *Move, env *database.Environment, routes []lb.Route) (func() error, error) {
-	if m.To == lb.RouterLB && len(routes) == 1 && routes[0].TLS == lb.TLSAuto {
+	if m.To == lb.RouterLB && len(routes) > 0 && routes[0].Kind == lb.KindHTTP && routes[0].TLS == lb.TLSAuto {
 		m.Certificates = []string{m.Hostname}
 	}
 	if m.DryRun {
@@ -270,6 +280,17 @@ func others(hosts []string, host string) []string {
 	for _, h := range hosts {
 		if h != host {
 			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// l4Routes are the tcp and udp routes among routes.
+func l4Routes(routes []lb.Route) []lb.Route {
+	out := []lb.Route{}
+	for _, r := range routes {
+		if r.Kind != lb.KindHTTP {
+			out = append(out, r)
 		}
 	}
 	return out

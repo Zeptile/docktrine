@@ -1582,6 +1582,17 @@ environments:
   refuses connections for a moment), routes pending when the instance is
   unreachable, a refusal failing the deploy, destroys removing routes
   first.
+- **Built in step 6:** one route per port and protocol in an environment
+  (the name has no room for more; list every SNI hostname on it). The
+  node's firewall rules come from the routes themselves: rendering a
+  node's config adds every generated tcp/udp route's node port to its
+  address, so a later push (move, rotation) keeps them. A deploy pushes
+  only when an address's node ports changed, and a failed push fails the
+  deploy with the routes put back. Image apps keep their node port, so a
+  redeploy stops the old container first, as `publish:` does. The
+  gateway's own machine is a `unix://` node. Moves between NPM and the
+  load balancer, and an ingress rerouted when a node moves, keep an
+  environment's tcp and udp routes.
 - **The HTTP options question** ([Open questions](#open-questions)) is
   settled here: `http:` takes `max_body`, `headers` (response headers, set
   as for custom routes) and `allow`/`deny`, applied to all of the
