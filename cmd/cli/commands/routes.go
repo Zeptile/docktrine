@@ -54,6 +54,7 @@ the routes.manage permission.
   docktrine routes test https://nas.example.com/photos
   docktrine routes test tcp://db.example.com:5432     # or udp://:27015
   docktrine routes test tcp://db.example.com:5432 --connect   # dial it too
+  docktrine routes app-ports 5432,27000-27100         # ports apps' docktrine.yaml may take
   docktrine routes import                             # preview NPM's proxy hosts
   docktrine routes import --apply                     # create them, disabled
   docktrine routes move nas.example.com lb            # NPM -> load balancer`,
@@ -108,7 +109,10 @@ func init() {
 	imp := &cobra.Command{Use: "import", Short: "Preview NPM's proxy hosts as routes; --apply creates them, disabled", Args: cobra.NoArgs, RunE: importRoutes}
 	imp.Flags().BoolVar(&importApply, "apply", false, "Create the imported routes (disabled: move hostnames to enable them)")
 
-	routesCmd.AddCommand(list, add, rm, enable, disable, move, test, imp)
+	appPorts := &cobra.Command{Use: "app-ports [ports]", Short: "Show or set the gateway ports apps' routes: may take (admins), e.g. 5432,27000-27100; \"\" for none",
+		Args: cobra.MaximumNArgs(1), RunE: appPortsCmd}
+
+	routesCmd.AddCommand(list, add, rm, enable, disable, move, test, imp, appPorts)
 	rootCmd.AddCommand(routesCmd)
 }
 
@@ -533,6 +537,27 @@ func importRoutes(cmd *cobra.Command, args []string) error {
 		fmt.Printf("\nCreated %d imported route(s), disabled. Move hostnames with docktrine routes move <hostname> lb.\n", plan.Created)
 	case plan.Created > 0:
 		fmt.Printf("\n%d proxy host(s) would become imported routes. Run with --apply to create them (disabled).\n", plan.Created)
+	}
+	return nil
+}
+
+// appPortsCmd shows or sets lb_settings.app_ports.
+func appPortsCmd(cmd *cobra.Command, args []string) error {
+	var s lb.Settings
+	if len(args) == 0 {
+		if err := apiJSON("GET", "/lb/settings", nil, &s); err != nil {
+			return err
+		}
+	} else if err := apiJSON("PATCH", "/lb/settings", map[string]string{"app_ports": args[0]}, &s); err != nil {
+		return err
+	}
+	if routesJSON {
+		return printJSON(map[string]string{"app_ports": s.AppPorts})
+	}
+	if s.AppPorts == "" {
+		fmt.Println("Apps may not take any gateway port (routes: in docktrine.yaml)")
+	} else {
+		fmt.Printf("Apps may take: %s\n", s.AppPorts)
 	}
 	return nil
 }

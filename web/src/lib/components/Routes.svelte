@@ -327,6 +327,27 @@
     return out.filter((_, k) => out.slice(Math.max(0, k - 2), k + 3).some((o) => o.kind !== " "));
   }
 
+  let appPorts = $state<string | null>(null);
+  let savingAppPorts = $state(false);
+  let appPortsError = $state<string | null>(null);
+  $effect(() => {
+    if (settings && appPorts === null) appPorts = settings.app_ports ?? "";
+  });
+
+  async function saveAppPorts() {
+    savingAppPorts = true;
+    appPortsError = null;
+    try {
+      settings = await api.lb.updateSettings({ app_ports: (appPorts ?? "").trim() });
+      appPorts = settings.app_ports ?? "";
+      toast("App ports saved");
+    } catch (e) {
+      appPortsError = e instanceof ApiError ? e.message : "Couldn't save the app ports";
+    } finally {
+      savingAppPorts = false;
+    }
+  }
+
   function resetCertForm() {
     if (!settings) return;
     certForm = {
@@ -676,6 +697,24 @@
           <Button variant="outline" type="button" onclick={resetCertForm}>Reset</Button>
           <Button type="submit" disabled={savingCerts}>{#if savingCerts}<LoaderCircle class="animate-spin" />{/if} Save</Button>
         </div>
+      </form>
+    </section>
+  {/if}
+
+  {#if manage && settings}
+    <section class="mt-10">
+      <h2 class="section-title mb-3">Ports apps may take</h2>
+      <p class="text-sm text-muted-foreground mb-3">
+        Gateway ports an app's <code>docktrine.yaml</code> can ask for under <code>routes:</code>, for databases, game servers and
+        anything else that isn't HTTP. Leave it empty and only custom routes open ports.
+      </p>
+      <form class="riveted px-4 sm:px-6 py-4 flex flex-wrap items-end gap-3" onsubmit={(e) => { e.preventDefault(); saveAppPorts(); }} data-testid="app-ports">
+        <div class="grow min-w-48">
+          <label class="label" for="app-ports">Ports and ranges</label>
+          <input id="app-ports" bind:value={appPorts} class="input font-mono" placeholder="5432,6379,27000-27100" autocomplete="off" spellcheck="false" />
+        </div>
+        <Button type="submit" disabled={savingAppPorts}>{#if savingAppPorts}<LoaderCircle class="animate-spin" />{/if} Save</Button>
+        {#if appPortsError}<div class="basis-full"><Alert>{appPortsError}</Alert></div>{/if}
       </form>
     </section>
   {/if}

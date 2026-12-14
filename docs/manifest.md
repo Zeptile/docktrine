@@ -48,6 +48,8 @@ environments:
 | `hostnames` | Public hostnames. Requires `port`, or `expose` for compose apps. |
 | `port` | The port the app listens on inside the container. |
 | `publish` | Ports to open on the node, as `[address:]hostPort:containerPort[/udp]`, to reach the app without a hostname. See [Publishing ports](#publishing-ports). Not available for previews. |
+| `http` | Options of the hostnames' route on Docktrine's load balancer: `max_body`, `headers`, `allow`/`deny`. See [HTTP options](#http-options). |
+| `routes` | TCP and UDP ports on the gateway that reach the app through the load balancer. See [TCP and UDP routes](#tcp-and-udp-routes). Not available for previews. |
 | `env` | Plain environment variables, committed with the repository. |
 | `secrets` | Names of secrets to inject as environment variables. Values live in Docktrine, never in the repository. |
 | `volumes` | `name:/path` is a volume of the environment's own (`invoicer-prod-data`), kept across deploys. `/host/path:/path` mounts a node directory. |
@@ -68,6 +70,70 @@ node, handy before an app has a hostname.
 - Only one container can hold a port, so image redeploys have a short
   outage (the old container comes back if the new one fails).
 - In compose apps the ports go to `expose.service`.
+
+## HTTP options
+
+With Docktrine's load balancer in front (`router: lb`, or a hostname moved
+over from NPM), `http:` sets options on the route of all the environment's
+hostnames:
+
+```yaml
+    hostnames: [notes.example.com]
+    http:
+      max_body: 2GB                  # larger request bodies get 413
+      headers: { X-Frame-Options: DENY }   # set on every response
+      allow: [203.0.113.0/24]        # everyone else gets 403
+      deny: [203.0.113.66]           # checked first
+```
+
+There are no path rules: the node's ingress routes by hostname only.
+
+## TCP and UDP routes
+
+`routes:` puts a TCP or UDP port of the gateway in front of a container
+port, for databases, game servers, DNS or anything that isn't HTTP:
+
+```yaml
+environments:
+  production:
+    node: n1
+    routes:
+      - port: 5432                   # on the gateway
+        service: db                  # compose apps; default: expose.service
+        target: 5432                 # the container's port; default: port
+        tls: auto                    # tcp: none (default), auto, passthrough, certificate:<id>
+        hostnames: [db.notes.example.com]
+        options: { starttls: postgres, allow: [198.51.100.7/32] }
+      - port: 27015
+        protocol: udp                # default tcp
+        service: game
+        options: { idle_timeout: 2m, proxy_protocol: v2 }
+```
+
+- **An admin allows the ports first.** Apps may only take gateway ports in
+  the load balancer's app ports (`docktrine routes app-ports
+  5432,27000-27100`), empty by default. A deploy asking for another port
+  fails and says so.
+- **The node must be on the WireGuard network** (`docktrine network join
+  <node>`). The container's port is published on the node's private
+  address only, at a port Docktrine picks from 40000-40999 and keeps across
+  deploys, and the node's firewall lets the gateway alone in to it. On the
+  gateway's own machine it's published on `127.0.0.1`.
+- **One environment per port.** A port another app or a custom route holds
+  fails the deploy before anything changes, and names the owner. TCP routes
+  with TLS can share a port when their `hostnames` differ.
+- **Deploys and destroys** write and remove the routes, as for hostnames.
+  The gateway opens the port in its own firewall; a cloud provider's
+  firewall in front of it is yours to open.
+- **UDP sessions restart** whenever the load balancer loads a new config:
+  clients are still answered, from a new gateway port.
+- `publish:` still opens a port on the node itself. A deploy that does both
+  for the same container port says so in its log; drop it from `publish:`
+  once clients use the gateway.
+- `tls` and `options` are as in [custom TCP routes](routes.md):
+  `starttls: postgres` for Postgres behind `tls: auto`, `alpn`,
+  `allow`/`deny`, `idle_timeout` (UDP) and `proxy_protocol` (`v1` for TCP,
+  `v2`), only for backends that expect it.
 
 ## Images and tags
 

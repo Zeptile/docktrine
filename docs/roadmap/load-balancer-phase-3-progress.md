@@ -380,13 +380,74 @@ re-pushing node configs), which are WireGuard work.
     should say passthrough certificates aren't checked, and one Postgres
     route per port. `docs/swagger.*` still not regenerated (no `swag`).
 
-- [ ] **6. Apps' TCP and UDP routes.** `docktrine.yaml` as designed:
+- [x] **6. Apps' TCP and UDP routes.** `docktrine.yaml` as designed:
   deploys write their TCP and UDP routes (generated, to the node's
   WireGuard address, with the node's firewall pushed), destroys remove them,
   ports limited to `app_ports`, port conflicts between apps
   fail the deploy with a clear error, and the HTTP route options agreed in
   step 1. Manifest docs and `docktrine init` updated. Deploy a compose app
   with a database port and a UDP service, and reach both from outside.
+
+  Notes:
+  - **What changed:** `manifest/routes.go` (`HTTPOptions`, `RouteSpec`,
+    `ParseSize`, validation; `http:`/`routes:` on `Environment` and
+    `Spec`). `deploy/approutes.go`: `planAppRoutes` runs in `run()` before
+    the router and refuses before anything changes (load balancer off,
+    `app_ports`, node not on WireGuard, reserved port, TLS, deny list,
+    conflicts naming `app/env`); node ports from
+    `DOCKTRINE_ROUTE_NODE_PORTS` (40000-40999), kept by route name;
+    `target.appPorts` are published as `<wg addr>:<node port>:<target>`
+    (image: `publish()`; compose: `ports` on each route's service in the
+    override). `lbRouter` writes the HTTP route (with `http:` options) plus
+    the l4 routes in one replace; `npmRouter` goes through it when an env
+    has or had l4 routes. `NodeFirewall`/`pushNodeAccess` after the load
+    (rollback and destroy push again). Hub: `NodeConfig` adds
+    `routePorts(address)` from the DB, `ApplyNodeAccess`;
+    `wgnet.NodeAccess.Routes` renders tcp/udp INPUT and DOCKER-USER rules
+    (configs without routes hash the same). `lb.GeneratedL4Route`,
+    `GeneratedL4Name`, `DescribeRoutes` shows `tcp/5432`. Moves and
+    `RerouteIngress` keep l4 routes (they replaced the whole env before),
+    `LBHostnames` is HTTP only. CLI `routes app-ports [ports]`, the init
+    template's commented `http:`/`routes:`, MCP `deploy` text,
+    `docs/manifest.md` (HTTP options, TCP and UDP routes), a "Ports apps
+    may take" form on the Routes screen.
+  - **Decisions:** one route per port and protocol per environment; a
+    node-port change pushes the node, an unchanged redeploy doesn't; a
+    failed push fails the deploy; the gateway's own machine is any
+    `unix://` node (published on 127.0.0.1, no push); `http:` needs
+    hostnames; udp routes take no `tls`/`hostnames`. Design updated
+    ("Built in step 6" under Apps).
+  - **Tested for real:** two `docker:dind` (gateway from the installer,
+    `--public --wireguard-endpoint <ip>`, local `v0.2.99` images; n1
+    joined over WireGuard at 10.88.0.16). A compose app (Postgres `db` on
+    5432, `alpine/socat` UDP echo on 27015, `publish: 15432:5432`): refused
+    with no app ports, then deployed; from the laptop `psql -h <gw> -p
+    5432` answered and the UDP echo replied; the log had the `publish:`
+    note and "Letting the gateway in to the routes' ports on 10.88.0.16";
+    n1's chains got `-s 10.88.0.1 -p tcp 40000` and `-p udp 40001`; `lb
+    status` listed both ports open. An image app asking for 5432 failed
+    naming `l4demo/prod's route`; on 27050 it deployed (nginx answered
+    through the gateway), its `http:` set `X-Frame-Options: DENY` and a
+    3 MB POST got 413 with `max_body: 2MB`. Redeploy kept node ports
+    40000/40001 with no push; destroy removed the route, n1's 40002 rule
+    and the gateway's 27050. Playwright on the app-ports form (stored
+    value, save, a bad port's error, generated routes listed).
+  - **Traps:**
+    - The CLI's `apiURL` already ends in `/api`: `apiJSON("GET",
+      "/lb/settings")`, not `/api/lb/...` (got `Not found`).
+    - `ReplaceLBEnvironmentRoutes` only checks new routes against other
+      environments' routes, not each other: `checkAppRoutes` and manifest
+      validation cover an env's own routes.
+    - A refused deploy still creates a deployment: count IDs when reading
+      logs through the API.
+  - **For step 7:** containers bound to the WireGuard address fail to
+    start if Docker starts them before wg0 at boot (`cannot assign
+    requested address`); `watchIngresses` only restarts the ingress, so
+    route containers need the same (or a doc note). `docs/routes.md`
+    should link the manifest's TCP and UDP routes; the destroy prompt
+    still says "containers and hostnames". No app Domains section lists
+    tcp/udp routes yet (the Routes screen does). `docs/swagger.*` still
+    not regenerated (no `swag`).
 
 - [ ] **7. Installs, docs and the prd1-tor survey.** Upgrades change
   nothing until a TCP or UDP route exists. User docs in `docs/routes.md`

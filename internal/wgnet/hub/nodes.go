@@ -17,6 +17,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 	"github.com/docker/docker/api/types/container"
@@ -176,7 +177,52 @@ func (m *Manager) NodeConfig(s *database.Server, member *wgnet.Member) (*wgnet.C
 	if err != nil {
 		return nil, err
 	}
-	return wgnet.Render(*n, members, *member, NodeAccess(s, member))
+	access := NodeAccess(s, member)
+	if access.Routes, err = m.routePorts(member.Address); err != nil {
+		return nil, err
+	}
+	return wgnet.Render(*n, members, *member, access)
+}
+
+// routePorts are the node ports of the load balancer's tcp and udp routes
+// to address, which deploys publish there (docktrine.yaml's routes:).
+func (m *Manager) routePorts(address string) ([]wgnet.Port, error) {
+	routes, err := m.db.ListLBRoutes()
+	if err != nil {
+		return nil, err
+	}
+	ports := []wgnet.Port{}
+	for _, r := range routes {
+		if r.Source != lb.SourceGenerated || (r.Kind != lb.KindTCP && r.Kind != lb.KindUDP) {
+			continue
+		}
+		for _, b := range r.Backends {
+			host, port, err := net.SplitHostPort(b.Address)
+			n, _ := strconv.Atoi(port)
+			if err == nil && host == address && n > 0 {
+				ports = append(ports, wgnet.Port{Protocol: r.Kind, Port: n})
+			}
+		}
+	}
+	return wgnet.SortPorts(ports), nil
+}
+
+// ApplyNodeAccess pushes a node's config now, as deploys do once its tcp
+// and udp routes change, so its firewall lets the gateway in to their
+// ports. A node that isn't on the network has nothing to push.
+func (m *Manager) ApplyNodeAccess(ctx context.Context, s *database.Server) error {
+	m.nodeMu.Lock()
+	defer m.nodeMu.Unlock()
+	member, err := m.db.GetNetworkMemberByServer(s.ID)
+	if err != nil || member == nil {
+		return err
+	}
+	agent, err := m.nodeAgent(s)
+	if err != nil {
+		return fmt.Errorf("connecting to %s: %w", s.Name, err)
+	}
+	defer agent.Close()
+	return m.applyNodeFor(ctx, agent, s, member)
 }
 
 // pushNow applies the gateway's peers and Docktrine's ssh settings now,

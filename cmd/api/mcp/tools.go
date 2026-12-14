@@ -400,7 +400,7 @@ var tools = []tool{
 	},
 	{
 		Name: "deploy", Title: "Deploy",
-		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
+		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
 		Permission:  access.AppsDeploy, OpenWorld: true,
 		Properties: map[string]any{"spec": obj("The environment spec")}, Required: []string{"spec"},
 		Build: func(a *args) request {

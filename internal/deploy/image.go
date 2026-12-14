@@ -73,7 +73,7 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		Env:    envList(t.env),
 		Labels: labels,
 	}
-	exposedPorts, bindings, mappings, err := portBindings(t.spec.Publish)
+	exposedPorts, bindings, mappings, err := portBindings(t.publish(""))
 	if err != nil {
 		return err
 	}
