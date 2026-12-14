@@ -121,10 +121,10 @@ func Render(n Network, members []Member, self Member, access NodeAccess) (*Confi
 			return netip.MustParseAddr(peers[i].Address).Less(netip.MustParseAddr(peers[j].Address))
 		})
 		for _, m := range peers {
-			if err := CheckKey(m.PublicKey); err != nil {
+			if err := CheckKey(m.GatewayKey()); err != nil {
 				return nil, fmt.Errorf("member %s: %w", m.Address, err)
 			}
-			c.Peers = append(c.Peers, Peer{PublicKey: m.PublicKey, AllowedIPs: []string{m.Address + "/32"}})
+			c.Peers = append(c.Peers, Peer{PublicKey: m.GatewayKey(), AllowedIPs: []string{m.Address + "/32"}})
 		}
 		c.Firewall = append(c.Firewall, Chain{
 			Name: ChainForward, From: "FORWARD", Jump: []string{"-i", Interface, "-o", Interface},

@@ -13,7 +13,7 @@
 // Add an entry when its page exists, not before.
 import type { Component } from "svelte";
 import type { Permission } from "./api";
-import { LayoutDashboard, Boxes, Container, Server, Package, Waypoints, Users } from "lucide-svelte";
+import { LayoutDashboard, Boxes, Container, Server, Package, Waypoints, Users, Network } from "lucide-svelte";
 
 // What the signed-in person holds: anywhere, or on every scope
 export interface Holds {
@@ -89,6 +89,15 @@ export const NAV: NavItem[] = [
     href: "#/nodes",
     blurb: "The machines your apps run on",
     icon: Server,
+  },
+  {
+    id: "network",
+    group: "infrastructure",
+    label: "Network",
+    href: "#/network",
+    blurb: "The private WireGuard network between nodes",
+    icon: Network,
+    visible: (h) => h.everywhere("network.view"),
   },
   {
     id: "routes",

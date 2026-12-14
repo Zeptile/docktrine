@@ -210,8 +210,8 @@ type ingressSeen struct {
 // watchIngresses starts the ingress of a node on the network that has one
 // stopped: bound to the node's private address, it fails to start when
 // Docker starts it before wg0 is up at boot, and Docker doesn't try again.
-// A node is checked when its endpoint changes (a reboot gives wg0 a new
-// port) and every ingressCheckEvery.
+// A node that's up is checked when its endpoint changes (a reboot gives
+// wg0 a new port) and every ingressCheckEvery.
 func (m *Manager) watchIngresses(ctx context.Context) {
 	if m.ingress == nil {
 		return
@@ -230,7 +230,9 @@ func (m *Manager) watchIngresses(ctx context.Context) {
 	}
 	now := time.Now()
 	for _, mem := range members {
-		if mem.Kind != wgnet.KindNode || mem.ServerID == nil || mem.Status == wgnet.StatusLeaving || mem.LastHandshakeAt == nil {
+		// Only nodes that are up: one that isn't can't be reached, and
+		// trying stalls the loop (and its alerts) for the ssh timeout
+		if mem.Kind != wgnet.KindNode || mem.ServerID == nil || mem.Status != wgnet.StatusUp || mem.LastHandshakeAt == nil {
 			continue
 		}
 		s, ok := byID[*mem.ServerID]

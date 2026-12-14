@@ -21,6 +21,8 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg down` | Removes `wg0`, its firewall chains and the saved config; keeps the key |
 | `docktrine-wg overlaps <cidr>` | The host's routes that the CIDR would clash with |
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
+| `docktrine-wg rotate` | Makes the next key beside the current one (or reports the one already made) and prints both public keys; nothing changes yet |
+| `docktrine-wg rotate switch` | Asks the daemon to switch to the next key in 3 s; it keeps it once the gateway shakes hands with it, or goes back to the old key after a minute |
 
 A peer's endpoint name (the gateway's, on nodes) is resolved by the agent,
 not by `wg`: once when there's no endpoint, then only when the handshake

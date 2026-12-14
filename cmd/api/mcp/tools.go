@@ -595,6 +595,20 @@ var tools = []tool{
 			return request{method: "DELETE", path: "/api/network/members/" + url.PathEscape(a.str("node"))}
 		},
 	},
+	{
+		Name: "rotate_keys", Title: "Rotate a node's WireGuard key",
+		Description: "Gives a node on the WireGuard network a new key: the node makes it and switches to it, and the gateway swaps its peer (same address, same routes). Waits up to two minutes for a handshake with the new key; with none, both go back to the old key and the error says so (the node stays reachable). A node that's asleep, stale or down can't be reached: the rotation waits (rotation pending) and runs after its next handshake; list_network shows how it ended (rotation_error). Only nodes' keys rotate. To shut out a key that may be stolen at once, remove the node instead.",
+		Permission:  access.NetworkManage,
+		Properties: map[string]any{
+			"node":    str("Node name"),
+			"confirm": str("Must repeat the node's name, to confirm"),
+		},
+		Required: []string{"node", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("node"))
+			return request{method: "POST", path: "/api/network/members/" + url.PathEscape(a.str("node")) + "/rotate"}
+		},
+	},
 
 	// The load balancer: generated routes are visible to whoever sees their
 	// environment; the rest needs routes.manage
@@ -712,7 +726,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) and the gateway's WireGuard agent not working (network-hub). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage; network alerts need network.view.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts")},
 		Build: func(a *args) request {

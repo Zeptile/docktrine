@@ -83,6 +83,7 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `network [status]` | The private WireGuard network: its CIDR and the gateway's endpoint, each member's address, status, last handshake, endpoint and traffic, and the gateway's agent (`docktrine-wg`). Needs `network.view`. |
 | `network enable --endpoint <name>` | Turn the network on, with the gateway as its hub: `--endpoint` is a public DNS name that points at the gateway; `--cidr` (default 10.88.0.0/16), `--port` (UDP, default 51820). Prints the ufw and firewalld commands that open the port. Needs `network.manage`. |
 | `network disable` | Turn it off, once no node is on it. Asks first; `-y` doesn't. |
+| `network rotate <node>` | Give a node a new WireGuard key: the node switches and the gateway follows; with no handshake on the new key within two minutes both go back to the old one. A node that isn't up rotates after its next handshake. Asks first; `-y` doesn't. Needs `network.manage`. See [the private network](network.md#rotating-a-nodes-key). |
 | `import portainer --url <url>` | Show what would be imported from Portainer; `--apply` imports. Token in `PORTAINER_TOKEN`. See [Importing from Portainer](import-portainer.md#from-the-cli). |
 | `version` | The CLI's version and the server's. See [Versions and updates](#versions-and-updates). |
 | `update` | Replace the CLI with the server's. `--check` only reports. |

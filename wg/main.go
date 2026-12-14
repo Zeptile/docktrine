@@ -11,6 +11,7 @@
 //	docktrine-wg overlaps CIDR the host's routes that CIDR would clash with
 //	docktrine-wg probe HOST:PORT  JSON: the HTTP status HOST:PORT answers with,
 //	                           from the host's network (the load balancer's path)
+//	docktrine-wg rotate [switch]  a new key, then switching to it (rotate.go)
 //
 // The private key is made on first use, in the state directory, and never
 // leaves it. Design: docs/roadmap/load-balancer.md, "How members run
@@ -60,7 +61,7 @@ func main() {
 		cmd = os.Args[1]
 	}
 	switch cmd {
-	case "run", "status", "apply", "down", "overlaps":
+	case "run", "status", "apply", "down", "overlaps", "rotate":
 	case "version", "--version":
 		fmt.Println(version)
 		return
@@ -76,7 +77,7 @@ func main() {
 		printJSON(res)
 		return
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, down, overlaps CIDR, probe HOST:PORT or version\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, down, overlaps CIDR, probe HOST:PORT, rotate [switch] or version\n", cmd)
 		os.Exit(2)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -136,6 +137,21 @@ func main() {
 			fail(err)
 		}
 		printJSON(map[string]any{"routes": routes})
+	case "rotate":
+		defer unlock()
+		var res *RotateResult
+		switch {
+		case len(os.Args) == 2:
+			res, err = a.Rotate()
+		case len(os.Args) == 3 && os.Args[2] == "switch":
+			res, err = a.ScheduleSwitch()
+		default:
+			err = fmt.Errorf("usage: docktrine-wg rotate [switch]")
+		}
+		if err != nil {
+			fail(err)
+		}
+		printJSON(res)
 	}
 }
 
@@ -155,7 +171,39 @@ func daemon(a *Agent, dir string) {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	lastErr := ""
+	next := time.Now()
 	for {
+		// A key switch Docktrine asked for (rotate switch) runs as soon as
+		// it's due, not on the next interval
+		func() {
+			if _, err := os.Stat(a.switchPath()); err != nil {
+				return
+			}
+			unlock, err := lock(dir)
+			if err != nil {
+				log.Print(err)
+				return
+			}
+			defer unlock()
+			ran, err := a.RunSwitch(time.Sleep)
+			if err != nil {
+				log.Print(err.Error())
+			}
+			if ran {
+				// Apply the config with the key it ended on
+				next = time.Now()
+			}
+		}()
+		if time.Now().Before(next) {
+			select {
+			case <-stop:
+				log.Print("stopping; the interface stays up")
+				return
+			case <-time.After(time.Second):
+			}
+			continue
+		}
+		next = time.Now().Add(interval)
 		func() {
 			unlock, err := lock(dir)
 			if err != nil {
@@ -181,12 +229,6 @@ func daemon(a *Agent, dir string) {
 				lastErr = msg
 			}
 		}()
-		select {
-		case <-stop:
-			log.Print("stopping; the interface stays up")
-			return
-		case <-time.After(interval):
-		}
 	}
 }
 

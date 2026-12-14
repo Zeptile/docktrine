@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes) need routes.manage; others get none of them.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes) need routes.manage, and the WireGuard\nnetwork's (network-member, network-hub) network.view.",
                 "produces": [
                     "application/json"
                 ],
@@ -2400,6 +2400,61 @@ const docTemplate = `{
                     "404": {
                         "description": "Not Found",
                         "schema": {}
+                    }
+                }
+            }
+        },
+        "/network/members/{node}/rotate": {
+            "post": {
+                "description": "The node makes a new key and switches to it, and the gateway\nswaps its peer to it (same address, same routes). With no\nhandshake on the new key within two minutes both go back to\nthe old one, and rotation_error says why (502). A node that\nisn't up (asleep, stale or down) can't be reached: the\nrotation waits as pending and runs after its next handshake\n(202). Only nodes' keys rotate. To shut out a key that may be\nstolen at once, remove the node instead.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Rotate a node's WireGuard key",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "node",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The node's name, when given",
+                        "name": "confirm",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkMember"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkMember"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkMember"
+                        }
                     }
                 }
             }
@@ -5633,6 +5688,17 @@ const docTemplate = `{
                 },
                 "mtu": {
                     "type": "integer"
+                },
+                "rotation": {
+                    "description": "A key rotation: pending (waiting for the node to be up) or switching",
+                    "type": "string"
+                },
+                "rotation_error": {
+                    "description": "Why the last rotation failed",
+                    "type": "string"
+                },
+                "rotation_started_at": {
+                    "type": "string"
                 },
                 "rx_bytes": {
                     "type": "integer"

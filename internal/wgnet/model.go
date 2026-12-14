@@ -64,9 +64,13 @@ type Member struct {
 	ServerID  *int64 `json:"server_id,omitempty"`
 	Address   string `json:"address"`
 	PublicKey string `json:"public_key"`
-	// Set while a key rotation runs
+	// A key rotation: RotationStartedAt alone while it waits for the member
+	// to be up (asked for), and PendingPublicKey too once it's switching
+	// (RotationStartedAt is then when the switch began). See Rotation.
 	PendingPublicKey  string     `json:"pending_public_key,omitempty"`
 	RotationStartedAt *time.Time `json:"rotation_started_at,omitempty"`
+	// Why the last rotation failed; cleared by the next one
+	RotationError string `json:"rotation_error,omitempty"`
 	// 0: the network's
 	MTU             int        `json:"mtu,omitempty"`
 	Intermittent    bool       `json:"intermittent"`
@@ -83,6 +87,35 @@ type Member struct {
 	MovedFrom string    `json:"moved_from,omitempty"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
+}
+
+// Key rotation states (Member.Rotation).
+const (
+	// Asked for, waiting for the member to be up
+	RotationPending = "pending"
+	// The gateway has the new key; waiting for a handshake with it
+	RotationSwitching = "switching"
+)
+
+// Rotation is the member's key rotation: "", RotationPending or
+// RotationSwitching.
+func (m Member) Rotation() string {
+	switch {
+	case m.PendingPublicKey != "":
+		return RotationSwitching
+	case m.RotationStartedAt != nil:
+		return RotationPending
+	}
+	return ""
+}
+
+// GatewayKey is the key the gateway knows the member by: the new one while
+// a rotation is switching.
+func (m Member) GatewayKey() string {
+	if m.PendingPublicKey != "" {
+		return m.PendingPublicKey
+	}
+	return m.PublicKey
 }
 
 // Validate checks a network's settings and fills in defaults for zero

@@ -323,6 +323,48 @@ export interface AlertRow {
   resolved_at?: string;
 }
 
+// The private WireGuard network (no keys: they never leave the API)
+export type MemberStatus = "joining" | "up" | "stale" | "down" | "asleep" | "leaving";
+
+export interface NetworkMember {
+  id: number;
+  kind: "gateway" | "docktrine" | "node";
+  // The node's name; empty for the gateway and Docktrine
+  server?: string;
+  address: string;
+  status: MemberStatus;
+  intermittent: boolean;
+  mtu?: number;
+  last_handshake_at?: string;
+  endpoint?: string;
+  rx_bytes: number;
+  tx_bytes: number;
+  rotation?: "pending" | "switching";
+  rotation_started_at?: string;
+  rotation_error?: string;
+  created_at: string;
+}
+
+export interface NetworkHub {
+  container: string;
+  image: string;
+  want_image: string;
+  state: string;
+  mode: string;
+  listen_port?: number;
+  in_sync: boolean;
+  warnings: string[];
+  error?: string;
+}
+
+export interface NetworkView {
+  enabled: boolean;
+  network: { cidr: string; listen_port: number; endpoint: string; mtu: number; keepalive: number } | null;
+  members: NetworkMember[];
+  hub: NetworkHub | null;
+  firewall: string[] | null;
+}
+
 // Importing from Portainer: a plan to review, then a run that applies it
 export interface ImportEndpoint {
   id: number;
@@ -889,7 +931,7 @@ export type Permission =
   | "servers.view" | "servers.manage" | "servers.shell"
   | "registry.pull" | "registry.push" | "registry.delete"
   | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "docktrine.update"
-  | "routes.manage" | "network.route";
+  | "routes.manage" | "network.route" | "network.view" | "network.manage";
 
 // Updates of Docktrine itself, through the installer's updater on the host
 export interface SelfUpdate {
@@ -1186,6 +1228,17 @@ export const api = {
     test: (url: string, method = "GET"): Promise<RouteTest> => request("/routes/test", json("POST", { url, method })),
     move: (hostname: string, to: "lb" | "npm", dry_run = false): Promise<HostnameMove> =>
       request("/routes/move", json("POST", { hostname, to, dry_run })),
+  },
+
+  network: {
+    get: (): Promise<NetworkView> => request("/network"),
+    join: (server: string): Promise<Server> => request("/network/members", json("POST", { server })),
+    leave: (node: string): Promise<Server> =>
+      request(`/network/members/${encodeURIComponent(node)}?confirm=${encodeURIComponent(node)}`, json("DELETE")),
+    set: (node: string, intermittent: boolean): Promise<NetworkMember> =>
+      request(`/network/members/${encodeURIComponent(node)}`, json("PATCH", { intermittent })),
+    rotate: (node: string): Promise<NetworkMember> =>
+      request(`/network/members/${encodeURIComponent(node)}/rotate?confirm=${encodeURIComponent(node)}`, json("POST")),
   },
 
   alerts: (resolved = false): Promise<AlertRow[]> => request(`/alerts${resolved ? "?resolved=true" : ""}`),

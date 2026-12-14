@@ -528,7 +528,7 @@
               <p class="text-[13px] text-muted-foreground mt-0.5 break-words">{al.message}</p>
             </div>
             <span class="col-start-2 sm:col-start-auto text-[12px] text-muted-foreground whitespace-nowrap" title="Last seen {new Date(al.last_seen).toLocaleString()}">since {timeAgo(al.first_seen)}
-              {#if al.kind.startsWith("cert-") || al.kind.startsWith("lb-")} · <a href="#/routes" class="text-link hover:underline">Routes</a>{/if}</span>
+              {#if al.kind.startsWith("cert-") || al.kind.startsWith("lb-")} · <a href="#/routes" class="text-link hover:underline">Routes</a>{/if}{#if al.kind.startsWith("network-")} · <a href="#/network" class="text-link hover:underline">Network</a>{/if}</span>
           </li>
         {/each}
       </ol>
