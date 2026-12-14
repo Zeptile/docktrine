@@ -1280,8 +1280,9 @@ was (no `layer4` app, no listener wrapper on 443 unless NPM is behind).
 Checked by hand against the `docktrine-lb` image (caddy-l4 v0.1.3) while
 writing this: plain TCP and UDP proxying, passthrough by SNI on 443 next to
 an HTTP route, Postgres behind termination (both the `SSLRequest` handshake
-and PostgreSQL 17's direct TLS), and open TCP and UDP sessions surviving a
-reload that adds or removes other routes.
+and PostgreSQL 17's direct TLS), and open TCP connections surviving a
+reload that adds or removes other routes. (UDP sessions don't: step 2
+found every load starts them again; see [UDP](#udp).)
 
 #### What a route is
 
@@ -1318,7 +1319,8 @@ Generated TCP and UDP routes also have `source: generated` and an
 
 **One route per port and protocol**, with one exception: TCP routes that
 all use SNI (`passthrough` or termination, with hostnames) can share a port
-as long as their hostnames don't overlap. A route without SNI takes its
+as long as no hostname is on two of them (an exact name under another
+route's wildcard is fine: exact is matched first). A route without SNI takes its
 port alone. TCP 5432 and UDP 5432 are different ports.
 
 **Reserved**, whoever asks:
@@ -1449,7 +1451,17 @@ Restarting `docktrine-lb` ends them. A UDP route's sessions end with it.
 - **What caddy-l4 can't do for UDP:** DTLS (no TLS of any kind, so `tls`
   is `none`), choosing a backend by anything in the packet (QUIC SNI
   included), PROXY protocol v1, and health checks (TCP's come with phase
-  4). Any change to a UDP route ends its sessions.
+  4).
+- **Every config load starts new sessions, on every UDP route.** caddy-l4
+  closes its UDP sockets on each load (Caddy reuses the bound port, but
+  the session table goes), so after any route change, a pause, a revert
+  or a certificate setting change, a client's next packet starts a new
+  session from a new source port, as after `idle_timeout`. Clients keep
+  being answered (DNS, and anything stateless, doesn't notice); backends
+  that key peers on their address see a new one. Found in step 2's
+  integration test (the spike only checked that answers kept coming). The
+  Routes screen and the docs should say so for UDP routes; avoiding it
+  would mean a caddy-l4 change.
 
 #### Visitors' addresses on TCP and UDP
 
@@ -1574,13 +1586,19 @@ environments:
   port ends with no catch-all, so an unknown SNI is closed.
 - TCP routes on 443 become routes of the HTTPS server's layer4 listener
   wrapper instead, before the NPM fall-through.
-- **Other routes' connections survive a change.** Caddy loads a new config
+- **Other routes' TCP connections survive a change.** Caddy loads a new config
   as a whole, but layer4 servers whose listeners are unchanged keep their
-  sockets, and connections already proxied go on: in the spike, an open TCP
-  and an open UDP session on one port carried on through loads that added
-  and removed other ports. A change to a route's own server ends its UDP
-  sessions; its TCP connections finish on the old backend. Step 2's
-  integration test keeps this checked.
+  sockets, and TCP connections already proxied go on through loads that
+  add and remove other ports; a change to a route's own server lets its TCP
+  connections finish on the old backend. **UDP sessions restart on every
+  load** (see [UDP](#udp)): the client is still answered, in a new session.
+  Step 2's integration test (`TestAgainstCaddyL4`) keeps both checked.
+- A TCP route alone on a port (not 443) that ends TLS matches any TLS
+  connection, with `default_sni`, so clients by IP work; on a shared port,
+  and on 443, routes match by SNI and nothing else is caught.
+- caddy-l4's proxy differs from Caddy's HTTP one: the balancing policy is
+  `load_balancing.selection` (`round_robin`, or `weighted_round_robin` with
+  `weight` on each upstream), and `dial` is a list.
 - History, revert, pause and safe mode work as for HTTP: the layer4 app is
   part of the same config, hash and `lb_config_versions` row. Safe mode
   loads system routes only, so it closes every TCP and UDP port.
@@ -1878,9 +1896,9 @@ mergeable on its own. Progress is tracked in
    the `layer4` rendering with golden files (plain, termination,
    Postgres, passthrough, UDP, the 443 wrapper, PROXY protocol, allow and
    deny). An integration test loads the rendered config into the real
-   `docktrine-lb` image and checks that an open TCP and UDP session
-   survives a load that changes another route. Nothing creates such a
-   route yet.
+   `docktrine-lb` image and checks that an open TCP connection survives a
+   load that changes another route (a UDP client is still answered, in a
+   new session: see [UDP](#udp)). Nothing creates such a route yet.
 3. **Listeners and the firewall.** The agent's `ports` list and optional
    interface, running it on the gateway when a TCP or UDP route exists
    (and the network is off), `DOCKTRINE-LB-INPUT` for iptables and

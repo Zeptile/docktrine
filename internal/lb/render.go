@@ -64,7 +64,8 @@ type obj = map[string]any
 // Render turns routes into a Caddy JSON config. It's a pure function: the
 // same routes, certificates and settings always give the same bytes, so the
 // config's hash says whether an instance is up to date. Routes are expected
-// to have passed Validate; disabled and non-HTTP routes are left out.
+// to have passed Validate; disabled routes are left out. tcp and udp routes
+// add a layer4 app, which a config without them doesn't have.
 // Private keys and the DNS token are placeholders: Fill puts them in.
 func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	var httpsRoutes, httpRoutes []any
@@ -106,6 +107,15 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 			dnsSubjects = append(dnsSubjects, rule.Hostname)
 		}
 	}
+	l4, err := renderL4(routes, certs, s)
+	if err != nil {
+		return nil, err
+	}
+	for _, w := range l4.dnsSubjects {
+		if !slices.Contains(dnsSubjects, w) {
+			dnsSubjects = append(dnsSubjects, w)
+		}
+	}
 	// The DNS-01 default certificate, whether a route names it or not
 	if s.DNSProvider != "" {
 		for _, w := range s.DNSWildcards {
@@ -130,8 +140,12 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 		"idle_timeout": duration(idleTimeout),
 		"routes":       httpsRoutes,
 	}
+	// tcp routes on 443 see the connection first, then NPM while it's
+	// behind, then Caddy's TLS
 	if s.SideBySide() {
-		https["listener_wrappers"] = []any{fallThrough(tlsHosts, s.NPMHTTPS), obj{"wrapper": "tls"}}
+		https["listener_wrappers"] = []any{fallThrough(l4.on443, tlsHosts, s.NPMHTTPS), obj{"wrapper": "tls"}}
+	} else if len(l4.on443) > 0 {
+		https["listener_wrappers"] = []any{obj{"wrapper": "layer4", "routes": l4.on443}, obj{"wrapper": "tls"}}
 	}
 	if policies := connectionPolicies(pinned, certs, s); policies != nil {
 		https["tls_connection_policies"] = policies
@@ -160,7 +174,7 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 		"routes":       httpRoutes,
 	}
 
-	tlsApp, err := renderTLS(certs, pinned, dnsSubjects, s)
+	tlsApp, err := renderTLS(certs, pinned, l4, dnsSubjects, s)
 	if err != nil {
 		return nil, err
 	}
@@ -173,6 +187,9 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	}
 	if tlsApp != nil {
 		apps["tls"] = tlsApp
+	}
+	if len(l4.servers) > 0 {
+		apps["layer4"] = obj{"servers": l4.servers}
 	}
 	if selfSigned(s) {
 		// Caddy's own CA signs the certificate for hostnames with no
@@ -200,7 +217,7 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 // in front of Caddy's TLS: a TLS connection for a hostname Caddy serves
 // goes on to it, and anything else (another hostname, no SNI, not TLS)
 // passes to NPM still encrypted, so NPM keeps its certificates.
-func fallThrough(tlsHosts []string, npm string) obj {
+func fallThrough(first []any, tlsHosts []string, npm string) obj {
 	route := obj{"handle": []any{obj{
 		"handler":   "proxy",
 		"upstreams": []any{obj{"dial": []string{npm}}},
@@ -208,7 +225,7 @@ func fallThrough(tlsHosts []string, npm string) obj {
 	if len(tlsHosts) > 0 {
 		route["match"] = []any{obj{"not": []any{obj{"tls": obj{"sni": tlsHosts}}}}}
 	}
-	return obj{"wrapper": "layer4", "routes": []any{route}}
+	return obj{"wrapper": "layer4", "routes": append(slices.Clone(first), route)}
 }
 
 // unknownHostRoute answers a hostname with no route: a plain 404 page,
@@ -457,10 +474,13 @@ func sortedKeys[V any](m map[int64]V) []int64 {
 	return keys
 }
 
-func renderTLS(certs []Certificate, pinned map[int64][]string, dnsSubjects []string, s Settings) (obj, error) {
+func renderTLS(certs []Certificate, pinned map[int64][]string, l4 *l4Rendered, dnsSubjects []string, s Settings) (obj, error) {
 	// Load the certificates routes name, and the default one
 	load := map[int64]bool{}
 	for id := range pinned {
+		load[id] = true
+	}
+	for _, id := range l4.load {
 		load[id] = true
 	}
 	if s.DefaultCertificateID != nil {
@@ -490,6 +510,11 @@ func renderTLS(certs []Certificate, pinned map[int64][]string, dnsSubjects []str
 	}
 	if len(s.DNSWildcards) > 0 && s.DNSProvider != "" {
 		tlsApp["certificates"] = mergeObj(tlsApp["certificates"], obj{"automate": automate(tlsApp["certificates"], s.DNSWildcards)})
+	}
+	// Names only tcp routes end TLS for: no HTTP route makes Caddy manage
+	// them
+	if len(l4.automate) > 0 {
+		tlsApp["certificates"] = mergeObj(tlsApp["certificates"], obj{"automate": automate(tlsApp["certificates"], l4.automate)})
 	}
 	if len(dnsSubjects) > 0 {
 		if s.DNSToken == "" && !s.DNSTokenSet {
@@ -527,7 +552,13 @@ func automate(certificates any, names []string) []string {
 	if m, ok := certificates.(obj); ok {
 		out, _ = m["automate"].([]string)
 	}
-	return append(slices.Clone(out), names...)
+	out = slices.Clone(out)
+	for _, n := range names {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 func mergeObj(a any, b obj) obj {

@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Loads configs rendered by internal/lb into a real docktrine-lb container,
 # through the admin client, and sends requests through them
-# (TestAgainstCaddy). Needs Docker and Go; touches nothing but the
+# (TestAgainstCaddy, and TestAgainstCaddyL4 for tcp and udp routes, whose
+# echo servers run in the test's own container, "tester"). Needs Docker and Go; touches nothing but the
 # containers, volume and network it creates (all named lb-render-*).
 #
 #   lb/test-render.sh                 # builds docktrine-lb:render first
@@ -52,7 +53,7 @@ for _ in $(seq 1 50); do
 	sleep 0.2
 done
 
-docker run --rm --network $net --user 0 \
+docker run --rm --network $net --network-alias tester --user 0 \
 	-v $sock_vol:/run/docktrine-lb \
 	-v "$bin":/bin-test:ro -v "$root/internal/lb":/src:ro -w /src \
 	-e DOCKTRINE_LB_TEST_SOCKET=/run/docktrine-lb/admin.sock -e DOCKTRINE_LB_TEST_HOST=lb \

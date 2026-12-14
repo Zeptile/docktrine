@@ -447,6 +447,8 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		DNSWildcards *[]string `json:"dns_wildcards"`
 		// 0 for none
 		DefaultCertificateID *int64 `json:"default_certificate_id"`
+		// Ports and ranges apps may take for tcp and udp routes
+		AppPorts *string `json:"app_ports"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid settings: " + err.Error()})
@@ -456,7 +458,7 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		to   *string
 	}{{body.Router, &s.Router}, {body.NPMHTTP, &s.NPMHTTP}, {body.NPMHTTPS, &s.NPMHTTPS},
 		{body.UnknownHost, &s.UnknownHost}, {body.NoSNIDefault, &s.NoSNIDefault}, {body.ACMEEmail, &s.ACMEEmail},
-		{body.ACMECA, &s.ACMECA}, {body.DNSProvider, &s.DNSProvider}} {
+		{body.ACMECA, &s.ACMECA}, {body.DNSProvider, &s.DNSProvider}, {body.AppPorts, &s.AppPorts}} {
 		if f.from != nil {
 			*f.to = *f.from
 		}

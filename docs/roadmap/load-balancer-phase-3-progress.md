@@ -127,13 +127,66 @@ re-pushing node configs), which are WireGuard work.
     - The checklist's steps match the build order; steps 2, 3 and 6 got a
       few words of detail from the design.
 
-- [ ] **2. Model, validation and rendering.** Validation for TCP and UDP
+- [x] **2. Model, validation and rendering.** Validation for TCP and UDP
   routes (reserved and duplicate ports, TLS modes per kind, backends
   through the deny list), precedence with HTTP routes on 443, and the
   caddy-l4 rendering with golden files, and `lb_settings.app_ports`. Load
   the rendered config into the real `docktrine-lb` image in a test, with an
   open TCP and UDP session surviving a change to another route. Nothing
   creates such a route yet.
+
+  Notes:
+  - **What changed** (all in `internal/lb` unless said): `Validate` takes
+    tcp and udp (`validateL4`); new `Options` fields `proxy_protocol`,
+    `idle_timeout`, `starttls`, `alpn` (allow/deny reuse `allow_ips` and
+    `deny_ips`); `Route.Terminates`/`UsesSNI`; `Reserved.CheckListenPort`
+    for reserved ports; `CheckConflicts` for ports, SNI sharing and the 443
+    rules against HTTP routes; `render_l4.go` (the `layer4` app and the
+    443 wrapper, hooked into `Render`); `Settings.AppPorts`,
+    `ParsePorts`, `AppPortAllowed`, the `app_ports` column, and
+    `app_ports` in `PATCH /api/lb/settings` (needs `routes.manage`).
+    Backends go through the existing `DenyList.Check`, unchanged
+    (`host:port` for every kind).
+  - **Nothing creates such a route yet:** `deploy.SaveRoute` refuses
+    non-HTTP kinds. Step 4 removes that guard and wires
+    `Reserved{SSHPort, DocktrinePort, WireGuardPort}` from the deny list
+    and `network.listen_port` into saving (`CheckListenPort` isn't called
+    anywhere yet).
+  - **Tests:** unit tests in `validate_l4_test.go`, `render_l4_test.go`;
+    golden files `l4` and `l4-side-by-side` (the other goldens are byte
+    for byte the same). `lb/test-render.sh` now also runs
+    `TestAgainstCaddyL4`, whose echo servers run in the test's own
+    container (alias `tester`): plain TCP, UDP, termination by IP, 443
+    passthrough next to HTTP routes, a port shared by SNI (terminated,
+    passed through, wildcard, unknown SNI closed), Postgres by
+    `SSLRequest` and by direct TLS, deny, PROXY v1 with weighted backends,
+    and a reload.
+  - **Design changed:** UDP sessions don't survive a load. caddy-l4 closes
+    its UDP sockets on every load, so the next packet starts a new session
+    from a new gateway port, on every UDP route, whatever changed. Clients
+    are still answered (the spike only checked that). The test logs it
+    instead of failing, and `load-balancer.md` (UDP, Rendering) says so;
+    steps 4 and 7 should tell users on the Routes screen and in the docs.
+    TCP connections do survive.
+  - **Decisions:** tcp/udp `tls` defaults to `none` in `Validate`;
+    `proxy_protocol: off` is stored as empty; SNI routes share a port
+    unless a hostname is on both (an exact name under another's wildcard is
+    allowed, matched first); disabled routes still hold their port; a
+    terminating route alone on a port (not 443) matches any TLS with
+    `default_sni`, so clients by IP work; the 443 rules count HTTP routes
+    with `tls: none` too (stricter, simpler); deny is a `not remote_ip` in
+    the route's match set, so a refused client falls through to no route
+    and is closed.
+  - **Traps:**
+    - caddy-l4's proxy isn't Caddy's: `load_balancing.selection` (not
+      `selection_policy`), and the weight goes on each upstream.
+    - `UsesSNI`/`Terminates` treat an empty `tls` as none; routes built in
+      code before `Validate` have it empty.
+    - Step 3's "leave taken ports out" belongs in `renderL4` (skip the
+      server, or the 443 wrapper routes, for a taken port).
+    - `docs/swagger.*` and `docs/docs.go` weren't regenerated (no `swag`
+      here) and `web/src/lib/api.ts` lacks `app_ports` and the new
+      options: step 4, with the API and the Routes screen.
 
 - [ ] **3. Listeners and the firewall.** Routes' ports opened and closed on
   the gateway as the design says (the `docktrine-wg` agent, also without
