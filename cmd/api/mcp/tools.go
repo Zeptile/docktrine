@@ -568,6 +568,20 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "set_member", Title: "Change a node's network settings",
+		Description: "Marks a node on the WireGuard network as intermittent or not. An intermittent node (a laptop, a desktop at home, a machine that sleeps or shuts down) shows as asleep instead of stale or down while it's away, and raises no alerts. Nothing on the network changes. Returns the member with its status worked out again.",
+		Permission:  access.NetworkManage, Idempotent: true,
+		Properties: map[string]any{
+			"node":         str("Node name"),
+			"intermittent": flag("true: asleep, not down, while it's away"),
+		},
+		Required: []string{"node", "intermittent"},
+		Build: func(a *args) request {
+			return request{method: "PATCH", path: "/api/network/members/" + url.PathEscape(a.str("node")),
+				body: map[string]any{"intermittent": a.boolean("intermittent")}}
+		},
+	},
+	{
 		Name: "remove_member", Title: "Move a node off the private network",
 		Description: "Moves a node that joined the WireGuard network with join_network back to its old address: checks SSH there first, puts its ingress and routes back, then removes its peer from the gateway and docktrine-wg from the node. A node that joined over the network has no old address (409): it can only be removed from Docktrine.",
 		Permission:  access.NetworkManage, Destructive: true,

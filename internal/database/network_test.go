@@ -178,6 +178,23 @@ func TestNetwork(t *testing.T) {
 	if m.Endpoint != "198.51.100.9:40001" || m.LastHandshakeAt == nil || m.LastHandshakeAt.Sub(hs).Abs() > time.Millisecond {
 		t.Errorf("seen not kept: %+v", m)
 	}
+	// Not intermittent any more: an hour quiet is down; asleep again once
+	// marked; a fresh handshake is up either way
+	if m, err := db.SetNetworkMemberIntermittent(nodes[2].ID, false, now.Add(time.Hour)); err != nil || m.Intermittent || m.Status != wgnet.StatusDown {
+		t.Fatalf("cleared: %+v, %v", m, err)
+	}
+	if m, err := db.SetNetworkMemberIntermittent(nodes[2].ID, true, now.Add(time.Hour)); err != nil || !m.Intermittent || m.Status != wgnet.StatusAsleep {
+		t.Fatalf("marked: %+v, %v", m, err)
+	}
+	if m, err := db.SetNetworkMemberIntermittent(nodes[2].ID, false, now); err != nil || m.Status != wgnet.StatusUp {
+		t.Fatalf("fresh: %+v, %v", m, err)
+	}
+	if m, err := db.SetNetworkMemberIntermittent(nodes[2].ID, true, now.Add(time.Hour)); err != nil || m.Status != wgnet.StatusAsleep {
+		t.Fatalf("marked again: %+v, %v", m, err)
+	}
+	if m, err := db.SetNetworkMemberIntermittent(999, true, now); m != nil || err != nil {
+		t.Fatalf("missing member: %+v, %v", m, err)
+	}
 	if err := db.SetNetworkMemberConfigHash(nodes[2].ID, "abc"); err != nil {
 		t.Fatal(err)
 	}

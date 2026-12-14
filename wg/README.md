@@ -22,6 +22,13 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg overlaps <cidr>` | The host's routes that the CIDR would clash with |
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
 
+A peer's endpoint name (the gateway's, on nodes) is resolved by the agent,
+not by `wg`: once when there's no endpoint, then only when the handshake
+is over 3 minutes old, every 5 minutes until it's fresh. That's how nodes
+follow a gateway whose address changed. A failed lookup keeps the address
+the interface has. In a container, `/etc/hosts` is a copy made when the
+container was created: names belong in DNS.
+
 The firewall chains are its own (`DOCKTRINE-WG-*`, filter table): it fills
 them, puts a jump to each first in its parent chain, and removes any it
 no longer lists. It uses `iptables-nft` or `iptables-legacy`, whichever

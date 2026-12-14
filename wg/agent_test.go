@@ -240,7 +240,7 @@ func TestSyncPeersKeepsPort(t *testing.T) {
 	}}}
 	a := &Agent{Run: r, Dir: t.TempDir()}
 	c := &wgnet.Config{Interface: wgnet.InterfaceConfig{Name: "wg0", Address: "10.88.0.16/16", MTU: 1420}}
-	if err := a.syncPeers(c, "cHJpdg=="); err != nil {
+	if _, err := a.syncPeers(c, "cHJpdg=="); err != nil {
 		t.Fatal(err)
 	}
 	if len(r.configs) != 1 || !strings.Contains(r.configs[0], "ListenPort = 34120\n") {
@@ -249,7 +249,7 @@ func TestSyncPeersKeepsPort(t *testing.T) {
 	// The gateway's own port wins, and isn't asked for
 	r.configs, r.calls = nil, nil
 	c.Interface.ListenPort = 51820
-	if err := a.syncPeers(c, "cHJpdg=="); err != nil {
+	if _, err := a.syncPeers(c, "cHJpdg=="); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(r.configs[0], "ListenPort = 51820\n") || r.ran("wg show") {

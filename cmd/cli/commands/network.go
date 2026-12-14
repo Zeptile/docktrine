@@ -13,9 +13,10 @@ import (
 )
 
 var (
-	networkJSON   bool
-	networkYes    bool
-	networkEnable struct {
+	networkJSON         bool
+	networkYes          bool
+	networkIntermittent bool
+	networkEnable       struct {
 		endpoint, cidr string
 		port           int
 	}
@@ -32,6 +33,7 @@ NAT. Seeing it needs network.view; turning it on and off, network.manage.
   docktrine network enable --endpoint wg.example.com # turn it on
   docktrine network join web-1                       # move a node onto it
   docktrine network leave web-1                      # and back to its old address
+  docktrine network set laptop --intermittent        # asleep, not down, when it's away
   docktrine network disable                          # off, once no node is on it`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error { return networkStatus() },
@@ -70,7 +72,15 @@ joined over the network has no old address: remove it with "docktrine nodes remo
 		RunE: leaveNetwork}
 	leave.Flags().BoolVarP(&networkYes, "yes", "y", false, "Don't ask")
 
-	networkCmd.AddCommand(status, enable, disable, join, leave)
+	set := &cobra.Command{Use: "set <node>", Short: "Change a node's settings on the network", Args: cobra.ExactArgs(1),
+		Long: `--intermittent marks a node that sleeps or shuts down (a laptop, a desktop
+at home): while it's away it shows as asleep instead of stale or down, and
+raises no alerts. --intermittent=false clears it. Nothing on the network
+changes.`,
+		RunE: setNetworkMember}
+	set.Flags().BoolVar(&networkIntermittent, "intermittent", false, "Asleep, not down, while it's away")
+
+	networkCmd.AddCommand(status, enable, disable, join, leave, set)
 	rootCmd.AddCommand(networkCmd)
 }
 
@@ -88,6 +98,7 @@ type networkView struct {
 		Server          string     `json:"server"`
 		Address         string     `json:"address"`
 		Status          string     `json:"status"`
+		Intermittent    bool       `json:"intermittent"`
 		LastHandshakeAt *time.Time `json:"last_handshake_at"`
 		Endpoint        string     `json:"endpoint"`
 		RxBytes         int64      `json:"rx_bytes"`
@@ -166,7 +177,11 @@ func networkStatus() error {
 		if endpoint == "" {
 			endpoint = "-"
 		}
-		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, m.Address, m.Status, handshake, endpoint, traffic)
+		status := m.Status
+		if m.Intermittent {
+			status += " (intermittent)"
+		}
+		fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, m.Address, status, handshake, endpoint, traffic)
 	}
 	w.Flush()
 	if len(v.Firewall) > 0 {
@@ -246,5 +261,25 @@ func leaveNetwork(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	fmt.Printf("%s left the network: Docktrine reaches it at %s again.\n", s.Name, s.Host)
+	return nil
+}
+
+func setNetworkMember(cmd *cobra.Command, args []string) error {
+	if !cmd.Flags().Changed("intermittent") {
+		return fmt.Errorf("nothing to change: give --intermittent or --intermittent=false")
+	}
+	var m struct {
+		Server       string `json:"server"`
+		Status       string `json:"status"`
+		Intermittent bool   `json:"intermittent"`
+	}
+	if err := apiJSON("PATCH", "/network/members/"+url.PathEscape(args[0]), map[string]any{"intermittent": networkIntermittent}, &m); err != nil {
+		return err
+	}
+	if m.Intermittent {
+		fmt.Printf("%s is intermittent: asleep, not down, while it's away (now %s).\n", m.Server, m.Status)
+	} else {
+		fmt.Printf("%s isn't intermittent any more: stale, then down, when it goes quiet (now %s).\n", m.Server, m.Status)
+	}
 	return nil
 }

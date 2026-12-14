@@ -2355,6 +2355,53 @@ const docTemplate = `{
                         "schema": {}
                     }
                 }
+            },
+            "patch": {
+                "description": "intermittent marks a node that sleeps or shuts down (a\nlaptop, a desktop at home): while it's away its status is\nasleep instead of stale or down, and it raises no alerts.\nNothing on the network changes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Change a node's settings on the WireGuard network",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "node",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.setMemberRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkMember"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
             }
         },
         "/nodes": {
@@ -5978,6 +6025,15 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/access.Permission"
                     }
+                }
+            }
+        },
+        "handlers.setMemberRequest": {
+            "type": "object",
+            "properties": {
+                "intermittent": {
+                    "description": "A machine that sleeps or shuts down: asleep instead of stale or\ndown while it's away, and no alerts",
+                    "type": "boolean"
                 }
             }
         },

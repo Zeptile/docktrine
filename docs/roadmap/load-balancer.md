@@ -1136,6 +1136,18 @@ boundary.
   when the handshake with the gateway is older than 3 minutes, and every 5
   minutes after that until it's fresh, and sets the new address if it
   changed.
+- **The agent resolves the name itself** (IPv4, 5-second timeout) and gives
+  `wg syncconf` an address, never the name: `wg` would look the name up on
+  every 30-second re-apply, and with DNS down it retries for a long time
+  while holding the agent's lock. While the handshake is fresh it keeps the
+  endpoint the interface has (which may be one WireGuard roamed to); a
+  failed lookup keeps it too, with a warning, and is an error only when
+  there's no endpoint yet (a join). The config's port changing means a
+  lookup at once.
+- **When the gateway moves, the old address must go:** a gateway that
+  still has its old address can keep answering from it (seen in testing,
+  with both on one interface), and nodes roam back to it, where nothing
+  gets through. Moving the gateway means taking the old address away.
 
 #### Network surfaces
 
@@ -1150,7 +1162,8 @@ boundary.
   `POST /api/network` (turn it on: endpoint, CIDR, port), `PATCH
   /api/network` (endpoint, MTU, keepalive), `DELETE /api/network` (off,
   only with no nodes as members), `POST /api/network/members` (`{server}`:
-  move a node over), `PATCH /api/network/members/:id` (intermittent, MTU),
+  move a node over), `PATCH /api/network/members/:node` (by node name, like
+  leaving; `intermittent` from step 7, MTU still to come),
   `DELETE /api/network/members/:node` (leave, by node name; `?confirm=`
 must be the node's name when given), `POST
   /api/network/members/:id/rotate`. Joins add `POST
@@ -1161,7 +1174,7 @@ must be the node's name when given), `POST
 - **MCP:** `list_network` (read), `join_network` (move a node over),
   `remove_member` (leave) and `rotate_keys`, which need `confirm` set to
   the member's name (see [MCP server and Claude skill](#mcp-server-and-claude-skill)),
-  and `set_member` (intermittent, MTU). Keys and configs stay out of MCP.
+  and `set_member` (intermittent; MTU to come). Keys and configs stay out of MCP.
 - **UI:** a **Network** page (it holds the gateway and Docktrine too, not
   only nodes): members with address, status, last handshake, endpoint and
   traffic, and rotate, intermittent and leave. On **Nodes**, a column for
@@ -1190,8 +1203,11 @@ can't load modules):
   router's source address (a second address on `wan` and an `SNAT` rule
   swapped to it, then `conntrack -F`) must leave B's address, SSH and
   routes working, with the new endpoint on the gateway.
-- **The gateway moves:** give it a second address on `wan` and change
-  `wg.test` on the nodes; they re-resolve once the handshake goes stale.
+- **The gateway moves:** give it a second address on `wan`, change
+  `wg.test` on the nodes, then remove the old address (with
+  `promote_secondaries` on, or the new one goes too); they re-resolve once
+  the handshake goes stale. The agent's container has its own copy of the
+  host's `/etc/hosts`, made when it was created: change it there too.
 - **Fallbacks:** the agent with wireguard-go instead of the module, and a
   node with no handshake (UDP blocked) that the move undoes cleanly.
 - **Unit:** config rendering with golden files, address allocation and
