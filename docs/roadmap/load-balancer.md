@@ -246,7 +246,8 @@ expose things that should stay private. So:
 On the load balancer, for HTTP routes: it holds the certificates, and
 forwards plain HTTP to the node's ingress, as NPM does today. Once WireGuard
 is in (phase 2), that hop is encrypted by the tunnel. TCP routes can choose
-between termination and passthrough (phase 3).
+between termination and passthrough (phase 3, see
+[TLS for TCP routes](#tls-for-tcp-routes)).
 
 ## Design
 
@@ -262,7 +263,8 @@ lb_routes
   backends      JSON list of {address, weight}; address is host:port
   tls           auto | certificate:<id> | none | passthrough
   options       JSON: websockets, max body size, timeouts, headers, redirects,
-                basic auth, IP allow/deny, rate limit
+                basic auth, IP allow/deny, rate limit; for tcp and udp:
+                proxy_protocol, idle_timeout, starttls, alpn, allow/deny
   priority      integer; higher wins when two routes match (see precedence)
   source        generated | custom | system | imported
   environment_id   set when generated; ON DELETE CASCADE
@@ -288,7 +290,8 @@ lb_settings
   (production | staging), dns_provider + token (a secret), dns_wildcards
   (JSON list got by DNS-01), unknown_host (404 | reject), http3,
   nosni_default, npm_http + npm_https (host:port of NPM behind the load
-  balancer during the migration; empty once it's gone)
+  balancer during the migration; empty once it's gone), app_ports (gateway
+  ports apps may take for TCP and UDP routes; phase 3)
 
 alerts
   id, kind, subject, severity, message, first_seen, last_seen, resolved_at
@@ -415,7 +418,8 @@ each hop:
   migration screen marks it, and hostnames whose apps rely on visitor IPs
   (rate limits, allow lists) should move first.
 - **TCP and UDP routes** (phase 3) offer the PROXY protocol to backends per
-  route, off by default, since the backend must expect it.
+  route, off by default, since the backend must expect it
+  ([Visitors' addresses on TCP and UDP](#visitors-addresses-on-tcp-and-udp)).
 
 ### Defaults for every HTTP route
 
@@ -692,9 +696,10 @@ shared with later milestones:
 
 - **Raised by:** a certificate that failed to renew or is near expiry, an
   instance that's unreachable or drifted, a config Caddy refused, routes
-  pending for more than 5 minutes, a backend that fails health checks
-  (phase 4), and a WireGuard peer with no handshake for 10 minutes (phase
-  2, except intermittent nodes).
+  pending for more than 5 minutes, a TCP or UDP route's port held by
+  something else or not opened in the firewall (phase 3), a backend that
+  fails health checks (phase 4), and a WireGuard peer with no handshake
+  for 10 minutes (phase 2, except intermittent nodes).
 - An alert opens once, updates while it lasts, and resolves by itself when
   the condition clears.
 - **Read through** the dashboard, `docktrine alerts`, and MCP
@@ -1260,6 +1265,455 @@ work, and treats it going away as normal rather than an incident. See
 [Replicas and failover](#replicas-and-failover). Such nodes matter most for
 the [compute queue](compute-queue.md) (milestone 5).
 
+### TCP and UDP routes (phase 3)
+
+Routes for anything that isn't HTTP: databases, game servers, DNS, Git
+over SSH, MQTT. A TCP or UDP route takes a port on the gateway and sends
+what arrives there to its backends, optionally ending TLS first or
+choosing a backend by SNI. Apps ask for them in `docktrine.yaml`, so a
+database no longer needs a port published on its node.
+
+**Nothing changes for an install with no TCP or UDP route:** no new port
+opens on the gateway, and the rendered config is byte for byte what it
+was (no `layer4` app, no listener wrapper on 443 unless NPM is behind).
+
+Checked by hand against the `docktrine-lb` image (caddy-l4 v0.1.3) while
+writing this: plain TCP and UDP proxying, passthrough by SNI on 443 next to
+an HTTP route, Postgres behind termination (both the `SSLRequest` handshake
+and PostgreSQL 17's direct TLS), and open TCP connections surviving a
+reload that adds or removes other routes. (UDP sessions don't: step 2
+found every load starts them again; see [UDP](#udp).)
+
+#### What a route is
+
+The [data model](#data-model) already has the columns; phase 3 fills them:
+
+| | `tcp` | `udp` |
+| --- | --- | --- |
+| `listen_port` | required, 1–65535 | required, 1–65535 |
+| `hostnames` | SNI names: required with `passthrough`, `auto` and `certificate:<id>`; none with `none` | none |
+| `tls` | `none` (default), `auto`, `certificate:<id>`, `passthrough` | `none` only |
+| `backends` | `host:port`, through the deny list | the same |
+| `match` | none (SNI is `hostnames`) | none |
+
+`options` for these kinds (anything else in `options` is refused):
+
+- `proxy_protocol`: `off` (default), `v1` or `v2`. UDP takes `v2` only.
+- `idle_timeout` (UDP): how long a client's session lasts with no packets,
+  default 60 s, 5 s to 1 h. Caddy's default is 30 s; a minute keeps game
+  and voice clients that send a keepalive every 30 s.
+- `starttls: postgres` (TCP termination): the backend is Postgres, whose
+  clients ask for TLS in plain text first (`SSLRequest`).
+- `alpn` (TCP termination): protocols to offer, e.g. `["postgresql"]`. A
+  client that sends ALPN gets refused when the server offers none
+  (`tlsv1 alert no application protocol`, from psql 18 even without direct
+  TLS), so `starttls: postgres` sets `["postgresql"]` itself.
+- `allow` and `deny`: client address ranges, like HTTP routes', matched on
+  the visitor's address. Worth setting on database routes.
+
+Generated TCP and UDP routes also have `source: generated` and an
+`environment_id`; there is one per entry in the environment's `routes:`
+(see [Apps](#apps-tcp-and-udp-routes)), next to its HTTP route.
+
+#### Listen ports
+
+**One route per port and protocol**, with one exception: TCP routes that
+all use SNI (`passthrough` or termination, with hostnames) can share a port
+as long as no hostname is on two of them (an exact name under another
+route's wildcard is fine: exact is matched first). A route without SNI takes its
+port alone. TCP 5432 and UDP 5432 are different ports.
+
+**Reserved**, whoever asks:
+
+- TCP: the gateway's SSH port (the deny list's), 80, Docktrine's port (the
+  port of `DOCKTRINE_LISTEN`, 3000 by default, even on loopback, since
+  Caddy listens on every address), Docker's 2375 and 2376, and, while NPM
+  is behind, the ports of `npm_http` and `npm_https`, and NPM's admin
+  port 81.
+- TCP 443 for anything but SNI routes, which share it with HTTP routes (see
+  [TLS](#tls-for-tcp-routes)).
+- UDP: 443 (HTTP/3, whether it's on yet or not) and the WireGuard port
+  (`network.listen_port`, 51820 by default, even while the network is off).
+
+A route on a reserved port is refused when it's saved, with the reason
+(`port 3000 is Docktrine's`).
+
+**Something else holds the port.** Caddy refuses a whole config when one
+listener can't bind, which would take every route down with it. So:
+
+1. The gateway's agent (below) reports the ports bound on the host, from
+   `/proc/net/{tcp,tcp6,udp,udp6}` in the host's network namespace.
+2. A port that's bound and isn't in the config Caddy runs now is held by
+   something else: its routes are left out of the render, show
+   **Port taken** on the Routes page and in `lb status`, and raise
+   `lb-port-taken`. The rest of the config loads.
+3. The report can be stale. If Caddy still refuses with `address already
+   in use`, the loop marks the port it names as taken and renders again
+   without it, once.
+
+The alert resolves once the port is free and the route loads. A common
+case: UDP or TCP 53 on a gateway running `systemd-resolved`, whose stub
+listens on `127.0.0.53:53` and stops Caddy binding `:53`; the alert says to
+set `DNSStubListener=no`.
+
+#### The firewall
+
+Docktrine's container can't change the host's firewall, and the load
+balancer's container shouldn't be able to. The gateway already runs a
+privileged agent, `docktrine-wg` (host network, `NET_ADMIN`), so it opens
+route ports too:
+
+- **The agent runs when the network is on or a TCP or UDP route exists.**
+  Without the network, it runs with no interface: its `apply` JSON gets a
+  `ports` list (`[{protocol, port}]`) and `interface` becomes optional.
+  The container keeps its name.
+- **The ports to open are the ones in the config Caddy runs** (the last
+  accepted `lb_config_versions` row), so a revert, a pause or safe mode
+  opens and closes the same ports as the routes they load. A port is opened
+  before the config that listens on it is loaded, and closed after the
+  config without it is.
+- **ufw, or no manager:** the agent's own chain `DOCKTRINE-LB-INPUT`, in
+  iptables and ip6tables (Caddy listens on both), jumped to first from
+  `INPUT`, with one `ACCEPT` per port. ufw's own chains come after it in
+  the same table, so the port opens without a `ufw allow`, and `ufw
+  status` doesn't list it: `docktrine lb status` does. The agent uses the
+  host's iptables backend (nft or legacy), as it does for `wg0`.
+- **firewalld:** an `ACCEPT` in iptables doesn't help, since firewalld's own
+  nftables table drops the packet anyway. The agent sees firewalld's table
+  and says so in its report; Docktrine then recreates it with the host's
+  system D-Bus socket mounted, and it adds each port to firewalld's
+  **runtime** config (`addPort` on the default zone), never `--permanent`.
+- **Only Docktrine's rules.** The agent records what it added and removes
+  only that. A port firewalld already had open is recorded as the user's
+  and never removed. Rules go when the route goes, and all of them when
+  the agent is removed (the load balancer and the network both off).
+- **Runtime only, put back by the loop.** Nothing is written to the host's
+  saved firewall config. A reboot or `firewall-cmd --reload` drops the
+  rules; the agent's 30-second re-apply puts them back, and a rule that
+  can't be applied raises `lb-firewall`. Removing Docktrine leaves nothing
+  behind after a reboot.
+- **Nftables rulesets of the user's own** (no ufw, no firewalld, a `drop`
+  policy) aren't managed: `lb status` says the firewall is unknown and
+  prints the ports to open. Cloud providers' firewalls are the user's too,
+  and saving a route says so.
+
+Deleting or disabling a TCP route stops new connections. Ones already open
+go on until they end (seen in the spike: the route's listener closes, its
+connections don't, and conntrack keeps them through the firewall).
+Restarting `docktrine-lb` ends them. A UDP route's sessions end with it.
+
+Built in step 3, with what the design above left open:
+
+- **The agent:** a config with no interface name has only `ports`
+  (ParseConfig refuses anything else in it), and applying one removes a
+  `wg0` the previous config made. `docktrine-wg ports` reports the
+  firewall (`iptables`, `firewalld` or `unknown`), whether it has D-Bus,
+  each port and whether it's open now, the last error opening them, and
+  the host's bound sockets. firewalld is told apart by its `inet
+  firewalld` nftables table (`nft` and `dbus-send` are in the image);
+  `unknown` is a dropping input chain in any other nftables table. A port
+  that can't be opened is a warning, never a failed apply, so it can't
+  take the tunnel down. The D-Bus mount is sticky: once the container has
+  it, upgrades keep it.
+- **Never opening a taken port:** taken ports are found before anything
+  opens, so a service someone else runs on the gateway isn't exposed by
+  Docktrine's rule. A port Caddy refuses with `address already in use`
+  that the report missed is left out for 5 minutes, then tried again.
+- **Pinned configs** (revert, pause, safe mode) open their ports like any
+  other, but taken ports aren't left out of them: a stored version is
+  loaded as it is.
+- **Docktrine restarting** with the network on keeps the agent's ports
+  (the hub adopts them from `ports`) until the load balancer says which
+  it wants, so there's no gap.
+- **`lb status` and `/api/lb/status`** list each port with a state: `open`,
+  `failed`, `unmanaged`, `taken` or `not loaded` (its routes aren't in
+  the config Caddy runs yet).
+- **firewalld quirk:** a port the user opened in the runtime config only
+  (not `--permanent`) is gone after `firewall-cmd --reload`; the agent then
+  opens it and counts it as its own. Ports the user made permanent are
+  never touched.
+
+#### TLS for TCP routes
+
+- **`none`:** bytes in, bytes out.
+- **Termination** (`auto` or `certificate:<id>`): Caddy's `tls` handler with
+  a connection policy for the route, then the proxy, so the backend gets
+  plain TCP. `auto` names are added to the TLS app's managed certificates,
+  and Caddy gets them by HTTP-01 on 80: the HTTP server answers challenges
+  for every name Caddy manages, NPM behind or not (step 5 checked it
+  against a Pebble that validates for real, a name only a Postgres route
+  has, with NPM behind). Uploaded certificates are picked by tag, as for HTTP. A port with
+  one terminating route sets `default_sni` to its first hostname, so
+  clients that connect by IP (no SNI) still get a certificate.
+- **Postgres** (`starttls: postgres`): a route matching `postgres` runs
+  `postgres_tls` (it answers the `SSLRequest`), then `tls`, then the
+  proxy; a second route matching `tls` takes direct TLS from PostgreSQL 17+
+  clients (`sslnegotiation=direct`). Tested with psql 18 (`sslmode=verify-full`, both
+  `sslnegotiation` modes) against Postgres 16 behind the gateway. A
+  Postgres route takes its port alone: sharing one by SNI after
+  `postgres_tls` would need a `subroute` handler per SNI, and wasn't
+  built (step 5 left it; a second database gets a second port). MySQL's and SMTP's in-band
+  TLS aren't supported: their routes use `none` or `passthrough`.
+- **Passthrough:** matched on the `tls` SNI, proxied still encrypted. The
+  backend holds the certificate.
+- **On 443**, passthrough and terminating TCP routes go in the HTTPS
+  server's layer4 listener wrapper, before the NPM fall-through and before
+  Caddy's own TLS. A connection whose SNI matches a TCP route goes to it;
+  anything else carries on to Caddy's HTTP routes (seen in the spike: an
+  unmatched SNI reaches the next wrapper), then NPM or the unknown-host
+  answer, as today. The wrapper is only there when a TCP route uses 443 or
+  NPM is behind.
+- **Precedence on 443:** a hostname can't be on an HTTP route and a TCP
+  route at once, and a TCP wildcard can't cover an HTTP route's exact
+  hostname (refused when saved; the wrapper can't hand a connection back
+  once it has matched). An exact TCP hostname under an HTTP wildcard wins,
+  as exact before wildcard says. Among TCP routes on one port: exact before
+  wildcard, then `priority`.
+- Certificates for TCP hostnames are checked like HTTP ones (expiry by
+  connecting, `cert-expiry`, `cert-missing`), dialing the route's port
+  (with an `SSLRequest` and ALPN `postgresql` first for Postgres). Only
+  routes that end TLS: a passed-through certificate is the backend's. A
+  hostname on an HTTP route and a TCP route is checked once, on 443; a
+  route on a taken port isn't loaded, so it isn't checked (`lb-port-taken`
+  says why). A failed handshake counts as missing.
+
+#### UDP
+
+- One session per client address and port. A session ends after
+  `idle_timeout` without packets; the next packet starts a new one, from a
+  new source port on the gateway. Backends that key players or peers on
+  the address they see (some game servers) drop them then: raise the
+  timeout.
+- **What caddy-l4 can't do for UDP:** DTLS (no TLS of any kind, so `tls`
+  is `none`), choosing a backend by anything in the packet (QUIC SNI
+  included), PROXY protocol v1, and health checks (TCP's come with phase
+  4).
+- **Every config load starts new sessions, on every UDP route.** caddy-l4
+  closes its UDP sockets on each load (Caddy reuses the bound port, but
+  the session table goes), so after any route change, a pause, a revert
+  or a certificate setting change, a client's next packet starts a new
+  session from a new source port, as after `idle_timeout`. Clients keep
+  being answered (DNS, and anything stateless, doesn't notice); backends
+  that key peers on their address see a new one. Found in step 2's
+  integration test (the spike only checked that answers kept coming). The
+  Routes screen and the docs should say so for UDP routes; avoiding it
+  would mean a caddy-l4 change.
+
+#### Visitors' addresses on TCP and UDP
+
+The PROXY protocol, per route, off by default, since a backend that doesn't
+expect it reads the header as garbage: `v1` (text, TCP only) or `v2`
+(binary, TCP and UDP). Postgres, MySQL and Redis don't take it; nginx,
+HAProxy, Traefik's TCP entry points and many game and mail servers do.
+Without it, backends see the gateway's address (`.1` on the WireGuard
+network). Inbound PROXY headers (a load balancer in front of the gateway)
+aren't accepted.
+
+#### Backends
+
+As for HTTP routes: `host:port`, checked against the deny list when saved,
+WireGuard member addresses with `network.route` on top of `routes.manage`.
+UDP backends are dialed with `udp/`. Several backends are balanced round
+robin with weights, with no health checks until phase 4.
+
+#### Apps: TCP and UDP routes
+
+`docktrine.yaml` gets a `routes:` list per environment for TCP and UDP, and
+an `http:` block for the options of the environment's HTTP route:
+
+```yaml
+environments:
+  production:
+    node: n1
+    hostnames: [notes.example.com]
+    port: 8000
+    http:                       # the HTTP route of hostnames
+      max_body: 2GB
+      headers: { X-Frame-Options: DENY }
+      allow: [203.0.113.0/24]
+    routes:
+      - port: 5432              # on the gateway
+        service: db             # compose apps; default: expose.service
+        target: 5432            # the container's port; default: port
+        tls: auto
+        hostnames: [db.notes.example.com]
+        options: { starttls: postgres, allow: [198.51.100.7/32] }
+      - port: 27015
+        protocol: udp           # default tcp
+        service: game
+        options: { idle_timeout: 2m, proxy_protocol: v2 }
+```
+
+- **Becoming routes.** Each entry is a generated route (`source:
+  generated`, named `<app>-<env>-<protocol>-<port>`) to the node: Docktrine
+  publishes the container's port on the node at `<node's WireGuard
+  address>:<node port>`, so it's reachable only through the tunnel, and the
+  route's backend is that address and port. The node port is picked by
+  Docktrine from `40000–40999` (`DOCKTRINE_ROUTE_NODE_PORTS`), the lowest
+  one no other generated route on that node has, and kept in the route so
+  redeploys reuse it. On the gateway as a local node it's published on
+  `127.0.0.1`.
+- **The node's firewall** lets in from `.1` only the ingress port today, so
+  writing such a route also pushes the node's agent config with its node
+  ports added (`NodeAccess`, TCP and UDP), as `set_member` pushes. The
+  periodic node pass (phase 2's leftover) is still not needed for this.
+- **Nodes not on the WireGuard network** can't have these routes: the
+  deploy fails and says to move the node over (`docktrine network join`),
+  or to use `publish:` on the node instead.
+- **Who may open a port.** Deployers change their apps' routes through
+  deploys, and a new public port is a bigger thing than a hostname, so apps
+  may only take ports in `lb_settings.app_ports` (ranges, e.g.
+  `5432,6379,27000-27100`), which only admins set. Empty by default: a
+  deploy asking for a port says to ask an admin.
+- **Conflicts.** A port (and protocol) another environment or a custom
+  route holds fails the deploy before any container starts, and names the
+  owner, as a hostname does. SNI routes on a shared port conflict only on
+  overlapping hostnames. `routes move` doesn't take ports; deleting the
+  custom route frees one.
+- **`publish:` stays** what it is: a port on the node, which the gateway
+  doesn't know about. A deploy that publishes the same container port it
+  also routes says so in its log (`5432 is still published on n1 at
+  0.0.0.0:5432; drop it from publish: once clients use the gateway`).
+  Published ports aren't turned into routes by themselves, since that would
+  open public ports nobody asked for.
+- **Previews** can't have TCP or UDP routes (they can't publish either).
+- **Deploys and destroys** behave as for HTTP: routes written and loaded
+  before containers change (a route to a container that isn't up yet
+  refuses connections for a moment), routes pending when the instance is
+  unreachable, a refusal failing the deploy, destroys removing routes
+  first.
+- **Built in step 6:** one route per port and protocol in an environment
+  (the name has no room for more; list every SNI hostname on it). The
+  node's firewall rules come from the routes themselves: rendering a
+  node's config adds every generated tcp/udp route's node port to its
+  address, so a later push (move, rotation) keeps them. A deploy pushes
+  only when an address's node ports changed, and a failed push fails the
+  deploy with the routes put back. Image apps keep their node port, so a
+  redeploy stops the old container first, as `publish:` does. The
+  gateway's own machine is a `unix://` node. Moves between NPM and the
+  load balancer, and an ingress rerouted when a node moves, keep an
+  environment's tcp and udp routes.
+- **Found in step 7 (not built):** the installer sets
+  `DOCKTRINE_LOCAL_NODE=false`, so on a real gateway the apps on its own
+  machine run on an `ssh://` node to itself. That node can't join the
+  network (it's the hub) and isn't `unix://`, so `routes:` refuses it.
+  Until Docktrine recognises the gateway's own SSH node as local (publish
+  on `127.0.0.1`, no push), such ports move with a custom route to a port
+  published on `127.0.0.1` ([runbook](l4-ports-prd1-tor.md), path B). Also
+  open: a container bound to a node's WireGuard address fails to start if
+  Docker starts it before `wg0` at boot, and nothing restarts it (the
+  ingress has `watchIngresses`; route containers don't). Documented in
+  `docs/routes.md`.
+- **The HTTP options question** ([Open questions](#open-questions)) is
+  settled here: `http:` takes `max_body`, `headers` (response headers, set
+  as for custom routes) and `allow`/`deny`, applied to all of the
+  environment's hostnames. Path prefixes aren't in: the node's Traefik
+  routes by Host only, so a path on the gateway can't reach another
+  service yet.
+
+#### Rendering TCP and UDP
+
+`Render` adds a `layer4` app with one server per port and protocol, named
+`tcp-<port>` or `udp-<port>`, listening on `tcp/:<port>` or `udp/:<port>`
+(IPv4 and IPv6):
+
+```json
+"tcp-5432": {
+  "listen": ["tcp/:5432"],
+  "routes": [
+    { "match": [{ "postgres": {} }],
+      "handle": [
+        { "handler": "postgres_tls" },
+        { "handler": "tls", "connection_policies": [{ "alpn": ["postgresql"], "default_sni": "db.example.com" }] },
+        { "handler": "proxy", "upstreams": [{ "dial": ["10.88.0.16:40000"] }] }
+      ] },
+    { "match": [{ "tls": {} }],
+      "handle": [ "…the same tls and proxy…" ] }
+  ]
+},
+"udp-27015": {
+  "listen": ["udp/:27015"],
+  "idle_timeout": "1m0s",
+  "routes": [{ "handle": [{ "handler": "proxy", "proxy_protocol": "v2",
+    "upstreams": [{ "dial": ["udp/10.88.0.17:40001"] }] }] }]
+}
+```
+
+- Routes inside a server: `allow`/`deny` as a `remote_ip` match on each,
+  SNI routes sorted exact first, then wildcards, then `priority`; a shared
+  port ends with no catch-all, so an unknown SNI is closed.
+- TCP routes on 443 become routes of the HTTPS server's layer4 listener
+  wrapper instead, before the NPM fall-through.
+- **Other routes' TCP connections survive a change.** Caddy loads a new config
+  as a whole, but layer4 servers whose listeners are unchanged keep their
+  sockets, and TCP connections already proxied go on through loads that
+  add and remove other ports; a change to a route's own server lets its TCP
+  connections finish on the old backend. **UDP sessions restart on every
+  load** (see [UDP](#udp)): the client is still answered, in a new session.
+  Step 2's integration test (`TestAgainstCaddyL4`) keeps both checked.
+- A TCP route alone on a port (not 443) that ends TLS matches any TLS
+  connection, with `default_sni`, so clients by IP work; on a shared port,
+  and on 443, routes match by SNI and nothing else is caught.
+- caddy-l4's proxy differs from Caddy's HTTP one: the balancing policy is
+  `load_balancing.selection` (`round_robin`, or `weighted_round_robin` with
+  `weight` on each upstream), and `dial` is a list.
+- History, revert, pause and safe mode work as for HTTP: the layer4 app is
+  part of the same config, hash and `lb_config_versions` row. Safe mode
+  loads system routes only, so it closes every TCP and UDP port.
+
+#### Surfaces for TCP and UDP
+
+- **API:** `/api/routes` takes `kind`, `listen_port`, `tls` and the options
+  above, with `?dry_run=true` listing ports to open and close and
+  certificates to get. `/api/routes/test` also takes `tcp://host:port` and
+  `udp://:port` (with `sni` for TCP): which route, and why. With
+  `connect=true` (TCP) it also dials each backend from Docktrine, and for
+  a route with TLS does the handshake through the gateway's port, returning
+  the certificate a client gets (the load balancer's when it ends TLS, the
+  backend's when passed through; none while the load balancer is off); it
+  can't prove the gateway's firewall, since it doesn't come from outside. `lb_settings` gains
+  `app_ports`. `/api/lb/status` lists each port: route, firewall state
+  (open, failed, unmanaged) and whether something else holds it.
+- **CLI:** `docktrine routes add NAME --tcp 5432 --to 10.88.0.16:5432
+  [--tls auto|passthrough|cert:<id> --hostname db.example.com]
+  [--proxy-protocol v2] [--allow CIDR]`, `--udp 27015 [--idle-timeout
+  2m]`; `routes list` gains kind and port columns; `routes test
+  tcp://db.example.com:5432`; `lb status` lists the open ports.
+- **MCP:** `set_route` (with `dry_run`) and `test_route` take the same
+  fields; `lb_status` shows the ports. The same permissions.
+- **UI:** the Routes page's form gets a kind (HTTP, TCP, UDP), the listen
+  port, and only the TLS modes and options the kind allows; the list
+  shows `tcp/5432` where HTTP routes show a hostname, and Port taken or
+  Firewall failed as a status. An app's Domains section lists its TCP and
+  UDP routes.
+- **Permissions:** custom TCP and UDP routes need `routes.manage` (and
+  `network.route` for member addresses), like HTTP ones. Apps' need a port
+  in `app_ports`.
+- **Alerts:** `lb-port-taken` (warning, one per port), `lb-firewall`
+  (critical: the port of a loaded route isn't open), and `cert-expiry` and
+  `cert-missing` for TCP hostnames.
+- **Skill playbooks:** expose a database (a `routes:` entry with
+  termination and an `allow` list, then psql with `sslmode=verify-full`),
+  and a port that won't open (`lb status`: port taken, firewall, then the
+  cloud provider's firewall).
+
+#### Testing TCP and UDP
+
+From a client outside the gateway's Docker (the laptop, against a gateway
+in a systemd container with ufw on, and once with firewalld):
+
+- a TCP echo and a UDP echo (`socat`), on a node over WireGuard and on a
+  plain address, including a session that stays open while another route
+  is added and removed;
+- Postgres behind termination with a Pebble certificate, with `psql
+  sslmode=verify-full`, by `SSLRequest` and by direct TLS;
+- a TLS service (`openssl s_server`) passed through by SNI on 443 next to
+  an HTTP route and the NPM fall-through, and on another port;
+- a port held by something else (`socat` bound first): the alert, and every
+  other route still loaded;
+- the firewall rule removed by hand (`iptables -D`, `firewall-cmd
+  --reload`): back within 30 seconds.
+
 ### Replicas and failover
 
 An environment can run replicas on several nodes (phase 4). Every replica is
@@ -1488,20 +1942,57 @@ step mergeable on its own. Progress is tracked in
    [runbook](wireguard-prd1-tor.md)); latency and throughput over
    WireGuard against the SSH tunnel; how-to docs.
 
+## Building phase 3
+
+[TCP and UDP routes](#tcp-and-udp-routes-phase-3), in this order, each step
+mergeable on its own. Progress is tracked in
+[load-balancer-phase-3-progress.md](load-balancer-phase-3-progress.md).
+
+1. **Design and build order.** This section and the one it builds.
+2. **Model, validation and rendering.** Validation for TCP and UDP routes
+   (reserved ports, one route per port and protocol, SNI sharing, TLS
+   modes and options per kind, backends through the deny list), the 443
+   precedence rules next to HTTP routes, `app_ports` in the settings, and
+   the `layer4` rendering with golden files (plain, termination,
+   Postgres, passthrough, UDP, the 443 wrapper, PROXY protocol, allow and
+   deny). An integration test loads the rendered config into the real
+   `docktrine-lb` image and checks that an open TCP connection survives a
+   load that changes another route (a UDP client is still answered, in a
+   new session: see [UDP](#udp)). Nothing creates such a route yet.
+3. **Listeners and the firewall.** The agent's `ports` list and optional
+   interface, running it on the gateway when a TCP or UDP route exists
+   (and the network is off), `DOCKTRINE-LB-INPUT` for iptables and
+   ip6tables, firewalld's runtime ports over D-Bus, the listening-ports
+   report, leaving taken ports out of the render (and the `address already
+   in use` retry), `lb-port-taken` and `lb-firewall`, and the open ports in
+   `docktrine lb status`. Tested in a systemd-container gateway with ufw,
+   and with firewalld.
+4. **Custom TCP and UDP routes.** API, CLI, MCP (with `dry_run`), `routes
+   test` for `tcp://` and `udp://`, and the Routes screen. A TCP and a UDP
+   echo behind the gateway, on a node over WireGuard and on a plain
+   address. Driven with Playwright.
+5. **TLS for TCP, and the PROXY protocol.** Termination (automatic and
+   uploaded certificates, Postgres's `starttls`, ALPN, `default_sni`),
+   passthrough by SNI on 443 and on other ports, certificate checks for TCP
+   hostnames, and the PROXY protocol. Postgres behind termination with a
+   Pebble certificate, and a TLS service passed through.
+6. **Apps' TCP and UDP routes.** `routes:` and `http:` in `docktrine.yaml`,
+   node ports bound to the WireGuard address, the node's firewall pushed
+   with them, `app_ports`, conflicts failing the deploy, the `publish:`
+   warning, manifest docs and `docktrine init`. A compose app with a
+   database port and a UDP service, reached from outside.
+7. **Installs, docs and the prd1-tor survey.** Upgrades change nothing
+   until a TCP or UDP route exists. `docs/routes.md`, the manifest docs and
+   the skill's playbooks. A benchmark of TCP throughput and connection
+   setup through the gateway against a port published directly. A
+   runbook, rehearsed locally, for moving prd1-tor's raw published ports
+   onto the gateway, with a read-only survey: [l4-ports-prd1-tor.md](l4-ports-prd1-tor.md).
+   Numbers in [docs/lb-benchmark.md](../lb-benchmark.md#tcp-routes).
+
 ## Open questions
 
 - **DNS providers:** which do we compile in beyond Cloudflare? Each one
   grows the image a little.
-- **`docktrine.yaml` options:** which route options do apps get in phase 1
-  (path prefixes, max body, headers)? A sketch:
-
-  ```yaml
-  routes:
-    - hostnames: [api.example.com]
-      path: /v1
-      max_body: 2GB
-  ```
-
 - **Multi-node environments:** in this milestone (phase 4), or a milestone
   of their own? The load balancer side is in scope either way.
 - **Docktrine HA:** a second Docktrine that takes over if the first dies,

@@ -164,7 +164,9 @@ func CheckName(hostname string) string {
 
 // ServedCertificate is what a hostname gets from the load balancer.
 type ServedCertificate struct {
-	Hostname  string    `json:"hostname"`
+	Hostname string `json:"hostname"`
+	// The gateway port it was checked on (443, or a tcp route's)
+	Port      int       `json:"port,omitempty"`
 	Issuer    string    `json:"issuer,omitempty"`
 	Names     []string  `json:"names,omitempty"`
 	NotBefore time.Time `json:"not_before"`
@@ -225,13 +227,47 @@ func lower(names []string) []string {
 	return out
 }
 
-// ServedHostnames are the hostnames the load balancer serves over TLS
-// itself (not through to NPM), in precedence order.
-func ServedHostnames(routes []Route) []string {
-	var out []string
+// CertTarget is a hostname the load balancer ends TLS for, and where its
+// certificate is checked.
+type CertTarget struct {
+	Hostname string
+	// The gateway port: 443 for HTTP routes, a tcp route's listen port
+	Port int
+	// A Postgres route: the check sends an SSLRequest before TLS
+	Postgres bool
+	// When the route that serves it was last written
+	Written time.Time
+}
+
+// CertTargets are the hostnames to check, HTTP routes' first (on 443, in
+// precedence order), then those of enabled tcp routes that end TLS, on
+// their own port. A hostname is checked once; tcp routes on a port in
+// taken aren't loaded, so they're left out.
+func CertTargets(routes []Route, taken map[string]bool) []CertTarget {
+	var out []CertTarget
+	seen := map[string]int{}
+	add := func(t CertTarget) {
+		if i, ok := seen[t.Hostname]; ok {
+			if t.Written.After(out[i].Written) {
+				out[i].Written = t.Written
+			}
+			return
+		}
+		seen[t.Hostname] = len(out)
+		out = append(out, t)
+	}
 	for _, rule := range Rules(routes) {
-		if rule.Route.TLS != TLSNone && !slices.Contains(out, rule.Hostname) {
-			out = append(out, rule.Hostname)
+		if rule.Route.TLS != TLSNone {
+			add(CertTarget{Hostname: rule.Hostname, Port: 443, Written: rule.Route.UpdatedAt})
+		}
+	}
+	for i := range routes {
+		r := &routes[i]
+		if !r.Enabled || !r.Terminates() || taken[PortKey(r.Kind, r.ListenPort)] {
+			continue
+		}
+		for _, h := range r.Hostnames {
+			add(CertTarget{Hostname: h, Port: r.ListenPort, Postgres: r.Options.StartTLS == StartTLSPostgres, Written: r.UpdatedAt})
 		}
 	}
 	return out

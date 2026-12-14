@@ -47,6 +47,8 @@ type Environment struct {
 	Hostnames   []string          `yaml:"hostnames,omitempty"`
 	Port        int               `yaml:"port,omitempty"`
 	Publish     []string          `yaml:"publish,omitempty"`
+	HTTP        *HTTPOptions      `yaml:"http,omitempty"`
+	Routes      []RouteSpec       `yaml:"routes,omitempty"`
 	Env         map[string]string `yaml:"env,omitempty"`
 	Secrets     []string          `yaml:"secrets,omitempty"`
 	Volumes     []string          `yaml:"volumes,omitempty"`
@@ -176,7 +178,11 @@ type Spec struct {
 	Port        int        `json:"port,omitempty"`
 	// Ports published on the node itself, as [address:]hostPort:containerPort[/udp];
 	// for compose apps, on the exposed service
-	Publish     []string          `json:"publish,omitempty"`
+	Publish []string `json:"publish,omitempty"`
+	// Options of the hostnames' route on the load balancer
+	HTTP *HTTPOptions `json:"http,omitempty"`
+	// TCP and UDP ports on the load balancer
+	Routes      []RouteSpec       `json:"routes,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
 	Secrets     []string          `json:"secrets,omitempty"`
 	Volumes     []string          `json:"volumes,omitempty"`
@@ -259,6 +265,29 @@ func (m *Manifest) Validate() error {
 				return fmt.Errorf("environments.%s.publish: %w", name, err)
 			}
 		}
+		if env.HTTP != nil {
+			if len(env.Hostnames) == 0 {
+				return fmt.Errorf("environments.%s.http needs hostnames", name)
+			}
+			if err := env.HTTP.Validate(); err != nil {
+				return fmt.Errorf("environments.%s.%w", name, err)
+			}
+		}
+		if len(env.Routes) > 0 {
+			if name == PreviewEnvironment {
+				return fmt.Errorf("environments.%s.routes isn't available for previews, since every branch would need the same port", name)
+			}
+			service, port := "", env.Port
+			if m.Expose != nil {
+				service = m.Expose.Service
+				if m.Compose != "" {
+					port = m.Expose.Port
+				}
+			}
+			if err := validateRoutes(env.Routes, m.Compose != "", service, port); err != nil {
+				return fmt.Errorf("environments.%s.%w", name, err)
+			}
+		}
 		if env.Backup != nil {
 			if err := env.Backup.Validate(); err != nil {
 				return fmt.Errorf("environments.%s.%w", name, err)
@@ -310,6 +339,8 @@ func (m *Manifest) Resolve(envName, branch, image string) (*Spec, error) {
 		Hostnames:   env.Hostnames,
 		Port:        env.Port,
 		Publish:     env.Publish,
+		HTTP:        env.HTTP,
+		Routes:      env.Routes,
 		Env:         env.Env,
 		Secrets:     env.Secrets,
 		Volumes:     env.Volumes,
@@ -412,6 +443,26 @@ func (s *Spec) Validate() error {
 			return fmt.Errorf("publish: %w", err)
 		}
 	}
+	if s.HTTP != nil {
+		if len(s.Hostnames) == 0 {
+			return fmt.Errorf("http options need hostnames")
+		}
+		if err := s.HTTP.Validate(); err != nil {
+			return err
+		}
+	}
+	if len(s.Routes) > 0 {
+		if s.Preview {
+			return fmt.Errorf("previews can't have tcp or udp routes")
+		}
+		service := ""
+		if s.Expose != nil {
+			service = s.Expose.Service
+		}
+		if err := validateRoutes(s.Routes, s.Image == "", service, s.Port); err != nil {
+			return err
+		}
+	}
 	if s.TTL != "" {
 		if _, err := time.ParseDuration(s.TTL); err != nil {
 			return fmt.Errorf("invalid ttl: %w", err)
@@ -470,6 +521,14 @@ environments:
 	if o.Compose == "" {
 		b.WriteString("    # healthcheck: /healthz\n    # volumes: [data:/app/data]\n")
 	}
+	b.WriteString("    # http: { max_body: 100MB }   # the hostnames' route on Docktrine's load balancer\n")
+	b.WriteString("    # routes:                     # tcp and udp ports on the gateway (ports an admin allows)\n")
+	if o.Compose != "" {
+		b.WriteString("    #   - { port: 5432, service: db }\n")
+	} else {
+		fmt.Fprintf(&b, "    #   - { port: 5432, target: %d }\n", o.Port)
+	}
+	b.WriteString("    #   - { port: 27015, protocol: udp, target: 27015 }\n")
 	fmt.Fprintf(&b, `
   # More environments deploy the same way: docktrine deploy prod
   # prod:

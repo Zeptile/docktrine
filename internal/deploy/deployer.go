@@ -76,6 +76,8 @@ type Deployer struct {
 	mu  sync.Mutex
 	// The gateway's load balancer; nil routes through NPM only
 	lb LoadBalancer
+	// Opens routes' node ports on nodes; nil without the WireGuard hub
+	nodeFirewall NodeFirewall
 
 	updates *updateState
 	// What each environment is busy with besides deploying, such as a
@@ -257,7 +259,17 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 		fail(err)
 		return
 	}
-	routes, err := router.Routes(ctx, routing{env: env, spec: spec, server: server, deploymentID: dep.ID, log: log})
+	// tcp and udp ports too, published on the node at ports the plan picks
+	plan, err := d.planAppRoutes(ctx, env, spec, server)
+	if err != nil {
+		fail(err)
+		return
+	}
+	target.appPorts = plan.ports
+	for _, w := range publishWarnings(spec, server.Name, plan.ports) {
+		log.Printf("Note: %s", w)
+	}
+	routes, err := router.Routes(ctx, routing{env: env, spec: spec, server: server, deploymentID: dep.ID, log: log, l4: plan.routes})
 	if err != nil {
 		fail(err)
 		return
@@ -304,6 +316,8 @@ type target struct {
 	adoption *database.Adoption
 	// Whoever deploys may use host access
 	hostAccess bool
+	// Ports published for tcp and udp routes, on the node's private address
+	appPorts []appPort
 }
 
 // backupPolicy is when this deploy backs up first.

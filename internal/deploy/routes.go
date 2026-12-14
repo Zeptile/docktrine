@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -25,7 +26,10 @@ type RoutePlan struct {
 	Before *lb.Route `json:"before,omitempty"`
 	// Hostnames Caddy will request a certificate for
 	Certificates []string `json:"certificates,omitempty"`
-	DryRun       bool     `json:"dry_run"`
+	// tcp and udp: gateway ports the change opens and closes, as tcp/5432
+	OpenPorts  []string `json:"open_ports,omitempty"`
+	ClosePorts []string `json:"close_ports,omitempty"`
+	DryRun     bool     `json:"dry_run"`
 	// The load balancer runs it; false while it's pending (off,
 	// unreachable, paused, reverted or in safe mode)
 	Loaded  bool   `json:"loaded"`
@@ -67,7 +71,8 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 	if r.Kind == "" {
 		r.Kind = lb.KindHTTP
 	}
-	if r.TLS == "" {
+	// tcp and udp routes default to tls none in Validate
+	if r.TLS == "" && r.Kind == lb.KindHTTP {
 		r.TLS = lb.TLSAuto
 	}
 	if err := hashPasswords(r, before); err != nil {
@@ -92,6 +97,9 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 	if err := lb.ValidateTLS(*r, certs, settings); err != nil {
 		return nil, err
 	}
+	if err := d.reservedPorts().CheckListenPort(*r, settings); err != nil {
+		return nil, err
+	}
 	routes, err := d.db.ListLBRoutes()
 	if err != nil {
 		return nil, err
@@ -101,6 +109,10 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 	}
 	p.Route = r
 	p.Certificates = newCertificates(before, r)
+	p.OpenPorts, p.ClosePorts = portChanges(routes, before, r)
+	if len(p.OpenPorts) > 0 {
+		p.Warning = "the gateway opens " + strings.Join(p.OpenPorts, ", ") + " in its own firewall; a cloud provider's firewall in front of it is yours to open"
+	}
 	if before != nil && sameRoute(*before, *r) {
 		p.Action = "none"
 	}
@@ -134,7 +146,15 @@ func (d *Deployer) DeleteRoute(ctx context.Context, id int64, dryRun bool) (*Rou
 		return nil, fmt.Errorf("route %q is Docktrine's own and can't be deleted", before.Name)
 	}
 	p := &RoutePlan{Action: "delete", Before: before, DryRun: dryRun}
-	if before.Enabled {
+	if routes, err := d.db.ListLBRoutes(); err == nil {
+		p.OpenPorts, p.ClosePorts = portChanges(routes, before, nil)
+	}
+	switch {
+	case before.Kind == lb.KindTCP || before.Kind == lb.KindUDP:
+		if len(p.ClosePorts) > 0 {
+			p.Warning = "the gateway closes " + strings.Join(p.ClosePorts, ", ")
+		}
+	case before.Enabled:
 		if s, err := d.db.GetLBSettings(); err == nil && s.SideBySide() {
 			p.Warning = "its hostnames fall through to NPM again"
 		} else {
@@ -176,6 +196,49 @@ func (d *Deployer) applyRoute(ctx context.Context, p *RoutePlan, cause string, u
 	}
 	p.Loaded = loaded
 	return nil
+}
+
+// reservedPorts are the gateway ports tcp and udp routes can't take,
+// besides NPM's (from the settings).
+func (d *Deployer) reservedPorts() lb.Reserved {
+	res := lb.Reserved{DocktrinePort: DocktrineHostPort()}
+	if n, err := d.db.GetNetwork(); err == nil && n != nil {
+		res.WireGuardPort = n.ListenPort
+	}
+	return res
+}
+
+// portChanges are the gateway ports saving after in place of before opens
+// and closes (after nil: deleting before), as PortKeys. A port stays open
+// while any enabled route still listens on it.
+func portChanges(routes []lb.Route, before, after *lb.Route) (open, closed []string) {
+	others := map[string]bool{}
+	for _, o := range routes {
+		if before != nil && o.ID == before.ID {
+			continue
+		}
+		if o.Enabled && (o.Kind == lb.KindTCP || o.Kind == lb.KindUDP) {
+			others[lb.PortKey(o.Kind, o.ListenPort)] = true
+		}
+	}
+	key := func(r *lb.Route) string {
+		if r == nil || !r.Enabled || (r.Kind != lb.KindTCP && r.Kind != lb.KindUDP) {
+			return ""
+		}
+		// tcp/443 is the HTTPS listener's: it's open anyway
+		if r.Kind == lb.KindTCP && r.ListenPort == 443 {
+			return ""
+		}
+		return lb.PortKey(r.Kind, r.ListenPort)
+	}
+	was, is := key(before), key(after)
+	if is != "" && is != was && !others[is] {
+		open = []string{is}
+	}
+	if was != "" && was != is && !others[was] {
+		closed = []string{was}
+	}
+	return open, closed
 }
 
 // hashPasswords turns basic auth passwords into bcrypt hashes. A user with
@@ -293,6 +356,67 @@ func (d *Deployer) TestRoute(rawURL, method string, headers map[string][]string)
 		why = append(why, fmt.Sprintf("priority %d", rule.Route.Priority))
 	}
 	t.Why = strings.Join(why, "; ")
+	return t, nil
+}
+
+// PortTestResult is which tcp or udp route a connection to a gateway port
+// would reach, and why.
+type PortTestResult struct {
+	URL  string `json:"url"`
+	Kind string `json:"kind"`
+	Port int    `json:"port"`
+	// The TLS server name the client sends (tcp)
+	SNI     string    `json:"sni,omitempty"`
+	Matched bool      `json:"matched"`
+	Route   *lb.Route `json:"route,omitempty"`
+	// The hostname the SNI matched
+	RuleHost string `json:"rule_hostname,omitempty"`
+	Why      string `json:"why"`
+	// With connect: the backends dialed, and the TLS handshake
+	Connect *lb.PortConnect `json:"connect,omitempty"`
+}
+
+// IsPortURL reports whether a test URL is tcp:// or udp://.
+func IsPortURL(raw string) bool {
+	s := strings.ToLower(strings.TrimSpace(raw))
+	return strings.HasPrefix(s, "tcp://") || strings.HasPrefix(s, "udp://")
+}
+
+// TestPort finds the route a connection to "tcp://host:port" or
+// "udp://:port" would reach. The host is the SNI unless sni is given (an
+// address sends none); taken are the ports something else holds.
+func (d *Deployer) TestPort(rawURL, sni string, taken map[string]bool) (*PortTestResult, error) {
+	s := strings.TrimSpace(rawURL)
+	scheme, rest, _ := strings.Cut(s, "://")
+	kind := strings.ToLower(scheme)
+	host, portStr, err := net.SplitHostPort(strings.TrimSuffix(rest, "/"))
+	if err != nil {
+		return nil, fmt.Errorf("%q: give %s://host:port", rawURL, kind)
+	}
+	port, err := strconv.Atoi(portStr)
+	if err != nil || port < 1 || port > 65535 {
+		return nil, fmt.Errorf("%q: the port must be 1-65535", rawURL)
+	}
+	if sni == "" && kind == lb.KindTCP && host != "" {
+		if _, err := netip.ParseAddr(host); err != nil {
+			sni = strings.ToLower(strings.TrimSuffix(host, "."))
+		}
+	}
+	if kind == lb.KindUDP {
+		sni = ""
+	}
+	routes, err := d.db.ListLBRoutes()
+	if err != nil {
+		return nil, err
+	}
+	settings, err := d.db.GetLBSettings()
+	if err != nil {
+		return nil, err
+	}
+	settings.TakenPorts = taken
+	m := lb.FindL4(routes, kind, port, sni, settings)
+	t := &PortTestResult{URL: rawURL, Kind: kind, Port: port, SNI: sni, Route: m.Route, RuleHost: m.Hostname, Why: m.Why}
+	t.Matched = m.Route != nil && !taken[lb.PortKey(kind, port)]
 	return t, nil
 }
 

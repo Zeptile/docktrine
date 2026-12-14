@@ -89,6 +89,8 @@ func TestRenderGolden(t *testing.T) {
 		{"node", 3, NodeAccess{IngressPort: 8443}},
 		// Its own MTU, SSH on another port and no ingress
 		{"node-no-ingress", 4, NodeAccess{SSHPort: 2222}},
+		// Routes' node ports from the gateway, tcp and udp, sorted
+		{"node-routes", 3, NodeAccess{IngressPort: 8443, Routes: []Port{{"udp", 40001}, {"tcp", 40000}}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

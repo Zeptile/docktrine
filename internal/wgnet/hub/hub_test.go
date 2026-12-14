@@ -28,6 +28,11 @@ type fakeAgent struct {
 	unreachable map[string]bool
 	// The next key, once rotate made it
 	next string
+	// The ports report's firewall, and whether the container has D-Bus
+	firewall string
+	dbus     bool
+	// Recreated with D-Bus
+	recreated int
 }
 
 func (f *fakeAgent) Ensure(context.Context) (bool, error) {
@@ -43,6 +48,14 @@ func (f *fakeAgent) Inspect(context.Context) (string, string, error) {
 	return "docktrine-wg:test", f.state, nil
 }
 func (f *fakeAgent) Remove(context.Context) error { f.removed++; f.state = ""; return nil }
+func (f *fakeAgent) SetDBus(on bool) {
+	if on && !f.dbus {
+		// The real runtime recreates the container on the next Ensure
+		f.recreated++
+		f.state = "exited"
+	}
+	f.dbus = on
+}
 
 func (f *fakeAgent) Exec(_ context.Context, stdin []byte, args ...string) ([]byte, error) {
 	f.calls = append(f.calls, args[0])
@@ -79,6 +92,17 @@ func (f *fakeAgent) Exec(_ context.Context, stdin []byte, args ...string) ([]byt
 	case "down":
 		f.applied, f.mode = nil, ""
 		return []byte(`{"removed":["interface wg0"]}`), nil
+	case "ports":
+		r := wgnet.PortsReport{Firewall: f.firewall, DBus: f.dbus, Ports: []wgnet.PortState{}, Listening: []wgnet.Listener{}}
+		if r.Firewall == "" {
+			r.Firewall = wgnet.FirewallIPTables
+		}
+		if f.applied != nil {
+			for _, p := range f.applied.Ports {
+				r.Ports = append(r.Ports, wgnet.PortState{Port: p, Open: r.Firewall != wgnet.FirewallD || f.dbus})
+			}
+		}
+		return json.Marshal(r)
 	case "probe":
 		if f.unreachable[args[1]] {
 			return nil, &AgentError{Command: "probe", Message: "probe " + args[1] + ": i/o timeout"}

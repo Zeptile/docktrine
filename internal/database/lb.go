@@ -84,7 +84,9 @@ CREATE TABLE IF NOT EXISTS lb_settings (
 	npm_http TEXT NOT NULL DEFAULT '',
 	npm_https TEXT NOT NULL DEFAULT '',
 	-- JSON list of wildcards Caddy gets by DNS-01
-	dns_wildcards TEXT NOT NULL DEFAULT '[]'
+	dns_wildcards TEXT NOT NULL DEFAULT '[]',
+	-- Gateway ports apps may take for tcp and udp routes: "5432,27000-27100"
+	app_ports TEXT NOT NULL DEFAULT ''
 );
 
 -- An alert opens once per kind and subject, updates while it lasts, and
@@ -266,10 +268,10 @@ func (db *DB) GetLBSettings() (lb.Settings, error) {
 	s := lb.DefaultSettings()
 	var wildcards string
 	err := db.QueryRow(`SELECT router, default_certificate_id, acme_email, acme_ca, dns_provider,
-		dns_token IS NOT NULL, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards
+		dns_token IS NOT NULL, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards, app_ports
 		FROM lb_settings WHERE id = 1`).Scan(
 		&s.Router, &s.DefaultCertificateID, &s.ACMEEmail, &s.ACMECA, &s.DNSProvider,
-		&s.DNSTokenSet, &s.UnknownHost, &s.HTTP3, &s.NoSNIDefault, &s.NPMHTTP, &s.NPMHTTPS, &wildcards)
+		&s.DNSTokenSet, &s.UnknownHost, &s.HTTP3, &s.NoSNIDefault, &s.NPMHTTP, &s.NPMHTTPS, &wildcards, &s.AppPorts)
 	if err == sql.ErrNoRows {
 		return lb.DefaultSettings(), nil
 	}
@@ -299,8 +301,8 @@ func (db *DB) SaveLBSettings(s lb.Settings) error {
 		return err
 	}
 	_, err = db.Exec(`INSERT INTO lb_settings (id, router, default_certificate_id, acme_email,
-		acme_ca, dns_provider, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		acme_ca, dns_provider, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards, app_ports)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			router = excluded.router,
 			default_certificate_id = excluded.default_certificate_id,
@@ -312,9 +314,10 @@ func (db *DB) SaveLBSettings(s lb.Settings) error {
 			nosni_default = excluded.nosni_default,
 			npm_http = excluded.npm_http,
 			npm_https = excluded.npm_https,
-			dns_wildcards = excluded.dns_wildcards`,
+			dns_wildcards = excluded.dns_wildcards,
+			app_ports = excluded.app_ports`,
 		s.Router, s.DefaultCertificateID, s.ACMEEmail, s.ACMECA, s.DNSProvider,
-		s.UnknownHost, s.HTTP3, s.NoSNIDefault, s.NPMHTTP, s.NPMHTTPS, string(wildcards))
+		s.UnknownHost, s.HTTP3, s.NoSNIDefault, s.NPMHTTP, s.NPMHTTPS, string(wildcards), s.AppPorts)
 	return err
 }
 

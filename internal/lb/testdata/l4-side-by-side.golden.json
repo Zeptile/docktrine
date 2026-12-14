@@ -1,0 +1,735 @@
+{
+  "admin": {
+    "listen": "unix//run/docktrine-lb/admin.sock|0600"
+  },
+  "apps": {
+    "http": {
+      "http_port": 80,
+      "https_port": 443,
+      "servers": {
+        "http": {
+          "idle_timeout": "5m0s",
+          "listen": [
+            ":80"
+          ],
+          "protocols": [
+            "h1"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "flush_interval": -1,
+                  "handler": "reverse_proxy",
+                  "upstreams": [
+                    {
+                      "dial": "127.0.0.1:8080"
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "https": {
+          "automatic_https": {
+            "skip_certificates": [
+              "notes.dev.example.com",
+              "*.dev.example.com"
+            ]
+          },
+          "idle_timeout": "5m0s",
+          "listen": [
+            ":443"
+          ],
+          "listener_wrappers": [
+            {
+              "routes": [
+                {
+                  "handle": [
+                    {
+                      "handler": "proxy",
+                      "upstreams": [
+                        {
+                          "dial": [
+                            "tester:7003"
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "match": [
+                    {
+                      "tls": {
+                        "sni": [
+                          "pass.dev.example.com"
+                        ]
+                      }
+                    }
+                  ]
+                },
+                {
+                  "handle": [
+                    {
+                      "handler": "proxy",
+                      "upstreams": [
+                        {
+                          "dial": [
+                            "127.0.0.1:8443"
+                          ]
+                        }
+                      ]
+                    }
+                  ],
+                  "match": [
+                    {
+                      "not": [
+                        {
+                          "tls": {
+                            "sni": [
+                              "notes.dev.example.com",
+                              "*.dev.example.com"
+                            ]
+                          }
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "wrapper": "layer4"
+            },
+            {
+              "wrapper": "tls"
+            }
+          ],
+          "protocols": [
+            "h1",
+            "h2"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "deferred": true,
+                            "set": {
+                              "Strict-Transport-Security": [
+                                "max-age=15552000"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "handler": "encode",
+                          "match": {
+                            "headers": {
+                              "Content-Type": [
+                                "text/*",
+                                "application/json*",
+                                "application/javascript*",
+                                "application/xml*",
+                                "application/xhtml+xml*",
+                                "application/rss+xml*",
+                                "application/atom+xml*",
+                                "application/wasm*",
+                                "image/svg+xml*"
+                              ]
+                            }
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        },
+                        {
+                          "flush_interval": -1,
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Docktrine-Route": [
+                                  "1"
+                                ],
+                                "X-Real-Ip": [
+                                  "{http.request.remote.host}"
+                                ]
+                              }
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "response_header_timeout": "1m0s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "app:80"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "host": [
+                    "notes.dev.example.com"
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "deferred": true,
+                            "set": {
+                              "Strict-Transport-Security": [
+                                "max-age=15552000"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "handler": "encode",
+                          "match": {
+                            "headers": {
+                              "Content-Type": [
+                                "text/*",
+                                "application/json*",
+                                "application/javascript*",
+                                "application/xml*",
+                                "application/xhtml+xml*",
+                                "application/rss+xml*",
+                                "application/atom+xml*",
+                                "application/wasm*",
+                                "image/svg+xml*"
+                              ]
+                            }
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        },
+                        {
+                          "flush_interval": -1,
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Docktrine-Route": [
+                                  "2"
+                                ],
+                                "X-Real-Ip": [
+                                  "{http.request.remote.host}"
+                                ]
+                              }
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "response_header_timeout": "1m0s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "nas:80"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "host": [
+                    "*.dev.example.com"
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "body": "No app here\n",
+                  "handler": "static_response",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  },
+                  "status_code": 404
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "layer4": {
+      "servers": {
+        "tcp-5432": {
+          "listen": [
+            "tcp/:5432"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "postgres_tls"
+                },
+                {
+                  "connection_policies": [
+                    {
+                      "alpn": [
+                        "postgresql"
+                      ],
+                      "certificate_selection": {
+                        "any_tag": [
+                          "docktrine-cert-1"
+                        ]
+                      },
+                      "default_sni": "db.dev.example.com"
+                    }
+                  ],
+                  "handler": "tls"
+                },
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tester:7001"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "postgres": {}
+                }
+              ]
+            },
+            {
+              "handle": [
+                {
+                  "connection_policies": [
+                    {
+                      "alpn": [
+                        "postgresql"
+                      ],
+                      "certificate_selection": {
+                        "any_tag": [
+                          "docktrine-cert-1"
+                        ]
+                      },
+                      "default_sni": "db.dev.example.com"
+                    }
+                  ],
+                  "handler": "tls"
+                },
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tester:7001"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "tls": {}
+                }
+              ]
+            }
+          ]
+        },
+        "tcp-7000": {
+          "listen": [
+            "tcp/:7000"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tester:7001"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "tcp-7010": {
+          "listen": [
+            "tcp/:7010"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tester:7001"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "not": [
+                    {
+                      "remote_ip": {
+                        "ranges": [
+                          "0.0.0.0/0",
+                          "::/0"
+                        ]
+                      }
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "tcp-7011": {
+          "listen": [
+            "tcp/:7011"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "load_balancing": {
+                    "selection": {
+                      "policy": "weighted_round_robin"
+                    }
+                  },
+                  "proxy_protocol": "v1",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tester:7001"
+                      ],
+                      "weight": 2
+                    },
+                    {
+                      "dial": [
+                        "tester:7004"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "remote_ip": {
+                    "ranges": [
+                      "10.0.0.0/8",
+                      "172.16.0.0/12",
+                      "192.168.0.0/16"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "tcp-7443": {
+          "listen": [
+            "tcp/:7443"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "connection_policies": [
+                    {
+                      "certificate_selection": {
+                        "any_tag": [
+                          "docktrine-cert-2"
+                        ]
+                      },
+                      "default_sni": "nas.lab.example.com"
+                    }
+                  ],
+                  "handler": "tls"
+                },
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tester:7001"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "tls": {}
+                }
+              ]
+            }
+          ]
+        },
+        "tcp-7445": {
+          "listen": [
+            "tcp/:7445"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "connection_policies": [
+                    {
+                      "certificate_selection": {
+                        "any_tag": [
+                          "docktrine-cert-1"
+                        ]
+                      }
+                    }
+                  ],
+                  "handler": "tls"
+                },
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tester:7001"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "tls": {
+                    "sni": [
+                      "a.dev.example.com"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tester:7003"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "tls": {
+                    "sni": [
+                      "b.dev.example.com"
+                    ]
+                  }
+                }
+              ]
+            },
+            {
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tester:7003"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "tls": {
+                    "sni": [
+                      "*.pass.example.com"
+                    ]
+                  }
+                }
+              ]
+            }
+          ]
+        },
+        "tcp-8883": {
+          "listen": [
+            "tcp/:8883"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "connection_policies": [
+                    {
+                      "alpn": [
+                        "mqtt"
+                      ],
+                      "default_sni": "mqtt.example.com"
+                    }
+                  ],
+                  "handler": "tls"
+                },
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "tester:7001"
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "tls": {}
+                }
+              ]
+            }
+          ]
+        },
+        "udp-7000": {
+          "idle_timeout": "2m0s",
+          "listen": [
+            "udp/:7000"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "udp/tester:7002"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        "udp-7053": {
+          "idle_timeout": "1m0s",
+          "listen": [
+            "udp/:7053"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "proxy",
+                  "load_balancing": {
+                    "selection": {
+                      "policy": "round_robin"
+                    }
+                  },
+                  "proxy_protocol": "v2",
+                  "upstreams": [
+                    {
+                      "dial": [
+                        "udp/tester:7002"
+                      ]
+                    },
+                    {
+                      "dial": [
+                        "udp/tester:7006"
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        }
+      }
+    },
+    "tls": {
+      "automation": {
+        "policies": [
+          {
+            "issuers": [
+              {
+                "ca": "https://acme-staging-v02.api.letsencrypt.org/directory",
+                "email": "ops@example.com",
+                "module": "acme"
+              }
+            ]
+          }
+        ]
+      },
+      "certificates": {
+        "automate": [
+          "mqtt.example.com"
+        ],
+        "load_pem": [
+          {
+            "certificate": "-----BEGIN CERTIFICATE-----\nMIIBizCCATKgAwIBAgIUSWErvycOGC06dOkGjssBcN+6MF4wCgYIKoZIzj0EAwIw\nHDEaMBgGA1UEAwwRKi5kZXYuZXhhbXBsZS5jb20wIBcNMjYxMjEyMDE0NTE2WhgP\nMjEyNjExMTgwMTQ1MTZaMBwxGjAYBgNVBAMMESouZGV2LmV4YW1wbGUuY29tMFkw\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKZD/ofUyv3yq9wHHB+rpnBeE68STuNfu\nC/uZTsOtM12ABuI5gMv/+f8Ae1v1EgP7B24+n2D+kg/ULDYYRQY17aNQME4wHQYD\nVR0OBBYEFL+UJWQAxn3iTxorDJ9TQmKQzBUYMA8GA1UdEwEB/wQFMAMBAf8wHAYD\nVR0RBBUwE4IRKi5kZXYuZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDRwAwRAIgSr0Y\nRtoQ8psFu+iAgcdCtlbY5Aqx8iqF1ViZKozcS0ECIDIq7SRvrasUPwJGuV/+xHiI\nB0yoTnxWfdU1mmfxzIqv\n-----END CERTIFICATE-----\n",
+            "key": "{docktrine.secret.key.1}",
+            "tags": [
+              "docktrine-cert-1"
+            ]
+          },
+          {
+            "certificate": "-----BEGIN CERTIFICATE-----\nMIIBkjCCATigAwIBAgIUYYIYh9zfiDWWIZGAlzpA6ntkvMUwCgYIKoZIzj0EAwIw\nHjEcMBoGA1UEAwwTbmFzLmxhYi5leGFtcGxlLmNvbTAgFw0yNjEyMTIwMTQ1MTZa\nGA8yMTI2MTExODAxNDUxNlowHjEcMBoGA1UEAwwTbmFzLmxhYi5leGFtcGxlLmNv\nbTBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABCO6nHESYoyLuzYT/2eBbWxvEdAp\nDKgq745UhXpm74KQb1AIALXAzElmHXT3PWGcctvXhhqkNZXkfbxQWrypDLSjUjBQ\nMB0GA1UdDgQWBBQL+4q1aoMbICHwTXqzcpOvjksvvDAPBgNVHRMBAf8EBTADAQH/\nMB4GA1UdEQQXMBWCE25hcy5sYWIuZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDSAAw\nRQIhAOjNLubkzVJhu0Int4KdPYmD6IAuGscrs0POveQ2MYFfAiBD7MExaw6ZExdY\nNUbPYcbcq4dIpQfNVwCYYS2b/pYlKQ==\n-----END CERTIFICATE-----\n",
+            "key": "{docktrine.secret.key.2}",
+            "tags": [
+              "docktrine-cert-2"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}
