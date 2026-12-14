@@ -54,7 +54,8 @@ const (
 	// moving nodes onto it
 	NetworkView   Permission = "network.view"
 	NetworkManage Permission = "network.manage"
-	// Backends on the WireGuard network (nothing checks it yet)
+	// Custom routes to backends on the WireGuard network, on top of
+	// routes.manage
 	NetworkRoute Permission = "network.route"
 )
 

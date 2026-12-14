@@ -217,7 +217,7 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 		}
 		route := lb.GeneratedRoute(r.env.App, r.env.Name, r.env.ID, hosts,
 			net.JoinHostPort(r.server.IngressHost, strconv.Itoa(r.server.IngressPort)))
-		if err := gatewayDenyList().CheckBackends(ctx, *route); err != nil {
+		if err := l.d.denyList().CheckBackends(ctx, *route); err != nil {
 			return nil, fmt.Errorf("node %s's ingress: %w", r.server.Name, err)
 		}
 		routes = []lb.Route{*route}
@@ -300,12 +300,6 @@ func (l *lbRouter) Remove(ctx context.Context, env *database.Environment) error 
 		logger.Warn(fmt.Sprintf("Load balancer: removing the routes of %s/%s: %v", env.App, env.Name, err))
 	}
 	return nil
-}
-
-// gatewayDenyList is the deny list for routes deploys write: the gateway's
-// SSH port, Docker's ports and Docktrine's own port.
-func gatewayDenyList() lb.DenyList {
-	return lb.DenyList{DocktrinePort: DocktrineHostPort()}
 }
 
 // DocktrineHostPort is the port Docktrine listens on on the gateway: the

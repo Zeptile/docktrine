@@ -560,7 +560,7 @@ var tools = []tool{
 	},
 	{
 		Name: "join_network", Title: "Move a node onto the private network",
-		Description: "Moves a node Docktrine reaches over SSH onto the WireGuard network: starts docktrine-wg on it, gives it an address, checks SSH and Docker over the tunnel, then points the node at its private address. Any failed check undoes everything. Takes up to a minute or two. Its public SSH and ingress stay as they are; remove_member moves it back. New machines join over the network with the join command instead.",
+		Description: "Moves a node Docktrine reaches over SSH onto the WireGuard network: starts docktrine-wg on it, gives it an address, checks SSH and Docker over the tunnel, then points the node at its private address. Its ingress follows: it listens on the private address too, the gateway checks it answers there, and its apps' routes go through the network. Any failed check undoes everything. Takes up to a minute or two. Its public SSH stays as it is; remove_member moves it back. New machines join over the network with the join command instead.",
 		Permission:  access.NetworkManage,
 		Properties:  map[string]any{"node": str("Node name")}, Required: []string{"node"},
 		Build: func(a *args) request {
@@ -569,7 +569,7 @@ var tools = []tool{
 	},
 	{
 		Name: "remove_member", Title: "Move a node off the private network",
-		Description: "Moves a node that joined the WireGuard network with join_network back to its old address: checks SSH there first, then removes its peer from the gateway and docktrine-wg from the node. A node that joined over the network has no old address (409): it can only be removed from Docktrine.",
+		Description: "Moves a node that joined the WireGuard network with join_network back to its old address: checks SSH there first, puts its ingress and routes back, then removes its peer from the gateway and docktrine-wg from the node. A node that joined over the network has no old address (409): it can only be removed from Docktrine.",
 		Permission:  access.NetworkManage, Destructive: true,
 		Properties: map[string]any{
 			"node":    str("Node name"),
@@ -621,7 +621,7 @@ var tools = []tool{
 	},
 	{
 		Name: "set_route", Title: "Create or change a route",
-		Description: `Create a custom route (no id) or replace a custom or imported one (id). The route: {name, hostnames, backends: [{address: "host:port", weight}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port). Use dry_run first: it returns exactly what would change and which certificates Caddy would request. Changes public traffic: ask the user before running it for real.`,
+		Description: `Create a custom route (no id) or replace a custom or imported one (id). The route: {name, hostnames, backends: [{address: "host:port", weight}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port; on the WireGuard network, Docktrine's address and nodes' SSH). Backends on the WireGuard network (see list_network) also need the network.route permission. Use dry_run first: it returns exactly what would change and which certificates Caddy would request. Changes public traffic: ask the user before running it for real.`,
 		Permission:  access.RoutesManage,
 		Properties: map[string]any{
 			"id":      num("The route to replace; leave out to create one"),

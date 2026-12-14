@@ -24,6 +24,8 @@ type fakeAgent struct {
 	calls    []string
 	ensured  int
 	removed  int
+	// Addresses probe gets no answer from
+	unreachable map[string]bool
 }
 
 func (f *fakeAgent) Ensure(context.Context) (bool, error) {
@@ -67,6 +69,11 @@ func (f *fakeAgent) Exec(_ context.Context, stdin []byte, args ...string) ([]byt
 	case "down":
 		f.applied, f.mode = nil, ""
 		return []byte(`{"removed":["interface wg0"]}`), nil
+	case "probe":
+		if f.unreachable[args[1]] {
+			return nil, &AgentError{Command: "probe", Message: "probe " + args[1] + ": i/o timeout"}
+		}
+		return []byte(`{"status":404}`), nil
 	}
 	return nil, &AgentError{Command: args[0], Message: "unknown command"}
 }

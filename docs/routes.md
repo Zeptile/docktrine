@@ -22,7 +22,14 @@ the environments they can see.
 
 Some backends are always refused, whoever asks: Docker's ports and sockets,
 the load balancer's admin socket, Docktrine's own port, the gateway's SSH
-port, and link-local and cloud metadata addresses.
+port, and link-local and cloud metadata addresses. With the WireGuard network
+on, so are Docktrine's address on it (any port), the gateway's address there
+like its other addresses, and each node's SSH port at its private address.
+
+A backend on the WireGuard network (a node's private address, say) also
+needs the `network.route` permission, which only admins have: those
+machines aren't public. App routes reach a node on the network at its
+private address without it.
 
 ## Custom routes
 

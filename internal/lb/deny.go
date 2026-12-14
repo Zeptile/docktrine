@@ -12,7 +12,9 @@ import (
 // route where" in the design): the load balancer's admin socket and Docker
 // sockets (any socket: backends are host:port), Docker's TCP ports,
 // Docktrine's own port except for system routes, link-local and cloud
-// metadata addresses, and the gateway's SSH port.
+// metadata addresses, and the gateway's SSH port; with the WireGuard
+// network on, Docktrine's address there and each node's SSH port at its
+// address too (the gateway's address there is one of the gateway's).
 type DenyList struct {
 	// The gateway's own addresses and names, besides loopback, unspecified
 	// and "localhost", which are always included
@@ -26,6 +28,14 @@ type DenyList struct {
 	// at after it's saved, so this is a guard against mistakes, not a
 	// boundary.
 	Resolve func(ctx context.Context, host string) ([]netip.Addr, error)
+
+	// The WireGuard network, when it's on (zero: off). The gateway's
+	// address there goes in GatewayHosts.
+	Network netip.Prefix
+	// Docktrine's address on it: refused, any port
+	NetworkDocktrine netip.Addr
+	// Each node's address on it and its SSH port there: refused
+	NetworkSSH map[netip.Addr]int
 }
 
 // Ports Docker's API listens on over TCP.
@@ -72,6 +82,12 @@ func (d DenyList) Check(ctx context.Context, address, source string) error {
 				return refuse("link-local and metadata addresses can't be routed to")
 			}
 		}
+		if d.NetworkDocktrine.IsValid() && a == d.NetworkDocktrine {
+			return refuse("it's Docktrine's own address on the WireGuard network")
+		}
+		if ssh, ok := d.NetworkSSH[a]; ok && port == ssh {
+			return refuse("it's a node's SSH port on the WireGuard network")
+		}
 		if a.IsLoopback() || a.IsUnspecified() || d.isGatewayAddr(a) {
 			onGateway = true
 		}
@@ -103,6 +119,39 @@ func (d DenyList) isGatewayAddr(a netip.Addr) bool {
 		}
 	}
 	return false
+}
+
+// OnNetwork returns the first of the route's backends on the WireGuard
+// network ("" for none, or with the network off), names looked up as Check
+// does.
+func (d DenyList) OnNetwork(ctx context.Context, r Route) (string, error) {
+	if !d.Network.IsValid() {
+		return "", nil
+	}
+	for _, b := range r.Backends {
+		host, _, err := splitBackend(b.Address)
+		if err != nil {
+			return "", err
+		}
+		var addrs []netip.Addr
+		if a, err := netip.ParseAddr(host); err == nil {
+			addrs = append(addrs, a.Unmap())
+		} else if d.Resolve != nil {
+			found, err := d.Resolve(ctx, host)
+			if err != nil {
+				return "", fmt.Errorf("backend %s: looking up %s: %v", b.Address, host, err)
+			}
+			for _, a := range found {
+				addrs = append(addrs, a.Unmap())
+			}
+		}
+		for _, a := range addrs {
+			if d.Network.Contains(a) {
+				return b.Address, nil
+			}
+		}
+	}
+	return "", nil
 }
 
 // SystemResolver looks names up with the system resolver, for DenyList.

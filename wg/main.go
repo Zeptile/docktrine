@@ -9,6 +9,8 @@
 //	docktrine-wg status        JSON: public key, interface, peers and handshakes
 //	docktrine-wg down          remove the interface and the firewall chains
 //	docktrine-wg overlaps CIDR the host's routes that CIDR would clash with
+//	docktrine-wg probe HOST:PORT  JSON: the HTTP status HOST:PORT answers with,
+//	                           from the host's network (the load balancer's path)
 //
 // The private key is made on first use, in the state directory, and never
 // leaves it. Design: docs/roadmap/load-balancer.md, "How members run
@@ -62,8 +64,19 @@ func main() {
 	case "version", "--version":
 		fmt.Println(version)
 		return
+	case "probe":
+		// Touches no state, so it takes no lock
+		if len(os.Args) != 3 {
+			fail(fmt.Errorf("usage: docktrine-wg probe HOST:PORT"))
+		}
+		res, err := Probe(os.Args[2], 5*time.Second)
+		if err != nil {
+			fail(err)
+		}
+		printJSON(res)
+		return
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, down, overlaps CIDR or version\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, down, overlaps CIDR, probe HOST:PORT or version\n", cmd)
 		os.Exit(2)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
