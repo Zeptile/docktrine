@@ -412,19 +412,30 @@ func renderProxy(r *Route) obj {
 
 	proxy := obj{
 		"handler":   "reverse_proxy",
-		"upstreams": upstreams,
 		"headers":   obj{"request": obj{"set": reqHeaders}},
 		"transport": transport,
 		// Stream responses (logs, downloads, events) as they come
 		"flush_interval": -1,
 	}
+	if r.Dynamic {
+		// The module offers healthy backends, weights applied by sampling,
+		// and max_requests with each; it runs the active checks
+		src := obj{"source": DynamicSource, "route": strconv.FormatInt(r.ID, 10)}
+		if o.Sticky != "" {
+			src["all_backends"] = true
+		}
+		proxy["dynamic_upstreams"] = src
+		httpBalancing(proxy, o, nil, false, false)
+		return proxy
+	}
+	proxy["upstreams"] = upstreams
 	if o.Balancing() {
 		if o.MaxRequests > 0 {
 			for _, u := range upstreams {
 				u.(obj)["max_requests"] = o.MaxRequests
 			}
 		}
-		httpBalancing(proxy, o, weights, weighted)
+		httpBalancing(proxy, o, weights, weighted, true)
 	} else if len(upstreams) > 1 {
 		policy := obj{"policy": "round_robin"}
 		if weighted {

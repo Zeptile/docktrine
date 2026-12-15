@@ -259,8 +259,9 @@ func httpSelection(o Options, weights []int, weightedRR bool) obj {
 }
 
 // httpBalancing adds load balancing, retries and health checks to a
-// reverse_proxy handler, for a route that asks for them.
-func httpBalancing(proxy obj, o Options, weights []int, weightedRR bool) {
+// reverse_proxy handler, for a route that asks for them. Active checks are
+// left to the docktrine module on dynamic routes (active false).
+func httpBalancing(proxy obj, o Options, weights []int, weightedRR, active bool) {
 	try := defaultTryDuration
 	methods := defaultRetryMethods
 	if r := o.Retries; r != nil {
@@ -285,7 +286,7 @@ func httpBalancing(proxy obj, o Options, weights []int, weightedRR bool) {
 		"fail_duration": duration(passiveFailDuration),
 		"max_fails":     passiveMaxFailsHTTP,
 	}}
-	if h := o.Health; h != nil && h.Path != "" {
+	if h := o.Health; active && h != nil && h.Path != "" {
 		active := obj{
 			"path":     h.Path,
 			"interval": orDuration(h.Interval, defaultHealthInterval),
