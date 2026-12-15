@@ -9,6 +9,7 @@
 //	bench serve                      a TCP echo and sink (bench-l4.sh's backend)
 //	bench l4                         load plain TCP routes to them
 //	bench tcp -addr A -mode M        connection setup, round trips or throughput
+//	bench load -url U                GETs until stdin closes, failures counted (failover.sh)
 package main
 
 import (
@@ -38,7 +39,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: bench apply|live|npm|serve|l4|tcp [flags]")
+		fail("usage: bench apply|live|npm|serve|l4|tcp|load [flags]")
 	}
 	var err error
 	switch os.Args[1] {
@@ -54,6 +55,8 @@ func main() {
 		err = l4(os.Args[2:])
 	case "tcp":
 		err = tcpBench(os.Args[2:])
+	case "load":
+		err = load(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}

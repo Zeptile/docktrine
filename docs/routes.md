@@ -210,9 +210,9 @@ Either way, check from outside: `nc -vz gateway 5432` (or the client), and
 
 A container bound to the node's private address (every app route's port)
 fails to start if Docker starts it before the private network is up at
-boot; Docker doesn't try again. After a node reboots, `docktrine lb status`
-on the gateway still lists the port open, but nothing answers: redeploy the
-app or `docker start` the container on the node.
+boot, and Docker doesn't try again. Docktrine starts an app's container
+itself once the node is back on the network; until then the gateway's port
+is open but nothing answers.
 
 ## Moving off NPM
 
@@ -288,6 +288,42 @@ docktrine lb resume
 
 Or `ssh -L 3000:127.0.0.1:3000 gateway` and open `http://localhost:3000`.
 
+## Apps with replicas
+
+An app's route gets several backends when its environment has
+[`replicas:`](manifest.md#replicas), one per node. Docktrine keeps the list:
+you don't edit it here.
+
+```sh
+docktrine scale prod 2 --dry-run    # where they'd go, or why it can't
+docktrine scale prod 2
+docktrine status                    # 2/2, and each replica's node and health
+```
+
+Add `replicas: 2` to `docktrine.yaml` too, or the next deploy goes back to
+one. `docktrine scale prod 1` is the way back, and leaves the route as it
+was before.
+
+A new replica takes traffic once it's healthy, and one that stops is drained
+first. The gateway checks each replica's `healthcheck` path every 2 seconds
+and leaves one out after 2 failures. Until then:
+
+- **A node that's gone**: new connections to it fail and go to another
+  replica. A request it had already taken waits, then is tried again only
+  if it's a GET, HEAD or OPTIONS.
+- **A container that stops while its node is up** costs a few requests over
+  those seconds: the node's own ingress answers them with 502 or 504, and
+  an answer isn't tried again elsewhere.
+
+Going from one replica to two (or back) loads the load balancer's config
+once; after that, replicas come and go without a load. TCP and UDP
+routes' do load it.
+
+Upgrading changes nothing for an environment with one replica: the same
+container on the same node, and the same config in the load balancer.
+Requests through a rolling deploy and a node failure are
+[measured here](lb-benchmark.md#replicas).
+
 ## When a node goes away
 
 An environment with `replicas:` above 1 keeps serving when a node dies: the
@@ -315,7 +351,7 @@ replaces nothing. Intermittent nodes never hold one of the `replicas:`.
 
 Alerts: `replica-down` (failing its checks for a minute, or its node is
 lost), `replicas-short` (fewer healthy than wanted; critical with none) and
-`replica-replace-failed`.
+`replica-replace-failed`. Expect one 1 to 3 minutes after the fact.
 
 ## Playbooks for assistants
 
@@ -342,14 +378,18 @@ reverting.
 1. `get_environment`: replicas need an environment that keeps no data (no
    volumes, no `backup:`, no `publish:`) and, with hostnames, a
    `healthcheck` path the app answers 200 on. Say why when it doesn't
-   qualify: each replica would write its own copy of its data.
+   qualify: each replica would write its own copy of its data. Ask about
+   what Docktrine can't see: files written inside the container, sessions
+   in memory, scheduled jobs (every replica would run them).
 2. `list_nodes`: replicas go one per node, on nodes on the WireGuard
    network and up; `placement.labels` (set with `label_node`) narrows
    them.
 3. `scale` with `dry_run` and the count: show where each replica would go
    and which stop. Ask, then run it and follow the deployment: replicas
    are replaced one at a time, and a failed one rolls them all back.
-4. Tell the user to add `replicas:` to `docktrine.yaml`, or the next
+4. `get_environment`: every replica `running` and `healthy`. The way back
+   is `scale` to 1.
+5. Tell the user to add `replicas:` to `docktrine.yaml`, or the next
    deploy goes back to what it says.
 
 ### A replica is down
@@ -431,9 +471,8 @@ A client can't connect to a TCP or UDP route's port.
      there (TCP or UDP).
 3. For an app's route on another node, the backend is the node's private
    address: `node_health` for the node, and whether its container is
-   running (`get_environment`). After a node reboot the container may be
-   stopped: see [Moving a published port to the
-   gateway](#moving-a-published-port-to-the-gateway).
+   running (`get_environment`). After a node reboot Docktrine starts it
+   once the node is back on the private network.
 4. TLS: a client by IP needs the route's certificate to match what it
    checks; passthrough needs the client to send the hostname (SNI).
 

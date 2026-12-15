@@ -919,6 +919,10 @@ func (d *Deployer) Scale(env *database.Environment, replicas int, nodes []string
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}
+	// Here too, so a dry run doesn't promise what start would refuse
+	if err := d.checkReplicated(&spec); err != nil {
+		return nil, err
+	}
 	existing, err := d.db.ListReplicas(env.ID)
 	if err != nil {
 		return nil, err

@@ -58,11 +58,12 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `history <env>` | Deployments of an environment, newest first. |
 | `logs <env>` | Container logs. `-f` follows, `--tail N` limits lines. |
 | `rollback <env>` | Redeploy the previous successful version, or the deployment given by `--to <id>`. |
-| `scale <env> <n>` | Run the environment as `n` replicas, one per node, rolled one at a time behind the gateway's health checks. `--nodes n1,n2` pins some, `--dry-run` shows where they'd go. `status` shows each replica's node, state and health (`node lost`, `replaced`, `asleep` when its node is away). |
+| `scale <env> <n>` | Run the environment as `n` replicas, one per node, rolled one at a time behind the gateway's health checks. `--nodes n1,n2` pins some, `--dry-run` shows where they'd go, or why it can't. See [Replicas](manifest.md#replicas). `status` shows each replica's node, state and health (`node lost`, `replaced`, `asleep` when its node is away). |
 | `restart <env>` | Restart the environment's containers as they are, without deploying. |
 | `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. |
 | `secrets list\|set\|unset <env>` | See [Secrets](manifest.md#secrets). |
 | `nodes list\|remove` | List nodes, the machines your apps run on, or remove one from Docktrine (its containers keep running). Add or edit nodes with `nodes join` or on the Nodes page. |
+| `nodes label <node> [key=value] [key-]` | Set a node's labels, or remove one with a trailing `-`, for [`placement.labels`](manifest.md#replicas). `--dry-run` shows the result. |
 | `nodes join [name]` | Print a one-time command that turns a new machine into a node. `--ingress-port` (default 8880), `--address`. |
 | `nodes health <name>` | Check that a node is reachable, and its Docker and ingress status. |
 | `nodes ingress <name>` | Install or update the node's Traefik. `--port` (default 8880), `--bind`. |
@@ -100,6 +101,9 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 - **Secrets**: compose variables without a default, like `${POSTGRES_PASSWORD}`.
 - **Node and domain**, from the server: the default node, and a hostname
   under the domain your other apps use (`<app>.dev.example.com`).
+- **Replicas**: the commented `prod` example has `replicas: 2`, unless the
+  compose file keeps data in volumes, which
+  [replicas](manifest.md#replicas) can't have.
 
 It prints what it assumed. Check the file, then `docktrine deploy dev`.
 

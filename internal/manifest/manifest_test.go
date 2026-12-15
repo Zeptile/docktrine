@@ -119,6 +119,34 @@ func TestTemplateParses(t *testing.T) {
 	}
 }
 
+// The prod example in the template deploys once uncommented: replicas only
+// where the app can have them.
+func TestTemplateReplicas(t *testing.T) {
+	for _, keepsData := range []bool{false, true} {
+		out := Template(TemplateOptions{App: "my-app", Port: 80, Node: "node1", Domain: "dev.example.com", KeepsData: keepsData})
+		var lines []string
+		prod := false
+		for _, line := range strings.Split(out, "\n") {
+			prod = strings.HasPrefix(line, "  # prod:") || prod && strings.HasPrefix(line, "  #   ")
+			if prod {
+				line = strings.Replace(line, "# ", "", 1)
+			}
+			lines = append(lines, line)
+		}
+		m, err := Parse([]byte(strings.Join(lines, "\n")))
+		if err != nil {
+			t.Fatalf("%v\n%s", err, strings.Join(lines, "\n"))
+		}
+		want := 2
+		if keepsData {
+			want = 0
+		}
+		if got := m.Environments["prod"].Replicas; got != want {
+			t.Errorf("keeps data %v: replicas %d, want %d\n%s", keepsData, got, want, out)
+		}
+	}
+}
+
 func TestSlugify(t *testing.T) {
 	cases := map[string]string{
 		"main":                  "main",

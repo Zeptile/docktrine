@@ -552,6 +552,8 @@ type TemplateOptions struct {
 	Node        string
 	// Secrets are variables the compose file uses without a default
 	Secrets []string
+	// KeepsData says the compose file has volumes, so it can't run replicas
+	KeepsData bool
 	// Domain hostnames go under, e.g. dev.example.com
 	Domain string
 }
@@ -604,6 +606,10 @@ environments:
 `, o.Node, o.App)
 	if o.Compose == "" {
 		fmt.Fprintf(&b, "  #   port: %d\n", o.Port)
+	}
+	if !o.KeepsData {
+		b.WriteString("  #   replicas: 2              # one per node; only without volumes, and with a healthcheck\n")
+		b.WriteString("  #   healthcheck: /healthz\n")
 	}
 	fmt.Fprintf(&b, `
   # A temporary environment per git branch: docktrine deploy preview
