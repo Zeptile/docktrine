@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"os"
@@ -16,21 +17,28 @@ type Server struct {
 	IsDefault   bool   `json:"is_default"`
 	// IngressHost/IngressPort are where the gateway (NPM) forwards traffic
 	// for this node, e.g. the gateway end of an SSH tunnel to the node's ingress.
-	IngressHost string    `json:"ingress_host"`
-	IngressPort int       `json:"ingress_port"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	IngressHost string `json:"ingress_host"`
+	IngressPort int    `json:"ingress_port"`
+	// Set by admins, for placing replicas: {"zone": "tor"}
+	Labels    map[string]string `json:"labels"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
 }
 
 const serverColumns = `id, name, host, COALESCE(description, ''), is_default,
-	COALESCE(ingress_host, ''), COALESCE(ingress_port, 0), created_at, updated_at`
+	COALESCE(ingress_host, ''), COALESCE(ingress_port, 0), labels, created_at, updated_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var s Server
+	var labels string
 	err := row.Scan(&s.ID, &s.Name, &s.Host, &s.Description, &s.IsDefault,
-		&s.IngressHost, &s.IngressPort, &s.CreatedAt, &s.UpdatedAt)
+		&s.IngressHost, &s.IngressPort, &labels, &s.CreatedAt, &s.UpdatedAt)
 	if err != nil {
 		return nil, err
+	}
+	s.Labels = map[string]string{}
+	if err := json.Unmarshal([]byte(labels), &s.Labels); err != nil {
+		return nil, fmt.Errorf("node %s: reading its labels: %w", s.Name, err)
 	}
 	return &s, nil
 }
@@ -155,6 +163,26 @@ func (db *DB) UpdateServer(server *Server) error {
 	}
 
 	return tx.Commit()
+}
+
+// SetServerLabels replaces a node's labels.
+func (db *DB) SetServerLabels(name string, labels map[string]string) error {
+	if labels == nil {
+		labels = map[string]string{}
+	}
+	data, err := json.Marshal(labels)
+	if err != nil {
+		return err
+	}
+	result, err := db.Exec(`UPDATE servers SET labels = ?, updated_at = CURRENT_TIMESTAMP WHERE name = ?`,
+		string(data), name)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return fmt.Errorf("node %q not found", name)
+	}
+	return nil
 }
 
 func (db *DB) DeleteServer(name string) error {

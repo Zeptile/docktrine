@@ -28,9 +28,13 @@ type Environment struct {
 	CurrentDeploymentID *int64     `json:"current_deployment_id,omitempty"`
 	// Containers that ran before Docktrine managed the environment, such as
 	// a stack imported from Portainer; nil for environments Docktrine made
-	Adoption  *Adoption `json:"adoption,omitempty"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Adoption *Adoption `json:"adoption,omitempty"`
+	// How many replicas the environment wants
+	Replicas int `json:"replicas"`
+	// Where they run, filled by WithReplicas
+	ReplicaList []Replica `json:"replica_list,omitempty"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 // Adoption records what an environment took over in place instead of
@@ -73,7 +77,7 @@ type Deployment struct {
 }
 
 const environmentColumns = `e.id, a.name, e.name, e.server, e.is_preview, COALESCE(e.branch, ''),
-	e.expires_at, e.current_deployment_id, COALESCE(e.adoption, ''), e.created_at, e.updated_at`
+	e.expires_at, e.current_deployment_id, COALESCE(e.adoption, ''), e.replicas, e.created_at, e.updated_at`
 
 func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) {
 	var e Environment
@@ -81,7 +85,7 @@ func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) 
 	var current sql.NullInt64
 	var adoption string
 	err := row.Scan(&e.ID, &e.App, &e.Name, &e.Server, &e.IsPreview, &e.Branch,
-		&expires, &current, &adoption, &e.CreatedAt, &e.UpdatedAt)
+		&expires, &current, &adoption, &e.Replicas, &e.CreatedAt, &e.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -129,6 +133,14 @@ func (db *DB) UpsertEnvironment(spec *manifest.Spec) (*Environment, error) {
 			updated_at = CURRENT_TIMESTAMP`,
 		spec.App, spec.Environment, spec.Node, spec.Preview, spec.Branch, expires)
 	if err != nil {
+		return nil, err
+	}
+	var envID int64
+	if err := tx.QueryRow(`SELECT e.id FROM environments e JOIN apps a ON a.id = e.app_id
+		WHERE a.name = ? AND e.name = ?`, spec.App, spec.Environment).Scan(&envID); err != nil {
+		return nil, err
+	}
+	if err := syncFirstReplica(tx, envID); err != nil {
 		return nil, err
 	}
 
@@ -362,11 +374,26 @@ func (db *DB) SetDeploymentStatus(id int64, status, message string) error {
 	return err
 }
 
+// SetCurrentDeployment records what the environment runs, and that its
+// replica on the environment's node runs it.
 func (db *DB) SetCurrentDeployment(envID, deploymentID int64) error {
-	_, err := db.Exec(`
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if _, err := tx.Exec(`
 		UPDATE environments SET current_deployment_id = ?, updated_at = CURRENT_TIMESTAMP
-		WHERE id = ?`, deploymentID, envID)
-	return err
+		WHERE id = ?`, deploymentID, envID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`
+		UPDATE replicas SET deployment_id = ?, state = ?, lost_at = NULL, updated_at = CURRENT_TIMESTAMP
+		WHERE environment_id = ? AND server = (SELECT server FROM environments WHERE id = ?)`,
+		deploymentID, ReplicaRunning, envID, envID); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // FailStaleDeployments marks deployments left running by a previous process

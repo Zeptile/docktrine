@@ -399,6 +399,7 @@ func main() {
 		nodes.Put("/:name", act("server.update", "server"), onServer(access.ServersManage), handler.UpdateServer)
 		nodes.Delete("/:name", act("server.delete", "server"), onServer(access.ServersManage), handler.DeleteServer)
 		nodes.Get("/:name/health", handler.ServerVisible, handler.ServerHealth)
+		nodes.Put("/:name/labels", act("server.labels", "server"), onServer(access.ServersManage), handler.SetServerLabels)
 		nodes.Post("/:name/ingress", act("server.ingress_install", "server"), onServer(access.ServersManage), handler.InstallIngress)
 		nodes.Post("/:name/prune", act("server.prune", "server"), onServer(access.ServersManage), handler.PruneServer)
 		nodes.Get("/:name/shell", onServer(access.ServersShell), handler.ShellUpgrade, handler.NodeShell())

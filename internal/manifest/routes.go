@@ -20,6 +20,12 @@ type HTTPOptions struct {
 	// checked first.
 	Allow []string `yaml:"allow,omitempty" json:"allow,omitempty"`
 	Deny  []string `yaml:"deny,omitempty" json:"deny,omitempty"`
+	// With several replicas: round_robin (default), least_conn,
+	// random_two or first
+	Balance string `yaml:"balance,omitempty" json:"balance,omitempty"`
+	// off (default), cookie or client_ip
+	Sticky  string   `yaml:"sticky,omitempty" json:"sticky,omitempty"`
+	Retries *Retries `yaml:"retries,omitempty" json:"retries,omitempty"`
 }
 
 // RouteSpec is a TCP or UDP port on the gateway that goes to one of the
@@ -100,7 +106,10 @@ func (h *HTTPOptions) Validate() error {
 	if err := validateAddresses("http.allow", h.Allow); err != nil {
 		return err
 	}
-	return validateAddresses("http.deny", h.Deny)
+	if err := validateAddresses("http.deny", h.Deny); err != nil {
+		return err
+	}
+	return h.validatePolicy()
 }
 
 // validateRoutes checks an environment's routes. compose says whether the

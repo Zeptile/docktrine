@@ -125,11 +125,65 @@ leftovers (the gateway's key rotation and re-pushing node configs).
   - Freezing a systemd-container node for tests: `machinectl` has no
     freeze; `systemctl freeze systemd-nspawn@<name>` should do (step 6).
 
-- [ ] **2. Model, migration and manifest.** Replica rows, the migration of
+- [x] **2. Model, migration and manifest.** Replica rows, the migration of
   existing environments (checked on a copy of a real database's schema),
   `docktrine.yaml` validation for the new keys (with every refusal),
   node labels, and the API's environment output with its replicas. Nothing deploys a second replica yet; every
   existing test passes unchanged.
+
+  Notes (step 2):
+  - **Model:** `internal/database/replicas.go` (table, `ListReplicas`,
+    `WithReplicas` in one query). `environments` gained `replicas`
+    (default 1), `placement`, `candidates` (both unused yet); `servers`
+    gained `labels` (`{}`). The migration is one `INSERT … SELECT … WHERE
+    NOT EXISTS` at the end of `migrate()`, every start. Also
+    `UNIQUE(environment_id, ordinal)` next to the design's unique server.
+  - **Keeping replica 1 in step:** `UpsertEnvironment` creates the row
+    (state `pending`) in its transaction, and moves it with the
+    environment while it has one replica; `SetCurrentDeployment` sets the
+    replica on `environments.server` to `running` with the deployment.
+    Step 5 has to replace both when deploys write replica rows themselves.
+    A failed first deploy leaves the row `pending`.
+  - **Manifest:** `internal/manifest/replicas.go`. Keys: `replicas`,
+    `nodes`, `placement`, `health`, `drain`, `http.balance`/`sticky`/
+    `retries`. `node` is optional when `nodes` or `replicas > 1` gives
+    placement. The Spec carries `nodes` with `node` = `nodes[0]` (design
+    updated). Refusals run in `Manifest.Validate`, in `Resolve` for the
+    compose file (so the CLI refuses before building), and in
+    `Spec.Validate` on the server. Previews: `Resolve` drops `replicas`,
+    `nodes`, `placement` (no log line yet: step 5); a preview spec with
+    them is refused.
+  - **Design changed:** `healthcheck` is required with replicas only when
+    the environment has `hostnames` (TCP/UDP-only apps need no path). The
+    labels endpoint is `PUT /api/nodes/:name/labels` (`labels`, or
+    `set`/`remove`, `?dry_run`), not `/servers/:id`.
+  - **Nothing deploys a second replica:** `Deployer.start` refuses
+    `Wanted() > 1` with a clear message. Step 5 removes that line.
+  - **Surfaces:** `docktrine nodes label NODE [k=v] [k-] [--dry-run]`, a
+    LABELS column in `nodes list`, MCP `label_node` (servers.manage, with
+    `dry_run`), `list_nodes`/`get_environment` mention labels/replicas.
+    The API's environment (`/apps`, `/apps/:app/:env`) has `replicas` and
+    `replica_list`. No UI change in this step.
+  - **One test changed:** `TestValidate` used `replicas: 2` as its example
+    of an unknown key; it's now `replica: 2`.
+  - **Tested:** unit tests for every refusal, compose volume kinds, the
+    migration on a pre-replica schema (run twice), new/moved/destroyed
+    environments, labels. Then a built API on a copy of the local dev
+    database (an older release's schema, no `lb_settings`): the n8n
+    environment got replica 1 `running` on `local` with deployment 5, its
+    container untouched (same ID and start time); a restart added nothing.
+    Through the CLI: labels set/removed/refused, a new image app deployed
+    (row `pending` → `running`), `nodes: [local, omarchy]` refused by the
+    server, a volumes manifest refused, destroy removed the row.
+  - **For later steps:** WireGuard-membership refusal and node existence
+    for pins belong to the scheduler (step 5). Stacks from Git (`source`)
+    can't be checked for volumes until fetched; step 5 should check the
+    fetched compose before pulling. Adopted environments with replicas
+    (their project name on other nodes) aren't considered yet. The CLI's
+    `nodePlatform(env.Node)` gets an empty node when nothing is pinned.
+  - **Trap:** `$!` after `cd dir && cmd &` is the subshell's PID, not the
+    API's; kill the API by its own PID (`ss -ltnp`) or start it without
+    `cd … &&`.
 
 - [ ] **3. Health checks, retries and policies.** Rendering for routes with
   several backends: active and passive health checks, retries, load

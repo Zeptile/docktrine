@@ -197,6 +197,9 @@ func (h *Handler) ListApps(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
+	if err := h.db.WithReplicas(envs); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
 
 	checks, err := h.db.ListUpdateChecks()
 	if err != nil {
@@ -253,6 +256,9 @@ func (h *Handler) GetAppEnvironment(c *fiber.Ctx) error {
 	env, err := h.environmentParam(c)
 	if env == nil {
 		return err
+	}
+	if env.ReplicaList, err = h.db.ListReplicas(env.ID); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	deployments, err := h.db.ListDeployments(env.ID, 25)
