@@ -11,7 +11,7 @@ instead of taking the app down.
 Today an environment has one `server`, and only custom routes have several
 backends (round robin with weights, no health checks: see
 [Backends](load-balancer.md#backends)). The design is one table and a few
-lists ([Replicas and failover](load-balancer.md#replicas-and-failover)), and
+lists ([Replicas and failover](load-balancer.md#replicas-and-failover-phase-4)), and
 two of its open questions (multi-node environments in this milestone, and
 scheduling) are still open. Step 1 settles them and writes the design, with
 a build order.
@@ -48,8 +48,8 @@ public IP (phase 5), Docktrine HA, replicas of anything with a volume
 (milestone 2's replicated databases, or shared storage), and phase 2's
 leftovers (the gateway's key rotation and re-pushing node configs).
 
-- [ ] **1. Design and build order.** Expand
-  [Replicas and failover](load-balancer.md#replicas-and-failover) the way
+- [x] **1. Design and build order.** Expand
+  [Replicas and failover](load-balancer.md#replicas-and-failover-phase-4) the way
   phase 2's and phase 3's sections are written, and add a "Building phase
   4" order. If it differs from the steps below, change this checklist in
   the same pull request. Docs only. Settle the open questions on
@@ -94,26 +94,59 @@ leftovers (the gateway's key rotation and re-pushing node configs).
     node, freeze another, deploy during traffic, and count failed requests
     from a client outside the gateway's Docker.
 
+  Notes (step 1):
+  - Docs only: [Replicas and failover](load-balancer.md#replicas-and-failover-phase-4)
+    rewritten, [Building phase 4](load-balancer.md#building-phase-4) added,
+    the multi-node and scheduling open questions settled. Steps 2-4 above
+    reworded to match; the order is unchanged.
+  - Read in the pinned sources (`~/go/pkg/mod`, Caddy v2.11.9, caddy-l4
+    v0.1.3), not tried in the image: **Caddy runs no active health checks
+    for dynamic upstreams** and drops their passive state, so our module
+    checks health itself. caddy-l4's checks are a TCP dial (useless for
+    UDP, hence `health_port`), and it has no dynamic upstreams, so TCP/UDP
+    backend changes stay config loads. Step 4 should confirm both against
+    the built image first.
+  - **Every config load closes WebSockets on every HTTP route** today (no
+    `stream_close_delay`). That's why replica changes go through the
+    module's admin endpoints, not admin API patches (which are loads too).
+    Not fixed here: it would change every golden file. Added to the open
+    questions.
+  - Decisions worth knowing: one replica per node; compose stacks
+    replicated whole; `replicas > 1` needs a `healthcheck` path (Traefik's
+    404 hides a missing replica) and WireGuard on every node; image apps
+    don't drain (Traefik's on-node switch already has no gap), compose
+    stacks do; a failed replica rolls the whole deploy back; config revert
+    never restores backend lists; `environments.server` stays as the
+    lowest running ordinal; node ports move onto the replica row.
+  - Intermittent weights on dynamic routes are "by sampling" in the module
+    (a backend joins a request's candidates with probability w/max).
+    Untested idea: step 4 may swap it for a selection policy of our own
+    and update the design.
+  - Freezing a systemd-container node for tests: `machinectl` has no
+    freeze; `systemctl freeze systemd-nspawn@<name>` should do (step 6).
+
 - [ ] **2. Model, migration and manifest.** Replica rows, the migration of
   existing environments (checked on a copy of a real database's schema),
-  `docktrine.yaml` validation for the new keys, and the API's environment
-  output with its replicas. Nothing deploys a second replica yet; every
+  `docktrine.yaml` validation for the new keys (with every refusal),
+  node labels, and the API's environment output with its replicas. Nothing deploys a second replica yet; every
   existing test passes unchanged.
 
 - [ ] **3. Health checks, retries and policies.** Rendering for routes with
   several backends: active and passive health checks, retries, load
-  balancing policies, weights, sticky sessions and circuit breaking, for
-  HTTP and (where caddy-l4 allows) TCP and UDP, with golden files. Custom
+  balancing policies, weights, sticky sessions and circuit breaking
+  (passive checks and `max_requests`), with static upstreams, for HTTP and
+  (where caddy-l4 allows) TCP and UDP, with golden files. Custom
   routes get them first, through the API, CLI, MCP and the Routes screen.
   An integration test with the real `docktrine-lb` image stops one of
   three backends and checks that no request fails after the checks catch
   it. Driven with Playwright.
 
-- [ ] **4. Dynamic upstreams.** Backends change without a config load, as
-  designed in step 1, and the gateway keeps routing with its last list
-  while Docktrine is down. Tested by adding and removing backends under
-  load with open connections on other routes, and by stopping Docktrine
-  while a backend dies.
+- [ ] **4. Dynamic upstreams.** The `docktrine` Caddy module (upstream
+  source with its own health checks, draining, admin endpoints, a state
+  file): backends change without a config load, and the gateway keeps
+  routing with its last list while Docktrine is down. Tested by adding and
+  removing backends under load with open WebSockets and TCP connections on
+  other routes, and by stopping Docktrine while a backend dies.
 
 - [ ] **5. Replicas across nodes.** The scheduler, deploys to several
   nodes, generated HTTP, TCP and UDP routes with every replica's WireGuard
