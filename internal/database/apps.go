@@ -31,6 +31,11 @@ type Environment struct {
 	Adoption *Adoption `json:"adoption,omitempty"`
 	// How many replicas the environment wants
 	Replicas int `json:"replicas"`
+	// Which nodes the scheduler may use (docktrine.yaml's placement:)
+	Placement *manifest.Placement `json:"placement,omitempty"`
+	// The nodes whoever deployed last could deploy to: where Docktrine may
+	// replace a lost replica by itself
+	Candidates []string `json:"-"`
 	// Where they run, filled by WithReplicas
 	ReplicaList []Replica `json:"replica_list,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -77,21 +82,32 @@ type Deployment struct {
 }
 
 const environmentColumns = `e.id, a.name, e.name, e.server, e.is_preview, COALESCE(e.branch, ''),
-	e.expires_at, e.current_deployment_id, COALESCE(e.adoption, ''), e.replicas, e.created_at, e.updated_at`
+	e.expires_at, e.current_deployment_id, COALESCE(e.adoption, ''), e.replicas,
+	COALESCE(e.placement, ''), COALESCE(e.candidates, ''), e.created_at, e.updated_at`
 
 func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) {
 	var e Environment
 	var expires sql.NullTime
 	var current sql.NullInt64
-	var adoption string
+	var adoption, placement, candidates string
 	err := row.Scan(&e.ID, &e.App, &e.Name, &e.Server, &e.IsPreview, &e.Branch,
-		&expires, &current, &adoption, &e.Replicas, &e.CreatedAt, &e.UpdatedAt)
+		&expires, &current, &adoption, &e.Replicas, &placement, &candidates, &e.CreatedAt, &e.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
 	if adoption != "" {
 		if err := json.Unmarshal([]byte(adoption), &e.Adoption); err != nil {
 			return nil, fmt.Errorf("environment %s/%s: reading its adoption: %w", e.App, e.Name, err)
+		}
+	}
+	if placement != "" {
+		if err := json.Unmarshal([]byte(placement), &e.Placement); err != nil {
+			return nil, fmt.Errorf("environment %s/%s: reading its placement: %w", e.App, e.Name, err)
+		}
+	}
+	if candidates != "" {
+		if err := json.Unmarshal([]byte(candidates), &e.Candidates); err != nil {
+			return nil, fmt.Errorf("environment %s/%s: reading its candidates: %w", e.App, e.Name, err)
 		}
 	}
 	if expires.Valid {
@@ -101,6 +117,12 @@ func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) 
 		e.CurrentDeploymentID = &current.Int64
 	}
 	return &e, nil
+}
+
+// Replicated says whether the environment may run on several nodes: it
+// wants more than one replica, or extra ones on intermittent nodes.
+func (e *Environment) Replicated() bool {
+	return e.Replicas > 1 || e.Placement != nil && e.Placement.Intermittent == "extra"
 }
 
 // UpsertEnvironment creates the app and environment rows if needed and

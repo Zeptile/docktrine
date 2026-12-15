@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
@@ -23,7 +24,7 @@ import (
 type Ingress interface {
 	GetIngressBinding(ctx context.Context, s *database.Server) (*deploy.IngressBinding, error)
 	InstallIngress(s *database.Server, opts deploy.IngressOptions) error
-	StartIngress(ctx context.Context, s *database.Server) (bool, error)
+	StartIngress(ctx context.Context, s *database.Server) ([]string, error)
 	RerouteIngress(ctx context.Context, from, to, cause string) (int, func(), error)
 }
 
@@ -207,8 +208,8 @@ type ingressSeen struct {
 	at       time.Time
 }
 
-// watchIngresses starts the ingress of a node on the network that has one
-// stopped: bound to the node's private address, it fails to start when
+// watchIngresses starts the ingress, and the apps with tcp or udp routes,
+// of a node on the network that has them stopped: bound to the node's private address, it fails to start when
 // Docker starts it before wg0 is up at boot, and Docker doesn't try again.
 // A node that's up is checked when its endpoint changes (a reboot gives
 // wg0 a new port) and every ingressCheckEvery.
@@ -246,12 +247,12 @@ func (m *Manager) watchIngresses(ctx context.Context) {
 		cctx, cancel := context.WithTimeout(ctx, 30*time.Second)
 		started, err := m.ingress.StartIngress(cctx, &s)
 		cancel()
+		if len(started) > 0 {
+			logger.Info("WireGuard: started " + strings.Join(started, ", ") + " on " + s.Name + ", which had failed to start (a reboot before wg0 was up?)")
+		}
 		if err != nil {
 			logger.Warn("WireGuard: checking " + s.Name + "'s ingress: " + err.Error())
 			continue
-		}
-		if started {
-			logger.Info("WireGuard: started " + s.Name + "'s ingress, which was stopped (a reboot before wg0 was up?)")
 		}
 		m.ingressSeen[mem.ID] = ingressSeen{endpoint: mem.Endpoint, at: now}
 	}

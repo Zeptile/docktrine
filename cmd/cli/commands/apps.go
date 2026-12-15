@@ -13,6 +13,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/Zeptile/docktrine/internal/wgnet"
 	"github.com/spf13/cobra"
 )
 
@@ -82,14 +83,15 @@ if the manifest defines one.`,
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
 					a.Environment.App, name, a.Environment.Server, replicaCount(&a.Environment), status, running, deployed)
 				// Each replica of a replicated environment on a line of its own
-				if len(a.Environment.ReplicaList) > 1 || a.Environment.Replicas > 1 {
+				if len(a.Environment.ReplicaList) > 1 || a.Environment.Replicated() {
 					for _, r := range a.Environment.ReplicaList {
 						version := "-"
 						if r.DeploymentID != nil {
 							version = fmt.Sprintf("#%d", *r.DeploymentID)
 						}
+						state, health := replicaState(&r)
 						fmt.Fprintf(w, "\t  replica %d\t%s\t%s\t%s\t%s\t%s\n",
-							r.Ordinal, r.Server, r.State, r.Health, version, ago(r.UpdatedAt))
+							r.Ordinal, r.Server, state, health, version, ago(r.UpdatedAt))
 					}
 				}
 			}
@@ -209,6 +211,7 @@ replicas, one per node, replaced one at a time behind the gateway's health
 checks. --nodes pins replicas to nodes; the others go to the least loaded
 nodes on the WireGuard network (matching placement.labels). Scaling down
 drains and stops the highest replicas. --dry-run only shows where they'd go.
+A replica whose node is lost gets a substitute on another node.
 
 The environment must keep no data (no volumes, no backup) and, with
 hostnames, have a healthcheck path; set replicas: in docktrine.yaml to keep
@@ -238,12 +241,21 @@ it on the next deploy.`,
 						Ordinal int    `json:"ordinal"`
 						Server  string `json:"server"`
 						Pinned  bool   `json:"pinned"`
+						Extra   bool   `json:"extra"`
 						New     bool   `json:"new"`
 					} `json:"replicas"`
 					Remove []struct {
 						Ordinal int    `json:"ordinal"`
 						Server  string `json:"server"`
 					} `json:"remove"`
+					Lost []struct {
+						Ordinal int    `json:"ordinal"`
+						Server  string `json:"server"`
+					} `json:"lost"`
+					Waiting []struct {
+						Ordinal int    `json:"ordinal"`
+						Server  string `json:"server"`
+					} `json:"waiting"`
 				} `json:"schedule"`
 				Deployment *database.Deployment `json:"deployment"`
 			}
@@ -258,10 +270,19 @@ it on the next deploy.`,
 				if r.Pinned {
 					note += " (pinned)"
 				}
+				if r.Extra {
+					note += " (extra, on an intermittent node)"
+				}
 				fmt.Printf("  replica %d on %s: %s\n", r.Ordinal, r.Server, note)
 			}
 			for _, r := range res.Schedule.Remove {
 				fmt.Printf("  replica %d on %s: drains and stops\n", r.Ordinal, r.Server)
+			}
+			for _, r := range res.Schedule.Lost {
+				fmt.Printf("  replica %d on %s: its node is away; removed once it's back\n", r.Ordinal, r.Server)
+			}
+			for _, r := range res.Schedule.Waiting {
+				fmt.Printf("  replica %d on %s: its node is away; updated once it's back\n", r.Ordinal, r.Server)
 			}
 			if dryRun || res.Deployment == nil {
 				fmt.Println("Dry run: nothing changed.")
@@ -481,13 +502,40 @@ func replicaCount(e *database.Environment) string {
 	if e.Replicas <= 1 && len(e.ReplicaList) <= 1 {
 		return "1"
 	}
-	running := 0
+	running, extra := 0, 0
 	for _, r := range e.ReplicaList {
-		if r.State == database.ReplicaRunning {
+		if r.State != database.ReplicaRunning || r.LostAt != nil || r.NodeStatus == wgnet.StatusAsleep {
+			continue
+		}
+		if r.Extra {
+			extra++
+		} else {
 			running++
 		}
 	}
-	return fmt.Sprintf("%d/%d", running, e.Replicas)
+	out := fmt.Sprintf("%d/%d", running, e.Replicas)
+	if extra > 0 {
+		out += fmt.Sprintf(" +%d", extra)
+	}
+	return out
+}
+
+// replicaState is a replica's state and health as status shows them: a
+// node that's lost or asleep says more than what last ran there.
+func replicaState(r *database.Replica) (string, string) {
+	state, health := r.State, r.Health
+	switch {
+	case r.State == database.ReplicaLost:
+		state, health = "replaced", "-"
+	case r.LostAt != nil:
+		state, health = "node lost", "-"
+	case r.NodeStatus == wgnet.StatusAsleep:
+		state, health = "asleep", "-"
+	}
+	if r.Extra {
+		state += " (extra)"
+	}
+	return state, health
 }
 
 func gitTag() (string, error) {

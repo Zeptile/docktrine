@@ -20,6 +20,7 @@ is a commented template. To install, see [Running Docktrine on the gateway](../d
 | `DOCKTRINE_SECRET_KEY` | Master key for secrets: 64 hex characters from `openssl rand -hex 32`. If unset, Docktrine generates `data/secret.key` on first start. Losing this key means losing every stored secret. |
 | `CONFIG_PATH` | Where the database and keys are kept. Defaults to `data`. |
 | `DOCKTRINE_STACKS_DIR` | Where nodes keep the files of compose stacks launched from Git. Defaults to `/var/lib/docktrine/stacks`. |
+| `DOCKTRINE_REPLACE_AFTER` | How long a node is lost before its [replicas](routes.md#when-a-node-goes-away) are replaced on other nodes, e.g. `10m` (at least `1m`). Defaults to `5m`; `off` never replaces them. |
 | `DOCKTRINE_UPDATE_INTERVAL` | How often to check environments for updates, e.g. `12h`. Defaults to `6h`; `off` leaves only the checks you ask for. |
 | `DOCKTRINE_MCP` | Set to `false` to turn off the [MCP server](mcp.md) at `/mcp`. On by default; it only accepts API keys. |
 | `DOCKTRINE_BACKUPS_DIR` | Where nodes keep backups of volumes. Defaults to `/var/lib/docktrine/backups`. |

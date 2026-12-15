@@ -39,7 +39,14 @@ type Replica struct {
 	// TCP and UDP routes' node ports on this replica's node, by route ID
 	NodePorts map[string]int `json:"node_ports,omitempty"`
 	// Placed by node:/nodes: in docktrine.yaml rather than by the scheduler
-	Pinned    bool       `json:"pinned"`
+	Pinned bool `json:"pinned"`
+	// On an intermittent node, on top of the count
+	Extra bool `json:"extra,omitempty"`
+	// Its node's status on the WireGuard network (up, stale, down, asleep);
+	// empty when the node isn't on it
+	NodeStatus string `json:"node_status,omitempty"`
+	// Since when its node is lost: the replica is replaced after a grace
+	// period, then its state is lost
 	LostAt    *time.Time `json:"lost_at,omitempty"`
 	CreatedAt time.Time  `json:"created_at"`
 	UpdatedAt time.Time  `json:"updated_at"`
@@ -56,6 +63,7 @@ const replicasTable = `CREATE TABLE IF NOT EXISTS replicas (
 	deployment_id INTEGER,
 	node_ports TEXT NOT NULL DEFAULT '{}',
 	pinned BOOLEAN NOT NULL DEFAULT 0,
+	extra BOOLEAN NOT NULL DEFAULT 0,
 	lost_at DATETIME,
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
@@ -96,7 +104,9 @@ func syncFirstReplica(tx *sql.Tx, envID int64) error {
 }
 
 const replicaColumns = `environment_id, ordinal, server, state, health, health_at, deployment_id,
-	node_ports, pinned, lost_at, created_at, updated_at`
+	node_ports, pinned, extra, COALESCE((SELECT m.status FROM network_members m
+		JOIN servers s ON s.id = m.server_id WHERE s.name = replicas.server), ''),
+	lost_at, created_at, updated_at`
 
 func (db *DB) queryReplicas(where string, args ...any) (map[int64][]Replica, error) {
 	rows, err := db.Query(`SELECT `+replicaColumns+` FROM replicas `+where+
@@ -113,7 +123,7 @@ func (db *DB) queryReplicas(where string, args ...any) (map[int64][]Replica, err
 		var deployment sql.NullInt64
 		var ports string
 		if err := rows.Scan(&envID, &r.Ordinal, &r.Server, &r.State, &r.Health, &healthAt, &deployment,
-			&ports, &r.Pinned, &lostAt, &r.CreatedAt, &r.UpdatedAt); err != nil {
+			&ports, &r.Pinned, &r.Extra, &r.NodeStatus, &lostAt, &r.CreatedAt, &r.UpdatedAt); err != nil {
 			return nil, err
 		}
 		if healthAt.Valid {
@@ -173,17 +183,20 @@ func (db *DB) SetReplica(envID int64, r Replica) error {
 		ports = []byte("{}")
 	}
 	_, err = db.Exec(`
-		INSERT INTO replicas (environment_id, ordinal, server, state, deployment_id, node_ports, pinned)
-		VALUES (?, ?, ?, ?, ?, ?, ?)
+		INSERT INTO replicas (environment_id, ordinal, server, state, deployment_id, node_ports, pinned, extra)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(environment_id, server) DO UPDATE SET
 			ordinal = excluded.ordinal,
 			state = excluded.state,
 			deployment_id = excluded.deployment_id,
 			node_ports = excluded.node_ports,
 			pinned = excluded.pinned,
+			extra = excluded.extra,
+			-- What it ran before failed its checks, not this
+			health = CASE WHEN health = 'unhealthy' THEN 'unknown' ELSE health END,
 			lost_at = NULL,
 			updated_at = CURRENT_TIMESTAMP`,
-		envID, r.Ordinal, r.Server, r.State, r.DeploymentID, string(ports), r.Pinned)
+		envID, r.Ordinal, r.Server, r.State, r.DeploymentID, string(ports), r.Pinned, r.Extra)
 	return err
 }
 
@@ -192,6 +205,45 @@ func (db *DB) SetReplicaState(envID int64, server, state string) error {
 	_, err := db.Exec(`UPDATE replicas SET state = ?, updated_at = CURRENT_TIMESTAMP
 		WHERE environment_id = ? AND server = ?`, state, envID, server)
 	return err
+}
+
+// SetReplicasLost records when a node was lost (or, with nil, that it's
+// back) on every replica it runs, and returns how many that changed.
+// Extra replicas and ones already replaced don't count as lost.
+func (db *DB) SetReplicasLost(server string, at *time.Time) (int64, error) {
+	var res sql.Result
+	var err error
+	if at == nil {
+		res, err = db.Exec(`UPDATE replicas SET lost_at = NULL, updated_at = CURRENT_TIMESTAMP
+			WHERE server = ? AND lost_at IS NOT NULL AND state != ?`, server, ReplicaLost)
+	} else {
+		res, err = db.Exec(`UPDATE replicas SET lost_at = ?, updated_at = CURRENT_TIMESTAMP
+			WHERE server = ? AND lost_at IS NULL AND extra = 0 AND state NOT IN (?, ?)`,
+			at.UTC(), server, ReplicaLost, ReplicaStopped)
+	}
+	if err != nil {
+		return 0, err
+	}
+	return res.RowsAffected()
+}
+
+// LostServers are the nodes, by ID, that replicas were lost with.
+func (db *DB) LostServers() (map[int64]bool, error) {
+	rows, err := db.Query(`SELECT DISTINCT s.id FROM servers s JOIN replicas r ON r.server = s.name
+		WHERE r.lost_at IS NOT NULL`)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[int64]bool{}
+	for rows.Next() {
+		var id int64
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		out[id] = true
+	}
+	return out, rows.Err()
 }
 
 // DeleteReplica removes an environment's replica on a node.
@@ -225,11 +277,12 @@ func (db *DB) SetEnvironmentReplicas(envID int64, wanted int, placement any, can
 }
 
 // SetEnvironmentServer points the environment's server at the node of
-// its lowest running replica, as the design keeps it.
+// its lowest running replica, as the design keeps it: one whose node isn't
+// lost, and not an extra one, when there is one.
 func (db *DB) SetEnvironmentServer(envID int64) error {
 	_, err := db.Exec(`UPDATE environments SET server = COALESCE((
 			SELECT server FROM replicas WHERE environment_id = ? AND state = ?
-			ORDER BY ordinal LIMIT 1), server), updated_at = CURRENT_TIMESTAMP
+			ORDER BY lost_at IS NOT NULL, extra, ordinal LIMIT 1), server), updated_at = CURRENT_TIMESTAMP
 		WHERE id = ?`, envID, ReplicaRunning, envID)
 	return err
 }

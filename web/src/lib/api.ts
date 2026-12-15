@@ -605,6 +605,12 @@ export interface Replica {
   health_at?: string;
   deployment_id?: number;
   pinned: boolean;
+  // On an intermittent node, on top of the count
+  extra?: boolean;
+  // Its node on the WireGuard network: up, stale, down, asleep
+  node_status?: string;
+  // Since when its node is lost
+  lost_at?: string;
   created_at: string;
   updated_at: string;
 }
@@ -612,8 +618,11 @@ export interface Replica {
 // Where a scale puts each replica, and which stop
 export interface ScaleResult {
   schedule: {
-    replicas: { ordinal: number; server: string; pinned: boolean; new: boolean }[];
+    replicas: { ordinal: number; server: string; pinned: boolean; extra?: boolean; new: boolean }[];
     remove: { ordinal: number; server: string }[];
+    // On nodes that are lost or asleep: removed, or updated, once they're back
+    lost?: { ordinal: number; server: string }[];
+    waiting?: { ordinal: number; server: string }[];
     candidates: string[];
     skipped?: Record<string, string>;
   };

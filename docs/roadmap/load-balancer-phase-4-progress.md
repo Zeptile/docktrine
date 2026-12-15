@@ -374,11 +374,62 @@ leftovers (the gateway's key rotation and re-pushing node configs).
     give a test CLI its own URL and key on every call (one `status` here
     read the app list there by mistake; nothing was changed).
 
-- [ ] **6. Lost replicas and intermittent nodes.** Telling a node down from
+- [x] **6. Lost replicas and intermittent nodes.** Telling a node down from
   asleep, replacing its replicas on healthy nodes after the grace period,
   scaling back when it returns, intermittent nodes as extra capacity, and
   the alerts. Tested by killing a node, freezing an intermittent one, and
   a node that comes back with a new address (roaming).
+
+  Notes (step 6):
+  - **Where:** `internal/deploy/keeper.go` (a pass every 30 s:
+    `watch` → `judge` → `plan` → `converge`), `keeper_alerts.go`, and
+    `place` in `scheduler.go`, shared by deploys and the keeper: it returns
+    `lost` (place taken), `waiting` (comes back with its node) and `short`.
+    Rows gained `extra`; `lost_at` means the node is lost, state `lost`
+    that it was replaced. Nothing runs without a replicated environment.
+  - **Decisions** (all in load-balancer.md): `replace_after` is
+    `DOCKTRINE_REPLACE_AFTER` (5m, at least 1m, `off`), not a setting in
+    the database; deploys substitute a lost replica at once or go on short;
+    one replica is never moved (it may keep data); `intermittent: extra`
+    works with `replicas: 1` and then refuses what replicas do; pins on
+    intermittent nodes are refused; extra replicas never fail a deploy;
+    destroy is refused while a replica's node is away; nothing is judged
+    while `network-hub` is open. `candidates` now holds every node the
+    deployer may use, not only the ones up at the time.
+  - **Fixed on the way:** apps with tcp or udp routes stayed stopped after
+    their node rebooted (bound before `wg0` was up; phase 3's, one-replica
+    apps too): the hub starts them as it did the ingress. A failed deploy
+    wiped the environment's saved placement and candidates.
+  - **Tested:** unit tests with a fake clock and nodes; then the gateway
+    from the installer and four nodes over WireGuard as `docker:dind`
+    (`desk` intermittent), 4 clients each for HTTP, TCP and UDP from the
+    laptop, a new connection per request. `n2` killed for 9 minutes, with
+    the default grace, a deploy while it was lost, and back at a new
+    address: HTTP 4 of 460,157 failed (one instant, the UDP route's config
+    load), TCP 6 of 635,612 (at the kill), UDP 32 of 91,277 (28 until it
+    left the route, 4 at a route change). Lost after 2.5 minutes, replaced
+    5 minutes later, tidied up 3.5 minutes after it started again. `n1`
+    (pinned, the environments' own node) killed with a 1 minute grace: the
+    same, 5 of 280,945 HTTP failed, at config loads. `desk` asleep: HTTP 1
+    of 96,939, TCP 4 of 139,487, UDP 0 of 21,427; no alert, asleep or
+    waking; back at a new address. Destroy refused while `n1` was lost.
+    Playwright on the Replicas panel (up, lost, replaced at 390 px) and the
+    dashboard's alerts. Not tried for real: a compose stack being replaced,
+    and a replacement failing again and again (unit tests only).
+  - **Not done, for later steps:** a node that hangs with a fresh handshake
+    isn't replaced, and TCP checks (a dial) don't notice it. Apps have no
+    `health_port`. `routes test` doesn't list backends' health. The OpenAPI
+    files weren't regenerated (no `swag` here). `docktrine.yaml`'s replica
+    keys, `placement.intermittent` included, aren't in `docs/manifest.md`
+    (step 7). A UDP route's change is still a config load, which can cut
+    requests of every HTTP route.
+  - **Traps:** `docker pause` doesn't make a node sleep: WireGuard is in
+    the kernel and keeps its handshake, so disconnect its network first.
+    The laptop suspending ruins a drill: run it under `systemd-inhibit`,
+    detached (`setsid nohup`). `wg.test` has to resolve in the Docktrine
+    container too (a compose override with `extra_hosts`). Restarted dind
+    nodes need `sshd` started by hand. `socat … fork` drops UDP packets by
+    itself: use a small Python echo.
 
 - [ ] **7. Installs, docs and failover drills.** Upgrades change nothing for
   one-replica environments. `docs/routes.md`, the manifest docs, `docktrine
