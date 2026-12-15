@@ -352,7 +352,7 @@ leftovers (the gateway's key rotation and re-pushing node configs).
     per request. nginx with 3 replicas: rolling deploy 43,719 and 56,871
     requests, rollback 58,980, 3 to 1 32,917, a deploy failing on its
     second replica (all rolled back) 34,395: 0 failed. Compose: deploy
-    61,479, failed deploy 29,984: 0 failed. TCP: 1 to 3, deploy and 3 to 2,
+    61,479, failed deploy 29,984: 0 failed. TCP: 2 to 3, deploy and 3 to 2,
     48,517: 0 failed. UDP echo during a deploy: 567 of 567. **1 to 3 over
     HTTPS: 4 of 41,425 failed**, at the one config load (any load does
     that: see the open questions). Limited user, MCP dry run, CLI, restart
