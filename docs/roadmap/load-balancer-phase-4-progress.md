@@ -431,10 +431,45 @@ leftovers (the gateway's key rotation and re-pushing node configs).
     nodes need `sshd` started by hand. `socat … fork` drops UDP packets by
     itself: use a small Python echo.
 
-- [ ] **7. Installs, docs and failover drills.** Upgrades change nothing for
+- [x] **7. Installs, docs and failover drills.** Upgrades change nothing for
   one-replica environments. `docs/routes.md`, the manifest docs, `docktrine
   init` and the skill's playbooks. A benchmark of requests per second and
   failed requests through a node failure and a rolling deploy, in
   [docs/lb-benchmark.md](../lb-benchmark.md). A read-only survey of which
   prd1-tor environments could take replicas (stateless, no volumes), and a
   runbook, rehearsed locally, for giving one of them a second replica.
+
+  Notes (step 7):
+  - **Docs:** `docs/manifest.md` "Replicas" (keys, what's refused and what
+    Docktrine can't see), `docs/routes.md` "Apps with replicas" and the
+    playbook, `docs/cli.md` (`nodes label` was missing),
+    `docs/lb-benchmark.md` "Replicas", and the runbook
+    [replicas-prd1-tor.md](replicas-prd1-tor.md). `docktrine init`'s `prod`
+    example has `replicas: 2`, unless the compose file keeps data.
+  - **The prd1-tor survey wasn't run:** the project's rules keep every
+    session off prd1-tor, even to read. The runbook's phase 0 is the
+    survey, with a command that works on any version and an empty table for
+    the session with the user. Known without looking: `notes/dev` runs on
+    prd1-tor itself, which can't hold a replica (it's the network's hub),
+    and has its Postgres in the stack.
+  - **Two fixes the rehearsal needed:** `scale --dry-run` passed while apps
+    still go to NPM, which the real one refuses; and an environment moved
+    from a node off the network to two on it couldn't go back (the
+    scheduler now asks for the network only with more than one replica).
+  - **Upgrade tested for real** (`milestone/lb` to this branch, installer,
+    six environments): same containers, routes and config hash, no load.
+  - **Benchmark:** `lb/bench/failover.sh up|run|down` (new, with `bench
+    load`): rolling deploy, rollback, a node killed and back. 0 of 421,341,
+    0 of 395,950 and (kept alive) 0 of 3,248,738 requests failed.
+  - **Found, not built:** a container that stops on a node that's up costs
+    a few 502s and 504s from the node's Traefik until the checks catch it;
+    `retry_match` on the status could hide them for idempotent requests
+    (design updated). An image's own `VOLUME` isn't refused with replicas.
+    The replica alerts take 1 to 3 minutes, not one.
+  - **Still open from earlier steps:** `health_port` for apps, backends'
+    health in `routes test`, labels on the Nodes screen, `logs` from every
+    replica, `docs/swagger.*` (no `swag` here), and the 0 to 4 connections
+    a config load cuts.
+  - **Traps:** nodes are `joining` for some seconds after a join, so a
+    replicated deploy right then is refused; `failover.sh up` waits. The
+    laptop's clock speed makes light loads look slower than busy ones.

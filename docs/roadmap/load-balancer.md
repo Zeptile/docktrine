@@ -1940,6 +1940,11 @@ awake, and its sleep raises nothing and replaces nothing. Step 6 settled:
   Traefik's 404.
 - **A dead replica is out in about 4 to 6 seconds** with the defaults;
   meanwhile its new connections fail to dial and are retried on another.
+  That holds for a dead *node*. When only the container stops, the node's
+  Traefik is still there and answers 502 or 504 for it, which Caddy passes
+  on (step 7: 9 requests failed at 200 a second before the checks caught
+  it). Retrying those for idempotent methods (`retry_match` on the status)
+  would close the gap; not built.
 - **Where the checks come from:** the environment's `healthcheck` path
   (today's key, already a path for image apps) and its `health:` block;
   custom routes take the same fields in `options.health`. A route with one
@@ -2189,11 +2194,24 @@ config load, and a load closes every route's WebSockets.
   retry (an idempotent method, or a connection that never got through).
 - WebSockets and long TCP sessions to a lost replica drop and have to
   reconnect. UDP sessions on a route restart when its backends change.
-- Only stateless environments can have replicas on several nodes.
+- Only stateless environments can have replicas on several nodes. An image
+  with a `VOLUME` of its own isn't refused (step 7): the manifest doesn't
+  say, and `docker inspect` on a node would.
+- A container that stops on a node that's up costs a few requests, until
+  the checks catch it (see [Health checks](#health-checks-and-retries)).
+- The gateway's own machine, added as an SSH node, can't hold a replica: it
+  can't join the network it's the hub of. Scaling with `--nodes` moves its
+  app to nodes that can, and a deploy or rollback with one replica moves it
+  back (step 7: the scheduler asks for the network only with more than one).
 - Docktrine down means nothing is replaced, only failed over.
 - Switching to another load balancer instance is phase 5.
 
 #### Testing replicas
+
+[`lb/bench/failover.sh`](../../lb/bench/failover.sh) (step 7) sets up a
+gateway and three nodes as `docker:dind` containers and runs the HTTP part
+of this with the failed requests counted; results in
+[lb-benchmark.md](../lb-benchmark.md#replicas).
 
 From a client outside the gateway's Docker (the laptop), against a gateway
 and three nodes as systemd containers on the WireGuard network:

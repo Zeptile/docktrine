@@ -44,16 +44,17 @@ environments:
 
 | Field | Meaning |
 | --- | --- |
-| `node` | The node (compute machine) the environment runs on. Required. |
+| `node` | The node (compute machine) the environment runs on. Required, unless `nodes` or `replicas` above 1 places it. |
+| `replicas`, `nodes`, `placement`, `health`, `drain` | Run it on several nodes. See [Replicas](#replicas). |
 | `hostnames` | Public hostnames. Requires `port`, or `expose` for compose apps. |
 | `port` | The port the app listens on inside the container. |
 | `publish` | Ports to open on the node, as `[address:]hostPort:containerPort[/udp]`, to reach the app without a hostname. See [Publishing ports](#publishing-ports). Not available for previews. |
-| `http` | Options of the hostnames' route on Docktrine's load balancer: `max_body`, `headers`, `allow`/`deny`. See [HTTP options](#http-options). |
+| `http` | Options of the hostnames' route on Docktrine's load balancer: `max_body`, `headers`, `allow`/`deny`, and with replicas `balance`, `sticky`, `retries`. See [HTTP options](#http-options). |
 | `routes` | TCP and UDP ports on the gateway that reach the app through the load balancer. See [TCP and UDP routes](#tcp-and-udp-routes). Not available for previews. |
 | `env` | Plain environment variables, committed with the repository. |
 | `secrets` | Names of secrets to inject as environment variables. Values live in Docktrine, never in the repository. |
 | `volumes` | `name:/path` is a volume of the environment's own (`invoicer-prod-data`), kept across deploys. `/host/path:/path` mounts a node directory. |
-| `healthcheck` | An HTTP path that must answer before the new version takes traffic. Checked with `wget` or `curl` inside the container (distroless images have neither). Without one, the container just has to stay up 10 seconds. |
+| `healthcheck` | An HTTP path that must answer before the new version takes traffic. Checked with `wget` or `curl` inside the container (distroless images have neither). Without one, the container just has to stay up 10 seconds. With [replicas](#replicas), the gateway also checks it on each one all the time. |
 | `command` | Overrides the image's command. |
 | `backup` | When deploys back up the volumes first, and how many backups to keep. See [Backups](operations.md#backups). |
 | `ttl` | Preview environments only. How long a preview lives after its last deploy, e.g. `72h`. |
@@ -87,6 +88,75 @@ hostnames:
 ```
 
 There are no path rules: the node's ingress routes by hostname only.
+`balance`, `sticky` and `retries` are for [replicas](#replicas).
+
+## Replicas
+
+`replicas: 3` runs the environment on three nodes, one replica on each. The
+load balancer shares requests between them and stops using one that fails;
+deploys replace them one at a time.
+
+```yaml
+environments:
+  prod:
+    replicas: 3
+    hostnames: [shop.example.com]
+    port: 8080
+    healthcheck: /healthz            # required with hostnames
+    # All optional:
+    nodes: [n1, n2]                  # pinned; Docktrine picks the rest
+    placement:
+      labels: { zone: tor }          # only pick nodes with these labels
+      intermittent: extra            # never (default) | extra
+    health: { interval: 2s, timeout: 2s, fall: 2, rise: 2, status: 2xx }
+    drain: 10s                       # time for requests to finish before one stops
+    http:
+      balance: least_conn            # round_robin (default), random_two, first
+      sticky: cookie                 # off (default), client_ip
+      retries: { methods: [GET, HEAD, OPTIONS], duration: 5s }
+```
+
+(The values shown for `health`, `drain` and `retries` are the defaults.)
+
+**What can have replicas.** Only an environment that keeps no data on its
+node: each replica would write its own copy, and the copies would drift
+apart. Docktrine refuses `replicas` above 1 with:
+
+- `volumes:`, or a compose file with a named or anonymous volume or a
+  writable bind mount (`:ro` binds and `tmpfs` are fine). Keep the data in
+  another environment with one replica, and reach it by a
+  [route](#tcp-and-udp-routes);
+- `backup:`, or `publish:` (use `routes:` for TCP and UDP ports);
+- `hostnames` without a `healthcheck` path;
+- hostnames or routes while apps still go through NPM: replicas need
+  [Docktrine's load balancer](routes.md).
+
+It can't see everything. An image that declares a `VOLUME` of its own
+(database images do) isn't refused, and neither is an app that writes
+files inside its container, keeps sessions in memory (`sticky: cookie`
+helps) or runs scheduled jobs (every replica runs them).
+
+**Where they run.** One per node, on nodes that are up on the
+[private network](network.md), with the fewest replicas first. `node: n1`
+with `replicas: 2` keeps one on n1 and places the other. A redeploy moves
+nothing. When too few nodes can take one, the deploy fails before anything
+changes and says why for each node. The image must run on every node's
+platform: `docktrine deploy` builds for one (`build.platform`).
+Labels are set with `docktrine nodes label n2 zone=tor`.
+
+**`docktrine.yaml` decides.** `docktrine scale prod 3` changes the count
+right away, but the next deploy goes back to what the file says, and
+without `replicas:` that's one.
+
+**Compose apps** are replicated whole: every service runs on every
+replica's node, and reaches only the ones next to it. Each stack is briefly
+down while it's replaced, which the other replicas cover.
+
+**Previews** always have one replica.
+
+`intermittent: extra` adds a replica on every node marked intermittent (a
+desktop at home), on top of the count, while it's awake. What happens when
+a node goes away is in [When a node goes away](routes.md#when-a-node-goes-away).
 
 ## TCP and UDP routes
 
@@ -130,9 +200,9 @@ environments:
 - `publish:` still opens a port on the node itself. A deploy that does both
   for the same container port says so in its log; drop it from `publish:`
   once clients use the gateway.
-- **After a node reboots**, a container whose port is bound to the node's
-  private address can fail to start (Docker started it before WireGuard
-  was up) and isn't retried: redeploy, or `docker start` it on the node.
+- **After a node reboots**, Docker can start a container whose port is bound
+  to the node's private address before WireGuard is up, which fails.
+  Docktrine starts it once the node is back on the network.
 - The gateway's own machine, added as an SSH node, can't use `routes:` yet
   (it isn't on the private network): see [moving a published
   port](routes.md#moving-a-published-port-to-the-gateway).

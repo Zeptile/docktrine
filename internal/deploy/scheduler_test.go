@@ -266,3 +266,46 @@ func TestPrepareUDP(t *testing.T) {
 		t.Fatalf("%+v %v", got, err)
 	}
 }
+
+// A dry run refuses what the real scale would: replicas with hostnames
+// while apps still go to NPM.
+func TestScaleDryRunNeedsLoadBalancer(t *testing.T) {
+	d, db := schedulerFixture(t)
+	spec := &manifest.Spec{App: "web", Environment: "prod", Node: "n1", Image: "web:1",
+		Hostnames: []string{"web.example.com"}, Port: 80, Healthcheck: "/"}
+	env, err := db.UpsertEnvironment(spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := db.CreateDeployment(env, spec, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetCurrentDeployment(env.ID, dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	env.CurrentDeploymentID = &dep.ID
+	by := Access{Deploy: func(string) bool { return true }, Host: func(string) bool { return true }}
+	if _, err := d.Scale(env, 2, nil, "test", by, true); err == nil || !strings.Contains(err.Error(), "load balancer") {
+		t.Fatalf("dry run with apps on NPM: %v", err)
+	}
+	if res, err := d.Scale(env, 1, nil, "test", by, true); err != nil || servers(res.Schedule) != "n1" {
+		t.Fatalf("one replica: %+v %v", res, err)
+	}
+}
+
+// An environment that moved from a node off the network (the gateway's own
+// machine) to two on it can go back there with one replica, and no more.
+func TestScheduleBackOffNetwork(t *testing.T) {
+	d, _ := schedulerFixture(t)
+	existing := []database.Replica{{Ordinal: 2, Server: "n1", State: database.ReplicaRunning},
+		{Ordinal: 3, Server: "n2", State: database.ReplicaRunning}}
+	s, err := d.schedule(&manifest.Spec{App: "web", Environment: "prod", Image: "web:1", Node: "off"}, existing, nil)
+	if err != nil || servers(s) != "off" || len(s.Remove) != 2 {
+		t.Fatalf("%+v %v", s, err)
+	}
+	_, err = d.schedule(&manifest.Spec{App: "web", Environment: "prod", Image: "web:1", Node: "off", Nodes: []string{"off"}, Replicas: 2}, existing, nil)
+	if err == nil || !strings.Contains(err.Error(), "not on the network") {
+		t.Fatalf("two replicas: %v", err)
+	}
+}

@@ -188,10 +188,13 @@ func (d *Deployer) place(spec *manifest.Spec, existing []database.Replica, by pl
 		// The gateway's own machine: the load balancer reaches it locally
 		if !isLocalNode(s) {
 			m := member[s.ID]
-			if m == nil {
+			switch {
+			case m == nil && !keys.Replicated() && slices.Contains(pins(spec), s.Name):
+				// Back to one replica on the node it names (a rollback to
+				// before it had several, say): one needs no network
+			case m == nil:
 				return "not on the network"
-			}
-			if m.Status != wgnet.StatusUp {
+			case m.Status != wgnet.StatusUp:
 				return "network status " + m.Status
 			}
 		}
