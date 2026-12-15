@@ -90,6 +90,16 @@ jobs:
           go-version-file: go.mod
       # The instance manager against the image, with Pebble
       - run: lb/test-gateway.sh docktrine-lb:ci
+      # The docktrine Caddy module's unit tests. It has no go.sum (xcaddy
+      # resolves its dependencies when building the image), so -mod=mod
+      # fetches them.
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: lb/docktrine/go.mod
+      - run: go test -race ./...
+        working-directory: lb/docktrine
+        env:
+          GOFLAGS: -mod=mod
 
   # The WireGuard agent (wg/), built and put through its smoke test
   wg:

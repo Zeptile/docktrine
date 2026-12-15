@@ -1748,10 +1748,12 @@ second backend, or once its options ask for checks or a policy.
 Checked against the sources this build pins (Caddy v2.11.9, caddy-l4
 v0.1.3) while writing this:
 
-- **Caddy runs no active health checks for dynamic upstreams**, and the
-  passive state of a dynamic upstream is dropped as soon as no request
-  refers to it (`reverseproxy/healthchecks.go`). A dynamic upstream module
-  has to check health itself and return only usable backends.
+- **Caddy runs no active health checks for dynamic upstreams**
+  (`reverseproxy/healthchecks.go`). A dynamic upstream module has to check
+  health itself and return only usable backends. (Step 4: their passive
+  state is kept, though, in a table of dynamic hosts that forgets an
+  address after it goes unused for a while, so passive checks and
+  `fail_duration` work on dynamic routes as on static ones.)
 - **Every config load closes WebSockets on every HTTP route**: the proxy's
   `stream_close_delay` defaults to none and we don't set it. Phase 4 keeps
   replica changes off the config load path for this reason (see
@@ -1969,19 +1971,34 @@ config load, and a load closes every route's WebSockets.
 - **`http.reverse_proxy.upstreams.docktrine`** is the upstream source of a
   generated HTTP route whose environment has more than one replica:
   `"dynamic_upstreams": {"source": "docktrine", "route": "<route id>"}`. It
-  returns the route's backends that are healthy and not draining (weights
-  applied by sampling, so `least_conn` and round robin see fewer intermittent
-  replicas; sticky policies get every healthy one).
+  returns the route's backends that are healthy and not draining. Weights
+  are applied **by repetition** (step 4; sampling was the first idea, but
+  with round robin a 3:1 weight gave about 5:1): a backend of weight 3 is in
+  the list three times, interleaved in smooth weighted round robin order
+  (`a b a c a`), weights divided by their GCD and scaled to at most 64
+  entries. Every Caddy policy then shares requests by weight, with no
+  policy of our own. Sticky routes render `all_backends` and get each
+  healthy backend once, since their policies hash the list. With no
+  healthy backend it **fails open**: every backend not draining, then every
+  backend, so Caddy's passive checks and retries decide rather than a
+  certain 502. A backend new to a list starts healthy (it joins after its
+  health gate) and is checked at once; one already in it keeps its state.
 - **It checks health itself**, with the route's `health` settings, since
   Caddy doesn't for dynamic upstreams. State lives in a package-level pool,
   so it survives config loads.
 - **Docktrine sets the lists through the admin socket**, on endpoints the
   module adds (`caddy.AdminRouter`; they don't load a config):
-  `PUT /docktrine/upstreams/<route>` with `{backends: [{address, weight,
-  draining}], health}` and `GET /docktrine/upstreams` (every route's list,
-  each backend's health and in-flight count, and a hash). The reconcile
-  loop compares hashes every 10 seconds and puts back what differs, as for
-  the config. Health read here fills `replicas.health`.
+  `PUT /docktrine/upstreams/<route>` with `{hash, backends: [{address,
+  weight, draining}], health, max_requests}`, `DELETE` of the same, and
+  `GET /docktrine/upstreams` (every route's list, each backend's health,
+  last error and in-flight count, and the hash). The hash is Docktrine's,
+  stored and handed back as is, so the two sides never have to agree on an
+  encoding. In-flight counts come from Caddy's own
+  `/reverse_proxy/upstreams` handler, called in process (its host table
+  isn't exported). The reconcile loop compares hashes on every pass, puts
+  back what differs and deletes lists of routes that are gone, whatever
+  config runs (pinned or refused too). What it read is in the gateway's
+  status (`upstreams`); step 5 copies health into `replicas.health`.
 - **When Docktrine is down** the module keeps its last lists and keeps
   checking, so failover between existing replicas goes on. Lists are also
   written to `/data/docktrine/upstreams.json` on every change, so a

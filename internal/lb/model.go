@@ -57,12 +57,17 @@ type Route struct {
 	TLS        string    `json:"tls"`
 	Options    Options   `json:"options"`
 	// Breaks ties between routes that are otherwise as specific; higher wins
-	Priority      int       `json:"priority"`
-	Source        string    `json:"source"`
-	EnvironmentID *int64    `json:"environment_id,omitempty"`
-	Enabled       bool      `json:"enabled"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	Priority      int    `json:"priority"`
+	Source        string `json:"source"`
+	EnvironmentID *int64 `json:"environment_id,omitempty"`
+	// http: the backends come from the docktrine module (UpstreamList),
+	// not the config, so they change without a load. Set when rendering a
+	// generated route whose environment has more than one replica; not
+	// stored. See "Dynamic upstreams" in the design.
+	Dynamic   bool      `json:"dynamic,omitempty"`
+	Enabled   bool      `json:"enabled"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Match narrows an HTTP route beyond its hostnames.

@@ -1,5 +1,6 @@
-# docktrine-lb: Caddy with caddy-l4 and the Cloudflare DNS provider, built
-# with xcaddy. See docs/roadmap/load-balancer.md and lb/README.md.
+# docktrine-lb: Caddy with caddy-l4, the Cloudflare DNS provider and our own
+# module (docktrine/: dynamic upstreams for replicated routes), built with
+# xcaddy. See docs/roadmap/load-balancer.md and lb/README.md.
 #
 #   docker build --platform linux/amd64 -t docktrine-lb lb
 #
@@ -28,12 +29,16 @@ RUN apk add --no-cache git \
 
 WORKDIR /build
 
+# Our module, from this build context; its dependencies are Caddy's
+COPY docktrine /build/docktrine
+
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 \
     XCADDY_SETCAP=0 \
     xcaddy build ${CADDY_VERSION} \
       --output /build/caddy \
       --with github.com/mholt/caddy-l4@${CADDY_L4_VERSION} \
       --with github.com/caddy-dns/cloudflare@${CADDY_CLOUDFLARE_VERSION} \
+      --with github.com/Zeptile/docktrine/lb/docktrine=/build/docktrine \
  && mkdir -p /out/run/docktrine-lb /out/data
 
 FROM alpine:${ALPINE_VERSION}

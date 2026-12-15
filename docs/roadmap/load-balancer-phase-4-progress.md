@@ -252,12 +252,73 @@ leftovers (the gateway's key rotation and re-pushing node configs).
     means the 5 s default). The local `docktrine` Docker network belongs
     to the user's n8n container; leave it.
 
-- [ ] **4. Dynamic upstreams.** The `docktrine` Caddy module (upstream
+- [x] **4. Dynamic upstreams.** The `docktrine` Caddy module (upstream
   source with its own health checks, draining, admin endpoints, a state
   file): backends change without a config load, and the gateway keeps
   routing with its last list while Docktrine is down. Tested by adding and
   removing backends under load with open WebSockets and TCP connections on
   other routes, and by stopping Docktrine while a backend dies.
+
+  Notes (step 4):
+  - **Module:** `lb/docktrine/` (its own Go module, `--with
+    …/lb/docktrine=/build/docktrine` in the Dockerfile). `pool.go` (lists,
+    health, state file), `check.go` (HTTP GET or TCP dial checks, fall/rise,
+    one goroutine per route), `module.go` (upstream source, admin
+    endpoints, in-flight counts read from Caddy's own
+    `/reverse_proxy/upstreams` handler in process). Smoke test checks both
+    modules are compiled in. **No `go.sum`:** `go mod tidy` is off limits
+    and xcaddy resolves deps itself; unit tests run with `GOFLAGS=-mod=mod`
+    (CI's `lb` job does; `go.sum` is gitignored there). The main module's
+    `go test ./...` doesn't see it.
+  - **Docktrine side:** `Route.Dynamic` (not stored; render-time) makes an
+    HTTP route render `dynamic_upstreams` with passive checks and retries
+    but no backends, weights or active checks (`testdata/dynamic.golden.json`;
+    every other golden file unchanged). `lb.UpstreamListFor`/`DynamicLists`
+    build the lists with Docktrine's hash; `AdminClient.Upstreams`/
+    `PutUpstreams`/`DeleteUpstreams`. `gateway/upstreams.go`: every
+    `Reconcile` ends with `syncUpstreams` (puts lists whose hash differs,
+    deletes stale ones, even when pinned or the config was refused; a 404
+    from an old image with nothing to set is fine). `Status.upstreams` and
+    `Manager.Upstreams()` carry what the module last reported.
+  - **For step 5:** nothing sets `Dynamic` yet. Use `Manager.SetRoutes`
+    (runs on the listed routes before render and sync: mark generated
+    routes of environments with `replicas > 1` Dynamic and fill backends
+    from replica rows) and `Manager.SetDraining` (addresses draining), then
+    `Push`. A list change doesn't change the config hash, so no load, no
+    version. Copy `Manager.Upstreams()` health into `replicas.health`. Log
+    list changes in the deployment log/audit (only the server log has them
+    now). The manifest's `http.*`/`health` → `lb.Options` mapping is still
+    open (step 3's note).
+  - **Design changed:** weights are applied by **repetition**, not
+    sampling (sampling + round robin gave ~5:1 for 3:1): smooth WRR order,
+    GCD-reduced, capped at 64 entries; sticky routes get `all_backends`.
+    No healthy backend → fail open (not draining, then all). New backends
+    start healthy and are checked at once. Caddy 2.11.9 *does* keep passive
+    state for dynamic hosts (step 1 said it drops it), so step 3's
+    30 s `fail_duration` trap applies to dynamic routes too; the module's
+    active checks don't reset it. caddy-l4 has no upstream sources
+    (confirmed), so TCP/UDP replica changes stay loads.
+  - **Tested:** module unit tests (repeat order, fail open, health kept
+    across puts, fall/rise, probes, admin PUT/GET/DELETE, state file) with
+    `-race`; `gateway` sync test with a fake module (6 cases, loads stay at
+    1 while lists change). Real image (arm64, `lb/test-render.sh`,
+    `TestAgainstCaddyDynamic`), 4 clients, new connection per request:
+    app2 added 1216/0 failed, app3 added 1209/0, app1 draining 1218/0 (none
+    reached app1), app1 removed 1215/0, app2 weight 3 → 916:306; config
+    hash unchanged, WebSocket and TCP connection on other routes still
+    echo. No pushes from then on: app2 killed, 1113 requests while checks
+    caught it and 1898 after, 0 failed. Gateway restarted: back in 342 ms
+    with the last list from the state file (same hash), 3137 requests
+    after, 0 failed, app2 unhealthy (36 of 40 requests sent during the
+    restart itself failed, as expected). Step 3's tests, `smoke-test.sh`
+    and `test-gateway.sh` pass on the new image.
+  - **Traps:** a gateway restart cuts in-flight requests, and clients sit
+    in them until their timeout: measure after that, not just after the
+    admin socket is back. `-test.run TestAgainstCaddy` matches the new test
+    too, and it restarts the lb container before the others run (they
+    don't mind). The module's goroutines and state are per process
+    (package-level), so they survive config loads but tests in one process
+    share them.
 
 - [ ] **5. Replicas across nodes.** The scheduler, deploys to several
   nodes, generated HTTP, TCP and UDP routes with every replica's WireGuard
