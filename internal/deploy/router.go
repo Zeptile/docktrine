@@ -256,7 +256,7 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 		if err != nil {
 			return nil, err
 		}
-		if r.servers != nil && r.spec.ReplicaKeys().Wanted() > 1 {
+		if r.servers != nil && r.spec.ReplicaKeys().Replicated() {
 			if err := replicaOptions(&opts, r.spec); err != nil {
 				return nil, err
 			}

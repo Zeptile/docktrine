@@ -76,7 +76,7 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		return err
 	}
 	// A stack from Git is only known now; the others were checked before
-	if n := t.spec.ReplicaKeys().Wanted(); n > 1 {
+	if n := t.spec.ReplicaKeys().Wanted(); t.spec.ReplicaKeys().Replicated() {
 		if err := manifest.ReplicatedCompose(compose); err != nil {
 			return fmt.Errorf("replicas: %d: %w", n, err)
 		}

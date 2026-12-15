@@ -87,7 +87,7 @@ func (h *Handler) CreateDeployment(c *fiber.Ctx) error {
 	}
 	// Replicas with no pin have no node yet: the scheduler only uses nodes
 	// the principal may deploy to
-	unpinned := spec.Node == "" && spec.ReplicaKeys().Wanted() > 1
+	unpinned := spec.Node == "" && spec.ReplicaKeys().Replicated()
 	if !unpinned && !p.Can(access.AppsDeploy, target) {
 		return forbidden(c, access.AppsDeploy, target)
 	}

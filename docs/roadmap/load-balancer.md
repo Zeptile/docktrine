@@ -1879,9 +1879,11 @@ or a replacement:
 
 1. **Candidates:** nodes the deployer may deploy to (a deployer limited to
    some servers only gets those), on the WireGuard network, status `up`,
-   matching `placement.labels`, without a replica of this environment. The
-   set is saved on the environment (`candidates`), so replacements run
+   matching `placement.labels`, without a replica of this environment.
+   Every node the deployer may deploy to is saved on the environment
+   (`candidates`, whatever state it's in then; step 6), so replacements run
    later by Docktrine itself stay within what the last deployer could use.
+   A spec that needs host access only saves nodes where they have that too.
 2. **Not intermittent:** intermittent nodes are left out, unless
    `placement.intermittent: extra` (below).
 3. **Least loaded:** fewest running containers that Docktrine manages,
@@ -1911,7 +1913,17 @@ replacement that can't find a node leaves the environment short and raises
 the environment never depends on one for its last replica. With
 `intermittent: extra`, each eligible intermittent node also gets a replica
 on top of the count, with a quarter of the others' weight while it's
-awake, and its sleep raises nothing and replaces nothing.
+awake, and its sleep raises nothing and replaces nothing. Step 6 settled:
+
+- `extra` works with `replicas: 1` too (one node plus a desktop at home),
+  and then refuses what replicas do (volumes, `backup:`, no `healthcheck`).
+- Pinning an intermittent node is refused once the environment is
+  replicated. A regular replica on a node later marked intermittent stays
+  until the next deploy.
+- An extra replica never fails a deploy: it's left out with a warning, and
+  tried again later.
+- Regular replicas weigh 4 and extra ones 1, only while there's an extra
+  one, so other environments' lists don't change.
 
 #### Health checks and retries
 
@@ -2082,26 +2094,59 @@ config load, and a load closes every route's WebSockets.
 
 #### Losing a node
 
+(Step 6 built this as the keeper, `internal/deploy/keeper.go`: a pass every
+30 seconds, only while some environment is replicated.)
+
 - **Down or asleep:** a node is *lost* when its WireGuard handshake is
-  older than 3 minutes (status `down`) **and** Docktrine can't reach its
-  Docker API on two passes 30 seconds apart. An intermittent node with an
-  old handshake is `asleep` (phase 2), never lost. The gateway's checks
-  have taken its replicas out of the pool long before either.
-- **Grace period:** a lost node's replicas are replaced after
-  `replace_after` (5 minutes, a setting): the gateway has already moved
+  older than 3 minutes (status `stale` or `down`) **and** Docktrine can't
+  reach its Docker API on two passes 30 seconds apart. An intermittent node
+  with an old handshake is `asleep` (phase 2), never lost. The gateway's
+  checks have taken its replicas out of the pool long before either. While
+  the gateway's own agent doesn't work (`network-hub`), every node looks
+  lost, so none is judged.
+- **A node that hangs isn't lost:** WireGuard runs in the kernel, so a
+  frozen machine's handshake can stay fresh. Its replicas leave the pool
+  and raise alerts, but aren't replaced.
+- **Grace period:** a lost node's replicas are replaced after 5 minutes
+  (`DOCKTRINE_REPLACE_AFTER`; `off` never): the gateway has already moved
   traffic, so the wait is only about capacity, and it saves a reboot from
-  causing churn.
+  causing churn. `lost_at` on the row counts it, so it survives a restart
+  of Docktrine. The environment's `server` moves off the node at once.
 - **Replacing:** the scheduler picks a node (pinned replicas too, since
   their pin can't be honoured now), the environment's current deployment
   starts there behind the health gate, and the lost row is marked `lost`.
   One replacement per environment at a time; a failed one retries with
-  backoff (1, 2, 4… up to 30 minutes) and raises `replica-replace-failed`.
+  backoff (1, 2, 4… up to 30 minutes, on another node if there is one) and
+  raises `replica-replace-failed`. What it does is in the current
+  deployment's log and the audit log.
+- **Deploys meanwhile** don't wait for the grace period: a lost node's
+  replica gets a substitute, or, with no node for it, the deploy goes on
+  short with a warning. A replica left out is `pending`, out of the pool,
+  so an old version never serves when its node wakes.
 - **When the node returns** (up for 2 minutes, so a flapping node doesn't
   count): if its replicas were replaced, their containers are removed (they
   were never back in the pool). If not, each is brought to the current
   version if it's behind, health-gated, and put back. A pinned replica
   that was replaced elsewhere moves back to its pin: start there, gate,
   then drain and remove the substitute.
+- **The same pass repairs what a restart interrupted:** a replica left
+  `pending`, `starting` or on another version by a deploy that was cut
+  short is brought to the current deployment.
+- **One replica is never moved**, since it may keep data on its node.
+- **Destroying** an environment is refused while a node of its replicas is
+  lost or asleep: its containers would run on with nothing that knows them.
+  Removing the node from Docktrine unblocks it.
+- **Apps on a rebooted node:** Docker starts them before `wg0` has its
+  address, so ones with tcp or udp node ports fail to bind, and Docker never
+  retries. The hub, which already started the ingress for this, now starts
+  them too (any app's, replicated or not).
+- **A TCP route's check is a dial**, which a frozen machine's kernel (and
+  Docker's port forwarding) can still answer: a hung app stays in a TCP
+  pool. `close_if_unhealthy` doesn't help; an HTTP check does.
+- **UDP routes** drop a replica whose node is lost or asleep, or whose
+  containers don't run, by a config load. Replicas with no hostname get
+  their health from Docker, since the gateway reports only HTTP ones. That
+  takes two passes, so up to a minute of datagrams to a dead node are lost.
 - **A node that comes back at a new address** (roaming) is the same node:
   its WireGuard address doesn't change, so nothing in the routes does.
 

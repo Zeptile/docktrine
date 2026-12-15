@@ -29,13 +29,13 @@ func (f *fakeIngress) InstallIngress(_ *database.Server, opts deploy.IngressOpti
 	f.binding.Binds = splitTest(opts.Bind)
 	return nil
 }
-func (f *fakeIngress) StartIngress(context.Context, *database.Server) (bool, error) {
+func (f *fakeIngress) StartIngress(context.Context, *database.Server) ([]string, error) {
 	if !f.stopped {
-		return false, nil
+		return nil, nil
 	}
 	f.stopped = false
 	f.started++
-	return true, nil
+	return []string{deploy.IngressContainer}, nil
 }
 func (f *fakeIngress) RerouteIngress(_ context.Context, from, to, _ string) (int, func(), error) {
 	n := f.routes[from]

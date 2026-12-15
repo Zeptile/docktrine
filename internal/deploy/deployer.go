@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -194,8 +195,14 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 			opts.hostAccess = opts.by.Host(server.Name)
 		}
 	}
-	if reasons := specHostAccess(spec); len(reasons) > 0 && !opts.hostAccess {
-		return nil, hostAccessError(reasons)
+	if reasons := specHostAccess(spec); len(reasons) > 0 {
+		if !opts.hostAccess {
+			return nil, hostAccessError(reasons)
+		}
+		if opts.schedule != nil && opts.by.Host != nil {
+			// Lost replicas only move where they may use host access too
+			opts.schedule.allowed = slices.DeleteFunc(opts.schedule.allowed, func(s string) bool { return !opts.by.Host(s) })
+		}
 	}
 	if err := d.projectFree(spec); err != nil {
 		return nil, err
@@ -586,6 +593,10 @@ func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool)
 	}
 	if busy := d.Busy(env.App, env.Name); busy != "" {
 		return nil, fmt.Errorf("%s/%s can't be destroyed now: %s", env.App, env.Name, busy)
+	}
+
+	if err := d.reachReplicas(env); err != nil {
+		return nil, err
 	}
 
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)

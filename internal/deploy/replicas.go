@@ -16,6 +16,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/Zeptile/docktrine/internal/wgnet"
 )
 
 // Replicas across nodes: a deploy of an environment with several
@@ -68,7 +69,7 @@ func (d *Deployer) PrepareRoutes(routes []lb.Route) ([]lb.Route, error) {
 		byName[servers[i].Name] = &servers[i]
 	}
 	draining := map[string]bool{}
-	if err := d.prepareUDP(routes, byID, byName); err != nil {
+	if err := d.prepareL4(routes, byID, byName); err != nil {
 		return nil, err
 	}
 	for i := range routes {
@@ -77,7 +78,7 @@ func (d *Deployer) PrepareRoutes(routes []lb.Route) ([]lb.Route, error) {
 			continue
 		}
 		e := byID[*r.EnvironmentID]
-		if e == nil || (e.Replicas <= 1 && len(live(e.ReplicaList)) <= 1) {
+		if e == nil || (!e.Replicated() && len(live(e.ReplicaList)) <= 1) {
 			continue
 		}
 		r.Dynamic = true
@@ -91,7 +92,7 @@ func (d *Deployer) PrepareRoutes(routes []lb.Route) ([]lb.Route, error) {
 				continue
 			}
 			addr := ingressAddress(s)
-			r.Backends = append(r.Backends, lb.Backend{Address: addr})
+			r.Backends = append(r.Backends, lb.Backend{Address: addr, Weight: weightOf(rep, e.ReplicaList)})
 			if rep.State == database.ReplicaDraining {
 				draining[lb.DrainKey(r.ID, addr)] = true
 			}
@@ -103,14 +104,37 @@ func (d *Deployer) PrepareRoutes(routes []lb.Route) ([]lb.Route, error) {
 	return routes, nil
 }
 
-// prepareUDP leaves only the replicas that run in the udp routes of
-// replicated environments: nothing can check a udp backend, so a replica
-// being replaced leaves by a config load.
-func (d *Deployer) prepareUDP(routes []lb.Route, envs map[int64]*database.Environment, servers map[string]*database.Server) error {
+// regularWeight is a replica's weight next to extra ones, which weigh 1:
+// an intermittent node gets a quarter of the others' share.
+const regularWeight = 4
+
+// weightOf is a replica's weight in its routes: 0 (the default, as before)
+// in an environment with no extra replicas.
+func weightOf(r database.Replica, all []database.Replica) int {
+	if !slices.ContainsFunc(all, func(o database.Replica) bool { return o.Extra }) {
+		return 0
+	}
+	if r.Extra {
+		return 1
+	}
+	return regularWeight
+}
+
+// away says whether a replica's node is lost or asleep, or the replica is
+// known not to run: nothing else takes it out of a udp route.
+func away(r database.Replica) bool {
+	return r.LostAt != nil || r.NodeStatus == wgnet.StatusAsleep || r.Health == database.HealthUnhealthy
+}
+
+// prepareL4 weighs the replicas in the tcp and udp routes of replicated
+// environments, and leaves only the ones that run in the udp ones: nothing
+// can check a udp backend, so a replica being replaced, or on a lost node,
+// leaves by a config load.
+func (d *Deployer) prepareL4(routes []lb.Route, envs map[int64]*database.Environment, servers map[string]*database.Server) error {
 	var members map[int64]string
 	for i := range routes {
 		r := &routes[i]
-		if r.Source != lb.SourceGenerated || r.Kind != lb.KindUDP || r.EnvironmentID == nil || len(r.Backends) < 2 {
+		if r.Source != lb.SourceGenerated || r.Kind == lb.KindHTTP || r.EnvironmentID == nil || len(r.Backends) < 2 {
 			continue
 		}
 		e := envs[*r.EnvironmentID]
@@ -129,21 +153,27 @@ func (d *Deployer) prepareUDP(routes []lb.Route, envs map[int64]*database.Enviro
 				}
 			}
 		}
-		running := map[string]bool{}
+		running, weight := map[string]bool{}, map[string]int{}
 		for _, rep := range e.ReplicaList {
-			if s := servers[rep.Server]; s != nil && rep.State == database.ReplicaRunning {
-				if isLocalNode(s) {
-					running["127.0.0.1"] = true
-				} else {
-					running[members[s.ID]] = true
-				}
+			s := servers[rep.Server]
+			if s == nil {
+				continue
 			}
+			host := members[s.ID]
+			if isLocalNode(s) {
+				host = "127.0.0.1"
+			}
+			weight[host] = weightOf(rep, e.ReplicaList)
+			running[host] = rep.State == database.ReplicaRunning && !away(rep)
 		}
 		backends := []lb.Backend{}
 		for _, b := range r.Backends {
-			if host, _, err := net.SplitHostPort(b.Address); err == nil && running[host] {
-				backends = append(backends, b)
+			host, _, err := net.SplitHostPort(b.Address)
+			if err != nil || r.Kind == lb.KindUDP && !running[host] {
+				continue
 			}
+			b.Weight = weight[host]
+			backends = append(backends, b)
 		}
 		// With none (a first deploy), as stored: a route needs one
 		if len(backends) > 0 {
@@ -227,18 +257,15 @@ type replicaRun struct {
 func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, dep *database.Deployment, opts startOptions, log *deployLog) (message string, err error) {
 	spec := dep.Spec
 	sched := opts.schedule
-	run := &replicaRun{d: d, env: env, dep: dep, sched: sched, log: log, opts: opts, servers: map[string]*database.Server{}, ports: map[string][]appPort{}}
+	run := d.newReplicaRun(env, dep, sched, log)
+	run.opts = opts
 	log.Printf("Deploying %s/%s as %s", spec.App, spec.Environment, sched.Describe())
 	if spec.Preview {
 		return "", fmt.Errorf("previews run one replica")
 	}
 
-	for _, p := range append(append([]Placed{}, sched.Replicas...), sched.Remove...) {
-		s, err := d.db.ResolveServer(p.Server)
-		if err != nil {
-			return "", err
-		}
-		run.servers[p.Server] = s
+	if err := run.resolve(); err != nil {
+		return "", err
 	}
 	if env.CurrentDeploymentID != nil {
 		prev, err := d.db.GetDeployment(*env.CurrentDeploymentID)
@@ -253,33 +280,30 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	}
 
 	// Pull first, everywhere: a missing image fails with nothing touched
+	var warnings []string
 	if spec.Image != "" {
+		pulled := []Placed{}
 		for _, p := range sched.Replicas {
 			if err := d.pullOn(ctx, run.servers[p.Server], spec.Image, log); err != nil {
-				return "", err
+				if !p.Extra {
+					return "", err
+				}
+				// An intermittent node never fails a deploy
+				warnings = append(warnings, fmt.Sprintf("extra replica %d is left for later: %v", p.Ordinal, err))
+				if !p.New {
+					sched.Waiting = append(sched.Waiting, p)
+				}
+				continue
 			}
+			pulled = append(pulled, p)
 		}
+		sched.Replicas = pulled
 	}
 
 	// tcp and udp routes: a node port on each replica's node
-	nodes := []*database.Server{}
-	var l4 []lb.Route
-	for _, p := range sched.Replicas {
-		s := run.servers[p.Server]
-		nodes = append(nodes, s)
-		plan, err := d.planAppRoutes(ctx, env, spec, s)
-		if err != nil {
-			return "", fmt.Errorf("%s: %w", s.Name, err)
-		}
-		run.ports[s.Name] = plan.ports
-		l4 = mergeBackends(l4, plan.routes)
-	}
-	if spec.ReplicaKeys().Wanted() > 1 {
-		for i := range l4 {
-			if l4[i].Kind == lb.KindTCP && l4[i].Options.Health == nil {
-				l4[i].Options.Health = &lb.Health{}
-			}
-		}
+	nodes, l4, err := run.planRoutes(ctx, sched.Replicas)
+	if err != nil {
+		return "", err
 	}
 
 	// The environment's wanted count first: its HTTP route turns dynamic
@@ -289,11 +313,9 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	if err != nil {
 		return "", err
 	}
-	previousWanted := env.Replicas
+	previousWanted, previousPlacement, previousCandidates := env.Replicas, env.Placement, env.Candidates
 	// Every node its deployer could use, for replacements later
-	candidates := append(sched.Servers(), sched.Candidates...)
-	sort.Strings(candidates)
-	if err := d.db.SetEnvironmentReplicas(env.ID, spec.ReplicaKeys().Wanted(), spec.Placement, slices.Compact(candidates)); err != nil {
+	if err := d.db.SetEnvironmentReplicas(env.ID, spec.ReplicaKeys().Wanted(), spec.Placement, sched.allowed); err != nil {
 		return "", err
 	}
 	for _, row := range existingRows {
@@ -303,18 +325,24 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	}
 	for _, p := range sched.Replicas {
 		if p.New {
-			if err := d.db.SetReplica(env.ID, database.Replica{Ordinal: p.Ordinal, Server: p.Server, State: database.ReplicaPending, Pinned: p.Pinned}); err != nil {
+			if err := d.db.SetReplica(env.ID, database.Replica{Ordinal: p.Ordinal, Server: p.Server, State: database.ReplicaPending, Pinned: p.Pinned, Extra: p.Extra}); err != nil {
 				return "", err
 			}
 		}
 	}
 	restoreRows := func() {
+		rows, _ := d.db.ListReplicas(env.ID)
 		for _, p := range sched.Replicas {
-			if p.New {
+			// One whose node went away before it could be removed stays, as
+			// lost: the keeper removes its containers when the node is back
+			left := slices.ContainsFunc(rows, func(r database.Replica) bool {
+				return r.Server == p.Server && r.State == database.ReplicaLost
+			})
+			if p.New && !left {
 				d.db.DeleteReplica(env.ID, p.Server)
 			}
 		}
-		d.db.SetEnvironmentReplicas(env.ID, previousWanted, nil, nil)
+		d.db.SetEnvironmentReplicas(env.ID, previousWanted, previousPlacement, previousCandidates)
 	}
 
 	router, err := d.router()
@@ -327,18 +355,15 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 		restoreRows()
 		return "", err
 	}
-	if current, err := d.db.ListLBEnvironmentRoutes(env.ID); err == nil {
-		for _, r := range current {
-			if r.Kind == lb.KindHTTP {
-				run.routeID = r.ID
-			}
-		}
-	}
+	run.findRoute()
 
 	// New replicas first, so an existing one always has another to drain
-	// to; then the existing ones, highest ordinal first
+	// to; then the existing ones, highest ordinal first; extra ones last
 	order := append([]Placed{}, sched.Replicas...)
 	sort.SliceStable(order, func(i, j int) bool {
+		if order[i].Extra != order[j].Extra {
+			return order[j].Extra
+		}
 		if order[i].New != order[j].New {
 			return order[i].New
 		}
@@ -352,6 +377,14 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 		t := target{server: run.servers[p.Server], spec: spec, deploymentID: dep.ID, env: vars,
 			skipBackup: true, adoption: env.Adoption, hostAccess: opts.hostAccess, appPorts: run.ports[p.Server]}
 		err := run.replica(ctx, p, t)
+		if err != nil && p.Extra {
+			// Extra capacity: the keeper tries it again
+			log.Printf("Extra replica %d on %s failed, and is tried again later: %v", p.Ordinal, p.Server, err)
+			warnings = append(warnings, fmt.Sprintf("extra replica %d on %s failed, and is tried again later: %v", p.Ordinal, p.Server, err))
+			d.db.SetReplicaState(env.ID, p.Server, database.ReplicaFailed)
+			run.sync(ctx)
+			continue
+		}
 		done = append(done, p)
 		if err != nil {
 			err = fmt.Errorf("replica %d on %s: %w", p.Ordinal, p.Server, err)
@@ -370,17 +403,35 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	}
 
 	// Replicas it no longer wants drain and stop
-	var warnings []string
 	for _, p := range sched.Remove {
 		if err := run.stop(ctx, p); err != nil {
 			warnings = append(warnings, fmt.Sprintf("replica %d on %s couldn't be stopped: %v", p.Ordinal, p.Server, err))
 		}
 	}
 
-	if err := d.db.SetCurrentDeployment(env.ID, dep.ID); err != nil {
+	// Replicas this deploy couldn't reach. They don't run this version, so
+	// they stay out of the pool until the keeper has brought them up to
+	// date, or removed the ones it no longer wants
+	for _, p := range sched.Lost {
+		if err := d.db.SetReplicaState(env.ID, p.Server, database.ReplicaLost); err != nil {
+			return "", err
+		}
+	}
+	for _, p := range sched.Waiting {
+		if err := d.db.SetReplicaState(env.ID, p.Server, database.ReplicaPending); err != nil {
+			return "", err
+		}
+	}
+	if sched.Short > 0 {
+		warnings = append(warnings, fmt.Sprintf("%d of %d replicas run: a node is lost and no other can take its replica", spec.ReplicaKeys().Wanted()-sched.Short, spec.ReplicaKeys().Wanted()))
+	}
+
+	// The environment's node first: the next call takes the replica there
+	// to run this deployment, so it can't be one this deploy left out
+	if err := d.db.SetEnvironmentServer(env.ID); err != nil {
 		return "", err
 	}
-	if err := d.db.SetEnvironmentServer(env.ID); err != nil {
+	if err := d.db.SetCurrentDeployment(env.ID, dep.ID); err != nil {
 		return "", err
 	}
 	run.sync(ctx)
@@ -391,6 +442,60 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 		log.Printf("WARNING: %s", message)
 	}
 	return message, nil
+}
+
+// newReplicaRun is a run of dep on env's replicas, as sched places them.
+func (d *Deployer) newReplicaRun(env *database.Environment, dep *database.Deployment, sched *Schedule, log *deployLog) *replicaRun {
+	return &replicaRun{d: d, env: env, dep: dep, sched: sched, log: log,
+		servers: map[string]*database.Server{}, ports: map[string][]appPort{}}
+}
+
+// resolve finds the nodes of the replicas the run deploys and removes.
+func (r *replicaRun) resolve() error {
+	for _, p := range append(append([]Placed{}, r.sched.Replicas...), r.sched.Remove...) {
+		s, err := r.d.db.ResolveServer(p.Server)
+		if err != nil {
+			return err
+		}
+		r.servers[p.Server] = s
+	}
+	return nil
+}
+
+// planRoutes are the nodes of replicas, and the environment's tcp and udp
+// routes with a node port on each.
+func (r *replicaRun) planRoutes(ctx context.Context, replicas []Placed) ([]*database.Server, []lb.Route, error) {
+	nodes := []*database.Server{}
+	var l4 []lb.Route
+	for _, p := range replicas {
+		s := r.servers[p.Server]
+		nodes = append(nodes, s)
+		plan, err := r.d.planAppRoutes(ctx, r.env, r.dep.Spec, s)
+		if err != nil {
+			return nil, nil, fmt.Errorf("%s: %w", s.Name, err)
+		}
+		r.ports[s.Name] = plan.ports
+		l4 = mergeBackends(l4, plan.routes)
+	}
+	if r.dep.Spec.ReplicaKeys().Replicated() {
+		for i := range l4 {
+			if l4[i].Kind == lb.KindTCP && l4[i].Options.Health == nil {
+				l4[i].Options.Health = &lb.Health{}
+			}
+		}
+	}
+	return nodes, l4, nil
+}
+
+// findRoute finds the environment's HTTP route, for the health gate.
+func (r *replicaRun) findRoute() {
+	if current, err := r.d.db.ListLBEnvironmentRoutes(r.env.ID); err == nil {
+		for _, route := range current {
+			if route.Kind == lb.KindHTTP {
+				r.routeID = route.ID
+			}
+		}
+	}
 }
 
 // mergeBackends adds each route's backends to the route of the same name.
@@ -465,7 +570,7 @@ func (r *replicaRun) deploy(ctx context.Context, p Placed, t target) (time.Time,
 	since := time.Now()
 	id := t.deploymentID
 	if err := d.db.SetReplica(env.ID, database.Replica{Ordinal: p.Ordinal, Server: p.Server, State: database.ReplicaRunning,
-		DeploymentID: &id, NodePorts: nodePortsOf(t.appPorts), Pinned: p.Pinned}); err != nil {
+		DeploymentID: &id, NodePorts: nodePortsOf(t.appPorts), Pinned: p.Pinned, Extra: p.Extra}); err != nil {
 		return time.Time{}, err
 	}
 	return since, nil
@@ -478,7 +583,7 @@ func (r *replicaRun) others(server string) bool {
 		return false
 	}
 	return slices.ContainsFunc(replicas, func(o database.Replica) bool {
-		return o.Server != server && o.State == database.ReplicaRunning
+		return o.Server != server && o.State == database.ReplicaRunning && !away(o)
 	})
 }
 
@@ -650,7 +755,10 @@ func (r *replicaRun) stop(ctx context.Context, p Placed) error {
 	r.drain(ctx, p)
 	r.d.db.SetReplicaState(r.env.ID, p.Server, database.ReplicaStopping)
 	r.log.Printf("Stopping replica %d on %s", p.Ordinal, p.Server)
-	if _, err := r.d.removeWorkload(ctx, r.servers[p.Server], workloadOf(r.env), false, false); err != nil {
+	// A node that just went away doesn't hold everything else up
+	rctx, cancel := context.WithTimeout(ctx, 3*time.Minute)
+	defer cancel()
+	if _, err := r.d.removeWorkload(rctx, r.servers[p.Server], workloadOf(r.env), false, false); err != nil {
 		return err
 	}
 	if err := r.d.db.DeleteReplica(r.env.ID, p.Server); err != nil {
@@ -670,7 +778,8 @@ func (r *replicaRun) rollback(done []Placed) {
 		if p.New || r.prev == nil {
 			r.log.Printf("Rolling back: removing replica %d on %s", p.Ordinal, p.Server)
 			if err := r.stop(ctx, p); err != nil {
-				r.log.Printf("WARNING: removing replica %d on %s: %v", p.Ordinal, p.Server, err)
+				r.log.Printf("WARNING: removing replica %d on %s: %v; its containers go when the node can be reached", p.Ordinal, p.Server, err)
+				r.d.db.SetReplicaState(r.env.ID, p.Server, database.ReplicaLost)
 			}
 			continue
 		}
@@ -685,10 +794,10 @@ func (r *replicaRun) rollback(done []Placed) {
 				// The new container never took over: the old one still runs
 				id := r.prev.ID
 				err = r.d.db.SetReplica(r.env.ID, database.Replica{Ordinal: p.Ordinal, Server: p.Server,
-					State: database.ReplicaRunning, DeploymentID: &id, NodePorts: nodePortsOf(t.appPorts), Pinned: p.Pinned})
+					State: database.ReplicaRunning, DeploymentID: &id, NodePorts: nodePortsOf(t.appPorts), Pinned: p.Pinned, Extra: p.Extra})
 				r.sync(ctx)
 			} else {
-				again := Placed{Ordinal: p.Ordinal, Server: p.Server, Pinned: p.Pinned}
+				again := Placed{Ordinal: p.Ordinal, Server: p.Server, Pinned: p.Pinned, Extra: p.Extra}
 				var since time.Time
 				if since, err = prevRun.deploy(ctx, again, t); err == nil {
 					// It runs: the gateway's checks decide whether it's used
@@ -734,7 +843,7 @@ func (d *Deployer) removeReplicas(ctx context.Context, env *database.Environment
 		return err
 	}
 	for _, r := range replicas {
-		if r.Server == env.Server {
+		if r.Server == env.Server || r.State == database.ReplicaStopped {
 			continue
 		}
 		s, err := d.db.ResolveServer(r.Server)
@@ -744,6 +853,25 @@ func (d *Deployer) removeReplicas(ctx context.Context, env *database.Environment
 		}
 		if _, err := d.removeWorkload(ctx, s, workloadOf(env), purge, false); err != nil {
 			return fmt.Errorf("replica %d on %s: %w", r.Ordinal, r.Server, err)
+		}
+	}
+	return nil
+}
+
+// reachReplicas refuses to destroy a replicated environment while one of
+// its nodes is lost or asleep: the containers there would run on with
+// nothing left that knows them.
+func (d *Deployer) reachReplicas(env *database.Environment) error {
+	replicas, err := d.db.ListReplicas(env.ID)
+	if err != nil || len(replicas) < 2 {
+		return err
+	}
+	for _, r := range replicas {
+		if s, err := d.db.GetServerByName(r.Server); err != nil || s == nil {
+			continue
+		}
+		if r.LostAt != nil || r.State == database.ReplicaLost && r.NodeStatus != wgnet.StatusUp || r.NodeStatus == wgnet.StatusAsleep {
+			return fmt.Errorf("replica %d of %s/%s is on %s, which is lost or asleep, so its containers can't be removed: try again once it's back, or remove the node from Docktrine if it won't be", r.Ordinal, env.App, env.Name, r.Server)
 		}
 	}
 	return nil
@@ -811,7 +939,7 @@ func (d *Deployer) Scale(env *database.Environment, replicas int, nodes []string
 
 // checkReplicated refuses a replicated deploy Docktrine can't route.
 func (d *Deployer) checkReplicated(spec *manifest.Spec) error {
-	if spec.ReplicaKeys().Wanted() <= 1 {
+	if !spec.ReplicaKeys().Replicated() {
 		return nil
 	}
 	if len(spec.Hostnames) > 0 || len(spec.Routes) > 0 {

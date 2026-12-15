@@ -254,7 +254,7 @@ var tools = []tool{
 	},
 	{
 		Name: "get_environment", Title: "Get an environment",
-		Description: "An environment's details: its replicas (replicas wanted, replica_list: node, state, health, deployment), live containers, hostnames and deployment history.",
+		Description: "An environment's details: its replicas (replicas wanted, replica_list: node, state, health, deployment; lost_at: its node is lost, and another takes it after a grace period; state lost: replaced; extra: on an intermittent node, on top of the count; node_status asleep is normal for those), live containers, hostnames and deployment history.",
 		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "GET", path: a.env()} },
@@ -439,7 +439,7 @@ var tools = []tool{
 	},
 	{
 		Name: "scale", Title: "Scale an environment",
-		Description: "Run an environment as several replicas, one per node: redeploys its current deployment, replicas replaced one at a time, each drained (compose stacks) and gated by the gateway's health checks; a failed replica rolls them all back. nodes pins replicas (the rest go to the least loaded nodes on the WireGuard network that match placement.labels); scaling down drains and stops the highest ones. Refused for environments with volumes, backup: or publish:, and with hostnames but no healthcheck path. Use dry_run first: it returns where each replica would go and which stop. Runs in the background.",
+		Description: "Run an environment as several replicas, one per node: redeploys its current deployment, replicas replaced one at a time, each drained (compose stacks) and gated by the gateway's health checks; a failed replica rolls them all back. A replica on a lost node gets a substitute (schedule.lost), or waits for its node when no other can take it (schedule.waiting). nodes pins replicas (the rest go to the least loaded nodes on the WireGuard network that match placement.labels); scaling down drains and stops the highest ones. Refused for environments with volumes, backup: or publish:, and with hostnames but no healthcheck path. Use dry_run first: it returns where each replica would go and which stop. Runs in the background.",
 		Permission:  access.AppsDeploy,
 		Properties: envProps(map[string]any{
 			"replicas": num("How many replicas, 1 or more"),
@@ -754,7 +754,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) and the gateway's WireGuard agent not working (network-hub). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage; network alerts need network.view.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts")},
 		Build: func(a *args) request {

@@ -216,6 +216,9 @@ func main() {
 	// runs for them alone when the network is off
 	lbGateway.SetFirewall(wgHub)
 	go lbGateway.Run(context.Background())
+	// Replaces the replicas of nodes that are lost, and puts them back in
+	// order when the nodes return
+	deployer.StartKeeper(context.Background(), deploy.KeeperOptionsFromEnv())
 
 	// Docktrine's own member (.2): userspace WireGuard in this process, no
 	// privileges. ssh reaches nodes on the network through it with

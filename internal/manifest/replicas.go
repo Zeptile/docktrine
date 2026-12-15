@@ -164,6 +164,15 @@ func (k ReplicaKeys) Wanted() int {
 	return 1
 }
 
+// Extra says whether intermittent nodes get replicas on top of the count.
+func (k ReplicaKeys) Extra() bool {
+	return k.Placement != nil && k.Placement.Intermittent == "extra"
+}
+
+// Replicated says whether the environment may run on several nodes: it
+// asks for more than one replica, or for extra ones on intermittent nodes.
+func (k ReplicaKeys) Replicated() bool { return k.Wanted() > 1 || k.Extra() }
+
 // validate checks the keys on their own. In a Spec, node is the first of
 // nodes; in docktrine.yaml giving both is refused (spec says which).
 func (k ReplicaKeys) validate(spec bool) error {
@@ -219,26 +228,29 @@ type replicated struct {
 // nil. Each replica would run on its own node with its own copy of
 // anything it writes.
 func (r replicated) refuse() error {
-	n := r.keys.Wanted()
-	if n <= 1 {
+	if !r.keys.Replicated() {
 		return nil
 	}
+	n := fmt.Sprintf("replicas: %d", r.keys.Wanted())
+	if r.keys.Wanted() <= 1 {
+		n = "placement.intermittent: extra"
+	}
 	if len(r.volumes) > 0 {
-		return fmt.Errorf("replicas: %d with volumes: each replica would write its own copy on its own node, and the copies would drift apart silently; keep data in another environment with one replica (a database) and reach it by a route", n)
+		return fmt.Errorf("%s with volumes: each replica would write its own copy on its own node, and the copies would drift apart silently; keep data in another environment with one replica (a database) and reach it by a route", n)
 	}
 	if r.compose != "" {
 		if err := composeVolumes(r.compose); err != nil {
-			return fmt.Errorf("replicas: %d: %w", n, err)
+			return fmt.Errorf("%s: %w", n, err)
 		}
 	}
 	if r.backup {
-		return fmt.Errorf("replicas: %d with backup: replicated environments keep no data to back up", n)
+		return fmt.Errorf("%s with backup: replicated environments keep no data to back up", n)
 	}
 	if r.publish {
-		return fmt.Errorf("replicas: %d with publish: a port on each node isn't load balanced or health checked; use routes: for tcp and udp ports", n)
+		return fmt.Errorf("%s with publish: a port on each node isn't load balanced or health checked; use routes: for tcp and udp ports", n)
 	}
 	if r.hostnames && r.healthcheck == "" {
-		return fmt.Errorf("replicas: %d needs a healthcheck path: the gateway checks each replica through its node's Traefik, which answers 404 for a hostname it has no container for, so without a path it can't tell a missing replica from the app's own 404", n)
+		return fmt.Errorf("%s needs a healthcheck path: the gateway checks each replica through its node's Traefik, which answers 404 for a hostname it has no container for, so without a path it can't tell a missing replica from the app's own 404", n)
 	}
 	if r.healthcheck != "" && !strings.HasPrefix(r.healthcheck, "/") {
 		return fmt.Errorf("healthcheck: %q must be a path starting with /", r.healthcheck)

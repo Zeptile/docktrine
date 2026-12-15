@@ -288,6 +288,35 @@ docktrine lb resume
 
 Or `ssh -L 3000:127.0.0.1:3000 gateway` and open `http://localhost:3000`.
 
+## When a node goes away
+
+An environment with `replicas:` above 1 keeps serving when a node dies: the
+gateway's checks take its replica out in seconds. Docktrine then restores
+the capacity:
+
+- **Lost** is no WireGuard handshake for 3 minutes *and* no answer from the
+  node's Docker. After 5 more minutes (`DOCKTRINE_REPLACE_AFTER`) another
+  node that the last deployer could use takes the replica, pinned or not. A
+  replacement that fails is tried again after 1, 2, 4… up to 30 minutes.
+- **Back** is up for 2 minutes. If the replica was replaced, what's left of
+  it is removed, and a pinned one moves back to its node. If not, it's
+  brought to the current version if it missed a deploy.
+- **Deploys don't wait for a lost node:** its replica gets a substitute, or
+  the deploy goes on one short when no node can take it.
+- **An environment with one replica never moves by itself.** It may keep
+  data on its node.
+- A node that hangs (its handshake is fine but nothing on it answers) isn't
+  lost: you get the alerts, and restart or remove it yourself.
+
+`placement.intermittent: extra` in `docktrine.yaml` adds a replica on every
+[intermittent](network.md) node on top of `replicas:`, with a quarter of the
+others' traffic while it's awake. It falling asleep alerts nobody and
+replaces nothing. Intermittent nodes never hold one of the `replicas:`.
+
+Alerts: `replica-down` (failing its checks for a minute, or its node is
+lost), `replicas-short` (fewer healthy than wanted; critical with none) and
+`replica-replace-failed`.
+
 ## Playbooks for assistants
 
 An assistant with the [MCP server](mcp.md) follows these. Tools that change
@@ -322,6 +351,23 @@ reverting.
    are replaced one at a time, and a failed one rolls them all back.
 4. Tell the user to add `replicas:` to `docktrine.yaml`, or the next
    deploy goes back to what it says.
+
+### A replica is down
+
+1. `list_alerts`: `replica-down` names the replica and why,
+   `replicas-short` whether the app still serves, `replica-replace-failed`
+   what stopped a replacement.
+2. `get_environment`: in `replica_list`, `lost_at` means its node is lost,
+   and Docktrine replaces it by itself after 5 minutes; `state: lost` means
+   it has. `node_status: asleep` on an `extra` one is normal: leave it.
+3. Node lost: `list_network` for its last handshake and endpoint. Is the
+   machine on? Once it's back for 2 minutes Docktrine tidies up by itself;
+   don't redeploy to force it.
+4. Node up but the replica unhealthy: `get_logs`, then `list_containers` on
+   that node. Docktrine doesn't replace a replica whose node is up, so fix
+   the app (`rollback` if it came with a deploy) or the node.
+5. `replicas-short` with no node to take one: it lists why each was left
+   out. Offer another node, `label_node`, or `scale` down with `dry_run`.
 
 ### A hostname returns 502 or a certificate error
 

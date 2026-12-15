@@ -14,6 +14,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/Zeptile/docktrine/internal/wgnet"
 )
 
 // A deploy's tcp and udp routes (docktrine.yaml's routes:): each a
@@ -433,9 +434,18 @@ func (d *Deployer) pushNodeAccess(ctx context.Context, addresses []string) error
 	if err != nil {
 		return err
 	}
+	lost, err := d.db.LostServers()
+	if err != nil {
+		return err
+	}
 	for _, addr := range addresses {
 		for _, m := range members {
 			if m.Address != addr || m.ServerID == nil {
+				continue
+			}
+			// Asleep or lost: its agent gets the config with the replica
+			// that's deployed there once it's back
+			if m.Status == wgnet.StatusAsleep || lost[*m.ServerID] {
 				continue
 			}
 			for i := range servers {
