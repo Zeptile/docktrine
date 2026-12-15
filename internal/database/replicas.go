@@ -161,3 +161,96 @@ func (db *DB) WithReplicas(envs []Environment) error {
 	}
 	return nil
 }
+
+// SetReplica creates or updates an environment's replica on a node, by
+// node: its ordinal, state, deployment, node ports and pin.
+func (db *DB) SetReplica(envID int64, r Replica) error {
+	ports, err := json.Marshal(r.NodePorts)
+	if err != nil {
+		return err
+	}
+	if r.NodePorts == nil {
+		ports = []byte("{}")
+	}
+	_, err = db.Exec(`
+		INSERT INTO replicas (environment_id, ordinal, server, state, deployment_id, node_ports, pinned)
+		VALUES (?, ?, ?, ?, ?, ?, ?)
+		ON CONFLICT(environment_id, server) DO UPDATE SET
+			ordinal = excluded.ordinal,
+			state = excluded.state,
+			deployment_id = excluded.deployment_id,
+			node_ports = excluded.node_ports,
+			pinned = excluded.pinned,
+			lost_at = NULL,
+			updated_at = CURRENT_TIMESTAMP`,
+		envID, r.Ordinal, r.Server, r.State, r.DeploymentID, string(ports), r.Pinned)
+	return err
+}
+
+// SetReplicaState changes the state of an environment's replica on a node.
+func (db *DB) SetReplicaState(envID int64, server, state string) error {
+	_, err := db.Exec(`UPDATE replicas SET state = ?, updated_at = CURRENT_TIMESTAMP
+		WHERE environment_id = ? AND server = ?`, state, envID, server)
+	return err
+}
+
+// DeleteReplica removes an environment's replica on a node.
+func (db *DB) DeleteReplica(envID int64, server string) error {
+	_, err := db.Exec(`DELETE FROM replicas WHERE environment_id = ? AND server = ?`, envID, server)
+	return err
+}
+
+// SetReplicaHealth records what the gateway reports about a replica, when
+// it changed.
+func (db *DB) SetReplicaHealth(envID int64, server, health string) error {
+	_, err := db.Exec(`UPDATE replicas SET health = ?, health_at = CURRENT_TIMESTAMP
+		WHERE environment_id = ? AND server = ? AND health != ?`, health, envID, server, health)
+	return err
+}
+
+// SetEnvironmentReplicas records how many replicas an environment wants,
+// its placement and the nodes its last deployer could use.
+func (db *DB) SetEnvironmentReplicas(envID int64, wanted int, placement any, candidates []string) error {
+	p, err := json.Marshal(placement)
+	if err != nil {
+		return err
+	}
+	c, err := json.Marshal(candidates)
+	if err != nil {
+		return err
+	}
+	_, err = db.Exec(`UPDATE environments SET replicas = ?, placement = ?, candidates = ?,
+		updated_at = CURRENT_TIMESTAMP WHERE id = ?`, wanted, string(p), string(c), envID)
+	return err
+}
+
+// SetEnvironmentServer points the environment's server at the node of
+// its lowest running replica, as the design keeps it.
+func (db *DB) SetEnvironmentServer(envID int64) error {
+	_, err := db.Exec(`UPDATE environments SET server = COALESCE((
+			SELECT server FROM replicas WHERE environment_id = ? AND state = ?
+			ORDER BY ordinal LIMIT 1), server), updated_at = CURRENT_TIMESTAMP
+		WHERE id = ?`, envID, ReplicaRunning, envID)
+	return err
+}
+
+// ReplicaLoad counts the replicas on each node that aren't stopped,
+// failed or lost: what the scheduler calls a node's load.
+func (db *DB) ReplicaLoad() (map[string]int, error) {
+	rows, err := db.Query(`SELECT server, COUNT(*) FROM replicas
+		WHERE state NOT IN (?, ?, ?) GROUP BY server`, ReplicaStopped, ReplicaFailed, ReplicaLost)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string]int{}
+	for rows.Next() {
+		var s string
+		var n int
+		if err := rows.Scan(&s, &n); err != nil {
+			return nil, err
+		}
+		out[s] = n
+	}
+	return out, rows.Err()
+}

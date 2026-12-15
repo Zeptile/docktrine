@@ -44,6 +44,9 @@ type Health struct {
 	Rise int `json:"rise,omitempty"`
 	// A status (200) or a class (2xx, the default)
 	Status string `json:"status,omitempty"`
+	// The Host header of an HTTP check: a replica's hostname, since its
+	// node's Traefik routes by it
+	Host string `json:"host,omitempty"`
 }
 
 // List is what Docktrine puts for a route.

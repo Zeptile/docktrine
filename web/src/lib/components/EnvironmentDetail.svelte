@@ -23,6 +23,7 @@
   import UpdatePanel from "./UpdatePanel.svelte";
   import { updateSummary } from "$lib/updates";
   import BackupsPanel from "./BackupsPanel.svelte";
+  import ReplicasPanel from "./ReplicasPanel.svelte";
   import {
     ExternalLink,
     RefreshCw,
@@ -388,6 +389,10 @@
       </dd>
     </div>
   </dl>
+
+  {#if environment && !environment.is_preview}
+    <ReplicasPanel {environment} canScale={$can("apps.deploy", res)} busy={acting || active} onstart={start} />
+  {/if}
 
   <nav class="mt-10 border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Environment">
     {#each tabs as t}

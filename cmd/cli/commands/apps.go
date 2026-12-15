@@ -6,6 +6,7 @@ import (
 	"net/url"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"text/tabwriter"
 	"time"
@@ -61,7 +62,7 @@ if the manifest defines one.`,
 			}
 
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "APP\tENVIRONMENT\tNODE\tSTATUS\tRUNNING\tDEPLOYED")
+			fmt.Fprintln(w, "APP\tENVIRONMENT\tNODE\tREPLICAS\tSTATUS\tRUNNING\tDEPLOYED")
 			for _, a := range apps {
 				if filter != "" && a.Environment.App != filter {
 					continue
@@ -78,8 +79,19 @@ if the manifest defines one.`,
 				if a.Environment.ExpiresAt != nil {
 					name += fmt.Sprintf(" (expires in %s)", time.Until(*a.Environment.ExpiresAt).Round(time.Minute))
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n",
-					a.Environment.App, name, a.Environment.Server, status, running, deployed)
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
+					a.Environment.App, name, a.Environment.Server, replicaCount(&a.Environment), status, running, deployed)
+				// Each replica of a replicated environment on a line of its own
+				if len(a.Environment.ReplicaList) > 1 || a.Environment.Replicas > 1 {
+					for _, r := range a.Environment.ReplicaList {
+						version := "-"
+						if r.DeploymentID != nil {
+							version = fmt.Sprintf("#%d", *r.DeploymentID)
+						}
+						fmt.Fprintf(w, "\t  replica %d\t%s\t%s\t%s\t%s\t%s\n",
+							r.Ordinal, r.Server, r.State, r.Health, version, ago(r.UpdatedAt))
+					}
+				}
 			}
 			return w.Flush()
 		},
@@ -189,6 +201,80 @@ if the manifest defines one.`,
 	addAppFlags(rollbackCmd)
 	rollbackCmd.Flags().Int64("to", 0, "Deployment ID to roll back to (default: the previous successful one)")
 
+	scaleCmd := &cobra.Command{
+		Use:   "scale <environment> <replicas>",
+		Short: "Run an environment as several replicas, one per node",
+		Long: `Redeploys the environment's current deployment with this many
+replicas, one per node, replaced one at a time behind the gateway's health
+checks. --nodes pins replicas to nodes; the others go to the least loaded
+nodes on the WireGuard network (matching placement.labels). Scaling down
+drains and stops the highest replicas. --dry-run only shows where they'd go.
+
+The environment must keep no data (no volumes, no backup) and, with
+hostnames, have a healthcheck path; set replicas: in docktrine.yaml to keep
+it on the next deploy.`,
+		Args: cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			app, env, err := targetEnvironment(cmd, args[0])
+			if err != nil {
+				return err
+			}
+			n, err := strconv.Atoi(args[1])
+			if err != nil || n < 1 {
+				return fmt.Errorf("replicas: %q isn't a number from 1", args[1])
+			}
+			body := map[string]any{"replicas": n}
+			if nodes, _ := cmd.Flags().GetStringSlice("nodes"); cmd.Flags().Changed("nodes") {
+				body["nodes"] = nodes
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			path := envPath(app, env) + "/scale"
+			if dryRun {
+				path += "?dry_run=true"
+			}
+			var res struct {
+				Schedule struct {
+					Replicas []struct {
+						Ordinal int    `json:"ordinal"`
+						Server  string `json:"server"`
+						Pinned  bool   `json:"pinned"`
+						New     bool   `json:"new"`
+					} `json:"replicas"`
+					Remove []struct {
+						Ordinal int    `json:"ordinal"`
+						Server  string `json:"server"`
+					} `json:"remove"`
+				} `json:"schedule"`
+				Deployment *database.Deployment `json:"deployment"`
+			}
+			if err := apiJSON("POST", path, body, &res); err != nil {
+				return err
+			}
+			for _, r := range res.Schedule.Replicas {
+				note := "keeps running"
+				if r.New {
+					note = "starts"
+				}
+				if r.Pinned {
+					note += " (pinned)"
+				}
+				fmt.Printf("  replica %d on %s: %s\n", r.Ordinal, r.Server, note)
+			}
+			for _, r := range res.Schedule.Remove {
+				fmt.Printf("  replica %d on %s: drains and stops\n", r.Ordinal, r.Server)
+			}
+			if dryRun || res.Deployment == nil {
+				fmt.Println("Dry run: nothing changed.")
+				return nil
+			}
+			fmt.Printf("Scaling %s/%s to %d (deployment #%d)\n", app, env, n, res.Deployment.ID)
+			return followDeployment(res.Deployment.ID)
+		},
+	}
+	addAppFlags(scaleCmd)
+	scaleCmd.Flags().StringSlice("nodes", nil, "Pin replicas to these nodes (comma separated); the rest are scheduled")
+	scaleCmd.Flags().Bool("dry-run", false, "Only show where the replicas would go")
+
 	restartCmd := &cobra.Command{
 		Use:   "restart <environment>",
 		Short: "Restart an environment's containers, without redeploying",
@@ -285,7 +371,7 @@ if the manifest defines one.`,
 	destroyCmd.Flags().Bool("purge", false, "Also delete the environment's volumes")
 	destroyCmd.Flags().BoolP("yes", "y", false, "Don't ask for confirmation")
 
-	rootCmd.AddCommand(initCmd(), deployCmd, statusCmd, historyCmd, logsCmd, rollbackCmd, restartCmd, destroyCmd)
+	rootCmd.AddCommand(initCmd(), deployCmd, statusCmd, historyCmd, logsCmd, rollbackCmd, scaleCmd, restartCmd, destroyCmd)
 }
 
 func runDeploy(cmd *cobra.Command, args []string) error {
@@ -387,6 +473,21 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 		fmt.Printf("  https://%s\n", host)
 	}
 	return nil
+}
+
+// replicaCount is running/wanted, or "1" for an environment that never
+// had more.
+func replicaCount(e *database.Environment) string {
+	if e.Replicas <= 1 && len(e.ReplicaList) <= 1 {
+		return "1"
+	}
+	running := 0
+	for _, r := range e.ReplicaList {
+		if r.State == database.ReplicaRunning {
+			running++
+		}
+	}
+	return fmt.Sprintf("%d/%d", running, e.Replicas)
 }
 
 func gitTag() (string, error) {

@@ -74,6 +74,14 @@ func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string, dryRun
 		}
 	}
 
+	if to == lb.RouterNPM && current != nil && current.EnvironmentID != nil {
+		if env, err := d.environmentByID(*current.EnvironmentID); err != nil {
+			return nil, err
+		} else if env != nil && env.Replicas > 1 {
+			return nil, fmt.Errorf("%s/%s runs %d replicas, which NPM can't balance: scale it to 1 first", env.App, env.Name, env.Replicas)
+		}
+	}
+
 	m := &Move{Hostname: host, To: to, DryRun: dryRun}
 	var undo func() error
 	switch to {

@@ -246,6 +246,10 @@ func (r replicated) refuse() error {
 	return nil
 }
 
+// ReplicatedCompose refuses a compose file that can't run as several
+// replicas, for stacks only read once they're fetched from Git.
+func ReplicatedCompose(compose string) error { return composeVolumes(compose) }
+
 // composeVolumes refuses a compose file whose services keep data: a named
 // or anonymous volume, or a writable bind mount. Read-only binds (files
 // that ship with the stack to every node) and tmpfs are fine.

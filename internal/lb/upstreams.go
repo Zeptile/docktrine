@@ -42,7 +42,8 @@ type UpstreamList struct {
 func UpstreamListFor(r *Route, draining map[string]bool) UpstreamList {
 	l := UpstreamList{Backends: []UpstreamBackend{}, MaxRequests: r.Options.MaxRequests}
 	for _, b := range r.Backends {
-		l.Backends = append(l.Backends, UpstreamBackend{Address: b.Address, Weight: b.Weight, Draining: draining[b.Address]})
+		drain := draining[b.Address] || draining[DrainKey(r.ID, b.Address)]
+		l.Backends = append(l.Backends, UpstreamBackend{Address: b.Address, Weight: b.Weight, Draining: drain})
 	}
 	if h := r.Options.Health; h != nil {
 		l.Health = *h
@@ -57,6 +58,12 @@ func (l UpstreamList) hash() string {
 	data, _ := json.Marshal(l)
 	h, _ := Hash(data)
 	return h
+}
+
+// DrainKey marks one route's backend draining, where the address alone
+// would drain every route to it (a node's ingress serves many apps).
+func DrainKey(route int64, address string) string {
+	return strconv.FormatInt(route, 10) + " " + address
 }
 
 // DynamicLists are the lists the gateway should have: one per enabled
