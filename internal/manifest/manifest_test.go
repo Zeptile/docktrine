@@ -78,7 +78,7 @@ func TestValidate(t *testing.T) {
 		"hostname no port":       "app: a\nimage: x\nenvironments: {prod: {node: a, hostnames: [a.b]}}",
 		"ttl outside preview":    "app: a\nimage: x\nenvironments: {prod: {node: a, ttl: 1h}}",
 		"branch outside preview": "app: a\nimage: x\nenvironments: {prod: {node: a, port: 1, hostnames: ['{branch}.a']}}",
-		"unknown field":          "app: a\nimage: x\nenvironments: {prod: {node: a, replicas: 2}}",
+		"unknown field":          "app: a\nimage: x\nenvironments: {prod: {node: a, replica: 2}}",
 		"compose no expose":      "app: a\ncompose: c.yml\nenvironments: {prod: {node: a, hostnames: [a.b]}}",
 	}
 	for name, input := range cases {

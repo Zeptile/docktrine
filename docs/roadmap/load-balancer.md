@@ -1802,7 +1802,8 @@ servers       + labels JSON                            ({"zone": "a"})
   every environment created afterwards gets its row in the same
   transaction. Step 2 checks it on a copy of a real database's schema.
 - **The API's environment** keeps `server` and adds `replicas` (wanted) and
-  `replica_list` (node, state, health, deployment, since). A one-replica
+  `replica_list` (`ordinal`, `server`, `state`, `health`, `deployment_id`,
+  `pinned`, `created_at`, …). A one-replica
   environment's output only gains the two fields.
 - **Node ports move to the replica:** phase 3 keeps a generated TCP or UDP
   route's node port in the route; with replicas each node picks its own
@@ -1833,6 +1834,10 @@ environments:
     drain: 10s                  # how long a replica drains before it stops
 ```
 
+- **In the deploy's spec**, `node` stays the first pinned node and
+  `nodes` lists every pin (empty with a single `node:`), so what reads
+  `node` today keeps working. With `replicas` and no pins at all, `node`
+  is empty until the scheduler places replica 1.
 - **`replicas` is a count; `nodes` pins.** `node: n1` is the same as
   `nodes: [n1]`; giving both is refused. With `nodes` and no `replicas`,
   `replicas` is the length of `nodes`. More pins than `replicas` is
@@ -1855,10 +1860,11 @@ environments:
   - `backup:` (there's nothing to back up).
   - `publish:`: a port on each node isn't load balanced or health
     checked; `routes:` does that.
-  - No `healthcheck` path: the gateway checks each node through its
-    Traefik, which answers 404 for a hostname it has no container for, so
-    without a path the check can't tell a missing replica from an app's
-    404.
+  - No `healthcheck` path, when the environment has `hostnames`: the
+    gateway checks each node through its Traefik, which answers 404 for a
+    hostname it has no container for, so without a path the check can't
+    tell a missing replica from an app's 404. An environment with only TCP
+    or UDP routes needs no path (its checks dial node ports).
   - A node that isn't on the WireGuard network, pinned or scheduled: the
     gateway reaches replicas, checks them and their node ports over it.
 - **Previews** always have one replica, on the preview's node; `replicas`,
@@ -2042,7 +2048,8 @@ config load, and a load closes every route's WebSockets.
 - **API:** the environment's `replicas` and `replica_list`; `POST
   /api/apps/:app/environments/:env/scale` with `replicas` and optional
   `nodes`, and `?dry_run=true` listing where replicas would go and what
-  stops; `PUT /api/servers/:id/labels`; `/api/routes/test` lists every
+  stops; `PUT /api/nodes/:name/labels` (`labels` replaces them, or `set` and
+  `remove`; `?dry_run=true`); `/api/routes/test` lists every
   backend with its health in the gateway and, with `connect=true`, dials
   each from Docktrine; `/api/lb/status` lists dynamic routes' lists.
 - **CLI:** `docktrine scale APP ENV N [--nodes n1,n2] [--dry-run]`;

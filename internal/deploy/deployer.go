@@ -119,6 +119,9 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}
+	if n := spec.ReplicaKeys().Wanted(); n > 1 {
+		return nil, fmt.Errorf("replicas: %d: this Docktrine runs one replica per environment; replicas across nodes come in a later update", n)
+	}
 	if _, err := d.db.ResolveServer(spec.Node); err != nil {
 		return nil, err
 	}

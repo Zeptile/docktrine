@@ -34,7 +34,7 @@ only sees the tools its key has permission for:
 | `containers.control` | `start_container`, `stop_container`, `restart_container` |
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
 | `apps.destroy` | `destroy_environment` |
-| `servers.manage` | `install_ingress`, `prune_node` |
+| `servers.manage` | `install_ingress`, `prune_node`, `label_node` |
 | `routes.manage` | `set_route`, `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_status`, `lb_history`, `lb_revert`, `list_certificates` (see [Routes](routes.md)) |
 | `network.view` | `list_network`: the private WireGuard network, its members and the gateway's agent (no keys) |
 | `network.manage` | `join_network` (move a node onto the network, its ingress and app routes with it), `remove_member` (move it back; `confirm` is the node's name), `set_member` (mark a node intermittent: asleep, not down, while it's away), `rotate_keys` (a new key for a node, falling back to the old one with no handshake; `confirm` is the node's name) |

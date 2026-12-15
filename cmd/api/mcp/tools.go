@@ -215,7 +215,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_nodes", Title: "List nodes",
-		Description: "The Docker nodes Docktrine manages.",
+		Description: "The Docker nodes Docktrine manages, with their labels (which place replicas).",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/nodes"} },
 	},
@@ -254,7 +254,7 @@ var tools = []tool{
 	},
 	{
 		Name: "get_environment", Title: "Get an environment",
-		Description: "An environment's details: its live containers, hostnames and deployment history.",
+		Description: "An environment's details: its replicas (replicas wanted, replica_list: node, state, health, deployment), live containers, hostnames and deployment history.",
 		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "GET", path: a.env()} },
@@ -797,6 +797,27 @@ var tools = []tool{
 				opts = map[string]any{}
 			}
 			return request{method: "POST", path: path, body: opts}
+		},
+	},
+	{
+		Name: "label_node", Title: "Label a node",
+		Description: "Change a node's labels ({\"zone\": \"tor\"}), which place replicas: an environment's placement.labels only schedules replicas onto nodes that have every one of them (pinned nodes aren't filtered). set adds or changes labels, remove drops them by key. Keys and values are lowercase letters, digits, '.', '-' and '_'. Use dry_run first: it returns the labels before and after.",
+		Permission:  access.ServersManage, Idempotent: true,
+		Properties: map[string]any{
+			"node":    str("Node name"),
+			"set":     obj("Labels to add or change, e.g. {\"zone\": \"tor\"}"),
+			"remove":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Label keys to remove"},
+			"dry_run": flag("Only say what would change"),
+		},
+		Required: []string{"node"},
+		Build: func(a *args) request {
+			path := "/api/nodes/" + a.segment("node", true) + "/labels"
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			body := map[string]any{"set": a.object("set", false), "remove": a.m["remove"]}
+			return request{method: "PUT", path: path, query: q, body: body}
 		},
 	},
 	{
