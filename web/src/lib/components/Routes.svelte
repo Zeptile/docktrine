@@ -58,6 +58,13 @@
     hadAuth: boolean;
     allowIPs: string;
     priority: number;
+    // Health checks and balancing
+    healthPath: string;
+    healthDial: boolean;
+    healthPort: string;
+    balance: string;
+    sticky: string;
+    maxRequests: string;
   };
   let form = $state<Form | null>(null);
   let editing = $state<LBRoute | null>(null);
@@ -106,7 +113,26 @@
 
   function to(r: LBRoute) {
     if (r.options.redirect) return `redirect to ${r.options.redirect.to}`;
-    return r.backends.map((b) => b.address).join(", ");
+    return r.backends.map((b) => ((b.weight ?? 1) > 1 ? `${b.address}=${b.weight}` : b.address)).join(", ");
+  }
+
+  // Phase 4's options, any of which turns on passive checks and retries
+  function balancing(o: LBRoute["options"]) {
+    return !!(o.health || o.balance || (o.sticky && o.sticky !== "off") || o.retries || o.max_requests || o.close_if_unhealthy);
+  }
+
+  // A route's health checks and policy, in a line, or ""
+  function policy(r: LBRoute) {
+    const o = r.options;
+    if (!balancing(o)) return "";
+    const parts: string[] = [];
+    if (o.health?.path) parts.push(`checks GET ${o.health.path}`);
+    else if (o.health && r.kind === "tcp") parts.push(o.health.port ? `checks dial :${o.health.port}` : "checks dial");
+    else parts.push("passive checks");
+    parts.push((o.balance ?? "round_robin").replace("_", " "));
+    if (o.sticky && o.sticky !== "off") parts.push(`sticky by ${o.sticky === "cookie" ? "cookie" : "client IP"}`);
+    if (o.max_requests) parts.push(`max ${o.max_requests} per backend`);
+    return parts.join(" · ");
   }
 
   // A tcp or udp route's port on the gateway, as lb status sees it
@@ -138,7 +164,7 @@
       proxyProtocol: r?.options.proxy_protocol ?? "off",
       postgres: r?.options.starttls === "postgres",
       hostnames: r?.hostnames?.join("\n") ?? "",
-      backends: r?.backends.map((b) => b.address).join("\n") ?? "",
+      backends: r?.backends.map((b) => ((b.weight ?? 1) > 1 ? `${b.address}=${b.weight}` : b.address)).join("\n") ?? "",
       paths: r?.match.path_prefixes?.join("\n") ?? "",
       tls: r?.tls ?? "auto",
       enabled: r?.enabled ?? true,
@@ -149,6 +175,12 @@
       hadAuth: !!auth,
       allowIPs: r?.options.allow_ips?.join("\n") ?? "",
       priority: r?.priority ?? 0,
+      healthPath: r?.options.health?.path ?? "",
+      healthDial: r?.kind === "tcp" && !!r.options.health,
+      healthPort: r?.options.health?.port ? String(r.options.health.port) : "",
+      balance: r?.options.balance ?? "round_robin",
+      sticky: r?.options.sticky ?? "off",
+      maxRequests: r?.options.max_requests ? String(r.options.max_requests) : "",
     };
   }
 
@@ -172,6 +204,20 @@
       options.basic_auth = f.authUser ? [{ username: f.authUser, password: f.authPassword || undefined }] : undefined;
       for (const k of ["proxy_protocol", "idle_timeout", "starttls", "alpn"]) delete options[k];
     }
+    // Health checks and balancing: keep what the form doesn't show
+    // (interval, fall, rise, status, retries) while checks stay on
+    const health = editing?.options.health;
+    if (f.kind === "http" && f.healthPath.trim()) options.health = { ...health, port: undefined, path: f.healthPath.trim() };
+    else if (f.kind === "tcp" && f.healthDial) options.health = { ...health, path: undefined, status: undefined, port: Number(f.healthPort) || undefined };
+    else delete options.health;
+    if (!options.health) delete options.close_if_unhealthy;
+    // round_robin unset, so a route that asks for nothing renders as before
+    options.balance = f.balance === "round_robin" && !editing?.options.balance ? undefined : (f.balance as LBRoute["options"]["balance"]);
+    options.sticky = f.sticky === "off" ? undefined : (f.sticky as "cookie" | "client_ip");
+    if (f.kind !== "http" && options.sticky === "cookie") options.sticky = undefined;
+    options.max_requests = f.kind === "http" ? Number(f.maxRequests) || undefined : undefined;
+    if (f.kind === "udp") delete options.retries;
+    else if (f.kind === "tcp" && options.retries) delete options.retries.methods;
     const port = Number(f.listenPort) || 0;
     // tcp takes SNI names only with TLS; udp never
     const hostnames = f.kind === "udp" || (f.kind === "tcp" && f.tls === "none") ? [] : lines(f.hostnames);
@@ -181,10 +227,12 @@
       kind: f.kind,
       listen_port: l4 ? port : undefined,
       hostnames,
-      // Keep the weights the form doesn't show, by address
-      backends: lines(f.backends).map(
-        (address) => editing?.backends.find((b) => b.address === address) ?? { address },
-      ),
+      // host:port, or host:port=weight
+      backends: lines(f.backends).map((line) => {
+        const [address, w] = line.split("=");
+        const weight = Number(w);
+        return w !== undefined && weight > 1 ? { address, weight } : { address };
+      }),
       match: l4 ? {} : { ...(editing?.match ?? {}), path_prefixes: lines(f.paths) },
       tls: f.tls,
       enabled: f.enabled,
@@ -568,7 +616,10 @@
               <td class="px-3 py-3 font-mono text-[13px]">
                 {#each targets(r) as t}<span class="block">{t}</span>{/each}
               </td>
-              <td class="px-3 py-3 font-mono text-[13px] break-all">{to(r)}</td>
+              <td class="px-3 py-3 font-mono text-[13px] break-all">
+                {to(r)}
+                {#if policy(r)}<span class="block font-sans text-[12px] text-muted-foreground" data-testid="route-policy">{policy(r)}</span>{/if}
+              </td>
               <td class="px-3 py-3 text-[13px]">{r.tls}</td>
               {#if certs}
                 <td class="px-3 py-3 text-[13px] whitespace-nowrap" data-testid="cert-cell">
@@ -806,9 +857,58 @@
         </div>
       {/if}
       <div>
-        <label class="label" for="r-backends">Backends (host:port)</label>
-        <textarea id="r-backends" bind:value={form.backends} class="input font-mono h-16 py-2" placeholder="192.168.1.20:5000" spellcheck="false"></textarea>
+        <label class="label" for="r-backends">Backends (host:port, one per line; host:port=3 weighs 3)</label>
+        <textarea id="r-backends" bind:value={form.backends} class="input font-mono h-20 py-2" placeholder="192.168.1.20:5000" spellcheck="false"></textarea>
       </div>
+      <fieldset class="space-y-3" data-testid="balancing">
+        <legend class="label">Health checks and balancing</legend>
+        <div class="grid grid-cols-2 gap-3">
+          {#if form.kind === "http"}
+            <div>
+              <label class="label" for="r-health">Health check path</label>
+              <input id="r-health" bind:value={form.healthPath} class="input font-mono" placeholder="None" spellcheck="false" />
+            </div>
+          {:else if form.kind === "tcp"}
+            <div>
+              <label class="flex items-center gap-2 text-sm h-full pt-5"><input type="checkbox" bind:checked={form.healthDial} class="accent-[rgb(var(--brass))]" /> Check each backend by dialing it</label>
+            </div>
+            {#if form.healthDial}
+              <div>
+                <label class="label" for="r-health-port">Dial this port instead</label>
+                <input id="r-health-port" type="number" min="1" max="65535" bind:value={form.healthPort} class="input font-mono" placeholder="The backend's" />
+              </div>
+            {/if}
+          {/if}
+          <div>
+            <label class="label" for="r-balance">Balance</label>
+            <select id="r-balance" bind:value={form.balance} class="input">
+              <option value="round_robin">Round robin</option>
+              <option value="least_conn">Fewest connections</option>
+              <option value="random_two">Better of two at random</option>
+              <option value="first">First healthy (failover)</option>
+            </select>
+          </div>
+          <div>
+            <label class="label" for="r-sticky">Sticky sessions</label>
+            <select id="r-sticky" bind:value={form.sticky} class="input">
+              <option value="off">Off</option>
+              {#if form.kind === "http"}<option value="cookie">By cookie</option>{/if}
+              <option value="client_ip">By client address</option>
+            </select>
+          </div>
+          {#if form.kind === "http"}
+            <div>
+              <label class="label" for="r-max">Requests in flight per backend</label>
+              <input id="r-max" type="number" min="0" bind:value={form.maxRequests} class="input font-mono" placeholder="No limit" />
+            </div>
+          {/if}
+        </div>
+        <p class="text-[13px] text-muted-foreground">
+          {#if form.kind === "udp"}A UDP backend can't be health checked: sending a datagram always succeeds.
+          {:else}With any of these, a backend whose connections fail ({form.kind === "http" ? "3 times" : "once"} in 30 s) is left out for 30 s, and connections that never got through are tried on another backend{#if form.kind === "http"}, as are GET, HEAD and OPTIONS requests{/if}.
+          {#if form.kind === "http" && form.healthPath.trim()}Each backend gets GET {form.healthPath.trim()} every {editing?.options.health?.interval ?? "2s"}: {editing?.options.health?.fall ?? 2} failures take it out, {editing?.options.health?.rise ?? 2} successes bring it back.{/if}{/if}
+        </p>
+      </fieldset>
       <div class="grid grid-cols-2 gap-3">
         <div>
           <label class="label" for="r-name">Name</label>

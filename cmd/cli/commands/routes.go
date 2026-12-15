@@ -28,6 +28,11 @@ var (
 		proxyProtocol   string
 		postgres        bool
 		alpn            []string
+		health          string
+		healthPort      int
+		balance, sticky string
+		retryMethods    []string
+		maxRequests     int
 	}
 	routeTestMethod  string
 	routeTestSNI     string
@@ -49,6 +54,8 @@ the routes.manage permission.
   docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --tls auto --host db.example.com --postgres
   docktrine routes add --tcp 443 --to 10.88.0.17:443 --tls passthrough --host git.example.com
   docktrine routes add --udp 27015 --to 10.88.0.16:27015 --idle-timeout 2m
+  docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 10.88.0.17:80 --health /healthz
+  docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
   docktrine routes disable tcp-5432                   # or enable
   docktrine routes rm nas.example.com
   docktrine routes test https://nas.example.com/photos
@@ -71,7 +78,7 @@ func init() {
 	add := &cobra.Command{Use: "add", Short: "Add a custom route", Args: cobra.NoArgs, RunE: addRoute}
 	add.Flags().StringVar(&routeAdd.name, "name", "", "Name (the first hostname, or tcp-<port>/udp-<port>, if left out)")
 	add.Flags().StringSliceVar(&routeAdd.hosts, "host", nil, "Hostname, repeatable (*.example.com for a wildcard); SNI names for --tcp with TLS")
-	add.Flags().StringSliceVar(&routeAdd.backends, "backend", nil, "Backend host:port, repeatable")
+	add.Flags().StringSliceVar(&routeAdd.backends, "backend", nil, "Backend host:port, repeatable; host:port=3 gives it a weight of 3")
 	add.Flags().StringSliceVar(&routeAdd.backends, "to", nil, "Same as --backend")
 	add.Flags().StringSliceVar(&routeAdd.paths, "path", nil, "Path prefix, repeatable; every path if left out")
 	add.Flags().StringVar(&routeAdd.tls, "tls", "", "auto, none or certificate:<id> (auto for HTTP; none for --tcp, which also takes passthrough); with TLS, --tcp needs --host (SNI names)")
@@ -83,6 +90,12 @@ func init() {
 	add.Flags().StringVar(&routeAdd.proxyProtocol, "proxy-protocol", "", "--tcp/--udp: send the visitor's address to the backend: v1 (tcp) or v2; only for backends that expect it")
 	add.Flags().BoolVar(&routeAdd.postgres, "postgres", false, "--tcp with --tls auto|certificate:<id>: the backend is Postgres (clients ask for TLS in plain text first)")
 	add.Flags().StringSliceVar(&routeAdd.alpn, "alpn", nil, "--tcp ending TLS: protocols to offer (ALPN), repeatable")
+	add.Flags().StringVar(&routeAdd.health, "health", "", "Check each backend: a path to GET (HTTP, e.g. /healthz), or \"tcp\" to dial it (--tcp); interval, timeout, fall, rise and status with --file")
+	add.Flags().IntVar(&routeAdd.healthPort, "health-port", 0, "--tcp --health tcp: dial this port instead of the backend's")
+	add.Flags().StringVar(&routeAdd.balance, "balance", "", "round_robin (default), least_conn, random_two or first (failover: the first healthy backend takes everything)")
+	add.Flags().StringVar(&routeAdd.sticky, "sticky", "", "Keep a visitor on one backend: cookie (HTTP) or client_ip")
+	add.Flags().StringSliceVar(&routeAdd.retryMethods, "retry-methods", nil, "HTTP: methods tried again on another backend after they were sent (default GET,HEAD,OPTIONS)")
+	add.Flags().IntVar(&routeAdd.maxRequests, "max-requests", 0, "HTTP: most requests in flight to each backend; more go to another, or fail with 502")
 	add.Flags().BoolVar(&routeAdd.disabled, "disabled", false, "Create it disabled")
 	add.Flags().StringVarP(&routeAdd.file, "file", "f", "", "The route as JSON, for every option (see the API's /routes); with an id, replaces that route")
 	add.Flags().BoolVar(&routesDryRun, "dry-run", false, "Only say what would change")
@@ -252,7 +265,11 @@ func routeTo(r lb.Route) string {
 	}
 	var b []string
 	for _, x := range r.Backends {
-		b = append(b, x.Address)
+		if x.Weight > 1 {
+			b = append(b, x.Address+"="+strconv.Itoa(x.Weight))
+		} else {
+			b = append(b, x.Address)
+		}
 	}
 	return strings.Join(b, ",")
 }
@@ -296,7 +313,14 @@ func addRoute(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("give --host and --backend (or --tcp/--udp and --to), or --file")
 		}
 		for _, b := range routeAdd.backends {
-			r.Backends = append(r.Backends, lb.Backend{Address: b})
+			backend, err := parseBackendFlag(b)
+			if err != nil {
+				return err
+			}
+			r.Backends = append(r.Backends, backend)
+		}
+		if err := routePolicyFlags(&r); err != nil {
+			return err
 		}
 	}
 	method, path := "POST", "/routes"
@@ -313,6 +337,82 @@ func addRoute(cmd *cobra.Command, args []string) error {
 	return printRoutePlan(&plan)
 }
 
+// parseBackendFlag reads host:port, or host:port=weight.
+func parseBackendFlag(s string) (lb.Backend, error) {
+	addr, weight, ok := strings.Cut(s, "=")
+	if !ok {
+		return lb.Backend{Address: s}, nil
+	}
+	w, err := strconv.Atoi(weight)
+	if err != nil || w < 1 {
+		return lb.Backend{}, fmt.Errorf("--backend %s: the weight after = must be a whole number, 1 or more", s)
+	}
+	return lb.Backend{Address: addr, Weight: w}, nil
+}
+
+// routePolicyFlags puts --health, --balance, --sticky, --retry-methods and
+// --max-requests on a route; the server checks the rest.
+func routePolicyFlags(r *lb.Route) error {
+	o := &r.Options
+	switch {
+	case routeAdd.health == "":
+		if routeAdd.healthPort != 0 {
+			return fmt.Errorf("--health-port goes with --health tcp")
+		}
+	case r.Kind == lb.KindUDP:
+		return fmt.Errorf("--health: a --udp route has no health checks (sending a datagram always succeeds)")
+	case routeAdd.health == "tcp":
+		if r.Kind != lb.KindTCP {
+			return fmt.Errorf("--health tcp is for --tcp routes; an HTTP route's checks GET a path, like --health /healthz")
+		}
+		o.Health = &lb.Health{Port: routeAdd.healthPort}
+	default:
+		if r.Kind != lb.KindHTTP {
+			return fmt.Errorf("--health %s: a --tcp route's checks dial it (--health tcp); a --udp route has none", routeAdd.health)
+		}
+		if routeAdd.healthPort != 0 {
+			return fmt.Errorf("--health-port is for --tcp routes")
+		}
+		o.Health = &lb.Health{Path: routeAdd.health}
+	}
+	o.Balance, o.Sticky, o.MaxRequests = routeAdd.balance, routeAdd.sticky, routeAdd.maxRequests
+	if len(routeAdd.retryMethods) > 0 {
+		o.Retries = &lb.Retries{Methods: routeAdd.retryMethods}
+	}
+	return nil
+}
+
+// routePolicy sums up a route's health checks and balancing, or "".
+func routePolicy(r lb.Route) string {
+	o := r.Options
+	if !o.Balancing() {
+		return ""
+	}
+	var parts []string
+	if h := o.Health; h != nil {
+		switch {
+		case h.Path != "":
+			parts = append(parts, "health GET "+h.Path)
+		case r.Kind == lb.KindTCP && h.Port != 0:
+			parts = append(parts, "health dial :"+strconv.Itoa(h.Port))
+		case r.Kind == lb.KindTCP:
+			parts = append(parts, "health dial")
+		}
+	}
+	balance := o.Balance
+	if balance == "" {
+		balance = lb.BalanceRoundRobin
+	}
+	parts = append(parts, balance)
+	if o.Sticky != "" {
+		parts = append(parts, "sticky "+o.Sticky)
+	}
+	if o.MaxRequests > 0 {
+		parts = append(parts, "max "+strconv.Itoa(o.MaxRequests)+" requests")
+	}
+	return strings.Join(parts, ", ")
+}
+
 func printRoutePlan(p *routePlan) error {
 	if routesJSON {
 		return printJSON(p)
@@ -326,6 +426,9 @@ func printRoutePlan(p *routePlan) error {
 		verb = map[string]string{"create": "Would create", "update": "Would change", "delete": "Would delete", "none": "Nothing to change in"}[p.Action]
 	}
 	fmt.Printf("%s route %q (%d): %s -> %s\n", verb, r.Name, r.ID, routeFrom(*r), routeTo(*r))
+	if pol := routePolicy(*r); pol != "" {
+		fmt.Printf("  Balancing: %s\n", pol)
+	}
 	if len(p.Certificates) > 0 {
 		fmt.Printf("  Certificates to request: %s\n", strings.Join(p.Certificates, ", "))
 	}

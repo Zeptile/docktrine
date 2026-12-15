@@ -152,6 +152,8 @@ type Manager struct {
 	// Decrypts certificate keys and the DNS token; nil when there's no
 	// secret key (tests), so configs that need them fail
 	decrypt func([]byte) (string, error)
+	// Signs sticky cookies (lb.Settings.StickyKey)
+	stickyKey string
 
 	// The last certificate check
 	servedMu sync.Mutex
@@ -267,6 +269,11 @@ func (m *Manager) Push(cause string) {
 // token (the secrets box).
 func (m *Manager) SetDecrypt(decrypt func([]byte) (string, error)) { m.decrypt = decrypt }
 
+// SetStickyKey gives the manager the secret routes with sticky cookies
+// sign them with. It must stay the same across restarts, or every
+// visitor moves to another backend once.
+func (m *Manager) SetStickyKey(key string) { m.stickyKey = key }
+
 func (m *Manager) settings() (lb.Settings, error) {
 	s, err := m.db.GetLBSettings()
 	if err != nil {
@@ -274,6 +281,7 @@ func (m *Manager) settings() (lb.Settings, error) {
 	}
 	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
 	s.TakenPorts = m.takenKeys()
+	s.StickyKey = m.stickyKey
 	if s.DNSTokenSet && m.decrypt != nil {
 		token, err := m.db.LBDNSToken()
 		if err != nil {

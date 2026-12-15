@@ -418,7 +418,14 @@ func renderProxy(r *Route) obj {
 		// Stream responses (logs, downloads, events) as they come
 		"flush_interval": -1,
 	}
-	if len(upstreams) > 1 {
+	if o.Balancing() {
+		if o.MaxRequests > 0 {
+			for _, u := range upstreams {
+				u.(obj)["max_requests"] = o.MaxRequests
+			}
+		}
+		httpBalancing(proxy, o, weights, weighted)
+	} else if len(upstreams) > 1 {
 		policy := obj{"policy": "round_robin"}
 		if weighted {
 			policy = obj{"policy": "weighted_round_robin", "weights": weights}

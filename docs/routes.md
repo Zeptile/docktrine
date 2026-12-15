@@ -58,6 +58,35 @@ a URL hits and why: system routes first, then an exact hostname before a
 wildcard, a longer path prefix, more method and header rules, and then
 `priority`.
 
+### Several backends: health checks and balancing
+
+A route with several backends balances them round robin (weighted, with
+`host:port=3` in the CLI and the form). On its own that has no checks: a
+backend that's down still gets its share. Ask for any of these, in the
+form's **Health checks and balancing**, the CLI or `options` in JSON, and
+the route also gets **passive checks** (a backend whose connections fail 3
+times in 30 s, once for TCP, is left out for 30 s) and **retries** (a
+connection that never got through, and GET, HEAD and OPTIONS requests, are
+tried on another backend for up to 5 s):
+
+| Option | HTTP | TCP | UDP |
+| --- | --- | --- | --- |
+| `health` | `{path, interval, timeout, fall, rise, status}`: GET `path` on each backend every 2 s; 2 failures take it out, 2 successes bring it back; a 2xx is healthy unless `status` says otherwise | `{port, interval, timeout, fall, rise}`: dial each backend, or `port` on it | refused: sending a datagram always succeeds |
+| `balance` | `round_robin` (default), `least_conn`, `random_two`, `first` (the first healthy backend takes everything: failover) | the same | the same |
+| `sticky` | `cookie` (`dt_sticky`), `client_ip` | `client_ip` | `client_ip` |
+| `retries` | `{methods, duration}` | `{duration}` | refused |
+| `max_requests` | requests in flight per backend | - | - |
+| `close_if_unhealthy` | - | with `health`: close open connections to a backend that fails its checks | - |
+
+Weights only work with `round_robin`, and not with `sticky: client_ip`.
+A backend that comes back is used again once it passes its checks and its
+failed requests are 30 s old.
+
+```sh
+docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 10.88.0.17:80 --health /healthz --sticky cookie
+docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
+```
+
 ## TCP and UDP routes
 
 A TCP or UDP route puts a port of the gateway in front of a backend, for
@@ -265,6 +294,19 @@ An assistant with the [MCP server](mcp.md) follows these. Tools that change
 routing take `dry_run`: run it first and show the plan. Ask before anything
 that changes public traffic: moving hostnames, changing or deleting routes,
 reverting.
+
+### A custom route that should survive a backend going down
+
+1. `list_routes`: the route needs at least two backends (`set_route` adds
+   them).
+2. Find a health path: the backend's own (`/healthz`, `/health`, `/up`),
+   or `/` when it answers 200 there. `test_route` against the hostname
+   shows what it answers today.
+3. `set_route` with `dry_run`, the route as it is plus
+   `options.health.path` (and `balance: first` when one backend is a
+   standby). Show the plan, ask, then run it.
+4. `lb_status` to see the config loaded. A request in flight on a backend
+   that dies can still fail unless it's a GET, HEAD or OPTIONS.
 
 ### A hostname returns 502 or a certificate error
 

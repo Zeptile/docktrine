@@ -185,7 +185,7 @@ leftovers (the gateway's key rotation and re-pushing node configs).
     API's; kill the API by its own PID (`ss -ltnp`) or start it without
     `cd … &&`.
 
-- [ ] **3. Health checks, retries and policies.** Rendering for routes with
+- [x] **3. Health checks, retries and policies.** Rendering for routes with
   several backends: active and passive health checks, retries, load
   balancing policies, weights, sticky sessions and circuit breaking
   (passive checks and `max_requests`), with static upstreams, for HTTP and
@@ -194,6 +194,63 @@ leftovers (the gateway's key rotation and re-pushing node configs).
   An integration test with the real `docktrine-lb` image stops one of
   three backends and checks that no request fails after the checks catch
   it. Driven with Playwright.
+
+  Notes (step 3):
+  - **Model:** `lb.Options` gained `health` (`path`, `port`, `interval`,
+    `timeout`, `fall`, `rise`, `status`), `balance`, `sticky`, `retries`
+    (`methods`, `duration`), `max_requests`, `close_if_unhealthy`. Types,
+    validation and rendering are in `internal/lb/policy.go`;
+    `Options.Balancing()` says whether a route asks for any of them.
+  - **Opt-in (design updated):** only a route with one of those options
+    gets passive checks and retries. A custom route that already has
+    several backends and none of them renders as before, so every old
+    golden file is byte for byte the same. New golden:
+    `testdata/policies.golden.json`.
+  - **UDP can't be health checked by caddy-l4 at all (design updated):**
+    its active check dials with the upstream's network, so `udp/host` +
+    `port` is a UDP dial that always succeeds. Custom UDP routes refuse
+    `health` and `retries`; they take `balance` and `sticky: client_ip`.
+    Apps' `health_port` (step 5) needs Docktrine or the step 4 module to
+    dial it over TCP and drop the replica by a config load.
+  - **Sticky cookie secret is one per install (design updated)**, not per
+    route: `{docktrine.secret.sticky}` filled from
+    `box.Fingerprint("lb sticky cookies")` (`Manager.SetStickyKey`), and
+    redacted back before configs are stored. Without the key, Fill fails
+    (as for a missing certificate key).
+  - **Weights** work only with `round_robin` (Caddy's and caddy-l4's
+    other policies ignore them) and not with `sticky: client_ip`: both
+    refused. The CLI and the form take `host:port=3`.
+  - **Surfaces:** CLI `routes add --health PATH|tcp --health-port
+    --balance --sticky --retry-methods --max-requests`, weights in `TO`,
+    a `Balancing:` line in plans. MCP `set_route` describes every option.
+    Routes screen: a "Health checks and balancing" block per kind, a
+    policy line under "Sends to". Docs: a `docs/routes.md` section, an
+    assistant playbook, and `docs/cli.md`.
+  - **Tested:** unit tests for every refusal; `lb/test-render.sh` (real
+    `docktrine-lb` image, built on arm64) loads every policy, then
+    `TestAgainstCaddyFailover`: 3 whoami backends behind an HTTP route
+    (`health.path /health`) and a TCP route (`health {}`), 4 clients each
+    with new connections, app2 killed through Docker's socket, then
+    started. HTTP: 1145 requests while the checks caught it, 0 failed;
+    1191 after, 0 failed or reached app2. TCP: 1256 / 0 and 1164 / 0.
+    app2 back in both pools. The sticky cookie kept 10 requests on one
+    backend. CLI against a throwaway API; Playwright on the Routes screen
+    (22 checks: table, add, edit, both weight refusals in the form, clear
+    checks, TCP dial port, UDP explains, 390 px).
+  - **Trap:** a backend that failed passive checks stays out until its
+    failures are 30 s (`fail_duration`) old, even after passing `rise`
+    active checks: the first run's "app2 is back" check failed for that.
+    Step 4's module does its own checks; decide there whether passive
+    failures should expire on a passing active check.
+  - **For later steps:** generated routes don't take the manifest's
+    `http.balance`/`sticky`/`retries` or `health` yet (the manifest
+    validates them; `internal/deploy/approutes.go` should map them into
+    `lb.Options` in step 5). The Routes screen's health dot per backend
+    needs health read back (step 4): Caddy's `/reverse_proxy/upstreams`
+    has no active-check state for static upstreams. `routes test` doesn't
+    list backends' health yet. Retries can't be turned off (`duration: 0`
+    means the 5 s default). The local `docktrine` Docker network belongs
+    to the user's n8n container; leave it.
 
 - [ ] **4. Dynamic upstreams.** The `docktrine` Caddy module (upstream
   source with its own health checks, draining, admin endpoints, a state
