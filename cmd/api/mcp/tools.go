@@ -438,6 +438,32 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "scale", Title: "Scale an environment",
+		Description: "Run an environment as several replicas, one per node: redeploys its current deployment, replicas replaced one at a time, each drained (compose stacks) and gated by the gateway's health checks; a failed replica rolls them all back. nodes pins replicas (the rest go to the least loaded nodes on the WireGuard network that match placement.labels); scaling down drains and stops the highest ones. Refused for environments with volumes, backup: or publish:, and with hostnames but no healthcheck path. Use dry_run first: it returns where each replica would go and which stop. Runs in the background.",
+		Permission:  access.AppsDeploy,
+		Properties: envProps(map[string]any{
+			"replicas": num("How many replicas, 1 or more"),
+			"nodes":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Nodes to pin replicas to (optional)"},
+			"dry_run":  flag("Only say where the replicas would go"),
+		}),
+		Required: []string{"app", "env", "replicas"},
+		Build: func(a *args) request {
+			n, ok := a.integer("replicas")
+			if !ok {
+				a.fail("replicas is required")
+			}
+			body := map[string]any{"replicas": n}
+			if v, ok := a.m["nodes"]; ok {
+				body["nodes"] = v
+			}
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			return request{method: "POST", path: a.env() + "/scale", query: q, body: body}
+		},
+	},
+	{
 		Name: "set_secrets", Title: "Set secrets",
 		Description: "Create or replace secret values of an environment. They apply on the next deploy.",
 		Permission:  access.SecretsWrite, Idempotent: true,

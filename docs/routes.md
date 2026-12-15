@@ -308,6 +308,21 @@ reverting.
 4. `lb_status` to see the config loaded. A request in flight on a backend
    that dies can still fail unless it's a GET, HEAD or OPTIONS.
 
+### Give an app replicas on several nodes
+
+1. `get_environment`: replicas need an environment that keeps no data (no
+   volumes, no `backup:`, no `publish:`) and, with hostnames, a
+   `healthcheck` path the app answers 200 on. Say why when it doesn't
+   qualify: each replica would write its own copy of its data.
+2. `list_nodes`: replicas go one per node, on nodes on the WireGuard
+   network and up; `placement.labels` (set with `label_node`) narrows
+   them.
+3. `scale` with `dry_run` and the count: show where each replica would go
+   and which stop. Ask, then run it and follow the deployment: replicas
+   are replaced one at a time, and a failed one rolls them all back.
+4. Tell the user to add `replicas:` to `docktrine.yaml`, or the next
+   deploy goes back to what it says.
+
 ### A hostname returns 502 or a certificate error
 
 1. `check_dns` the hostname: does it point at the gateway?

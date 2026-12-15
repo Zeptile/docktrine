@@ -58,6 +58,7 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `history <env>` | Deployments of an environment, newest first. |
 | `logs <env>` | Container logs. `-f` follows, `--tail N` limits lines. |
 | `rollback <env>` | Redeploy the previous successful version, or the deployment given by `--to <id>`. |
+| `scale <env> <n>` | Run the environment as `n` replicas, one per node, rolled one at a time behind the gateway's health checks. `--nodes n1,n2` pins some, `--dry-run` shows where they'd go. `status` shows each replica's node, state and health. |
 | `restart <env>` | Restart the environment's containers as they are, without deploying. |
 | `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. |
 | `secrets list\|set\|unset <env>` | See [Secrets](manifest.md#secrets). |

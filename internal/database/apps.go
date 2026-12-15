@@ -399,6 +399,12 @@ func (db *DB) SetCurrentDeployment(envID, deploymentID int64) error {
 // FailStaleDeployments marks deployments left running by a previous process
 // as failed, so they don't block new deploys after a restart.
 func (db *DB) FailStaleDeployments() error {
+	// A replica it was draining goes back in the pool; the gateway's checks
+	// keep it out if it doesn't answer
+	if _, err := db.Exec(`UPDATE replicas SET state = ?, updated_at = CURRENT_TIMESTAMP WHERE state IN (?, ?)`,
+		ReplicaRunning, ReplicaDraining, ReplicaStopping); err != nil {
+		return err
+	}
 	_, err := db.Exec(`
 		UPDATE deployments SET status = ?, message = 'interrupted by server restart', finished_at = ?
 		WHERE status IN (?, ?)`,

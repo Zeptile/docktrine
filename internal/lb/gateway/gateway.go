@@ -158,6 +158,7 @@ type Manager struct {
 	// rendering, which backends drain, and what the module last reported
 	prepareRoutes func([]lb.Route) ([]lb.Route, error)
 	draining      func() map[string]bool
+	onUpstreams   func(map[string]lb.UpstreamStatus)
 	upstreams     UpstreamsStatus
 
 	// The last certificate check

@@ -189,6 +189,11 @@ func main() {
 	lbGateway.SetDecrypt(box.Decrypt)
 	lbGateway.SetStickyKey(box.Fingerprint("lb sticky cookies"))
 	deployer.SetLoadBalancer(lbGateway)
+	// Replicated environments' routes take their backends from the
+	// replica rows, and the gateway's checks go back into them
+	lbGateway.SetRoutes(deployer.PrepareRoutes)
+	lbGateway.SetDraining(deployer.DrainingBackends)
+	lbGateway.SetUpstreamsHook(deployer.RecordUpstreams)
 	// Docktrine's own routes, before the first reconcile renders them
 	if err := db.ReplaceLBSystemRoutes(systemRoutes(registryURL, builtin != nil)); err != nil {
 		logger.Warn("Load balancer: system routes: " + err.Error())
@@ -503,6 +508,7 @@ func main() {
 	apps.Delete("/:app/:env", act("env.destroy", "env"), onEnv(access.AppsDestroy), handler.DestroyEnvironment)
 	apps.Get("/:app/:env/logs", onEnv(access.AppsView), handler.GetAppLogs)
 	apps.Post("/:app/:env/rollback", act("env.rollback", "env"), onEnv(access.AppsDeploy), handler.RollbackEnvironment)
+	apps.Post("/:app/:env/scale", act("env.scale", "env"), onEnv(access.AppsDeploy), handler.ScaleEnvironment)
 	// Checking reaches registries and forges, so it takes the same
 	// permission as the update it leads to
 	apps.Post("/:app/:env/update", act("env.update", "env"), onEnv(access.AppsDeploy), handler.UpdateEnvironment)

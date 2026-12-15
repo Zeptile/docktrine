@@ -34,6 +34,9 @@ type Health struct {
 	// http: what a healthy backend answers, 200 or a class like 2xx (the
 	// default)
 	Status string `json:"status,omitempty"`
+	// http, dynamic routes only: the Host header of checks (generated
+	// routes set the first hostname, for the node's Traefik)
+	Host string `json:"host,omitempty"`
 }
 
 // Retries says which requests are tried again on another backend after
@@ -369,6 +372,13 @@ func l4Balancing(proxy obj, r *Route, weightedRR bool) {
 			active["close_if_unhealthy"] = true
 		}
 		checks["active"] = active
+		if r.Source == SourceGenerated {
+			// Replicas are replaced one after the other, each refusing
+			// connections for a moment: 30 s out for one failed dial would
+			// add up to every one of them being out. The active checks
+			// catch a dead one in seconds, and dials are retried.
+			delete(checks, "passive")
+		}
 	}
 	proxy["health_checks"] = checks
 }

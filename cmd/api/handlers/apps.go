@@ -85,7 +85,10 @@ func (h *Handler) CreateDeployment(c *fiber.Ctx) error {
 	if server, err := h.db.ResolveServer(spec.Node); err == nil {
 		target.Server = server.Name
 	}
-	if !p.Can(access.AppsDeploy, target) {
+	// Replicas with no pin have no node yet: the scheduler only uses nodes
+	// the principal may deploy to
+	unpinned := spec.Node == "" && spec.ReplicaKeys().Wanted() > 1
+	if !unpinned && !p.Can(access.AppsDeploy, target) {
 		return forbidden(c, access.AppsDeploy, target)
 	}
 	if existing, err := h.db.GetEnvironment(spec.App, spec.Environment); err == nil && existing != nil &&
@@ -93,7 +96,15 @@ func (h *Handler) CreateDeployment(c *fiber.Ctx) error {
 		return forbidden(c, access.AppsDeploy, envResource(existing))
 	}
 
-	dep, err := h.deployer.Start(&spec, createdBy(c), p.Can(access.AppsDeployHost, target))
+	// Replicas: every pinned node, and the scheduler only places the
+	// others where the principal may deploy
+	for _, n := range spec.Nodes {
+		r := access.Resource{App: spec.App, Env: spec.Environment, Server: n}
+		if !p.Can(access.AppsDeploy, r) {
+			return forbidden(c, access.AppsDeploy, r)
+		}
+	}
+	dep, err := h.deployer.StartAs(&spec, createdBy(c), deployAccess(p, spec.App, spec.Environment))
 	if err != nil {
 		logger.Warn(fmt.Sprintf("Deployment of %s/%s rejected: %v", spec.App, spec.Environment, err))
 		return deployRefused(c, err)
@@ -400,11 +411,67 @@ func (h *Handler) RollbackEnvironment(c *fiber.Ctx) error {
 		}
 	}
 
-	dep, err := h.deployer.Rollback(env, body.DeploymentID, createdBy(c), hostAccessOn(c, env))
+	dep, err := h.deployer.Rollback(env, body.DeploymentID, createdBy(c), deployAccess(middleware.GetPrincipal(c), env.App, env.Name))
 	if err != nil {
 		return deployRefused(c, err)
 	}
 	return c.Status(202).JSON(dep)
+}
+
+// deployAccess is what a principal may do with an environment, per node.
+func deployAccess(p *middleware.Principal, app, env string) deploy.Access {
+	can := func(perm access.Permission) func(string) bool {
+		return func(server string) bool {
+			return p.Can(perm, access.Resource{App: app, Env: env, Server: server})
+		}
+	}
+	return deploy.Access{Deploy: can(access.AppsDeploy), Host: can(access.AppsDeployHost)}
+}
+
+// ScaleEnvironment godoc
+// @Summary Scale an environment's replicas
+// @Description Redeploy the current deployment with replicas replicas, one per node, rolling one at a time. nodes pins them (the rest are scheduled). With dry_run=true, only lists where the replicas would go and which stop.
+// @Tags apps
+// @Accept json
+// @Produce json
+// @Param app path string true "App name"
+// @Param env path string true "Environment name"
+// @Param dry_run query bool false "Only schedule"
+// @Success 200 {object} deploy.ScaleResult
+// @Success 202 {object} deploy.ScaleResult
+// @Router /apps/{app}/{env}/scale [post]
+func (h *Handler) ScaleEnvironment(c *fiber.Ctx) error {
+	env, err := h.environmentParam(c)
+	if env == nil {
+		return err
+	}
+	var body struct {
+		Replicas int      `json:"replicas"`
+		Nodes    []string `json:"nodes"`
+	}
+	if err := c.BodyParser(&body); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
+	}
+	if body.Replicas < 1 || body.Replicas > manifest.MaxReplicas {
+		return c.Status(400).JSON(fiber.Map{"error": fmt.Sprintf("replicas must be between 1 and %d", manifest.MaxReplicas)})
+	}
+	middleware.AuditDetail(c, "replicas", strconv.Itoa(body.Replicas))
+	p := middleware.GetPrincipal(c)
+	for _, n := range body.Nodes {
+		r := access.Resource{App: env.App, Env: env.Name, Server: n}
+		if !p.Can(access.AppsDeploy, r) {
+			return forbidden(c, access.AppsDeploy, r)
+		}
+	}
+	dryRun := c.QueryBool("dry_run")
+	res, err := h.deployer.Scale(env, body.Replicas, body.Nodes, createdBy(c), deployAccess(p, env.App, env.Name), dryRun)
+	if err != nil {
+		return deployRefused(c, err)
+	}
+	if dryRun {
+		return c.JSON(res)
+	}
+	return c.Status(202).JSON(res)
 }
 
 // DestroyEnvironment godoc
@@ -429,6 +496,18 @@ func (h *Handler) DestroyEnvironment(c *fiber.Ctx) error {
 	}
 	if active {
 		return c.Status(409).JSON(fiber.Map{"error": "a deployment is in progress"})
+	}
+
+	// Its replicas on other nodes go too
+	replicas, err := h.db.ListReplicas(env.ID)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	for _, r := range replicas {
+		res := access.Resource{App: env.App, Env: env.Name, Server: r.Server}
+		if !middleware.GetPrincipal(c).Can(access.AppsDestroy, res) {
+			return forbidden(c, access.AppsDestroy, res)
+		}
 	}
 
 	purged, err := h.deployer.Destroy(env, c.QueryBool("purge", false), c.QueryBool("delete_backups", false))

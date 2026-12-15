@@ -118,7 +118,7 @@ func TestSetKeepsHealthAndRecord(t *testing.T) {
 func TestProbe(t *testing.T) {
 	code := http.StatusOK
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/health" {
+		if r.URL.Path != "/health" || (r.Host != "web.example.com" && !strings.HasPrefix(r.Host, "127.0.0.1")) {
 			w.WriteHeader(http.StatusNotFound)
 			return
 		}
@@ -129,6 +129,13 @@ func TestProbe(t *testing.T) {
 	ctx := t.Context()
 	if err := probe(ctx, addr, Health{Path: "/health"}); err != nil {
 		t.Errorf("200: %v", err)
+	}
+	// Through a node's Traefik, which routes by Host
+	if err := probe(ctx, addr, Health{Path: "/health", Host: "web.example.com"}); err != nil {
+		t.Errorf("with Host: %v", err)
+	}
+	if err := probe(ctx, addr, Health{Path: "/health", Host: "other.example.com"}); err == nil {
+		t.Error("the wrong Host passed")
 	}
 	code = http.StatusServiceUnavailable
 	if err := probe(ctx, addr, Health{Path: "/health"}); err == nil {

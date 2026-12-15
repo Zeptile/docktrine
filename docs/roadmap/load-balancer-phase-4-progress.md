@@ -320,12 +320,59 @@ leftovers (the gateway's key rotation and re-pushing node configs).
     (package-level), so they survive config loads but tests in one process
     share them.
 
-- [ ] **5. Replicas across nodes.** The scheduler, deploys to several
+- [x] **5. Replicas across nodes.** The scheduler, deploys to several
   nodes, generated HTTP, TCP and UDP routes with every replica's WireGuard
   address, rolling deploys with draining and the health gate, rollbacks,
   `docktrine scale`, and replicas on the environment screen. A
   three-replica app on three systemd-container nodes, deployed during
   traffic with no failed idempotent requests.
+
+  Notes (step 5):
+  - **Where:** `internal/deploy/scheduler.go` (`schedule`),
+    `internal/deploy/replicas.go` (`runReplicas`, `Scale`, and the gateway
+    hooks `PrepareRoutes`, `DrainingBackends`, `RecordUpstreams`, wired in
+    `cmd/api/main.go`). An environment with one replica still takes the old
+    path in `Deployer.run`. The module's checks gained `host`
+    (`lb/docktrine`), so the gateway needs this step's `docktrine-lb`.
+  - **Design changed** (all in load-balancer.md): new replicas start first;
+    image apps drain too; generated TCP routes have no passive checks; UDP
+    replicas leave by a config load; load is counted from replica rows, not
+    containers or memory; `POST /api/apps/:app/:env/scale`; `docktrine
+    scale ENV N --app APP`; permissions on every replica's node.
+  - **Decisions:** a replica on a stale or down node stays where it is, so
+    a deploy fails at the pull until step 6 replaces it. A failed rollback
+    gate is a warning, and the replica stays `running` for the checks to
+    judge. After a Docktrine restart, `draining` and `stopping` rows go
+    back to `running`; `pending` and `starting` ones wait for the next
+    deploy. `docktrine.yaml` without `replicas:` scales back to one.
+  - **Fixed on the way:** Configure in the UI dropped every key its form
+    doesn't show (`replicas`, but also `http` and `routes`).
+  - **Tested:** gateway from the installer and three nodes joined over
+    WireGuard, as `docker:dind`; 4 clients on the laptop, a new connection
+    per request. nginx with 3 replicas: rolling deploy 43,719 and 56,871
+    requests, rollback 58,980, 3 to 1 32,917, a deploy failing on its
+    second replica (all rolled back) 34,395: 0 failed. Compose: deploy
+    61,479, failed deploy 29,984: 0 failed. TCP: 1 to 3, deploy and 3 to 2,
+    48,517: 0 failed. UDP echo during a deploy: 567 of 567. **1 to 3 over
+    HTTPS: 4 of 41,425 failed**, at the one config load (any load does
+    that: see the open questions). Limited user, MCP dry run, CLI, restart
+    mid-deploy, destroy on every node, Playwright.
+  - **Not done, for later steps:** `environments.candidates` is saved but
+    not read (step 6's replacements). `placement.intermittent: extra` is
+    accepted, but no intermittent node gets a replica yet (step 6).
+    Containers, logs, shell and `restart` only reach the environment's
+    first node. TCP and UDP replicas' health stays `unknown`; apps have no
+    `health_port`; `routes test` doesn't list backends' health. Compose
+    stacks pull on each node in turn, and a `setup` command runs on every
+    replica's node. List changes are in the server log only.
+  - **Traps:** use `docker:dind`, not systemd containers (they took over
+    the laptop's screen). The gateway's IP works as the WireGuard endpoint,
+    and an uploaded self-signed certificate avoids ACME for `*.test`. New
+    replica ordinals must skip rows about to stop (unique per environment).
+    `go test` in `lb/docktrine` rewrites its `go.mod`: check it out after.
+    The laptop's shell sets `DOCKTRINE_API_URL` to the real server, so
+    give a test CLI its own URL and key on every call (one `status` here
+    read the app list there by mistake; nothing was changed).
 
 - [ ] **6. Lost replicas and intermittent nodes.** Telling a node down from
   asleep, replacing its replicas on healthy nodes after the grace period,

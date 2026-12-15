@@ -44,6 +44,16 @@ func (m *Manager) SetRoutes(prepare func([]lb.Route) ([]lb.Route, error)) { m.pr
 // deploys); nil means none.
 func (m *Manager) SetDraining(draining func() map[string]bool) { m.draining = draining }
 
+// SetUpstreamsHook is called with what the module reported after each
+// sync: step 5 copies each replica's health into its row.
+func (m *Manager) SetUpstreamsHook(hook func(map[string]lb.UpstreamStatus)) { m.onUpstreams = hook }
+
+// UpstreamRoutes is every dynamic route's list as the module last
+// reported it, by route ID (deploy.UpstreamReader).
+func (m *Manager) UpstreamRoutes() map[string]lb.UpstreamStatus {
+	return m.Upstreams().Routes
+}
+
 // routes lists the routes to render: the system ones only in safe mode.
 func (m *Manager) routes(safe bool) ([]lb.Route, error) {
 	var routes []lb.Route
@@ -119,6 +129,9 @@ func (m *Manager) syncUpstreams(ctx context.Context) error {
 		}
 	}
 	m.upstreams = UpstreamsStatus{Routes: have, CheckedAt: time.Now()}
+	if m.onUpstreams != nil {
+		m.onUpstreams(have)
+	}
 	if len(errs) > 0 {
 		m.upstreams.Error = strings.Join(errs, "; ")
 		return fmt.Errorf("setting upstreams: %s", m.upstreams.Error)

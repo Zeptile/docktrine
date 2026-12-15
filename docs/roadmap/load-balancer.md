@@ -1886,10 +1886,20 @@ or a replacement:
    `placement.intermittent: extra` (below).
 3. **Least loaded:** fewest running containers that Docktrine manages,
    then most memory (`docker info`'s `MemTotal`), then name. Resource
-   requests (`cpus`, `memory`) are out of this phase.
+   requests (`cpus`, `memory`) are out of this phase. (Step 5 counts
+   replica rows that aren't stopped, failed or lost, then the name: no
+   Docker call while scheduling, so a dry run is instant. Memory is left
+   for when it matters.)
 4. **Stable:** a redeploy keeps every replica where it is. Nothing moves
    unless a node is lost, a pin changes, or `replicas` goes down (the
    highest ordinals go first).
+
+**Step 5 also found:** the gateway's own node (Docker over the local
+socket) counts as on the network, since the load balancer reaches it on
+127.0.0.1; a node needs an ingress (`ingress_host`/`ingress_port`) only
+when the environment has hostnames; and pinned nodes are checked like
+scheduled ones (but not filtered by labels) once there's more than one
+replica.
 
 **Not enough nodes:** a deploy or `scale` that can't place every replica
 fails before anything changes, naming the candidates and why the others
@@ -1912,6 +1922,10 @@ awake, and its sleep raises nothing and replaces nothing.
 | Retries | dial errors always; after a request was sent, only `retries.methods` (default GET, HEAD, OPTIONS), within `duration` (5 s) every 250 ms | `try_duration` 5s: connections that never got through | none |
 | Defaults | interval 2s, timeout 2s, fall 2, rise 2 | the same | — |
 
+- **The module's checks send `Host`** (step 5): its health settings
+  gained `host`, which generated routes set to their first hostname, so
+  the check through the node's Traefik reaches the app rather than
+  Traefik's 404.
 - **A dead replica is out in about 4 to 6 seconds** with the defaults;
   meanwhile its new connections fail to dial and are retried on another.
 - **Where the checks come from:** the environment's `healthcheck` path
@@ -2022,15 +2036,23 @@ config load, and a load closes every route's WebSockets.
 
 - **Pull first, everywhere:** every replica's node pulls (or builds and
   pushes, as today) before any replica changes, so a missing image fails
-  the deploy with nothing touched.
-- **One replica at a time**, lowest ordinal last (so `server` changes
-  last). For each:
+  the deploy with nothing touched. (Step 5: image apps only. A compose
+  stack still pulls on each node as its replica's turn comes; a missing
+  image there fails that replica, which rolls the others back.)
+- **One replica at a time**: new ones first (step 5), so an existing one
+  always has another to drain to and a bad version fails before anything
+  that serves is touched, then the existing ones, lowest ordinal last (so
+  `server` changes last). For each:
   1. **Drain:** the replica is marked draining in the gateway; new requests
      go elsewhere. Docktrine waits until its in-flight count is zero or
-     `drain` (default 10 s) passes. Image apps skip this step: today's
-     on-node switch (new container, Traefik routes to it, old one stops)
-     already serves without a gap. Compose stacks are recreated in place,
-     so they drain.
+     `drain` (default 10 s) passes. (The module counts in-flight requests
+     per address, and every app on a node shares its ingress's address,
+     so on a busy node the wait is the whole of `drain`.) Image apps
+     drain too (step 5): the on-node switch starts the new container
+     first, but under load (about 1,000 requests a second) its Traefik
+     still dialed the removed one for a moment, which answered 502 and
+     504. The replica comes back once the node's ingress routes only to
+     containers that run.
   2. **Deploy on the node**, as today.
   3. **Health gate:** the replica is healthy in Docker, then healthy in the
      gateway's checks, within `health_gate` (default 60 s). Then it's
@@ -2041,8 +2063,16 @@ config load, and a load closes every route's WebSockets.
   are rolled back the same way, one at a time. An environment never ends a
   deploy with two versions. The deployment is `failed` with the replica
   and the reason.
-- **Scaling in a deploy:** new replicas start after the existing ones are
-  updated, each behind the health gate; extra ones drain and stop.
+- **Scaling in a deploy:** new replicas start before the existing ones are
+  updated, each behind the health gate; extra ones drain and stop last.
+- **TCP and UDP replicas** (step 5): generated TCP routes have active
+  checks and dial retries but no passive checks, since 30 s out for one
+  refused dial adds up to every replica being out during a rolling deploy.
+  The next replica waits 6 s for those checks. Nothing can check a UDP
+  backend, so one being replaced leaves the route by a config load.
+- **Permissions** (step 5): whoever deploys, scales, updates or rolls back
+  needs deploy on every node a replica runs on or would, and destroy on
+  each to destroy; host access counts only if they have it on all of them.
 - **Rollbacks** are rolling deploys of the previous deployment's spec.
 - **Routes:** generated routes are written before containers change, as
   today; a replica joins its routes' backends when its health gate passes
@@ -2078,13 +2108,14 @@ config load, and a load closes every route's WebSockets.
 #### Surfaces for replicas
 
 - **API:** the environment's `replicas` and `replica_list`; `POST
-  /api/apps/:app/environments/:env/scale` with `replicas` and optional
+  /api/apps/:app/:env/scale` (next to `rollback`; step 5) with `replicas` and optional
   `nodes`, and `?dry_run=true` listing where replicas would go and what
   stops; `PUT /api/nodes/:name/labels` (`labels` replaces them, or `set` and
   `remove`; `?dry_run=true`); `/api/routes/test` lists every
   backend with its health in the gateway and, with `connect=true`, dials
   each from Docktrine; `/api/lb/status` lists dynamic routes' lists.
-- **CLI:** `docktrine scale APP ENV N [--nodes n1,n2] [--dry-run]`;
+- **CLI:** `docktrine scale ENV N [--app APP] [--nodes n1,n2] [--dry-run]`
+  (the app from `docktrine.yaml`, as `rollback`; step 5);
   `docktrine status` shows `3/3` replicas and each replica's node, state
   and health; `docktrine nodes label NODE k=v [k-]`; `routes test` prints a
   row per backend.
@@ -2435,6 +2466,11 @@ each step mergeable on its own. Progress is tracked in
 
 ## Open questions
 
+- **Config loads drop connections that are just being made** (phase 4,
+  step 5): under about 1,000 new HTTPS connections a second, each load
+  closed 1 to 4 of them mid-handshake, for every route, whatever changed.
+  Replica changes avoid loads, but an environment going from one replica
+  to two needs one. Look at Caddy's shutdown of the old server.
 - **DNS providers:** which do we compile in beyond Cloudflare? Each one
   grows the image a little.
 - ~~**Multi-node environments**~~: settled in phase 4, for stateless

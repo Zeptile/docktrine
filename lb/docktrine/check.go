@@ -73,6 +73,9 @@ func probe(ctx context.Context, address string, h Health) error {
 		return err
 	}
 	req.Header.Set("User-Agent", "docktrine-lb health check")
+	if h.Host != "" {
+		req.Host = h.Host
+	}
 	resp, err := checkClient.Do(req)
 	if err != nil {
 		return err
