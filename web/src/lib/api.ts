@@ -177,6 +177,14 @@ export interface LBRoute {
     idle_timeout?: string;
     starttls?: string;
     alpn?: string[];
+    // Several backends (phase 4); any of these also turns on passive
+    // checks and retries
+    health?: { path?: string; port?: number; interval?: string; timeout?: string; fall?: number; rise?: number; status?: string };
+    balance?: "round_robin" | "least_conn" | "random_two" | "first";
+    sticky?: "off" | "cookie" | "client_ip";
+    retries?: { methods?: string[]; duration?: string };
+    max_requests?: number;
+    close_if_unhealthy?: boolean;
     [k: string]: unknown;
   };
   priority: number;

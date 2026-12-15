@@ -1905,7 +1905,7 @@ awake, and its sleep raises nothing and replaces nothing.
 
 | | HTTP | TCP | UDP |
 | --- | --- | --- | --- |
-| Active | `GET <healthcheck>` with the route's first hostname as `Host`, through the node's Traefik; `status` (default 2xx) | caddy-l4's dial; a replica's node port, or `health_port` | none (a UDP dial always succeeds); `health_port` gives a TCP port to dial instead |
+| Active | `GET <healthcheck>` with the route's first hostname as `Host`, through the node's Traefik; `status` (default 2xx) | caddy-l4's dial; a replica's node port, or `health_port` (`options.health.port` on custom routes) | none in caddy-l4: its check dials with the upstream's own network, so a `udp/` backend is dialed over UDP even on another port, which always succeeds. Custom UDP routes refuse `health`; `health_port` for apps' replicas needs Docktrine or the module to dial it (step 5) |
 | Passive | custom routes: Caddy's (`fail_duration` 30s, `max_fails` 3, dial errors only); generated: none (see above) | `fail_duration` 30s, `max_fails` 1 | none |
 | Retries | dial errors always; after a request was sent, only `retries.methods` (default GET, HEAD, OPTIONS), within `duration` (5 s) every 250 ms | `try_duration` 5s: connections that never got through | none |
 | Defaults | interval 2s, timeout 2s, fall 2, rise 2 | the same | — |
@@ -1920,7 +1920,17 @@ awake, and its sleep raises nothing and replaces nothing.
   stays: it gates a replica before the gateway sees it.
 - **UDP replicas** leave the pool when Docktrine sees them gone (container
   not running, node lost), through a config load; with `health_port`, as
-  soon as the dial fails.
+  soon as Docktrine's own dial of it fails (caddy-l4 can't: see the table;
+  found in step 3).
+- **Opt-in on custom routes** (step 3): a route renders passive checks and
+  retries only once its options ask for any of `health`, `balance`,
+  `sticky`, `retries`, `max_requests` or `close_if_unhealthy`. A custom
+  route that already has several backends and none of them renders as
+  before (round robin, no checks), so upgrades change no config.
+- **A backend that failed passive checks stays out** until its failures
+  are older than `fail_duration` (30 s), even once it passes its active
+  checks again: measured in step 3, it came back about 30 s after the
+  last failed request, not after `rise` checks.
 - `close_if_unhealthy` (TCP) is an option, off by default: open
   connections to a replica that fails its checks are closed so clients
   reconnect elsewhere, instead of hanging until a timeout.
@@ -1935,9 +1945,14 @@ Per route (custom routes' `options`, an environment's `http:` or a
   `first` (failover only: the first healthy backend takes everything).
 - **Weights:** per backend on custom routes, as today. On generated routes
   all replicas weigh the same, except intermittent ones (a quarter).
+  Caddy's and caddy-l4's other policies ignore weights, so weights other
+  than 1 are refused with `balance` other than `round_robin` and with
+  `sticky: client_ip` (step 3).
 - **`sticky`:** `off` (default), `cookie` (HTTP: Caddy's `cookie` policy,
-  cookie `dt_sticky`, HMAC with a secret Docktrine keeps per route, falling
-  back to `balance`), or `client_ip` (HTTP `client_ip_hash`, which uses the
+  cookie `dt_sticky`, HMAC with one secret per install, derived from the
+  secrets box's key and filled in like certificate keys (`{docktrine.secret.sticky}`),
+  falling back to `balance`; step 3 dropped "per route": a cookie only
+  names a backend's address, and stays on its own hostname), or `client_ip` (HTTP `client_ip_hash`, which uses the
   visitor's address as [trusted](#visitors-addresses); TCP and UDP
   `ip_hash`). A sticky replica that fails its checks loses its clients to
   another, which is the point.

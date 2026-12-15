@@ -72,7 +72,7 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `registry tags <repo>` | Tags of a repository: digest, size, platforms, who pushed it, and which environments run it. |
 | `registry rm <repo>:<tag>` | Delete a tag. Asks first, and says if an environment runs it; `-y` doesn't ask. |
 | `routes [list]` | The load balancer's routes: source, hostnames and paths, backends, TLS, on or off. See [Routes](routes.md). |
-| `routes add` | Add a custom route: `--host` and `--backend` (repeatable), `--path`, `--tls`, `--disabled`, or `--file route.json` for every option (with an `id`, it replaces that route). `--dry-run` says what would change. Needs `routes.manage`. |
+| `routes add` | Add a custom route: `--host` and `--backend` (repeatable; `host:port=3` weighs 3), `--path`, `--tls`, `--disabled`, `--health PATH` (or `tcp`, with `--health-port`), `--balance`, `--sticky`, `--retry-methods`, `--max-requests`, or `--file route.json` for every option (with an `id`, it replaces that route). `--dry-run` says what would change. Needs `routes.manage`. |
 | `routes rm <id\|name>` | Delete a custom or imported route. Asks first; `-y` doesn't. `--dry-run`. |
 | `routes test <url>` | Which route a URL would hit, and why. `-X` sets the method. |
 | `routes import` | What NPM's proxy hosts would become; `--apply` creates the imported routes, switched off. |

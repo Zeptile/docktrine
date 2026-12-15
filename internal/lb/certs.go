@@ -70,6 +70,7 @@ func ParseCertificate(name, certPEM, keyPEM string) (*Certificate, error) {
 const (
 	placeholderPrefix = "{docktrine.secret."
 	dnsTokenSecret    = "dns_token"
+	stickySecret      = "sticky"
 	keySecretPrefix   = "key."
 )
 
@@ -92,6 +93,8 @@ func Fill(config []byte, certs []Certificate, s Settings) ([]byte, error) {
 		switch {
 		case name == dnsTokenSecret:
 			v = s.DNSToken
+		case name == stickySecret:
+			v = s.StickyKey
 		case strings.HasPrefix(name, keySecretPrefix):
 			id, _ := strconv.ParseInt(strings.TrimPrefix(name, keySecretPrefix), 10, 64)
 			if c := findCert(certs, id); c != nil {
@@ -279,6 +282,9 @@ func Redact(config []byte, certs []Certificate, s Settings) ([]byte, error) {
 	secrets := map[string]string{}
 	if s.DNSToken != "" {
 		secrets[s.DNSToken] = placeholder(dnsTokenSecret)
+	}
+	if s.StickyKey != "" {
+		secrets[s.StickyKey] = placeholder(stickySecret)
 	}
 	for _, c := range certs {
 		if c.KeyPEM != "" {

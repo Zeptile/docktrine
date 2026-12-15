@@ -187,6 +187,7 @@ func main() {
 	lbGateway := gateway.New(db, gateway.OptionsFromEnv(), nil, nil)
 	// Certificate keys and the DNS token are stored encrypted
 	lbGateway.SetDecrypt(box.Decrypt)
+	lbGateway.SetStickyKey(box.Fingerprint("lb sticky cookies"))
 	deployer.SetLoadBalancer(lbGateway)
 	// Docktrine's own routes, before the first reconcile renders them
 	if err := db.ReplaceLBSystemRoutes(systemRoutes(registryURL, builtin != nil)); err != nil {
