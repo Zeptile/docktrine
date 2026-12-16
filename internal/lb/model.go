@@ -57,12 +57,17 @@ type Route struct {
 	TLS        string    `json:"tls"`
 	Options    Options   `json:"options"`
 	// Breaks ties between routes that are otherwise as specific; higher wins
-	Priority      int       `json:"priority"`
-	Source        string    `json:"source"`
-	EnvironmentID *int64    `json:"environment_id,omitempty"`
-	Enabled       bool      `json:"enabled"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	Priority      int    `json:"priority"`
+	Source        string `json:"source"`
+	EnvironmentID *int64 `json:"environment_id,omitempty"`
+	// http: the backends come from the docktrine module (UpstreamList),
+	// not the config, so they change without a load. Set when rendering a
+	// generated route whose environment has more than one replica; not
+	// stored. See "Dynamic upstreams" in the design.
+	Dynamic   bool      `json:"dynamic,omitempty"`
+	Enabled   bool      `json:"enabled"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Match narrows an HTTP route beyond its hostnames.
@@ -141,6 +146,23 @@ type Options struct {
 	StartTLS string `json:"starttls,omitempty"`
 	// tcp with TLS termination: the protocols offered, e.g. ["postgresql"]
 	ALPN []string `json:"alpn,omitempty"`
+
+	// Phase 4, for routes with several backends (see policy.go). Any of
+	// them also turns on passive checks and retries.
+
+	// Active checks of each backend (not udp)
+	Health *Health `json:"health,omitempty"`
+	// round_robin (default), least_conn, random_two or first
+	Balance string `json:"balance,omitempty"`
+	// off (default), cookie (http) or client_ip
+	Sticky string `json:"sticky,omitempty"`
+	// Which requests are tried again on another backend (not udp)
+	Retries *Retries `json:"retries,omitempty"`
+	// http: most requests in flight to each backend; 0 is no limit
+	MaxRequests int `json:"max_requests,omitempty"`
+	// tcp with health checks: close open connections to a backend that
+	// fails them
+	CloseIfUnhealthy bool `json:"close_if_unhealthy,omitempty"`
 }
 
 // PROXY protocol versions for tcp and udp routes.
@@ -300,6 +322,9 @@ type Settings struct {
 	// Not stored: when every ACME CA fails, issue a self-signed
 	// certificate, so safe mode always serves something
 	SelfSignedFallback bool `json:"-"`
+	// Not stored: the secret sticky cookies are signed with, derived from
+	// the secrets box's key
+	StickyKey string `json:"-"`
 	// Not stored: gateway ports something else holds ("tcp/5432", see
 	// PortKey); their tcp and udp routes are left out of the render, so
 	// the rest of the config still loads

@@ -203,8 +203,8 @@ Leave it a day before the next port.
 
 - **Path A on a node that reboots:** a container bound to the node's
   private address fails to start if Docker starts it before WireGuard is
-  up, and Docker doesn't retry. After a node reboot, check its routes'
-  ports from outside, and `docker start` the container (or redeploy).
+  up, and Docker doesn't retry. Since phase 4 Docktrine starts it once the
+  node is back on the network; check its routes' ports from outside anyway.
 - Ports that only other containers use: stop publishing them (a separate
   change to each app, with the user).
 - `ufw status` doesn't list the gateway's routes: they're in Docktrine's

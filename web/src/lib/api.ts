@@ -141,6 +141,14 @@ export interface Spec {
   volumes?: string[];
   command?: string[];
   healthcheck?: string;
+  // Keys from docktrine.yaml the form doesn't show, kept as they are
+  nodes?: string[];
+  replicas?: number;
+  placement?: unknown;
+  health?: unknown;
+  drain?: string;
+  http?: unknown;
+  routes?: unknown[];
   preview?: boolean;
   branch?: string;
   ttl?: string;
@@ -177,6 +185,14 @@ export interface LBRoute {
     idle_timeout?: string;
     starttls?: string;
     alpn?: string[];
+    // Several backends (phase 4); any of these also turns on passive
+    // checks and retries
+    health?: { path?: string; port?: number; interval?: string; timeout?: string; fall?: number; rise?: number; status?: string };
+    balance?: "round_robin" | "least_conn" | "random_two" | "first";
+    sticky?: "off" | "cookie" | "client_ip";
+    retries?: { methods?: string[]; duration?: string };
+    max_requests?: number;
+    close_if_unhealthy?: boolean;
     [k: string]: unknown;
   };
   priority: number;
@@ -572,8 +588,46 @@ export interface Environment {
     volumes?: string[];
     at: string;
   };
+  // Replicas wanted, and where they run (one per node)
+  replicas?: number;
+  replica_list?: Replica[];
   created_at: string;
   updated_at: string;
+}
+
+export interface Replica {
+  ordinal: number;
+  server: string;
+  // pending, starting, running, draining, stopping, stopped, failed, lost
+  state: string;
+  // The gateway's checks: unknown, healthy or unhealthy
+  health: string;
+  health_at?: string;
+  deployment_id?: number;
+  pinned: boolean;
+  // On an intermittent node, on top of the count
+  extra?: boolean;
+  // Its node on the WireGuard network: up, stale, down, asleep
+  node_status?: string;
+  // Since when its node is lost
+  lost_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// Where a scale puts each replica, and which stop
+export interface ScaleResult {
+  schedule: {
+    replicas: { ordinal: number; server: string; pinned: boolean; extra?: boolean; new: boolean }[];
+    remove: { ordinal: number; server: string }[];
+    // On nodes that are lost or asleep: removed, or updated, once they're back
+    lost?: { ordinal: number; server: string }[];
+    waiting?: { ordinal: number; server: string }[];
+    candidates: string[];
+    skipped?: Record<string, string>;
+  };
+  deployment?: Deployment;
+  dry_run: boolean;
 }
 
 // What destroying an environment did. Purging keeps volumes the
@@ -1520,6 +1574,19 @@ export const api = {
           ? JSON.stringify({ deployment_id: deploymentId })
           : undefined,
       }),
+
+    // Redeploys the running spec as this many replicas, one per node
+    scale: (
+      app: string,
+      env: string,
+      replicas: number,
+      dryRun = false,
+      nodes?: string[]
+    ): Promise<ScaleResult> =>
+      request(
+        `/apps/${enc(app)}/${enc(env)}/scale${dryRun ? "?dry_run=true" : ""}`,
+        json("POST", nodes ? { replicas, nodes } : { replicas })
+      ),
 
     // Deploys the running spec at the newest commit and images
     update: (app: string, env: string): Promise<Deployment> =>

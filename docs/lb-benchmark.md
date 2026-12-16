@@ -108,6 +108,50 @@ that opens thousands of short connections a second (a busy DNS over TCP, a
 connection-per-request API) is better left on a published port, or given
 more cores.
 
+## Replicas
+
+Requests through a rolling deploy, a rollback and a node that dies, for an
+app with [three replicas](manifest.md#replicas), measured on 2026-12-15 on
+the same machine with [`lb/bench/failover.sh`](../lb/bench/failover.sh). A
+gateway installed by the installer and three nodes joined over WireGuard,
+each a `docker:dind` container (the gateway on CPUs 2-3, the nodes sharing
+4-7). The app is nginx, going from `1.27-alpine` to `alpine` and back. The
+client runs outside the gateway's Docker (CPUs 8-9), sends GETs over HTTPS
+as fast as it can, and counts anything but a 200 as failed.
+
+| | New connection per request, 4 clients | | Kept alive, 16 clients | |
+| --- | --- | --- | --- | --- |
+| **Phase** | **Requests a second** | **Failed** | **Requests a second** | **Failed** |
+| Steady, 3 replicas | 1,564 / 1,643 | 0 | 17,048 | 0 |
+| Rolling deploy (30 s) | 2,339 / 2,354 | 0 | 13,927 | 0 |
+| Rollback (30 s) | 2,354 / 2,379 | 0 | 13,790 | 0 |
+| A node killed, first 15 s | 1,683 / 1,810 | 0 | 17,426 | 0 |
+| Node gone, 2 replicas | 1,655 / 1,644 | 0 | 17,535 | 0 |
+| Node starts again | 2,368 / 2,320 | 0 | 13,607 | 0 |
+| **The whole run** | **421,341 / 395,950 requests** | **0** | **3,248,738 requests** | **0** |
+
+(Two runs with new connections, one kept alive.)
+
+- **Latency:** p99 5 to 6 ms with new connections and 3 to 4 ms kept alive,
+  in every phase. The one mark a dead node leaves is the slowest request:
+  about 0.26 s, a connection to it that failed and was tried on another
+  replica after Caddy's 250 ms.
+- **Don't read the rates as capacity.** Everything shares one laptop, so a
+  third replica adds no CPU. With 4 clients the load is light enough for
+  the CPUs to clock down, which is why the busier phases are *faster*; kept
+  alive, the deploy's own work costs a fifth.
+- **These are GETs.** A POST that had already reached the dead node would
+  have failed: it isn't safe to send twice.
+
+**What does fail requests**, from the same day's rehearsals at 200 requests
+a second with new connections:
+
+| What | Failed |
+| --- | --- |
+| A container stopped by hand while its node stays up | 9 of 14,480, in the first seconds: the node's ingress answers 502 or 504 until the checks catch it |
+| The load balancer loading a config (an environment going from one replica to several, or back) | 0 to 4, at that instant |
+| Upgrading Docktrine (the gateway's load balancer restarts) | 40: about 0.2 s of refused connections |
+
 ## Running it
 
 ```sh
@@ -131,3 +175,18 @@ It needs Docker, Go, jq and `ss`, and about two minutes. It uses host
 ports 17000, 17001, 19000 and 19001 (`ECHO_PORT`, `SINK_PORT`) and creates
 containers, volumes and a network named `lb-bench-l4-*`. `bench serve`,
 `bench l4` and `bench tcp` are its Go half.
+
+```sh
+docker build --build-arg VERSION=v0.2.99 -t ghcr.io/zeptile/docktrine:v0.2.99 .
+docker build -t ghcr.io/zeptile/docktrine-lb:v0.2.99 lb
+docker build -t ghcr.io/zeptile/docktrine-wg:v0.2.99 -f wg/Dockerfile .
+docker pull nginx:1.27-alpine && docker pull nginx:alpine
+lb/bench/failover.sh up                    # a gateway and three nodes, 2 minutes
+lb/bench/failover.sh run                   # 4 minutes
+KEEP=1 CLIENTS=16 lb/bench/failover.sh run
+lb/bench/failover.sh down
+```
+
+It needs Docker, Go, jq, openssl and WireGuard in the kernel. Any tag will
+do (`TAG`), as long as no release has it. Everything is named `lb-drill-*`;
+`bench load` is its Go half.

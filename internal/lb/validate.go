@@ -133,10 +133,16 @@ func Validate(r *Route) error {
 		if len(r.Backends) > 0 {
 			return fmt.Errorf("a route that redirects has no backends")
 		}
+		if r.Options.Balancing() {
+			return fmt.Errorf("a route that redirects has no health checks or balancing options")
+		}
 	} else if len(r.Backends) == 0 {
 		return fmt.Errorf("a route needs at least one backend")
 	}
-	return validateBackends(r.Backends)
+	if err := validateBackends(r.Backends); err != nil {
+		return err
+	}
+	return validatePolicy(r.Kind, &r.Options, r.Backends)
 }
 
 func validateHostnames(hosts []string) error {
@@ -221,7 +227,7 @@ func validateL4(r *Route) error {
 	if o.WebSockets != nil || o.MaxBodySize != 0 || o.ResponseTimeout != 0 || o.H2C || o.HSTS != nil ||
 		o.Compression != nil || len(o.RequestHeaders) > 0 || len(o.ResponseHeaders) > 0 || o.Redirect != nil ||
 		len(o.BasicAuth) > 0 || o.RateLimit != nil {
-		return fmt.Errorf("a %s route takes only proxy_protocol, idle_timeout, starttls, alpn, allow_ips and deny_ips", k)
+		return fmt.Errorf("a %s route takes only proxy_protocol, idle_timeout, starttls, alpn, allow_ips, deny_ips and the balancing options", k)
 	}
 	for _, list := range [][]string{o.AllowIPs, o.DenyIPs} {
 		for _, s := range list {
@@ -272,7 +278,10 @@ func validateL4(r *Route) error {
 	if len(r.Backends) == 0 {
 		return fmt.Errorf("a route needs at least one backend")
 	}
-	return validateBackends(r.Backends)
+	if err := validateBackends(r.Backends); err != nil {
+		return err
+	}
+	return validatePolicy(k, o, r.Backends)
 }
 
 // Reserved is what the gateway's ports are already used for, besides what

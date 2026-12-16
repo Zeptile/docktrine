@@ -6,6 +6,7 @@ import (
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/wgnet/hub"
@@ -117,7 +118,9 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // @Summary Open alerts, and recently resolved ones with resolved=true
 // @Description The load balancer's alerts (certificates, the instance,
 // @Description pending routes) need routes.manage, and the WireGuard
-// @Description network's (network-member, network-hub) network.view.
+// @Description network's (network-member, network-hub) network.view. Replicas'
+// @Description (replica-down, replicas-short, replica-replace-failed) are shown
+// @Description to whoever sees the environment.
 // @Tags alerts
 // @Produce json
 // @Param resolved query bool false "Include resolved alerts"
@@ -131,7 +134,19 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 	p := middleware.GetPrincipal(c)
 	lbAlerts, networkAlerts := p.CanGlobally(access.RoutesManage), p.CanGlobally(access.NetworkView)
 	out := []database.Alert{}
+	servers := map[string]string{}
+	if envs, err := h.db.ListEnvironments(); err == nil {
+		for _, e := range envs {
+			servers[e.App+"/"+e.Name] = e.Server
+		}
+	}
 	for _, a := range alerts {
+		if app, env, ok := deploy.AlertEnvironment(a.Kind, a.Subject); ok {
+			if p.Can(access.AppsView, access.Resource{App: app, Env: env, Server: servers[app+"/"+env]}) {
+				out = append(out, a)
+			}
+			continue
+		}
 		if isLBAlert(a.Kind) && !lbAlerts || isNetworkAlert(a.Kind) && !networkAlerts {
 			continue
 		}

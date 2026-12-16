@@ -46,6 +46,9 @@ type routing struct {
 	log          *deployLog
 	// The deploy's tcp and udp routes (planAppRoutes)
 	l4 []lb.Route
+	// A replicated deploy: every replica's node, by ordinal (server is
+	// the first). nil for one replica.
+	servers []*database.Server
 }
 
 // LoadBalancer is the gateway's load balancer (gateway.Manager), as
@@ -236,18 +239,31 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 		})
 	}
 	if len(hosts) > 0 {
-		if r.server.IngressHost == "" || r.server.IngressPort == 0 {
-			return nil, fmt.Errorf("node %s has no ingress_host/ingress_port for the load balancer to forward to", r.server.Name)
+		nodes := r.servers
+		if nodes == nil {
+			nodes = []*database.Server{r.server}
 		}
-		route := lb.GeneratedRoute(r.env.App, r.env.Name, r.env.ID, hosts,
-			net.JoinHostPort(r.server.IngressHost, strconv.Itoa(r.server.IngressPort)))
+		var backends []lb.Backend
+		for _, s := range nodes {
+			if s.IngressHost == "" || s.IngressPort == 0 {
+				return nil, fmt.Errorf("node %s has no ingress_host/ingress_port for the load balancer to forward to", s.Name)
+			}
+			backends = append(backends, lb.Backend{Address: net.JoinHostPort(s.IngressHost, strconv.Itoa(s.IngressPort))})
+		}
+		route := lb.GeneratedRoute(r.env.App, r.env.Name, r.env.ID, hosts, backends[0].Address)
+		route.Backends = backends
 		opts, err := httpOptions(r.spec.HTTP)
 		if err != nil {
 			return nil, err
 		}
+		if r.servers != nil && r.spec.ReplicaKeys().Replicated() {
+			if err := replicaOptions(&opts, r.spec); err != nil {
+				return nil, err
+			}
+		}
 		route.Options = opts
 		if err := l.d.denyList().CheckBackends(ctx, *route); err != nil {
-			return nil, fmt.Errorf("node %s's ingress: %w", r.server.Name, err)
+			return nil, fmt.Errorf("the nodes' ingress: %w", err)
 		}
 		routes = []lb.Route{*route}
 	}

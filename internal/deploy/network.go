@@ -16,6 +16,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/errdefs"
 )
 
@@ -143,29 +144,56 @@ func (d *Deployer) GetIngressBinding(ctx context.Context, s *database.Server) (*
 
 // StartIngress starts the node's ingress when it's there but failed to start: one
 // bound to the node's private address fails to start at boot when Docker
-// starts it before wg0 is up, and Docker doesn't try again.
-func (d *Deployer) StartIngress(ctx context.Context, s *database.Server) (bool, error) {
+// starts it before wg0 is up, and Docker doesn't try again. The same goes
+// for apps with tcp and udp routes, whose node ports are on that address.
+// It returns the names of what it started.
+func (d *Deployer) StartIngress(ctx context.Context, s *database.Server) ([]string, error) {
 	cli, err := connect(s)
 	if err != nil {
-		return false, err
+		return nil, err
 	}
 	defer cli.Close()
-	c, err := cli.ContainerInspect(ctx, IngressContainer)
-	if errdefs.IsNotFound(err) {
-		return false, nil
+	started := []string{}
+	start := func(id string, failed func(string) bool) error {
+		c, err := cli.ContainerInspect(ctx, id)
+		if errdefs.IsNotFound(err) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		// Only one whose start failed (State.Error, e.g. "cannot assign
+		// requested address"): one stopped on purpose stays stopped
+		if c.State == nil || c.State.Running || c.State.Restarting || c.State.Paused || !failed(c.State.Error) {
+			return nil
+		}
+		if err := cli.ContainerStart(ctx, c.ID, container.StartOptions{}); err != nil {
+			return err
+		}
+		started = append(started, strings.TrimPrefix(c.Name, "/"))
+		return nil
 	}
+	if err := start(IngressContainer, func(e string) bool { return e != "" }); err != nil {
+		return started, err
+	}
+	apps, err := cli.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(
+		filters.Arg("label", LabelApp), filters.Arg("status", "exited"), filters.Arg("status", "created"))})
 	if err != nil {
-		return false, err
+		return started, err
 	}
-	// Only one whose start failed (State.Error, e.g. "cannot assign
-	// requested address"): one stopped on purpose stays stopped
-	if c.State == nil || c.State.Running || c.State.Restarting || c.State.Paused || c.State.Error == "" {
-		return false, nil
+	var failed []error
+	for _, c := range apps {
+		if err := start(c.ID, unbound); err != nil {
+			failed = append(failed, err)
+		}
 	}
-	if err := cli.ContainerStart(ctx, c.ID, container.StartOptions{}); err != nil {
-		return false, err
-	}
-	return true, nil
+	return started, errors.Join(failed...)
+}
+
+// unbound says whether a container's start failed because the address of
+// its ports wasn't there yet.
+func unbound(startError string) bool {
+	return strings.Contains(startError, "cannot assign requested address")
 }
 
 // RerouteIngress points every generated route whose backend is from (a

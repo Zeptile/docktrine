@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -80,6 +81,10 @@ type Deployer struct {
 	nodeFirewall NodeFirewall
 
 	updates *updateState
+	// Dynamic routes' backends that drain, from the replica rows
+	// (PrepareRoutes)
+	drainMu   sync.Mutex
+	drainKeys map[string]bool
 	// What each environment is busy with besides deploying, such as a
 	// backup or a restore, by <app>-<env>
 	ops map[string]string
@@ -107,36 +112,107 @@ func (d *Deployer) Start(spec *manifest.Spec, createdBy string, hostAccess bool)
 	return d.start(spec, createdBy, startOptions{hostAccess: hostAccess})
 }
 
+// StartAs is Start with what whoever deploys may do on each node.
+func (d *Deployer) StartAs(spec *manifest.Spec, createdBy string, by Access) (*database.Deployment, error) {
+	return d.start(spec, createdBy, startOptions{by: by})
+}
+
+// Access is what whoever deploys an environment may do on a node, by the
+// node's name. A nil func allows every node.
+type Access struct {
+	// Deploy it there
+	Deploy func(server string) bool
+	// Use host access there (apps.deploy_host)
+	Host func(server string) bool
+}
+
+// environmentReplicas are an existing environment's replicas; none for a
+// new one.
+func (d *Deployer) environmentReplicas(app, env string) ([]database.Replica, error) {
+	e, err := d.db.GetEnvironment(app, env)
+	if err != nil || e == nil {
+		return nil, err
+	}
+	return d.db.ListReplicas(e.ID)
+}
+
 type startOptions struct {
 	// The deployer may use host access
 	hostAccess bool
 	// Redeploying what a restored backup was taken with: the data is
 	// already what the deployment expects
 	skipBackup bool
+	// What they may do on each node, when that decides hostAccess and
+	// where replicas go
+	by Access
+	// Where a replicated deploy's replicas go; nil for one replica
+	schedule *Schedule
 }
 
 func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOptions) (*database.Deployment, error) {
 	if err := spec.Validate(); err != nil {
 		return nil, err
 	}
-	if _, err := d.db.ResolveServer(spec.Node); err != nil {
+	if err := d.checkReplicated(spec); err != nil {
 		return nil, err
 	}
-	if reasons := specHostAccess(spec); len(reasons) > 0 && !opts.hostAccess {
-		return nil, hostAccessError(reasons)
+	// Held while scheduling too, so two deploys don't place replicas from
+	// the same rows
+	d.mu.Lock()
+	defer d.mu.Unlock()
+
+	// Several replicas, or scaling back to one, go through the scheduler
+	existing, err := d.environmentReplicas(spec.App, spec.Environment)
+	if err != nil {
+		return nil, err
+	}
+	envSpec := spec
+	if replicated(spec, existing) {
+		sched, err := d.schedule(spec, existing, opts.by.Deploy)
+		if err != nil {
+			return nil, err
+		}
+		opts.schedule = sched
+		if opts.by.Host != nil {
+			opts.hostAccess = true
+			for _, p := range sched.Replicas {
+				opts.hostAccess = opts.hostAccess && opts.by.Host(p.Server)
+			}
+		}
+		// The environment's server stays where replica 1 runs
+		upsert := *spec
+		upsert.Node = sched.Replicas[0].Server
+		if e, err := d.db.GetEnvironment(spec.App, spec.Environment); err == nil && e != nil {
+			upsert.Node = e.Server
+		}
+		envSpec = &upsert
+	} else {
+		server, err := d.db.ResolveServer(spec.Node)
+		if err != nil {
+			return nil, err
+		}
+		if opts.by.Host != nil {
+			opts.hostAccess = opts.by.Host(server.Name)
+		}
+	}
+	if reasons := specHostAccess(spec); len(reasons) > 0 {
+		if !opts.hostAccess {
+			return nil, hostAccessError(reasons)
+		}
+		if opts.schedule != nil && opts.by.Host != nil {
+			// Lost replicas only move where they may use host access too
+			opts.schedule.allowed = slices.DeleteFunc(opts.schedule.allowed, func(s string) bool { return !opts.by.Host(s) })
+		}
 	}
 	if err := d.projectFree(spec); err != nil {
 		return nil, err
 	}
 
-	d.mu.Lock()
-	defer d.mu.Unlock()
-
 	if busy := d.ops[spec.App+"-"+spec.Environment]; busy != "" {
 		return nil, fmt.Errorf("%s/%s can't deploy now: %s", spec.App, spec.Environment, busy)
 	}
 
-	env, err := d.db.UpsertEnvironment(spec)
+	env, err := d.db.UpsertEnvironment(envSpec)
 	if err != nil {
 		return nil, err
 	}
@@ -159,7 +235,7 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 
 // Rollback redeploys the spec of an earlier deployment, by default the last
 // successful one before the current deployment.
-func (d *Deployer) Rollback(env *database.Environment, toID int64, createdBy string, hostAccess bool) (*database.Deployment, error) {
+func (d *Deployer) Rollback(env *database.Environment, toID int64, createdBy string, by Access) (*database.Deployment, error) {
 	var target *database.Deployment
 
 	if toID != 0 {
@@ -189,7 +265,7 @@ func (d *Deployer) Rollback(env *database.Environment, toID int64, createdBy str
 		}
 	}
 
-	return d.Start(target.Spec, createdBy+fmt.Sprintf(" (rollback to #%d)", target.ID), hostAccess)
+	return d.StartAs(target.Spec, createdBy+fmt.Sprintf(" (rollback to #%d)", target.ID), by)
 }
 
 type deployLog struct {
@@ -224,6 +300,26 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 
 	if err := d.db.SetDeploymentStatus(dep.ID, database.DeploymentRunning, ""); err != nil {
 		logger.Error(err, "Failed to update deployment status")
+	}
+
+	if opts.schedule != nil {
+		each := deployTimeout
+		if spec.Setup != nil {
+			each = setupDeployTimeout
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), each*time.Duration(len(opts.schedule.Replicas)+len(opts.schedule.Remove)))
+		defer cancel()
+		message, err := d.runReplicas(ctx, env, dep, opts, log)
+		if err != nil {
+			fail(err)
+			return
+		}
+		log.Printf("Deployment succeeded")
+		if err := d.db.SetDeploymentStatus(dep.ID, database.DeploymentSucceeded, message); err != nil {
+			logger.Error(err, "Failed to update deployment status")
+		}
+		go d.checkAfterDeploy(spec.App, spec.Environment)
+		return
 	}
 
 	server, err := d.db.ResolveServer(spec.Node)
@@ -499,6 +595,10 @@ func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool)
 		return nil, fmt.Errorf("%s/%s can't be destroyed now: %s", env.App, env.Name, busy)
 	}
 
+	if err := d.reachReplicas(env); err != nil {
+		return nil, err
+	}
+
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	defer cancel()
 
@@ -519,6 +619,9 @@ func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool)
 
 	// Routes first, so nothing routes to containers that are gone
 	if err := d.removeRoutes(ctx, env); err != nil {
+		return nil, err
+	}
+	if err := d.removeReplicas(ctx, env, purge); err != nil {
 		return nil, err
 	}
 	purged, err := d.removeWorkload(ctx, server, workloadOf(env), purge, stackFiles)

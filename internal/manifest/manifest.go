@@ -43,7 +43,14 @@ type Expose struct {
 }
 
 type Environment struct {
-	Node        string            `yaml:"node"`
+	Node string `yaml:"node,omitempty"`
+	// Pinned nodes, one replica each; node: n1 is nodes: [n1]
+	Nodes []string `yaml:"nodes,omitempty"`
+	// How many replicas, on as many nodes; the length of nodes, or 1
+	Replicas    int               `yaml:"replicas,omitempty"`
+	Placement   *Placement        `yaml:"placement,omitempty"`
+	Health      *HealthOptions    `yaml:"health,omitempty"`
+	Drain       string            `yaml:"drain,omitempty"`
 	Hostnames   []string          `yaml:"hostnames,omitempty"`
 	Port        int               `yaml:"port,omitempty"`
 	Publish     []string          `yaml:"publish,omitempty"`
@@ -166,16 +173,25 @@ const OriginUI = "ui"
 
 // Spec is one environment of a manifest, fully resolved and ready to deploy.
 type Spec struct {
-	App         string     `json:"app"`
-	Environment string     `json:"environment"`
-	Node        string     `json:"node"`
-	Image       string     `json:"image,omitempty"`
-	Compose     string     `json:"compose,omitempty"`
-	Source      *GitSource `json:"source,omitempty"`
-	Setup       *Setup     `json:"setup,omitempty"`
-	Expose      *Expose    `json:"expose,omitempty"`
-	Hostnames   []string   `json:"hostnames,omitempty"`
-	Port        int        `json:"port,omitempty"`
+	App         string `json:"app"`
+	Environment string `json:"environment"`
+	// The first pinned node
+	Node string `json:"node"`
+	// Every pinned node, Node first; empty with a single node:
+	Nodes []string `json:"nodes,omitempty"`
+	// Replicas wanted; 0 means one per pinned node, or 1
+	Replicas  int            `json:"replicas,omitempty"`
+	Placement *Placement     `json:"placement,omitempty"`
+	Health    *HealthOptions `json:"health,omitempty"`
+	// How long a replica drains before it stops, e.g. 10s
+	Drain     string     `json:"drain,omitempty"`
+	Image     string     `json:"image,omitempty"`
+	Compose   string     `json:"compose,omitempty"`
+	Source    *GitSource `json:"source,omitempty"`
+	Setup     *Setup     `json:"setup,omitempty"`
+	Expose    *Expose    `json:"expose,omitempty"`
+	Hostnames []string   `json:"hostnames,omitempty"`
+	Port      int        `json:"port,omitempty"`
 	// Ports published on the node itself, as [address:]hostPort:containerPort[/udp];
 	// for compose apps, on the exposed service
 	Publish []string `json:"publish,omitempty"`
@@ -248,8 +264,21 @@ func (m *Manifest) Validate() error {
 		if !namePattern.MatchString(name) {
 			return fmt.Errorf("environments.%s: name must be lowercase letters, digits and dashes", name)
 		}
-		if env.Node == "" {
+		keys := env.replicaKeys()
+		if name == PreviewEnvironment {
+			// Previews run one replica, on node
+			keys = ReplicaKeys{Node: env.Node, Health: env.Health, Drain: env.Drain}
+		}
+		if env.Node == "" && len(keys.Nodes) == 0 && keys.Wanted() <= 1 {
 			return fmt.Errorf("environments.%s.node is required", name)
+		}
+		if err := keys.validate(false); err != nil {
+			return fmt.Errorf("environments.%s.%w", name, err)
+		}
+		if err := (replicated{keys: keys, volumes: env.Volumes, backup: env.Backup != nil,
+			publish: len(env.Publish) > 0, hostnames: len(env.Hostnames) > 0,
+			healthcheck: env.Healthcheck}).refuse(); err != nil {
+			return fmt.Errorf("environments.%s.%w", name, err)
 		}
 		if len(env.Hostnames) > 0 && env.Port == 0 && m.Compose == "" {
 			return fmt.Errorf("environments.%s.port is required when hostnames are set", name)
@@ -310,6 +339,17 @@ func (m *Manifest) Validate() error {
 	return nil
 }
 
+func (e Environment) replicaKeys() ReplicaKeys {
+	return ReplicaKeys{Node: e.Node, Nodes: e.Nodes, Replicas: e.Replicas,
+		Placement: e.Placement, Health: e.Health, Drain: e.Drain}
+}
+
+// ReplicaKeys are the spec's keys about replicas.
+func (s *Spec) ReplicaKeys() ReplicaKeys {
+	return ReplicaKeys{Node: s.Node, Nodes: s.Nodes, Replicas: s.Replicas,
+		Placement: s.Placement, Health: s.Health, Drain: s.Drain}
+}
+
 // EnvironmentNames returns the regular (non-preview) environments, sorted.
 func (m *Manifest) EnvironmentNames() []string {
 	names := []string{}
@@ -335,6 +375,11 @@ func (m *Manifest) Resolve(envName, branch, image string) (*Spec, error) {
 		App:         m.App,
 		Environment: envName,
 		Node:        env.Node,
+		Nodes:       env.Nodes,
+		Replicas:    env.Replicas,
+		Placement:   env.Placement,
+		Health:      env.Health,
+		Drain:       env.Drain,
 		Expose:      m.Expose,
 		Hostnames:   env.Hostnames,
 		Port:        env.Port,
@@ -355,11 +400,19 @@ func (m *Manifest) Resolve(envName, branch, image string) (*Spec, error) {
 			return nil, fmt.Errorf("reading compose file: %w", err)
 		}
 		spec.Compose = string(data)
+		if !spec.Preview && envName != PreviewEnvironment {
+			if err := (replicated{keys: env.replicaKeys(), compose: spec.Compose}).refuse(); err != nil {
+				return nil, fmt.Errorf("environments.%s.%w", envName, err)
+			}
+		}
 		if m.Expose != nil {
 			spec.Port = m.Expose.Port
 		}
 	} else {
 		spec.Image = image
+	}
+	if len(spec.Nodes) > 0 {
+		spec.Node = spec.Nodes[0]
 	}
 
 	if envName == PreviewEnvironment {
@@ -369,6 +422,8 @@ func (m *Manifest) Resolve(envName, branch, image string) (*Spec, error) {
 		}
 		spec.Environment = "preview-" + slug
 		spec.Preview = true
+		// One replica, on node
+		spec.Nodes, spec.Replicas, spec.Placement = nil, 0, nil
 		spec.Branch = branch
 		spec.TTL = env.TTL
 		spec.Hostnames = nil
@@ -425,6 +480,18 @@ func (s *Spec) Validate() error {
 		if err := s.Backup.Validate(); err != nil {
 			return err
 		}
+	}
+	keys := s.ReplicaKeys()
+	if s.Preview && (len(s.Nodes) > 0 || s.Replicas > 1) {
+		return fmt.Errorf("previews run one replica, on node")
+	}
+	if err := keys.validate(true); err != nil {
+		return err
+	}
+	if err := (replicated{keys: keys, volumes: s.Volumes, compose: s.Compose, backup: s.Backup != nil,
+		publish: len(s.Publish) > 0, hostnames: len(s.Hostnames) > 0,
+		healthcheck: s.Healthcheck}).refuse(); err != nil {
+		return err
 	}
 	if s.Port < 0 || s.Port > 65535 {
 		return fmt.Errorf("invalid port %d", s.Port)
@@ -485,6 +552,8 @@ type TemplateOptions struct {
 	Node        string
 	// Secrets are variables the compose file uses without a default
 	Secrets []string
+	// KeepsData says the compose file has volumes, so it can't run replicas
+	KeepsData bool
 	// Domain hostnames go under, e.g. dev.example.com
 	Domain string
 }
@@ -537,6 +606,10 @@ environments:
 `, o.Node, o.App)
 	if o.Compose == "" {
 		fmt.Fprintf(&b, "  #   port: %d\n", o.Port)
+	}
+	if !o.KeepsData {
+		b.WriteString("  #   replicas: 2              # one per node; only without volumes, and with a healthcheck\n")
+		b.WriteString("  #   healthcheck: /healthz\n")
 	}
 	fmt.Fprintf(&b, `
   # A temporary environment per git branch: docktrine deploy preview

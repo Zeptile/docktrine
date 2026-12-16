@@ -10,6 +10,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/gofiber/fiber/v2"
 )
@@ -177,6 +178,65 @@ func (h *Handler) UpdateServer(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.JSON(updated)
+}
+
+type labelsRequest struct {
+	// Replaces every label when given
+	Labels map[string]string `json:"labels"`
+	// Otherwise these are added or changed, and these removed
+	Set    map[string]string `json:"set"`
+	Remove []string          `json:"remove"`
+}
+
+// SetServerLabels godoc
+// @Summary Set a node's labels
+// @Description Labels place replicas: an environment's placement.labels only schedules onto nodes that have them. Give labels to replace them all, or set and remove to change some. With dry_run, nothing changes.
+// @Tags nodes
+// @Accept json
+// @Produce json
+// @Param name path string true "Node name"
+// @Param dry_run query bool false "Only say what would change"
+// @Param body body labelsRequest true "Labels"
+// @Success 200 {object} interface{}
+// @Router /nodes/{name}/labels [put]
+func (h *Handler) SetServerLabels(c *fiber.Ctx) error {
+	server, err := h.db.GetServerByName(c.Params("name"))
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if server == nil {
+		return c.Status(404).JSON(fiber.Map{"error": "node not found"})
+	}
+	var req labelsRequest
+	if err := c.BodyParser(&req); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
+	}
+	labels := map[string]string{}
+	if req.Labels != nil {
+		labels = req.Labels
+	} else {
+		for k, v := range server.Labels {
+			labels[k] = v
+		}
+		for _, k := range req.Remove {
+			delete(labels, k)
+		}
+		for k, v := range req.Set {
+			labels[k] = v
+		}
+	}
+	if err := manifest.ValidateLabels(labels); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	result := fiber.Map{"node": server.Name, "before": server.Labels, "labels": labels}
+	if c.QueryBool("dry_run") {
+		result["dry_run"] = true
+		return c.JSON(result)
+	}
+	if err := h.db.SetServerLabels(server.Name, labels); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(result)
 }
 
 // InstallIngress godoc

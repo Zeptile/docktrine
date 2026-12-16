@@ -187,7 +187,13 @@ func main() {
 	lbGateway := gateway.New(db, gateway.OptionsFromEnv(), nil, nil)
 	// Certificate keys and the DNS token are stored encrypted
 	lbGateway.SetDecrypt(box.Decrypt)
+	lbGateway.SetStickyKey(box.Fingerprint("lb sticky cookies"))
 	deployer.SetLoadBalancer(lbGateway)
+	// Replicated environments' routes take their backends from the
+	// replica rows, and the gateway's checks go back into them
+	lbGateway.SetRoutes(deployer.PrepareRoutes)
+	lbGateway.SetDraining(deployer.DrainingBackends)
+	lbGateway.SetUpstreamsHook(deployer.RecordUpstreams)
 	// Docktrine's own routes, before the first reconcile renders them
 	if err := db.ReplaceLBSystemRoutes(systemRoutes(registryURL, builtin != nil)); err != nil {
 		logger.Warn("Load balancer: system routes: " + err.Error())
@@ -210,6 +216,9 @@ func main() {
 	// runs for them alone when the network is off
 	lbGateway.SetFirewall(wgHub)
 	go lbGateway.Run(context.Background())
+	// Replaces the replicas of nodes that are lost, and puts them back in
+	// order when the nodes return
+	deployer.StartKeeper(context.Background(), deploy.KeeperOptionsFromEnv())
 
 	// Docktrine's own member (.2): userspace WireGuard in this process, no
 	// privileges. ssh reaches nodes on the network through it with
@@ -399,6 +408,7 @@ func main() {
 		nodes.Put("/:name", act("server.update", "server"), onServer(access.ServersManage), handler.UpdateServer)
 		nodes.Delete("/:name", act("server.delete", "server"), onServer(access.ServersManage), handler.DeleteServer)
 		nodes.Get("/:name/health", handler.ServerVisible, handler.ServerHealth)
+		nodes.Put("/:name/labels", act("server.labels", "server"), onServer(access.ServersManage), handler.SetServerLabels)
 		nodes.Post("/:name/ingress", act("server.ingress_install", "server"), onServer(access.ServersManage), handler.InstallIngress)
 		nodes.Post("/:name/prune", act("server.prune", "server"), onServer(access.ServersManage), handler.PruneServer)
 		nodes.Get("/:name/shell", onServer(access.ServersShell), handler.ShellUpgrade, handler.NodeShell())
@@ -501,6 +511,7 @@ func main() {
 	apps.Delete("/:app/:env", act("env.destroy", "env"), onEnv(access.AppsDestroy), handler.DestroyEnvironment)
 	apps.Get("/:app/:env/logs", onEnv(access.AppsView), handler.GetAppLogs)
 	apps.Post("/:app/:env/rollback", act("env.rollback", "env"), onEnv(access.AppsDeploy), handler.RollbackEnvironment)
+	apps.Post("/:app/:env/scale", act("env.scale", "env"), onEnv(access.AppsDeploy), handler.ScaleEnvironment)
 	// Checking reaches registries and forges, so it takes the same
 	// permission as the update it leads to
 	apps.Post("/:app/:env/update", act("env.update", "env"), onEnv(access.AppsDeploy), handler.UpdateEnvironment)

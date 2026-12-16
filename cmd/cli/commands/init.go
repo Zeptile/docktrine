@@ -100,6 +100,7 @@ func detectSource(o *manifest.TemplateOptions, found *[]string) error {
 		s := pickExposed(services)
 		o.Service = s.Name
 		o.Port, o.PortGuessed = servicePort(s)
+		o.KeepsData = manifest.ReplicatedCompose(string(data)) != nil
 		built := 0
 		for _, svc := range services {
 			if svc.Build != nil {

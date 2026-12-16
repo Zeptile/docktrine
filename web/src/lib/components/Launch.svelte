@@ -572,6 +572,15 @@
       node,
       origin: "ui",
     };
+    const running = editing ? current?.spec : undefined;
+    if (running) {
+      // What the form doesn't show stays as it runs; without these, a
+      // deploy from here would scale replicas back to one
+      const { nodes, replicas, placement, health, drain, http, routes, healthcheck: check } = running;
+      Object.assign(spec, { nodes, replicas, placement, health, drain, http, routes, healthcheck: check });
+      if ((replicas ?? 0) > 1 || nodes?.length) spec.node = running.node;
+      if (kind === "image") delete spec.healthcheck;
+    }
     if (kind === "image") {
       spec.image = image.trim();
       const vols = volumes.filter((v) => v.source.trim() && v.target.trim()).map((v) => `${v.source.trim()}:${v.target.trim()}`);

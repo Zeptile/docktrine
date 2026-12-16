@@ -152,6 +152,14 @@ type Manager struct {
 	// Decrypts certificate keys and the DNS token; nil when there's no
 	// secret key (tests), so configs that need them fail
 	decrypt func([]byte) (string, error)
+	// Signs sticky cookies (lb.Settings.StickyKey)
+	stickyKey string
+	// Dynamic upstreams (upstreams.go): what changes the routes before
+	// rendering, which backends drain, and what the module last reported
+	prepareRoutes func([]lb.Route) ([]lb.Route, error)
+	draining      func() map[string]bool
+	onUpstreams   func(map[string]lb.UpstreamStatus)
+	upstreams     UpstreamsStatus
 
 	// The last certificate check
 	servedMu sync.Mutex
@@ -267,6 +275,11 @@ func (m *Manager) Push(cause string) {
 // token (the secrets box).
 func (m *Manager) SetDecrypt(decrypt func([]byte) (string, error)) { m.decrypt = decrypt }
 
+// SetStickyKey gives the manager the secret routes with sticky cookies
+// sign them with. It must stay the same across restarts, or every
+// visitor moves to another backend once.
+func (m *Manager) SetStickyKey(key string) { m.stickyKey = key }
+
 func (m *Manager) settings() (lb.Settings, error) {
 	s, err := m.db.GetLBSettings()
 	if err != nil {
@@ -274,6 +287,7 @@ func (m *Manager) settings() (lb.Settings, error) {
 	}
 	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
 	s.TakenPorts = m.takenKeys()
+	s.StickyKey = m.stickyKey
 	if s.DNSTokenSet && m.decrypt != nil {
 		token, err := m.db.LBDNSToken()
 		if err != nil {
@@ -295,14 +309,10 @@ func (m *Manager) certificates() ([]lb.Certificate, error) {
 // render is the config the database says the instance should run, its
 // secrets filled in.
 func (m *Manager) render(s lb.Settings, safe bool) ([]byte, error) {
-	var routes []lb.Route
-	var err error
 	if safe {
-		routes, err = m.db.ListLBSystemRoutes()
 		s.SelfSignedFallback = true
-	} else {
-		routes, err = m.db.ListLBRoutes()
 	}
+	routes, err := m.routes(safe)
 	if err != nil {
 		return nil, err
 	}
@@ -465,13 +475,20 @@ func (m *Manager) Reconcile(ctx context.Context, cause string) error {
 	}
 	// A port Caddy says it can't bind is left out and the rest loads: up to
 	// twice, for a port the bound-ports report missed
+	var loadErr error
 	for range 3 {
 		retry, err := m.reconcileOnce(ctx, inst, running, cause)
 		if !retry {
-			return err
+			loadErr = err
+			break
 		}
 	}
-	return nil
+	// Lists follow the routes whatever config runs, and even when the
+	// last one was refused
+	if err := m.syncUpstreams(ctx); err != nil && loadErr == nil {
+		return err
+	}
+	return loadErr
 }
 
 // reconcileOnce renders and loads once; retry says Caddy couldn't bind a
@@ -736,6 +753,9 @@ type Status struct {
 	// tcp and udp routes listen on; empty with none
 	Firewall string       `json:"firewall,omitempty"`
 	Ports    []PortStatus `json:"ports,omitempty"`
+	// Replicated routes' backends and their health, as the gateway's
+	// docktrine module last reported them; none without such routes
+	Upstreams *UpstreamsStatus `json:"upstreams,omitempty"`
 }
 
 // Status looks at the instance as it is now, without changing anything.
@@ -812,6 +832,10 @@ func (m *Manager) Status(ctx context.Context) (*Status, error) {
 		return nil, err
 	}
 	st.Ports, st.Firewall = m.portStatuses(ctx, routes, config)
+	if len(m.upstreams.Routes) > 0 || m.upstreams.Error != "" {
+		u := m.upstreams
+		st.Upstreams = &u
+	}
 	return st, nil
 }
 

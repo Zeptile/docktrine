@@ -1262,7 +1262,7 @@ marked **intermittent**, for a machine that sleeps or shuts down: it shows
 as asleep instead of down and raises no alerts. From phase 4 the scheduler
 never puts the only replica of something there, avoids it for stateful
 work, and treats it going away as normal rather than an incident. See
-[Replicas and failover](#replicas-and-failover). Such nodes matter most for
+[Replicas and failover](#replicas-and-failover-phase-4). Such nodes matter most for
 the [compute queue](compute-queue.md) (milestone 5).
 
 ### TCP and UDP routes (phase 3)
@@ -1714,36 +1714,521 @@ in a systemd container with ufw on, and once with firewalld):
 - the firewall rule removed by hand (`iptables -D`, `firewall-cmd
   --reload`): back within 30 seconds.
 
-### Replicas and failover
+### Replicas and failover (phase 4)
 
-An environment can run replicas on several nodes (phase 4). Every replica is
-a backend of the environment's routes. What happens when something fails:
+An environment can run replicas on several nodes. Every replica is a
+backend of the environment's routes, so a replica or a node that fails
+leaves the pool instead of taking the app down. What happens when something
+fails:
 
 | What fails | What happens | Who does it |
 | --- | --- | --- |
-| A replica crashes or hangs | Health checks take it out of the pool in seconds. Requests that fail to connect retry on another replica. | Caddy: active and passive health checks, retries |
-| A whole node goes down, or an intermittent node goes to sleep | All its replicas leave the pool, and traffic moves to the other nodes | Caddy |
-| …and capacity needs restoring | A replacement replica starts on a healthy node, and joins the pool without a reload | Docktrine: scheduler, dynamic upstreams |
-| A deploy | Replicas are drained and replaced one at a time, across nodes | Docktrine drives it, Caddy drains |
-| A load balancer instance | Another instance takes over the public IP (VRRP), or the DNS (health-checked records). It already shares the configuration and certificates. | Phase 5 |
-| Docktrine itself | Traffic and failover between existing replicas keep working, from the instances' last configuration. Nothing is rescheduled until Docktrine is back. | Caddy; Docktrine HA is an open question |
+| A replica crashes or hangs | Health checks take it out of the pool in seconds. Requests that never reached it, and idempotent ones, retry on another replica. | The gateway: health checks, retries |
+| A whole node goes down, or an intermittent node goes to sleep | All its replicas leave the pool, and traffic moves to the other nodes | The gateway |
+| …and capacity needs restoring | After a grace period a replacement starts on a healthy node, and joins the pool without a config load | Docktrine: scheduler, dynamic upstreams |
+| A deploy | Replicas are replaced one at a time, across nodes, each drained first and health-gated after | Docktrine drives it, the gateway drains |
+| A load balancer instance | Another instance takes over (phase 5) | Phase 5 |
+| Docktrine itself | Traffic and failover between existing replicas keep working, from the gateway's last list. Nothing is rescheduled until Docktrine is back. | The gateway; Docktrine HA is an open question |
 
-Also: sticky sessions (by cookie or client IP), weights, load balancing
-policies (least connections, round robin, random of two), and circuit
-breaking. Backend choice is a Caddy module that Docktrine can feed with
-live data, such as node load or where data lives.
+**Nothing changes for an environment with one replica, or a route with one
+backend:** the environment keeps its node, its containers and their names,
+and its routes render byte for byte as before (static upstreams, no health
+checks, no new handler). `docktrine.yaml` files without the new keys mean
+what they meant before. A route only renders differently once it has a
+second backend, or once its options ask for checks or a policy.
 
-**Limits that failover can't hide:**
+**Settled here** (they were [open questions](#open-questions)):
+
+- **Multi-node environments are in this milestone**, as phase 4, for
+  stateless environments only. Anything with a volume waits for milestone 2
+  (replicated databases) or shared storage.
+- **Scheduling** is spread first (one replica per node), then the least
+  loaded node, filtered by labels and pins: see [Scheduling](#scheduling).
+
+Checked against the sources this build pins (Caddy v2.11.9, caddy-l4
+v0.1.3) while writing this:
+
+- **Caddy runs no active health checks for dynamic upstreams**
+  (`reverseproxy/healthchecks.go`). A dynamic upstream module has to check
+  health itself and return only usable backends. (Step 4: their passive
+  state is kept, though, in a table of dynamic hosts that forgets an
+  address after it goes unused for a while, so passive checks and
+  `fail_duration` work on dynamic routes as on static ones.)
+- **Every config load closes WebSockets on every HTTP route**: the proxy's
+  `stream_close_delay` defaults to none and we don't set it. Phase 4 keeps
+  replica changes off the config load path for this reason (see
+  [Dynamic upstreams](#dynamic-upstreams)); setting the delay would change
+  every route's rendered config, so it stays out of this phase.
+- **caddy-l4's checks are a TCP dial**: `active` (`port`, `interval`,
+  `timeout`, `rise`, `fall`, `close_if_unhealthy`) and `passive`
+  (`fail_duration`, `max_fails`, `unhealthy_connection_count`). A UDP dial
+  always succeeds, so neither catches a dead UDP backend. Policies:
+  `random`, `random_choose`, `least_conn`, `round_robin`,
+  `weighted_round_robin`, `first`, `ip_hash`; retries as
+  `try_duration`/`try_interval`. It has no dynamic upstream sources.
+
+#### Replicas in the data model
+
+```
+replicas
+  id, environment_id (ON DELETE CASCADE), ordinal (1, 2, …)
+  server         the node's name, as environments.server
+  state          pending | starting | running | draining | stopping |
+                 stopped | failed | lost
+  health         unknown | healthy | unhealthy (the gateway's view), health_at
+  deployment_id  the deployment it runs
+  node_ports     JSON {route_id: port}: TCP and UDP routes' node ports here
+  pinned         from nodes: / node: in docktrine.yaml
+  lost_at, created_at, updated_at
+  UNIQUE(environment_id, server)        -- one replica per node
+
+environments  + replicas INTEGER NOT NULL DEFAULT 1   (wanted)
+              + placement JSON                         (labels, intermittent)
+              + candidates JSON   (nodes the last deployer could use)
+servers       + labels JSON                            ({"zone": "a"})
+```
+
+- **The container or compose project is not stored:** it's what it is
+  today (`<app>-<env>`, or an adopted project's name), on each replica's
+  node. One replica per node keeps names, Traefik's labels and node ports
+  as they are.
+- **`environments.server` stays**, as the node of the lowest ordinal still
+  running (replica 1 until it's lost or scaled away). Everything that reads
+  it today (destroys, logs, backups, `docktrine status`) keeps working for
+  one-replica environments; code that acts on replicas reads the rows.
+- **The migration** inserts one row per environment that has none:
+  ordinal 1, `server` = the environment's `server`, `deployment_id` = its
+  `current_deployment_id`, state `running` when that's set (else
+  `stopped`), health `unknown`, `pinned` true. It's one `INSERT … SELECT …
+  WHERE NOT EXISTS`, so it runs on every start, touches no container, and
+  every environment created afterwards gets its row in the same
+  transaction. Step 2 checks it on a copy of a real database's schema.
+- **The API's environment** keeps `server` and adds `replicas` (wanted) and
+  `replica_list` (`ordinal`, `server`, `state`, `health`, `deployment_id`,
+  `pinned`, `created_at`, …). A one-replica
+  environment's output only gains the two fields.
+- **Node ports move to the replica:** phase 3 keeps a generated TCP or UDP
+  route's node port in the route; with replicas each node picks its own
+  (still the lowest free in `40000–40999` there), kept on the replica so
+  redeploys reuse it. A one-replica environment keeps the route's port.
+
+#### Asking for replicas in `docktrine.yaml`
+
+```yaml
+environments:
+  production:
+    replicas: 3                 # default 1
+    nodes: [n1, n2]             # pinned; the rest are scheduled
+    placement:
+      labels: { zone: tor }     # scheduled nodes must have these labels
+      intermittent: extra       # never (default) | extra
+    healthcheck: /healthz       # required with replicas > 1
+    health:                     # optional, the gateway's checks
+      interval: 2s
+      timeout: 2s
+      fall: 2                   # failures before out
+      rise: 2                   # successes before back
+      status: 2xx
+    http:
+      balance: least_conn       # see Policies
+      sticky: cookie            # off | cookie | client_ip
+      retries: { methods: [GET, HEAD, OPTIONS], duration: 5s }
+    drain: 10s                  # how long a replica drains before it stops
+```
+
+- **In the deploy's spec**, `node` stays the first pinned node and
+  `nodes` lists every pin (empty with a single `node:`), so what reads
+  `node` today keeps working. With `replicas` and no pins at all, `node`
+  is empty until the scheduler places replica 1.
+- **`replicas` is a count; `nodes` pins.** `node: n1` is the same as
+  `nodes: [n1]`; giving both is refused. With `nodes` and no `replicas`,
+  `replicas` is the length of `nodes`. More pins than `replicas` is
+  refused. `node:` alone, as today, is one pinned replica.
+- **Labels** filter the nodes the scheduler may add (not the pinned ones).
+  Labels are set on nodes by admins (`docktrine nodes label n2 zone=tor`).
+- **Compose stacks are replicated whole:** every service runs on every
+  replica's node. A stack's services reach each other on the node's compose
+  network; there's no network between one node's `web` and another's
+  `redis`, so replicating some services and not others would break them.
+  A stack that needs a shared service (a database) keeps it in another
+  environment with one replica and reaches it by a route.
+- **Refused with `replicas` > 1**, before anything is pulled, with the
+  reason in the error:
+  - `volumes:` on the environment, and in a compose stack any named
+    volume, anonymous volume, or writable bind mount: each replica would
+    write its own copy, and the copies drift apart silently. Read-only
+    binds of files in the stack's directory are fine (they ship with the
+    stack to every node), and so is `tmpfs`.
+  - `backup:` (there's nothing to back up).
+  - `publish:`: a port on each node isn't load balanced or health
+    checked; `routes:` does that.
+  - No `healthcheck` path, when the environment has `hostnames`: the
+    gateway checks each node through its Traefik, which answers 404 for a
+    hostname it has no container for, so without a path the check can't
+    tell a missing replica from an app's 404. An environment with only TCP
+    or UDP routes needs no path (its checks dial node ports).
+  - A node that isn't on the WireGuard network, pinned or scheduled: the
+    gateway reaches replicas, checks them and their node ports over it.
+- **Previews** always have one replica, on the preview's node; `replicas`,
+  `nodes` and `placement` are ignored for them, with a line in the log.
+
+#### Scheduling
+
+Which nodes get the replicas that aren't pinned, at a deploy, a `scale`,
+or a replacement:
+
+1. **Candidates:** nodes the deployer may deploy to (a deployer limited to
+   some servers only gets those), on the WireGuard network, status `up`,
+   matching `placement.labels`, without a replica of this environment.
+   Every node the deployer may deploy to is saved on the environment
+   (`candidates`, whatever state it's in then; step 6), so replacements run
+   later by Docktrine itself stay within what the last deployer could use.
+   A spec that needs host access only saves nodes where they have that too.
+2. **Not intermittent:** intermittent nodes are left out, unless
+   `placement.intermittent: extra` (below).
+3. **Least loaded:** fewest running containers that Docktrine manages,
+   then most memory (`docker info`'s `MemTotal`), then name. Resource
+   requests (`cpus`, `memory`) are out of this phase. (Step 5 counts
+   replica rows that aren't stopped, failed or lost, then the name: no
+   Docker call while scheduling, so a dry run is instant. Memory is left
+   for when it matters.)
+4. **Stable:** a redeploy keeps every replica where it is. Nothing moves
+   unless a node is lost, a pin changes, or `replicas` goes down (the
+   highest ordinals go first).
+
+**Step 5 also found:** the gateway's own node (Docker over the local
+socket) counts as on the network, since the load balancer reaches it on
+127.0.0.1; a node needs an ingress (`ingress_host`/`ingress_port`) only
+when the environment has hostnames; and pinned nodes are checked like
+scheduled ones (but not filtered by labels) once there's more than one
+replica.
+
+**Not enough nodes:** a deploy or `scale` that can't place every replica
+fails before anything changes, naming the candidates and why the others
+were left out (`n3: not on the network`, `n4: no label zone=tor`). A
+replacement that can't find a node leaves the environment short and raises
+`replicas-short`; the environment keeps serving from what's left.
+
+**Intermittent nodes** (phase 2's flag) never count towards `replicas`, so
+the environment never depends on one for its last replica. With
+`intermittent: extra`, each eligible intermittent node also gets a replica
+on top of the count, with a quarter of the others' weight while it's
+awake, and its sleep raises nothing and replaces nothing. Step 6 settled:
+
+- `extra` works with `replicas: 1` too (one node plus a desktop at home),
+  and then refuses what replicas do (volumes, `backup:`, no `healthcheck`).
+- Pinning an intermittent node is refused once the environment is
+  replicated. A regular replica on a node later marked intermittent stays
+  until the next deploy.
+- An extra replica never fails a deploy: it's left out with a warning, and
+  tried again later.
+- Regular replicas weigh 4 and extra ones 1, only while there's an extra
+  one, so other environments' lists don't change.
+
+#### Health checks and retries
+
+| | HTTP | TCP | UDP |
+| --- | --- | --- | --- |
+| Active | `GET <healthcheck>` with the route's first hostname as `Host`, through the node's Traefik; `status` (default 2xx) | caddy-l4's dial; a replica's node port, or `health_port` (`options.health.port` on custom routes) | none in caddy-l4: its check dials with the upstream's own network, so a `udp/` backend is dialed over UDP even on another port, which always succeeds. Custom UDP routes refuse `health`; `health_port` for apps' replicas needs Docktrine or the module to dial it (step 5) |
+| Passive | custom routes: Caddy's (`fail_duration` 30s, `max_fails` 3, dial errors only); generated: none (see above) | `fail_duration` 30s, `max_fails` 1 | none |
+| Retries | dial errors always; after a request was sent, only `retries.methods` (default GET, HEAD, OPTIONS), within `duration` (5 s) every 250 ms | `try_duration` 5s: connections that never got through | none |
+| Defaults | interval 2s, timeout 2s, fall 2, rise 2 | the same | — |
+
+- **The module's checks send `Host`** (step 5): its health settings
+  gained `host`, which generated routes set to their first hostname, so
+  the check through the node's Traefik reaches the app rather than
+  Traefik's 404.
+- **A dead replica is out in about 4 to 6 seconds** with the defaults;
+  meanwhile its new connections fail to dial and are retried on another.
+  That holds for a dead *node*. When only the container stops, the node's
+  Traefik is still there and answers 502 or 504 for it, which Caddy passes
+  on (step 7: 9 requests failed at 200 a second before the checks caught
+  it). Retrying those for idempotent methods (`retry_match` on the status)
+  would close the gap; not built.
+- **Where the checks come from:** the environment's `healthcheck` path
+  (today's key, already a path for image apps) and its `health:` block;
+  custom routes take the same fields in `options.health`. A route with one
+  backend has no checks unless asked, so it renders as today.
+- **The deploy's Docker health check** (`waitHealthy`) is separate and
+  stays: it gates a replica before the gateway sees it.
+- **UDP replicas** leave the pool when Docktrine sees them gone (container
+  not running, node lost), through a config load; with `health_port`, as
+  soon as Docktrine's own dial of it fails (caddy-l4 can't: see the table;
+  found in step 3).
+- **Opt-in on custom routes** (step 3): a route renders passive checks and
+  retries only once its options ask for any of `health`, `balance`,
+  `sticky`, `retries`, `max_requests` or `close_if_unhealthy`. A custom
+  route that already has several backends and none of them renders as
+  before (round robin, no checks), so upgrades change no config.
+- **A backend that failed passive checks stays out** until its failures
+  are older than `fail_duration` (30 s), even once it passes its active
+  checks again: measured in step 3, it came back about 30 s after the
+  last failed request, not after `rise` checks.
+- `close_if_unhealthy` (TCP) is an option, off by default: open
+  connections to a replica that fails its checks are closed so clients
+  reconnect elsewhere, instead of hanging until a timeout.
+
+#### Policies
+
+Per route (custom routes' `options`, an environment's `http:` or a
+`routes:` entry's `options`), with these defaults:
+
+- **`balance`:** `round_robin` (default; `weighted_round_robin` when
+  weights differ), `least_conn`, `random_two` (`random_choose` 2),
+  `first` (failover only: the first healthy backend takes everything).
+- **Weights:** per backend on custom routes, as today. On generated routes
+  all replicas weigh the same, except intermittent ones (a quarter).
+  Caddy's and caddy-l4's other policies ignore weights, so weights other
+  than 1 are refused with `balance` other than `round_robin` and with
+  `sticky: client_ip` (step 3).
+- **`sticky`:** `off` (default), `cookie` (HTTP: Caddy's `cookie` policy,
+  cookie `dt_sticky`, HMAC with one secret per install, derived from the
+  secrets box's key and filled in like certificate keys (`{docktrine.secret.sticky}`),
+  falling back to `balance`; step 3 dropped "per route": a cookie only
+  names a backend's address, and stays on its own hostname), or `client_ip` (HTTP `client_ip_hash`, which uses the
+  visitor's address as [trusted](#visitors-addresses); TCP and UDP
+  `ip_hash`). A sticky replica that fails its checks loses its clients to
+  another, which is the point.
+- **Circuit breaking** is passive health checks plus a per-backend limit
+  (`max_requests`, HTTP, static upstreams only). Caddy ships no circuit
+  breaker module, and we don't add one in this phase.
+
+#### Dynamic upstreams
+
+**A Caddy module in our build** (`lb/docktrine/`, compiled in with
+xcaddy), not admin API patches: Caddy turns every admin API change into a
+config load, and a load closes every route's WebSockets.
+
+- **`http.reverse_proxy.upstreams.docktrine`** is the upstream source of a
+  generated HTTP route whose environment has more than one replica:
+  `"dynamic_upstreams": {"source": "docktrine", "route": "<route id>"}`. It
+  returns the route's backends that are healthy and not draining. Weights
+  are applied **by repetition** (step 4; sampling was the first idea, but
+  with round robin a 3:1 weight gave about 5:1): a backend of weight 3 is in
+  the list three times, interleaved in smooth weighted round robin order
+  (`a b a c a`), weights divided by their GCD and scaled to at most 64
+  entries. Every Caddy policy then shares requests by weight, with no
+  policy of our own. Sticky routes render `all_backends` and get each
+  healthy backend once, since their policies hash the list. With no
+  healthy backend it **fails open**: every backend not draining, then every
+  backend, so Caddy's passive checks and retries decide rather than a
+  certain 502. A backend new to a list starts healthy (it joins after its
+  health gate) and is checked at once; one already in it keeps its state.
+- **It checks health itself**, with the route's `health` settings, since
+  Caddy doesn't for dynamic upstreams. State lives in a package-level pool,
+  so it survives config loads.
+- **Docktrine sets the lists through the admin socket**, on endpoints the
+  module adds (`caddy.AdminRouter`; they don't load a config):
+  `PUT /docktrine/upstreams/<route>` with `{hash, backends: [{address,
+  weight, draining}], health, max_requests}`, `DELETE` of the same, and
+  `GET /docktrine/upstreams` (every route's list, each backend's health,
+  last error and in-flight count, and the hash). The hash is Docktrine's,
+  stored and handed back as is, so the two sides never have to agree on an
+  encoding. In-flight counts come from Caddy's own
+  `/reverse_proxy/upstreams` handler, called in process (its host table
+  isn't exported). The reconcile loop compares hashes on every pass, puts
+  back what differs and deletes lists of routes that are gone, whatever
+  config runs (pinned or refused too). What it read is in the gateway's
+  status (`upstreams`); step 5 copies health into `replicas.health`.
+- **When Docktrine is down** the module keeps its last lists and keeps
+  checking, so failover between existing replicas goes on. Lists are also
+  written to `/data/docktrine/upstreams.json` on every change, so a
+  gateway restarted while Docktrine is down starts with them.
+- **Config history and revert:** the config holds the route and its
+  options, not its backends. Reverting a config never brings back an old
+  list of replicas (which could point at containers that are gone);
+  backends always follow the replica rows. Changes to the lists are in the
+  deployment's log and the audit log, not in `lb_config_versions`.
+- **What still loads a config:** an environment going from one replica to
+  two or back (its route switches between static and dynamic, once), and
+  TCP and UDP routes, since caddy-l4 has no upstream sources. Their
+  backend changes are loads with cause `replicas:<app>/<env>`; as phase 3
+  found, open TCP connections survive them, and UDP sessions restart.
+- **Custom routes keep static upstreams** and Caddy's own active and
+  passive checks (step 3 renders them): people change them by hand, and
+  each change is already a load.
+- Safe mode loads system routes only, so it leaves the module unused.
+
+#### Deploys across nodes
+
+- **Pull first, everywhere:** every replica's node pulls (or builds and
+  pushes, as today) before any replica changes, so a missing image fails
+  the deploy with nothing touched. (Step 5: image apps only. A compose
+  stack still pulls on each node as its replica's turn comes; a missing
+  image there fails that replica, which rolls the others back.)
+- **One replica at a time**: new ones first (step 5), so an existing one
+  always has another to drain to and a bad version fails before anything
+  that serves is touched, then the existing ones, lowest ordinal last (so
+  `server` changes last). For each:
+  1. **Drain:** the replica is marked draining in the gateway; new requests
+     go elsewhere. Docktrine waits until its in-flight count is zero or
+     `drain` (default 10 s) passes. (The module counts in-flight requests
+     per address, and every app on a node shares its ingress's address,
+     so on a busy node the wait is the whole of `drain`.) Image apps
+     drain too (step 5): the on-node switch starts the new container
+     first, but under load (about 1,000 requests a second) its Traefik
+     still dialed the removed one for a moment, which answered 502 and
+     504. The replica comes back once the node's ingress routes only to
+     containers that run.
+  2. **Deploy on the node**, as today.
+  3. **Health gate:** the replica is healthy in Docker, then healthy in the
+     gateway's checks, within `health_gate` (default 60 s). Then it's
+     undrained and the next one starts.
+- **A failed replica stops the deploy:** that replica goes back to the
+  previous version (image apps: the old container never stopped; compose:
+  the previous spec, then the health gate), and the replicas already done
+  are rolled back the same way, one at a time. An environment never ends a
+  deploy with two versions. The deployment is `failed` with the replica
+  and the reason.
+- **Scaling in a deploy:** new replicas start before the existing ones are
+  updated, each behind the health gate; extra ones drain and stop last.
+- **TCP and UDP replicas** (step 5): generated TCP routes have active
+  checks and dial retries but no passive checks, since 30 s out for one
+  refused dial adds up to every replica being out during a rolling deploy.
+  The next replica waits 6 s for those checks. Nothing can check a UDP
+  backend, so one being replaced leaves the route by a config load.
+- **Permissions** (step 5): whoever deploys, scales, updates or rolls back
+  needs deploy on every node a replica runs on or would, and destroy on
+  each to destroy; host access counts only if they have it on all of them.
+- **Rollbacks** are rolling deploys of the previous deployment's spec.
+- **Routes:** generated routes are written before containers change, as
+  today; a replica joins its routes' backends when its health gate passes
+  and leaves when it starts draining.
+- **Concurrency:** one deploy, scale or replacement per environment at a
+  time, as deploys today.
+
+#### Losing a node
+
+(Step 6 built this as the keeper, `internal/deploy/keeper.go`: a pass every
+30 seconds, only while some environment is replicated.)
+
+- **Down or asleep:** a node is *lost* when its WireGuard handshake is
+  older than 3 minutes (status `stale` or `down`) **and** Docktrine can't
+  reach its Docker API on two passes 30 seconds apart. An intermittent node
+  with an old handshake is `asleep` (phase 2), never lost. The gateway's
+  checks have taken its replicas out of the pool long before either. While
+  the gateway's own agent doesn't work (`network-hub`), every node looks
+  lost, so none is judged.
+- **A node that hangs isn't lost:** WireGuard runs in the kernel, so a
+  frozen machine's handshake can stay fresh. Its replicas leave the pool
+  and raise alerts, but aren't replaced.
+- **Grace period:** a lost node's replicas are replaced after 5 minutes
+  (`DOCKTRINE_REPLACE_AFTER`; `off` never): the gateway has already moved
+  traffic, so the wait is only about capacity, and it saves a reboot from
+  causing churn. `lost_at` on the row counts it, so it survives a restart
+  of Docktrine. The environment's `server` moves off the node at once.
+- **Replacing:** the scheduler picks a node (pinned replicas too, since
+  their pin can't be honoured now), the environment's current deployment
+  starts there behind the health gate, and the lost row is marked `lost`.
+  One replacement per environment at a time; a failed one retries with
+  backoff (1, 2, 4… up to 30 minutes, on another node if there is one) and
+  raises `replica-replace-failed`. What it does is in the current
+  deployment's log and the audit log.
+- **Deploys meanwhile** don't wait for the grace period: a lost node's
+  replica gets a substitute, or, with no node for it, the deploy goes on
+  short with a warning. A replica left out is `pending`, out of the pool,
+  so an old version never serves when its node wakes.
+- **When the node returns** (up for 2 minutes, so a flapping node doesn't
+  count): if its replicas were replaced, their containers are removed (they
+  were never back in the pool). If not, each is brought to the current
+  version if it's behind, health-gated, and put back. A pinned replica
+  that was replaced elsewhere moves back to its pin: start there, gate,
+  then drain and remove the substitute.
+- **The same pass repairs what a restart interrupted:** a replica left
+  `pending`, `starting` or on another version by a deploy that was cut
+  short is brought to the current deployment.
+- **One replica is never moved**, since it may keep data on its node.
+- **Destroying** an environment is refused while a node of its replicas is
+  lost or asleep: its containers would run on with nothing that knows them.
+  Removing the node from Docktrine unblocks it.
+- **Apps on a rebooted node:** Docker starts them before `wg0` has its
+  address, so ones with tcp or udp node ports fail to bind, and Docker never
+  retries. The hub, which already started the ingress for this, now starts
+  them too (any app's, replicated or not).
+- **A TCP route's check is a dial**, which a frozen machine's kernel (and
+  Docker's port forwarding) can still answer: a hung app stays in a TCP
+  pool. `close_if_unhealthy` doesn't help; an HTTP check does.
+- **UDP routes** drop a replica whose node is lost or asleep, or whose
+  containers don't run, by a config load. Replicas with no hostname get
+  their health from Docker, since the gateway reports only HTTP ones. That
+  takes two passes, so up to a minute of datagrams to a dead node are lost.
+- **A node that comes back at a new address** (roaming) is the same node:
+  its WireGuard address doesn't change, so nothing in the routes does.
+
+#### Surfaces for replicas
+
+- **API:** the environment's `replicas` and `replica_list`; `POST
+  /api/apps/:app/:env/scale` (next to `rollback`; step 5) with `replicas` and optional
+  `nodes`, and `?dry_run=true` listing where replicas would go and what
+  stops; `PUT /api/nodes/:name/labels` (`labels` replaces them, or `set` and
+  `remove`; `?dry_run=true`); `/api/routes/test` lists every
+  backend with its health in the gateway and, with `connect=true`, dials
+  each from Docktrine; `/api/lb/status` lists dynamic routes' lists.
+- **CLI:** `docktrine scale ENV N [--app APP] [--nodes n1,n2] [--dry-run]`
+  (the app from `docktrine.yaml`, as `rollback`; step 5);
+  `docktrine status` shows `3/3` replicas and each replica's node, state
+  and health; `docktrine nodes label NODE k=v [k-]`; `routes test` prints a
+  row per backend.
+- **MCP:** `scale` (with `dry_run`); `get_environment` and `list_apps`
+  include replicas; `test_route` includes each backend; `set_route` takes
+  the health and policy options. The same permissions.
+- **UI:** the environment screen gets a Replicas table (node, state,
+  health, version, since) and Scale; the Routes screen shows each backend
+  with a health dot and the policy; the Nodes screen shows and edits
+  labels.
+- **Permissions:** `scale` needs deploy on the environment and on every
+  node it would use; labels need admin; custom routes' options need
+  `routes.manage`, as today.
+- **Alerts:** `replica-down` (warning: a replica unhealthy in the gateway
+  for a minute, or its container gone), `replicas-short` (warning when
+  fewer than wanted are healthy, critical when none are),
+  `replica-replace-failed` (critical). An asleep intermittent node's
+  replicas raise nothing.
+- **Skill playbooks:** give an app replicas (what's refused and why, then
+  `scale --dry-run`), and a replica that's down (`status`, `routes test`,
+  the node's network status, then logs).
+
+#### Limits that failover can't hide
 
 - A request in flight on a node that dies is lost, unless it's safe to
-  retry (GET and other idempotent methods, or a connection that never got
-  through).
-- WebSockets and long TCP sessions drop and have to reconnect.
-- Only stateless environments can have replicas on several nodes. Anything
-  with a volume waits for milestone 2 (replicated databases) or shared
-  storage.
-- Switching to another load balancer instance takes a few seconds with a
-  floating IP, and up to a minute with DNS.
+  retry (an idempotent method, or a connection that never got through).
+- WebSockets and long TCP sessions to a lost replica drop and have to
+  reconnect. UDP sessions on a route restart when its backends change.
+- Only stateless environments can have replicas on several nodes. An image
+  with a `VOLUME` of its own isn't refused (step 7): the manifest doesn't
+  say, and `docker inspect` on a node would.
+- A container that stops on a node that's up costs a few requests, until
+  the checks catch it (see [Health checks](#health-checks-and-retries)).
+- The gateway's own machine, added as an SSH node, can't hold a replica: it
+  can't join the network it's the hub of. Scaling with `--nodes` moves its
+  app to nodes that can, and a deploy or rollback with one replica moves it
+  back (step 7: the scheduler asks for the network only with more than one).
+- Docktrine down means nothing is replaced, only failed over.
+- Switching to another load balancer instance is phase 5.
+
+#### Testing replicas
+
+[`lb/bench/failover.sh`](../../lb/bench/failover.sh) (step 7) sets up a
+gateway and three nodes as `docker:dind` containers and runs the HTTP part
+of this with the failed requests counted; results in
+[lb-benchmark.md](../lb-benchmark.md#replicas).
+
+From a client outside the gateway's Docker (the laptop), against a gateway
+and three nodes as systemd containers on the WireGuard network:
+
+- an HTTP app with three replicas on three nodes, under steady load
+  (`hey` or `oha`), counting failed requests: kill one node (`machinectl
+  terminate`), freeze another (`systemctl freeze`), and
+  deploy during traffic; no failed GETs, and the replacement after the
+  grace period;
+- the same with a compose app (drain), and a TCP echo with three replicas
+  (a killed node's connections fail once, new ones don't);
+- Docktrine stopped while a replica dies: traffic goes on; the gateway
+  restarted with Docktrine still down keeps its lists;
+- a node that comes back, before and after its replicas were replaced, and
+  one with a new public address;
+- an intermittent node as extra capacity going to sleep: no alert, no
+  replacement.
 
 ### MCP server and Claude skill
 
@@ -1989,18 +2474,79 @@ mergeable on its own. Progress is tracked in
    onto the gateway, with a read-only survey: [l4-ports-prd1-tor.md](l4-ports-prd1-tor.md).
    Numbers in [docs/lb-benchmark.md](../lb-benchmark.md#tcp-routes).
 
+## Building phase 4
+
+[Replicas and failover](#replicas-and-failover-phase-4), in this order,
+each step mergeable on its own. Progress is tracked in
+[load-balancer-phase-4-progress.md](load-balancer-phase-4-progress.md).
+
+1. **Design and build order.** This section and the one it builds.
+2. **Model, migration and manifest.** The `replicas` table, the new
+   `environments` and `servers` columns, the migration (checked on a copy
+   of a real database's schema), `docktrine.yaml` validation for
+   `replicas`, `nodes`, `placement`, `health`, `drain` and the `http:`
+   policy keys (with every refusal: volumes, `backup:`, `publish:`, no
+   `healthcheck`, `node` with `nodes`), node labels in the API and CLI, and
+   the environment's replicas in the API's output. Nothing deploys a
+   second replica yet; every existing test passes unchanged.
+3. **Health checks, retries and policies.** Rendering for routes with
+   several backends, with static upstreams: Caddy's active and passive
+   checks, retries, `balance`, weights, `sticky` and `max_requests`, and
+   caddy-l4's checks, `try_duration` and policies for TCP and UDP
+   (`health_port` for UDP), with golden files; today's golden files don't
+   change. Custom routes get them first, through the API, CLI, MCP and the
+   Routes screen. An integration test with the real `docktrine-lb` image
+   stops one of three backends and checks that no request fails after the
+   checks catch it. Driven with Playwright.
+4. **Dynamic upstreams.** The `docktrine` Caddy module in `lb/` (upstream
+   source, its own health checks, weights by sampling, draining, the admin
+   endpoints, the state file), rendering a route with it, the push and the
+   reconcile loop's hash check, and health read back into Docktrine. Tested
+   against the built image by adding and removing backends under load with
+   open WebSockets and TCP connections on other routes (none drop), and by
+   stopping Docktrine, then restarting the gateway, while a backend dies.
+5. **Replicas across nodes.** The scheduler, deploys to several nodes
+   (pull everywhere, one replica at a time, draining, the health gate,
+   rolling back on failure), generated HTTP routes through the module and
+   TCP and UDP routes with every replica's node port, rollbacks, `docktrine
+   scale` (API, CLI, MCP with `dry_run`), and replicas in `status` and on
+   the environment screen. A three-replica app on three systemd-container
+   nodes, deployed during traffic with no failed idempotent requests.
+6. **Lost replicas and intermittent nodes.** Telling a node lost from
+   asleep, the grace period and replacement, nodes coming back (removing
+   replaced replicas, moving pinned ones back), intermittent nodes as
+   extra capacity, the three alerts and the skill's playbook for a replica
+   that's down. Tested by killing a node, freezing an intermittent one,
+   and a node that comes back with a new address.
+7. **Installs, docs and failover drills.** Upgrades change nothing for
+   one-replica environments (the migration, then the same rendered
+   config). `docs/routes.md`, the manifest docs, `docktrine init` and the
+   skill's playbooks. A benchmark of requests per second and failed
+   requests through a node failure and a rolling deploy, in
+   [docs/lb-benchmark.md](../lb-benchmark.md). A read-only survey of which
+   prd1-tor environments could take replicas, and a runbook, rehearsed
+   locally, for giving one of them a second replica.
+
 ## Open questions
 
+- **Config loads drop connections that are just being made** (phase 4,
+  step 5): under about 1,000 new HTTPS connections a second, each load
+  closed 1 to 4 of them mid-handshake, for every route, whatever changed.
+  Replica changes avoid loads, but an environment going from one replica
+  to two needs one. Look at Caddy's shutdown of the old server.
 - **DNS providers:** which do we compile in beyond Cloudflare? Each one
   grows the image a little.
-- **Multi-node environments:** in this milestone (phase 4), or a milestone
-  of their own? The load balancer side is in scope either way.
+- ~~**Multi-node environments**~~: settled in phase 4, for stateless
+  environments ([Replicas and failover](#replicas-and-failover-phase-4)).
 - **Docktrine HA:** a second Docktrine that takes over if the first dies,
   so rescheduling keeps working. This needs the database replicated (or on
   milestone 2's managed databases).
-- **Scheduling:** how does Docktrine pick nodes for replicas: spread across
-  nodes first, by free resources, by labels? How many replicas does an
-  environment ask for in `docktrine.yaml`?
+- ~~**Scheduling**~~: settled in phase 4 ([Scheduling](#scheduling)).
+  Still open: resource requests (`cpus`, `memory`) and spreading across a
+  label (zones) rather than nodes.
+- **WebSockets across config loads:** every load closes them on every HTTP
+  route (no `stream_close_delay`). Phase 4 keeps replica changes off loads;
+  setting a delay for everyone changes every rendered route.
 - **Events for assistants:** MCP clients can't receive pushes yet, so
   `list_events` is polled. Should Docktrine also send events to a webhook
   that starts an assistant (for example, a scheduled Claude task)?

@@ -14,6 +14,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/Zeptile/docktrine/internal/wgnet"
 )
 
 // A deploy's tcp and udp routes (docktrine.yaml's routes:): each a
@@ -127,15 +128,18 @@ func (d *Deployer) planAppRoutes(ctx context.Context, env *database.Environment,
 		if r.Source != lb.SourceGenerated || (r.Kind != lb.KindTCP && r.Kind != lb.KindUDP) || len(r.Backends) == 0 {
 			continue
 		}
-		host, port, err := net.SplitHostPort(r.Backends[0].Address)
-		n, _ := strconv.Atoi(port)
-		if err != nil || host != address || n == 0 {
-			continue
-		}
-		if *r.EnvironmentID == env.ID {
-			mine[r.Name] = n
-		} else {
-			taken[n] = true
+		// A replicated environment's route has a backend on each node
+		for _, b := range r.Backends {
+			host, port, err := net.SplitHostPort(b.Address)
+			n, _ := strconv.Atoi(port)
+			if err != nil || host != address || n == 0 {
+				continue
+			}
+			if *r.EnvironmentID == env.ID {
+				mine[r.Name] = n
+			} else {
+				taken[n] = true
+			}
 		}
 	}
 	for _, n := range mine {
@@ -299,6 +303,52 @@ func publishWarnings(spec *manifest.Spec, server string, ports []appPort) []stri
 	return out
 }
 
+// replicaOptions add what a replicated environment's HTTP route needs:
+// the module's checks of each replica through its node's Traefik (its
+// healthcheck path, with the first hostname as Host), and http:'s policy
+// keys. A one-replica environment's route gets none of them, so it
+// renders as before.
+func replicaOptions(o *lb.Options, spec *manifest.Spec) error {
+	h := &lb.Health{Path: spec.Healthcheck}
+	if len(spec.Hostnames) > 0 {
+		h.Host = strings.ToLower(spec.Hostnames[0])
+	}
+	if mh := spec.Health; mh != nil {
+		for _, f := range []struct {
+			v   string
+			out *lb.Duration
+		}{{mh.Interval, &h.Interval}, {mh.Timeout, &h.Timeout}} {
+			if f.v == "" {
+				continue
+			}
+			d, err := time.ParseDuration(f.v)
+			if err != nil {
+				return fmt.Errorf("health: %w", err)
+			}
+			*f.out = lb.Duration(d)
+		}
+		h.Fall, h.Rise, h.Status = mh.Fall, mh.Rise, mh.Status
+	}
+	o.Health = h
+	if hh := spec.HTTP; hh != nil {
+		o.Balance = hh.Balance
+		if hh.Sticky != "off" {
+			o.Sticky = hh.Sticky
+		}
+		if r := hh.Retries; r != nil {
+			o.Retries = &lb.Retries{Methods: r.Methods}
+			if r.Duration != "" {
+				d, err := time.ParseDuration(r.Duration)
+				if err != nil {
+					return fmt.Errorf("http.retries.duration: %w", err)
+				}
+				o.Retries.Duration = lb.Duration(d)
+			}
+		}
+	}
+	return nil
+}
+
 // httpOptions are docktrine.yaml's http: as the load balancer takes them.
 func httpOptions(h *manifest.HTTPOptions) (lb.Options, error) {
 	var o lb.Options
@@ -334,14 +384,16 @@ func (d *Deployer) SetNodeFirewall(f NodeFirewall) { d.nodeFirewall = f }
 func nodePorts(routes []lb.Route) map[string][]string {
 	out := map[string][]string{}
 	for _, r := range routes {
-		if r.Kind == lb.KindHTTP || len(r.Backends) == 0 {
+		if r.Kind == lb.KindHTTP {
 			continue
 		}
-		host, port, err := net.SplitHostPort(r.Backends[0].Address)
-		if err != nil || host == "127.0.0.1" {
-			continue
+		for _, b := range r.Backends {
+			host, port, err := net.SplitHostPort(b.Address)
+			if err != nil || host == "127.0.0.1" {
+				continue
+			}
+			out[host] = append(out[host], port+"/"+r.Kind)
 		}
-		out[host] = append(out[host], port+"/"+r.Kind)
 	}
 	for _, ports := range out {
 		slices.Sort(ports)
@@ -382,9 +434,18 @@ func (d *Deployer) pushNodeAccess(ctx context.Context, addresses []string) error
 	if err != nil {
 		return err
 	}
+	lost, err := d.db.LostServers()
+	if err != nil {
+		return err
+	}
 	for _, addr := range addresses {
 		for _, m := range members {
 			if m.Address != addr || m.ServerID == nil {
+				continue
+			}
+			// Asleep or lost: its agent gets the config with the replica
+			// that's deployed there once it's back
+			if m.Status == wgnet.StatusAsleep || lost[*m.ServerID] {
 				continue
 			}
 			for i := range servers {
