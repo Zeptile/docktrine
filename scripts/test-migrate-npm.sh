@@ -324,7 +324,7 @@ no_key_left() {
 }
 no_secrets() {
 	if gwx grep -rlF "$npm_password" /opt/docktrine/migrate-npm /var/log/docktrine-install.log 2>/dev/null | grep -v '/env\.' ||
-		grep -F "$npm_password" "$work/out.log" || gwx grep -rqE 'dtk?_[A-Za-z0-9]{20,}' /opt/docktrine/migrate-npm/run.log /var/log/docktrine-install.log; then
+		grep -F "$npm_password" "$work/out.log" || gwx grep -rqE 'dkt_[A-Za-z0-9_-]{20,}' /opt/docktrine/migrate-npm/run.log /var/log/docktrine-install.log; then
 		fail "NPM's password or a key was written down"
 	fi
 }

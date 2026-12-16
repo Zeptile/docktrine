@@ -2654,8 +2654,9 @@ mrun() {
 	: >"$log"
 	set -m
 	(
+		exec 3>&1
 		trap '' HUP INT
-		trap 'echo; warn "Asked to stop"; exit 130' TERM
+		trap 'exit 130' TERM
 		trap 'mcleanup $?' EXIT
 		"$1"
 	) >"$log" 2>&1 </dev/null &
@@ -2679,6 +2680,9 @@ mrun() {
 
 # mcleanup STATUS: however the work ended, leave sites answering
 mcleanup() {
+	# Stopped in the middle of a command whose output goes to the log, this
+	# would too
+	exec >&3 2>&3
 	trap - EXIT
 	trap '' TERM
 	set +e

@@ -584,13 +584,17 @@ func reportStep(s *store, out io.Writer) error {
 				what = "stays on NPM"
 			case ClassSystem:
 				what = "Docktrine itself: moves at the switch-over"
+				if p.NPMHTTPS != "" {
+					what = "Docktrine itself, on the load balancer"
+				}
 			case ClassDone:
 				what = "on the load balancer"
 			}
 			if h.App != "" {
 				what += " (" + h.App + ")"
 			}
-			if b, ok := base[n]; ok {
+			// The baseline is how it answers now only until the switch-over
+			if b, ok := base[n]; ok && p.NPMHTTPS == "" {
 				what += ", " + b.String()
 			}
 			fmt.Fprintf(out, "  %-32s %s\n", n, what)
