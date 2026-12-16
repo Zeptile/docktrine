@@ -262,11 +262,16 @@ func sameAnswer(b, n Answer) string {
 	return ""
 }
 
+// answerWait is how long a wrong answer gets once HTTPS itself works:
+// waiting only helps while a certificate is on its way.
+const answerWait = 15 * time.Second
+
 // until keeps looking at the hosts that answer worse than base, each until
 // its own limit, and returns what's still worse.
 func (p *prober) until(ctx context.Context, base map[string]Seen, limit map[string]time.Duration) map[string]string {
 	start := time.Now()
 	bad := map[string]string{}
+	wrongSince := map[string]time.Time{}
 	var left []string
 	for h := range limit {
 		left = append(left, h)
@@ -281,6 +286,13 @@ func (p *prober) until(ctx context.Context, base map[string]Seen, limit map[stri
 				continue
 			}
 			bad[h] = w
+			if tls := now[h].HTTPS; !tls.ok() || tls.CertErr != "" {
+				delete(wrongSince, h)
+			} else if wrongSince[h].IsZero() {
+				wrongSince[h] = time.Now()
+			} else if time.Since(wrongSince[h]) > answerWait {
+				continue
+			}
 			if time.Since(start) < limit[h] {
 				again = append(again, h)
 			}

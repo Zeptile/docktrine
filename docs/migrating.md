@@ -14,7 +14,8 @@ after step 1 and stay there.
 
 | You have | Do |
 | --- | --- |
-| Nginx Proxy Manager (NPM) | Steps 1, 2 and [3A](#3a-from-nginx-proxy-manager) |
+| Nginx Proxy Manager (NPM), from a compose file | [The installer does it](#from-npm-with-the-installer): steps 1, 2 and 3A |
+| NPM started another way (`docker run`, Portainer) | Steps 1, 2 and [3A](#3a-from-nginx-proxy-manager) by hand |
 | A proxy of your own (Caddy, Traefik, nginx) on the gateway | Steps 1, 2 and [3B](#3b-from-a-proxy-of-your-own) |
 | Nothing on 80 and 443 | Steps 1, 2 and [3C](#3c-nothing-on-80-and-443) |
 | Nodes behind NAT or SSH tunnels | Then [step 4](#4-move-nodes-to-the-private-network) |
@@ -23,6 +24,94 @@ after step 1 and stay there.
 
 The order matters: replicas need the load balancer and the network, and apps'
 TCP and UDP routes on other nodes need the network.
+
+## From NPM, with the installer
+
+The recommended way off NPM, when one compose file on the gateway describes
+it. Look first; this changes nothing, though it downloads the new release's
+image (about 300 MB):
+
+```sh
+curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install.sh | sudo bash -s -- --migrate-npm --check
+```
+
+It lists every hostname, whether it can move by itself and if not why, and
+checks DNS, ports, the firewall, the load balancer's image and NPM's compose
+file. Then, at a quiet hour, the same without `--check`:
+
+```sh
+curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install.sh | sudo bash -s -- --migrate-npm
+```
+
+1. **It asks** before changing anything, and separately before mounting the
+   gateway's Docker socket in Docktrine: that amounts to root on the gateway
+   for whoever controls Docktrine. With `-y` or no terminal, that yes has to
+   be `--allow-docker-socket`.
+2. **It upgrades Docktrine** if needed, after a backup, and goes back by
+   itself if the new release doesn't start.
+3. **It puts NPM behind the load balancer**: the mounts, ports 80 and 443 in
+   ufw or firewalld, then NPM's ports to `127.0.0.1:8080` and `:8443` (or the
+   next free ones). Every hostname is down for a few seconds. Each one is
+   then compared with how it answered before, and if any is worse, NPM gets
+   its ports back.
+4. **It moves hostnames one at a time**, ones that aren't Docktrine apps
+   first. New connections to each can fail for about 5 seconds, until its
+   certificate arrives. One that answers worse goes back to NPM; two in a row
+   stop the run. `--skip shop.example.com` leaves one for later, such as
+   anything that takes payments, and `--only` moves just the ones you name.
+5. **It offers to send new deploys to the load balancer**, once every app's
+   hostname has moved.
+
+"Answers" means the status, where it redirects, the page's title and the
+certificate, at `/`. Have a look at your sites yourself too.
+
+**Run it again** to carry on: after fixing what kept a hostname on NPM, or
+after it was interrupted. Closing the terminal doesn't stop it
+(`/opt/docktrine/migrate-npm/run.log` has its output). Ctrl-C does, and it
+first puts back what it was in the middle of. If it was killed outright while
+the ports changed hands, hostnames can be down until the next run, which
+repairs that before anything else.
+
+**What stays on NPM**, and what each needs:
+
+| Host | Needs |
+| --- | --- |
+| Custom nginx configuration or locations | Routes made by hand: [Custom routes](routes.md#custom-routes) |
+| An access list with passwords | A route with basic auth: NPM doesn't give the passwords out |
+| A destination over HTTPS | Plain HTTP from the destination: the load balancer doesn't forward over HTTPS yet |
+| An uploaded certificate | Uploading it again (`docktrine routes certs add`), and a route that uses it |
+| A destination only Docker resolves, or only NPM's container reaches | Its port published on `127.0.0.1`, and a route to that |
+| A wildcard, or DNS that isn't at the gateway | [DNS-01](routes.md#certificates), or the DNS record |
+| Redirection and 404 hosts | A route with `options.redirect`; nothing |
+
+**It refuses to start** while any host allows or refuses visitors by address,
+in an access list or in its nginx configuration: behind the load balancer NPM
+sees every visitor as `127.0.0.1`, so those rules stop working. It also
+refuses when Docktrine's NPM user can't see every host. In NPM, under Users,
+give that user **All items** and at least **View only** on each kind.
+
+**Way back**, whenever NPM's container still exists, even retired:
+
+```sh
+curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install.sh | sudo bash -s -- --migrate-npm-undo
+```
+
+NPM gets ports 80 and 443 again and the load balancer stops. It lists
+hostnames NPM never had, which stop working, before asking. Docktrine isn't
+downgraded, since the old database wouldn't have what was deployed since; it
+offers to take the Docker socket out again. Firewall rules stay.
+
+**Retire NPM** once nothing is left on it and you've had a few quiet days:
+
+```sh
+curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install.sh | sudo bash -s -- --retire-npm
+```
+
+It's refused while any enabled host or stream is still on NPM. It stops NPM,
+keeping its container and volumes, and takes its sign-in out of `.env`.
+
+The rest of this page is the same by hand, for setups the installer can't
+handle, and what comes after.
 
 ## Before you start
 
@@ -144,6 +233,9 @@ the nodes you had.
 `docker compose up -d`.
 
 ## 3A. From Nginx Proxy Manager
+
+[The installer](#from-npm-with-the-installer) does this and the steps before
+it. By hand:
 
 The load balancer takes 80 and 443 and passes every hostname it has no route
 for to NPM, still encrypted, so NPM keeps serving them with its own
