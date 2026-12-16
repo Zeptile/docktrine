@@ -26,7 +26,7 @@ Rules for every step:
 - Every step ships its surfaces for an assistant too (MCP tools, and the
   playbook text the skill embeds), with the same permissions as a person.
 - Local testing only: nodes and the gateway as systemd containers (the
-  recipe in memory), never prd1-tor. The laptop is arm64 with no QEMU.
+  recipe in memory), never a live install. The laptop is arm64 with no QEMU.
 
 Out of this phase, by design: direct links between nodes (later, for
 databases), replicas and the scheduler's use of intermittent nodes
@@ -590,13 +590,12 @@ databases), replicas and the scheduler's use of intermittent nodes
   - **For step 9:** the node pass (re-push node configs) is still
     missing, and with it gateway rotation; MTU in `set_member`.
 
-- [x] **9. Installs, upgrades and the prd1-tor runbook.** Fresh installs
+- [x] **9. Installs, upgrades and moving existing nodes.** Fresh installs
   can create the network; an upgrade leaves it off. Write and rehearse,
-  locally, the runbook for turning it on at prd1-tor and moving its nodes
+  locally, the runbook for turning it on at an existing install and moving its nodes
   over one at a time, each with a check and a way back. Measure latency and
   throughput to a node over WireGuard against the SSH tunnel. Docs on how to
-  use it in `docs/`. Don't touch prd1-tor: the move runs later, with the
-  user.
+  use it in `docs/`. Local only.
 
   Notes (step 9):
   - **Fresh installs:** `install-server.sh --wireguard-endpoint NAME`
@@ -614,13 +613,11 @@ databases), replicas and the scheduler's use of intermittent nodes
     is ignored on one. Design's Firewall section, `docs/server.md` and
     `deploy/README.md` updated.
   - **Guard added:** the gateway's own machine added as an SSH node
-    (prd1-tor might be): `network join` found the hub's `docktrine-wg`
+    (an existing install might have one): `network join` found the hub's `docktrine-wg`
     and, on the duplicate-key failure, would have run `down` on it. Now
     `MoveNode` asks a running agent's key first and refuses with
     `ErrGatewayNode` (409) before touching anything (`TestMoveRefusesGateway`).
-  - **Runbook:** `docs/roadmap/wireguard-prd1-tor.md` (survey, upgrade,
-    enable, one node at a time, afterwards, rehearsal output). Linked from
-    the design's build order. **How-to:** `docs/network.md` grew "Turning
+  - **Runbook:** now step 4 of the [migration guide](../migrating.md). **How-to:** `docs/network.md` grew "Turning
     it on", "Joining nodes" (with retiring tunnels and public SSH) and
     "Performance".
   - **Tested for real** (three privileged `docker:dind`: gateway, nodes A
@@ -649,4 +646,4 @@ databases), replicas and the scheduler's use of intermittent nodes
     container can't resolve test names otherwise.
   - **Still missing** (from step 8): the node pass that re-pushes node
     configs, so the gateway's key can't rotate yet; MTU in `set_member`.
-    The runbook warns that arm64 nodes need the arm64 `docktrine-wg`.
+    The guide warns that arm64 nodes need the arm64 `docktrine-wg`.

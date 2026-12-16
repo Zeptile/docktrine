@@ -19,7 +19,7 @@ type Server struct {
 	// for this node, e.g. the gateway end of an SSH tunnel to the node's ingress.
 	IngressHost string `json:"ingress_host"`
 	IngressPort int    `json:"ingress_port"`
-	// Set by admins, for placing replicas: {"zone": "tor"}
+	// Set by admins, for placing replicas: {"zone": "east"}
 	Labels    map[string]string `json:"labels"`
 	CreatedAt time.Time         `json:"created_at"`
 	UpdatedAt time.Time         `json:"updated_at"`

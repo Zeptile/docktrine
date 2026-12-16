@@ -91,6 +91,9 @@ func (f *fakeAgent) Exec(_ context.Context, stdin []byte, args ...string) ([]byt
 		return json.Marshal(map[string]any{"public_key": f.key, "pending_public_key": f.next})
 	case "down":
 		f.applied, f.mode = nil, ""
+		if len(args) > 1 && args[1] == "forget" {
+			_, f.key, _ = wgnet.GenerateKey()
+		}
 		return []byte(`{"removed":["interface wg0"]}`), nil
 	case "ports":
 		r := wgnet.PortsReport{Firewall: f.firewall, DBus: f.dbus, Ports: []wgnet.PortState{}, Listening: []wgnet.Listener{}}

@@ -20,6 +20,7 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg status` | JSON: public key, the applied config's hash, the interface (kernel or wireguard-go, listen port) and each peer's endpoint, last handshake and traffic |
 | `docktrine-wg ports` | JSON: the host's firewall (`iptables`, `firewalld` or `unknown`), the config's `ports` and whether each is open now, the last error opening them, and the sockets bound on the host (from `/proc/net`) |
 | `docktrine-wg down` | Removes `wg0`, its firewall chains, the ports it opened and the saved config; keeps the key |
+| `docktrine-wg down forget` | The same, and deletes the key: for a node that leaves the network |
 | `docktrine-wg overlaps <cidr>` | The host's routes that the CIDR would clash with |
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
 | `docktrine-wg rotate` | Makes the next key beside the current one (or reports the one already made) and prints both public keys; nothing changes yet |

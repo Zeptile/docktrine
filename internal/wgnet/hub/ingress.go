@@ -172,7 +172,9 @@ func (m *Manager) leaveIngress(ctx context.Context, s *database.Server, member *
 	if from.IngressBind != nil {
 		progress(fmt.Sprintf("Restarting %s's ingress to listen where it did", s.Name))
 		back := *s
-		back.IngressHost = from.IngressHost
+		// Over the old address: the gateway drops a leaving member's peer
+		// on its next pass, and the tunnel with it
+		back.Host, back.IngressHost = from.Host, from.IngressHost
 		bind := *from.IngressBind
 		if err := m.ingress.InstallIngress(&back, deploy.IngressOptions{Port: s.IngressPort, Bind: bind}); err != nil {
 			return fmt.Errorf("restarting %s's ingress: %w", s.Name, err)

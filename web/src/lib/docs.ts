@@ -17,6 +17,7 @@ const GROUPS: { group: string; items: Omit<Guide, "group">[] }[] = [
     group: "Get started",
     items: [
       { slug: "gateway", path: "deploy/README.md", title: "Install the server", blurb: "One command on your gateway, then add nodes" },
+      { slug: "migrating", path: "docs/migrating.md", title: "Migrating an existing install", blurb: "From NPM or SSH tunnels to the load balancer" },
       { slug: "cli", path: "docs/cli.md", title: "CLI", blurb: "Install, commands and the Claude Code skill" },
       { slug: "manifest", path: "docs/manifest.md", title: "docktrine.yaml", blurb: "Every field, images, Compose apps, previews" },
     ],
@@ -50,6 +51,8 @@ const GROUPS: { group: string; items: Omit<Guide, "group">[] }[] = [
       { slug: "load-balancer", path: "docs/roadmap/load-balancer.md", title: "Load balancer", blurb: "TCP, UDP and HTTP routing from rules" },
       { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases", blurb: "Replicas, snapshots and hostnames, like RDS" },
       { slug: "blob-storage", path: "docs/roadmap/blob-storage.md", title: "Blob storage", blurb: "Object storage spread across your nodes" },
+      { slug: "static-hosting", path: "docs/roadmap/static-hosting.md", title: "Static hosting and CDN", blurb: "Sites served from blob storage, like CloudFront" },
+      { slug: "compute-queue", path: "docs/roadmap/compute-queue.md", title: "Compute queue", blurb: "Jobs on any node with room, spare machines included" },
     ],
   },
 ];

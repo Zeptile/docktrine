@@ -54,6 +54,8 @@ func (h *Handler) GetConfig(c *fiber.Ctx) error {
 		"registry_builtin": cfg.Registry == "" && h.registry != nil,
 		"builtin_registry": h.registryHost(c),
 		"npm_configured":   cfg.NPM != nil,
+		// Deploys have somewhere to route hostnames: the load balancer or NPM
+		"routes_hostnames": h.deployer.RoutesHostnames(),
 	})
 }
 

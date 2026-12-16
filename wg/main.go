@@ -9,7 +9,9 @@
 //	docktrine-wg status        JSON: public key, interface, peers and handshakes
 //	docktrine-wg ports         JSON: the firewall, the load balancer's ports and
 //	                           whether each is open, and the host's bound sockets
-//	docktrine-wg down          remove the interface, the firewall chains and ports
+//	docktrine-wg down [forget]  remove the interface, the firewall chains and
+//	                           ports; forget: the key too, for a node that's
+//	                           leaving the network for good
 //	docktrine-wg overlaps CIDR the host's routes that CIDR would clash with
 //	docktrine-wg probe HOST:PORT  JSON: the HTTP status HOST:PORT answers with,
 //	                           from the host's network (the load balancer's path)
@@ -85,7 +87,7 @@ func main() {
 		printJSON(res)
 		return
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down, overlaps CIDR, probe HOST:PORT, rotate [switch] or version\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down [forget], overlaps CIDR, probe HOST:PORT, rotate [switch] or version\n", cmd)
 		os.Exit(2)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -137,7 +139,13 @@ func main() {
 		printJSON(r)
 	case "down":
 		defer unlock()
-		removed, err := a.Down(wgnet.Interface)
+		down := a.Down
+		if len(os.Args) == 3 && os.Args[2] == "forget" {
+			down = a.Forget
+		} else if len(os.Args) != 2 {
+			fail(fmt.Errorf("usage: docktrine-wg down [forget]"))
+		}
+		removed, err := down(wgnet.Interface)
 		if err != nil {
 			fail(err)
 		}

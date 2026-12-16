@@ -486,6 +486,8 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		DefaultCertificateID *int64 `json:"default_certificate_id"`
 		// Ports and ranges apps may take for tcp and udp routes
 		AppPorts *string `json:"app_ports"`
+		// Off while NPM is behind the load balancer, whatever this says
+		HTTP3 *bool `json:"http3"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid settings: " + err.Error()})
@@ -499,6 +501,9 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		if f.from != nil {
 			*f.to = *f.from
 		}
+	}
+	if body.HTTP3 != nil {
+		s.HTTP3 = *body.HTTP3
 	}
 	if body.DNSWildcards != nil {
 		s.DNSWildcards = nil

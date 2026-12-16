@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 )
@@ -186,7 +187,7 @@ func (m *Manager) applyAgain(ctx context.Context) error {
 }
 
 // gatewayConfig is the gateway's config with the network on: its peers and
-// chain, and the load balancer's ports.
+// chains, and the load balancer's ports.
 func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgnet.Member) (*wgnet.Config, error) {
 	c, err := wgnet.Render(n, members, gw, wgnet.NodeAccess{})
 	if err != nil {
@@ -194,6 +195,10 @@ func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgne
 	}
 	if len(m.ports) > 0 {
 		c.Ports = slices.Clone(m.ports)
+	}
+	docktrine := wgnet.Port{Protocol: "tcp", Port: deploy.DocktrineHostPort()}
+	if err := c.ServeToNodes(append(slices.Clone(m.ports), docktrine)); err != nil {
+		return nil, err
 	}
 	return c, nil
 }

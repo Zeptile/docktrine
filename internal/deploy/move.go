@@ -77,8 +77,8 @@ func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string, dryRun
 	if to == lb.RouterNPM && current != nil && current.EnvironmentID != nil {
 		if env, err := d.environmentByID(*current.EnvironmentID); err != nil {
 			return nil, err
-		} else if env != nil && env.Replicas > 1 {
-			return nil, fmt.Errorf("%s/%s runs %d replicas, which NPM can't balance: scale it to 1 first", env.App, env.Name, env.Replicas)
+		} else if env != nil && env.Replicated() {
+			return nil, fmt.Errorf("%s/%s runs several replicas, which NPM can't balance: scale it to 1, with no extra replicas on intermittent nodes, first", env.App, env.Name)
 		}
 	}
 
@@ -151,7 +151,12 @@ func (d *Deployer) moveToLB(ctx context.Context, m *Move, current *lb.Route) (fu
 	if err != nil {
 		return nil, err
 	}
-	var options lb.Options
+	// NPM applies none of docktrine.yaml's http:, so its first hostname to
+	// move brings them, as a deploy through the load balancer would
+	options, err := d.currentHTTPOptions(env)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range existing {
 		if r.Kind == lb.KindHTTP {
 			hosts = append(hosts, r.Hostnames...)
@@ -165,6 +170,19 @@ func (d *Deployer) moveToLB(ctx context.Context, m *Move, current *lb.Route) (fu
 		return nil, fmt.Errorf("node %s's ingress: %w", server.Name, err)
 	}
 	return d.replaceEnvironmentRoutes(m, env, append([]lb.Route{*route}, l4Routes(existing)...))
+}
+
+// currentHTTPOptions are the route options env's current deployment asks for
+// in http:.
+func (d *Deployer) currentHTTPOptions(env *database.Environment) (lb.Options, error) {
+	if env.CurrentDeploymentID == nil {
+		return lb.Options{}, nil
+	}
+	dep, err := d.db.GetDeployment(*env.CurrentDeploymentID)
+	if err != nil || dep == nil || dep.Spec == nil {
+		return lb.Options{}, err
+	}
+	return httpOptions(dep.Spec.HTTP)
 }
 
 // moveToNPM takes host off the load balancer and returns how to undo it.

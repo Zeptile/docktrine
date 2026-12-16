@@ -2,8 +2,10 @@ package hub
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"net"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -241,5 +243,56 @@ func TestMoveRefusesGateway(t *testing.T) {
 	}
 	if m, _ := ns.db.GetNetworkMemberByServer(ns.server.ID); m != nil {
 		t.Errorf("a member: %+v", m)
+	}
+}
+
+// A node that left makes a new key when it joins again, so a key that was
+// stolen stops working for good.
+func TestLeaveForgetsKey(t *testing.T) {
+	ns := setupNodes(t)
+	ctx := context.Background()
+	ns.self.reachable["10.88.0.16:2222"], ns.self.reachable["10.88.0.17:2222"] = true, true
+	old := ns.node.key
+	moved, err := ns.m.MoveNode(ctx, ns.server, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	back, err := ns.m.LeaveNode(ctx, moved, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ns.m.MoveNode(ctx, back, nil); err != nil {
+		t.Fatal(err)
+	}
+	if m, _ := ns.db.GetNetworkMemberByServer(ns.server.ID); m == nil || m.PublicKey == old {
+		t.Errorf("joined again with its old key: %+v", m)
+	}
+}
+
+// A machine whose agent already runs a network's config (another
+// Docktrine's, or left from a removal it never heard of) isn't touched.
+func TestMoveRefusesOtherNetwork(t *testing.T) {
+	ns := setupNodes(t)
+	ns.node.state, ns.node.mode = "running", "kernel"
+	ns.node.applied = &wgnet.Config{Interface: wgnet.InterfaceConfig{Name: "wg0", Address: "10.99.0.16/16", MTU: 1420}}
+	_, err := ns.m.MoveNode(context.Background(), ns.server, nil)
+	if !errors.Is(err, ErrOtherNetwork) {
+		t.Fatalf("moved a node on another network: %v", err)
+	}
+	if ns.node.applied == nil || ns.node.state != "running" || slices.Contains(ns.node.calls, "down") {
+		t.Errorf("its agent was touched: %q, calls %v", ns.node.state, ns.node.calls)
+	}
+}
+
+// A member removed while a reconcile runs isn't the gateway's failure.
+func TestRecordPeersSkipsRemoved(t *testing.T) {
+	ns := setupNodes(t)
+	gone := wgnet.Member{ID: 999, Kind: wgnet.KindNode, PublicKey: ns.node.key, Address: "10.88.0.99"}
+	st := &AgentStatus{}
+	if err := json.Unmarshal([]byte(`{"peers":[{"public_key":"`+ns.node.key+`","latest_handshake":1}]}`), st); err != nil {
+		t.Fatal(err)
+	}
+	if err := ns.m.recordPeers(st, []wgnet.Member{gone}); err != nil {
+		t.Errorf("a removed member failed the reconcile: %v", err)
 	}
 }

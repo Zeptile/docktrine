@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
@@ -108,12 +109,21 @@ func (d *Deployer) removeProxyHosts(env *database.Environment) error {
 	if err != nil || len(hosts) == 0 {
 		return err
 	}
-	if d.cfg.NPM == nil {
+	// Once the migration is over NPM serves nothing, and is stopped or gone:
+	// only Docktrine's record of its proxy hosts is left to remove
+	s, err := d.db.GetLBSettings()
+	if err != nil {
+		return err
+	}
+	retired := s.Router == lb.RouterLB && !s.SideBySide()
+	if d.cfg.NPM == nil && !retired {
 		return fmt.Errorf("cannot remove proxy hosts: Nginx Proxy Manager is not configured")
 	}
 	for _, h := range hosts {
-		if err := d.cfg.NPM.DeleteProxyHost(h.NpmID); err != nil {
-			return fmt.Errorf("removing %s: %w", h.Domain, err)
+		if !retired {
+			if err := d.cfg.NPM.DeleteProxyHost(h.NpmID); err != nil {
+				return fmt.Errorf("removing %s: %w", h.Domain, err)
+			}
 		}
 		if err := d.db.DeleteProxyHost(h.Domain); err != nil {
 			return err

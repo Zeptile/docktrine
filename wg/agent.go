@@ -630,6 +630,23 @@ func (a *Agent) Down(name string) ([]string, error) {
 	return removed, nil
 }
 
+// Forget is Down for a member that won't come back as itself: its keys go
+// too, so if this machine joins again it's with a new one, and a key that
+// was stolen stays useless.
+func (a *Agent) Forget(name string) ([]string, error) {
+	removed, err := a.Down(name)
+	if err != nil {
+		return removed, err
+	}
+	for _, p := range []string{a.switchPath(), a.nextKeyPath(), a.keyPath()} {
+		if err := os.Remove(p); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return removed, err
+		}
+	}
+	a.logf("down: forgot the key")
+	return append(removed, "key"), nil
+}
+
 // Status is what `status` prints.
 type Status struct {
 	PublicKey string `json:"public_key"`

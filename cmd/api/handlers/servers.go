@@ -161,6 +161,7 @@ func (h *Handler) UpdateServer(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{"error": "node not found"})
 	}
 
+	before := *server
 	if err := c.BodyParser(server); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
@@ -172,6 +173,17 @@ func (h *Handler) UpdateServer(c *fiber.Ctx) error {
 	if err := h.db.UpdateServer(server); err != nil {
 		logger.Error(err, "Failed to update node")
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	// On the WireGuard network, the node's firewall lets the gateway in on
+	// the ingress port it knows, and Docktrine on SSH's: it has to hear of
+	// new ones. Nothing happens for other nodes
+	if h.network != nil && (server.Host != before.Host || server.IngressHost != before.IngressHost || server.IngressPort != before.IngressPort) {
+		if err := h.network.ApplyNodeAccess(c.UserContext(), server); err != nil {
+			if e := h.db.UpdateServer(&before); e != nil {
+				logger.Error(e, "Failed to put a node back")
+			}
+			return c.Status(502).JSON(fiber.Map{"error": fmt.Sprintf("nothing was changed: %s's firewall on the network couldn't be updated: %v", name, err)})
+		}
 	}
 	updated, err := h.db.GetServerByName(name)
 	if err != nil {

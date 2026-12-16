@@ -386,7 +386,7 @@ var tools = []tool{
 	},
 	{
 		Name: "check_dns", Title: "Check hostnames' DNS",
-		Description: "Whether hostnames resolve to the gateway Docktrine and Nginx Proxy Manager run on, and which record to create or change if not. Each gets a status: ok, warning, mismatch, proxied, missing, error, unknown or invalid.",
+		Description: "Whether hostnames resolve to the gateway Docktrine and its load balancer (or Nginx Proxy Manager) run on, and which record to create or change if not. Each gets a status: ok, warning, mismatch, proxied, missing, error, unknown or invalid.",
 		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true, OpenWorld: true,
 		Properties: map[string]any{"hostnames": str("Comma-separated hostnames, at most 20, e.g. app.example.com,*.dev.example.com")},
 		Required:   []string{"hostnames"},
@@ -827,11 +827,11 @@ var tools = []tool{
 	},
 	{
 		Name: "label_node", Title: "Label a node",
-		Description: "Change a node's labels ({\"zone\": \"tor\"}), which place replicas: an environment's placement.labels only schedules replicas onto nodes that have every one of them (pinned nodes aren't filtered). set adds or changes labels, remove drops them by key. Keys and values are lowercase letters, digits, '.', '-' and '_'. Use dry_run first: it returns the labels before and after.",
+		Description: "Change a node's labels ({\"zone\": \"east\"}), which place replicas: an environment's placement.labels only schedules replicas onto nodes that have every one of them (pinned nodes aren't filtered). set adds or changes labels, remove drops them by key. Keys and values are lowercase letters, digits, '.', '-' and '_'. Use dry_run first: it returns the labels before and after.",
 		Permission:  access.ServersManage, Idempotent: true,
 		Properties: map[string]any{
 			"node":    str("Node name"),
-			"set":     obj("Labels to add or change, e.g. {\"zone\": \"tor\"}"),
+			"set":     obj("Labels to add or change, e.g. {\"zone\": \"east\"}"),
 			"remove":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Label keys to remove"},
 			"dry_run": flag("Only say what would change"),
 		},

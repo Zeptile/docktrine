@@ -84,7 +84,7 @@ func serverOpsCommands() []*cobra.Command {
 only schedules replicas onto nodes that have every one of them.
 
   docktrine nodes label n2                  # show n2's labels
-  docktrine nodes label n2 zone=tor ssd=yes  # add or change
+  docktrine nodes label n2 zone=east ssd=yes  # add or change
   docktrine nodes label n2 ssd-             # remove`,
 		Args: cobra.MinimumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -141,7 +141,7 @@ func parseLabelArgs(args []string) (map[string]string, []string, error) {
 	return set, remove, nil
 }
 
-// formatLabels prints labels as zone=tor,ssd=yes, sorted, or "-".
+// formatLabels prints labels as zone=east,ssd=yes, sorted, or "-".
 func formatLabels(labels map[string]string) string {
 	if len(labels) == 0 {
 		return "-"

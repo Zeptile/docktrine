@@ -1681,6 +1681,8 @@ export const api = {
     registry_builtin: boolean;
     builtin_registry: string;
     npm_configured: boolean;
+    // The load balancer or NPM takes new hostnames
+    routes_hostnames: boolean;
   }> => request("/config"),
 
   // The built-in registry
