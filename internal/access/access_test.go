@@ -99,3 +99,25 @@ func TestBuiltinsMatchTheOldRoles(t *testing.T) {
 		t.Error("nil set allowed something")
 	}
 }
+
+func TestNetworkPermissions(t *testing.T) {
+	has := func(role string, p Permission) bool {
+		for _, q := range BuiltinPermissions(role) {
+			if q == p {
+				return true
+			}
+		}
+		return false
+	}
+	if !has(RoleDeployer, NetworkView) || has(RoleDeployer, NetworkManage) || has(RoleViewer, NetworkView) {
+		t.Error("network.view is for deployers and admins, network.manage for admins")
+	}
+	if !has(RoleAdmin, NetworkView) || !has(RoleAdmin, NetworkManage) {
+		t.Error("admins have every network permission")
+	}
+	for _, p := range []Permission{NetworkView, NetworkManage, NetworkRoute} {
+		if !Known(p) || !GlobalOnly(p) {
+			t.Errorf("%s: known %v, global-only %v", p, Known(p), GlobalOnly(p))
+		}
+	}
+}

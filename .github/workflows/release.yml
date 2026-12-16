@@ -14,8 +14,10 @@ permissions:
 jobs:
   image:
     runs-on: ubuntu-latest
-    # docktrine-lb (the load balancer, lb/) is released with the same tags
-    # as docktrine, so a Docktrine version pins its load balancer version.
+    # docktrine-lb (the load balancer, lb/) and docktrine-wg (the WireGuard
+    # agent, wg/) are released with the same tags as docktrine, so a
+    # Docktrine version pins theirs. docktrine-wg shares internal/wgnet, so
+    # it builds from the repository's root.
     strategy:
       fail-fast: false
       matrix:
@@ -23,11 +25,18 @@ jobs:
           - image: ghcr.io/${{ github.repository }}
             title: docktrine
             context: .
+            file: Dockerfile
             cache: buildkit
           - image: ghcr.io/${{ github.repository }}-lb
             title: docktrine-lb
             context: lb
+            file: lb/Dockerfile
             cache: lb
+          - image: ghcr.io/${{ github.repository }}-wg
+            title: docktrine-wg
+            context: .
+            file: wg/Dockerfile
+            cache: wg
     steps:
       - uses: actions/checkout@v4
       - uses: docker/setup-buildx-action@v3
@@ -59,6 +68,7 @@ jobs:
       - uses: docker/build-push-action@v6
         with:
           context: ${{ matrix.context }}
+          file: ${{ matrix.file }}
           # arm64 is built on request by release-arm64.yml
           platforms: linux/amd64
           push: true

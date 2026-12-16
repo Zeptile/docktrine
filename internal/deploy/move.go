@@ -74,6 +74,14 @@ func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string, dryRun
 		}
 	}
 
+	if to == lb.RouterNPM && current != nil && current.EnvironmentID != nil {
+		if env, err := d.environmentByID(*current.EnvironmentID); err != nil {
+			return nil, err
+		} else if env != nil && env.Replicated() {
+			return nil, fmt.Errorf("%s/%s runs several replicas, which NPM can't balance: scale it to 1, with no extra replicas on intermittent nodes, first", env.App, env.Name)
+		}
+	}
+
 	m := &Move{Hostname: host, To: to, DryRun: dryRun}
 	var undo func() error
 	switch to {
@@ -143,15 +151,38 @@ func (d *Deployer) moveToLB(ctx context.Context, m *Move, current *lb.Route) (fu
 	if err != nil {
 		return nil, err
 	}
+	// NPM applies none of docktrine.yaml's http:, so its first hostname to
+	// move brings them, as a deploy through the load balancer would
+	options, err := d.currentHTTPOptions(env)
+	if err != nil {
+		return nil, err
+	}
 	for _, r := range existing {
-		hosts = append(hosts, r.Hostnames...)
+		if r.Kind == lb.KindHTTP {
+			hosts = append(hosts, r.Hostnames...)
+			options = r.Options
+		}
 	}
 	route := lb.GeneratedRoute(env.App, env.Name, env.ID, hosts,
 		net.JoinHostPort(server.IngressHost, strconv.Itoa(server.IngressPort)))
-	if err := gatewayDenyList().CheckBackends(ctx, *route); err != nil {
+	route.Options = options
+	if err := d.denyList().CheckBackends(ctx, *route); err != nil {
 		return nil, fmt.Errorf("node %s's ingress: %w", server.Name, err)
 	}
-	return d.replaceEnvironmentRoutes(m, env, []lb.Route{*route})
+	return d.replaceEnvironmentRoutes(m, env, append([]lb.Route{*route}, l4Routes(existing)...))
+}
+
+// currentHTTPOptions are the route options env's current deployment asks for
+// in http:.
+func (d *Deployer) currentHTTPOptions(env *database.Environment) (lb.Options, error) {
+	if env.CurrentDeploymentID == nil {
+		return lb.Options{}, nil
+	}
+	dep, err := d.db.GetDeployment(*env.CurrentDeploymentID)
+	if err != nil || dep == nil || dep.Spec == nil {
+		return lb.Options{}, err
+	}
+	return httpOptions(dep.Spec.HTTP)
 }
 
 // moveToNPM takes host off the load balancer and returns how to undo it.
@@ -175,11 +206,16 @@ func (d *Deployer) moveToNPM(m *Move, current *lb.Route, s lb.Settings) (func() 
 		if err != nil {
 			return nil, err
 		}
-		var routes []lb.Route
+		existing, err := d.db.ListLBEnvironmentRoutes(env.ID)
+		if err != nil {
+			return nil, err
+		}
+		// Its tcp and udp routes stay
+		routes := l4Routes(existing)
 		if rest := others(current.Hostnames, m.Hostname); len(rest) > 0 {
 			r := *current
 			r.ID, r.Hostnames = 0, rest
-			routes = []lb.Route{r}
+			routes = append([]lb.Route{r}, routes...)
 		}
 		if s.Router == lb.RouterLB {
 			m.Warning = "the router setting is lb: the next deploy of " + env.App + "/" + env.Name + " puts it back on the load balancer"
@@ -193,7 +229,7 @@ func (d *Deployer) moveToNPM(m *Move, current *lb.Route, s lb.Settings) (func() 
 }
 
 func (d *Deployer) replaceEnvironmentRoutes(m *Move, env *database.Environment, routes []lb.Route) (func() error, error) {
-	if m.To == lb.RouterLB && len(routes) == 1 && routes[0].TLS == lb.TLSAuto {
+	if m.To == lb.RouterLB && len(routes) > 0 && routes[0].Kind == lb.KindHTTP && routes[0].TLS == lb.TLSAuto {
 		m.Certificates = []string{m.Hostname}
 	}
 	if m.DryRun {
@@ -270,6 +306,17 @@ func others(hosts []string, host string) []string {
 	for _, h := range hosts {
 		if h != host {
 			out = append(out, h)
+		}
+	}
+	return out
+}
+
+// l4Routes are the tcp and udp routes among routes.
+func l4Routes(routes []lb.Route) []lb.Route {
+	out := []lb.Route{}
+	for _, r := range routes {
+		if r.Kind != lb.KindHTTP {
+			out = append(out, r)
 		}
 	}
 	return out

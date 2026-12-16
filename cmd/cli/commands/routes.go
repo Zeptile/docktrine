@@ -7,6 +7,7 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
+	"time"
 
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/spf13/cobra"
@@ -21,9 +22,22 @@ var (
 		hosts, backends []string
 		paths           []string
 		disabled        bool
+		tcp, udp        int
+		allow, deny     []string
+		idleTimeout     time.Duration
+		proxyProtocol   string
+		postgres        bool
+		alpn            []string
+		health          string
+		healthPort      int
+		balance, sticky string
+		retryMethods    []string
+		maxRequests     int
 	}
-	routeTestMethod string
-	importApply     bool
+	routeTestMethod  string
+	routeTestSNI     string
+	routeTestConnect bool
+	importApply      bool
 )
 
 var routesCmd = &cobra.Command{
@@ -36,8 +50,18 @@ the routes.manage permission.
   docktrine routes                                    # list them
   docktrine routes add --host nas.example.com --backend 192.168.1.20:5000
   docktrine routes add --file route.json --dry-run    # see what would change
+  docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --allow 203.0.113.0/24
+  docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --tls auto --host db.example.com --postgres
+  docktrine routes add --tcp 443 --to 10.88.0.17:443 --tls passthrough --host git.example.com
+  docktrine routes add --udp 27015 --to 10.88.0.16:27015 --idle-timeout 2m
+  docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 10.88.0.17:80 --health /healthz
+  docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
+  docktrine routes disable tcp-5432                   # or enable
   docktrine routes rm nas.example.com
   docktrine routes test https://nas.example.com/photos
+  docktrine routes test tcp://db.example.com:5432     # or udp://:27015
+  docktrine routes test tcp://db.example.com:5432 --connect   # dial it too
+  docktrine routes app-ports 5432,27000-27100         # ports apps' docktrine.yaml may take
   docktrine routes import                             # preview NPM's proxy hosts
   docktrine routes import --apply                     # create them, disabled
   docktrine routes move nas.example.com lb            # NPM -> load balancer`,
@@ -52,11 +76,26 @@ func init() {
 		RunE: func(cmd *cobra.Command, args []string) error { return listRoutes() }}
 
 	add := &cobra.Command{Use: "add", Short: "Add a custom route", Args: cobra.NoArgs, RunE: addRoute}
-	add.Flags().StringVar(&routeAdd.name, "name", "", "Name (the first hostname if left out)")
-	add.Flags().StringSliceVar(&routeAdd.hosts, "host", nil, "Hostname, repeatable (*.example.com for a wildcard)")
-	add.Flags().StringSliceVar(&routeAdd.backends, "backend", nil, "Backend host:port, repeatable")
+	add.Flags().StringVar(&routeAdd.name, "name", "", "Name (the first hostname, or tcp-<port>/udp-<port>, if left out)")
+	add.Flags().StringSliceVar(&routeAdd.hosts, "host", nil, "Hostname, repeatable (*.example.com for a wildcard); SNI names for --tcp with TLS")
+	add.Flags().StringSliceVar(&routeAdd.backends, "backend", nil, "Backend host:port, repeatable; host:port=3 gives it a weight of 3")
+	add.Flags().StringSliceVar(&routeAdd.backends, "to", nil, "Same as --backend")
 	add.Flags().StringSliceVar(&routeAdd.paths, "path", nil, "Path prefix, repeatable; every path if left out")
-	add.Flags().StringVar(&routeAdd.tls, "tls", lb.TLSAuto, "auto, none or certificate:<id>")
+	add.Flags().StringVar(&routeAdd.tls, "tls", "", "auto, none or certificate:<id> (auto for HTTP; none for --tcp, which also takes passthrough); with TLS, --tcp needs --host (SNI names)")
+	add.Flags().IntVar(&routeAdd.tcp, "tcp", 0, "A TCP route on this gateway port, instead of an HTTP route")
+	add.Flags().IntVar(&routeAdd.udp, "udp", 0, "A UDP route on this gateway port, instead of an HTTP route")
+	add.Flags().StringSliceVar(&routeAdd.allow, "allow", nil, "Only these client addresses or CIDRs, repeatable")
+	add.Flags().StringSliceVar(&routeAdd.deny, "deny", nil, "Refuse these client addresses or CIDRs, repeatable")
+	add.Flags().DurationVar(&routeAdd.idleTimeout, "idle-timeout", 0, "--udp: how long a client's session lasts with no packets (default 60s)")
+	add.Flags().StringVar(&routeAdd.proxyProtocol, "proxy-protocol", "", "--tcp/--udp: send the visitor's address to the backend: v1 (tcp) or v2; only for backends that expect it")
+	add.Flags().BoolVar(&routeAdd.postgres, "postgres", false, "--tcp with --tls auto|certificate:<id>: the backend is Postgres (clients ask for TLS in plain text first)")
+	add.Flags().StringSliceVar(&routeAdd.alpn, "alpn", nil, "--tcp ending TLS: protocols to offer (ALPN), repeatable")
+	add.Flags().StringVar(&routeAdd.health, "health", "", "Check each backend: a path to GET (HTTP, e.g. /healthz), or \"tcp\" to dial it (--tcp); interval, timeout, fall, rise and status with --file")
+	add.Flags().IntVar(&routeAdd.healthPort, "health-port", 0, "--tcp --health tcp: dial this port instead of the backend's")
+	add.Flags().StringVar(&routeAdd.balance, "balance", "", "round_robin (default), least_conn, random_two or first (failover: the first healthy backend takes everything)")
+	add.Flags().StringVar(&routeAdd.sticky, "sticky", "", "Keep a visitor on one backend: cookie (HTTP) or client_ip")
+	add.Flags().StringSliceVar(&routeAdd.retryMethods, "retry-methods", nil, "HTTP: methods tried again on another backend after they were sent (default GET,HEAD,OPTIONS)")
+	add.Flags().IntVar(&routeAdd.maxRequests, "max-requests", 0, "HTTP: most requests in flight to each backend; more go to another, or fail with 502")
 	add.Flags().BoolVar(&routeAdd.disabled, "disabled", false, "Create it disabled")
 	add.Flags().StringVarP(&routeAdd.file, "file", "f", "", "The route as JSON, for every option (see the API's /routes); with an id, replaces that route")
 	add.Flags().BoolVar(&routesDryRun, "dry-run", false, "Only say what would change")
@@ -65,16 +104,28 @@ func init() {
 	rm.Flags().BoolVarP(&routesYes, "yes", "y", false, "Don't ask")
 	rm.Flags().BoolVar(&routesDryRun, "dry-run", false, "Only say what would change")
 
+	enable := &cobra.Command{Use: "enable <id|name>", Short: "Turn a custom or imported route on", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error { return setRouteEnabled(args[0], true) }}
+	enable.Flags().BoolVar(&routesDryRun, "dry-run", false, "Only say what would change")
+	disable := &cobra.Command{Use: "disable <id|name>", Short: "Turn a custom or imported route off (it keeps its hostnames and port)", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error { return setRouteEnabled(args[0], false) }}
+	disable.Flags().BoolVar(&routesDryRun, "dry-run", false, "Only say what would change")
+
 	move := &cobra.Command{Use: "move <hostname> <lb|npm>", Short: "Move a hostname between NPM and the load balancer", Args: cobra.ExactArgs(2), RunE: moveRoute}
 	move.Flags().BoolVar(&routesDryRun, "dry-run", false, "Only say what would change")
 
-	test := &cobra.Command{Use: "test <url>", Short: "Which route a URL would hit, and why", Args: cobra.ExactArgs(1), RunE: testRoute}
+	test := &cobra.Command{Use: "test <url>", Short: "Which route a URL (or tcp://host:port, udp://:port) would hit, and why", Args: cobra.ExactArgs(1), RunE: testRoute}
 	test.Flags().StringVarP(&routeTestMethod, "method", "X", "GET", "HTTP method")
+	test.Flags().StringVar(&routeTestSNI, "sni", "", "tcp: the TLS server name the client sends, when the host is an address")
+	test.Flags().BoolVar(&routeTestConnect, "connect", false, "tcp: also dial the backends and do the TLS handshake through the gateway")
 
 	imp := &cobra.Command{Use: "import", Short: "Preview NPM's proxy hosts as routes; --apply creates them, disabled", Args: cobra.NoArgs, RunE: importRoutes}
 	imp.Flags().BoolVar(&importApply, "apply", false, "Create the imported routes (disabled: move hostnames to enable them)")
 
-	routesCmd.AddCommand(list, add, rm, move, test, imp)
+	appPorts := &cobra.Command{Use: "app-ports [ports]", Short: "Show or set the gateway ports apps' routes: may take (admins), e.g. 5432,27000-27100; \"\" for none",
+		Args: cobra.MaximumNArgs(1), RunE: appPortsCmd}
+
+	routesCmd.AddCommand(list, add, rm, enable, disable, move, test, imp, appPorts)
 	rootCmd.AddCommand(routesCmd)
 }
 
@@ -91,6 +142,8 @@ type routePlan struct {
 	Route        *lb.Route `json:"route"`
 	Before       *lb.Route `json:"before"`
 	Certificates []string  `json:"certificates"`
+	OpenPorts    []string  `json:"open_ports"`
+	ClosePorts   []string  `json:"close_ports"`
 	DryRun       bool      `json:"dry_run"`
 	Loaded       bool      `json:"loaded"`
 	Warning      string    `json:"warning"`
@@ -114,6 +167,12 @@ type routeTest struct {
 	Matched  bool      `json:"matched"`
 	Route    *lb.Route `json:"route"`
 	Why      string    `json:"why"`
+	// tcp:// and udp://
+	Kind     string          `json:"kind"`
+	Port     int             `json:"port"`
+	SNI      string          `json:"sni"`
+	RuleHost string          `json:"rule_hostname"`
+	Connect  *lb.PortConnect `json:"connect"`
 }
 
 type importPlan struct {
@@ -151,14 +210,25 @@ func listRoutes() error {
 		return nil
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tNAME\tSOURCE\tHOSTNAMES\tTO\tTLS\tSTATE")
+	fmt.Fprintln(w, "ID\tNAME\tSOURCE\tKIND\tPORT\tHOSTNAMES\tTO\tTLS\tSTATE")
 	for _, r := range routes {
 		state := "on"
 		if !r.Enabled {
 			state = "off"
 		}
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, r.Source,
-			strings.Join(routeTargets(r.Route), " "), routeTo(r.Route), r.TLS, state)
+		kind, port := r.Kind, "-"
+		if kind == "" {
+			kind = lb.KindHTTP
+		}
+		if r.ListenPort > 0 {
+			port = strconv.Itoa(r.ListenPort)
+		}
+		hosts := strings.Join(routeTargets(r.Route), " ")
+		if hosts == "" {
+			hosts = "-"
+		}
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", r.ID, r.Name, r.Source, kind, port,
+			hosts, routeTo(r.Route), r.TLS, state)
 	}
 	return w.Flush()
 }
@@ -176,13 +246,30 @@ func routeTargets(r lb.Route) []string {
 	return out
 }
 
+// routeFrom is what a route takes: its hostnames and paths, or for tcp
+// and udp its gateway port and SNI names.
+func routeFrom(r lb.Route) string {
+	if r.Kind != lb.KindTCP && r.Kind != lb.KindUDP {
+		return strings.Join(routeTargets(r), " ")
+	}
+	s := lb.PortKey(r.Kind, r.ListenPort)
+	if len(r.Hostnames) > 0 {
+		s += " (SNI " + strings.Join(r.Hostnames, " ") + ")"
+	}
+	return s
+}
+
 func routeTo(r lb.Route) string {
 	if r.Options.Redirect != nil {
 		return "redirect " + r.Options.Redirect.To
 	}
 	var b []string
 	for _, x := range r.Backends {
-		b = append(b, x.Address)
+		if x.Weight > 1 {
+			b = append(b, x.Address+"="+strconv.Itoa(x.Weight))
+		} else {
+			b = append(b, x.Address)
+		}
 	}
 	return strings.Join(b, ",")
 }
@@ -198,13 +285,42 @@ func addRoute(cmd *cobra.Command, args []string) error {
 			return fmt.Errorf("%s: %w", routeAdd.file, err)
 		}
 	} else {
-		if len(routeAdd.hosts) == 0 || len(routeAdd.backends) == 0 {
-			return fmt.Errorf("give --host and --backend, or --file")
-		}
 		r = lb.Route{Name: routeAdd.name, Kind: lb.KindHTTP, Hostnames: routeAdd.hosts,
 			TLS: routeAdd.tls, Enabled: !routeAdd.disabled, Match: lb.Match{PathPrefixes: routeAdd.paths}}
+		r.Options.AllowIPs, r.Options.DenyIPs = routeAdd.allow, routeAdd.deny
+		switch {
+		case routeAdd.tcp != 0 && routeAdd.udp != 0:
+			return fmt.Errorf("give --tcp or --udp, not both")
+		case routeAdd.tcp != 0:
+			r.Kind, r.ListenPort = lb.KindTCP, routeAdd.tcp
+		case routeAdd.udp != 0:
+			r.Kind, r.ListenPort = lb.KindUDP, routeAdd.udp
+		}
+		if routeAdd.idleTimeout != 0 {
+			if r.Kind != lb.KindUDP {
+				return fmt.Errorf("--idle-timeout is for --udp routes")
+			}
+			r.Options.IdleTimeout = lb.Duration(routeAdd.idleTimeout)
+		}
+		if (routeAdd.proxyProtocol != "" || routeAdd.postgres || len(routeAdd.alpn) > 0) && r.Kind == lb.KindHTTP {
+			return fmt.Errorf("--proxy-protocol, --postgres and --alpn are for --tcp (and --udp for --proxy-protocol v2)")
+		}
+		r.Options.ProxyProtocol, r.Options.ALPN = routeAdd.proxyProtocol, routeAdd.alpn
+		if routeAdd.postgres {
+			r.Options.StartTLS = lb.StartTLSPostgres
+		}
+		if (r.Kind == lb.KindHTTP && len(routeAdd.hosts) == 0) || len(routeAdd.backends) == 0 {
+			return fmt.Errorf("give --host and --backend (or --tcp/--udp and --to), or --file")
+		}
 		for _, b := range routeAdd.backends {
-			r.Backends = append(r.Backends, lb.Backend{Address: b})
+			backend, err := parseBackendFlag(b)
+			if err != nil {
+				return err
+			}
+			r.Backends = append(r.Backends, backend)
+		}
+		if err := routePolicyFlags(&r); err != nil {
+			return err
 		}
 	}
 	method, path := "POST", "/routes"
@@ -221,6 +337,82 @@ func addRoute(cmd *cobra.Command, args []string) error {
 	return printRoutePlan(&plan)
 }
 
+// parseBackendFlag reads host:port, or host:port=weight.
+func parseBackendFlag(s string) (lb.Backend, error) {
+	addr, weight, ok := strings.Cut(s, "=")
+	if !ok {
+		return lb.Backend{Address: s}, nil
+	}
+	w, err := strconv.Atoi(weight)
+	if err != nil || w < 1 {
+		return lb.Backend{}, fmt.Errorf("--backend %s: the weight after = must be a whole number, 1 or more", s)
+	}
+	return lb.Backend{Address: addr, Weight: w}, nil
+}
+
+// routePolicyFlags puts --health, --balance, --sticky, --retry-methods and
+// --max-requests on a route; the server checks the rest.
+func routePolicyFlags(r *lb.Route) error {
+	o := &r.Options
+	switch {
+	case routeAdd.health == "":
+		if routeAdd.healthPort != 0 {
+			return fmt.Errorf("--health-port goes with --health tcp")
+		}
+	case r.Kind == lb.KindUDP:
+		return fmt.Errorf("--health: a --udp route has no health checks (sending a datagram always succeeds)")
+	case routeAdd.health == "tcp":
+		if r.Kind != lb.KindTCP {
+			return fmt.Errorf("--health tcp is for --tcp routes; an HTTP route's checks GET a path, like --health /healthz")
+		}
+		o.Health = &lb.Health{Port: routeAdd.healthPort}
+	default:
+		if r.Kind != lb.KindHTTP {
+			return fmt.Errorf("--health %s: a --tcp route's checks dial it (--health tcp); a --udp route has none", routeAdd.health)
+		}
+		if routeAdd.healthPort != 0 {
+			return fmt.Errorf("--health-port is for --tcp routes")
+		}
+		o.Health = &lb.Health{Path: routeAdd.health}
+	}
+	o.Balance, o.Sticky, o.MaxRequests = routeAdd.balance, routeAdd.sticky, routeAdd.maxRequests
+	if len(routeAdd.retryMethods) > 0 {
+		o.Retries = &lb.Retries{Methods: routeAdd.retryMethods}
+	}
+	return nil
+}
+
+// routePolicy sums up a route's health checks and balancing, or "".
+func routePolicy(r lb.Route) string {
+	o := r.Options
+	if !o.Balancing() {
+		return ""
+	}
+	var parts []string
+	if h := o.Health; h != nil {
+		switch {
+		case h.Path != "":
+			parts = append(parts, "health GET "+h.Path)
+		case r.Kind == lb.KindTCP && h.Port != 0:
+			parts = append(parts, "health dial :"+strconv.Itoa(h.Port))
+		case r.Kind == lb.KindTCP:
+			parts = append(parts, "health dial")
+		}
+	}
+	balance := o.Balance
+	if balance == "" {
+		balance = lb.BalanceRoundRobin
+	}
+	parts = append(parts, balance)
+	if o.Sticky != "" {
+		parts = append(parts, "sticky "+o.Sticky)
+	}
+	if o.MaxRequests > 0 {
+		parts = append(parts, "max "+strconv.Itoa(o.MaxRequests)+" requests")
+	}
+	return strings.Join(parts, ", ")
+}
+
 func printRoutePlan(p *routePlan) error {
 	if routesJSON {
 		return printJSON(p)
@@ -233,9 +425,18 @@ func printRoutePlan(p *routePlan) error {
 	if p.DryRun {
 		verb = map[string]string{"create": "Would create", "update": "Would change", "delete": "Would delete", "none": "Nothing to change in"}[p.Action]
 	}
-	fmt.Printf("%s route %q (%d): %s -> %s\n", verb, r.Name, r.ID, strings.Join(routeTargets(*r), " "), routeTo(*r))
+	fmt.Printf("%s route %q (%d): %s -> %s\n", verb, r.Name, r.ID, routeFrom(*r), routeTo(*r))
+	if pol := routePolicy(*r); pol != "" {
+		fmt.Printf("  Balancing: %s\n", pol)
+	}
 	if len(p.Certificates) > 0 {
 		fmt.Printf("  Certificates to request: %s\n", strings.Join(p.Certificates, ", "))
+	}
+	if len(p.OpenPorts) > 0 {
+		fmt.Printf("  Gateway ports to open: %s\n", strings.Join(p.OpenPorts, ", "))
+	}
+	if len(p.ClosePorts) > 0 {
+		fmt.Printf("  Gateway ports to close: %s\n", strings.Join(p.ClosePorts, ", "))
 	}
 	if p.Warning != "" {
 		fmt.Printf("  Note: %s\n", p.Warning)
@@ -273,7 +474,7 @@ func removeRoute(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
-	if !routesDryRun && !routesYes && !confirm(fmt.Sprintf("Delete route %q (%s)?", r.Name, strings.Join(r.Hostnames, ", "))) {
+	if !routesDryRun && !routesYes && !confirm(fmt.Sprintf("Delete route %q (%s)?", r.Name, routeFrom(r.Route))) {
 		return fmt.Errorf("cancelled")
 	}
 	path := "/routes/" + strconv.FormatInt(r.ID, 10)
@@ -282,6 +483,26 @@ func removeRoute(cmd *cobra.Command, args []string) error {
 	}
 	var plan routePlan
 	if err := apiJSON("DELETE", path, nil, &plan); err != nil {
+		return err
+	}
+	return printRoutePlan(&plan)
+}
+
+// setRouteEnabled turns a route on or off, sending the rest of it back as
+// it is (basic auth users without passwords keep theirs).
+func setRouteEnabled(ref string, on bool) error {
+	r, err := findRoute(ref)
+	if err != nil {
+		return err
+	}
+	route := r.Route
+	route.Enabled = on
+	path := "/routes/" + strconv.FormatInt(route.ID, 10)
+	if routesDryRun {
+		path += "?dry_run=true"
+	}
+	var plan routePlan
+	if err := apiJSON("PUT", path, route, &plan); err != nil {
 		return err
 	}
 	return printRoutePlan(&plan)
@@ -323,11 +544,29 @@ func moveRoute(cmd *cobra.Command, args []string) error {
 
 func testRoute(cmd *cobra.Command, args []string) error {
 	var t routeTest
-	if err := apiJSON("POST", "/routes/test", map[string]any{"url": args[0], "method": routeTestMethod}, &t); err != nil {
+	if err := apiJSON("POST", "/routes/test", map[string]any{"url": args[0], "method": routeTestMethod, "sni": routeTestSNI, "connect": routeTestConnect}, &t); err != nil {
 		return err
 	}
 	if routesJSON {
 		return printJSON(t)
+	}
+	if t.Kind != "" {
+		at := lb.PortKey(t.Kind, t.Port)
+		if t.SNI != "" {
+			at += " (SNI " + t.SNI + ")"
+		}
+		if t.Route == nil {
+			fmt.Printf("%s: %s\n", at, t.Why)
+			return nil
+		}
+		verb := "->"
+		if !t.Matched {
+			verb = "-> not loaded:"
+		}
+		fmt.Printf("%s %s route %q (%d, %s) -> %s\n", at, verb, t.Route.Name, t.Route.ID, t.Route.Source, routeTo(*t.Route))
+		fmt.Printf("  Because: %s\n", t.Why)
+		printConnect(t.Connect)
+		return nil
 	}
 	if !t.Matched {
 		fmt.Printf("%s%s: %s\n", t.Hostname, t.Path, t.Why)
@@ -340,6 +579,31 @@ func testRoute(cmd *cobra.Command, args []string) error {
 	fmt.Printf("%s%s -> route %q (%d, %s) -> %s\n", t.Hostname, t.Path, t.Route.Name, t.Route.ID, t.Route.Source, routeTo(*t.Route))
 	fmt.Printf("  Because: %s\n", t.Why)
 	return nil
+}
+
+// printConnect prints what routes test --connect found.
+func printConnect(c *lb.PortConnect) {
+	if c == nil {
+		return
+	}
+	for _, b := range c.Backends {
+		if b.OK {
+			fmt.Printf("  Backend %s: connected in %d ms\n", b.Address, b.Millis)
+		} else {
+			fmt.Printf("  Backend %s: %s\n", b.Address, b.Error)
+		}
+	}
+	if sc := c.Certificate; sc != nil {
+		if sc.Missing {
+			fmt.Printf("  TLS on port %d as %s: %s\n", sc.Port, sc.Hostname, sc.Error)
+		} else {
+			fmt.Printf("  TLS on port %d as %s: %s, issued by %s, until %s\n", sc.Port, sc.Hostname,
+				strings.Join(sc.Names, " "), sc.Issuer, sc.NotAfter.Format(time.DateOnly))
+		}
+	}
+	if c.Note != "" {
+		fmt.Printf("  %s\n", c.Note)
+	}
 }
 
 func importRoutes(cmd *cobra.Command, args []string) error {
@@ -376,6 +640,27 @@ func importRoutes(cmd *cobra.Command, args []string) error {
 		fmt.Printf("\nCreated %d imported route(s), disabled. Move hostnames with docktrine routes move <hostname> lb.\n", plan.Created)
 	case plan.Created > 0:
 		fmt.Printf("\n%d proxy host(s) would become imported routes. Run with --apply to create them (disabled).\n", plan.Created)
+	}
+	return nil
+}
+
+// appPortsCmd shows or sets lb_settings.app_ports.
+func appPortsCmd(cmd *cobra.Command, args []string) error {
+	var s lb.Settings
+	if len(args) == 0 {
+		if err := apiJSON("GET", "/lb/settings", nil, &s); err != nil {
+			return err
+		}
+	} else if err := apiJSON("PATCH", "/lb/settings", map[string]string{"app_ports": args[0]}, &s); err != nil {
+		return err
+	}
+	if routesJSON {
+		return printJSON(map[string]string{"app_ports": s.AppPorts})
+	}
+	if s.AppPorts == "" {
+		fmt.Println("Apps may not take any gateway port (routes: in docktrine.yaml)")
+	} else {
+		fmt.Printf("Apps may take: %s\n", s.AppPorts)
 	}
 	return nil
 }

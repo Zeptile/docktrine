@@ -6,8 +6,10 @@ import (
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
+	"github.com/Zeptile/docktrine/internal/wgnet/hub"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -115,7 +117,10 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // ListAlerts godoc
 // @Summary Open alerts, and recently resolved ones with resolved=true
 // @Description The load balancer's alerts (certificates, the instance,
-// @Description pending routes) need routes.manage; others get none of them.
+// @Description pending routes) need routes.manage, and the WireGuard
+// @Description network's (network-member, network-hub) network.view. Replicas'
+// @Description (replica-down, replicas-short, replica-replace-failed) are shown
+// @Description to whoever sees the environment.
 // @Tags alerts
 // @Produce json
 // @Param resolved query bool false "Include resolved alerts"
@@ -126,16 +131,37 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
-	if middleware.GetPrincipal(c).CanGlobally(access.RoutesManage) {
-		return c.JSON(alerts)
-	}
+	p := middleware.GetPrincipal(c)
+	lbAlerts, networkAlerts := p.CanGlobally(access.RoutesManage), p.CanGlobally(access.NetworkView)
 	out := []database.Alert{}
-	for _, a := range alerts {
-		if !isLBAlert(a.Kind) {
-			out = append(out, a)
+	servers := map[string]string{}
+	if envs, err := h.db.ListEnvironments(); err == nil {
+		for _, e := range envs {
+			servers[e.App+"/"+e.Name] = e.Server
 		}
 	}
+	for _, a := range alerts {
+		if app, env, ok := deploy.AlertEnvironment(a.Kind, a.Subject); ok {
+			if p.Can(access.AppsView, access.Resource{App: app, Env: env, Server: servers[app+"/"+env]}) {
+				out = append(out, a)
+			}
+			continue
+		}
+		if isLBAlert(a.Kind) && !lbAlerts || isNetworkAlert(a.Kind) && !networkAlerts {
+			continue
+		}
+		out = append(out, a)
+	}
 	return c.JSON(out)
+}
+
+func isNetworkAlert(kind string) bool {
+	for _, k := range hub.AlertKinds {
+		if k == kind {
+			return true
+		}
+	}
+	return false
 }
 
 func isLBAlert(kind string) bool {

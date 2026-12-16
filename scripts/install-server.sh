@@ -59,6 +59,16 @@ Options:
                       ports are free; turn it on later on the Routes page
   --no-firewall       Leave ufw and firewalld alone (by default, ports 80
                       and 443 are opened in them for the load balancer)
+  --wireguard-endpoint NAME
+                      Turn on Docktrine's private WireGuard network, which
+                      nodes dial in to, with NAME (a DNS name pointing at
+                      this machine, e.g. wg.example.com) as its address,
+                      and open UDP 51820 in ufw or firewalld
+  --wireguard         Open the port only (asks for the name when it can);
+                      turn the network on later with: docktrine network
+                      enable --endpoint <this machine's public name>
+  --wireguard-port PORT
+                      Another UDP port for it (default: 51820)
   --with-npm          Route app hostnames through Nginx Proxy Manager
                       instead of the load balancer
   --npm-url URL       Nginx Proxy Manager's admin API as Docktrine reaches it,
@@ -78,13 +88,29 @@ Options:
                       the version
   --auto-update       Install new patch and minor releases every night
   --no-auto-update    Don't (the installer asks when neither is given)
+  --migrate-npm       Move this gateway from Nginx Proxy Manager to Docktrine's
+                      load balancer: check, upgrade if needed, put NPM behind
+                      it, then move hostnames one at a time. Run it again to
+                      carry on where it stopped
+    --check           Only check, and say which hostnames can move; changes
+                      nothing (it downloads the release's image)
+    --only HOSTNAMES  Move only these, comma separated
+    --skip HOSTNAMES  Leave these on NPM for now
+    --allow-docker-socket
+                      Mount this machine's Docker socket in Docktrine without
+                      asking, which amounts to root here for whoever controls
+                      Docktrine. Needed with -y or without a terminal
+  --migrate-npm-undo  Put NPM back on ports 80 and 443 and turn the load
+                      balancer off. Docktrine isn't downgraded
+  --retire-npm        Stop NPM, once nothing is left on it
   -y, --yes           Don't ask questions or for confirmation
   -h, --help          Show this help
 
---url, --registry, --port, --public, --listen, --proxy-network, --no-lb and
---no-firewall only apply to a new install: an upgrade never turns the load
-balancer on. The NPM options also set up NPM on an existing install that
-doesn't have it yet. Later, change them in <dir>/.env or
+--url, --registry, --port, --public, --listen, --proxy-network, --no-lb,
+--no-firewall and the --wireguard options only apply to a new install: an
+upgrade never turns the load balancer or the network on, and `docktrine
+network enable` prints the firewall command to run on an upgraded gateway. The NPM options also set up
+NPM on an existing install that doesn't have it yet. Later, change them in <dir>/.env or
 <dir>/docker-compose.yml and run: docker compose up -d
 EOF
 }
@@ -279,9 +305,11 @@ parse_args() {
 	PROXY_CONTAINER="" PROXY_KIND="" PROXY_NETWORKS=""
 	NPM_URL="" NPM_EMAIL="" NPM_PASSWORD="${DOCKTRINE_NPM_PASSWORD:-}" LE_EMAIL="" NPM_SETUP=0
 	NO_NPM=0 LB_SETUP=1 NO_FIREWALL=0 ROUTER="" PORTS_BUSY="" FIREWALL=""
+	WG_PORT="" WG_ENDPOINT=""
 	VERSION="" UPGRADE=0 FORCE=0
 	IMAGE_REPO=""
 	AUTO_UPDATE="" AUTO=0 UNATTENDED=0 UPDATE_BY="nightly update"
+	MIGRATE="" MCHECK=0 MONLY="" MSKIP="" ALLOW_SOCKET=0 MDIR=""
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--url) URL="${2:-}"; URL_SET=1; shift 2 || shift ;;
@@ -305,6 +333,10 @@ parse_args() {
 		--with-npm) NPM_SETUP=1; shift ;;
 		--no-lb) LB_SETUP=0; shift ;;
 		--no-firewall) NO_FIREWALL=1; shift ;;
+		--wireguard) WG_PORT="${WG_PORT:-51820}"; shift ;;
+		--wireguard-port) WG_PORT="${2:-}"; shift 2 || shift ;;
+		--wireguard-endpoint) WG_ENDPOINT="${2:-}"; WG_PORT="${WG_PORT:-51820}"; shift 2 || shift ;;
+		--wireguard-endpoint=*) WG_ENDPOINT="${1#*=}"; WG_PORT="${WG_PORT:-51820}"; shift ;;
 		--letsencrypt-email) LE_EMAIL="${2:-}"; shift 2 || shift ;;
 		--letsencrypt-email=*) LE_EMAIL="${1#*=}"; shift ;;
 		--no-npm) NO_NPM=1; shift ;;
@@ -330,12 +362,24 @@ parse_args() {
 		# An upgrade nobody watches: rolls back by itself when it fails
 		--unattended) UNATTENDED=1; ASSUME_YES=1; shift ;;
 		--by) UPDATE_BY="${2:-}"; shift 2 || shift ;;
+		--migrate-npm) MIGRATE=migrate; shift ;;
+		--migrate-npm-undo) MIGRATE=undo; shift ;;
+		--retire-npm) MIGRATE=retire; shift ;;
+		--check) MCHECK=1; shift ;;
+		--only) MONLY="${MONLY:+$MONLY,}${2:-}"; shift 2 || shift ;;
+		--only=*) MONLY="${MONLY:+$MONLY,}${1#*=}"; shift ;;
+		--skip) MSKIP="${MSKIP:+$MSKIP,}${2:-}"; shift 2 || shift ;;
+		--skip=*) MSKIP="${MSKIP:+$MSKIP,}${1#*=}"; shift ;;
+		--allow-docker-socket) ALLOW_SOCKET=1; shift ;;
 		-y | --yes) ASSUME_YES=1; shift ;;
 		-h | --help) usage; exit 0 ;;
 		*) usage >&2; die "Unknown option: $1" ;;
 		esac
 	done
 
+	if [ "$MIGRATE" != migrate ] && { [ "$MCHECK" -eq 1 ] || [ -n "$MONLY$MSKIP" ] || [ "$ALLOW_SOCKET" -eq 1 ]; }; then
+		die "--check, --only, --skip and --allow-docker-socket go with --migrate-npm."
+	fi
 	if [ "$NO_NPM" -eq 1 ]; then
 		[ "$NPM_SETUP" -eq 0 ] || die "--no-npm can't go with --with-npm, --npm-url or --npm-email."
 	fi
@@ -352,6 +396,15 @@ parse_args() {
 		*[!0-9]* | "") die "--port must be a number: $PORT" ;;
 		esac
 		[ "$PORT" -ge 1 ] && [ "$PORT" -le 65535 ] || die "--port must be between 1 and 65535: $PORT"
+	fi
+	if [ -n "$WG_PORT" ]; then
+		case "$WG_PORT" in
+		*[!0-9]*) die "--wireguard-port must be a number: $WG_PORT" ;;
+		esac
+		[ "$WG_PORT" -ge 1 ] && [ "$WG_PORT" -le 65535 ] || die "--wireguard-port must be between 1 and 65535: $WG_PORT"
+	fi
+	if [ -n "$WG_ENDPOINT" ]; then
+		valid_wg_endpoint "$WG_ENDPOINT" || die "--wireguard-endpoint takes a DNS name (or an address), without a port: $WG_ENDPOINT"
 	fi
 	if [ -n "$LISTEN_ARG" ]; then
 		[ -z "$PORT" ] && [ "$PUBLIC" -eq 0 ] || die "--listen already says the address and port: leave out --port and --public."
@@ -795,6 +848,12 @@ ask_settings() {
 			info "Change them in $INSTALL_DIR/.env (DOCKTRINE_URL, DOCKTRINE_REGISTRY, DOCKTRINE_LISTEN),"
 			info "then run: cd $INSTALL_DIR && docker compose up -d"
 		fi
+		if [ -n "$WG_PORT" ]; then
+			warn "Docktrine is already installed, so the --wireguard options are ignored."
+			info "Turn the network on with: docktrine network enable --endpoint <this machine's public name>"
+			info "(it prints the firewall command to run here)."
+			WG_PORT="" WG_ENDPOINT=""
+		fi
 		npm_settings_for_existing
 		return 0
 	fi
@@ -815,6 +874,7 @@ ask_settings() {
 	else
 		choose_proxy_network
 		ask_npm "$PROXY_NETWORK"
+		[ -z "$WG_PORT" ] || detect_firewall
 	fi
 
 	[ "$ASSUME_YES" -eq 0 ] && have_tty || return 0
@@ -842,6 +902,16 @@ ask_settings() {
 		printf 'the same certificate. Leave this empty to use it (recommended), or name an\n'
 		printf 'external registry to push to instead, e.g. ghcr.io/your-org.\n'
 		REGISTRY="$(ask "External image registry (empty for the built-in one)")"
+	fi
+	if [ -n "$WG_PORT" ] && [ -z "$WG_ENDPOINT" ]; then
+		printf '\nNodes dial in to the private WireGuard network at a DNS name that points at\n'
+		printf 'this machine, e.g. wg.example.com (not one behind a proxy such as Cloudflare'"'"'s:\n'
+		printf 'it carries no UDP). Leave it empty to turn the network on later.\n'
+		while :; do
+			WG_ENDPOINT="$(ask "WireGuard name (optional)")"
+			[ -z "$WG_ENDPOINT" ] || valid_wg_endpoint "$WG_ENDPOINT" && break
+			warn "A DNS name (or an address), without a port."
+		done
 	fi
 	if [ "$ROUTER" = lb ] && [ -z "$LE_EMAIL" ]; then
 		printf '\nLet'"'"'s Encrypt can email you about certificates that fail to renew.\n'
@@ -897,6 +967,13 @@ show_plan() {
 			if [ -n "$FIREWALL" ]; then
 				printf '  • allow TCP 80 and 443 and UDP 443 (HTTP/3) in %s\n' "$FIREWALL"
 			fi
+		fi
+		if [ -n "$WG_ENDPOINT" ]; then
+			printf '  • turn on the private WireGuard network (docktrine-wg), which nodes dial\n'
+			printf '    in to at %s:%s/udp\n' "$WG_ENDPOINT" "$WG_PORT"
+		fi
+		if [ -n "$WG_PORT" ] && [ -n "$FIREWALL" ]; then
+			printf '  • allow UDP %s in %s, for the private WireGuard network\n' "$WG_PORT" "$FIREWALL"
 		fi
 		;;
 	keep)
@@ -1023,10 +1100,30 @@ setup_firewall() {
 	if [ "$FIREWALL" = firewalld ]; then
 		firewall-cmd --reload >>"$LOG_FILE" 2>&1 || failed=1
 	fi
+	FIREWALL_FAILED=$failed
 	if [ "$failed" -eq 1 ]; then
 		warn "Some $FIREWALL rules for ports 80 and 443 couldn't be added: see $LOG_FILE"
 	else
 		ok "Allowed TCP 80 and 443 and UDP 443 in $FIREWALL"
+	fi
+}
+
+# setup_wg_firewall: opens the WireGuard network's UDP port (--wireguard),
+# which the gateway's docktrine-wg listens on once the network is on
+setup_wg_firewall() {
+	[ -n "$WG_PORT" ] && [ -n "$FIREWALL" ] || return 0
+	local failed=0
+	case "$FIREWALL" in
+	ufw) ufw allow "$WG_PORT/udp" comment 'docktrine-wg' >>"$LOG_FILE" 2>&1 || failed=1 ;;
+	firewalld)
+		firewall-cmd --permanent --add-port="$WG_PORT/udp" >>"$LOG_FILE" 2>&1 || failed=1
+		firewall-cmd --reload >>"$LOG_FILE" 2>&1 || failed=1
+		;;
+	esac
+	if [ "$failed" -eq 1 ]; then
+		warn "The $FIREWALL rule for UDP $WG_PORT couldn't be added: see $LOG_FILE"
+	else
+		ok "Allowed UDP $WG_PORT in $FIREWALL, for the WireGuard network"
 	fi
 }
 
@@ -1039,6 +1136,26 @@ wait_lb() {
 		sleep 2
 	done
 	return 1
+}
+
+# wait_wg: waits for Docktrine to start docktrine-wg and bring up wg0
+wait_wg() {
+	local start=$SECONDS
+	while [ $((SECONDS - start)) -lt "$HEALTH_TIMEOUT" ]; do
+		if [ "$(docker inspect -f '{{.State.Running}}' docktrine-wg 2>/dev/null)" = true ] &&
+			docker exec docktrine-wg ip link show wg0 >/dev/null 2>&1; then
+			return 0
+		fi
+		sleep 2
+	done
+	return 1
+}
+
+# valid_wg_endpoint NAME: a DNS name or an IPv4 address, without a port
+valid_wg_endpoint() {
+	case "$1" in
+	"" | *[!0-9a-zA-Z.-]* | .* | *. | -*) return 1 ;;
+	esac
 }
 
 # ---------------------------------------------------------------- docker
@@ -1247,6 +1364,13 @@ DOCKTRINE_REGISTRY_PASSWORD=
 DOCKTRINE_ROUTER=$ROUTER
 # Email Let's Encrypt can write to about certificates (optional)
 DOCKTRINE_LETSENCRYPT_EMAIL=$LE_EMAIL
+# The private WireGuard network nodes dial in to, turned on at the first
+# start only (then with docktrine network): the gateway's public DNS name
+# (empty: off), its UDP port and the network's range (empty: 51820 and
+# 10.88.0.0/16).
+DOCKTRINE_NETWORK_ENDPOINT=$WG_ENDPOINT
+DOCKTRINE_NETWORK_PORT=${WG_ENDPOINT:+$WG_PORT}
+DOCKTRINE_NETWORK_CIDR=
 # Docker's socket is mounted for the load balancer, not to make this
 # machine a node: add it as one like any other if you want to.
 DOCKTRINE_LOCAL_NODE=false
@@ -1507,6 +1631,7 @@ install() {
 	pull_image "$TARGET_IMAGE"
 	write_files
 	[ "$ROUTER" != lb ] || setup_firewall
+	setup_wg_firewall
 	if ! start; then
 		show_logs
 		die "Docktrine didn't become healthy." \
@@ -1520,6 +1645,14 @@ install() {
 		else
 			warn "The load balancer (docktrine-lb) didn't start. Docktrine retries every minute;"
 			info "see: cd $INSTALL_DIR && docker compose logs docktrine | grep -i 'load balancer'"
+		fi
+	fi
+	if [ -n "$WG_ENDPOINT" ]; then
+		if run_logged "Turning on the WireGuard network" wait_wg; then
+			ok "The WireGuard network is on: wg0 listens on UDP $WG_PORT"
+		else
+			warn "The WireGuard network isn't on yet. Docktrine tries again every minute;"
+			info "see: cd $INSTALL_DIR && docker compose logs docktrine | grep -i wireguard"
 		fi
 	fi
 }
@@ -1560,6 +1693,7 @@ upgrade() {
 	fi
 	chmod 600 "$BACKUP"
 	ok "Backed up data/ and .env to $BACKUP"
+	[ -z "$MDIR" ] || mset backup "$BACKUP"
 
 	if [ -n "${RESTORE:-}" ]; then
 		# Only data/: .env keeps any settings changed since
@@ -1877,6 +2011,11 @@ auto_update() {
 # roll_back: --unattended, after the new release failed to become healthy:
 # back to the backup taken before it, data/ and .env both
 roll_back() {
+	if [ -n "$MDIR" ]; then
+		# A migration: a killed rollback is finished by the next run
+		put_back_docktrine || die "$TARGET_VERSION didn't become healthy, and going back failed too. Your sites are still on NPM." "Restore $BACKUP by hand."
+		UNATTENDED=0 die "Docktrine $TARGET_VERSION didn't become healthy, so it's back on ${CURRENT_VERSION:-$CURRENT_IMAGE}." "Your sites were on NPM all along."
+	fi
 	warn "Rolling back to ${CURRENT_VERSION:-$CURRENT_IMAGE}"
 	compose down >>"$LOG_FILE" 2>&1 || true
 	local failed="$INSTALL_DIR/data.failed-$TARGET_VERSION-$(date +%Y%m%d-%H%M%S)"
@@ -1919,6 +2058,7 @@ finish() {
 		else
 			proxy_help "$listen" "$port" "$url"
 		fi
+		[ -z "$WG_PORT" ] || wg_help
 		if [ -z "$url" ]; then
 			printf '\n'
 			warn "Set DOCKTRINE_URL in $INSTALL_DIR/.env to the address people will use, then run"
@@ -1933,10 +2073,16 @@ finish() {
 		info "hostnames won't get proxy hosts. Run this installer again with --with-npm to set"
 		info "it up, or move to Docktrine's load balancer from the Routes page."
 	fi
-	if [ "$ACTION" != install ] && ! grep -q 'docker\.sock' "$INSTALL_DIR/docker-compose.yml" 2>/dev/null; then
+	if [ "$ACTION" != install ] &&
+		{ ! grep -q 'docker\.sock' "$INSTALL_DIR/docker-compose.yml" || ! grep -q 'docktrine-lb-admin' "$INSTALL_DIR/docker-compose.yml"; } 2>/dev/null; then
 		printf '\n'
-		info "Docktrine's load balancer needs two more mounts in docker-compose.yml before it"
-		info "can be turned on: see https://github.com/$GITHUB_REPO/blob/main/deploy/README.md#load-balancer"
+		if [ -n "$(npm_container)" ]; then
+			info "Docktrine now has its own load balancer. To move from NPM to it, see what would"
+			info "happen first, with --migrate-npm --check; nothing changes until you ask."
+		fi
+		info "Docktrine's load balancer and private network are off, and need two mounts in"
+		info "docker-compose.yml before they can be turned on:"
+		info "https://github.com/$GITHUB_REPO/blob/main/docs/migrating.md"
 	fi
 
 	local site="${url:-http://127.0.0.1:$port}"
@@ -1982,6 +2128,27 @@ lb_help() {
 	if [ -z "$FIREWALL" ]; then
 		printf '  If a firewall in front of this machine filters traffic, open TCP 80 and 443\n'
 		printf '  and UDP 443 in it.\n'
+	fi
+}
+
+# wg_help: the WireGuard network, after --wireguard or --wireguard-endpoint
+wg_help() {
+	local port_arg=""
+	[ "$WG_PORT" = 51820 ] || port_arg=" --port $WG_PORT"
+	printf '\n%sThe private network%s\n' "$BOLD" "$RESET"
+	if [ -n "$WG_ENDPOINT" ]; then
+		printf '  Point %s at this machine, if it doesn'"'"'t yet: nodes dial in to it.\n' "$WG_ENDPOINT"
+		printf '  New nodes join over it by default (Nodes → Add node); move existing ones\n'
+		printf '  with docktrine network join <node>. See it with docktrine network status.\n'
+		if [ -z "$FIREWALL" ]; then
+			printf '  If a firewall in front of this machine filters traffic, open UDP %s in it.\n' "$WG_PORT"
+		fi
+		return 0
+	fi
+	printf '  Point a DNS name (e.g. wg.example.com) at this machine, then turn it on:\n'
+	printf '    docktrine network enable --endpoint wg.example.com%s\n' "$port_arg"
+	if [ -z "$FIREWALL" ]; then
+		printf '  If a firewall in front of this machine filters traffic, open UDP %s in it.\n' "$WG_PORT"
 	fi
 }
 
@@ -2072,6 +2239,999 @@ url_host() {
 	printf '%s' "${host%%/*}"
 }
 
+# ---------------------------------------------------------------- moving off NPM
+#
+# --migrate-npm moves a gateway from Nginx Proxy Manager to Docktrine's load
+# balancer, as docs/migrating.md does by hand: check, switch over (NPM moves
+# to loopback ports behind the load balancer), then hostnames one by one.
+# What reads NPM, edits compose files and compares answers is in the
+# Docktrine image (docktrine-api migrate-npm, internal/npmmove); this half
+# does what needs the host.
+#
+# <dir>/migrate-npm keeps what a later run needs: the backups, how every
+# hostname answered before, and `state`. state's "stage" says what's being
+# done, and is written before doing it, so a run that was killed is repaired
+# by the next (mrepair):
+#
+#   upgrading   Docktrine is being upgraded
+#   restoring   its backup is being put back
+#   mounts      its compose file is being changed
+#   switching   NPM and the load balancer are trading ports
+#   behind      NPM is behind the load balancer; hostnames can move
+#   undoing     a way back is under way
+#   retiring    NPM is being retired
+#   retired     NPM is stopped
+#
+# No stage: NPM has ports 80 and 443, as before.
+
+MIGRATE_DOCS="https://github.com/$GITHUB_REPO/blob/main/docs/migrating.md"
+HELPER_NAME="docktrine-migrate-npm"
+
+# mget KEY / mset KEY VALUE: the migration's state
+mget() {
+	[ -f "$MDIR/state" ] || return 0
+	sed -n "s/^$1=//p" "$MDIR/state" | tail -n 1
+}
+
+mset() {
+	local tmp="$MDIR/.state.tmp"
+	{
+		[ ! -f "$MDIR/state" ] || grep -v "^$1=" "$MDIR/state" || true
+		printf '%s=%s\n' "$1" "$2"
+	} >"$tmp"
+	mv "$tmp" "$MDIR/state"
+}
+
+# stage NAME: no-op outside a migration, so upgrade can call it
+stage() {
+	[ -z "${MDIR:-}" ] || [ "${MCHECK:-0}" -eq 1 ] || mset stage "$1"
+}
+
+fact() { sed -n "s/^$1=//p" "$MDIR/facts" 2>/dev/null; }
+
+sha() { sha256sum "$1" 2>/dev/null | cut -d' ' -f1; }
+
+# mconfirm QUESTION: like confirm, but with no terminal the answer is no
+mconfirm() {
+	[ "$ASSUME_YES" -eq 1 ] || have_tty || return 1
+	confirm "$1"
+}
+
+# container_env NAME: a setting as Docktrine's container has it
+container_env() {
+	docker inspect -f '{{range .Config.Env}}{{println .}}{{end}}' docktrine 2>/dev/null | sed -n "s/^$1=//p" | tail -n 1
+}
+
+# helper NETWORK STEP ARGS...: runs a step of docktrine-api migrate-npm in a
+# container of its own. Settings go by name, so no password is in a process
+# list.
+helper() {
+	local network="$1"
+	shift
+	(
+		set -- "$HELPER_IMAGE" migrate-npm "$@"
+		local name value
+		for name in DOCKTRINE_NPM_URL DOCKTRINE_NPM_EMAIL DOCKTRINE_NPM_PASSWORD DOCKTRINE_LETSENCRYPT_EMAIL \
+			DOCKTRINE_URL DOCKTRINE_REGISTRY_HOST DOCKTRINE_PUBLIC_IP DOCKTRINE_GATEWAY_IPS DOCKTRINE_LISTEN \
+			DOCKTRINE_LB_IMAGE DOCKTRINE_LB_ACME_DIRECTORY DOCKTRINE_PROBE_ROOTS; do
+			value="$(container_env "$name")"
+			[ -n "$value" ] || continue
+			export "$name=$value"
+			set -- -e "$name" "$@"
+		done
+		if [ -n "${MKEY:-}" ]; then
+			export DOCKTRINE_MIGRATE_KEY="$MKEY" DOCKTRINE_MIGRATE_API
+			DOCKTRINE_MIGRATE_API="$(mapi_base)"
+			set -- -e DOCKTRINE_MIGRATE_KEY -e DOCKTRINE_MIGRATE_API "$@"
+		fi
+		exec docker run --rm -i --name "$HELPER_NAME" --network "$network" --security-opt label=disable \
+			--entrypoint /app/docktrine-api -v "$MDIR:/state" -v "$INSTALL_DIR/data:/data:ro" "$@"
+	)
+}
+
+mapi_base() {
+	printf 'http://%s:3000/api' "$(docker inspect -f '{{range .NetworkSettings.Networks}}{{println .IPAddress}}{{end}}' docktrine | grep . | head -n 1)"
+}
+
+# mapi METHOD PATH BODY: asks Docktrine, with the key off the command line
+mapi() {
+	curl -fsS --max-time 30 -o /dev/null -X "$1" -H 'Content-Type: application/json' \
+		-K <(printf 'header = "X-API-Key: %s"\n' "$MKEY") --data "$3" "$(mapi_base)$2" 2>>"$LOG_FILE"
+}
+
+# A temporary admin key, made in Docktrine's container and removed after
+make_key() {
+	MKEY="$(docker exec docktrine /app/docktrine-api migrate-npm key 2>>"$LOG_FILE" | tail -n 1)" && [ -n "$MKEY" ] ||
+		die "Couldn't make a temporary API key in Docktrine." "Log: $LOG_FILE"
+}
+
+drop_key() {
+	[ -n "${MKEY:-}" ] || return 0
+	MKEY=""
+	docker exec docktrine /app/docktrine-api migrate-npm drop-key >>"$LOG_FILE" 2>&1 ||
+		warn "Couldn't remove the temporary API key \"install.sh migrate-npm (temporary)\": revoke it under Access, API keys."
+}
+
+# ---- NPM's container and compose file
+
+# find_npm: sets NPM_CT, the running NPM that has ports 80 and 443, or the
+# one this migration already works on
+find_npm() {
+	NPM_CT="$(mget npm_container)"
+	if [ -n "$NPM_CT" ] && docker inspect "$NPM_CT" >/dev/null 2>&1; then
+		return 0
+	fi
+	NPM_CT=""
+	local name image
+	while IFS=$'\t' read -r name image; do
+		case "$image" in *nginx-proxy-manager*) ;; *) continue ;; esac
+		NPM_CT="$name"
+		docker port "$name" 80/tcp 2>/dev/null | grep -q ':80$' && return 0
+	done < <(docker ps --format '{{.Names}}{{"\t"}}{{.Image}}' 2>/dev/null || true)
+	[ -n "$NPM_CT" ]
+}
+
+npm_label() {
+	docker inspect -f "{{ index .Config.Labels \"com.docker.compose.$1\" }}" "$NPM_CT" 2>/dev/null | sed 's/^<no value>$//'
+}
+
+# read_npm: how NPM runs. Sets NPM_FILE, NPM_DIR, NPM_PROJECT, NPM_SERVICE
+# and NPM_ENV_FILE, from the state once the migration started.
+read_npm() {
+	NPM_FILE="$(mget npm_file)"
+	if [ -n "$NPM_FILE" ]; then
+		NPM_DIR="$(mget npm_dir)" NPM_PROJECT="$(mget npm_project)" NPM_SERVICE="$(mget npm_service)" NPM_ENV_FILE="$(mget npm_env_file)"
+		return 0
+	fi
+	NPM_FILE="$(npm_label project.config_files)"
+	NPM_DIR="$(npm_label project.working_dir)"
+	NPM_PROJECT="$(npm_label project)"
+	NPM_SERVICE="$(npm_label service)"
+	NPM_ENV_FILE="$(npm_label project.environment_file)"
+}
+
+save_npm() {
+	mset npm_container "$NPM_CT"
+	mset npm_file "$NPM_FILE"
+	mset npm_dir "$NPM_DIR"
+	mset npm_project "$NPM_PROJECT"
+	mset npm_service "$NPM_SERVICE"
+	mset npm_env_file "$NPM_ENV_FILE"
+}
+
+# compose_npm FILE ARGS...: docker compose as NPM was started
+compose_npm() {
+	local file="$1"
+	shift
+	[ -z "$NPM_ENV_FILE" ] || set -- --env-file "$NPM_ENV_FILE" "$@"
+	(cd "$NPM_DIR" && docker compose -p "$NPM_PROJECT" --project-directory "$NPM_DIR" -f "$file" "$@")
+}
+
+# npm_up: recreates NPM alone from its file: no pull, no build, nothing else
+npm_up() {
+	compose_npm "$NPM_FILE" up -d --no-deps --no-build --pull never "$NPM_SERVICE" >>"$LOG_FILE" 2>&1
+}
+
+# replace_file FILE: stdin becomes FILE at once, with its owner and mode;
+# a link stays one
+replace_file() {
+	local file tmp
+	file="$(readlink -f "$1")"
+	tmp="$(mktemp "$file.XXXXXX")"
+	cp -p "$file" "$tmp" && cat >"$tmp" && mv "$tmp" "$file"
+}
+
+# blocked WHAT [LINE...]: something that stops the switch-over
+blocked() {
+	MBLOCKED=1
+	printf '\n%s✗%s %s\n' "$RED" "$RESET" "$1"
+	shift
+	local line
+	for line in "$@"; do printf '    %s\n' "$line"; done
+}
+
+# npm_by_hand WHY: NPM runs in a way this can't change
+npm_by_hand() {
+	blocked "$1" \
+		"This only changes NPM when one compose file on this machine describes it." \
+		"NPM runs as container $NPM_CT, from $(docker inspect -f '{{.Config.Image}}' "$NPM_CT")." \
+		"Its ports:" "$(docker port "$NPM_CT" | sed 's/^/  /;2,$s/^/    /')" \
+		"Its volumes:" "$(docker inspect -f '{{range .Mounts}}{{if .Name}}{{.Name}}{{else}}{{.Source}}{{end}}:{{.Destination}}{{"\n"}}{{end}}' "$NPM_CT" | sed '/^$/d' | sed 's/^/  /;2,$s/^/    /')" \
+		"Its networks:" "  $(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' "$NPM_CT")" \
+		"Either write a docker-compose.yml with those (and its environment), start NPM from it" \
+		"and run this again; or start it yourself with the same settings, except for" \
+		"  -p 127.0.0.1:8080:80 -p 127.0.0.1:8443:443" \
+		"and follow \"Put NPM behind the load balancer\" in $MIGRATE_DOCS"
+}
+
+# free_port FROM: the first free port from FROM
+free_port() {
+	local port="$1"
+	while [ -n "$(port_holder "$port")" ]; do port=$((port + 1)); done
+	printf '%s' "$port"
+}
+
+# check_npm_compose: whether NPM can be recreated with other ports and
+# nothing else different. Leaves the edited file in $MDIR/npm-compose.new.
+check_npm_compose() {
+	if [ -z "$NPM_FILE" ] || [ -z "$NPM_SERVICE" ]; then
+		npm_by_hand "NPM wasn't started by Docker Compose (docker run, or a tool)"
+		return 0
+	fi
+	case "$NPM_FILE" in
+	*,*) npm_by_hand "NPM is described by several compose files: $NPM_FILE"; return 0 ;;
+	esac
+	if [ ! -f "$NPM_FILE" ] || [ ! -d "$NPM_DIR" ]; then
+		npm_by_hand "NPM's compose file, $NPM_FILE, isn't on this machine (Portainer keeps its own)"
+		return 0
+	fi
+	local want image networks why
+	if ! want="$(compose_npm "$NPM_FILE" config --hash "$NPM_SERVICE" 2>>"$LOG_FILE" | awk '{print $2}')" || [ -z "$want" ]; then
+		blocked "docker compose can't read $NPM_FILE" "See $LOG_FILE"
+		return 0
+	fi
+	if [ "$want" != "$(npm_label config-hash)" ]; then
+		blocked "NPM isn't running as $NPM_FILE describes it" \
+			"The file changed since, or an older Docker Compose started it. Recreate it at a quiet" \
+			"moment (cd $NPM_DIR && docker compose up -d), check your sites, then run this again."
+		return 0
+	fi
+	image="$(docker inspect -f '{{.Config.Image}}' "$NPM_CT")"
+	if [ "$(docker image inspect -f '{{.Id}}' "$image" 2>/dev/null)" != "$(docker inspect -f '{{.Image}}' "$NPM_CT")" ]; then
+		blocked "Recreating NPM would change its version: $image is another image now" \
+			"Update NPM first (cd $NPM_DIR && docker compose up -d), check your sites, then run this again."
+		return 0
+	fi
+	if ! docker port "$NPM_CT" 80/tcp 2>/dev/null | grep -q '^0\.0\.0\.0:80$' ||
+		! docker port "$NPM_CT" 443/tcp 2>/dev/null | grep -q '^0\.0\.0\.0:443$'; then
+		blocked "NPM doesn't have ports 80 and 443 on every address of this machine" \
+			"$(docker port "$NPM_CT" | tr '\n' ';')" "Something in front of it may need to change too: follow $MIGRATE_DOCS by hand."
+		return 0
+	fi
+	MHTTP="127.0.0.1:$(free_port 8080)"
+	MHTTPS="127.0.0.1:$(free_port 8443)"
+	networks="$(docker inspect -f '{{range $k, $v := .NetworkSettings.Networks}}{{$k}},{{end}}' "$NPM_CT")"
+	if ! why="$(helper none edit-npm --service "$NPM_SERVICE" --http "$MHTTP" --https "$MHTTPS" <"$NPM_FILE" 2>&1 >"$MDIR/npm-compose.new")"; then
+		npm_by_hand "NPM's ports can't be changed in $NPM_FILE: $why"
+		return 0
+	fi
+	# In its own directory, for relative paths
+	if ! compose_npm "$NPM_FILE" config --format json >"$MDIR/config-before.json" 2>>"$LOG_FILE" ||
+		! compose_npm "$MDIR/npm-compose.new" config --format json >"$MDIR/config-after.json" 2>>"$LOG_FILE"; then
+		blocked "docker compose can't read $NPM_FILE" "See $LOG_FILE"
+	elif ! why="$(helper none check-config --service "$NPM_SERVICE" --networks "$networks" 2>&1)"; then
+		npm_by_hand "$why"
+	else
+		ok "NPM's ports can move to $MHTTP and $MHTTPS in $NPM_FILE"
+	fi
+	rm -f "$MDIR/config-before.json" "$MDIR/config-after.json"
+}
+
+# check_own_compose: the mounts Docktrine needs. Sets MSOCKET=1 when the
+# Docker socket would be new, and leaves the edited file, when there's
+# something to add, in $MDIR/docktrine-compose.new.
+check_own_compose() {
+	MSOCKET=0
+	docker inspect -f '{{range .Mounts}}{{println .Destination}}{{end}}' docktrine | grep -qx '/var/run/docker.sock' || MSOCKET=1
+	local why
+	if ! why="$(helper none edit-docktrine <"$INSTALL_DIR/docker-compose.yml" 2>&1 >"$MDIR/docktrine-compose.new")"; then
+		blocked "The load balancer's mounts can't be added to $INSTALL_DIR/docker-compose.yml: $why" \
+			"Add them by hand as in step 2 of $MIGRATE_DOCS, then run this again."
+		return 0
+	fi
+	if cmp -s "$MDIR/docktrine-compose.new" "$INSTALL_DIR/docker-compose.yml"; then
+		rm -f "$MDIR/docktrine-compose.new"
+		ok "Docktrine has the mounts the load balancer needs"
+	elif [ "$MSOCKET" -eq 1 ]; then
+		info "Docktrine's compose file gets the Docker socket and the load balancer's volume"
+	else
+		info "Docktrine's compose file gets the load balancer's volume"
+	fi
+}
+
+# check_lb_image: whether the load balancer's image exists for this CPU
+check_lb_image() {
+	local arch manifest
+	LB_IMAGE="$(helper none lb-image 2>>"$LOG_FILE")" || LB_IMAGE=""
+	[ -n "$LB_IMAGE" ] || { blocked "Couldn't tell which load balancer image this release uses" "See $LOG_FILE"; return 0; }
+	arch="$(docker version -f '{{.Server.Arch}}')"
+	if [ "$(docker image inspect -f '{{.Architecture}}' "$LB_IMAGE" 2>/dev/null)" = "$arch" ]; then
+		ok "The load balancer's image, $LB_IMAGE, is already here"
+	elif ! manifest="$(docker manifest inspect "$LB_IMAGE" 2>>"$LOG_FILE")"; then
+		blocked "The load balancer's image, $LB_IMAGE, can't be found" "See $LOG_FILE"
+	elif grep -q '"architecture"' <<<"$manifest" && ! grep -q "\"architecture\": *\"$arch\"" <<<"$manifest"; then
+		blocked "The load balancer's image, $LB_IMAGE, isn't built for this CPU ($arch)" \
+			"arm64 images are built on request: see https://github.com/$GITHUB_REPO/issues"
+	else
+		ok "The load balancer's image exists for this CPU ($arch)"
+	fi
+}
+
+# plan_hosts: reads NPM into plan.json and facts
+plan_hosts() {
+	local why
+	docker rm -f "$HELPER_NAME" >/dev/null 2>&1 || true
+	if ! why="$(helper container:docktrine plan --only "$MONLY" --skip "$MSKIP" 2>&1 >/dev/null)"; then
+		MPLAN_ERROR="$why"
+		return 1
+	fi
+	helper host reach 2>>"$LOG_FILE" && helper none facts >"$MDIR/facts" 2>>"$LOG_FILE" || { MPLAN_ERROR="See $LOG_FILE"; return 1; }
+}
+
+# ---- the check
+
+# mtarget: which release to migrate on, and its image for the helper
+mtarget() {
+	detect_install
+	[ "$INSTALLED" -eq 1 ] || die "There's no Docktrine install in $INSTALL_DIR." "Pass --dir if it's somewhere else."
+	if [ -n "$(mget stage)" ] || { [ -z "$VERSION" ] && [ -n "$CURRENT_VERSION" ] && [ -n "$DOCKTRINE_VERSION" ] &&
+		! version_lt "$CURRENT_VERSION" "$(normalize_version "$DOCKTRINE_VERSION")"; }; then
+		ACTION=keep TARGET_IMAGE="$CURRENT_IMAGE" TARGET_VERSION="$CURRENT_VERSION"
+	else
+		VERSION="${VERSION:-$DOCKTRINE_VERSION}"
+		UPGRADE=1
+		decide
+		[ "$ACTION" != downgrade ] || die "The migration doesn't go with a downgrade."
+	fi
+	HELPER_IMAGE="$TARGET_IMAGE"
+	pull_image "$HELPER_IMAGE"
+	docker run --rm --network none --entrypoint grep "$HELPER_IMAGE" -q docktrine-migrate-npm-v1 /app/docktrine-api ||
+		die "Docktrine $TARGET_VERSION doesn't have this migration." \
+			"Use the installer of a release that has it, or pick one with --version."
+}
+
+# mcheck: everything that can be told without changing anything. Returns 1
+# when the switch-over can't happen.
+mcheck() {
+	local now
+	now="$(mget stage)"
+	MBLOCKED=0
+	[ "$(docker inspect -f '{{.State.Running}}' docktrine 2>/dev/null)" = true ] ||
+		die "Docktrine isn't running." "Start it (cd $INSTALL_DIR && docker compose up -d), then run this again."
+	find_npm || die "Nginx Proxy Manager isn't running on this machine." \
+		"If another proxy has ports 80 and 443, follow $MIGRATE_DOCS."
+	read_npm
+
+	printf '\n%sChecking%s\n\n' "$BOLD" "$RESET"
+	if [ "$ACTION" = upgrade ]; then
+		info "Docktrine ${CURRENT_VERSION:-$CURRENT_IMAGE} will be upgraded to $TARGET_VERSION first"
+	else
+		ok "Docktrine ${TARGET_VERSION:-$TARGET_IMAGE} has the load balancer"
+	fi
+	if ! plan_hosts; then
+		blocked "Couldn't read NPM's hosts" "$MPLAN_ERROR"
+		[ "$now" = behind ] || check_npm_compose
+		return 1
+	fi
+	if [ -z "$now" ] && [ -n "$(fact npm_https)" ]; then
+		# Put behind the load balancer by hand: carry on from there
+		now=behind
+		[ "$MCHECK" -eq 1 ] || { save_npm; mset npm_http "$(fact npm_http)"; mset npm_https "$(fact npm_https)"; stage behind; }
+	fi
+	if [ -z "$now" ] && [ "$(fact router)" = lb ]; then
+		die "Docktrine's load balancer already has ports 80 and 443, without NPM behind it." "There's nothing to migrate."
+	fi
+	[ -f "$MDIR/baseline.json" ] || run_logged "Looking at how every hostname answers now" helper host baseline ||
+		die "Couldn't ask the hostnames how they answer." "Log: $LOG_FILE"
+
+	printf '\n%sHostnames%s\n\n' "$BOLD" "$RESET"
+	helper none report || die "Couldn't write the report."
+	printf '\n%sThis machine%s\n\n' "$BOLD" "$RESET"
+	if [ "$now" = behind ]; then
+		ok "NPM is behind the load balancer, at $(fact npm_http) and $(fact npm_https)"
+	else
+		local port
+		for port in 80 443; do info "Port $port is held by $(port_holder "$port")"; done
+		check_npm_compose
+		check_own_compose
+		check_lb_image
+		detect_firewall
+		if [ -n "$FIREWALL" ]; then
+			info "$FIREWALL is on: TCP 80 and 443 and UDP 443 get opened in it"
+		elif [ "$NO_FIREWALL" -eq 1 ]; then
+			warn "--no-firewall: make sure TCP 80 and 443 are open in this machine's firewall"
+		else
+			ok "No ufw or firewalld is on here"
+		fi
+		info "A firewall in front of this machine must let TCP 80 and 443 in, as it does for NPM"
+		local line
+		while IFS= read -r line; do
+			[ -z "$line" ] || blocked "$line"
+		done < <(fact blocker)
+	fi
+	[ "$MBLOCKED" -eq 0 ]
+}
+
+# ---- doing it
+
+# mrun FUNCTION: runs it in the background, showing its output. A dropped
+# SSH session doesn't stop it; Ctrl-C asks it to stop, and it then puts back
+# what it was in the middle of. Sets MSTATUS instead of failing: in
+# `mrun x || ...` bash would turn set -e off for the work itself.
+mrun() {
+	local log="$MDIR/run.log" pid shown=0 size
+	MSTATUS=0
+	: >"$log"
+	set -m
+	(
+		exec 3>&1
+		trap '' HUP INT
+		trap 'exit 130' TERM
+		trap 'mcleanup $?' EXIT
+		"$1"
+	) >"$log" 2>&1 </dev/null &
+	pid=$!
+	set +m
+	trap 'printf "\n"; warn "Stopping, once the step under way is done..."; kill -TERM "$pid" 2>/dev/null || true' INT TERM
+	while :; do
+		local alive=1
+		kill -0 "$pid" 2>/dev/null || alive=0
+		size="$(wc -c <"$log")"
+		if [ "$size" -gt "$shown" ]; then
+			tail -c "+$((shown + 1))" "$log" | head -c "$((size - shown))"
+			shown="$size"
+		fi
+		[ "$alive" -eq 1 ] || break
+		sleep 0.3 || true
+	done
+	trap - INT TERM
+	wait "$pid" || MSTATUS=$?
+}
+
+# mcleanup STATUS: however the work ended, leave sites answering
+mcleanup() {
+	# Stopped in the middle of a command whose output goes to the log, this
+	# would too
+	exec >&3 2>&3
+	trap - EXIT
+	trap '' TERM
+	set +e
+	case "$(mget stage)" in
+	upgrading | mounts | switching) [ "$1" -eq 0 ] || mrepair ;;
+	esac
+	drop_key
+	exit "$1"
+}
+
+# mrepair: puts back what a killed run was in the middle of
+mrepair() {
+	local now
+	now="$(mget stage)"
+	docker rm -f "$HELPER_NAME" >/dev/null 2>&1 || true
+	case "$now" in
+	upgrading)
+		warn "The upgrade was interrupted: starting Docktrine"
+		BACKUP="$(mget backup)"
+		if start; then
+			stage ""
+		elif [ -n "$BACKUP" ] && [ "$(env_value DOCKTRINE_IMAGE)" != "$(mget old_image)" ]; then
+			put_back_docktrine
+		else
+			show_logs
+			warn "Docktrine doesn't start. Your sites are still on NPM."
+			return 1
+		fi
+		;;
+	restoring)
+		BACKUP="$(mget backup)"
+		put_back_docktrine
+		;;
+	mounts)
+		warn "Putting Docktrine's compose file back"
+		put_back_mounts && stage ""
+		;;
+	switching)
+		put_back_npm && stage ""
+		;;
+	esac
+}
+
+# put_back_docktrine: data/ and .env from before the upgrade
+put_back_docktrine() {
+	warn "Going back to $(mget old_image)"
+	stage restoring
+	compose down >>"$LOG_FILE" 2>&1 || true
+	if [ -d "$INSTALL_DIR/data" ]; then
+		mv "$INSTALL_DIR/data" "$INSTALL_DIR/data.failed-$(date +%Y%m%d-%H%M%S)"
+	fi
+	tar -C "$INSTALL_DIR" -xzf "$BACKUP" data .env && start && stage "" && ok "Docktrine is back on $(mget old_image), with its data from before"
+}
+
+put_back_mounts() {
+	[ -f "$MDIR/docktrine-compose.before" ] || return 0
+	replace_file "$INSTALL_DIR/docker-compose.yml" <"$MDIR/docktrine-compose.before" &&
+		{ [ ! -f "$MDIR/env.before" ] || replace_file "$INSTALL_DIR/.env" <"$MDIR/env.before"; } && start
+}
+
+# put_back_npm: NPM on ports 80 and 443 again, the load balancer off. What
+# changed in NPM's file since (by someone else) stays.
+put_back_npm() {
+	local i failed=0
+	read_npm
+	warn "Putting NPM back on ports 80 and 443"
+	[ -n "${MKEY:-}" ] || MKEY="$(docker exec docktrine /app/docktrine-api migrate-npm key 2>>"$LOG_FILE" | tail -n 1)" || true
+	mapi PATCH /lb/settings '{"router":"npm","npm_http":"","npm_https":""}' || failed=1
+	docker stop docktrine-lb >>"$LOG_FILE" 2>&1 || true
+	if [ -f "$MDIR/npm-compose.before" ] && { [ "$(sha "$NPM_FILE")" = "$(mget npm_sha)" ] || cmp -s "$NPM_FILE" "$MDIR/npm-compose.before"; }; then
+		replace_file "$NPM_FILE" <"$MDIR/npm-compose.before"
+	else
+		helper none edit-npm --service "$NPM_SERVICE" --http 80 --https 443 <"$NPM_FILE" >"$MDIR/npm-compose.new" 2>>"$LOG_FILE" &&
+			[ -s "$MDIR/npm-compose.new" ] && replace_file "$NPM_FILE" <"$MDIR/npm-compose.new"
+	fi || { warn "Couldn't change $NPM_FILE: publish ports 80 and 443 in it yourself, and run docker compose up -d there"; return 1; }
+	for i in 1 2 3 4 5; do
+		if npm_up; then
+			ok "NPM has ports 80 and 443 again"
+			if [ "$failed" -eq 1 ]; then
+				# Docktrine would start the load balancer again within a minute
+				mapi PATCH /lb/settings '{"router":"npm","npm_http":"","npm_https":""}' || {
+					warn "Docktrine didn't take the change that turns its load balancer off. Once it answers, run this again."
+					return 1
+				}
+			fi
+			return 0
+		fi
+		sleep 2
+	done
+	warn "NPM didn't start: see $LOG_FILE, and run docker compose up -d in $NPM_DIR"
+	return 1
+}
+
+# lb_answers: the load balancer runs and listens on both ports
+lb_answers() {
+	[ "$(docker inspect -f '{{.State.Running}}' docktrine-lb 2>/dev/null)" = true ] &&
+		(: </dev/tcp/127.0.0.1/443) 2>/dev/null && (: </dev/tcp/127.0.0.1/80) 2>/dev/null
+}
+
+# do_migrate: the switch-over, unless it's done, then the hostnames
+do_migrate() {
+	if [ "$(mget stage)" != behind ]; then
+		if [ "$ACTION" = upgrade ]; then
+			local was
+			was="$(busy)"
+			[ -z "$was" ] || die "Docktrine is busy: $was" "Run this again when it's done. Nothing was changed."
+			mset old_image "$CURRENT_IMAGE"
+			mset backup ""
+			stage upgrading
+			# As the nightly updates do: goes back by itself when it fails
+			UNATTENDED=1 UPDATE_BY="install.sh --migrate-npm"
+			upgrade
+			UNATTENDED=0
+			stage ""
+			AUTO_UPDATE="$(env_value DOCKTRINE_AUTO_UPDATE)"
+			[ -z "$AUTO_UPDATE" ] || install_updater
+		fi
+		do_mounts
+		do_switch
+	fi
+	do_moves
+}
+
+do_mounts() {
+	if [ -f "$MDIR/docktrine-compose.new" ]; then
+		cp -p "$INSTALL_DIR/docker-compose.yml" "$MDIR/docktrine-compose.before"
+		cp -p "$INSTALL_DIR/.env" "$MDIR/env.before"
+		stage mounts
+		replace_file "$INSTALL_DIR/docker-compose.yml" <"$MDIR/docktrine-compose.new"
+		mset docktrine_sha "$(sha "$INSTALL_DIR/docker-compose.yml")"
+		# The socket is for the load balancer: the gateway doesn't become a
+		# node, unless someone chose that already
+		if [ "$MSOCKET" -eq 1 ] && [ -z "$(env_value DOCKTRINE_LOCAL_NODE)" ]; then
+			set_env DOCKTRINE_LOCAL_NODE false
+		fi
+		if ! start; then
+			show_logs
+			die "Docktrine didn't start with the new mounts. Your sites are still on NPM."
+		fi
+		rm -f "$MDIR/docktrine-compose.new"
+		stage ""
+		ok "Added the load balancer's mounts to $INSTALL_DIR/docker-compose.yml"
+	fi
+}
+
+do_switch() {
+	setup_firewall
+	[ "${FIREWALL_FAILED:-0}" -eq 0 ] || die "Ports 80 and 443 couldn't be opened in $FIREWALL, so nothing was switched over." \
+		"The load balancer, unlike NPM, needs them open there. See $LOG_FILE"
+	if ! docker image inspect "$LB_IMAGE" >/dev/null 2>&1; then
+		run_logged "Pulling $LB_IMAGE" docker pull "$LB_IMAGE" ||
+			die "Couldn't pull $LB_IMAGE. Your sites are still on NPM." "Log: $LOG_FILE"
+	fi
+	make_key
+	local email
+	email="${LE_EMAIL:-$(fact email)}"
+	if [ -n "$email" ]; then
+		mapi PATCH /lb/settings "{\"acme_email\":\"$(json_escape "$email")\"}" || die "Docktrine refused $email as the email for certificates." "Log: $LOG_FILE"
+	fi
+
+	# Asked for again: an upgrade may have taken a while
+	check_npm_compose
+	[ "$MBLOCKED" -eq 0 ] || die "NPM changed since the check. Your sites are still on it; run this again."
+	save_npm
+	cp -p "$NPM_FILE" "$MDIR/npm-compose.before"
+	mset npm_http "$MHTTP"
+	mset npm_https "$MHTTPS"
+	step "Switching over: every hostname is down for a few seconds"
+	stage switching
+	replace_file "$NPM_FILE" <"$MDIR/npm-compose.new"
+	mset npm_sha "$(sha "$NPM_FILE")"
+	npm_up || die "NPM didn't start on its new ports." "Log: $LOG_FILE"
+	mapi PATCH /lb/settings "{\"npm_http\":\"$MHTTP\",\"npm_https\":\"$MHTTPS\"}" ||
+		die "Docktrine didn't turn the load balancer on." "Log: $LOG_FILE"
+	local start=$SECONDS
+	until lb_answers; do
+		# Crashing at every start: waiting longer only makes the outage longer
+		[ $((SECONDS - start)) -lt 30 ] && [ "$(docker inspect -f '{{.RestartCount}}' docktrine-lb 2>/dev/null || echo 0)" -lt 5 ] || {
+			docker logs --tail 20 docktrine-lb 2>&1 | sed 's/^/    /' || true
+			compose logs --tail 20 --no-color docktrine 2>&1 | grep -i 'load balancer' | tail -n 3 | sed 's/^/    /' || true
+			die "The load balancer didn't start."
+		}
+		sleep 0.5
+	done
+	step "Comparing every hostname with how it answered before"
+	local bad
+	if ! bad="$(helper host compare 2>&1)"; then
+		printf '%s\n' "$bad" | sed 's/^/    /'
+		die "Some hostnames answer worse behind the load balancer."
+	fi
+	if [ "$NO_FIREWALL" -eq 0 ] && ! bad="$(helper container:docktrine firewall 2>&1)"; then
+		printf '%s\n' "$bad" | sed 's/^/    /'
+		die "This machine's firewall seems to stop visitors from reaching the load balancer." \
+			"Open TCP 80 and 443 in it and run this again, or add --no-firewall to skip this check."
+	fi
+	stage behind
+	rm -f "$MDIR/npm-compose.new"
+	ok "NPM is behind the load balancer, and every hostname answers as before"
+}
+
+do_moves() {
+	local id names status why failed=0 row=0 moved=0 list
+	[ -n "${MKEY:-}" ] || make_key
+	helper host import 2>>"$LOG_FILE" || die "Couldn't import NPM's hosts. They're all still on NPM, behind the load balancer." "Log: $LOG_FILE"
+	list="$(helper none moves)" || die "Couldn't list what's left to move."
+	while read -r id names; do
+		[ -n "$id" ] || continue
+		step "Moving $names"
+		status=0
+		why="$(helper host move --unit "$id" </dev/null 2>&1)" || status=$?
+		case "$status" in
+		0) ok "$names is on the load balancer"; row=0 moved=$((moved + 1)) ;;
+		10)
+			warn "$names stays on NPM: it answered worse"
+			printf '%s\n' "$why" | sed 's/^/    /'
+			failed=$((failed + 1)) row=$((row + 1))
+			;;
+		*)
+			printf '%s\n' "$why" | sed 's/^/    /'
+			die "Stopped at $names, which may not answer as it should." \
+				"See docktrine lb status. To put everything back on NPM: install.sh --migrate-npm-undo"
+			;;
+		esac
+		if [ "$row" -ge 2 ]; then
+			die "Two in a row didn't work, so this stopped: more could use up Let's Encrypt's limits." \
+				"Every hostname answers. Fix the cause and run this again: it carries on from here."
+		fi
+	done <<<"$list"
+	[ "$moved" -eq 0 ] || ok "Moved $moved"
+	[ "$failed" -eq 0 ] || warn "$failed stayed on NPM; run this again to try them again"
+}
+
+# ---- the way back, and retiring NPM
+
+do_undo() {
+	local was why
+	was="$(mget stage)"
+	make_key
+	case "$was" in
+	retiring | retired) restart_npm ;;
+	esac
+	stage undoing
+	mapi PATCH /lb/settings '{"router":"npm"}' || warn "Docktrine doesn't answer: going on without it"
+	# One by one while NPM is behind it, which nobody notices; what can't
+	# go this way goes with the ports below
+	if plan_hosts; then
+		helper host unmove 2>>"$LOG_FILE" || warn "Some hostnames go back with the ports instead: see $LOG_FILE"
+	fi
+	put_back_npm || die "The way back isn't finished: run this again."
+	if [ -f "$MDIR/baseline.json" ] && ! why="$(helper host compare --cert-wait 45s 2>&1)"; then
+		warn "These answer differently than before the migration:"
+		printf '%s\n' "$why" | sed 's/^/    /'
+	else
+		ok "Every hostname NPM has answers as before the migration"
+	fi
+	rm -f "$MDIR/baseline.json" "$MDIR/moves.json" "$MDIR/plan.json" "$MDIR/facts" "$MDIR/env.npm"
+	local key
+	for key in npm_container npm_file npm_dir npm_project npm_service npm_env_file npm_http npm_https npm_sha; do mset "$key" ""; done
+	stage ""
+}
+
+# restart_npm: NPM again, behind the load balancer, after it was retired
+restart_npm() {
+	read_npm
+	npm_up || die "NPM didn't start again." "Log: $LOG_FILE"
+	if [ -f "$MDIR/env.npm" ]; then
+		{
+			grep -v '^[[:space:]]*DOCKTRINE_NPM_\(URL\|EMAIL\|PASSWORD\)=' "$INSTALL_DIR/.env" || true
+			cat "$MDIR/env.npm"
+		} >"$MDIR/.env.new"
+		replace_file "$INSTALL_DIR/.env" <"$MDIR/.env.new"
+		rm -f "$MDIR/.env.new"
+		start || die "Docktrine didn't start again." "Log: $LOG_FILE"
+	fi
+	mapi PATCH /lb/settings "{\"npm_http\":\"$(mget npm_http)\",\"npm_https\":\"$(mget npm_https)\"}" ||
+		die "Docktrine didn't put NPM behind the load balancer again." "Log: $LOG_FILE"
+	sleep 3
+}
+
+do_retire() {
+	make_key
+	stage retiring
+	mapi PATCH /lb/settings '{"npm_http":"","npm_https":""}' || die "Docktrine didn't take the change. Nothing else was changed; run this again."
+	sleep 3
+	local bad
+	if [ -f "$MDIR/baseline.json" ] && ! bad="$(helper host compare 2>&1)"; then
+		printf '%s\n' "$bad" | sed 's/^/    /'
+		mapi PATCH /lb/settings "{\"npm_http\":\"$(mget npm_http)\",\"npm_https\":\"$(mget npm_https)\"}" && stage behind
+		die "Some hostnames answer worse without NPM, so it stays."
+	fi
+	if [ ! -f "$MDIR/env.npm" ]; then
+		grep '^[[:space:]]*DOCKTRINE_NPM_\(URL\|EMAIL\|PASSWORD\)=' "$INSTALL_DIR/.env" >"$MDIR/.env.npm.tmp" || true
+		mv "$MDIR/.env.npm.tmp" "$MDIR/env.npm"
+	fi
+	set_env DOCKTRINE_NPM_URL ""
+	set_env DOCKTRINE_NPM_EMAIL ""
+	set_env DOCKTRINE_NPM_PASSWORD ""
+	start || die "Docktrine didn't start without NPM's settings." "Log: $LOG_FILE"
+	compose_npm "$NPM_FILE" stop "$NPM_SERVICE" >>"$LOG_FILE" 2>&1 || die "Couldn't stop NPM." "Log: $LOG_FILE"
+	stage retired
+	ok "NPM is stopped. Its container and volumes are still here"
+}
+
+# ---- the commands
+
+# mstart: what all of them need first
+mstart() {
+	docker_ready || die "Docker isn't running."
+	docker compose version >/dev/null 2>&1 || die "Docker Compose isn't available."
+	umask 077
+	if [ "$MCHECK" -eq 1 ]; then
+		local real="$INSTALL_DIR/migrate-npm"
+		MDIR="$(mktemp -d)"
+		# shellcheck disable=SC2064
+		trap "rm -rf '$MDIR'" EXIT
+		[ ! -f "$real/state" ] || cp "$real/state" "$MDIR/state"
+		[ ! -f "$real/moves.json" ] || cp "$real/moves.json" "$MDIR/moves.json"
+		return 0
+	fi
+	[ -f "$INSTALL_DIR/.env" ] || die "There's no Docktrine install in $INSTALL_DIR." "Pass --dir if it's somewhere else."
+	MDIR="$INSTALL_DIR/migrate-npm"
+	mkdir -p "$MDIR"
+	# The nightly update takes the same lock
+	local lock=/run/docktrine-update.lock
+	[ -w /run ] || lock=/tmp/docktrine-update.lock
+	exec 9>"$lock"
+	if command -v flock >/dev/null 2>&1 && ! flock -n 9; then
+		# After a run was killed, a command it started may still be finishing
+		step "Waiting for another run to finish"
+		flock -w 60 9 || die "Another migration or update of Docktrine is running." \
+			"A migration goes on when its terminal closes: follow it with tail -f $MDIR/run.log"
+	fi
+}
+
+migrate_npm() {
+	MKEY="" MSOCKET=0 LB_IMAGE=""
+	mstart
+	local now
+	now="$(mget stage)"
+	case "$now" in
+	"" | behind) ;;
+	retired) die "NPM is retired: there's nothing left to migrate." "To go back to it: install.sh --migrate-npm-undo" ;;
+	*)
+		[ "$MCHECK" -eq 0 ] || die "An earlier run stopped half way ($now)." "Run this without --check to repair it."
+		case "$now" in
+		retiring) die "Retiring NPM was interrupted." "Finish it with --retire-npm, or go back with --migrate-npm-undo." ;;
+		undoing) die "Going back to NPM was interrupted." "Finish it with --migrate-npm-undo." ;;
+		esac
+		detect_install
+		HELPER_IMAGE="$CURRENT_IMAGE"
+		mrun mrepair_run
+		[ "$MSTATUS" -eq 0 ] || die "Couldn't repair what the last run left half done." "See $MDIR/run.log and $LOG_FILE"
+		# Anything could have changed since
+		rm -f "$MDIR/baseline.json"
+		;;
+	esac
+	if [ -z "$(mget stage)" ] && [ "$MCHECK" -eq 0 ]; then
+		# Nothing switched over yet, so look again
+		rm -f "$MDIR/baseline.json" "$MDIR/moves.json" "$MDIR/docktrine-compose.new"
+	fi
+	mtarget
+	if ! mcheck; then
+		die "The migration can't start until that's fixed. Nothing was changed."
+	fi
+	if [ "$MCHECK" -eq 1 ]; then
+		printf '\n'
+		ok "Ready. Nothing was changed; run this without --check to start"
+		return 0
+	fi
+
+	now="$(mget stage)"
+	local todo
+	todo="$(fact move)"
+	if [ "$now" != behind ]; then
+		if [ "$MSOCKET" -eq 1 ] && [ "$ALLOW_SOCKET" -eq 0 ]; then
+			printf '\n'
+			warn "The load balancer needs this machine's Docker socket mounted in Docktrine."
+			info "That amounts to root on this gateway for whoever controls Docktrine, an admin's"
+			info "API key included, not only on the nodes."
+			if [ "$ASSUME_YES" -eq 1 ] || ! have_tty; then
+				die "Mounting the Docker socket needs a yes of its own: add --allow-docker-socket." "Nothing was changed."
+			fi
+			local answer
+			printf 'Mount the Docker socket in Docktrine? [y/N] '
+			read -r answer </dev/tty || answer=""
+			case "$answer" in
+			[Yy] | [Yy][Ee][Ss]) ;;
+			*) die "Nothing was changed." ;;
+			esac
+		fi
+		if [ -z "$LE_EMAIL" ] && [ -z "$(fact email)" ]; then
+			LE_EMAIL="$(ask "Email for Let's Encrypt, about certificates (optional)")"
+		fi
+		printf '\nThis puts NPM behind the load balancer, with every hostname down for a few\n'
+		printf 'seconds, then moves %s of its hosts one at a time. New connections to each can\n' "$todo"
+		printf 'fail for about 5 seconds while its certificate arrives. If a hostname answers\n'
+		printf 'worse, it goes back to NPM.\n'
+	elif [ "$todo" -gt 0 ]; then
+		printf '\nThis moves %s more of NPM'"'"'s hosts, one at a time. New connections to each can fail\n' "$todo"
+		printf 'for about 5 seconds while its certificate arrives.\n'
+	fi
+	if [ "$now" != behind ] || [ "$todo" -gt 0 ]; then
+		[ "$ASSUME_YES" -eq 1 ] || have_tty || die "There's no terminal to ask on: add -y to go ahead." "Nothing was changed."
+		confirm "Go ahead?" || die "Nothing was changed."
+	fi
+	printf '\n'
+	mrun do_migrate
+	[ "$MSTATUS" -eq 0 ] || die "The migration stopped." "Sites answer through NPM or the load balancer, as said above. Run this again to carry on." \
+		"What it did: $MDIR/run.log"
+	HELPER_IMAGE="$TARGET_IMAGE"
+	plan_hosts || die "Couldn't read NPM's hosts again." "$MPLAN_ERROR"
+	offer_router
+	migrate_summary
+}
+
+mrepair_run() { mrepair; }
+
+# offer_router: new deploys to the load balancer, once every app is on it
+offer_router() {
+	[ "$(fact router)" != lb ] || return 0
+	printf '\n'
+	if [ "$(fact apps_left)" -ne 0 ]; then
+		info "New deploys still put hostnames on NPM: that changes once every app has moved."
+		return 0
+	fi
+	info "Every app's hostname is on the load balancer. New deploys still go to NPM."
+	if mconfirm "Send new deploys to the load balancer?"; then
+		mrun do_router
+		[ "$MSTATUS" -eq 0 ] || die "Couldn't change where deploys go."
+	else
+		info "Run this again when you want to."
+	fi
+}
+
+do_router() {
+	make_key
+	mapi PATCH /lb/settings '{"router":"lb"}' || die "Docktrine didn't take the change." "Log: $LOG_FILE"
+	ok "New deploys go to the load balancer"
+}
+
+migrate_summary() {
+	printf '\n%sWhere things are%s\n\n' "$BOLD" "$RESET"
+	helper none report || true
+	local left dir_arg=""
+	[ "$INSTALL_DIR" = "$DEFAULT_DIR" ] || dir_arg=" --dir $INSTALL_DIR"
+	left="$(fact left)"
+	printf '\n'
+	if [ -n "$left" ]; then
+		info "Still on NPM, which keeps serving them: $left"
+		info "Run this again after fixing what they need."
+	else
+		info "Nothing is left on NPM. After a few quiet days, stop it with: install.sh --retire-npm$dir_arg"
+	fi
+	info "To go back to NPM: install.sh --migrate-npm-undo$dir_arg"
+	printf '\n'
+}
+
+migrate_undo() {
+	MKEY=""
+	mstart
+	case "$(mget stage)" in
+	behind | undoing | retiring | retired) ;;
+	switching) ;;
+	*) die "NPM isn't behind the load balancer because of this installer, so there's nothing to undo." \
+		"If you did it by hand: $MIGRATE_DOCS" ;;
+	esac
+	detect_install
+	HELPER_IMAGE="$CURRENT_IMAGE"
+	find_npm || die "NPM's container is gone, so this can't go back to it."
+	read_npm
+	[ -f "$NPM_FILE" ] || die "NPM's compose file, $NPM_FILE, is gone." "The one from before the migration is $MDIR/npm-compose.before"
+	printf '\nThis puts NPM back on ports 80 and 443, with every hostname down for a few seconds,\n'
+	printf 'and turns the load balancer off. Docktrine stays on %s: going back to the\n' "${CURRENT_VERSION:-this release}"
+	printf 'database from before would lose what was deployed since.\n'
+	if plan_hosts; then
+		if [ -n "$(fact not_in_npm)" ]; then
+			printf '\n'
+			warn "NPM has never had these, so they stop working: $(fact not_in_npm)"
+			info "Deploy the apps among them again afterwards (with one replica), or add them in NPM."
+		fi
+	elif [ "$(mget stage)" != retired ]; then
+		warn "Couldn't read NPM's hosts, so this can't tell whether some have no host there."
+	else
+		warn "Hostnames that were only ever on the load balancer stop working: NPM doesn't have them."
+	fi
+	[ "$ASSUME_YES" -eq 1 ] || have_tty || die "There's no terminal to ask on: add -y to go ahead." "Nothing was changed."
+	confirm "Go back to NPM?" || die "Nothing was changed."
+	printf '\n'
+	mrun do_undo
+	[ "$MSTATUS" -eq 0 ] || die "The way back stopped." "Run this again to carry on." "What it did: $MDIR/run.log"
+	offer_socket
+	printf '\n'
+	ok "NPM has ports 80 and 443 again"
+	info "Rules added to the firewall for the load balancer are still there."
+	printf '\n'
+}
+
+# offer_socket: after going back, Docktrine no longer needs Docker's socket,
+# if this migration added it and nothing else uses it
+offer_socket() {
+	[ -f "$MDIR/docktrine-compose.before" ] && [ "$(sha "$INSTALL_DIR/docker-compose.yml")" = "$(mget docktrine_sha)" ] || return 0
+	! docker inspect docktrine-wg >/dev/null 2>&1 || return 0
+	printf '\n'
+	info "Docktrine still has this machine's Docker socket, which only the load balancer needed."
+	if mconfirm "Take it out again?"; then
+		docker rm -f docktrine-lb >>"$LOG_FILE" 2>&1 || true
+		replace_file "$INSTALL_DIR/docker-compose.yml" <"$MDIR/docktrine-compose.before"
+		if ! start; then
+			show_logs
+			die "Docktrine didn't start again. NPM serves your sites."
+		fi
+		rm -f "$MDIR/docktrine-compose.before"
+		ok "Docktrine no longer has the Docker socket"
+	fi
+}
+
+retire_npm() {
+	MKEY=""
+	mstart
+	case "$(mget stage)" in
+	retired) ok "NPM is retired already"; return 0 ;;
+	behind | retiring) ;;
+	*) die "NPM isn't behind the load balancer, so it can't be retired." "Start with --migrate-npm." ;;
+	esac
+	detect_install
+	HELPER_IMAGE="$CURRENT_IMAGE"
+	find_npm || die "NPM's container is gone."
+	read_npm
+	if plan_hosts; then
+		[ -z "$(fact left)" ] || die "NPM still serves: $(fact left)" \
+			"Run --migrate-npm to see what each needs. Delete or disable in NPM the ones you don't want any more."
+		[ -z "$(fact streams)" ] || die "NPM still forwards ports: $(fact streams) (streams)" \
+			"Make them tcp or udp routes (docktrine routes add), then delete or disable them in NPM."
+		[ "$(fact router)" = lb ] || die "New deploys still go to NPM." "Run --migrate-npm again to send them to the load balancer."
+	elif [ "$(mget stage)" != retiring ]; then
+		die "Couldn't read NPM's hosts, so this can't tell whether any is still on it." "$MPLAN_ERROR"
+	fi
+	printf '\nThis stops NPM and takes its settings out of %s/.env. Its container and\n' "$INSTALL_DIR"
+	printf 'volumes stay, so --migrate-npm-undo can still go back to it.\n'
+	[ "$ASSUME_YES" -eq 1 ] || have_tty || die "There's no terminal to ask on: add -y to go ahead." "Nothing was changed."
+	confirm "Retire NPM?" || die "Nothing was changed."
+	printf '\n'
+	mrun do_retire
+	[ "$MSTATUS" -eq 0 ] || die "Retiring NPM stopped." "Run this again to carry on." "What it did: $MDIR/run.log"
+	printf '\n'
+	info "Once you're sure, delete it: cd $NPM_DIR && docker compose down (add -v for its volumes)."
+	printf '\n'
+}
+
 main() {
 	set -euo pipefail
 	KEEP_NOTE=""
@@ -2083,6 +3243,11 @@ main() {
 		auto_update
 		return
 	fi
+	case "$MIGRATE" in
+	migrate) migrate_npm; return ;;
+	undo) migrate_undo; return ;;
+	retire) retire_npm; return ;;
+	esac
 	decide
 	ask_settings
 	show_plan

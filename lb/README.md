@@ -3,8 +3,9 @@
 The load balancer image, `ghcr.io/zeptile/docktrine-lb`: Caddy built with
 [xcaddy](https://github.com/caddyserver/xcaddy), plus
 [caddy-l4](https://github.com/mholt/caddy-l4) for TCP/UDP and SNI routing,
-and the [Cloudflare DNS provider](https://github.com/caddy-dns/cloudflare)
-for DNS-01. The design is in
+the [Cloudflare DNS provider](https://github.com/caddy-dns/cloudflare)
+for DNS-01, and our own module in [`docktrine/`](docktrine) for replicated
+routes' backends (below). The design is in
 [docs/roadmap/load-balancer.md](../docs/roadmap/load-balancer.md).
 
 ## Versions
@@ -31,6 +32,31 @@ The Caddy version is also in the image label
 - Both `/data` and `/run/docktrine-lb` are volumes. Docktrine mounts the
   socket directory too.
 
+## The docktrine module
+
+`docktrine/` is a Go module of its own, compiled in by xcaddy from the build
+context. It adds:
+
+- `http.reverse_proxy.upstreams.docktrine`, the upstream source of a
+  replicated route (`"dynamic_upstreams": {"source": "docktrine", "route":
+  "<id>"}`): the route's healthy backends that aren't draining, each
+  repeated by its weight.
+- `admin.api.docktrine`, on the admin socket: `GET /docktrine/upstreams`,
+  `PUT` and `DELETE /docktrine/upstreams/<route>`. Docktrine sets lists
+  there; none of them loads a config, so WebSockets stay open.
+- Its own active health checks (Caddy runs none for dynamic upstreams), and
+  a state file, `/data/docktrine/upstreams.json`, so a gateway restarted
+  while Docktrine is down routes with its last lists.
+
+It has no `go.sum`: xcaddy resolves its dependencies (Caddy's) when it
+builds. Its unit tests fetch them with `-mod=mod`:
+
+```sh
+cd lb/docktrine && GOFLAGS=-mod=mod go test -race ./...
+```
+
+That writes a `go.sum`; don't commit it (or run them in a copy).
+
 ## Build and test
 
 ```sh
@@ -54,5 +80,8 @@ it on every pull request.
 `lb/test-render.sh` checks the configs Docktrine renders (`internal/lb`)
 against the image: it loads them through Docktrine's admin client and sends
 requests through them to whoami backends (redirects, certificates,
-precedence, forwarded headers, basic auth, refused configs). It needs Go,
+precedence, forwarded headers, basic auth, refused configs, failover, and
+the docktrine module: backends added, drained, removed and weighed under
+load with a WebSocket and a TCP connection open on other routes, then a
+backend killed and the gateway restarted with no pushes). It needs Go,
 uses only things named `lb-render-*`, and isn't in CI yet.

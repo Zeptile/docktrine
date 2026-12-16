@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -13,6 +14,24 @@ import (
 	"github.com/docker/docker/errdefs"
 	"github.com/docker/go-connections/nat"
 )
+
+// publish is what the container (a compose service: service) publishes:
+// publish: (the exposed service's), then the routes' ports.
+func (t target) publish(service string) []string {
+	return append(slices.Clone(t.spec.Publish), t.appPortMappings(service)...)
+}
+
+// appPortMappings are the routes' ports a container (a compose service:
+// service) publishes on the node.
+func (t target) appPortMappings(service string) []string {
+	out := []string{}
+	for _, p := range t.appPorts {
+		if p.Service == service {
+			out = append(out, p.Mapping())
+		}
+	}
+	return out
+}
 
 // portBindings turns the spec's published ports into what a container needs.
 func portBindings(publish []string) (nat.PortSet, nat.PortMap, []manifest.PortMapping, error) {

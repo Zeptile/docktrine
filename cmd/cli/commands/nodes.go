@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"sort"
+	"strings"
 	"text/tabwriter"
 
 	"github.com/spf13/cobra"
@@ -75,7 +77,85 @@ func serverOpsCommands() []*cobra.Command {
 	}
 	pruneCmd.Flags().Bool("all", false, "Remove every image not used by a container, not just dangling ones")
 
-	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd}
+	labelCmd := &cobra.Command{
+		Use:   "label <name> [key=value ...] [key- ...]",
+		Short: "Show or change a node's labels, which place replicas",
+		Long: `Labels place replicas: an environment's placement.labels in docktrine.yaml
+only schedules replicas onto nodes that have every one of them.
+
+  docktrine nodes label n2                  # show n2's labels
+  docktrine nodes label n2 zone=east ssd=yes  # add or change
+  docktrine nodes label n2 ssd-             # remove`,
+		Args: cobra.MinimumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			if len(args) == 1 {
+				var node ServerResponse
+				if err := apiJSON("GET", "/servers/"+url.PathEscape(args[0]), nil, &node); err != nil {
+					return err
+				}
+				fmt.Println(formatLabels(node.Labels))
+				return nil
+			}
+			dryRun, _ := cmd.Flags().GetBool("dry-run")
+			set, remove, err := parseLabelArgs(args[1:])
+			if err != nil {
+				return err
+			}
+			var result struct {
+				Labels map[string]string `json:"labels"`
+				Before map[string]string `json:"before"`
+			}
+			path := "/servers/" + url.PathEscape(args[0]) + "/labels"
+			if dryRun {
+				path += "?dry_run=true"
+			}
+			if err := apiJSON("PUT", path, map[string]any{"set": set, "remove": remove}, &result); err != nil {
+				return err
+			}
+			verb := "now has"
+			if dryRun {
+				verb = "would have"
+			}
+			fmt.Printf("%s %s: %s (was %s)\n", args[0], verb, formatLabels(result.Labels), formatLabels(result.Before))
+			return nil
+		},
+	}
+	labelCmd.Flags().Bool("dry-run", false, "Only say what the labels would be")
+
+	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd, labelCmd}
+}
+
+// parseLabelArgs reads key=value (set) and key- (remove) arguments.
+func parseLabelArgs(args []string) (map[string]string, []string, error) {
+	set := map[string]string{}
+	remove := []string{}
+	for _, a := range args {
+		if k, v, ok := strings.Cut(a, "="); ok {
+			set[k] = v
+		} else if k, ok := strings.CutSuffix(a, "-"); ok && k != "" {
+			remove = append(remove, k)
+		} else {
+			return nil, nil, fmt.Errorf("%q: expected key=value to set a label or key- to remove one", a)
+		}
+	}
+	return set, remove, nil
+}
+
+// formatLabels prints labels as zone=east,ssd=yes, sorted, or "-".
+func formatLabels(labels map[string]string) string {
+	if len(labels) == 0 {
+		return "-"
+	}
+	keys := make([]string, 0, len(labels))
+	for k := range labels {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, len(keys))
+	for i, k := range keys {
+		parts[i] = k + "=" + labels[k]
+	}
+	return strings.Join(parts, ",")
 }
 
 type ServerResponse struct {
@@ -85,6 +165,8 @@ type ServerResponse struct {
 	IsDefault   bool   `json:"is_default"`
 	IngressHost string `json:"ingress_host"`
 	IngressPort int    `json:"ingress_port"`
+
+	Labels map[string]string `json:"labels"`
 }
 
 func fetchNodes() ([]ServerResponse, error) {
@@ -113,7 +195,7 @@ func init() {
 				return nil
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tDESCRIPTION")
+			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tLABELS\tDESCRIPTION")
 			for _, n := range nodes {
 				name := n.Name
 				if n.IsDefault {
@@ -123,7 +205,7 @@ func init() {
 				if n.IngressHost != "" {
 					ingress = fmt.Sprintf("%s:%d", n.IngressHost, n.IngressPort)
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", name, n.Host, ingress, n.Description)
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, n.Host, ingress, formatLabels(n.Labels), n.Description)
 			}
 			return w.Flush()
 		},

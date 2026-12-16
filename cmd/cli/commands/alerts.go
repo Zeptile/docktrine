@@ -32,7 +32,7 @@ type alertView struct {
 
 var alertsCmd = &cobra.Command{
 	Use:   "alerts",
-	Short: "What's wrong right now: certificates, the load balancer, pending routes",
+	Short: "What's wrong right now: certificates, the load balancer, replicas, nodes",
 	Long: `Open alerts, most severe first. An alert opens once, updates while it
 lasts, and resolves by itself when the condition clears.
 

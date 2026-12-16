@@ -161,12 +161,23 @@ func (h *Handler) SaveRoute(c *fiber.Ctx) error {
 			}
 		}
 	} else {
-		if r.Name == "" && len(r.Hostnames) > 0 {
+		switch {
+		case r.Name != "":
+		case (r.Kind == lb.KindTCP || r.Kind == lb.KindUDP) && r.ListenPort > 0:
+			r.Name = lb.ServerName(r.Kind, r.ListenPort)
+		case len(r.Hostnames) > 0:
 			r.Name = r.Hostnames[0]
 		}
 		if !hasEnabled {
 			r.Enabled = true
 		}
+	}
+	// Machines on the WireGuard network aren't public: routing to them
+	// takes network.route on top of routes.manage
+	if backend, err := h.deployer.RouteOnNetwork(c.UserContext(), r); err != nil {
+		return routeError(c, err)
+	} else if backend != "" && !middleware.GetPrincipal(c).CanGlobally(access.NetworkRoute) {
+		return c.Status(403).JSON(fiber.Map{"error": fmt.Sprintf("backend %s is on the WireGuard network: routing to it needs the network.route permission", backend)})
 	}
 	plan, err := h.deployer.SaveRoute(c.UserContext(), &r, c.QueryBool("dry_run"))
 	if err != nil {
@@ -234,6 +245,11 @@ func (h *Handler) auditRoute(c *fiber.Ctx, p *deploy.RoutePlan) {
 
 // TestRoute godoc
 // @Summary Which route a URL would hit, and why
+// @Description An http(s) URL, or tcp://host:port and udp://:port for tcp
+// @Description and udp routes (sni: the TLS server name, when the host is
+// @Description an address); those reply with a deploy.PortTestResult.
+// @Description With connect (tcp), Docktrine also dials the backends and
+// @Description does the TLS handshake through the gateway's port.
 // @Tags routes
 // @Accept json
 // @Produce json
@@ -244,9 +260,37 @@ func (h *Handler) TestRoute(c *fiber.Ctx) error {
 		URL     string              `json:"url"`
 		Method  string              `json:"method"`
 		Headers map[string][]string `json:"headers"`
+		SNI     string              `json:"sni"`
+		// tcp: also dial the backends, and do the TLS handshake
+		Connect bool `json:"connect"`
 	}
 	if err := c.BodyParser(&body); err != nil || body.URL == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "url is required"})
+	}
+	if deploy.IsPortURL(body.URL) {
+		var taken map[string]bool
+		if h.lb != nil {
+			taken = h.lb.TakenPorts()
+		}
+		t, err := h.deployer.TestPort(body.URL, body.SNI, taken)
+		if err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+		if t.Route != nil {
+			views, err := h.visibleRoutes(c, []lb.Route{*t.Route})
+			if err != nil {
+				return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+			}
+			if len(views) == 0 {
+				t.Route, t.Why = nil, "a route you can't see matches"
+			} else {
+				t.Route = &views[0].Route
+				if body.Connect && h.lb != nil && t.Matched {
+					t.Connect = h.lb.Connect(c.UserContext(), t.Route, t.SNI)
+				}
+			}
+		}
+		return c.JSON(t)
 	}
 	t, err := h.deployer.TestRoute(body.URL, body.Method, body.Headers)
 	if err != nil {
@@ -440,6 +484,10 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		DNSWildcards *[]string `json:"dns_wildcards"`
 		// 0 for none
 		DefaultCertificateID *int64 `json:"default_certificate_id"`
+		// Ports and ranges apps may take for tcp and udp routes
+		AppPorts *string `json:"app_ports"`
+		// Off while NPM is behind the load balancer, whatever this says
+		HTTP3 *bool `json:"http3"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid settings: " + err.Error()})
@@ -449,10 +497,13 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		to   *string
 	}{{body.Router, &s.Router}, {body.NPMHTTP, &s.NPMHTTP}, {body.NPMHTTPS, &s.NPMHTTPS},
 		{body.UnknownHost, &s.UnknownHost}, {body.NoSNIDefault, &s.NoSNIDefault}, {body.ACMEEmail, &s.ACMEEmail},
-		{body.ACMECA, &s.ACMECA}, {body.DNSProvider, &s.DNSProvider}} {
+		{body.ACMECA, &s.ACMECA}, {body.DNSProvider, &s.DNSProvider}, {body.AppPorts, &s.AppPorts}} {
 		if f.from != nil {
 			*f.to = *f.from
 		}
+	}
+	if body.HTTP3 != nil {
+		s.HTTP3 = *body.HTTP3
 	}
 	if body.DNSWildcards != nil {
 		s.DNSWildcards = nil

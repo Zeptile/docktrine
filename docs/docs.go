@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes) need routes.manage; others get none of them.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes) need routes.manage, and the WireGuard\nnetwork's (network-member, network-hub) network.view.",
                 "produces": [
                     "application/json"
                 ],
@@ -1581,6 +1581,31 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/join/{token}/network": {
+            "post": {
+                "description": "Called by the install script on a new node whose agent\n(docktrine-wg) is running: public_key is its WireGuard key.\nStreams progress as text lines, and the node's config as a\n\"config \u003cbase64 JSON\u003e\" line for the script to apply.",
+                "consumes": [
+                    "application/x-www-form-urlencoded"
+                ],
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "servers"
+                ],
+                "summary": "Join a node over the WireGuard network",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Join token",
+                        "name": "token",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {}
+            }
+        },
         "/joins": {
             "get": {
                 "description": "Joins still waiting for their node, and those that ended in the last day",
@@ -2176,6 +2201,260 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/network": {
+            "get": {
+                "description": "enabled is false and the rest empty while the network is off.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "The WireGuard network, its members and the gateway's agent",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkView"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Starts docktrine-wg on the gateway, checks the CIDR against\nthe networks the gateway reaches, and makes the gateway the\nnetwork's hub. The gateway's UDP port must then be opened\n(firewall lists the commands). Only endpoint is required.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Turn the WireGuard network on",
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/hub.EnableResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "delete": {
+                "description": "Only with no nodes on it: removes the gateway's interface,\nfirewall chains and docktrine-wg container.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Turn the WireGuard network off",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/network/members": {
+            "post": {
+                "description": "Starts docktrine-wg on the node over its current SSH\nconnection, gives it an address, checks SSH and Docker over\nthe tunnel, then points the node's host at its private\naddress. Any failure undoes what was done. Takes up to a\nminute or two.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Move a node onto the WireGuard network",
+                "parameters": [
+                    {
+                        "description": "The node",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.moveNodeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.Server"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/network/members/{node}": {
+            "delete": {
+                "description": "For a node that moved over: checks SSH at its old address,\nswitches back to it, then removes its peer from the gateway\nand docktrine-wg from the node. A node that joined over the\nnetwork can't leave it (409): remove it from Docktrine.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Move a node back off the WireGuard network",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "node",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.Server"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "patch": {
+                "description": "intermittent marks a node that sleeps or shuts down (a\nlaptop, a desktop at home): while it's away its status is\nasleep instead of stale or down, and it raises no alerts.\nNothing on the network changes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Change a node's settings on the WireGuard network",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "node",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.setMemberRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkMember"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/network/members/{node}/rotate": {
+            "post": {
+                "description": "The node makes a new key and switches to it, and the gateway\nswaps its peer to it (same address, same routes). With no\nhandshake on the new key within two minutes both go back to\nthe old one, and rotation_error says why (502). A node that\nisn't up (asleep, stale or down) can't be reached: the\nrotation waits as pending and runs after its next handshake\n(202). Only nodes' keys rotate. To shut out a key that may be\nstolen at once, remove the node instead.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Rotate a node's WireGuard key",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "node",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The node's name, when given",
+                        "name": "confirm",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkMember"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkMember"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    },
+                    "502": {
+                        "description": "Bad Gateway",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkMember"
+                        }
                     }
                 }
             }
@@ -3647,6 +3926,8 @@ const docTemplate = `{
                 "dashboard.view",
                 "docktrine.update",
                 "routes.manage",
+                "network.view",
+                "network.manage",
                 "network.route"
             ],
             "x-enum-varnames": [
@@ -3673,6 +3954,8 @@ const docTemplate = `{
                 "DashboardView",
                 "DocktrineUpdate",
                 "RoutesManage",
+                "NetworkView",
+                "NetworkManage",
                 "NetworkRoute"
             ]
         },
@@ -4279,6 +4562,10 @@ const docTemplate = `{
                 "name": {
                     "description": "Name of the node; empty takes the machine's hostname",
                     "type": "string"
+                },
+                "network": {
+                    "description": "Joins over the WireGuard network: no inbound port on the node",
+                    "type": "boolean"
                 },
                 "server_name": {
                     "type": "string"
@@ -5375,6 +5662,86 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.NetworkMember": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "intermittent": {
+                    "type": "boolean"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "last_handshake_at": {
+                    "type": "string"
+                },
+                "mtu": {
+                    "type": "integer"
+                },
+                "rotation": {
+                    "description": "A key rotation: pending (waiting for the node to be up) or switching",
+                    "type": "string"
+                },
+                "rotation_error": {
+                    "description": "Why the last rotation failed",
+                    "type": "string"
+                },
+                "rotation_started_at": {
+                    "type": "string"
+                },
+                "rx_bytes": {
+                    "type": "integer"
+                },
+                "server": {
+                    "description": "The node's name; \"\" for the gateway and Docktrine",
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "tx_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.NetworkView": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "firewall": {
+                    "description": "What opens the gateway's UDP port, for ufw and firewalld",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "hub": {
+                    "$ref": "#/definitions/hub.Hub"
+                },
+                "members": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.NetworkMember"
+                    }
+                },
+                "network": {
+                    "$ref": "#/definitions/wgnet.Network"
+                }
+            }
+        },
         "handlers.RegistryTag": {
             "type": "object",
             "properties": {
@@ -5562,6 +5929,10 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "network": {
+                    "description": "Join over the WireGuard network (no inbound port on the node); the\ndefault while the network is on",
+                    "type": "boolean"
                 }
             }
         },
@@ -5669,6 +6040,10 @@ const docTemplate = `{
                     "description": "Name of the node; empty takes the machine's hostname",
                     "type": "string"
                 },
+                "network": {
+                    "description": "Joins over the WireGuard network: no inbound port on the node",
+                    "type": "boolean"
+                },
                 "server_name": {
                     "type": "string"
                 },
@@ -5694,6 +6069,14 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.moveNodeRequest": {
+            "type": "object",
+            "properties": {
+                "server": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.roleRequest": {
             "type": "object",
             "properties": {
@@ -5708,6 +6091,15 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/access.Permission"
                     }
+                }
+            }
+        },
+        "handlers.setMemberRequest": {
+            "type": "object",
+            "properties": {
+                "intermittent": {
+                    "description": "A machine that sleeps or shuts down: asleep instead of stale or\ndown while it's away, and no alerts",
+                    "type": "boolean"
                 }
             }
         },
@@ -5840,6 +6232,66 @@ const docTemplate = `{
                 },
                 "username": {
                     "type": "string"
+                }
+            }
+        },
+        "hub.EnableResult": {
+            "type": "object",
+            "properties": {
+                "firewall": {
+                    "description": "Commands that open the UDP port on the gateway's firewall, which\nDocktrine's container can't change",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "network": {
+                    "$ref": "#/definitions/wgnet.Network"
+                },
+                "warnings": {
+                    "description": "Worth telling the user: an endpoint that's an IP, say",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "hub.Hub": {
+            "type": "object",
+            "properties": {
+                "container": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "in_sync": {
+                    "description": "Whether the gateway runs the config the database renders",
+                    "type": "boolean"
+                },
+                "listen_port": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "description": "kernel or wireguard-go; \"\" when there's no interface",
+                    "type": "string"
+                },
+                "state": {
+                    "description": "running, exited, ...; missing when there's no container",
+                    "type": "string"
+                },
+                "want_image": {
+                    "type": "string"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -6864,6 +7316,36 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "wgnet.Network": {
+            "type": "object",
+            "properties": {
+                "cidr": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "endpoint": {
+                    "description": "The gateway's public name (an IP is accepted, with a warning)",
+                    "type": "string"
+                },
+                "keepalive": {
+                    "type": "integer"
+                },
+                "listen_port": {
+                    "type": "integer"
+                },
+                "mtu": {
+                    "type": "integer"
+                },
+                "updated_at": {
                     "type": "string"
                 }
             }

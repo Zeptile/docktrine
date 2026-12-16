@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/logger"
@@ -70,7 +71,7 @@ func (h *Handler) UpdateEnvironment(c *fiber.Ctx) error {
 	if env == nil {
 		return err
 	}
-	dep, err := h.deployer.Update(env, createdBy(c), hostAccessOn(c, env))
+	dep, err := h.deployer.Update(env, createdBy(c), deployAccess(middleware.GetPrincipal(c), env.App, env.Name))
 	if err != nil {
 		return deployRefused(c, err)
 	}

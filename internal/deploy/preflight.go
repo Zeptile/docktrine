@@ -431,9 +431,9 @@ func (d *Deployer) ingressCheck(ctx context.Context, cli *client.Client, server 
 		state = inspect.State.Status
 	}
 	switch {
-	case d.cfg.NPM == nil:
+	case !d.RoutesHostnames():
 		return Check{ID: "ingress", Status: CheckWarning, Title: "Hostnames won't be set up on the gateway",
-			Detail: "Nginx Proxy Manager isn't configured on this Docktrine server (DOCKTRINE_NPM_URL). The app still runs."}
+			Detail: "Docktrine's load balancer is off (turn it on from Routes), and Nginx Proxy Manager isn't configured (DOCKTRINE_NPM_URL). The app still runs."}
 	case state != "running":
 		return Check{ID: "ingress", Status: CheckWarning, Title: fmt.Sprintf("The ingress on %s is %s", server.Name, state),
 			Detail: "Hostnames route through it. Install it from Nodes; the app still runs without it."}

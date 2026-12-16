@@ -26,7 +26,7 @@ export interface Resource {
   env?: string;
 }
 
-const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view", "import.run", "dashboard.view", "docktrine.update", "routes.manage", "network.route"]);
+const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view", "import.run", "dashboard.view", "docktrine.update", "routes.manage", "network.route", "network.view", "network.manage"]);
 
 function isGlobal(s: Scope) {
   return s.kind === "global" || !s.kind;

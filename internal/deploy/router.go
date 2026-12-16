@@ -44,6 +44,11 @@ type routing struct {
 	server       *database.Server
 	deploymentID int64
 	log          *deployLog
+	// The deploy's tcp and udp routes (planAppRoutes)
+	l4 []lb.Route
+	// A replicated deploy: every replica's node, by ordinal (server is
+	// the first). nil for one replica.
+	servers []*database.Server
 }
 
 // LoadBalancer is the gateway's load balancer (gateway.Manager), as
@@ -75,6 +80,16 @@ func (d *Deployer) router() (Router, error) {
 		return &lbRouter{d: d}, nil
 	}
 	return &npmRouter{d: d}, nil
+}
+
+// RoutesHostnames says whether deploys have a gateway to put hostnames on:
+// the load balancer, or a configured NPM.
+func (d *Deployer) RoutesHostnames() bool {
+	if d.cfg.NPM != nil {
+		return true
+	}
+	s, err := d.db.GetLBSettings()
+	return err == nil && s.Router == lb.RouterLB
 }
 
 // removeRoutes stops routing an environment's hostnames wherever they are,
@@ -115,7 +130,9 @@ func (d *Deployer) LBHostnames(env *database.Environment) ([]string, error) {
 	}
 	hosts := []string{}
 	for _, r := range routes {
-		hosts = append(hosts, r.Hostnames...)
+		if r.Kind == lb.KindHTTP {
+			hosts = append(hosts, r.Hostnames...)
+		}
 	}
 	return hosts, nil
 }
@@ -140,12 +157,30 @@ func (n *npmRouter) Routes(ctx context.Context, r routing) (RouteChange, error) 
 	if err != nil {
 		return nil, err
 	}
-	if len(moved) > 0 {
-		if c.lb, err = (&lbRouter{d: n.d, only: moved}).Routes(ctx, r); err != nil {
+	// tcp and udp routes only exist on the load balancer, side by side too
+	l4, err := n.d.hasL4Routes(r.env)
+	if err != nil {
+		return nil, err
+	}
+	if len(moved) > 0 || len(r.l4) > 0 || l4 {
+		only := append([]string{}, moved...)
+		if c.lb, err = (&lbRouter{d: n.d, only: only}).Routes(ctx, r); err != nil {
 			return nil, err
 		}
 	}
 	return c, nil
+}
+
+// hasL4Routes says whether an environment has tcp or udp routes.
+func (d *Deployer) hasL4Routes(env *database.Environment) (bool, error) {
+	if d.lb == nil {
+		return false, nil
+	}
+	routes, err := d.db.ListLBEnvironmentRoutes(env.ID)
+	if err != nil {
+		return false, err
+	}
+	return slices.ContainsFunc(routes, func(r lb.Route) bool { return r.Kind != lb.KindHTTP }), nil
 }
 
 // moved are the environment's hostnames on the load balancer while it
@@ -201,6 +236,8 @@ type lbChange struct {
 	previous []lb.Route
 	cause    string
 	warning  string
+	// Node addresses whose firewall was pushed for tcp and udp routes
+	nodes []string
 }
 
 func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
@@ -212,13 +249,31 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 		})
 	}
 	if len(hosts) > 0 {
-		if r.server.IngressHost == "" || r.server.IngressPort == 0 {
-			return nil, fmt.Errorf("node %s has no ingress_host/ingress_port for the load balancer to forward to", r.server.Name)
+		nodes := r.servers
+		if nodes == nil {
+			nodes = []*database.Server{r.server}
 		}
-		route := lb.GeneratedRoute(r.env.App, r.env.Name, r.env.ID, hosts,
-			net.JoinHostPort(r.server.IngressHost, strconv.Itoa(r.server.IngressPort)))
-		if err := gatewayDenyList().CheckBackends(ctx, *route); err != nil {
-			return nil, fmt.Errorf("node %s's ingress: %w", r.server.Name, err)
+		var backends []lb.Backend
+		for _, s := range nodes {
+			if s.IngressHost == "" || s.IngressPort == 0 {
+				return nil, fmt.Errorf("node %s has no ingress_host/ingress_port for the load balancer to forward to", s.Name)
+			}
+			backends = append(backends, lb.Backend{Address: net.JoinHostPort(s.IngressHost, strconv.Itoa(s.IngressPort))})
+		}
+		route := lb.GeneratedRoute(r.env.App, r.env.Name, r.env.ID, hosts, backends[0].Address)
+		route.Backends = backends
+		opts, err := httpOptions(r.spec.HTTP)
+		if err != nil {
+			return nil, err
+		}
+		if r.servers != nil && r.spec.ReplicaKeys().Replicated() {
+			if err := replicaOptions(&opts, r.spec); err != nil {
+				return nil, err
+			}
+		}
+		route.Options = opts
+		if err := l.d.denyList().CheckBackends(ctx, *route); err != nil {
+			return nil, fmt.Errorf("the nodes' ingress: %w", err)
 		}
 		routes = []lb.Route{*route}
 	}
@@ -227,19 +282,21 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(routes) == 0 && len(existing) == 0 {
+	if len(routes) == 0 && len(r.l4) == 0 && len(existing) == 0 {
 		return &lbChange{}, nil
 	}
 	var added []string
 	if len(routes) > 0 {
 		added = lb.AddedHostnames(existing, &routes[0])
 	}
+	routes = append(routes, r.l4...)
+	nodes := changedNodePorts(existing, routes)
 
 	previous, err := l.d.db.ReplaceLBEnvironmentRoutes(r.env.ID, routes)
 	if err != nil {
 		return nil, fmt.Errorf("routes for %s: %w", lb.DescribeRoutes(routes), err)
 	}
-	c := &lbChange{d: l.d, env: r.env, previous: previous, cause: "deploy:" + strconv.FormatInt(r.deploymentID, 10)}
+	c := &lbChange{d: l.d, env: r.env, previous: previous, cause: "deploy:" + strconv.FormatInt(r.deploymentID, 10), nodes: nodes}
 	r.log.Printf("Routing %s through the load balancer", lb.DescribeRoutes(routes))
 
 	loaded, err := l.d.lb.Apply(ctx, c.cause)
@@ -257,6 +314,14 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 		c.pending(added)
 	default:
 		r.log.Printf("Routes loaded")
+	}
+	// The nodes' firewalls let the gateway in to the routes' node ports
+	if len(nodes) > 0 {
+		r.log.Printf("Letting the gateway in to the routes' ports on %s", strings.Join(nodes, ", "))
+		if err := l.d.pushNodeAccess(ctx, nodes); err != nil {
+			c.Rollback()
+			return nil, fmt.Errorf("the node's firewall: %w", err)
+		}
 	}
 	return c, nil
 }
@@ -281,6 +346,13 @@ func (c *lbChange) Rollback() {
 		return
 	}
 	c.d.lb.Push(c.cause)
+	if len(c.nodes) > 0 {
+		ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+		defer cancel()
+		if err := c.d.pushNodeAccess(ctx, c.nodes); err != nil {
+			logger.Warn(fmt.Sprintf("WireGuard: restoring the firewall of %s: %v", strings.Join(c.nodes, ", "), err))
+		}
+	}
 }
 
 func (l *lbRouter) Remove(ctx context.Context, env *database.Environment) error {
@@ -291,21 +363,19 @@ func (l *lbRouter) Remove(ctx context.Context, env *database.Environment) error 
 	if _, err := l.d.db.ReplaceLBEnvironmentRoutes(env.ID, nil); err != nil {
 		return err
 	}
-	if l.d.lb == nil {
-		return nil
+	if l.d.lb != nil {
+		// Waits, so nothing routes to the containers once they're gone; an
+		// unreachable instance gets it from the reconcile loop
+		if _, err := l.d.lb.Apply(ctx, "destroy:"+env.App+"/"+env.Name); err != nil {
+			logger.Warn(fmt.Sprintf("Load balancer: removing the routes of %s/%s: %v", env.App, env.Name, err))
+		}
 	}
-	// Waits, so nothing routes to the containers once they're gone; an
-	// unreachable instance gets it from the reconcile loop
-	if _, err := l.d.lb.Apply(ctx, "destroy:"+env.App+"/"+env.Name); err != nil {
-		logger.Warn(fmt.Sprintf("Load balancer: removing the routes of %s/%s: %v", env.App, env.Name, err))
+	if nodes := changedNodePorts(existing, nil); len(nodes) > 0 {
+		if err := l.d.pushNodeAccess(ctx, nodes); err != nil {
+			logger.Warn(fmt.Sprintf("WireGuard: closing the routes' ports of %s/%s on %s: %v", env.App, env.Name, strings.Join(nodes, ", "), err))
+		}
 	}
 	return nil
-}
-
-// gatewayDenyList is the deny list for routes deploys write: the gateway's
-// SSH port, Docker's ports and Docktrine's own port.
-func gatewayDenyList() lb.DenyList {
-	return lb.DenyList{DocktrinePort: DocktrineHostPort()}
 }
 
 // DocktrineHostPort is the port Docktrine listens on on the gateway: the

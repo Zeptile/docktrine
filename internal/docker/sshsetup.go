@@ -36,6 +36,8 @@ var (
 	gatewayPubKey string
 	// The real ssh, found before the wrapper went on PATH
 	realSSH string
+	// The options the wrapper adds to every ssh command
+	wrapperOpts []string
 )
 
 // defaultKeys are the keys ssh tries when no IdentityFile is configured.
@@ -91,22 +93,85 @@ func SetupSSH(dataPath string) error {
 	if identity != "" {
 		opts = append(opts, "-o", "IdentityFile="+identity)
 	}
-	var script strings.Builder
-	script.WriteString("#!/bin/sh\n# Written by Docktrine at startup; see internal/docker/sshsetup.go\nexec ")
-	script.WriteString(shellQuote(realSSH))
-	for _, o := range opts {
-		script.WriteString(" " + shellQuote(o))
-	}
-	script.WriteString(" \"$@\"\n")
-	wrapper := filepath.Join(abs, "bin", "ssh")
-	if err := os.WriteFile(wrapper, []byte(script.String()), 0700); err != nil {
-		return err
-	}
-	if err := os.Chmod(wrapper, 0700); err != nil {
+	wrapperOpts = opts
+	if err := writeWrapper(nil); err != nil {
 		return err
 	}
 	os.Setenv("PATH", filepath.Join(abs, "bin")+string(os.PathListSeparator)+os.Getenv("PATH"))
 	return nil
+}
+
+// writeWrapper writes bin/ssh with the wrapper's options and extra, in
+// place for ssh commands already starting.
+func writeWrapper(extra []string) error {
+	var script strings.Builder
+	script.WriteString("#!/bin/sh\n# Written by Docktrine; see internal/docker/sshsetup.go\nexec ")
+	script.WriteString(shellQuote(realSSH))
+	for _, o := range append(append([]string{}, extra...), wrapperOpts...) {
+		script.WriteString(" " + shellQuote(o))
+	}
+	script.WriteString(" \"$@\"\n")
+	wrapper := filepath.Join(sshDir, "bin", "ssh")
+	tmp := wrapper + ".tmp"
+	if err := os.WriteFile(tmp, []byte(script.String()), 0700); err != nil {
+		return err
+	}
+	if err := os.Chmod(tmp, 0700); err != nil {
+		return err
+	}
+	return os.Rename(tmp, wrapper)
+}
+
+// NetworkConfigName is the ssh config, in Docktrine's ssh directory, that
+// sends nodes on the WireGuard network through Docktrine's userspace stack.
+const NetworkConfigName = "network_config"
+
+// SetNetworkHosts makes ssh reach hosts (addresses on the WireGuard
+// network) with proxyCommand, which joins ssh to a connection through
+// Docktrine's stack. The wrapper then reads its own config (-F), which
+// lists them and includes ~/.ssh/config and /etc/ssh/ssh_config for
+// everything else, so other hosts see the settings they always did. No
+// hosts: the wrapper is as SetupSSH wrote it.
+func SetNetworkHosts(hosts []string, proxyCommand string) error {
+	sshMu.Lock()
+	defer sshMu.Unlock()
+	if sshDir == "" {
+		return fmt.Errorf("Docktrine's SSH settings aren't set up")
+	}
+	if realSSH == "" {
+		return nil
+	}
+	path := filepath.Join(sshDir, NetworkConfigName)
+	if len(hosts) == 0 {
+		if err := writeWrapper(nil); err != nil {
+			return err
+		}
+		if err := os.Remove(path); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	for _, h := range hosts {
+		if ip := net.ParseIP(h); ip == nil {
+			return fmt.Errorf("%q isn't an address", h)
+		}
+	}
+	config := "# Written by Docktrine; see internal/docker/sshsetup.go\n" +
+		"# Nodes on the WireGuard network, through Docktrine's userspace stack\n" +
+		"Host " + strings.Join(hosts, " ") + "\n" +
+		"\tProxyCommand " + proxyCommand + "\n\n" +
+		"# Everything else as ssh reads it without -F\n" +
+		"Match all\n" +
+		"\tInclude ~/.ssh/config\n" +
+		"\tInclude /etc/ssh/ssh_config\n"
+	tmp := path + ".tmp"
+	if err := os.WriteFile(tmp, []byte(config), 0600); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp, path); err != nil {
+		return err
+	}
+	return writeWrapper([]string{"-F", path})
 }
 
 // GatewayPublicKey is the public key nodes must accept, in authorized_keys

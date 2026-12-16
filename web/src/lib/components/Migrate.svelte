@@ -163,7 +163,7 @@
       <h2 class="section-title mb-2">2. Import NPM's proxy hosts</h2>
       <p class="text-sm text-muted-foreground mb-3 max-w-3xl">
         Proxy hosts that aren't Docktrine apps become imported routes, switched off. Hosts with advanced nginx configuration, custom
-        locations, access lists or HTTPS upstreams can't be translated and stay on NPM. Certificates aren't copied: Caddy gets new ones
+        locations, access lists, HTTPS upstreams or a container's name as the destination can't be translated and stay on NPM. Certificates aren't copied: Caddy gets new ones
         as each hostname moves.
       </p>
       {#if previewError}

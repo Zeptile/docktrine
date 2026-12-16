@@ -61,6 +61,7 @@ Options go after `bash -s --`, e.g. `... | sudo bash -s -- --url https://docktri
 | `--letsencrypt-email EMAIL` | Email for Let's Encrypt (optional) |
 | `--no-lb` | Don't start the load balancer; route hostnames yourself |
 | `--no-firewall` | Leave ufw and firewalld alone |
+| `--wireguard-endpoint NAME` | Turn on the [private network](../docs/network.md) nodes dial in to, at this DNS name, and open UDP 51820 (`--wireguard-port` for another). `--wireguard` alone only opens the port |
 | `--with-npm` | Route hostnames through Nginx Proxy Manager instead of the load balancer |
 | `--npm-email EMAIL` | NPM user to sign in as (implies `--with-npm`); password asked for or read from `DOCKTRINE_NPM_PASSWORD` |
 | `--npm-url URL` | NPM's admin API, when the installer can't work it out (implies `--with-npm`) |
@@ -293,7 +294,8 @@ gateway, IPv4 and IPv6. The installer opens them in ufw or firewalld when
 one is on (`--no-firewall` to skip); open them yourself in any firewall in
 front of the machine.
 
-**Upgrades change nothing here.** An install from before the load balancer
+**Upgrades change nothing here**, and [Migrating an existing
+install](../docs/migrating.md) has every step to turn it on. An install from before the load balancer
 keeps its proxy: NPM keeps routing until someone starts the migration on the
 Routes page, and an install without NPM has no load balancer until someone
 turns it on. Turning it on needs the two mounts above: add them, run
@@ -301,6 +303,12 @@ turns it on. Turning it on needs the two mounts above: add them, run
 then it says what's missing. Mounting the socket on an older install adds a
 `local` node; set `DOCKTRINE_LOCAL_NODE=false` in `.env` to drop it (only
 while nothing runs on it).
+
+**From Nginx Proxy Manager**, the installer does all of it: `--migrate-npm
+--check` says which hostnames can move and changes nothing, `--migrate-npm`
+moves them, `--migrate-npm-undo` goes back and `--retire-npm` stops NPM at the
+end. See [From NPM, with the
+installer](../docs/migrating.md#from-npm-with-the-installer).
 
 ## Upgrades and backups
 
@@ -348,6 +356,9 @@ docktrine nodes ingress <node> --port <port> [--bind 127.0.0.1]
 ```
 
 Back up `data/` and `.env`: without `secret.key`, stored secrets can't be read.
+With the private network on, back up
+[the gateway's key](../docs/network.md#backing-up-the-gateways-key) too: it's
+in a Docker volume, and losing it cuts every node off.
 
 ## Current limitations
 

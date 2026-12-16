@@ -58,10 +58,12 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `history <env>` | Deployments of an environment, newest first. |
 | `logs <env>` | Container logs. `-f` follows, `--tail N` limits lines. |
 | `rollback <env>` | Redeploy the previous successful version, or the deployment given by `--to <id>`. |
+| `scale <env> <n>` | Run the environment as `n` replicas, one per node, rolled one at a time behind the gateway's health checks. `--nodes n1,n2` pins some, `--dry-run` shows where they'd go, or why it can't. See [Replicas](manifest.md#replicas). `status` shows each replica's node, state and health (`node lost`, `replaced`, `asleep` when its node is away). |
 | `restart <env>` | Restart the environment's containers as they are, without deploying. |
 | `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. |
 | `secrets list\|set\|unset <env>` | See [Secrets](manifest.md#secrets). |
 | `nodes list\|remove` | List nodes, the machines your apps run on, or remove one from Docktrine (its containers keep running). Add or edit nodes with `nodes join` or on the Nodes page. |
+| `nodes label <node> [key=value] [key-]` | Set a node's labels, or remove one with a trailing `-`, for [`placement.labels`](manifest.md#replicas). `--dry-run` shows the result. |
 | `nodes join [name]` | Print a one-time command that turns a new machine into a node. `--ingress-port` (default 8880), `--address`. |
 | `nodes health <name>` | Check that a node is reachable, and its Docker and ingress status. |
 | `nodes ingress <name>` | Install or update the node's Traefik. `--port` (default 8880), `--bind`. |
@@ -72,7 +74,7 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `registry tags <repo>` | Tags of a repository: digest, size, platforms, who pushed it, and which environments run it. |
 | `registry rm <repo>:<tag>` | Delete a tag. Asks first, and says if an environment runs it; `-y` doesn't ask. |
 | `routes [list]` | The load balancer's routes: source, hostnames and paths, backends, TLS, on or off. See [Routes](routes.md). |
-| `routes add` | Add a custom route: `--host` and `--backend` (repeatable), `--path`, `--tls`, `--disabled`, or `--file route.json` for every option (with an `id`, it replaces that route). `--dry-run` says what would change. Needs `routes.manage`. |
+| `routes add` | Add a custom route: `--host` and `--backend` (repeatable; `host:port=3` weighs 3), `--path`, `--tls`, `--disabled`, `--health PATH` (or `tcp`, with `--health-port`), `--balance`, `--sticky`, `--retry-methods`, `--max-requests`, or `--file route.json` for every option (with an `id`, it replaces that route). `--dry-run` says what would change. Needs `routes.manage`. |
 | `routes rm <id\|name>` | Delete a custom or imported route. Asks first; `-y` doesn't. `--dry-run`. |
 | `routes test <url>` | Which route a URL would hit, and why. `-X` sets the method. |
 | `routes import` | What NPM's proxy hosts would become; `--apply` creates the imported routes, switched off. |
@@ -80,6 +82,10 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `routes certs` | Which certificate each hostname gets (issuer, expiry, or none yet) and the uploaded ones; `--check` checks now. `routes certs add --name --cert --key` uploads one, `routes certs rm <id>` deletes it. See [Routes](routes.md#certificates). |
 | `alerts` | What's wrong right now (certificates near expiry or missing, the load balancer unreachable or refusing its config, routes waiting to load), most severe first; `--resolved` adds the ones resolved lately. |
 | `lb status\|history\|revert\|pause\|resume\|safe-mode` | Repair the load balancer from a root shell on the gateway, through its local socket, with no login. See [Routes](routes.md#when-the-load-balancer-locks-you-out). |
+| `network [status]` | The private WireGuard network: its CIDR and the gateway's endpoint, each member's address, status, last handshake, endpoint and traffic, and the gateway's agent (`docktrine-wg`). Needs `network.view`. |
+| `network enable --endpoint <name>` | Turn the network on, with the gateway as its hub: `--endpoint` is a public DNS name that points at the gateway; `--cidr` (default 10.88.0.0/16), `--port` (UDP, default 51820). Prints the ufw and firewalld commands that open the port. Needs `network.manage`. |
+| `network disable` | Turn it off, once no node is on it. Asks first; `-y` doesn't. |
+| `network rotate <node>` | Give a node a new WireGuard key: the node switches and the gateway follows; with no handshake on the new key within two minutes both go back to the old one. A node that isn't up rotates after its next handshake. Asks first; `-y` doesn't. Needs `network.manage`. See [the private network](network.md#rotating-a-nodes-key). |
 | `import portainer --url <url>` | Show what would be imported from Portainer; `--apply` imports. Token in `PORTAINER_TOKEN`. See [Importing from Portainer](import-portainer.md#from-the-cli). |
 | `version` | The CLI's version and the server's. See [Versions and updates](#versions-and-updates). |
 | `update` | Replace the CLI with the server's. `--check` only reports. |
@@ -95,6 +101,9 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 - **Secrets**: compose variables without a default, like `${POSTGRES_PASSWORD}`.
 - **Node and domain**, from the server: the default node, and a hostname
   under the domain your other apps use (`<app>.dev.example.com`).
+- **Replicas**: the commented `prod` example has `replicas: 2`, unless the
+  compose file keeps data in volumes, which
+  [replicas](manifest.md#replicas) can't have.
 
 It prints what it assumed. Check the file, then `docktrine deploy dev`.
 

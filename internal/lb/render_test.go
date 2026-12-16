@@ -145,6 +145,8 @@ func TestRender(t *testing.T) {
 		{"reject-nosni-default", nil, rejectNoSNI},
 		{"default-cert", nil, defaultCert},
 		{"default-dns", []Route{covered}, defaultDNS},
+		{"l4", l4Routes(), staging},
+		{"l4-side-by-side", l4Routes(), sideBySide},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			for i := range c.routes {

@@ -2,7 +2,8 @@
 
 Docktrine's load balancer (Caddy, on the gateway) sends each hostname to
 where it belongs. It replaces Nginx Proxy Manager one hostname at a time.
-The design is in [roadmap/load-balancer.md](roadmap/load-balancer.md).
+Moving an existing install over: [migrating.md](migrating.md). The design is
+in [roadmap/load-balancer.md](roadmap/load-balancer.md).
 
 ## Kinds of route
 
@@ -22,7 +23,14 @@ the environments they can see.
 
 Some backends are always refused, whoever asks: Docker's ports and sockets,
 the load balancer's admin socket, Docktrine's own port, the gateway's SSH
-port, and link-local and cloud metadata addresses.
+port, and link-local and cloud metadata addresses. With the WireGuard network
+on, so are Docktrine's address on it (any port), the gateway's address there
+like its other addresses, and each node's SSH port at its private address.
+
+A backend on the WireGuard network (a node's private address, say) also
+needs the `network.route` permission, which only admins have: those
+machines aren't public. App routes reach a node on the network at its
+private address without it.
 
 ## Custom routes
 
@@ -51,9 +59,167 @@ a URL hits and why: system routes first, then an exact hostname before a
 wildcard, a longer path prefix, more method and header rules, and then
 `priority`.
 
+### Several backends: health checks and balancing
+
+A route with several backends balances them round robin (weighted, with
+`host:port=3` in the CLI and the form). On its own that has no checks: a
+backend that's down still gets its share. Ask for any of these, in the
+form's **Health checks and balancing**, the CLI or `options` in JSON, and
+the route also gets **passive checks** (a backend whose connections fail 3
+times in 30 s, once for TCP, is left out for 30 s) and **retries** (a
+connection that never got through, and GET, HEAD and OPTIONS requests, are
+tried on another backend for up to 5 s):
+
+| Option | HTTP | TCP | UDP |
+| --- | --- | --- | --- |
+| `health` | `{path, interval, timeout, fall, rise, status}`: GET `path` on each backend every 2 s; 2 failures take it out, 2 successes bring it back; a 2xx is healthy unless `status` says otherwise | `{port, interval, timeout, fall, rise}`: dial each backend, or `port` on it | refused: sending a datagram always succeeds |
+| `balance` | `round_robin` (default), `least_conn`, `random_two`, `first` (the first healthy backend takes everything: failover) | the same | the same |
+| `sticky` | `cookie` (`dt_sticky`), `client_ip` | `client_ip` | `client_ip` |
+| `retries` | `{methods, duration}` | `{duration}` | refused |
+| `max_requests` | requests in flight per backend | - | - |
+| `close_if_unhealthy` | - | with `health`: close open connections to a backend that fails its checks | - |
+
+Weights only work with `round_robin`, and not with `sticky: client_ip`.
+A backend that comes back is used again once it passes its checks and its
+failed requests are 30 s old.
+
+```sh
+docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 10.88.0.17:80 --health /healthz --sticky cookie
+docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
+```
+
+## TCP and UDP routes
+
+A TCP or UDP route puts a port of the gateway in front of a backend, for
+databases, game servers, DNS, Git over SSH or anything else that isn't
+HTTP. Apps ask for theirs in `docktrine.yaml`
+([TCP and UDP routes](manifest.md#tcp-and-udp-routes)); custom ones are
+made here. On the **Routes** page, **Add a route** and pick TCP or UDP and
+the gateway port; or from the CLI:
+
+```sh
+docktrine routes add --tcp 7000 --to 192.168.1.20:7000
+docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --tls auto --host db.example.com --postgres --allow 198.51.100.7/32
+docktrine routes add --tcp 443 --to 10.88.0.17:443 --tls passthrough --host git.example.com
+docktrine routes add --udp 27015 --to 10.88.0.16:27015 --idle-timeout 2m
+docktrine routes disable tcp-7000          # the port closes; enable opens it again
+docktrine routes test tcp://db.example.com:5432 --connect
+docktrine lb status                        # the open ports, and the gateway's firewall
+```
+
+**Ports.** One route per port and protocol (`tcp/53` and `udp/53` are
+two). A disabled route keeps its port. Refused: TCP 22 (the gateway's SSH),
+80, 3000 (Docktrine), 2375 and 2376 (Docker), NPM's ports while it's behind
+the load balancer, and UDP 443 (HTTP/3) and the WireGuard port. TCP 443 is
+only for routes chosen by SNI (TLS below), next to the HTTP routes.
+
+**The gateway's firewall.** Docktrine opens a route's port in the gateway's
+own firewall when the route is loaded, and closes it when the route goes:
+in its own iptables chain (`DOCKTRINE-LB-INPUT`, with ufw or no firewall),
+or as a runtime port in firewalld (never a permanent one). Rules Docktrine
+didn't add are left alone, and a rule removed by hand is back within 30
+seconds. It's done by the `docktrine-wg` agent, which runs on the gateway
+whenever a TCP or UDP route exists, even with the private network off.
+**A cloud provider's firewall** in front of the gateway (security groups,
+Hetzner's firewall) is yours to open.
+
+**A port something else holds** (another container publishing it, a
+service on the gateway) isn't taken from it: the route is left out of the
+load balancer's config, with a **Port taken** state and an `lb-port-taken`
+alert, and every other route keeps working. Once the port is free, the next
+check (within a minute) loads it. Moving a port to the gateway is in
+[Moving a published port to the gateway](#moving-a-published-port-to-the-gateway).
+
+**TLS** (TCP only):
+
+- `none` (the default): bytes go through as they are.
+- `auto` or `certificate:<id>`: the load balancer ends TLS with a
+  certificate for the route's hostnames (Caddy gets it over HTTP-01 on 80,
+  so the hostname must point at the gateway) and sends plain TCP on. For
+  Postgres add `--postgres` (`starttls: postgres`): clients ask for TLS in
+  plain text first. A client connecting by IP sends no hostname and gets
+  the route's first hostname's certificate. These certificates are checked
+  and alerted on like HTTP ones. One Postgres route per port.
+- `passthrough`: the backend ends TLS with its own certificate; the load
+  balancer only reads the hostname the client asks for (SNI). Docktrine
+  doesn't check or alert on those certificates (they aren't its own);
+  `routes test --connect` shows what a client gets.
+
+TCP routes with TLS can share a port when their hostnames differ (an exact
+hostname wins over a wildcard). On 443, HTTP routes and TCP routes share
+the port by hostname, and a hostname no route has goes to NPM (during the
+migration) or the 404 page. A TCP wildcard can't cover an HTTP route's
+hostname.
+
+**Visitors' addresses.** The backend sees the gateway's address. For
+backends that understand it, `--proxy-protocol v1` (TCP) or `v2` sends the
+visitor's address first. Off by default: a backend that doesn't expect it
+breaks.
+
+**UDP** has no connections: a client's packets are a session, kept until
+it's quiet for the idle timeout (60 seconds by default). **Sessions restart
+whenever the load balancer loads a new config** (any route change): the
+next packet starts a new session from a new gateway port. Clients are still
+answered; protocols that tie a session to the server's port (some games,
+WireGuard behind it) reconnect.
+
+**Testing.** `routes test tcp://host:port` (or `udp://:port`, MCP
+`test_route`) says which route a port hits and why. With `--connect` it
+also dials each backend from Docktrine and, with TLS, does the handshake
+through the gateway, showing the certificate a client gets. It can't prove
+the firewall (it doesn't come from outside): try from another machine,
+`nc -vz gateway 7000` or `nc -vzu gateway 27015`.
+
+**Upgrading** changes nothing until the first TCP or UDP route exists: no
+port opens, no firewall rule is added, and the `docktrine-wg` agent doesn't
+start (unless the private network is on). Deleting the last route closes
+its port and stops the agent again.
+
+### Moving a published port to the gateway
+
+A port published on a node (`publish: ["5432:5432"]`, `ports:` in
+compose, `docker run -p`) can move to the gateway, so it stops being public
+on the node and the gateway's firewall, allow lists and TLS apply.
+
+**An app on a node on the [private network](network.md):**
+
+1. An admin allows the port for apps: `docktrine routes app-ports 5432`.
+2. In `docktrine.yaml`, add a `routes:` entry for the port and drop the
+   port from `publish:` (or the compose file's `ports:`), then deploy. The
+   gateway's port is free, so it answers once the deploy is done.
+3. Point clients at the gateway (its address, or a hostname on it).
+
+**A port published on the gateway's own machine** (a container started by
+hand, or an app on the gateway added to Docktrine as an SSH node, which
+`routes:` can't use: it isn't on the private network): publish it on
+`127.0.0.1` at another port, and give it a custom route. In this order, so
+clients see about a second without it:
+
+```sh
+docktrine routes add --tcp 5432 --to 127.0.0.1:15432 --name db --disabled
+# republish: -p 127.0.0.1:15432:5432 instead of -p 5432:5432
+docker rm -f db && docker run -d --name db -p 127.0.0.1:15432:5432 ...
+docktrine routes enable db                  # loads it at once
+```
+
+A route enabled while the old container still holds the port shows **Port
+taken**, and loads at the next check once the port is free: up to a
+minute without it.
+
+Either way, check from outside: `nc -vz gateway 5432` (or the client), and
+`docktrine lb status` lists the port open.
+
+A container bound to the node's private address (every app route's port)
+fails to start if Docker starts it before the private network is up at
+boot, and Docker doesn't try again. Docktrine starts an app's container
+itself once the node is back on the network; until then the gateway's port
+is open but nothing answers.
+
 ## Moving off NPM
 
-The **Migrate from NPM** screen (from the Routes page) walks through it:
+On the gateway, `install.sh --migrate-npm` does all of it: see [From NPM,
+with the installer](migrating.md#from-npm-with-the-installer). The **Migrate
+from NPM** screen (from the Routes page) walks through it by hand:
 
 1. **Put NPM behind the load balancer.** Move NPM's ports to 8080 and 8443
    on the gateway, then give those addresses. The load balancer takes 80
@@ -125,12 +291,126 @@ docktrine lb resume
 
 Or `ssh -L 3000:127.0.0.1:3000 gateway` and open `http://localhost:3000`.
 
+## Apps with replicas
+
+An app's route gets several backends when its environment has
+[`replicas:`](manifest.md#replicas), one per node. Docktrine keeps the list:
+you don't edit it here.
+
+```sh
+docktrine scale prod 2 --dry-run    # where they'd go, or why it can't
+docktrine scale prod 2
+docktrine status                    # 2/2, and each replica's node and health
+```
+
+Add `replicas: 2` to `docktrine.yaml` too, or the next deploy goes back to
+one. `docktrine scale prod 1` is the way back, and leaves the route as it
+was before.
+
+A new replica takes traffic once it's healthy, and one that stops is drained
+first. The gateway checks each replica's `healthcheck` path every 2 seconds
+and leaves one out after 2 failures. Until then:
+
+- **A node that's gone**: new connections to it fail and go to another
+  replica. A request it had already taken waits, then is tried again only
+  if it's a GET, HEAD or OPTIONS.
+- **A container that stops while its node is up** costs a few requests over
+  those seconds: the node's own ingress answers them with 502 or 504, and
+  an answer isn't tried again elsewhere.
+
+Going from one replica to two (or back) loads the load balancer's config
+once; after that, replicas come and go without a load. TCP and UDP
+routes' do load it.
+
+Upgrading changes nothing for an environment with one replica: the same
+container on the same node, and the same config in the load balancer.
+Requests through a rolling deploy and a node failure are
+[measured here](lb-benchmark.md#replicas).
+
+## When a node goes away
+
+An environment with `replicas:` above 1 keeps serving when a node dies: the
+gateway's checks take its replica out in seconds. Docktrine then restores
+the capacity:
+
+- **Lost** is no WireGuard handshake for 3 minutes *and* no answer from the
+  node's Docker. After 5 more minutes (`DOCKTRINE_REPLACE_AFTER`) another
+  node that the last deployer could use takes the replica, pinned or not. A
+  replacement that fails is tried again after 1, 2, 4… up to 30 minutes.
+- **Back** is up for 2 minutes. If the replica was replaced, what's left of
+  it is removed, and a pinned one moves back to its node. If not, it's
+  brought to the current version if it missed a deploy.
+- **Deploys don't wait for a lost node:** its replica gets a substitute, or
+  the deploy goes on one short when no node can take it.
+- **An environment with one replica never moves by itself.** It may keep
+  data on its node.
+- A node that hangs (its handshake is fine but nothing on it answers) isn't
+  lost: you get the alerts, and restart or remove it yourself.
+
+`placement.intermittent: extra` in `docktrine.yaml` adds a replica on every
+[intermittent](network.md) node on top of `replicas:`, with a quarter of the
+others' traffic while it's awake. It falling asleep alerts nobody and
+replaces nothing. Intermittent nodes never hold one of the `replicas:`.
+
+Alerts: `replica-down` (failing its checks for a minute, or its node is
+lost), `replicas-short` (fewer healthy than wanted; critical with none) and
+`replica-replace-failed`. Expect one 1 to 3 minutes after the fact.
+
 ## Playbooks for assistants
 
 An assistant with the [MCP server](mcp.md) follows these. Tools that change
 routing take `dry_run`: run it first and show the plan. Ask before anything
 that changes public traffic: moving hostnames, changing or deleting routes,
 reverting.
+
+### A custom route that should survive a backend going down
+
+1. `list_routes`: the route needs at least two backends (`set_route` adds
+   them).
+2. Find a health path: the backend's own (`/healthz`, `/health`, `/up`),
+   or `/` when it answers 200 there. `test_route` against the hostname
+   shows what it answers today.
+3. `set_route` with `dry_run`, the route as it is plus
+   `options.health.path` (and `balance: first` when one backend is a
+   standby). Show the plan, ask, then run it.
+4. `lb_status` to see the config loaded. A request in flight on a backend
+   that dies can still fail unless it's a GET, HEAD or OPTIONS.
+
+### Give an app replicas on several nodes
+
+1. `get_environment`: replicas need an environment that keeps no data (no
+   volumes, no `backup:`, no `publish:`) and, with hostnames, a
+   `healthcheck` path the app answers 200 on. Say why when it doesn't
+   qualify: each replica would write its own copy of its data. Ask about
+   what Docktrine can't see: files written inside the container, sessions
+   in memory, scheduled jobs (every replica would run them).
+2. `list_nodes`: replicas go one per node, on nodes on the WireGuard
+   network and up; `placement.labels` (set with `label_node`) narrows
+   them.
+3. `scale` with `dry_run` and the count: show where each replica would go
+   and which stop. Ask, then run it and follow the deployment: replicas
+   are replaced one at a time, and a failed one rolls them all back.
+4. `get_environment`: every replica `running` and `healthy`. The way back
+   is `scale` to 1.
+5. Tell the user to add `replicas:` to `docktrine.yaml`, or the next
+   deploy goes back to what it says.
+
+### A replica is down
+
+1. `list_alerts`: `replica-down` names the replica and why,
+   `replicas-short` whether the app still serves, `replica-replace-failed`
+   what stopped a replacement.
+2. `get_environment`: in `replica_list`, `lost_at` means its node is lost,
+   and Docktrine replaces it by itself after 5 minutes; `state: lost` means
+   it has. `node_status: asleep` on an `extra` one is normal: leave it.
+3. Node lost: `list_network` for its last handshake and endpoint. Is the
+   machine on? Once it's back for 2 minutes Docktrine tidies up by itself;
+   don't redeploy to force it.
+4. Node up but the replica unhealthy: `get_logs`, then `list_containers` on
+   that node. Docktrine doesn't replace a replica whose node is up, so fix
+   the app (`rollback` if it came with a deploy) or the node.
+5. `replicas-short` with no node to take one: it lists why each was left
+   out. Offer another node, `label_node`, or `scale` down with `dry_run`.
 
 ### A hostname returns 502 or a certificate error
 
@@ -148,6 +428,56 @@ reverting.
    whether it's been failing. On a hostname that just moved, Caddy may
    still be getting its certificate (seconds), or DNS doesn't reach the
    gateway, so the ACME challenge fails.
+
+### Expose a database
+
+1. Ask what may connect: an app on another network, the user's own
+   address, everyone? Prefer an `allow` list; a database open to the whole
+   internet is rarely what's wanted.
+2. `lb_status`: is the load balancer live? Without it there are no TCP
+   routes.
+3. For an app (the database is in its `docktrine.yaml`): the port must be
+   in the app ports (an admin: `docktrine routes app-ports 5432`), and its
+   node on the private network (`list_nodes`, `network status`). Add a
+   `routes:` entry with `tls: auto`, a hostname pointing at the gateway,
+   `options: { starttls: postgres, allow: [...] }` (for Postgres), and
+   deploy. Drop the port from `publish:` once clients use the gateway.
+4. For anything else, `set_route` with `kind: tcp`, `listen_port`, `tls:
+   auto`, the hostname, `options.starttls: postgres` and `allow_ips`, with
+   `dry_run` first: show the ports it opens and the certificate it gets.
+5. `test_route` `tcp://<hostname>:5432` with `connect`: the backend
+   answers, and the handshake shows the load balancer's certificate for
+   the hostname. A missing certificate right after: `check_dns` the
+   hostname (HTTP-01 needs it at the gateway).
+6. Give the user the client side: `psql "host=<hostname> port=5432
+   sslmode=verify-full sslrootcert=system user=…"`, and say a cloud
+   provider's firewall must let the port in.
+
+### A port that won't open
+
+A client can't connect to a TCP or UDP route's port.
+
+1. `test_route` `tcp://<gateway>:<port>` (or `udp://:<port>`): does a route
+   have the port, and is it on? Then `connect`: does the backend answer
+   from Docktrine?
+2. `lb_status`, its ports: the port's firewall state and whether something
+   else holds it.
+   - **Port taken:** another program or a container publishing it on the
+     gateway. `list_alerts` (`lb-port-taken`) names the port; the user
+     stops the other one (or picks another port). The route loads within
+     a minute of the port coming free.
+   - **Firewall failed:** the gateway's agent couldn't add the rule
+     (`lb-firewall`, critical). `get_logs` isn't for this: the user runs
+     `docker logs docktrine-wg` on the gateway.
+   - **Open** and still nothing: the cloud provider's firewall in front of
+     the gateway, which Docktrine can't see. Ask the user to open the port
+     there (TCP or UDP).
+3. For an app's route on another node, the backend is the node's private
+   address: `node_health` for the node, and whether its container is
+   running (`get_environment`). After a node reboot Docktrine starts it
+   once the node is back on the private network.
+4. TLS: a client by IP needs the route's certificate to match what it
+   checks; passthrough needs the client to send the hostname (SNI).
 
 ### Migrate off NPM
 

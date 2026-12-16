@@ -1,6 +1,7 @@
 package lb
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -21,6 +22,34 @@ func GeneratedRoute(app, env string, environmentID int64, hostnames []string, in
 		Hostnames:     hosts,
 		Backends:      []Backend{{Address: ingress}},
 		TLS:           TLSAuto,
+		Source:        SourceGenerated,
+		EnvironmentID: &id,
+		Enabled:       true,
+	}
+}
+
+// GeneratedL4Name is the name of an environment's tcp or udp route on
+// port.
+func GeneratedL4Name(app, env, kind string, port int) string {
+	return fmt.Sprintf("%s-%s-%s-%d", app, env, kind, port)
+}
+
+// GeneratedL4Route is a tcp or udp route an environment's deploy writes
+// from docktrine.yaml's routes:, to backend (the node's address and the
+// port the container is published at there).
+func GeneratedL4Route(app, env string, environmentID int64, kind string, port int, backend, tls string, hostnames []string, options Options) Route {
+	id := environmentID
+	if tls == "" {
+		tls = TLSNone
+	}
+	return Route{
+		Name:          GeneratedL4Name(app, env, kind, port),
+		Kind:          kind,
+		ListenPort:    port,
+		Hostnames:     lowerSorted(hostnames),
+		Backends:      []Backend{{Address: backend}},
+		TLS:           tls,
+		Options:       options,
 		Source:        SourceGenerated,
 		EnvironmentID: &id,
 		Enabled:       true,
@@ -78,10 +107,15 @@ func lowerSorted(hostnames []string) []string {
 	return hosts
 }
 
-// DescribeRoutes is "a.example.com, b.example.com" for a log line.
+// DescribeRoutes is "a.example.com, b.example.com, tcp/5432" for a log
+// line.
 func DescribeRoutes(routes []Route) string {
 	hosts := []string{}
 	for _, r := range routes {
+		if r.Kind == KindTCP || r.Kind == KindUDP {
+			hosts = append(hosts, PortKey(r.Kind, r.ListenPort))
+			continue
+		}
 		hosts = append(hosts, r.Hostnames...)
 	}
 	if len(hosts) == 0 {

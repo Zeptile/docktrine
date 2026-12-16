@@ -10,6 +10,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
@@ -108,12 +109,21 @@ func (d *Deployer) removeProxyHosts(env *database.Environment) error {
 	if err != nil || len(hosts) == 0 {
 		return err
 	}
-	if d.cfg.NPM == nil {
+	// Once the migration is over NPM serves nothing, and is stopped or gone:
+	// only Docktrine's record of its proxy hosts is left to remove
+	s, err := d.db.GetLBSettings()
+	if err != nil {
+		return err
+	}
+	retired := s.Router == lb.RouterLB && !s.SideBySide()
+	if d.cfg.NPM == nil && !retired {
 		return fmt.Errorf("cannot remove proxy hosts: Nginx Proxy Manager is not configured")
 	}
 	for _, h := range hosts {
-		if err := d.cfg.NPM.DeleteProxyHost(h.NpmID); err != nil {
-			return fmt.Errorf("removing %s: %w", h.Domain, err)
+		if !retired {
+			if err := d.cfg.NPM.DeleteProxyHost(h.NpmID); err != nil {
+				return fmt.Errorf("removing %s: %w", h.Domain, err)
+			}
 		}
 		if err := d.db.DeleteProxyHost(h.Domain); err != nil {
 			return err
@@ -134,7 +144,7 @@ var privateRanges = []string{"10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "1
 // same machine); DOCKTRINE_PUBLIC_IP; and the gateway's addresses as nodes
 // see them, DOCKTRINE_GATEWAY_IPS (addresses or CIDRs), else every private
 // range.
-func ingressTrustedIPs(ctx context.Context, cli *client.Client) ([]string, error) {
+func ingressTrustedIPs(ctx context.Context, cli *client.Client, extra ...string) ([]string, error) {
 	trusted := []string{"127.0.0.1/32", "::1/128"}
 	add := func(ip string) {
 		ip = strings.TrimSpace(ip)
@@ -159,6 +169,9 @@ func ingressTrustedIPs(ctx context.Context, cli *client.Client) ([]string, error
 	for _, ip := range strings.Split(gateway, ",") {
 		add(ip)
 	}
+	for _, ip := range extra {
+		add(ip)
+	}
 	return trusted, nil
 }
 
@@ -166,8 +179,10 @@ type IngressOptions struct {
 	// Port the ingress listens on, on the node. The gateway (or its SSH
 	// tunnel) must reach this port.
 	Port int `json:"port"`
-	// Bind restricts the published port to one address, e.g. 127.0.0.1 when
-	// the node is only reached through an SSH tunnel. Defaults to all.
+	// Bind restricts the published port to these addresses (comma
+	// separated), e.g. 127.0.0.1 when the node is only reached through an
+	// SSH tunnel. Defaults to all, or for a node whose ingress is on the
+	// WireGuard network, its private address there.
 	Bind string `json:"bind"`
 }
 
@@ -193,9 +208,28 @@ func (d *Deployer) InstallIngress(server *database.Server, opts IngressOptions) 
 	if err := ensureNetwork(ctx, cli); err != nil {
 		return err
 	}
-	trusted, err := ingressTrustedIPs(ctx, cli)
+	// On the WireGuard network the gateway's load balancer comes from the
+	// gateway's address there
+	var extra []string
+	binds := splitBinds(opts.Bind)
+	if onNet, err := d.ingressOnNetwork(server); err != nil {
+		return err
+	} else if onNet != nil {
+		extra = append(extra, onNet.gateway+"/32")
+		if len(binds) == 0 && onNet.onIt {
+			binds = []string{onNet.address}
+		}
+	}
+	trusted, err := ingressTrustedIPs(ctx, cli, extra...)
 	if err != nil {
 		return err
+	}
+	if len(binds) == 0 {
+		binds = []string{""}
+	}
+	var bindings []nat.PortBinding
+	for _, b := range binds {
+		bindings = append(bindings, nat.PortBinding{HostIP: b, HostPort: fmt.Sprint(opts.Port)})
 	}
 
 	if err := cli.ContainerRemove(ctx, IngressContainer, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
@@ -233,7 +267,7 @@ func (d *Deployer) InstallIngress(server *database.Server, opts IngressOptions) 
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 		Binds:         []string{"/var/run/docker.sock:/var/run/docker.sock:ro"},
 		PortBindings: nat.PortMap{
-			"80/tcp": []nat.PortBinding{{HostIP: opts.Bind, HostPort: fmt.Sprint(opts.Port)}},
+			"80/tcp": bindings,
 		},
 	}
 

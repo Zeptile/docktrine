@@ -122,6 +122,7 @@ func TestLBSettings(t *testing.T) {
 		t.Fatal(err)
 	}
 	s.UnknownHost = lb.UnknownHostReject
+	s.AppPorts = "5432,27000-27100"
 	if err := db.SaveLBSettings(s); err != nil {
 		t.Fatal(err)
 	}

@@ -7,7 +7,9 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 )
 
 // ValidateHostname checks a hostname's shape: lowercase, valid labels, and
@@ -89,7 +91,7 @@ func Validate(r *Route) error {
 	switch r.Kind {
 	case KindHTTP:
 	case KindTCP, KindUDP:
-		return fmt.Errorf("%s routes aren't supported yet; only http", r.Kind)
+		return validateL4(r)
 	default:
 		return fmt.Errorf("unknown route kind %q", r.Kind)
 	}
@@ -100,15 +102,8 @@ func Validate(r *Route) error {
 	if len(r.Hostnames) == 0 {
 		return fmt.Errorf("an http route needs at least one hostname")
 	}
-	seen := map[string]bool{}
-	for _, h := range r.Hostnames {
-		if err := ValidateHostname(h); err != nil {
-			return err
-		}
-		if seen[h] {
-			return fmt.Errorf("hostname %q is listed twice", h)
-		}
-		seen[h] = true
+	if err := validateHostnames(r.Hostnames); err != nil {
+		return err
 	}
 
 	if err := normaliseMatch(&r.Match); err != nil {
@@ -118,7 +113,7 @@ func Validate(r *Route) error {
 	switch {
 	case r.TLS == TLSAuto, r.TLS == TLSNone:
 	case r.TLS == TLSPassthrough:
-		return fmt.Errorf("tls passthrough isn't supported yet")
+		return fmt.Errorf("tls passthrough is for tcp routes; an http route ends TLS itself")
 	case strings.HasPrefix(r.TLS, TLSCertificatePrefix):
 		if CertificateID(r.TLS) == 0 {
 			return fmt.Errorf("tls %q: expected certificate:<id>", r.TLS)
@@ -130,15 +125,42 @@ func Validate(r *Route) error {
 	if err := validateOptions(&r.Options); err != nil {
 		return err
 	}
+	if o := r.Options; o.ProxyProtocol != "" || o.IdleTimeout != 0 || o.StartTLS != "" || len(o.ALPN) > 0 {
+		return fmt.Errorf("proxy_protocol, idle_timeout, starttls and alpn are for tcp and udp routes")
+	}
 
 	if r.Options.Redirect != nil {
 		if len(r.Backends) > 0 {
 			return fmt.Errorf("a route that redirects has no backends")
 		}
+		if r.Options.Balancing() {
+			return fmt.Errorf("a route that redirects has no health checks or balancing options")
+		}
 	} else if len(r.Backends) == 0 {
 		return fmt.Errorf("a route needs at least one backend")
 	}
-	for _, b := range r.Backends {
+	if err := validateBackends(r.Backends); err != nil {
+		return err
+	}
+	return validatePolicy(r.Kind, &r.Options, r.Backends)
+}
+
+func validateHostnames(hosts []string) error {
+	seen := map[string]bool{}
+	for _, h := range hosts {
+		if err := ValidateHostname(h); err != nil {
+			return err
+		}
+		if seen[h] {
+			return fmt.Errorf("hostname %q is listed twice", h)
+		}
+		seen[h] = true
+	}
+	return nil
+}
+
+func validateBackends(backends []Backend) error {
+	for _, b := range backends {
 		if _, _, err := splitBackend(b.Address); err != nil {
 			return err
 		}
@@ -147,6 +169,235 @@ func Validate(r *Route) error {
 		}
 	}
 	return nil
+}
+
+// Terminates reports whether a tcp route ends TLS itself (auto or an
+// uploaded certificate), as opposed to none or passthrough.
+func (r Route) Terminates() bool {
+	return r.Kind == KindTCP && r.TLS != "" && r.TLS != TLSNone && r.TLS != TLSPassthrough
+}
+
+// UsesSNI reports whether a tcp route is chosen by the TLS server name,
+// so it can share its port with other such routes.
+func (r Route) UsesSNI() bool {
+	return r.Kind == KindTCP && r.TLS != "" && r.TLS != TLSNone && r.Options.StartTLS == ""
+}
+
+// validateL4 checks a tcp or udp route; it sets the defaults (tls none,
+// proxy_protocol off) in place.
+func validateL4(r *Route) error {
+	k := r.Kind
+	if r.ListenPort < 1 || r.ListenPort > 65535 {
+		return fmt.Errorf("a %s route needs a listen port, 1-65535", k)
+	}
+	if len(r.Match.PathPrefixes) > 0 || len(r.Match.Methods) > 0 || len(r.Match.Headers) > 0 {
+		return fmt.Errorf("a %s route has no match rules (paths, methods, headers); tcp routes match on SNI with their hostnames", k)
+	}
+	r.Match = Match{}
+	if r.TLS == "" {
+		r.TLS = TLSNone
+	}
+	switch {
+	case r.TLS == TLSNone, r.TLS == TLSPassthrough, r.TLS == TLSAuto:
+	case strings.HasPrefix(r.TLS, TLSCertificatePrefix):
+		if CertificateID(r.TLS) == 0 {
+			return fmt.Errorf("tls %q: expected certificate:<id>", r.TLS)
+		}
+	default:
+		return fmt.Errorf("unknown tls mode %q (none, auto, certificate:<id> or passthrough)", r.TLS)
+	}
+	if k == KindUDP && r.TLS != TLSNone {
+		return fmt.Errorf("a udp route's tls is none: the load balancer can't end or route DTLS")
+	}
+	if r.TLS == TLSNone {
+		if len(r.Hostnames) > 0 {
+			return fmt.Errorf("a %s route with tls none has no hostnames: it can't see an SNI", k)
+		}
+		r.Hostnames = nil
+	} else {
+		if len(r.Hostnames) == 0 {
+			return fmt.Errorf("a tcp route with tls %s needs hostnames (the SNI it answers)", r.TLS)
+		}
+		if err := validateHostnames(r.Hostnames); err != nil {
+			return err
+		}
+	}
+
+	o := &r.Options
+	if o.WebSockets != nil || o.MaxBodySize != 0 || o.ResponseTimeout != 0 || o.H2C || o.HSTS != nil ||
+		o.Compression != nil || len(o.RequestHeaders) > 0 || len(o.ResponseHeaders) > 0 || o.Redirect != nil ||
+		len(o.BasicAuth) > 0 || o.RateLimit != nil {
+		return fmt.Errorf("a %s route takes only proxy_protocol, idle_timeout, starttls, alpn, allow_ips, deny_ips and the balancing options", k)
+	}
+	for _, list := range [][]string{o.AllowIPs, o.DenyIPs} {
+		for _, s := range list {
+			if _, err := parsePrefix(s); err != nil {
+				return err
+			}
+		}
+	}
+	switch o.ProxyProtocol {
+	case "", ProxyProtocolOff:
+		o.ProxyProtocol = ""
+	case ProxyProtocolV1:
+		if k == KindUDP {
+			return fmt.Errorf("a udp route takes proxy_protocol v2 only")
+		}
+	case ProxyProtocolV2:
+	default:
+		return fmt.Errorf("proxy_protocol must be off, v1 or v2, not %q", o.ProxyProtocol)
+	}
+	if o.IdleTimeout != 0 {
+		if k != KindUDP {
+			return fmt.Errorf("idle_timeout is for udp routes")
+		}
+		if d := time.Duration(o.IdleTimeout); d < minUDPIdleTimeout || d > maxUDPIdleTimeout {
+			return fmt.Errorf("idle_timeout must be 5s to 1h, not %s", d)
+		}
+	}
+	if o.StartTLS != "" {
+		if o.StartTLS != StartTLSPostgres {
+			return fmt.Errorf("starttls %q isn't supported: only postgres (use tls none or passthrough for others)", o.StartTLS)
+		}
+		if !r.Terminates() {
+			return fmt.Errorf("starttls postgres needs the load balancer to end TLS (tls auto or certificate:<id>)")
+		}
+		if r.ListenPort == 443 {
+			return fmt.Errorf("a postgres route can't use 443: tcp routes there are chosen by SNI")
+		}
+	}
+	if len(o.ALPN) > 0 && !r.Terminates() {
+		return fmt.Errorf("alpn is for tcp routes that end TLS")
+	}
+	for _, p := range o.ALPN {
+		if p == "" || len(p) > 255 {
+			return fmt.Errorf("alpn protocol %q is not valid", p)
+		}
+	}
+
+	if len(r.Backends) == 0 {
+		return fmt.Errorf("a route needs at least one backend")
+	}
+	if err := validateBackends(r.Backends); err != nil {
+		return err
+	}
+	return validatePolicy(k, o, r.Backends)
+}
+
+// Reserved is what the gateway's ports are already used for, besides what
+// the settings say (NPM behind it). Routes can't take these ports.
+type Reserved struct {
+	// The gateway's SSH port; 0 means 22
+	SSHPort int
+	// Docktrine's port (DOCKTRINE_LISTEN's); 0 means 3000
+	DocktrinePort int
+	// The WireGuard network's port, on or off; 0 means 51820
+	WireGuardPort int
+}
+
+// CheckListenPort refuses a tcp or udp route on a port the gateway keeps
+// for something else, with the reason.
+func (res Reserved) CheckListenPort(r Route, s Settings) error {
+	if r.Kind != KindTCP && r.Kind != KindUDP {
+		return nil
+	}
+	if why := res.reason(r, s); why != "" {
+		return fmt.Errorf("port %d/%s %s", r.ListenPort, r.Kind, why)
+	}
+	return nil
+}
+
+func (res Reserved) reason(r Route, s Settings) string {
+	or := func(v, def int) int {
+		if v == 0 {
+			return def
+		}
+		return v
+	}
+	p := r.ListenPort
+	if r.Kind == KindUDP {
+		switch p {
+		case 443:
+			return "is HTTP/3's"
+		case or(res.WireGuardPort, 51820):
+			return "is the WireGuard network's"
+		}
+		return ""
+	}
+	switch p {
+	case or(res.SSHPort, 22):
+		return "is the gateway's SSH port"
+	case 80:
+		return "is HTTP's"
+	case or(res.DocktrinePort, 3000):
+		return "is Docktrine's"
+	case 2375, 2376:
+		return "is Docker's API port"
+	case 443:
+		if !r.UsesSNI() {
+			return "is HTTPS's: only tcp routes chosen by SNI (tls passthrough, auto or certificate) can share it"
+		}
+		return ""
+	}
+	if s.SideBySide() {
+		if p == 81 {
+			return "is NPM's admin port"
+		}
+		for _, addr := range []string{s.NPMHTTP, s.NPMHTTPS} {
+			if _, port, err := net.SplitHostPort(addr); err == nil && port == strconv.Itoa(p) {
+				return "is NPM's, behind the load balancer"
+			}
+		}
+	}
+	return ""
+}
+
+// ParsePorts reads a list of ports and ranges, "5432,6379,27000-27100",
+// as lb_settings.app_ports has them. Empty is none.
+func ParsePorts(list string) ([][2]int, error) {
+	var out [][2]int
+	for _, part := range strings.Split(list, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			continue
+		}
+		lo, hi, isRange := strings.Cut(part, "-")
+		a, err := parsePort(lo)
+		if err != nil {
+			return nil, fmt.Errorf("app_ports: %q: %v", part, err)
+		}
+		b := a
+		if isRange {
+			if b, err = parsePort(hi); err != nil {
+				return nil, fmt.Errorf("app_ports: %q: %v", part, err)
+			}
+			if b < a {
+				return nil, fmt.Errorf("app_ports: %q: the range runs backwards", part)
+			}
+		}
+		out = append(out, [2]int{a, b})
+	}
+	return out, nil
+}
+
+func parsePort(s string) (int, error) {
+	n, err := strconv.Atoi(strings.TrimSpace(s))
+	if err != nil || n < 1 || n > 65535 {
+		return 0, fmt.Errorf("a port is 1-65535")
+	}
+	return n, nil
+}
+
+// AppPortAllowed reports whether apps may take port for their tcp and udp
+// routes.
+func (s Settings) AppPortAllowed(port int) bool {
+	ranges, _ := ParsePorts(s.AppPorts)
+	for _, r := range ranges {
+		if port >= r[0] && port <= r[1] {
+			return true
+		}
+	}
+	return false
 }
 
 func normaliseMatch(m *Match) error {
@@ -393,6 +644,9 @@ func ValidateSettings(s Settings) error {
 	case NoSNIReject, NoSNIDefault:
 	default:
 		return fmt.Errorf("nosni_default must be reject or default, not %q", s.NoSNIDefault)
+	}
+	if _, err := ParsePorts(s.AppPorts); err != nil {
+		return err
 	}
 	if (s.NPMHTTP == "") != (s.NPMHTTPS == "") {
 		return fmt.Errorf("npm_http and npm_https go together: NPM is behind the load balancer on both ports, or not at all")

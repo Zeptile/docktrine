@@ -17,7 +17,7 @@
 
 Describe an app in a `docktrine.yaml`, and one command builds its image, pushes
 it to Docktrine's built-in registry, starts it on the right node and points its hostnames at
-it through Nginx Proxy Manager.
+it through its own load balancer (or Nginx Proxy Manager).
 
 A **node** is a compute node: a machine with Docker where your apps' code
 actually runs, as containers. Docktrine itself runs on a gateway and reaches
@@ -202,6 +202,9 @@ See the [roadmap](docs/roadmap.md) for why they come in this order.
 | [MCP server](docs/mcp.md) | Controlling Docktrine from Claude Code and other AI assistants |
 | [Releasing](docs/releasing.md) | Cutting a release, versioning, the release workflow |
 | [Gateway setup](deploy/README.md) | Installing the server, users and API keys |
+| [Migrating an existing install](docs/migrating.md) | Moving from NPM, SSH tunnels or published ports to the load balancer and private network |
+| [Routes and the load balancer](docs/routes.md) | Custom routes, TCP and UDP, certificates, playbooks |
+| [Private network](docs/network.md) | WireGuard between the gateway and nodes |
 | [Server configuration](docs/server.md) | Environment variables |
 | [Development](docs/development.md) | Running locally, tests, project layout |
 | [Roadmap](docs/roadmap.md) | Upcoming milestones and their design notes |

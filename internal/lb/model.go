@@ -12,8 +12,7 @@ import (
 	"time"
 )
 
-// Kinds of route. Phase 1 serves HTTP only; tcp and udp are in the model so
-// the table doesn't change when phase 3 adds them.
+// Kinds of route. tcp and udp routes take a port on the gateway (phase 3).
 const (
 	KindHTTP = "http"
 	KindTCP  = "tcp"
@@ -51,19 +50,24 @@ type Route struct {
 	Kind string `json:"kind"`
 	// Lowercase; at most one wildcard, as the leftmost label
 	Hostnames []string `json:"hostnames"`
-	// tcp and udp only
+	// tcp and udp only: the gateway port they take, 1-65535
 	ListenPort int       `json:"listen_port,omitempty"`
 	Match      Match     `json:"match"`
 	Backends   []Backend `json:"backends"`
 	TLS        string    `json:"tls"`
 	Options    Options   `json:"options"`
 	// Breaks ties between routes that are otherwise as specific; higher wins
-	Priority      int       `json:"priority"`
-	Source        string    `json:"source"`
-	EnvironmentID *int64    `json:"environment_id,omitempty"`
-	Enabled       bool      `json:"enabled"`
-	CreatedAt     time.Time `json:"created_at"`
-	UpdatedAt     time.Time `json:"updated_at"`
+	Priority      int    `json:"priority"`
+	Source        string `json:"source"`
+	EnvironmentID *int64 `json:"environment_id,omitempty"`
+	// http: the backends come from the docktrine module (UpstreamList),
+	// not the config, so they change without a load. Set when rendering a
+	// generated route whose environment has more than one replica; not
+	// stored. See "Dynamic upstreams" in the design.
+	Dynamic   bool      `json:"dynamic,omitempty"`
+	Enabled   bool      `json:"enabled"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 // Match narrows an HTTP route beyond its hostnames.
@@ -120,14 +124,63 @@ type Options struct {
 	Redirect *Redirect `json:"redirect,omitempty"`
 	// Visitors must log in; passwords are bcrypt hashes
 	BasicAuth []BasicAuthUser `json:"basic_auth,omitempty"`
-	// Addresses or CIDRs. With an allow list, everyone else gets 403;
-	// the deny list is checked first.
+	// Addresses or CIDRs. With an allow list, everyone else gets 403 (a
+	// closed connection on tcp and udp routes); the deny list is checked
+	// first.
 	AllowIPs []string `json:"allow_ips,omitempty"`
 	DenyIPs  []string `json:"deny_ips,omitempty"`
 	// Not in the docktrine-lb image yet (it needs a Caddy plugin), so a
 	// route with one is refused
 	RateLimit *RateLimit `json:"rate_limit,omitempty"`
+
+	// The rest are for tcp and udp routes only.
+
+	// Sends the visitor's address to the backends: off (or empty), v1
+	// (tcp only) or v2
+	ProxyProtocol string `json:"proxy_protocol,omitempty"`
+	// udp: how long a client's session lasts with no packets; 60 s when
+	// unset, 5 s to 1 h
+	IdleTimeout Duration `json:"idle_timeout,omitempty" swaggertype:"string" example:"60s"`
+	// tcp with TLS termination: "postgres" when the backend is Postgres,
+	// whose clients ask for TLS in plain text first
+	StartTLS string `json:"starttls,omitempty"`
+	// tcp with TLS termination: the protocols offered, e.g. ["postgresql"]
+	ALPN []string `json:"alpn,omitempty"`
+
+	// Phase 4, for routes with several backends (see policy.go). Any of
+	// them also turns on passive checks and retries.
+
+	// Active checks of each backend (not udp)
+	Health *Health `json:"health,omitempty"`
+	// round_robin (default), least_conn, random_two or first
+	Balance string `json:"balance,omitempty"`
+	// off (default), cookie (http) or client_ip
+	Sticky string `json:"sticky,omitempty"`
+	// Which requests are tried again on another backend (not udp)
+	Retries *Retries `json:"retries,omitempty"`
+	// http: most requests in flight to each backend; 0 is no limit
+	MaxRequests int `json:"max_requests,omitempty"`
+	// tcp with health checks: close open connections to a backend that
+	// fails them
+	CloseIfUnhealthy bool `json:"close_if_unhealthy,omitempty"`
 }
+
+// PROXY protocol versions for tcp and udp routes.
+const (
+	ProxyProtocolOff = "off"
+	ProxyProtocolV1  = "v1"
+	ProxyProtocolV2  = "v2"
+)
+
+// StartTLSPostgres is the only in-band TLS a tcp route can end.
+const StartTLSPostgres = "postgres"
+
+// UDP session idle timeouts.
+const (
+	DefaultUDPIdleTimeout = 60 * time.Second
+	minUDPIdleTimeout     = 5 * time.Second
+	maxUDPIdleTimeout     = time.Hour
+)
 
 // Redirect sends visitors elsewhere.
 type Redirect struct {
@@ -256,6 +309,9 @@ type Settings struct {
 	// TLS still encrypted. Empty once NPM is gone.
 	NPMHTTP  string `json:"npm_http,omitempty"`
 	NPMHTTPS string `json:"npm_https,omitempty"`
+	// Gateway ports apps may take for tcp and udp routes, as ports and
+	// ranges ("5432,6379,27000-27100"); only admins set it. Empty: none.
+	AppPorts string `json:"app_ports"`
 
 	// Not stored: an ACME directory to use instead of ACMECA's, and a PEM
 	// file of roots to trust for it, as the docktrine-lb container sees it.
@@ -266,6 +322,13 @@ type Settings struct {
 	// Not stored: when every ACME CA fails, issue a self-signed
 	// certificate, so safe mode always serves something
 	SelfSignedFallback bool `json:"-"`
+	// Not stored: the secret sticky cookies are signed with, derived from
+	// the secrets box's key
+	StickyKey string `json:"-"`
+	// Not stored: gateway ports something else holds ("tcp/5432", see
+	// PortKey); their tcp and udp routes are left out of the render, so
+	// the rest of the config still loads
+	TakenPorts map[string]bool `json:"-"`
 }
 
 // DefaultSettings are what a new install starts with: deploys stay on NPM

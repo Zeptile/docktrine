@@ -78,7 +78,7 @@ func TestValidate(t *testing.T) {
 		"hostname no port":       "app: a\nimage: x\nenvironments: {prod: {node: a, hostnames: [a.b]}}",
 		"ttl outside preview":    "app: a\nimage: x\nenvironments: {prod: {node: a, ttl: 1h}}",
 		"branch outside preview": "app: a\nimage: x\nenvironments: {prod: {node: a, port: 1, hostnames: ['{branch}.a']}}",
-		"unknown field":          "app: a\nimage: x\nenvironments: {prod: {node: a, replicas: 2}}",
+		"unknown field":          "app: a\nimage: x\nenvironments: {prod: {node: a, replica: 2}}",
 		"compose no expose":      "app: a\ncompose: c.yml\nenvironments: {prod: {node: a, hostnames: [a.b]}}",
 	}
 	for name, input := range cases {
@@ -119,6 +119,34 @@ func TestTemplateParses(t *testing.T) {
 	}
 }
 
+// The prod example in the template deploys once uncommented: replicas only
+// where the app can have them.
+func TestTemplateReplicas(t *testing.T) {
+	for _, keepsData := range []bool{false, true} {
+		out := Template(TemplateOptions{App: "my-app", Port: 80, Node: "node1", Domain: "dev.example.com", KeepsData: keepsData})
+		var lines []string
+		prod := false
+		for _, line := range strings.Split(out, "\n") {
+			prod = strings.HasPrefix(line, "  # prod:") || prod && strings.HasPrefix(line, "  #   ")
+			if prod {
+				line = strings.Replace(line, "# ", "", 1)
+			}
+			lines = append(lines, line)
+		}
+		m, err := Parse([]byte(strings.Join(lines, "\n")))
+		if err != nil {
+			t.Fatalf("%v\n%s", err, strings.Join(lines, "\n"))
+		}
+		want := 2
+		if keepsData {
+			want = 0
+		}
+		if got := m.Environments["prod"].Replicas; got != want {
+			t.Errorf("keeps data %v: replicas %d, want %d\n%s", keepsData, got, want, out)
+		}
+	}
+}
+
 func TestSlugify(t *testing.T) {
 	cases := map[string]string{
 		"main":                  "main",
@@ -130,5 +158,63 @@ func TestSlugify(t *testing.T) {
 		if got := Slugify(in); got != want {
 			t.Errorf("Slugify(%q) = %q, want %q", in, got, want)
 		}
+	}
+}
+
+func TestRoutesAndHTTP(t *testing.T) {
+	const yml = `app: notes
+compose: docker-compose.yml
+expose: {service: web, port: 8000}
+environments:
+  production:
+    node: n1
+    hostnames: [notes.example.com]
+    http:
+      max_body: 2GB
+      headers: {X-Frame-Options: DENY}
+      allow: [203.0.113.0/24]
+    routes:
+      - port: 5432
+        service: db
+        target: 5432
+        tls: auto
+        hostnames: [db.notes.example.com]
+        options: {starttls: postgres, allow: [198.51.100.7/32]}
+      - port: 27015
+        protocol: udp
+        service: game
+        options: {idle_timeout: 2m, proxy_protocol: v2}
+`
+	m, err := Parse([]byte(yml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	env := m.Environments["production"]
+	if len(env.Routes) != 2 || env.Routes[1].Proto() != "udp" || env.HTTP.Headers["X-Frame-Options"] != "DENY" {
+		t.Fatalf("parsed %+v", env)
+	}
+	if n, _ := ParseSize(env.HTTP.MaxBody); n != 2<<30 {
+		t.Fatalf("max_body = %d", n)
+	}
+
+	bad := map[string]string{
+		"udp with tls":  "routes: [{port: 53, protocol: udp, tls: auto}]",
+		"twice":         "routes: [{port: 53}, {port: 53}]",
+		"bad protocol":  "routes: [{port: 53, protocol: sctp}]",
+		"service":       "routes: [{port: 53, service: db}]",
+		"idle on tcp":   "routes: [{port: 53, options: {idle_timeout: 2m}}]",
+		"bad allow":     "routes: [{port: 53, options: {allow: [nope]}}]",
+		"http no hosts": "http: {max_body: 1GB}",
+		"bad size":      "http: {max_body: lots}",
+	}
+	for name, extra := range bad {
+		doc := "app: a\nimage: a:1\nenvironments:\n  prod:\n    node: n1\n    port: 80\n    " + extra + "\n"
+		if _, err := Parse([]byte(doc)); err == nil {
+			t.Errorf("%s: parsed", name)
+		}
+	}
+	preview := "app: a\nimage: a:1\nenvironments:\n  preview:\n    node: n1\n    port: 80\n    routes: [{port: 53}]\n"
+	if _, err := Parse([]byte(preview)); err == nil || !strings.Contains(err.Error(), "previews") {
+		t.Errorf("preview: %v", err)
 	}
 }

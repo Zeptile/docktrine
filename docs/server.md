@@ -14,11 +14,13 @@ is a commented template. To install, see [Running Docktrine on the gateway](../d
 | `DOCKTRINE_NPM_URL`, `DOCKTRINE_NPM_EMAIL`, `DOCKTRINE_NPM_PASSWORD` | NPM admin API, used to create proxy hosts and certificates. |
 | `DOCKTRINE_LETSENCRYPT_EMAIL` | Contact address for new Let's Encrypt certificates. A new install also gives it to the load balancer (its ACME email on the Routes page). |
 | `DOCKTRINE_ROUTER` | How app hostnames are routed on the first start: `lb` starts the [load balancer](../deploy/README.md#load-balancer), `npm` or empty leaves it off. Read only while no load balancer settings are saved; after that it's a setting on the Routes page. The installer writes `lb` when ports 80 and 443 are free. |
+| `DOCKTRINE_NETWORK_ENDPOINT` | Turns on the [private network](network.md) on the first start, with this DNS name (pointing at the gateway) as its address. Once only: turned off later, it stays off. The installer writes it with `--wireguard-endpoint`; empty leaves the network off. `DOCKTRINE_NETWORK_PORT` (default 51820) and `DOCKTRINE_NETWORK_CIDR` (default `10.88.0.0/16`) go with it. |
 | `DOCKTRINE_LOCAL_NODE` | `false` removes the `local` node Docktrine adds on its first start (only while nothing runs on it), for a container that has Docker's socket for the load balancer only. |
 | `DOCKTRINE_NPM_CERTIFICATE_ID` | Optional. Reuse an existing certificate, such as a wildcard, instead of requesting one per hostname. |
 | `DOCKTRINE_SECRET_KEY` | Master key for secrets: 64 hex characters from `openssl rand -hex 32`. If unset, Docktrine generates `data/secret.key` on first start. Losing this key means losing every stored secret. |
 | `CONFIG_PATH` | Where the database and keys are kept. Defaults to `data`. |
 | `DOCKTRINE_STACKS_DIR` | Where nodes keep the files of compose stacks launched from Git. Defaults to `/var/lib/docktrine/stacks`. |
+| `DOCKTRINE_REPLACE_AFTER` | How long a node is lost before its [replicas](routes.md#when-a-node-goes-away) are replaced on other nodes, e.g. `10m` (at least `1m`). Defaults to `5m`; `off` never replaces them. |
 | `DOCKTRINE_UPDATE_INTERVAL` | How often to check environments for updates, e.g. `12h`. Defaults to `6h`; `off` leaves only the checks you ask for. |
 | `DOCKTRINE_MCP` | Set to `false` to turn off the [MCP server](mcp.md) at `/mcp`. On by default; it only accepts API keys. |
 | `DOCKTRINE_BACKUPS_DIR` | Where nodes keep backups of volumes. Defaults to `/var/lib/docktrine/backups`. |

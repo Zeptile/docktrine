@@ -278,3 +278,44 @@ func TestDocktrineListen(t *testing.T) {
 }
 
 func itoa(n int64) string { return strconv.FormatInt(n, 10) }
+
+// Once every hostname moved and NPM is gone, its leftover proxy hosts don't
+// stop an environment from being destroyed. While NPM may still serve them,
+// they do.
+func TestRemoveRoutesWithoutNPM(t *testing.T) {
+	d, _, r := routerFixture(t)
+	if err := d.db.SaveProxyHost(r.env.ID, "notes.example.com", 1); err != nil {
+		t.Fatal(err)
+	}
+	s, _ := d.db.GetLBSettings()
+	s.NPMHTTP, s.NPMHTTPS = "127.0.0.1:8080", "127.0.0.1:8443"
+	if err := d.db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.removeRoutes(context.Background(), r.env); err == nil {
+		t.Error("NPM is still behind the load balancer, and its proxy host was forgotten")
+	}
+	s.NPMHTTP, s.NPMHTTPS = "", ""
+	if err := d.db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.removeRoutes(context.Background(), r.env); err != nil {
+		t.Fatal(err)
+	}
+	if hosts, _ := d.db.ListProxyHosts(r.env.ID); len(hosts) != 0 {
+		t.Errorf("left %v", hosts)
+	}
+}
+
+func TestRoutesHostnames(t *testing.T) {
+	d, _, _ := routerFixture(t)
+	if !d.RoutesHostnames() {
+		t.Error("the load balancer routes hostnames without NPM")
+	}
+	s, _ := d.db.GetLBSettings()
+	s.Router = lb.RouterNPM
+	d.db.SaveLBSettings(s)
+	if d.RoutesHostnames() {
+		t.Error("the router is npm, and NPM isn't configured")
+	}
+}

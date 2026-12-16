@@ -19,7 +19,11 @@ func joinServerCmd() *cobra.Command {
 it installs Docker if needed, creates the user Docktrine signs in as, and adds
 the machine here as a node with its ingress running.
 
-Without a name, the node takes the machine's hostname.`,
+Without a name, the node takes the machine's hostname.
+
+While Docktrine's WireGuard network is on, the node joins over it: it dials
+out to the gateway and opens no port. --network=false joins it over SSH as
+before; --network insists on the network.`,
 		Args: cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			port, _ := cmd.Flags().GetInt("ingress-port")
@@ -36,6 +40,10 @@ Without a name, the node takes the machine's hostname.`,
 			if len(args) == 1 {
 				body["name"] = args[0]
 			}
+			if cmd.Flags().Changed("network") {
+				network, _ := cmd.Flags().GetBool("network")
+				body["network"] = network
+			}
 			data, _ := json.Marshal(body)
 			resp, err := makeRequest("POST", apiURL+"/joins", bytes.NewBuffer(data))
 			if err != nil {
@@ -46,6 +54,7 @@ Without a name, the node takes the machine's hostname.`,
 				return err
 			}
 			var join struct {
+				Network   bool      `json:"network"`
 				Command   string    `json:"command"`
 				ExpiresAt time.Time `json:"expires_at"`
 			}
@@ -56,6 +65,9 @@ Without a name, the node takes the machine's hostname.`,
 			fmt.Println()
 			fmt.Println("  " + join.Command)
 			fmt.Println()
+			if join.Network {
+				fmt.Println("It joins over the WireGuard network: the machine needs no open port, only UDP out to the gateway.")
+			}
 			fmt.Printf("It works once, until %s. Follow along with: docktrine nodes list\n",
 				join.ExpiresAt.Local().Format("15:04"))
 			return nil
@@ -63,6 +75,7 @@ Without a name, the node takes the machine's hostname.`,
 	}
 	cmd.Flags().Int("ingress-port", 8880, "Port the node's ingress listens on")
 	cmd.Flags().String("address", "", "Address the gateway connects to (found automatically if empty)")
+	cmd.Flags().Bool("network", false, "Join over the WireGuard network (the default while it's on); --network=false for SSH")
 	return cmd
 }
 

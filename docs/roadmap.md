@@ -3,12 +3,12 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/roadmap-dark.svg">
-    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, then a load balancer, managed databases, blob storage, static hosting and a compute queue" width="100%">
+    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, then a load balancer (built), managed databases, blob storage, static hosting and a compute queue" width="100%">
   </picture>
 </p>
 
-Docktrine today deploys apps and Compose stacks to Docker nodes. The next
-five milestones turn it into a small platform: traffic, data, files, sites
+Docktrine today deploys apps and Compose stacks to Docker nodes. Five
+milestones turn it into a small platform: traffic, data, files, sites
 and background work, each managed the way apps already are. They come in
 this order because each one leans on the ones before it. Managed databases
 need the load balancer for stable TCP endpoints and failover. Blob storage
@@ -19,7 +19,7 @@ load balancer milestone, with inputs and outputs in blob storage.
 
 | # | Milestone | Status | In short |
 | --- | --- | --- | --- |
-| 1 | [Load balancer](roadmap/load-balancer.md) | In design | TCP, UDP and HTTP routing from rules, mapped from apps automatically, on Caddy, with replicas, failover and a WireGuard network between nodes. Replaces Nginx Proxy Manager. |
+| 1 | [Load balancer](roadmap/load-balancer.md) | Built | TCP, UDP and HTTP routing from rules, mapped from apps automatically, on Caddy, with replicas, failover and a WireGuard network between nodes. Replaces Nginx Proxy Manager: see [migrating](migrating.md). Several gateways and removing NPM support are [future improvements](roadmap/load-balancer.md#future-improvements). |
 | 2 | [Managed databases](roadmap/managed-databases.md) | Planned | Databases as a first-class resource, like RDS: replicas across nodes, snapshots, hostnames. |
 | 3 | [Blob storage](roadmap/blob-storage.md) | Planned | An object storage API spread across nodes, with sharding and protection against data loss. |
 | 4 | [Static hosting and CDN](roadmap/static-hosting.md) | Planned | Sites and assets served from blob storage and cached on the load balancer instances, like CloudFront. |

@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, type Server, type ServerHealth, type NodeJoin, ApiError } from "$lib/api";
+  import { api, type Server, type ServerHealth, type NodeJoin, type NetworkView, ApiError } from "$lib/api";
   import { bytes } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
@@ -9,7 +9,7 @@
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
   import AddNode from "./servers/AddNode.svelte";
-  import { Plus, Trash2, Activity, Network, Eraser, Pencil, RefreshCw, SquareTerminal } from "lucide-svelte";
+  import { Plus, Trash2, Activity, Network, Eraser, Pencil, RefreshCw, SquareTerminal, Cable } from "lucide-svelte";
 
   type Panel = "edit" | "ingress" | "prune" | null;
 
@@ -31,6 +31,9 @@
   let edits: Record<string, Server> = {};
   let ingress: Record<string, { port: number; bind: string }> = {};
   let pruneAll: Record<string, boolean> = {};
+  // The WireGuard network, for those who may see it; null while it's off
+  let network: NetworkView | null = null;
+  let moving: Record<string, boolean> = {};
 
   onMount(async () => {
     await loadServers();
@@ -48,6 +51,7 @@
       loaded = true;
       servers.forEach((s) => checkHealth(s.name));
       loadJoins();
+      loadNetwork();
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't load nodes";
     } finally {
@@ -111,6 +115,41 @@
       await loadServers();
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't add the node";
+    }
+  }
+
+  async function loadNetwork() {
+    if (!$canEverywhere("network.view")) return;
+    try {
+      const v = await api.network.get();
+      network = v.enabled ? v : null;
+    } catch {
+      network = null;
+    }
+  }
+
+  // Takes the network, so the template redraws when it loads
+  function memberOf(net: NetworkView | null, name: string) {
+    return net?.members.find((m) => m.kind === "node" && m.server === name);
+  }
+
+  async function moveToNetwork(name: string) {
+    const ok = await confirmAction({
+      title: `Move ${name} onto the network?`,
+      message: `Docktrine starts docktrine-wg on ${name}, gives it a private address, checks SSH and Docker over the tunnel, then reaches it there. Its ingress and its apps' routes follow. If any check fails, everything is undone; its public SSH stays as it is.`,
+      confirmLabel: "Move to the network",
+    });
+    if (!ok) return;
+    moving[name] = true;
+    try {
+      await api.network.join(name);
+      toast(`${name} is on the network`);
+      await loadServers();
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't move the node", "error");
+    } finally {
+      moving[name] = false;
+      loadNetwork();
     }
   }
 
@@ -322,8 +361,8 @@
             </div>
           </div>
           <p class="hint">
-            Nginx Proxy Manager forwards this node's hostnames here, e.g. the gateway end of an
-            SSH tunnel. Hostnames don't work without it.
+            The gateway forwards this node's hostnames here, e.g. its end of an SSH tunnel.
+            Hostnames don't work without it.
           </p>
         </fieldset>
 
@@ -388,6 +427,11 @@
                 <Button size="sm" variant={panel[server.name] === "prune" ? "secondary" : "outline"} onclick={() => toggle(server, "prune")} aria-expanded={panel[server.name] === "prune"}>
                   <Eraser /> Prune
                 </Button>
+                {#if network && !memberOf(network, server.name) && $canEverywhere("network.manage") && server.host.startsWith("ssh://")}
+                  <Button size="sm" variant="outline" disabled={moving[server.name]} onclick={() => moveToNetwork(server.name)}>
+                    <Cable /> {moving[server.name] ? "Moving…" : "Move to the network"}
+                  </Button>
+                {/if}
                 <a
                   href="#/shell/{encodeURIComponent(server.name)}"
                   class="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium border border-input bg-card hover:bg-muted hover:border-foreground/30 [&_svg]:size-4"
@@ -417,6 +461,21 @@
                   {/if}
                 </dd>
               </div>
+              {#if network}
+                {@const nm = memberOf(network, server.name)}
+                <div class="sm:col-span-2 lg:col-span-4" data-testid="node-network">
+                  <dt class="text-[13px] text-muted-foreground">Network</dt>
+                  <dd class="mt-0.5">
+                    {#if nm}
+                      <span class={nm.status === "up" ? "text-success" : nm.status === "down" ? "text-destructive" : nm.status === "asleep" ? "text-muted-foreground" : "text-warning"}>{nm.status}</span>
+                      at <span class="font-mono text-[13px]">{nm.address}</span>{#if nm.intermittent}, intermittent{/if}
+                      · <a href="#/network" class="text-link hover:underline">Network</a>
+                    {:else}
+                      <span class="text-muted-foreground">not on the network</span>
+                    {/if}
+                  </dd>
+                </div>
+              {/if}
               {#if h && h !== "loading" && h.reachable}
                 <div>
                   <dt class="text-[13px] text-muted-foreground">Docker</dt>

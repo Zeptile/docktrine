@@ -141,6 +141,14 @@ export interface Spec {
   volumes?: string[];
   command?: string[];
   healthcheck?: string;
+  // Keys from docktrine.yaml the form doesn't show, kept as they are
+  nodes?: string[];
+  replicas?: number;
+  placement?: unknown;
+  health?: unknown;
+  drain?: string;
+  http?: unknown;
+  routes?: unknown[];
   preview?: boolean;
   branch?: string;
   ttl?: string;
@@ -154,8 +162,10 @@ export type BackupPolicy = "setup" | "upgrade" | "never";
 export interface LBRoute {
   id: number;
   name: string;
-  kind: "http";
+  kind: "http" | "tcp" | "udp";
   hostnames: string[];
+  // tcp and udp: the gateway port they take
+  listen_port?: number;
   match: { path_prefixes?: string[]; methods?: string[]; headers?: Record<string, string[]> };
   backends: { address: string; weight?: number }[];
   tls: string;
@@ -170,6 +180,19 @@ export interface LBRoute {
     basic_auth?: { username: string; password?: string }[];
     allow_ips?: string[];
     deny_ips?: string[];
+    // tcp and udp
+    proxy_protocol?: "off" | "v1" | "v2";
+    idle_timeout?: string;
+    starttls?: string;
+    alpn?: string[];
+    // Several backends (phase 4); any of these also turns on passive
+    // checks and retries
+    health?: { path?: string; port?: number; interval?: string; timeout?: string; fall?: number; rise?: number; status?: string };
+    balance?: "round_robin" | "least_conn" | "random_two" | "first";
+    sticky?: "off" | "cookie" | "client_ip";
+    retries?: { methods?: string[]; duration?: string };
+    max_requests?: number;
+    close_if_unhealthy?: boolean;
     [k: string]: unknown;
   };
   priority: number;
@@ -187,9 +210,38 @@ export interface RoutePlan {
   route?: LBRoute;
   before?: LBRoute;
   certificates?: string[];
+  // tcp and udp: gateway ports the change opens and closes, as tcp/5432
+  open_ports?: string[];
+  close_ports?: string[];
   dry_run: boolean;
   loaded: boolean;
   warning?: string;
+}
+
+// POST /routes/test with tcp://host:port or udp://:port
+export interface PortTest {
+  url: string;
+  kind: "tcp" | "udp";
+  port: number;
+  sni?: string;
+  matched: boolean;
+  route?: LBRoute;
+  rule_hostname?: string;
+  why: string;
+  // With connect: the backends dialed, and the TLS handshake through the gateway
+  connect?: {
+    backends?: { address: string; ok: boolean; error?: string; ms: number }[];
+    certificate?: ServedCertificate;
+    note?: string;
+  };
+}
+
+export interface LBPortStatus {
+  port: string;
+  routes: string[];
+  state: "open" | "failed" | "unmanaged" | "taken" | "not loaded";
+  held_by?: string;
+  message?: string;
 }
 
 export interface RouteTest {
@@ -260,6 +312,9 @@ export interface LBStatus {
   pinned?: LBConfigVersion;
   last?: LBConfigVersion;
   error?: string;
+  // tcp and udp routes: the gateway's firewall and the ports routes listen on
+  firewall?: string;
+  ports?: LBPortStatus[];
 }
 
 export interface LBSettings {
@@ -275,6 +330,8 @@ export interface LBSettings {
   dns_provider: string;
   dns_token_set: boolean;
   dns_wildcards: string[] | null;
+  // Ports apps may ask for TCP and UDP routes on, e.g. "5432,27015-27030"
+  app_ports?: string;
 }
 
 // PATCH /lb/settings: dns_token is write-only ("" removes it), and
@@ -295,6 +352,8 @@ export interface LBCertificate {
 
 export interface ServedCertificate {
   hostname: string;
+  // The gateway port it was checked on: 443, or a tcp route's
+  port?: number;
   issuer?: string;
   names?: string[];
   not_before: string;
@@ -321,6 +380,48 @@ export interface AlertRow {
   first_seen: string;
   last_seen: string;
   resolved_at?: string;
+}
+
+// The private WireGuard network (no keys: they never leave the API)
+export type MemberStatus = "joining" | "up" | "stale" | "down" | "asleep" | "leaving";
+
+export interface NetworkMember {
+  id: number;
+  kind: "gateway" | "docktrine" | "node";
+  // The node's name; empty for the gateway and Docktrine
+  server?: string;
+  address: string;
+  status: MemberStatus;
+  intermittent: boolean;
+  mtu?: number;
+  last_handshake_at?: string;
+  endpoint?: string;
+  rx_bytes: number;
+  tx_bytes: number;
+  rotation?: "pending" | "switching";
+  rotation_started_at?: string;
+  rotation_error?: string;
+  created_at: string;
+}
+
+export interface NetworkHub {
+  container: string;
+  image: string;
+  want_image: string;
+  state: string;
+  mode: string;
+  listen_port?: number;
+  in_sync: boolean;
+  warnings: string[];
+  error?: string;
+}
+
+export interface NetworkView {
+  enabled: boolean;
+  network: { cidr: string; listen_port: number; endpoint: string; mtu: number; keepalive: number } | null;
+  members: NetworkMember[];
+  hub: NetworkHub | null;
+  firewall: string[] | null;
 }
 
 // Importing from Portainer: a plan to review, then a run that applies it
@@ -487,8 +588,46 @@ export interface Environment {
     volumes?: string[];
     at: string;
   };
+  // Replicas wanted, and where they run (one per node)
+  replicas?: number;
+  replica_list?: Replica[];
   created_at: string;
   updated_at: string;
+}
+
+export interface Replica {
+  ordinal: number;
+  server: string;
+  // pending, starting, running, draining, stopping, stopped, failed, lost
+  state: string;
+  // The gateway's checks: unknown, healthy or unhealthy
+  health: string;
+  health_at?: string;
+  deployment_id?: number;
+  pinned: boolean;
+  // On an intermittent node, on top of the count
+  extra?: boolean;
+  // Its node on the WireGuard network: up, stale, down, asleep
+  node_status?: string;
+  // Since when its node is lost
+  lost_at?: string;
+  created_at: string;
+  updated_at: string;
+}
+
+// Where a scale puts each replica, and which stop
+export interface ScaleResult {
+  schedule: {
+    replicas: { ordinal: number; server: string; pinned: boolean; extra?: boolean; new: boolean }[];
+    remove: { ordinal: number; server: string }[];
+    // On nodes that are lost or asleep: removed, or updated, once they're back
+    lost?: { ordinal: number; server: string }[];
+    waiting?: { ordinal: number; server: string }[];
+    candidates: string[];
+    skipped?: Record<string, string>;
+  };
+  deployment?: Deployment;
+  dry_run: boolean;
 }
 
 // What destroying an environment did. Purging keeps volumes the
@@ -889,7 +1028,7 @@ export type Permission =
   | "servers.view" | "servers.manage" | "servers.shell"
   | "registry.pull" | "registry.push" | "registry.delete"
   | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "docktrine.update"
-  | "routes.manage" | "network.route";
+  | "routes.manage" | "network.route" | "network.view" | "network.manage";
 
 // Updates of Docktrine itself, through the installer's updater on the host
 export interface SelfUpdate {
@@ -1184,8 +1323,20 @@ export const api = {
     remove: (id: number, dryRun = false): Promise<RoutePlan> =>
       request(`/routes/${id}${dryRun ? "?dry_run=true" : ""}`, json("DELETE")),
     test: (url: string, method = "GET"): Promise<RouteTest> => request("/routes/test", json("POST", { url, method })),
+    testPort: (url: string, sni = "", connect = false): Promise<PortTest> => request("/routes/test", json("POST", { url, sni, connect })),
     move: (hostname: string, to: "lb" | "npm", dry_run = false): Promise<HostnameMove> =>
       request("/routes/move", json("POST", { hostname, to, dry_run })),
+  },
+
+  network: {
+    get: (): Promise<NetworkView> => request("/network"),
+    join: (server: string): Promise<Server> => request("/network/members", json("POST", { server })),
+    leave: (node: string): Promise<Server> =>
+      request(`/network/members/${encodeURIComponent(node)}?confirm=${encodeURIComponent(node)}`, json("DELETE")),
+    set: (node: string, intermittent: boolean): Promise<NetworkMember> =>
+      request(`/network/members/${encodeURIComponent(node)}`, json("PATCH", { intermittent })),
+    rotate: (node: string): Promise<NetworkMember> =>
+      request(`/network/members/${encodeURIComponent(node)}/rotate?confirm=${encodeURIComponent(node)}`, json("POST")),
   },
 
   alerts: (resolved = false): Promise<AlertRow[]> => request(`/alerts${resolved ? "?resolved=true" : ""}`),
@@ -1424,6 +1575,19 @@ export const api = {
           : undefined,
       }),
 
+    // Redeploys the running spec as this many replicas, one per node
+    scale: (
+      app: string,
+      env: string,
+      replicas: number,
+      dryRun = false,
+      nodes?: string[]
+    ): Promise<ScaleResult> =>
+      request(
+        `/apps/${enc(app)}/${enc(env)}/scale${dryRun ? "?dry_run=true" : ""}`,
+        json("POST", nodes ? { replicas, nodes } : { replicas })
+      ),
+
     // Deploys the running spec at the newest commit and images
     update: (app: string, env: string): Promise<Deployment> =>
       request(`/apps/${enc(app)}/${enc(env)}/update`, json("POST")),
@@ -1517,6 +1681,8 @@ export const api = {
     registry_builtin: boolean;
     builtin_registry: string;
     npm_configured: boolean;
+    // The load balancer or NPM takes new hostnames
+    routes_hostnames: boolean;
   }> => request("/config"),
 
   // The built-in registry

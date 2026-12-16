@@ -168,6 +168,8 @@ func (db *DB) createTables() error {
 		samplesTable,
 		samplesIndex,
 		lbTables,
+		networkTables,
+		replicasTable,
 	}
 
 	for _, query := range queries {
@@ -193,6 +195,15 @@ func (db *DB) migrate() error {
 		{"lb_settings", "npm_http", "TEXT NOT NULL DEFAULT ''"},
 		{"lb_settings", "npm_https", "TEXT NOT NULL DEFAULT ''"},
 		{"lb_settings", "dns_wildcards", "TEXT NOT NULL DEFAULT '[]'"},
+		{"lb_settings", "app_ports", "TEXT NOT NULL DEFAULT ''"},
+		{"node_joins", "network", "BOOLEAN NOT NULL DEFAULT 0"},
+		{"network_members", "rotation_error", "TEXT"},
+		// Replicas (load balancer phase 4)
+		{"environments", "replicas", "INTEGER NOT NULL DEFAULT 1"},
+		{"environments", "placement", "TEXT"},
+		{"environments", "candidates", "TEXT"},
+		{"replicas", "extra", "BOOLEAN NOT NULL DEFAULT 0"},
+		{"servers", "labels", "TEXT NOT NULL DEFAULT '{}'"},
 	}
 
 	for _, col := range columns {
@@ -210,6 +221,11 @@ func (db *DB) migrate() error {
 			col.table, col.column, col.definition)); err != nil {
 			return err
 		}
+	}
+
+	// Every environment runs as at least one replica, on its node
+	if _, err := db.Exec(migrateReplicas); err != nil {
+		return fmt.Errorf("giving environments their replica: %w", err)
 	}
 
 	if err := db.migrateAPIKeys(); err != nil {

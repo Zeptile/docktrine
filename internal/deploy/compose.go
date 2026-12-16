@@ -75,11 +75,23 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	if err != nil {
 		return err
 	}
+	// A stack from Git is only known now; the others were checked before
+	if n := t.spec.ReplicaKeys().Wanted(); t.spec.ReplicaKeys().Replicated() {
+		if err := manifest.ReplicatedCompose(compose); err != nil {
+			return fmt.Errorf("replicas: %d: %w", n, err)
+		}
+	}
 	exposed := ""
 	if t.spec.Expose != nil {
 		exposed = t.spec.Expose.Service
 		if _, ok := services[exposed]; !ok && (len(t.spec.Hostnames) > 0 || len(t.spec.Publish) > 0) {
 			return fmt.Errorf("expose.service %q is not a service in the compose file", exposed)
+		}
+	}
+
+	for _, p := range t.appPorts {
+		if _, ok := services[p.Service]; !ok {
+			return fmt.Errorf("routes: service %q is not a service in the compose file", p.Service)
 		}
 	}
 
@@ -412,10 +424,7 @@ func (t target) composeOverride(services map[string]any, exposed string) ([]byte
 			// Listing default keeps the service on the project network
 			// alongside its siblings, as without an override.
 			service["networks"] = []string{"default", Network}
-			// Compose adds these to the ports the file already publishes
-			if len(t.spec.Publish) > 0 {
-				service["ports"] = t.spec.Publish
-			}
+
 			if len(t.env) > 0 {
 				// Compose interpolates the override too; $$ keeps a $ in a
 				// value literal
@@ -425,6 +434,14 @@ func (t target) composeOverride(services map[string]any, exposed string) ([]byte
 				}
 				service["environment"] = env
 			}
+		}
+		// Compose adds these to the ports the file already publishes
+		publish := t.appPortMappings(name)
+		if name == exposed {
+			publish = t.publish(name)
+		}
+		if len(publish) > 0 {
+			service["ports"] = publish
 		}
 		service["labels"] = labels
 		out[name] = service

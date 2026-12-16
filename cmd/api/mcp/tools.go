@@ -215,7 +215,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_nodes", Title: "List nodes",
-		Description: "The Docker nodes Docktrine manages.",
+		Description: "The Docker nodes Docktrine manages, with their labels (which place replicas).",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/nodes"} },
 	},
@@ -254,7 +254,7 @@ var tools = []tool{
 	},
 	{
 		Name: "get_environment", Title: "Get an environment",
-		Description: "An environment's details: its live containers, hostnames and deployment history.",
+		Description: "An environment's details: its replicas (replicas wanted, replica_list: node, state, health, deployment; lost_at: its node is lost, and another takes it after a grace period; state lost: replaced; extra: on an intermittent node, on top of the count; node_status asleep is normal for those), live containers, hostnames and deployment history.",
 		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
 		Properties: envProps(nil), Required: []string{"app", "env"},
 		Build: func(a *args) request { return request{method: "GET", path: a.env()} },
@@ -386,7 +386,7 @@ var tools = []tool{
 	},
 	{
 		Name: "check_dns", Title: "Check hostnames' DNS",
-		Description: "Whether hostnames resolve to the gateway Docktrine and Nginx Proxy Manager run on, and which record to create or change if not. Each gets a status: ok, warning, mismatch, proxied, missing, error, unknown or invalid.",
+		Description: "Whether hostnames resolve to the gateway Docktrine and its load balancer (or Nginx Proxy Manager) run on, and which record to create or change if not. Each gets a status: ok, warning, mismatch, proxied, missing, error, unknown or invalid.",
 		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true, OpenWorld: true,
 		Properties: map[string]any{"hostnames": str("Comma-separated hostnames, at most 20, e.g. app.example.com,*.dev.example.com")},
 		Required:   []string{"hostnames"},
@@ -400,7 +400,7 @@ var tools = []tool{
 	},
 	{
 		Name: "deploy", Title: "Deploy",
-		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
+		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
 		Permission:  access.AppsDeploy, OpenWorld: true,
 		Properties: map[string]any{"spec": obj("The environment spec")}, Required: []string{"spec"},
 		Build: func(a *args) request {
@@ -435,6 +435,32 @@ var tools = []tool{
 				body["deployment_id"] = id
 			}
 			return request{method: "POST", path: path + "/rollback", body: body}
+		},
+	},
+	{
+		Name: "scale", Title: "Scale an environment",
+		Description: "Run an environment as several replicas, one per node: redeploys its current deployment, replicas replaced one at a time, each drained (compose stacks) and gated by the gateway's health checks; a failed replica rolls them all back. A replica on a lost node gets a substitute (schedule.lost), or waits for its node when no other can take it (schedule.waiting). nodes pins replicas (the rest go to the least loaded nodes on the WireGuard network that match placement.labels); scaling down drains and stops the highest ones. Refused for environments with volumes, backup: or publish:, and with hostnames but no healthcheck path. Use dry_run first: it returns where each replica would go and which stop. Runs in the background.",
+		Permission:  access.AppsDeploy,
+		Properties: envProps(map[string]any{
+			"replicas": num("How many replicas, 1 or more"),
+			"nodes":    map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Nodes to pin replicas to (optional)"},
+			"dry_run":  flag("Only say where the replicas would go"),
+		}),
+		Required: []string{"app", "env", "replicas"},
+		Build: func(a *args) request {
+			n, ok := a.integer("replicas")
+			if !ok {
+				a.fail("replicas is required")
+			}
+			body := map[string]any{"replicas": n}
+			if v, ok := a.m["nodes"]; ok {
+				body["nodes"] = v
+			}
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			return request{method: "POST", path: a.env() + "/scale", query: q, body: body}
 		},
 	},
 	{
@@ -550,6 +576,66 @@ var tools = []tool{
 		},
 	},
 
+	// The WireGuard network: keys and configs stay out of MCP
+
+	{
+		Name: "list_network", Title: "List the private network",
+		Description: "Docktrine's private WireGuard network: whether it's on, its CIDR and the gateway's endpoint (name and UDP port), each member (the gateway as hub, Docktrine, and nodes) with its address, status (joining, up, stale, down, asleep, leaving), last handshake, the endpoint the gateway last saw it at and its traffic, and the gateway's agent (docktrine-wg: container state, kernel or wireguard-go, whether its config is applied, warnings and the last error). firewall lists the commands that open the gateway's UDP port. No keys.",
+		Permission:  access.NetworkView, ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/network"} },
+	},
+	{
+		Name: "join_network", Title: "Move a node onto the private network",
+		Description: "Moves a node Docktrine reaches over SSH onto the WireGuard network: starts docktrine-wg on it, gives it an address, checks SSH and Docker over the tunnel, then points the node at its private address. Its ingress follows: it listens on the private address too, the gateway checks it answers there, and its apps' routes go through the network. Any failed check undoes everything. Takes up to a minute or two. Its public SSH stays as it is; remove_member moves it back. New machines join over the network with the join command instead.",
+		Permission:  access.NetworkManage,
+		Properties:  map[string]any{"node": str("Node name")}, Required: []string{"node"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/network/members", body: map[string]any{"server": a.str("node")}}
+		},
+	},
+	{
+		Name: "set_member", Title: "Change a node's network settings",
+		Description: "Marks a node on the WireGuard network as intermittent or not. An intermittent node (a laptop, a desktop at home, a machine that sleeps or shuts down) shows as asleep instead of stale or down while it's away, and raises no alerts. Nothing on the network changes. Returns the member with its status worked out again.",
+		Permission:  access.NetworkManage, Idempotent: true,
+		Properties: map[string]any{
+			"node":         str("Node name"),
+			"intermittent": flag("true: asleep, not down, while it's away"),
+		},
+		Required: []string{"node", "intermittent"},
+		Build: func(a *args) request {
+			return request{method: "PATCH", path: "/api/network/members/" + url.PathEscape(a.str("node")),
+				body: map[string]any{"intermittent": a.boolean("intermittent")}}
+		},
+	},
+	{
+		Name: "remove_member", Title: "Move a node off the private network",
+		Description: "Moves a node that joined the WireGuard network with join_network back to its old address: checks SSH there first, puts its ingress and routes back, then removes its peer from the gateway and docktrine-wg from the node. A node that joined over the network has no old address (409): it can only be removed from Docktrine.",
+		Permission:  access.NetworkManage, Destructive: true,
+		Properties: map[string]any{
+			"node":    str("Node name"),
+			"confirm": str("Must repeat the node's name, to confirm"),
+		},
+		Required: []string{"node", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("node"))
+			return request{method: "DELETE", path: "/api/network/members/" + url.PathEscape(a.str("node"))}
+		},
+	},
+	{
+		Name: "rotate_keys", Title: "Rotate a node's WireGuard key",
+		Description: "Gives a node on the WireGuard network a new key: the node makes it and switches to it, and the gateway swaps its peer (same address, same routes). Waits up to two minutes for a handshake with the new key; with none, both go back to the old key and the error says so (the node stays reachable). A node that's asleep, stale or down can't be reached: the rotation waits (rotation pending) and runs after its next handshake; list_network shows how it ended (rotation_error). Only nodes' keys rotate. To shut out a key that may be stolen at once, remove the node instead.",
+		Permission:  access.NetworkManage,
+		Properties: map[string]any{
+			"node":    str("Node name"),
+			"confirm": str("Must repeat the node's name, to confirm"),
+		},
+		Required: []string{"node", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("node"))
+			return request{method: "POST", path: "/api/network/members/" + url.PathEscape(a.str("node")) + "/rotate"}
+		},
+	},
+
 	// The load balancer: generated routes are visible to whoever sees their
 	// environment; the rest needs routes.manage
 
@@ -568,16 +654,18 @@ var tools = []tool{
 	},
 	{
 		Name: "test_route", Title: "Test a URL",
-		Description: "Which route a URL would hit on the load balancer, and why (system routes first, exact hostname before wildcard, longer path prefix, more match rules, priority), or what happens when none matches (falls through to NPM, 404 page, or refused).",
+		Description: "Which route a URL would hit on the load balancer, and why (system routes first, exact hostname before wildcard, longer path prefix, more match rules, priority), or what happens when none matches (falls through to NPM, 404 page, or refused). For tcp and udp routes, give tcp://host:port or udp://:port: which route takes a connection to that gateway port (a route alone on its port takes every connection; routes sharing a port are chosen by SNI, exact before wildcard), or why none does (no route, unknown SNI, or the port taken by something else on the gateway). It reads the routes; with connect (tcp), Docktrine also dials each backend and does the TLS handshake through the gateway's port, returning the certificate a client gets (the load balancer's when it ends TLS, the backend's when passed through). It can't prove the gateway's firewall or a cloud firewall, since it doesn't come from outside.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{
-			"url":     str("The URL, e.g. https://nas.example.com/photos"),
+			"url":     str("The URL, e.g. https://nas.example.com/photos, tcp://db.example.com:5432 or udp://:27015"),
+			"sni":     str("tcp: the TLS server name the client sends, when the URL's host is an address (a hostname is used as the SNI)"),
 			"method":  str("HTTP method; GET if left out"),
 			"headers": obj(`Request headers, as {"Name": ["value"]}`),
+			"connect": flag("tcp: also dial the backends and do the TLS handshake through the gateway"),
 		},
 		Required: []string{"url"},
 		Build: func(a *args) request {
-			body := map[string]any{"url": a.str("url"), "method": a.str("method")}
+			body := map[string]any{"url": a.str("url"), "method": a.str("method"), "sni": a.str("sni"), "connect": a.boolean("connect")}
 			if h := a.object("headers", false); h != nil {
 				body["headers"] = h
 			}
@@ -589,7 +677,7 @@ var tools = []tool{
 	},
 	{
 		Name: "set_route", Title: "Create or change a route",
-		Description: `Create a custom route (no id) or replace a custom or imported one (id). The route: {name, hostnames, backends: [{address: "host:port", weight}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port). Use dry_run first: it returns exactly what would change and which certificates Caddy would request. Changes public traffic: ask the user before running it for real.`,
+		Description: `Create a custom route (no id) or replace a custom or imported one (id). An HTTP route: {name, hostnames, backends: [{address: "host:port", weight}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. Several backends (any kind): weights balance round robin; options.health checks each backend ({path: "/healthz", interval: "2s", timeout: "2s", fall: 2, rise: 2, status: "2xx"} for http, which needs path for active checks; {port} for tcp, which dials each backend, or that port; udp has no checks), options.balance (round_robin by default, least_conn, random_two, or first: the first healthy backend takes everything), options.sticky (off, cookie for http, client_ip), options.retries ({methods: [GET, HEAD, OPTIONS] by default, http only; duration: "5s"}; not udp), options.max_requests (http: in flight per backend) and options.close_if_unhealthy (tcp with health). Weights work only with round_robin and without sticky client_ip. Any of these also turns on passive checks (a backend failing 3 requests, 1 tcp connection, is out for 30s) and retries of connections that never got through; a route with none of them is balanced round robin with no checks. A TCP or UDP route takes a port on the gateway: {kind: "tcp"|"udp", listen_port, name (default tcp-<port>), backends, tls (tcp: none by default, passthrough, auto or certificate:<id>, the last three with SNI hostnames; udp: none), options: {allow_ips, deny_ips, proxy_protocol: off|v1|v2, idle_timeout (udp, e.g. "2m", default 60s), starttls: postgres, alpn}, enabled}. TLS for tcp: passthrough hands the still-encrypted connection to the backend, chosen by SNI; auto (a certificate Caddy gets by HTTP-01 on port 80, so the hostname's DNS must point at the gateway) and certificate:<id> (uploaded, see list_certificates) end TLS on the gateway and send plain TCP to the backend. A Postgres backend needs starttls: postgres (clients ask for TLS in plain text first; ALPN postgresql is offered for it) and takes its port alone. A terminating route alone on a port (not 443) answers clients that send no SNI too. On 443, tcp routes are chosen by SNI before HTTP routes, and a hostname can't be on both. proxy_protocol sends the visitor's address to the backend (v1 tcp only, v2 tcp and udp); only for backends that expect it (nginx, HAProxy, Traefik, many mail and game servers; not Postgres, MySQL or Redis). One route per port and protocol, except tcp routes chosen by SNI; reserved ports (SSH, 80, Docktrine's, Docker's, the WireGuard port, 443 except by SNI) are refused. The gateway opens and closes the port in its own firewall (the plan's open_ports and close_ports); a cloud provider's firewall is the user's. Every change to the load balancer restarts UDP sessions (clients get a new source port). Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port; on the WireGuard network, Docktrine's address and nodes' SSH). Backends on the WireGuard network (see list_network) also need the network.route permission. Use dry_run first: it returns exactly what would change, which certificates Caddy would request and which gateway ports open or close. Changes public traffic: ask the user before running it for real.`,
 		Permission:  access.RoutesManage,
 		Properties: map[string]any{
 			"id":      num("The route to replace; leave out to create one"),
@@ -666,7 +754,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts")},
 		Build: func(a *args) request {
@@ -692,7 +780,7 @@ var tools = []tool{
 	},
 	{
 		Name: "lb_status", Title: "Load balancer status",
-		Description: "The gateway's load balancer: mode (off, live, paused, reverted, safe), the router setting, NPM behind it, the container and image, whether the running config is the one the routes render, the last config loaded and its error.",
+		Description: "The gateway's load balancer: mode (off, live, paused, reverted, safe), the router setting, NPM behind it, the container and image, whether the running config is the one the routes render, the last config loaded and its error, and for tcp and udp routes the gateway's firewall (iptables, firewalld or unknown) and each port with its routes and state: open, failed (not open in the firewall), unmanaged (the user's own nftables: open it there), taken (something else on the gateway holds it, so its routes aren't loaded; held_by and message say what and what to do) or not loaded.",
 		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/lb/status"} },
 	},
@@ -735,6 +823,27 @@ var tools = []tool{
 				opts = map[string]any{}
 			}
 			return request{method: "POST", path: path, body: opts}
+		},
+	},
+	{
+		Name: "label_node", Title: "Label a node",
+		Description: "Change a node's labels ({\"zone\": \"east\"}), which place replicas: an environment's placement.labels only schedules replicas onto nodes that have every one of them (pinned nodes aren't filtered). set adds or changes labels, remove drops them by key. Keys and values are lowercase letters, digits, '.', '-' and '_'. Use dry_run first: it returns the labels before and after.",
+		Permission:  access.ServersManage, Idempotent: true,
+		Properties: map[string]any{
+			"node":    str("Node name"),
+			"set":     obj("Labels to add or change, e.g. {\"zone\": \"east\"}"),
+			"remove":  map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "Label keys to remove"},
+			"dry_run": flag("Only say what would change"),
+		},
+		Required: []string{"node"},
+		Build: func(a *args) request {
+			path := "/api/nodes/" + a.segment("node", true) + "/labels"
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			body := map[string]any{"set": a.object("set", false), "remove": a.m["remove"]}
+			return request{method: "PUT", path: path, query: q, body: body}
 		},
 	},
 	{
