@@ -7,6 +7,7 @@ import (
 	"testing"
 
 	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/manifest"
 )
 
 // moveFixture is a load balancer side by side with NPM: router npm, NPM
@@ -206,3 +207,25 @@ func TestNPMDeployKeepsMovedHostnames(t *testing.T) {
 type downErr struct{}
 
 func (*downErr) Error() string { return "dial unix: connection refused" }
+
+// A hostname's first move takes the options of its environment's http:,
+// which NPM never applied: without them an allow list would be missing
+// until the next deploy.
+func TestMoveHostnameKeepsHTTPOptions(t *testing.T) {
+	d, _, r := moveFixture(t)
+	spec := *r.spec
+	spec.HTTP = &manifest.HTTPOptions{Allow: []string{"203.0.113.0/24"}}
+	dep, err := d.db.CreateDeployment(r.env, &spec, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := d.db.SetCurrentDeployment(r.env.ID, dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	move(t, d, "notes.example.com", lb.RouterLB)
+	move(t, d, "www.notes.example.com", lb.RouterLB)
+	routes, _ := d.db.ListLBEnvironmentRoutes(r.env.ID)
+	if len(routes) != 1 || !slices.Equal(routes[0].Options.AllowIPs, []string{"203.0.113.0/24"}) {
+		t.Errorf("routes %+v", routes)
+	}
+}

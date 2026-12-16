@@ -2,7 +2,8 @@
 
 Docktrine's load balancer (Caddy, on the gateway) sends each hostname to
 where it belongs. It replaces Nginx Proxy Manager one hostname at a time.
-The design is in [roadmap/load-balancer.md](roadmap/load-balancer.md).
+Moving an existing install over: [migrating.md](migrating.md). The design is
+in [roadmap/load-balancer.md](roadmap/load-balancer.md).
 
 ## Kinds of route
 

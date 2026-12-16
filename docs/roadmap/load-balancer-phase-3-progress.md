@@ -33,7 +33,7 @@ Rules for every step:
   permissions as a person.
 - Local testing only: the gateway and nodes as systemd containers or
   `docker:dind` (the recipes in memory and in phase 2's notes), never
-  prd1-tor. The laptop is arm64 with no QEMU.
+  a live install. The laptop is arm64 with no QEMU.
 
 Out of this phase: replicas, health checks and failover for TCP and UDP
 backends (phase 4), and phase 2's leftovers (the gateway's key rotation and
@@ -449,14 +449,13 @@ re-pushing node configs), which are WireGuard work.
     tcp/udp routes yet (the Routes screen does). `docs/swagger.*` still
     not regenerated (no `swag`).
 
-- [x] **7. Installs, docs and the prd1-tor survey.** Upgrades change
+- [x] **7. Installs, docs and moving published ports.** Upgrades change
   nothing until a TCP or UDP route exists. User docs in `docs/routes.md`
   and the manifest docs, the skill's playbooks (expose a database, a port
   that won't open). A short benchmark: TCP throughput and connection setup
   through the gateway against a port published directly. A runbook for
-  moving any raw ports prd1-tor's apps publish today onto the gateway,
-  rehearsed locally, written so the survey is read-only. Don't touch
-  prd1-tor.
+  moving any raw ports an existing install's apps publish today onto the
+  gateway, rehearsed locally.
 
   Notes:
   - **What changed:** docs and a benchmark, no product code.
@@ -467,9 +466,9 @@ re-pushing node configs), which are WireGuard work.
     `docs/manifest.md`: the reboot note and the gateway-as-SSH-node limit.
     `docs/lb-benchmark.md`: "TCP routes", from `lb/bench/bench-l4.sh` and
     `bench serve|l4|tcp` (`lb/bench/l4.go`). Runbook:
-    `docs/roadmap/l4-ports-prd1-tor.md` (survey, upgrade, path A
-    `routes:` on a WireGuard node, path B a custom route to a port
-    republished on `127.0.0.1`, checks, ways back, rehearsal).
+    now step 5 of the [migration guide](../migrating.md): path A is `routes:`
+    on a WireGuard node, path B a custom route to a port republished on
+    `127.0.0.1`.
   - **Installs:** nothing needed changing. Upgrade tested for real in a
     `docker:dind` gateway with the installer: v0.2.98 (`milestone/lb`,
     before phase 3) with a container publishing 5432, then `--upgrade

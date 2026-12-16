@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"sort"
 	"strconv"
 )
@@ -19,9 +20,10 @@ const Interface = "wg0"
 const (
 	// Gateway: forwards wg0 to wg0 only from Docktrine
 	ChainForward = "DOCKTRINE-WG-FORWARD"
-	// Nodes: what reaches the host from wg0
+	// What reaches the host from wg0
 	ChainInput = "DOCKTRINE-WG-INPUT"
-	// Nodes: what reaches published ports from wg0 (they skip INPUT)
+	// What reaches published ports from wg0 (they skip INPUT), and on the
+	// gateway anything else it would forward for a node
 	ChainDocker = "DOCKTRINE-WG-DOCKER"
 	// Gateway: the load balancer's tcp and udp route ports, jumped to
 	// first from INPUT, in iptables and ip6tables
@@ -78,6 +80,48 @@ type Chain struct {
 	From  string     `json:"from"`
 	Jump  []string   `json:"jump"`
 	Rules [][]string `json:"rules"`
+}
+
+// gatewayPorts are the load balancer's http ports: HTTP, HTTPS and HTTP/3.
+var gatewayPorts = []Port{{"tcp", 80}, {"tcp", 443}, {"udp", 443}}
+
+// ServeToNodes gives the gateway's config its firewall towards the nodes:
+// what they can open on the gateway over the tunnel is the load balancer's
+// ports, its tcp and udp routes' (extra) and Docktrine's, plus ping and the
+// replies to what the gateway itself opened. Docktrine's member isn't
+// limited. Allowed packets RETURN, so the host's own firewall still
+// decides: nothing opens that was closed.
+func (c *Config) ServeToNodes(extra []Port) error {
+	p, err := netip.ParsePrefix(c.Interface.Address)
+	if err != nil {
+		return err
+	}
+	gateway := p.Addr().String()
+	docktrine := At(p.Masked(), DocktrineOffset).String() + "/32"
+	input := [][]string{
+		{"-s", docktrine, "-j", "RETURN"},
+		{"-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "RETURN"},
+		{"-p", "icmp", "-m", "icmp", "--icmp-type", "8", "-j", "RETURN"},
+	}
+	docker := [][]string{
+		{"-s", docktrine, "-j", "RETURN"},
+		{"-m", "conntrack", "--ctstate", "ESTABLISHED,RELATED", "-j", "RETURN"},
+	}
+	for _, port := range SortPorts(append(slices.Clone(gatewayPorts), extra...)) {
+		n := strconv.Itoa(port.Port)
+		input = append(input, []string{"-p", port.Protocol, "-m", port.Protocol, "--dport", n, "-j", "RETURN"})
+		// Published ports are DNATed before the filter sees them: match
+		// the address and port the node dialed
+		docker = append(docker, []string{"-p", port.Protocol, "-m", "conntrack",
+			"--ctorigdst", gateway, "--ctorigdstport", n, "-j", "RETURN"})
+	}
+	input = append(input, []string{"-j", "DROP"})
+	docker = append(docker, []string{"-j", "DROP"})
+	c.Firewall = append(c.Firewall,
+		Chain{Name: ChainInput, From: "INPUT", Jump: []string{"-i", Interface}, Rules: input},
+		// wg0 to wg0 is ChainForward's
+		Chain{Name: ChainDocker, From: "DOCKER-USER", Jump: []string{"-i", Interface, "!", "-o", Interface}, Rules: docker})
+	return nil
 }
 
 // NodeAccess is what a node's firewall lets in over the tunnel: SSH (and

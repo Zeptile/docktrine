@@ -256,3 +256,24 @@ func TestSyncPeersKeepsPort(t *testing.T) {
 		t.Fatalf("gateway: %q, calls %q", r.configs, r.calls)
 	}
 }
+
+// Forget leaves nothing to join again with: the next key is another.
+func TestForget(t *testing.T) {
+	a := &Agent{Dir: t.TempDir(), Run: &fakeRunner{}, IPTables: "iptables-nft"}
+	_, old, err := a.Key()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Rotate(); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := a.Forget("wg0"); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(a.nextKeyPath()); err == nil {
+		t.Error("the next key is still there")
+	}
+	if _, key, _ := a.Key(); key == old {
+		t.Error("the same key came back")
+	}
+}

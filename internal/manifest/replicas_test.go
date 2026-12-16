@@ -20,7 +20,7 @@ environments:
   prod:
     replicas: 3
     nodes: [n1, n2]
-    placement: {labels: {zone: tor}, intermittent: extra}
+    placement: {labels: {zone: east}, intermittent: extra}
     hostnames: [a.example.com]
     port: 80
     healthcheck: /healthz

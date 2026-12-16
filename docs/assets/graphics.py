@@ -19,7 +19,7 @@ LOGO = ('<circle cx="16" cy="16" r="13.6" fill="none" stroke="{g}" stroke-width=
 CARDS = [
  ("today", "Docktrine today", "Shipped", "Deploy to your own Docker nodes",
   ["Apps and Compose stacks", "Nodes over SSH", "Zero-downtime deploys", "Backups, shells and MCP"]),
- ("lb", "Load balancer", "In design", "TCP · UDP · HTTP, routed by rules",
+ ("lb", "Load balancer", "Built", "TCP · UDP · HTTP, routed by rules",
   ["Routes mapped from your apps", "Replicas and failover", "WireGuard between nodes", "Replaces Nginx Proxy Manager"]),
  ("db", "Managed databases", "Planned", "Like RDS, on your own nodes",
   ["Replicas across nodes", "Snapshots and restores", "Stable hostnames", "Config and tuning in the UI"]),
@@ -151,7 +151,7 @@ def svg(theme):
     c = T[theme]
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif">',
      '<title id="t">Docktrine roadmap</title>',
-     '<desc id="d">Shipped today: apps and Compose stacks, nodes over SSH, zero-downtime deploys, backups, shells and MCP. Milestone 1, in design: a built-in TCP, UDP and HTTP load balancer that replaces Nginx Proxy Manager. Milestone 2: managed databases with replicas, snapshots and stable hostnames. Milestone 3: blob storage with an S3-compatible API, sharded and replicated across nodes. Milestone 4: static hosting served from blob storage and cached on every edge, like CloudFront. Milestone 5: a compute queue that runs jobs on any node with room and retries them when a node drops.</desc>',
+     '<desc id="d">Shipped today: apps and Compose stacks, nodes over SSH, zero-downtime deploys, backups, shells and MCP. Milestone 1, built: a built-in TCP, UDP and HTTP load balancer that replaces Nginx Proxy Manager. Milestone 2: managed databases with replicas, snapshots and stable hostnames. Milestone 3: blob storage with an S3-compatible API, sharded and replicated across nodes. Milestone 4: static hosting served from blob storage and cached on every edge, like CloudFront. Milestone 5: a compute queue that runs jobs on any node with room and retries them when a node drops.</desc>',
      '<defs>',
      f'<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["bg1"]}"/><stop offset="1" stop-color="{c["bg2"]}"/></linearGradient>',
      f'<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["card1"]}"/><stop offset="1" stop-color="{c["card2"]}"/></linearGradient>',
@@ -176,7 +176,7 @@ def svg(theme):
     o.append(f'<text x="{X0+73}" y="91" font-size="15" fill="{c["sub"]}">From deploying apps to running the whole platform, on your own nodes.</text>')
     # legend
     lx = W - X0
-    items = [("Planned", "hollow"), ("In design", "next"), ("Shipped", "done")]
+    items = [("Planned", "hollow"), ("Built", "next"), ("Shipped", "done")]
     for label, kind in items:
         tw = 7.6*len(label)
         o.append(f'<text x="{lx}" y="70" font-size="13" font-weight="600" fill="{c["sub"]}" text-anchor="end">{label}</text>')

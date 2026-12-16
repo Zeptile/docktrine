@@ -58,12 +58,13 @@ type NodeAgent interface {
 
 // Errors the API turns into statuses.
 var (
-	ErrNotMember   = errors.New("that node isn't on the network")
-	ErrMember      = errors.New("that node is already on the network")
-	ErrHubDown     = errors.New("the gateway's agent isn't up")
-	ErrNotMoved    = errors.New("that node joined over the network")
-	ErrUnsupported = errors.New("that node isn't reached over SSH")
-	ErrGatewayNode = errors.New("that node is the gateway")
+	ErrNotMember    = errors.New("that node isn't on the network")
+	ErrMember       = errors.New("that node is already on the network")
+	ErrHubDown      = errors.New("the gateway's agent isn't up")
+	ErrNotMoved     = errors.New("that node joined over the network")
+	ErrUnsupported  = errors.New("that node isn't reached over SSH")
+	ErrGatewayNode  = errors.New("that node is the gateway")
+	ErrOtherNetwork = errors.New("that machine is already on a WireGuard network")
 )
 
 // How long a node gets to shake hands and answer SSH over the tunnel.
@@ -425,7 +426,7 @@ func (m *Manager) MoveNode(ctx context.Context, s *database.Server, progress fun
 	}
 	removeAgent := func() {
 		ctx := context.WithoutCancel(ctx)
-		if _, err := agent.Exec(ctx, nil, "down"); err != nil {
+		if _, err := agent.Exec(ctx, nil, "down", "forget"); err != nil {
 			logger.Warn("WireGuard: " + s.Name + ": " + err.Error())
 		}
 		if state == "" {
@@ -442,6 +443,13 @@ func (m *Manager) MoveNode(ctx context.Context, s *database.Server, progress fun
 	if err != nil {
 		removeAgent()
 		return nil, fmt.Errorf("docktrine-wg on %s: %w", s.Name, err)
+	}
+	// It runs a config Docktrine didn't give it as this node: another
+	// Docktrine's, or one left from a removal it never heard of. Taking it
+	// over would cut the first off, and bring back a removed key
+	if st.ConfigHash != "" {
+		return nil, fmt.Errorf("%w: docktrine-wg on %s has a config already. If it's left from a node removed earlier, run this on it and try again: "+
+			"docker exec docktrine-wg docktrine-wg down forget", ErrOtherNetwork, s.Name)
 	}
 	out, err := agent.Exec(ctx, nil, "overlaps", n.CIDR)
 	if err != nil {
@@ -624,18 +632,24 @@ func (m *Manager) LeaveNode(ctx context.Context, s *database.Server, progress fu
 	if err := m.db.SetNetworkMemberStatus(member.ID, wgnet.StatusLeaving); err != nil {
 		return nil, err
 	}
-	if err := m.leaveIngress(ctx, s, member, from, progress); err != nil {
+	stay := func(err error) (*database.Server, error) {
+		// Or the gateway would drop its peer while its host still is its
+		// address on the network
 		if e := m.db.SetNetworkMemberStatus(member.ID, wgnet.StatusUp); e != nil {
 			logger.Warn("WireGuard: " + e.Error())
 		}
 		return nil, fmt.Errorf("%w; %s stays on the network", err, s.Name)
 	}
+	if err := m.leaveIngress(ctx, s, member, from, progress); err != nil {
+		return stay(err)
+	}
 	if err := m.db.UpdateServer(&back); err != nil {
-		return nil, err
+		return stay(fmt.Errorf("saving %s's old address: %w", s.Name, err))
 	}
 	progress("Removing " + s.Name + " from the network")
 	m.removeMember(ctx, member, t.Port)
-	if _, err := agent.Exec(ctx, nil, "down"); err != nil {
+	// Its key goes too: joining again makes a new one
+	if _, err := agent.Exec(ctx, nil, "down", "forget"); err != nil {
 		logger.Warn("WireGuard: " + s.Name + ": " + err.Error())
 	}
 	if err := agent.Remove(ctx); err != nil {
@@ -697,7 +711,7 @@ func (d *dockerNode) Teardown(ctx context.Context) error {
 	}
 	created, err := d.cli.ContainerCreate(ctx, &container.Config{
 		Image:  d.opts.Image,
-		Cmd:    []string{"down"},
+		Cmd:    []string{"down", "forget"},
 		Labels: map[string]string{"docktrine.role": "wg-down"},
 	}, &container.HostConfig{
 		NetworkMode: "host",

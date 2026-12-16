@@ -132,7 +132,7 @@
   let servers = $state<Server[]>([]);
   let existing = $state(new Set<string>());
   let domain = $state<string | null>(null);
-  let npmConfigured = $state(true);
+  let routesHostnames = $state(true);
   let current = $state<Deployment | null>(null);
   // Images in the built-in registry, newest first, to pick from
   let ownImages = $state<RegistryTag[]>([]);
@@ -295,7 +295,7 @@
       servers = serverList;
       existing = new Set(apps.map((a) => `${a.environment.app}/${a.environment.name}`));
       domain = commonDomain(apps.flatMap((a) => a.current_deployment?.spec?.hostnames ?? []));
-      npmConfigured = config.npm_configured;
+      routesHostnames = config.routes_hostnames;
       registryHost = config.builtin_registry;
       node = (serverList.find((s) => s.is_default) ?? serverList[0])?.name ?? "";
       if (registryHost && $can("registry.pull")) {
@@ -1019,9 +1019,9 @@
       {#snippet reach()}
         <label for="hostnames" class="label">Hostnames <span class="text-muted-foreground font-normal">(optional)</span></label>
         <HostnamesInput id="hostnames" bind:hostnames {suggestion} />
-        {#if hostnames.length && !npmConfigured}
+        {#if hostnames.length && !routesHostnames}
           <p class="hint text-warning">
-            Nginx Proxy Manager isn't configured on this Docktrine server, so the hostnames won't be set up on the gateway.
+            Docktrine's load balancer is off and Nginx Proxy Manager isn't configured, so the hostnames won't be set up on the gateway.
           </p>
         {:else if !hostnames.length}
           <p class="hint">

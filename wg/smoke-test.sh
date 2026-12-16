@@ -16,6 +16,8 @@
 #   - a node handshakes with the gateway, which reports its endpoint and
 #     traffic, and reaches it over the tunnel
 #   - the gateway forwards wg0 to wg0 only from Docktrine's address
+#   - a node opens only the load balancer's and Docktrine's ports on the
+#     gateway, and the gateway's own connections get their replies
 #   - the interface outlives the container, and a new container on the same
 #     volume carries on with the same key and config
 #   - the daemon puts back a peer removed by hand
@@ -31,7 +33,7 @@ p=wg-smoke
 net=$p-net
 
 cleanup() {
-	docker rm -f $p-gw $p-gwhost $p-a $p-ahost $p-b $p-bhost >/dev/null 2>&1 || true
+	docker rm -f $p-app $p-gw $p-gwhost $p-a $p-ahost $p-b $p-bhost >/dev/null 2>&1 || true
 	docker volume rm $p-gw $p-a $p-b >/dev/null 2>&1 || true
 	docker network rm $net >/dev/null 2>&1 || true
 }
@@ -98,17 +100,14 @@ pass "no interface before the first config"
 # 2. Configs, shaped as internal/wgnet renders them. A fake Docktrine peer
 # (.2) on the gateway shows the forward rule.
 docktrine_key=$(agent $p-gw sh -c 'wg genkey | wg pubkey')
-gw_config=$(cat <<EOF
-{"interface":{"name":"wg0","address":"10.88.0.1/16","listen_port":51820,"mtu":1420},
- "peers":[{"public_key":"$docktrine_key","allowed_ips":["10.88.0.2/32"]},
-          {"public_key":"$a","allowed_ips":["10.88.0.16/32"]},
-          {"public_key":"$b","allowed_ips":["10.88.0.17/32"]}],
- "firewall":[{"name":"DOCKTRINE-WG-FORWARD","from":"FORWARD","jump":["-i","wg0","-o","wg0"],
-   "rules":[["-s","10.88.0.2/32","-j","ACCEPT"],
-            ["-m","conntrack","--ctstate","ESTABLISHED,RELATED","-j","ACCEPT"],["-j","DROP"]]}],
- "sysctls":{"net.ipv4.ip_forward":"1"}}
-EOF
-)
+# The gateway's is the golden file Docktrine's own rendering is tested
+# against, with this run's keys.
+gw_config=$(sed -e "s|c2y8w6K2ErrYQ0n5O9a6M8QZ2+Ve4r9oYw7nFQm3mXI=|$docktrine_key|" \
+	-e "s|Wl0tIt9rG6YQ1k6p4X0b4f8xQ3aPpH8a1y0nE2c9nWY=|$a|" \
+	-e "s|q9n4k1mZ8eV6r2tY0uI3oP5aS7dF9gH1jK3lZ5xC7vA=|$b|" \
+	"$here/../internal/wgnet/testdata/gateway-serving.golden.json")
+# As Docker makes it on a real gateway
+agent $p-gw sh -c 'iptables -N DOCKER-USER && iptables -A FORWARD -j DOCKER-USER'
 node_config() {
 	cat <<EOF
 {"interface":{"name":"wg0","address":"$1/16","mtu":1420},
@@ -159,6 +158,39 @@ pass "node A can't reach node B through the gateway (dropped by DOCKTRINE-WG-FOR
 agent $p-a iptables -S DOCKTRINE-WG-INPUT | grep -q -- '--dport 22' || fail "node A: no input chain"
 pass "node A: input chain in place"
 
+# What a node can open on the gateway: the load balancer's and Docktrine's
+# ports, not SSH or anything else
+for port in 22 80 443 3000 5432 8080; do
+	docker exec -d $p-gwhost nc -lk -p $port -e echo "gateway $port"
+done
+docker exec -d $p-ahost nc -lk -p 9000 -e echo "node 9000"
+opens() { on "$1" nc -w 2 "$2" "$3" </dev/null 2>/dev/null | grep -q "$4"; }
+sleep 1
+for port in 80 443 3000 5432; do
+	opens $p-ahost 10.88.0.1 $port "gateway $port" || fail "node A can't open the gateway's port $port"
+done
+for port in 22 8080; do
+	opens $p-gwhost 127.0.0.1 $port "gateway $port" || fail "nothing listens on the gateway's $port: the next check would prove nothing"
+	opens $p-ahost 10.88.0.1 $port gateway && fail "node A opened the gateway's port $port over the tunnel"
+done
+pass "node A opens 80, 443, 3000 and 5432 on the gateway, not 22 or 8080"
+# Not through the node's own chain, which lets in only Docktrine and the ingress
+agent $p-a iptables -I INPUT 1 -i wg0 -p tcp --dport 9000 -j ACCEPT
+opens $p-gwhost 10.88.0.16 9000 "node 9000" || fail "the gateway can't open a port on node A (its replies are dropped)"
+agent $p-a iptables -D INPUT -i wg0 -p tcp --dport 9000 -j ACCEPT
+pass "the gateway's own connections to node A get their replies"
+
+# Published ports skip INPUT: the gateway DNATs them to a container, here
+# one on the test's network
+docker run -d --name $p-app --network $net "$alpine" nc -lk -p 8000 -e echo "app 8000" >/dev/null
+app=$(docker inspect -f "{{(index .NetworkSettings.Networks \"$net\").IPAddress}}" $p-app)
+agent $p-gw sh -c "iptables -t nat -A POSTROUTING -d $app -j MASQUERADE
+	for port in 443 7000; do iptables -t nat -A PREROUTING -i wg0 -p tcp --dport \$port -j DNAT --to $app:8000; done"
+opens $p-ahost 10.88.0.1 443 "app 8000" || fail "node A can't open a served port that's published by a container"
+opens $p-ahost 10.88.0.1 7000 app && fail "node A opened a container's published port 7000 over the tunnel"
+pass "published ports: 443 is open to node A, 7000 isn't"
+agent $p-gw iptables -t nat -F
+
 # 5. The interface outlives the container; a new one carries on
 docker rm -f $p-gw >/dev/null
 on $p-gwhost ip link show wg0 >/dev/null || fail "wg0 went with the gateway's container"
@@ -186,5 +218,9 @@ agent $p-a iptables -S | grep -q DOCKTRINE-WG && fail "down left chains: $(agent
 agent $p-a test ! -e /var/lib/docktrine-wg/config.json || fail "down left the config"
 agent $p-a test -e /var/lib/docktrine-wg/private.key || fail "down removed the key"
 pass "down removes wg0, the chains and the config, and keeps the key"
+out=$(agent $p-a docktrine-wg down forget) || fail "down forget: $out"
+agent $p-a test ! -e /var/lib/docktrine-wg/private.key || fail "down forget kept the key"
+[ "$(pubkey $p-a)" != "$a" ] || fail "the same key came back after down forget"
+pass "down forget removes the key too: the next one is new"
 
 echo "PASS"

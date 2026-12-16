@@ -600,6 +600,14 @@ setup_wireguard() {
 		sleep 0.5
 	done
 	[ -n "$status" ] || die "$WG_CONTAINER didn't answer." "Check: docker logs $WG_CONTAINER  (log: $LOG_FILE)"
+	# An agent with a config is in use: this machine is a node already, or
+	# the gateway itself. Going on would end in wg_cleanup, which cuts it off
+	if printf '%s\n' "$status" | grep -q '"config_hash": *"[^"]'; then
+		die "This machine is already on a WireGuard network of Docktrine's. Nothing was changed on it." \
+			"If it's the gateway, or a node you still use, it can't join again." \
+			"If it was removed from Docktrine while it was off, clear what's left and run this again:" \
+			"  docker exec $WG_CONTAINER docktrine-wg down forget"
+	fi
 	WG_KEY="$(printf '%s\n' "$status" | grep -o '"public_key": *"[^"]*"' | head -n 1 | sed 's/.*"\([^"]*\)"$/\1/')"
 	[ -n "$WG_KEY" ] || die "$WG_CONTAINER reported no key." "Check: docker logs $WG_CONTAINER"
 
@@ -626,11 +634,11 @@ wg_apply() {
 	fi
 }
 
-# wg_cleanup: takes wg0 and the agent down after a failed join; the key
-# stays in its volume for the next try
+# wg_cleanup: takes wg0 and the agent down after a failed join, its key too:
+# the next try makes another
 wg_cleanup() {
 	[ "$NETWORK" = 1 ] || return 0
-	wg_agent down >>"$LOG_FILE" 2>&1 || true
+	wg_agent down forget >>"$LOG_FILE" 2>&1 || true
 	docker rm -f "$WG_CONTAINER" >>"$LOG_FILE" 2>&1 || true
 }
 

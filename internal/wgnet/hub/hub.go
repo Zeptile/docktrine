@@ -292,9 +292,10 @@ func (m *Manager) reconcile(ctx context.Context, n *wgnet.Network) error {
 		logger.Info("WireGuard: the gateway joined as " + gw.Address)
 		m.changed()
 	} else if gw.PublicKey != st.PublicKey {
-		// Its volume was lost and the agent made a new key. Nodes get the
-		// new one with their next config.
-		logger.Warn("WireGuard: the gateway's key changed (was its docktrine-wg-data volume removed?); using the new one")
+		// Its volume was lost and the agent made a new key. Nodes only
+		// know the old one, and nothing reaches them to say so.
+		logger.Warn("WireGuard: the gateway's key changed (was its docktrine-wg-data volume removed?): no node can reach it until it joins again, " +
+			"or the old volume is restored. See docs/network.md, \"Backing up the gateway's key\"")
 		if err := m.db.SetNetworkMemberPublicKey(gw.ID, st.PublicKey); err != nil {
 			return fail(err)
 		}
@@ -374,6 +375,10 @@ func (m *Manager) recordPeers(st *AgentStatus, members []wgnet.Member) error {
 			seen.LastHandshakeAt = &t
 		}
 		if _, err := m.db.SetNetworkMemberSeen(mem.ID, seen, now); err != nil {
+			if m2, e := m.db.GetNetworkMember(mem.ID); e == nil && m2 == nil {
+				// Removed since members was read; the next pass drops its peer
+				continue
+			}
 			return err
 		}
 		if changed, err := m.finishRotation(mem, seen.LastHandshakeAt, now); err != nil {
@@ -541,6 +546,9 @@ func (m *Manager) Enable(ctx context.Context, n wgnet.Network) (*EnableResult, e
 		if e := m.db.DeleteNetwork(); e != nil {
 			logger.Warn("WireGuard: " + e.Error())
 		}
+		// "down" closed the load balancer's tcp and udp ports too, if the
+		// agent ran for them: open them again now, not on the next tick
+		m.Push()
 		return nil, fmt.Errorf("the gateway's agent: %w", err)
 	}
 	m.lastErr = ""

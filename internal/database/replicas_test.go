@@ -145,11 +145,11 @@ func TestNewEnvironmentGetsItsReplica(t *testing.T) {
 
 func TestServerLabels(t *testing.T) {
 	db, _ := openTestDB(t)
-	if err := db.SetServerLabels(LocalServerName, map[string]string{"zone": "tor"}); err != nil {
+	if err := db.SetServerLabels(LocalServerName, map[string]string{"zone": "east"}); err != nil {
 		t.Fatal(err)
 	}
 	s, _ := db.GetServerByName(LocalServerName)
-	if s.Labels["zone"] != "tor" {
+	if s.Labels["zone"] != "east" {
 		t.Fatalf("labels = %v", s.Labels)
 	}
 	// Updating the node keeps them
@@ -158,7 +158,7 @@ func TestServerLabels(t *testing.T) {
 		t.Fatal(err)
 	}
 	s, _ = db.GetServerByName(LocalServerName)
-	if s.Labels["zone"] != "tor" {
+	if s.Labels["zone"] != "east" {
 		t.Fatalf("after an update: %v", s.Labels)
 	}
 	if err := db.SetServerLabels("nope", nil); err == nil {

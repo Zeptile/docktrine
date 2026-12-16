@@ -8,12 +8,14 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
+	"github.com/Zeptile/docktrine/internal/wgnet"
 )
 
 // fakeIngress is the node's ingress and the routes to it.
 type fakeIngress struct {
 	binding  deploy.IngressBinding
 	installs []deploy.IngressOptions
+	hosts    []string // where each install connected
 	// Routes by backend
 	routes  map[string]int
 	stopped bool
@@ -24,7 +26,8 @@ func (f *fakeIngress) GetIngressBinding(context.Context, *database.Server) (*dep
 	b := f.binding
 	return &b, nil
 }
-func (f *fakeIngress) InstallIngress(_ *database.Server, opts deploy.IngressOptions) error {
+func (f *fakeIngress) InstallIngress(s *database.Server, opts deploy.IngressOptions) error {
+	f.hosts = append(f.hosts, s.Host)
 	f.installs = append(f.installs, opts)
 	f.binding.Binds = splitTest(opts.Bind)
 	return nil
@@ -175,4 +178,33 @@ func now() time.Time { return time.Now() }
 func seenAt(endpoint string) database.MemberSeen {
 	t := time.Now().UTC()
 	return database.MemberSeen{LastHandshakeAt: &t, Endpoint: endpoint}
+}
+
+// Leaving works over the old address: the gateway drops a leaving member's
+// peer on its next pass, whatever step the leave is at.
+func TestLeaveUsesOldAddress(t *testing.T) {
+	ns := setupNodes(t)
+	ctx := context.Background()
+	ns.self.reachable["10.88.0.16:2222"] = true
+	in := &fakeIngress{binding: deploy.IngressBinding{Port: 8880, Binds: []string{"127.0.0.1"}, Trusted: []string{"127.0.0.1/32"}},
+		routes: map[string]int{}}
+	ns.m.SetIngress(in)
+	moved, err := ns.m.MoveNode(ctx, ns.server, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Saving the old address fails: the node stays, with its peer
+	if _, err := ns.db.Exec(`CREATE TRIGGER no_update BEFORE UPDATE ON servers BEGIN SELECT RAISE(ABORT, 'disk full'); END`); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ns.m.LeaveNode(ctx, moved, nil); err == nil {
+		t.Fatal("left without saving its address")
+	}
+	if got := in.hosts[len(in.hosts)-1]; got != "ssh://docktrine@192.0.2.10:2222" {
+		t.Errorf("ingress restarted over %s", got)
+	}
+	if m, _ := ns.db.GetNetworkMemberByServer(ns.server.ID); m == nil || m.Status == wgnet.StatusLeaving {
+		t.Errorf("stuck leaving: %+v", m)
+	}
 }

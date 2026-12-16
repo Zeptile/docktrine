@@ -1,5 +1,7 @@
 # The private network
 
+Moving nodes of an existing install onto it: [migrating.md](migrating.md#4-move-nodes-to-the-private-network).
+
 Docktrine can run one private WireGuard network for the gateway, your nodes
 and itself. The gateway is its hub; nodes dial out to it, so they need no
 open port, and they can change IP or sit behind NAT. The **Network** page
@@ -48,6 +50,20 @@ A firewall in front of the machine (your cloud provider's) must let UDP
 the gateway or a node is (Docktrine checks and refuses a clash). `network
 disable` turns it off again, once no node is on it.
 
+Docktrine joins through that name too, from its container on the gateway. On
+a gateway behind a router (a home connection with UDP 51820 forwarded), the
+router has to send traffic for its own public address back inside (NAT
+loopback, or hairpin NAT). Without it nodes show **up** but Docktrine can't
+reach them: point the name at the gateway's local address for the machine
+itself, with `extra_hosts` on Docktrine's service in its compose file.
+
+Nodes can't reach each other through the gateway, and over the tunnel they
+can open only what it already serves: the load balancer's ports (80, 443 and
+those of TCP and UDP routes) and Docktrine's own, where the gateway's
+firewall allows them. Its SSH and anything else listening there are
+blocked, as is going through it to another network. Docktrine, and replies
+to the gateway's own connections, aren't limited.
+
 The gateway's kernel needs WireGuard (Linux 5.6 or later has it). Nodes
 without it fall back to wireguard-go, which needs `/dev/net/tun`.
 
@@ -72,6 +88,12 @@ without it fall back to wireguard-go, which needs `/dev/net/tun`.
   network has no old address: remove it instead (`docktrine nodes
   remove`).
 
+Leaving or removing a node also deletes its key, so if it joins again it's
+with a new one. A node that was off when it was removed still has its old
+key and config: it can't use them (the gateway dropped its peer), and
+joining again asks you to clear them first, with `docker exec docktrine-wg
+docktrine-wg down forget` on the node.
+
 The gateway's own machine is the network's hub: it can't join as a node
 too (if you added it as an SSH node, `network join` refuses it). A `local`
 node (Docktrine's Docker socket) needs no network.
@@ -88,7 +110,11 @@ working. When you no longer need it:
   `10.88.0.2` only. Close port 22 to the outside (e.g. `ufw delete allow
   22/tcp`), keeping a way in of your own (your provider's console, or SSH
   over another path). After that, `network leave` fails its first check
-  (the old address doesn't answer) and leaves the node on the network.
+  (the old address doesn't answer) and leaves the node on the network. On a
+  node with firewalld, removing SSH from its zone blocks it in the tunnel
+  too: first put `wg0` in the trusted zone (`firewall-cmd --permanent
+  --zone=trusted --add-interface=wg0 && firewall-cmd --reload`). The
+  agent's own rules still let in only Docktrine and the gateway.
 - **The ingress's public port:** a node that moved still publishes it where
   it did before. Reinstalling the ingress (`docktrine nodes ingress <node>
   --port <port>`) publishes it on the private address only; it restarts
@@ -145,9 +171,39 @@ or MCP `rotate_keys`) gives a node a new one:
 
 A node that's asleep, stale or down can't be reached, so its rotation waits
 (**key rotation pending**) and runs after its next handshake. To shut out a
-key that may be stolen at once, don't rotate: remove the node (`docktrine
-network leave`, or `docktrine nodes remove`), which takes its peer off the
-gateway immediately. Only nodes' keys rotate for now.
+key that may be stolen, don't rotate: remove the node with `docktrine nodes
+remove`, which works whether or not the node answers and takes its peer off
+the gateway within about 20 seconds. `docktrine network leave` does it too,
+but only for a node whose old SSH address still answers. Only nodes' keys
+rotate for now.
+
+## Backing up the gateway's key
+
+The gateway's private key never reaches Docktrine's database, so a backup
+of `data/` doesn't hold it. It's in the Docker volume `docktrine-wg-data`
+on the gateway. **If that volume is lost, every node is cut off**, because
+each one only trusts the old key. Back it up once, after turning the network
+on, and keep it as safe as `secret.key`:
+
+```sh
+docker run --rm -v docktrine-wg-data:/from:ro -v "$PWD":/to alpine tar -czf /to/docktrine-wg-data.tar.gz -C /from .
+```
+
+To move the gateway to another machine, restore it there before Docktrine
+starts, along with `data/` and `.env`:
+
+```sh
+docker volume create docktrine-wg-data
+docker run --rm -v docktrine-wg-data:/to -v "$PWD":/from:ro alpine tar -xzf /from/docktrine-wg-data.tar.gz -C /to
+```
+
+Then point the endpoint's DNS name at the new machine, and take the old one
+off the network: nodes follow within a few minutes.
+
+Without a backup, each node has to join again. One that moved over, and whose
+old SSH address still answers: `docktrine network leave <node>`, then
+`docktrine network join <node>`. Any other: remove it, run the `down forget`
+command above on it from its provider's console, then join it as a new node.
 
 ## Playbooks for assistants
 
@@ -198,5 +254,6 @@ set to the node's name: ask the user first.
    went quiet" (UDP blocked one way is the usual cause) before trying
    again.
 4. A key that may be stolen: rotating isn't enough while the thief can
-   still use the old one. Remove the member (`remove_member`, or remove the
-   node) to cut it off at once, then join it again.
+   still use the old one. Remove the node from Docktrine to cut it off, or,
+   if it moved over and its old SSH address still answers, `remove_member`.
+   Either way it gets a new key when it joins again.

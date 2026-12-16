@@ -294,7 +294,8 @@ gateway, IPv4 and IPv6. The installer opens them in ufw or firewalld when
 one is on (`--no-firewall` to skip); open them yourself in any firewall in
 front of the machine.
 
-**Upgrades change nothing here.** An install from before the load balancer
+**Upgrades change nothing here**, and [Migrating an existing
+install](../docs/migrating.md) has every step to turn it on. An install from before the load balancer
 keeps its proxy: NPM keeps routing until someone starts the migration on the
 Routes page, and an install without NPM has no load balancer until someone
 turns it on. Turning it on needs the two mounts above: add them, run
@@ -349,6 +350,9 @@ docktrine nodes ingress <node> --port <port> [--bind 127.0.0.1]
 ```
 
 Back up `data/` and `.env`: without `secret.key`, stored secrets can't be read.
+With the private network on, back up
+[the gateway's key](../docs/network.md#backing-up-the-gateways-key) too: it's
+in a Docker volume, and losing it cuts every node off.
 
 ## Current limitations
 

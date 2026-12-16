@@ -2038,10 +2038,12 @@ finish() {
 		info "hostnames won't get proxy hosts. Run this installer again with --with-npm to set"
 		info "it up, or move to Docktrine's load balancer from the Routes page."
 	fi
-	if [ "$ACTION" != install ] && ! grep -q 'docker\.sock' "$INSTALL_DIR/docker-compose.yml" 2>/dev/null; then
+	if [ "$ACTION" != install ] &&
+		{ ! grep -q 'docker\.sock' "$INSTALL_DIR/docker-compose.yml" || ! grep -q 'docktrine-lb-admin' "$INSTALL_DIR/docker-compose.yml"; } 2>/dev/null; then
 		printf '\n'
-		info "Docktrine's load balancer needs two more mounts in docker-compose.yml before it"
-		info "can be turned on: see https://github.com/$GITHUB_REPO/blob/main/deploy/README.md#load-balancer"
+		info "Docktrine now has its own load balancer and private network. Both are off, and"
+		info "need two mounts in docker-compose.yml before they can be turned on:"
+		info "https://github.com/$GITHUB_REPO/blob/main/docs/migrating.md"
 	fi
 
 	local site="${url:-http://127.0.0.1:$port}"

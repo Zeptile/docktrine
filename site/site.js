@@ -12,6 +12,7 @@ const HLJS = "https://cdn.jsdelivr.net/gh/highlightjs/cdn-release@11.11.1/build/
 const DOCS = [
   { group: "Get started", items: [
     { slug: "gateway", path: "deploy/README.md", title: "Install the server", blurb: "One command on your gateway, then add nodes" },
+    { slug: "migrating", path: "docs/migrating.md", title: "Migrating an existing install", blurb: "From NPM or SSH tunnels to the load balancer" },
     { slug: "cli", path: "docs/cli.md", title: "CLI", blurb: "Install, commands and the Claude Code skill" },
     { slug: "manifest", path: "docs/manifest.md", title: "docktrine.yaml", blurb: "Every field, images, Compose apps, previews" },
   ]},
@@ -23,6 +24,8 @@ const DOCS = [
   ]},
   { group: "Teams & automation", items: [
     { slug: "access", path: "docs/access.md", title: "Access & audit log", blurb: "Roles, scoped grants, teams, API keys" },
+    { slug: "routes", path: "docs/routes.md", title: "Routes & load balancer", blurb: "Custom routes, TCP and UDP, playbooks" },
+    { slug: "network", path: "docs/network.md", title: "Private network", blurb: "WireGuard between nodes, key rotation, playbooks" },
     { slug: "mcp", path: "docs/mcp.md", title: "AI assistants (MCP)", blurb: "Run Docktrine from Claude Code and others" },
   ]},
   { group: "Reference", items: [

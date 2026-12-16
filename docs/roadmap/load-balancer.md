@@ -1,6 +1,6 @@
 # Milestone 1: Load balancer
 
-**Status:** in design · **Engine:** Caddy, with our own modules ·
+**Status:** built (phases 1 to 4; more under [Future improvements](#future-improvements)) · **Engine:** Caddy, with our own modules ·
 **Replaces:** Nginx Proxy Manager on the gateway
 
 A load balancer built into Docktrine that routes TCP, UDP and HTTP traffic
@@ -214,7 +214,7 @@ in the `docktrine` container can use it), and is never on TCP. The image
 sets `CADDY_ADMIN` to the socket, so a config pushed without an `admin`
 block can't fall back to Caddy's default `localhost:2019`, which host
 networking would expose to the whole gateway.
-Instances on other machines (phase 5) are reached over the WireGuard
+Instances on other machines (a [future improvement](#future-improvements)) would be reached over the WireGuard
 network, with admin over mTLS, which Caddy supports.
 
 ### Who can route where
@@ -567,8 +567,8 @@ applies: unknown hostnames go to NPM.
 - **Docktrine runs on the gateway.** This is already how
   [the installer](../../deploy/README.md) sets it up, and the load balancer
   relies on it for the shared admin socket. A Docktrine running elsewhere
-  manages a load balancer as a remote instance (phase 5), over WireGuard
-  with mTLS.
+  would manage a load balancer as a remote instance, over WireGuard with
+  mTLS: a [future improvement](#future-improvements).
 - **Fresh installs** get the load balancer and no NPM. The installer's NPM
   questions go away, and `--no-npm` becomes the default. `--with-npm` stays
   for a while, for people who want it. The installer mounts the Docker
@@ -591,7 +591,7 @@ applies: unknown hostnames go to NPM.
   what to add (`409`); the installer prints the same hint after an upgrade.
 - **`proxy_hosts`** rows become generated routes when the migration moves
   a hostname. The row (and NPM's proxy host) stays while NPM is behind,
-  so a hostname can move back; the table is dropped in phase 6.
+  so a hostname can move back; the table goes when [NPM support does](#future-improvements).
 - **Ports and the firewall.** The load balancer needs TCP 80 and 443, and
   UDP 443 for HTTP/3, open on the gateway, on IPv4 and IPv6 (Caddy listens
   on both). Preflight checks that nothing else holds them, and the installer
@@ -619,7 +619,7 @@ applies: unknown hostnames go to NPM.
   so such a route answers 502 once it moves. Found in the step 9
   rehearsal. The import flags forward hosts that look like container
   names (no dot, or `host.docker.internal`) and leaves them on NPM; the
-  migration runbook gives those containers a loopback port and adds their
+  [migration guide](../migrating.md) gives those containers a loopback port and adds their
   routes by hand. Still to do: the renderer (or the import) turns a
   container name on the gateway's Docker into something the host reaches.
   A container's IP is not enough: it changes when the container is
@@ -758,7 +758,7 @@ are until each one is moved over.
 the gateway, except the gateway, which has them all. The gateway forwards
 only Docktrine's traffic to nodes, never node to node: direct links between
 nodes (for databases) come later, and so do load balancer instances on
-other machines (phase 5).
+other machines ([later](#future-improvements)).
 
 ```
  Docktrine (.2)           node A (.16)             node B (.17)
@@ -880,7 +880,7 @@ private key stored before the swap, so both wait for a later step):
 #### Addresses
 
 - `.1` is the gateway, `.2` is Docktrine, `.3` to `.15` are kept for more
-  gateways and load balancer instances (phase 5), and nodes get `.16` up.
+  gateways and load balancer instances (later), and nodes get `.16` up.
 - An address belongs to a member, not to its public IP, so roaming never
   changes it, and a key rotation keeps it.
 - Allocation takes the lowest address that was never given out
@@ -922,7 +922,8 @@ volume Docktrine owns.
   their sessions and the firewall has no gap), `status` (JSON: public key,
   the applied config's hash, kernel or wireguard-go, peers, last
   handshakes, endpoints, traffic), `down` (removes the interface, the
-  chains and the saved config, keeps the key), `overlaps <cidr>` (the
+  chains and the saved config, keeps the key; `down forget` deletes it, for a
+  node that leaves), `overlaps <cidr>` (the
   host's routes the CIDR would clash with, for `network enable` and the
   join), `probe <host:port>` (the HTTP status an address answers with,
   from the host's network: on the gateway, the load balancer's path to a
@@ -942,6 +943,10 @@ volume Docktrine owns.
   own chains, removed when the member leaves):
   - On the gateway: forward `wg0` to `wg0` only from Docktrine's address
     (plus replies). Nodes can't reach each other through it.
+    What nodes can open on the gateway itself is the load balancer's ports
+    (80, 443, and TCP and UDP routes') and Docktrine's, in `INPUT` and, for
+    published ports, `DOCKER-USER`; the rest is dropped. Allowed packets
+    `RETURN`, so the host's own firewall still applies.
   - On nodes: on `wg0`, accept SSH only from Docktrine's address and the
     ingress port only from the gateway's, and drop the rest (in `INPUT`
     and in `DOCKER-USER`, since published ports skip `INPUT`).
@@ -1599,7 +1604,7 @@ environments:
   network (it's the hub) and isn't `unix://`, so `routes:` refuses it.
   Until Docktrine recognises the gateway's own SSH node as local (publish
   on `127.0.0.1`, no push), such ports move with a custom route to a port
-  published on `127.0.0.1` ([runbook](l4-ports-prd1-tor.md), path B). Also
+  published on `127.0.0.1` ([how](../routes.md#moving-a-published-port-to-the-gateway)). Also
   open: a container bound to a node's WireGuard address fails to start if
   Docker starts it before `wg0` at boot, and nothing restarts it (the
   ingress has `watchIngresses`; route containers don't). Documented in
@@ -1727,7 +1732,7 @@ fails:
 | A whole node goes down, or an intermittent node goes to sleep | All its replicas leave the pool, and traffic moves to the other nodes | The gateway |
 | …and capacity needs restoring | After a grace period a replacement starts on a healthy node, and joins the pool without a config load | Docktrine: scheduler, dynamic upstreams |
 | A deploy | Replicas are replaced one at a time, across nodes, each drained first and health-gated after | Docktrine drives it, the gateway drains |
-| A load balancer instance | Another instance takes over (phase 5) | Phase 5 |
+| A load balancer instance | Nothing takes over yet: there is one, on the gateway | A [future improvement](#future-improvements) |
 | Docktrine itself | Traffic and failover between existing replicas keep working, from the gateway's last list. Nothing is rescheduled until Docktrine is back. | The gateway; Docktrine HA is an open question |
 
 **Nothing changes for an environment with one replica, or a route with one
@@ -1820,7 +1825,7 @@ environments:
     replicas: 3                 # default 1
     nodes: [n1, n2]             # pinned; the rest are scheduled
     placement:
-      labels: { zone: tor }     # scheduled nodes must have these labels
+      labels: { zone: east }     # scheduled nodes must have these labels
       intermittent: extra       # never (default) | extra
     healthcheck: /healthz       # required with replicas > 1
     health:                     # optional, the gateway's checks
@@ -1845,7 +1850,7 @@ environments:
   `replicas` is the length of `nodes`. More pins than `replicas` is
   refused. `node:` alone, as today, is one pinned replica.
 - **Labels** filter the nodes the scheduler may add (not the pinned ones).
-  Labels are set on nodes by admins (`docktrine nodes label n2 zone=tor`).
+  Labels are set on nodes by admins (`docktrine nodes label n2 zone=east`).
 - **Compose stacks are replicated whole:** every service runs on every
   replica's node. A stack's services reach each other on the node's compose
   network; there's no network between one node's `web` and another's
@@ -1905,7 +1910,7 @@ replica.
 
 **Not enough nodes:** a deploy or `scale` that can't place every replica
 fails before anything changes, naming the candidates and why the others
-were left out (`n3: not on the network`, `n4: no label zone=tor`). A
+were left out (`n3: not on the network`, `n4: no label zone=east`). A
 replacement that can't find a node leaves the environment short and raises
 `replicas-short`; the environment keeps serving from what's left.
 
@@ -2204,7 +2209,8 @@ config load, and a load closes every route's WebSockets.
   app to nodes that can, and a deploy or rollback with one replica moves it
   back (step 7: the scheduler asks for the network only with more than one).
 - Docktrine down means nothing is replaced, only failed over.
-- Switching to another load balancer instance is phase 5.
+- There is one load balancer instance; switching to another is a
+  [future improvement](#future-improvements).
 
 #### Testing replicas
 
@@ -2325,28 +2331,38 @@ that's the trigger for [leaving Caddy](#engine-caddy).
   refuses, an instance restarted with Docktrine down, an expired
   certificate.
 - **Load:** the benchmark above, run before each phase ships.
-- **Live:** on prd1-tor, the test app's hostname first, then the rest,
-  one at a time.
+- **Live:** on a real gateway, a test app's hostname first, then the rest,
+  one at a time, as the [migration guide](../migrating.md) does.
 
 ## Phases
 
 1. **HTTP and HTTPS routes**, generated from apps, plus custom and system
    routes. Certificates, side by side with NPM through SNI fall-through,
-   import from NPM, migration per hostname. *(Designed above; first to
-   build.)*
+   import from NPM, migration per hostname. *(Built.)*
 2. **WireGuard network:** the gateway, nodes and Docktrine on one private
-   network. Routes and node access over it.
+   network. Routes and node access over it. *(Built.)*
 3. **TCP and UDP routes:** TLS termination and passthrough, published ports
-   as routes, and custom rules in `docktrine.yaml`.
+   as routes, and custom rules in `docktrine.yaml`. *(Built.)*
 4. **Replicas and failover:** environments on more than one node, health
    checks, weights, sticky sessions, draining during deploys, replacing lost
    replicas, intermittent nodes, and dynamic upstreams fed by Docktrine.
-5. **Several instances:** shared certificate storage, failover between
-   gateways, clones on demand.
-6. **Remove NPM:** delete `internal/npm` and the fall-through.
+   *(Built.)*
 
 MCP tools and skill updates are part of every phase, not a phase of their
 own: each phase's work is done when the assistant can use it too.
+
+## Future improvements
+
+Not part of this milestone, and not scheduled. They were phases 5 and 6 of
+the first plan; nothing built so far depends on them.
+
+- **Several load balancer instances:** shared certificate storage, failover
+  between gateways, and clones started on demand. Until then the gateway is
+  a single point of failure for hostnames: replicas survive losing a node,
+  not losing the gateway.
+- **Removing Nginx Proxy Manager support:** deleting `internal/npm`, the SNI
+  fall-through and the `proxy_hosts` table. It stays for as long as installs
+  still route through NPM or are [moving off it](../migrating.md).
 
 ## Building phase 1
 
@@ -2376,9 +2392,9 @@ The order of work, each step mergeable on its own. Progress is tracked in
    alerts table and panel.
 8. **Installer and benchmark.** Fresh installs without NPM, firewall rules,
    the benchmark against NPM.
-9. **Docs and testing on prd1-tor:** move the test app's hostname
-   (`*.dev.zeptile.software`), then the rest, one at a time: the
-   [runbook](lb-migration-prd1-tor.md).
+9. **Docs and the migration of a live gateway:** a test app's hostname
+   first, then the rest, one at a time: the
+   [migration guide](../migrating.md).
 
 ## Building phase 2
 
@@ -2421,10 +2437,10 @@ step mergeable on its own. Progress is tracked in
    the Network page and the Nodes column, `network-member` and
    `network-hub` alerts, and the skill's playbooks. Driven with
    Playwright.
-9. **Installs, upgrades and the prd1-tor runbook.** Fresh installs can
-   turn the network on; an upgrade leaves it off. The runbook for moving
-   prd1-tor's nodes over one at a time, rehearsed locally (the
-   [runbook](wireguard-prd1-tor.md)); latency and throughput over
+9. **Installs, upgrades and moving existing nodes.** Fresh installs can
+   turn the network on; an upgrade leaves it off. How to move an
+   existing install's nodes over one at a time, rehearsed locally (the
+   [migration guide](../migrating.md#4-move-nodes-to-the-private-network)); latency and throughput over
    WireGuard against the SSH tunnel; how-to docs.
 
 ## Building phase 3
@@ -2466,12 +2482,12 @@ mergeable on its own. Progress is tracked in
    with them, `app_ports`, conflicts failing the deploy, the `publish:`
    warning, manifest docs and `docktrine init`. A compose app with a
    database port and a UDP service, reached from outside.
-7. **Installs, docs and the prd1-tor survey.** Upgrades change nothing
+7. **Installs, docs and moving published ports.** Upgrades change nothing
    until a TCP or UDP route exists. `docs/routes.md`, the manifest docs and
    the skill's playbooks. A benchmark of TCP throughput and connection
-   setup through the gateway against a port published directly. A
-   runbook, rehearsed locally, for moving prd1-tor's raw published ports
-   onto the gateway, with a read-only survey: [l4-ports-prd1-tor.md](l4-ports-prd1-tor.md).
+   setup through the gateway against a port published directly. How
+   to move an existing install's published ports onto the gateway, rehearsed
+   locally: [migration guide](../migrating.md#5-move-published-ports-to-the-gateway).
    Numbers in [docs/lb-benchmark.md](../lb-benchmark.md#tcp-routes).
 
 ## Building phase 4
@@ -2523,9 +2539,9 @@ each step mergeable on its own. Progress is tracked in
    config). `docs/routes.md`, the manifest docs, `docktrine init` and the
    skill's playbooks. A benchmark of requests per second and failed
    requests through a node failure and a rolling deploy, in
-   [docs/lb-benchmark.md](../lb-benchmark.md). A read-only survey of which
-   prd1-tor environments could take replicas, and a runbook, rehearsed
-   locally, for giving one of them a second replica.
+   [docs/lb-benchmark.md](../lb-benchmark.md). How to pick an
+   environment that can take replicas and give it a second one, rehearsed
+   locally: [migration guide](../migrating.md#6-run-an-app-on-several-nodes).
 
 ## Open questions
 
@@ -2550,5 +2566,5 @@ each step mergeable on its own. Progress is tracked in
 - **Events for assistants:** MCP clients can't receive pushes yet, so
   `list_events` is polled. Should Docktrine also send events to a webhook
   that starts an assistant (for example, a scheduled Claude task)?
-- **Failover of the public IP** on hosts without floating IPs (phase 5):
-  DNS with health checks, or VRRP where the provider allows it?
+- **Failover of the public IP** on hosts without floating IPs (a
+  [future improvement](#future-improvements)): DNS with health checks, or VRRP where the provider allows it?

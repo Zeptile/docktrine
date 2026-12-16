@@ -361,8 +361,8 @@
             </div>
           </div>
           <p class="hint">
-            Nginx Proxy Manager forwards this node's hostnames here, e.g. the gateway end of an
-            SSH tunnel. Hostnames don't work without it.
+            The gateway forwards this node's hostnames here, e.g. its end of an SSH tunnel.
+            Hostnames don't work without it.
           </p>
         </fieldset>
 

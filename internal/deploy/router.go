@@ -82,6 +82,16 @@ func (d *Deployer) router() (Router, error) {
 	return &npmRouter{d: d}, nil
 }
 
+// RoutesHostnames says whether deploys have a gateway to put hostnames on:
+// the load balancer, or a configured NPM.
+func (d *Deployer) RoutesHostnames() bool {
+	if d.cfg.NPM != nil {
+		return true
+	}
+	s, err := d.db.GetLBSettings()
+	return err == nil && s.Router == lb.RouterLB
+}
+
 // removeRoutes stops routing an environment's hostnames wherever they are,
 // NPM or the load balancer, whatever the router setting says now.
 func (d *Deployer) removeRoutes(ctx context.Context, env *database.Environment) error {

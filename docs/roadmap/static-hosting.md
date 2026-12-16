@@ -63,7 +63,7 @@ and no Nginx to configure.
 | --- | --- |
 | Files, versions, replication | Blob storage (milestone 3) |
 | Hostnames, TLS, routing | Load balancer routes (milestone 1) |
-| Edge caches on several nodes | Load balancer instances (milestone 1, phase 5) |
+| Edge caches on several nodes | Load balancer instances (milestone 1, a [future improvement](load-balancer.md#future-improvements)) |
 | Builds from Git, previews | Docktrine's existing Git builds and previews |
 | Permissions, audit, MCP | The same roles and audit log as apps |
 

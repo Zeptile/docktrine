@@ -192,3 +192,18 @@ func TestKeys(t *testing.T) {
 		t.Error("bad keys passed")
 	}
 }
+
+// The gateway's firewall towards nodes: Docktrine, replies and the served
+// ports go on to the host's own rules, the rest is dropped.
+func TestServeToNodes(t *testing.T) {
+	members := testMembers()
+	c, err := Render(testNetwork(), members, member(t, members, 1), NodeAccess{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 443 twice: a tcp route on the load balancer's own port
+	if err := c.ServeToNodes([]Port{{"udp", 19132}, {"tcp", 443}, {"tcp", 5432}, {"tcp", 3000}}); err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "gateway-serving", c)
+}

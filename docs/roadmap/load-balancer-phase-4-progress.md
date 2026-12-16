@@ -40,11 +40,12 @@ Rules for every step:
   permissions as a person.
 - Local testing only: the gateway and several nodes as systemd containers
   or `docker:dind` (the recipes in memory and in phase 2's and phase 3's
-  notes), never prd1-tor. Kill, stop and freeze nodes to test failover. The
+  notes), never a live install. Kill, stop and freeze nodes to test failover. The
   laptop is arm64 with no QEMU.
 
 Out of this phase: several load balancer instances and failover of the
-public IP (phase 5), Docktrine HA, replicas of anything with a volume
+public IP (a
+[future improvement](load-balancer.md#future-improvements)), Docktrine HA, replicas of anything with a volume
 (milestone 2's replicated databases, or shared storage), and phase 2's
 leftovers (the gateway's key rotation and re-pushing node configs).
 
@@ -370,9 +371,8 @@ leftovers (the gateway's key rotation and re-pushing node configs).
     and an uploaded self-signed certificate avoids ACME for `*.test`. New
     replica ordinals must skip rows about to stop (unique per environment).
     `go test` in `lb/docktrine` rewrites its `go.mod`: check it out after.
-    The laptop's shell sets `DOCKTRINE_API_URL` to the real server, so
-    give a test CLI its own URL and key on every call (one `status` here
-    read the app list there by mistake; nothing was changed).
+    Give a test CLI its own `DOCKTRINE_API_URL` and key on every call, or it
+    uses the ones in your shell.
 
 - [x] **6. Lost replicas and intermittent nodes.** Telling a node down from
   asleep, replacing its replicas on healthy nodes after the grace period,
@@ -435,23 +435,17 @@ leftovers (the gateway's key rotation and re-pushing node configs).
   one-replica environments. `docs/routes.md`, the manifest docs, `docktrine
   init` and the skill's playbooks. A benchmark of requests per second and
   failed requests through a node failure and a rolling deploy, in
-  [docs/lb-benchmark.md](../lb-benchmark.md). A read-only survey of which
-  prd1-tor environments could take replicas (stateless, no volumes), and a
-  runbook, rehearsed locally, for giving one of them a second replica.
+  [docs/lb-benchmark.md](../lb-benchmark.md). A runbook, rehearsed locally,
+  for picking an environment that can take replicas (stateless, no volumes)
+  and giving it a second one.
 
   Notes (step 7):
   - **Docs:** `docs/manifest.md` "Replicas" (keys, what's refused and what
     Docktrine can't see), `docs/routes.md` "Apps with replicas" and the
     playbook, `docs/cli.md` (`nodes label` was missing),
-    `docs/lb-benchmark.md` "Replicas", and the runbook
-    [replicas-prd1-tor.md](replicas-prd1-tor.md). `docktrine init`'s `prod`
+    `docs/lb-benchmark.md` "Replicas", and step 6 of
+    the [migration guide](../migrating.md). `docktrine init`'s `prod`
     example has `replicas: 2`, unless the compose file keeps data.
-  - **The prd1-tor survey wasn't run:** the project's rules keep every
-    session off prd1-tor, even to read. The runbook's phase 0 is the
-    survey, with a command that works on any version and an empty table for
-    the session with the user. Known without looking: `notes/dev` runs on
-    prd1-tor itself, which can't hold a replica (it's the network's hub),
-    and has its Postgres in the stack.
   - **Two fixes the rehearsal needed:** `scale --dry-run` passed while apps
     still go to NPM, which the real one refuses; and an environment moved
     from a node off the network to two on it couldn't go back (the

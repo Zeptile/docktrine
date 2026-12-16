@@ -106,7 +106,7 @@ environments:
     # All optional:
     nodes: [n1, n2]                  # pinned; Docktrine picks the rest
     placement:
-      labels: { zone: tor }          # only pick nodes with these labels
+      labels: { zone: east }          # only pick nodes with these labels
       intermittent: extra            # never (default) | extra
     health: { interval: 2s, timeout: 2s, fall: 2, rise: 2, status: 2xx }
     drain: 10s                       # time for requests to finish before one stops
@@ -142,7 +142,7 @@ with `replicas: 2` keeps one on n1 and places the other. A redeploy moves
 nothing. When too few nodes can take one, the deploy fails before anything
 changes and says why for each node. The image must run on every node's
 platform: `docktrine deploy` builds for one (`build.platform`).
-Labels are set with `docktrine nodes label n2 zone=tor`.
+Labels are set with `docktrine nodes label n2 zone=east`.
 
 **`docktrine.yaml` decides.** `docktrine scale prod 3` changes the count
 right away, but the next deploy goes back to what the file says, and

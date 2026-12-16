@@ -152,7 +152,8 @@ func networkNodeError(c *fiber.Ctx, err error) error {
 	case errors.Is(err, hub.ErrNotMoved):
 		return c.Status(409).JSON(fiber.Map{"error": "this node joined over the network, so it has no address to go back to: remove it from Docktrine instead (docktrine nodes remove)"})
 	case errors.Is(err, hub.ErrMember), errors.Is(err, hub.ErrNotMember), errors.Is(err, hub.ErrHubDown),
-		errors.Is(err, hub.ErrOverlap), errors.Is(err, hub.ErrUnsupported), errors.Is(err, hub.ErrGatewayNode):
+		errors.Is(err, hub.ErrOverlap), errors.Is(err, hub.ErrUnsupported), errors.Is(err, hub.ErrGatewayNode),
+		errors.Is(err, hub.ErrOtherNetwork):
 		status = 409
 	}
 	return c.Status(status).JSON(fiber.Map{"error": err.Error()})

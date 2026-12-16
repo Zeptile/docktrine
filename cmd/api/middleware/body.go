@@ -16,8 +16,7 @@ const BodyLimit = 4 << 20
 // whole, as before.
 func LimitBody(limit int) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		path := c.Path()
-		if path == "/v2" || strings.HasPrefix(path, "/v2/") || !c.Request().IsBodyStream() {
+		if IsRegistryPath(c.Path()) || !c.Request().IsBodyStream() {
 			return c.Next()
 		}
 		data, err := io.ReadAll(io.LimitReader(c.Context().RequestBodyStream(), int64(limit)+1))
@@ -32,4 +31,10 @@ func LimitBody(limit int) fiber.Handler {
 		c.Request().SetBody(data)
 		return c.Next()
 	}
+}
+
+// IsRegistryPath reports whether path belongs to the registry's API (/v2),
+// whose bodies are image layers that must stream to disk, never into memory.
+func IsRegistryPath(path string) bool {
+	return path == "/v2" || strings.HasPrefix(path, "/v2/")
 }

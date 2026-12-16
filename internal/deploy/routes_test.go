@@ -228,7 +228,7 @@ func TestImportFromNPM(t *testing.T) {
 
 func TestDockerOnlyName(t *testing.T) {
 	for host, want := range map[string]bool{
-		"gitea": true, "Gitea": true, "host.docker.internal": true, "kimai-prod": true,
+		"gitea": true, "Gitea": true, "host.docker.internal": true, "wiki-prod": true,
 		"192.168.1.20": false, "::1": false, "localhost": false, "nas.lan": false, "app.example.com": false,
 	} {
 		if got := dockerOnlyName(host); got != want {
