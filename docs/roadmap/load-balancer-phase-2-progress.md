@@ -26,7 +26,7 @@ Rules for every step:
 - Every step ships its surfaces for an assistant too (MCP tools, and the
   playbook text the skill embeds), with the same permissions as a person.
 - Local testing only: nodes and the gateway as systemd containers (the
-  recipe in memory), never prd1-tor. The laptop is arm64 with no QEMU.
+  recipe in memory), never a live install. The laptop is arm64 with no QEMU.
 
 Out of this phase, by design: direct links between nodes (later, for
 databases), replicas and the scheduler's use of intermittent nodes
@@ -111,10 +111,9 @@ databases), replicas and the scheduler's use of intermittent nodes
   (joining a node, a node that went quiet, rotating keys). Drive the UI with
   Playwright.
 
-- [ ] **9. Installs, upgrades and the prd1-tor runbook.** Fresh installs
+- [ ] **9. Installs, upgrades and moving existing nodes.** Fresh installs
   can create the network; an upgrade leaves it off. Write and rehearse,
-  locally, the runbook for turning it on at prd1-tor and moving its nodes
+  locally, the runbook for turning it on at an existing install and moving its nodes
   over one at a time, each with a check and a way back. Measure latency and
   throughput to a node over WireGuard against the SSH tunnel. Docs on how to
-  use it in `docs/`. Don't touch prd1-tor: the move runs later, with the
-  user.
+  use it in `docs/`. Local only.

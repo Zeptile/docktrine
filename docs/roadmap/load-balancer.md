@@ -911,7 +911,7 @@ that's the trigger for [leaving Caddy](#engine-caddy).
   refuses, an instance restarted with Docktrine down, an expired
   certificate.
 - **Load:** the benchmark above, run before each phase ships.
-- **Live:** on prd1-tor, the test app's hostname first, then the rest,
+- **Live:** on a real gateway, a test app's hostname first, then the rest,
   one at a time.
 
 ## Phases
@@ -962,9 +962,8 @@ The order of work, each step mergeable on its own. Progress is tracked in
    alerts table and panel.
 8. **Installer and benchmark.** Fresh installs without NPM, firewall rules,
    the benchmark against NPM.
-9. **Docs and testing on prd1-tor:** move the test app's hostname
-   (`*.dev.zeptile.software`), then the rest, one at a time: the
-   [runbook](lb-migration-prd1-tor.md).
+9. **Docs and the migration of a live gateway:** a test app's hostname
+   first, then the rest, one at a time.
 
 ## Open questions
 
