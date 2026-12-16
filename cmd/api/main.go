@@ -24,6 +24,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/npmmove"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/selfupdate"
@@ -51,6 +52,11 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "net-dial" {
 		netDial(os.Args[2:])
 		return
+	}
+
+	// What install.sh --migrate-npm runs in a container of its own
+	if len(os.Args) > 1 && os.Args[1] == "migrate-npm" {
+		os.Exit(npmmove.Main(os.Args[2:]))
 	}
 
 	logger.Init()
