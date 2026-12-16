@@ -243,3 +243,83 @@ func (c *Client) DeleteProxyHost(id int64) error {
 	}
 	return err
 }
+
+// The rest is what the migration to the load balancer (install.sh
+// --migrate-npm) reads, besides the proxy hosts.
+
+// AccessList is one of NPM's access lists. Only whether it has rules by
+// address matters here; its logins are never read.
+type AccessList struct {
+	ID      int64  `json:"id"`
+	Name    string `json:"name"`
+	Clients []struct {
+		Address   string `json:"address"`
+		Directive string `json:"directive"`
+	} `json:"clients"`
+}
+
+func (c *Client) ListAccessLists() ([]AccessList, error) {
+	var lists []AccessList
+	err := c.do("GET", "/api/nginx/access-lists?expand=clients", nil, &lists)
+	return lists, err
+}
+
+// Certificate is one NPM has: provider is letsencrypt, or other when it
+// was uploaded.
+type Certificate struct {
+	ID       int64  `json:"id"`
+	Provider string `json:"provider"`
+}
+
+func (c *Client) ListCertificates() ([]Certificate, error) {
+	var certs []Certificate
+	err := c.do("GET", "/api/nginx/certificates", nil, &certs)
+	return certs, err
+}
+
+// OtherHost is a redirection host or a 404 host.
+type OtherHost struct {
+	ID          int64    `json:"id"`
+	DomainNames []string `json:"domain_names"`
+	Enabled     Bool     `json:"enabled"`
+	// Redirection hosts only
+	ForwardDomain  string `json:"forward_domain_name"`
+	AdvancedConfig string `json:"advanced_config"`
+}
+
+func (c *Client) ListRedirectionHosts() ([]OtherHost, error) {
+	var hosts []OtherHost
+	err := c.do("GET", "/api/nginx/redirection-hosts", nil, &hosts)
+	return hosts, err
+}
+
+func (c *Client) ListDeadHosts() ([]OtherHost, error) {
+	var hosts []OtherHost
+	err := c.do("GET", "/api/nginx/dead-hosts", nil, &hosts)
+	return hosts, err
+}
+
+// Stream is a TCP or UDP port NPM forwards.
+type Stream struct {
+	ID           int64 `json:"id"`
+	IncomingPort int   `json:"incoming_port"`
+	Enabled      Bool  `json:"enabled"`
+}
+
+func (c *Client) ListStreams() ([]Stream, error) {
+	var streams []Stream
+	err := c.do("GET", "/api/nginx/streams", nil, &streams)
+	return streams, err
+}
+
+// Visibility is "all" when the client's user sees every host, and "user"
+// when NPM only shows it the ones it made.
+func (c *Client) Visibility() (string, error) {
+	var me struct {
+		Permissions struct {
+			Visibility string `json:"visibility"`
+		} `json:"permissions"`
+	}
+	err := c.do("GET", "/api/users/me?expand=permissions", nil, &me)
+	return me.Permissions.Visibility, err
+}

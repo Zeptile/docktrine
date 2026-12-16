@@ -217,7 +217,9 @@ is open but nothing answers.
 
 ## Moving off NPM
 
-The **Migrate from NPM** screen (from the Routes page) walks through it:
+On the gateway, `install.sh --migrate-npm` does all of it: see [From NPM,
+with the installer](migrating.md#from-npm-with-the-installer). The **Migrate
+from NPM** screen (from the Routes page) walks through it by hand:
 
 1. **Put NPM behind the load balancer.** Move NPM's ports to 8080 and 8443
    on the gateway, then give those addresses. The load balancer takes 80

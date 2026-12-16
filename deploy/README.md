@@ -304,6 +304,12 @@ then it says what's missing. Mounting the socket on an older install adds a
 `local` node; set `DOCKTRINE_LOCAL_NODE=false` in `.env` to drop it (only
 while nothing runs on it).
 
+**From Nginx Proxy Manager**, the installer does all of it: `--migrate-npm
+--check` says which hostnames can move and changes nothing, `--migrate-npm`
+moves them, `--migrate-npm-undo` goes back and `--retire-npm` stops NPM at the
+end. See [From NPM, with the
+installer](../docs/migrating.md#from-npm-with-the-installer).
+
 ## Upgrades and backups
 
 ### Automatic updates
