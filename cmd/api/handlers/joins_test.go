@@ -32,15 +32,15 @@ func TestJoinCandidates(t *testing.T) {
 
 	// Tailscale SSH: the tailnet address the request came from is skipped
 	ts := &nodeReport{
-		clientIP:  "100.109.30.111",
+		clientIP:  "100.64.0.11",
 		addresses: []string{"192.168.1.45", "fd7a:115c::1"},
-		skip:      []string{"100.109.30.111", "fd7a:115c::1"},
+		skip:      []string{"100.64.0.11", "fd7a:115c::1"},
 	}
 	if got := ts.candidates(""); !reflect.DeepEqual(got, []string{"192.168.1.45"}) {
 		t.Errorf("skipped addresses were tried: %v", got)
 	}
-	ts.preferred = "100.109.30.111"
-	if got := ts.candidates(""); !reflect.DeepEqual(got, []string{"100.109.30.111"}) {
+	ts.preferred = "100.64.0.11"
+	if got := ts.candidates(""); !reflect.DeepEqual(got, []string{"100.64.0.11"}) {
 		t.Errorf("--address wins over skip, got %v", got)
 	}
 }
