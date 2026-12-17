@@ -169,7 +169,8 @@ export interface LBRoute {
   // tcp and udp: the gateway port they take
   listen_port?: number;
   match: { path_prefixes?: string[]; methods?: string[]; headers?: Record<string, string[]> };
-  backends: { address: string; weight?: number }[];
+  // backup: used only when every other backend is down
+  backends: { address: string; weight?: number; backup?: boolean }[];
   tls: string;
   options: {
     websockets?: boolean;
@@ -244,6 +245,7 @@ export interface BalancingPlan {
 export interface BackendState {
   address?: string;
   weight?: number;
+  backup?: boolean;
   state: "healthy" | "unhealthy" | "draining" | "not_checked" | "unknown";
   error?: string;
   takes_traffic: boolean | null;
@@ -272,6 +274,10 @@ export interface RouteState {
   kind: "http" | "tcp" | "udp";
   backends: BackendState[];
   traffic: RouteTraffic;
+  // Its backups take the traffic; null when that isn't known
+  on_backups: boolean | null;
+  // Why the load balancer can't use them
+  backups_unused?: string;
 }
 
 export interface RoutesState {

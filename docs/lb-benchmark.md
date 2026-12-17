@@ -152,6 +152,41 @@ a second with new connections:
 | The load balancer loading a config (an environment going from one replica to several, or back) | 0 to 4, at that instant |
 | Upgrading Docktrine (the gateway's load balancer restarts) | 40: about 0.2 s of refused connections |
 
+## Backups
+
+A custom route with two main backends (n1, n2) and a
+[backup](routes.md#backup-backends) (n3), measured on 2026-12-17 with
+`lb/bench/failover.sh backups` on the same setup as [Replicas](#replicas).
+Each backend is an nginx container on a node, reached by the node's own
+address and checked every 2 s; 4 clients open a new connection per request,
+as fast as they can. "Killed" is `docker kill`. Two runs:
+
+| | HTTP (HTTPS to the gateway) | | TCP | |
+| --- | --- | --- | --- | --- |
+| **Phase** | **Switch** | **Failed** | **Switch** | **Failed** |
+| Both main up, 15 s | | 0 | | 0 |
+| n1 killed: n2 takes all | at once | 0 | at once | 4 / 4 |
+| n2 killed too: the backup takes over | 0.33 / 0.32 s | 0 | 0.32 / 0.33 s | 4 / 4 |
+| n1 starts again: back from the backup | 2.6 / 2.3 s | 0 | 2.8 / 2.4 s | 0 |
+| n2 starts again: shared again | 2.6 / 2.2 s | 0 | 2.6 / 2.3 s | 0 |
+| **The whole run** | **486,883 / 484,474 requests** | **0** | **379,316 / 389,214 requests** | **8 / 8** |
+
+- **Switch** is from the command to the first answer by the backend that
+  takes over, the kill or start itself included. Going to the backup is the
+  250 ms before a failed connection is tried again; coming back is two good
+  checks.
+- **The slowest request** took 0.28 s over HTTP and 0.26 s over TCP: the ones
+  that met the dead backend.
+- **TCP's failures** are the connections open on a backend when it's killed,
+  one per client. The load balancer can't send those again. Over HTTP it can,
+  for GETs; a POST would have failed.
+- **Back sooner than 30 s after a failure,** a TCP route may stay on its
+  backups until the failed connections expire
+  ([routes.md](routes.md#health-and-traffic)). Here the outages were longer.
+- **Don't read the rates as capacity.** TCP did a third of its rate whenever
+  one main backend was left. The same route without a backup did too, so it
+  isn't the backups.
+
 ## Counting traffic
 
 What [measuring each route's traffic](routes.md#health-and-traffic) costs,
@@ -203,6 +238,7 @@ docker pull nginx:1.27-alpine && docker pull nginx:alpine
 lb/bench/failover.sh up                    # a gateway and three nodes, 2 minutes
 lb/bench/failover.sh run                   # 4 minutes
 KEEP=1 CLIENTS=16 lb/bench/failover.sh run
+lb/bench/failover.sh backups               # 5 minutes, see Backups
 lb/bench/failover.sh down
 ```
 

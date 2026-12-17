@@ -30,9 +30,19 @@ type phase struct {
 	P50      float64        `json:"p50_ms"`
 	P99      float64        `json:"p99_ms"`
 	Max      float64        `json:"max_ms"`
+	// With -by: who answered, and when in the phase
+	By map[string]*answers `json:"by,omitempty"`
 
 	start time.Time
 	lat   []time.Duration
+}
+
+// answers is what one backend answered in a phase, its first and last
+// answers in milliseconds since the phase began.
+type answers struct {
+	Requests int     `json:"requests"`
+	First    float64 `json:"first_ms"`
+	Last     float64 `json:"last_ms"`
 }
 
 // load sends GETs to a URL until stdin closes, from the failover drill
@@ -43,6 +53,7 @@ type phase struct {
 //	-connect A   dial A (host:port) whatever the URL's host resolves to
 //	-c N         clients, each one request at a time
 //	-q N         requests a second, all clients together (0: as fast as it goes)
+//	-by HEADER   count answers by this response header: which backend it was
 //	-keep        keep connections alive (default: a new one per request)
 func load(args []string) error {
 	fs := flag.NewFlagSet("load", flag.ExitOnError)
@@ -51,13 +62,14 @@ func load(args []string) error {
 	clients := fs.Int("c", 4, "clients")
 	rate := fs.Int("q", 0, "requests a second in total (0: as fast as it goes)")
 	keep := fs.Bool("keep", false, "keep connections alive")
+	by := fs.String("by", "", "response header that names the backend")
 	fs.Parse(args)
 	if *target == "" {
 		return fmt.Errorf("-url is required")
 	}
 
 	var mu sync.Mutex
-	cur := &phase{Name: "start", start: time.Now(), Errors: map[string]int{}}
+	cur := &phase{Name: "start", start: time.Now(), Errors: map[string]int{}, By: map[string]*answers{}}
 	ctx, stop := context.WithCancel(context.Background())
 	var wg sync.WaitGroup
 	for i := 0; i < *clients; i++ {
@@ -93,7 +105,7 @@ func load(args []string) error {
 					return
 				}
 				start := time.Now()
-				why := get(c, *target)
+				who, why := get(c, *target, *by)
 				took := time.Since(start)
 				mu.Lock()
 				cur.Requests++
@@ -101,6 +113,15 @@ func load(args []string) error {
 				if why != "" {
 					cur.Failed++
 					cur.Errors[why]++
+				} else if *by != "" {
+					at := ms(time.Since(cur.start))
+					a := cur.By[who]
+					if a == nil {
+						a = &answers{First: at}
+						cur.By[who] = a
+					}
+					a.Requests++
+					a.Last = at
 				}
 				mu.Unlock()
 				if why != "" {
@@ -113,7 +134,7 @@ func load(args []string) error {
 	next := func(name string) {
 		mu.Lock()
 		done := cur
-		cur = &phase{Name: name, start: time.Now(), Errors: map[string]int{}}
+		cur = &phase{Name: name, start: time.Now(), Errors: map[string]int{}, By: map[string]*answers{}}
 		mu.Unlock()
 		done.Seconds = time.Since(done.start).Seconds()
 		done.RPS = int(float64(done.Requests) / done.Seconds)
@@ -133,18 +154,18 @@ func load(args []string) error {
 	return nil
 }
 
-// get returns why a request failed, or "".
-func get(c *http.Client, target string) string {
+// get returns the answer's header by, and why a request failed, or "".
+func get(c *http.Client, target, by string) (who, why string) {
 	resp, err := c.Get(target)
 	if err == nil {
 		_, err = io.Copy(io.Discard, resp.Body)
 		resp.Body.Close()
 		if err == nil && resp.StatusCode != http.StatusOK {
-			return resp.Status
+			return "", resp.Status
 		}
 	}
 	if err == nil {
-		return ""
+		return resp.Header.Get(by), ""
 	}
 	var u *url.Error
 	if errors.As(err, &u) {
@@ -155,5 +176,5 @@ func get(c *http.Client, target string) string {
 	if i := strings.LastIndex(msg, "->"); i >= 0 {
 		msg = msg[i+2:]
 	}
-	return msg
+	return "", msg
 }

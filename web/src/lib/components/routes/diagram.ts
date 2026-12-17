@@ -4,7 +4,7 @@
 import type { BackendState, RouteTraffic } from "$lib/api";
 
 export type Level = "ok" | "warn" | "bad" | "none";
-export type Icon = "ok" | "failing" | "draining" | "lost" | "asleep" | "standby" | "waiting" | "unchecked" | "unknown" | "off";
+export type Icon = "ok" | "failing" | "draining" | "lost" | "asleep" | "standby" | "backup" | "waiting" | "unchecked" | "unknown" | "off";
 
 export interface Spot {
   key: string;
@@ -14,17 +14,27 @@ export interface Spot {
   level: Level;
   icon: Icon;
   status: string;
-  // New requests go there now, as the gateway says
-  takes: boolean;
+  // Used only when every main backend is down
+  backup: boolean;
+  // New requests go there now, as the gateway says; null when it can't tell
+  takes: boolean | null;
   // Its part of the route's traffic now, 0 to 1; null when that isn't known
   share: number | null;
   requests: number | null;
 }
-export interface Group { node: string; note: string; spots: Spot[] }
+export interface Group { key: string; node: string; backup: boolean; note: string; spots: Spot[] }
 
 // What a backend is doing, in a word. What the gateway sends it wins over
 // what we'd expect: with none healthy, it may try a failing one anyway.
 export function describe(b: BackendState): { level: Level; icon: Icon; status: string } {
+  if (b.backup) {
+    const is = describe({ ...b, backup: false });
+    if (b.takes_traffic) return { ...is, status: `backup in use, ${is.status}` };
+    // An older load balancer image can't use backups
+    if (is.icon === "unknown" && b.takes_traffic === false) return { ...is, status: "backup, not used" };
+    if (is.icon !== "standby") return { ...is, status: `backup, ${is.status}` };
+    return { ...is, icon: "backup", status: b.state === "healthy" ? "backup, healthy" : "backup, not checked" };
+  }
   const r = b.replica;
   if (!b.takes_traffic) {
     if (r?.node_status === "asleep") return { level: "none", icon: "asleep", status: "asleep" };
@@ -53,26 +63,27 @@ export function shares(backends: BackendState[]): (number | null)[] {
   });
 }
 
-// A route's backends by node. Replicas go by number, so a lost one (which
+// A route's backends by node, the backups apart and last. Replicas go by number, so a lost one (which
 // the API lists last) keeps its place; others keep the route's order, which
 // is also the order of failover.
 export function groups(backends: BackendState[]): Group[] {
   const part = shares(backends);
-  const order = backends.map((_, i) => i).sort((a, b) => (backends[a].replica?.ordinal ?? 0) - (backends[b].replica?.ordinal ?? 0) || a - b);
+  const order = backends.map((_, i) => i).sort((a, b) => Number(!!backends[a].backup) - Number(!!backends[b].backup) || (backends[a].replica?.ordinal ?? 0) - (backends[b].replica?.ordinal ?? 0) || a - b);
   const out: Group[] = [];
   const seen = new Map<string, number>();
   for (const i of order) {
     const b = backends[i];
     const node = b.node ?? "";
+    const backup = !!b.backup;
     let key = b.replica ? `r${b.replica.ordinal}@${node}` : (b.address ?? `b${i}`);
     const n = seen.get(key) ?? 0;
     seen.set(key, n + 1);
     if (n) key += `#${n}`;
     const ns = b.replica?.node_status;
-    let g = out.find((x) => x.node === node);
-    if (!g) out.push((g = { node, note: ns && ns !== "up" ? ns : "", spots: [] }));
+    let g = out.find((x) => x.node === node && x.backup === backup);
+    if (!g) out.push((g = { key: `${backup ? "backup" : "main"}@${node}`, node, backup, note: ns && ns !== "up" ? ns : "", spots: [] }));
     g.spots.push({
-      key, node, ...describe(b), takes: !!b.takes_traffic, share: part[i], requests: b.requests,
+      key, node, backup, ...describe(b), takes: b.takes_traffic, share: part[i], requests: b.requests,
       label: b.replica ? `Replica ${b.replica.ordinal}${b.replica.extra ? " (extra)" : ""}` : (b.address ?? "-"),
       sub: b.replica ? (b.address ?? "") : "",
     });

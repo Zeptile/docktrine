@@ -208,7 +208,7 @@ Change one only with the reason in the notes.
       every mix of up and down. The CLI, the API, MCP and the dashboard (in
       Chromium) agreed with who answered, apart from the lag above.
 
-- [ ] **4. Backups on the Routes page, and the whole thing for real.**
+- [x] **4. Backups on the Routes page, and the whole thing for real.**
   - Mark a backend as a backup in the add and edit form and in the Load
     balancing section. Choices that don't go together explain why before
     saving. Editing anything else on the route keeps its backups.
@@ -224,6 +224,35 @@ Change one only with the reason in the notes.
   - In `load-balancer.md`, change "not built" to what was built.
   - Start: `web/src/lib/components/routes/` (`RouteForm`,
     `BalancingSection`, `RouteView`, `diagram.ts`), `web/src/lib/api.ts`.
+  - **Notes:**
+    - **Forms:** the route form has a second field, **Backup backends**;
+      Load balancing has a box per backend. `backupProblem` in
+      `routes/util.ts` copies the rules of `validateBackups` (Go): change
+      both. With a problem, Check is disabled and the reason is shown. If the
+      form's two fields are untouched, the saved order is sent back as it was.
+    - **Diagrams:** backups are a group of their own, last, with dashed boxes
+      and dotted lines; `groups` now keys by node and tier, so one node can
+      have two. `Spot.takes` can be `null` (TCP without `health`): drawn solid,
+      not "gets nothing". The diagram of all routes says "backup for N" on a
+      node.
+    - **`health` in `util.ts`** counts main backends only: "on its backups"
+      and "2/2 healthy, backup down" are warnings, so they're "with problems"
+      in the list. Also, for any route: with only passive checks, one failed
+      backend of two reads "1/2 failing", not a red "0/2 healthy".
+    - **Drill:** `lb/bench/failover.sh backups`, new, and `bench load -by
+      HEADER` says who answered when. Results in
+      [lb-benchmark.md](../lb-benchmark.md#backups): 0.3 s to the backup, 2 to
+      3 s back, no HTTP request failed, 8 TCP connections per run did.
+    - **Trap:** a custom route can't reach a container's published port at a
+      node's WireGuard address: the node's firewall lets in only its ingress
+      and SSH. The drill uses the nodes' own addresses. Other examples in
+      `docs/routes.md` still use `10.88.0.x` as backends; worth a look.
+    - **Seen, not fixed:** on a route a few minutes old, the line of the
+      Traffic chart runs past "Now" and out of its box (`TrafficChart`).
+    - **Tested** in Chromium against that gateway, in both themes at 375,
+      768, 1280 and 1920 px, stopping and starting the real backends through
+      six states, HTTP and TCP. The old image's message and backends on named
+      nodes were tested with made-up answers of `/routes/state`.
 
 - [ ] **5. Even spacing in the header.** The icons look scattered, and they
   move when the page changes.

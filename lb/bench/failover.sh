@@ -5,6 +5,7 @@
 #
 #   lb/bench/failover.sh up              # install the gateway, join n1-n3
 #   lb/bench/failover.sh run             # the drill, about 4 minutes
+#   lb/bench/failover.sh backups         # a route with a backup, 5 minutes
 #   lb/bench/failover.sh down            # remove everything it made
 #   lb/bench/failover.sh api GET /apps   # call the gateway's API
 #
@@ -169,6 +170,73 @@ run() {
 		{ printf 'phase\tseconds\trequests\trps\tfailed\tp50\tp99\tmax\n'; cat; } | column -t -s "$(printf '\t')"
 }
 
+# One container of our own on each node, that says which it is
+backends() {
+	local n
+	for n in n1 n2 n3; do
+		on $n docker rm -f drill-backend >/dev/null 2>&1 || true
+		on $n docker run -d --name drill-backend -p 18080:80 "$v1" sh -c \
+			"grep -q X-Backend /etc/nginx/conf.d/default.conf || sed -i 's|location / {|add_header X-Backend $n; location / {|' /etc/nginx/conf.d/default.conf; exec nginx -g 'daemon off;'" >/dev/null
+	done
+}
+
+# By the nodes' own addresses: over WireGuard only their ingress is open
+address() { echo "172.31.97.2${1#n}:18080"; }
+
+all_up() { # all_up ROUTE: its three backends are healthy
+	[ "$(api GET /routes/state | jq --arg n "$1" '[.routes[] | select(.name == $n) | .backends[] | select(.state == "healthy")] | length')" = 3 ]
+}
+
+# save_route JSON: create the route, or replace the one with its name
+save_route() {
+	local id
+	id="$(api GET /routes | jq --argjson r "$1" '.[] | select(.name == $r.name) | .id')"
+	if [ -n "$id" ]; then api PUT "/routes/$id" "$1"; else api POST /routes "$1"; fi >/dev/null
+}
+
+# backups: custom routes with n1 and n2 as main backends and n3 as the
+# backup, HTTP then TCP, while the main ones are killed and started again
+backups() {
+	mkdir -p "$out"
+	local tool="$out/load-tool" cert b
+	(cd "$root" && go build -o "$tool" ./lb/bench)
+	say "A backend on each node"
+	backends
+	cert="$(api GET /lb/certificates | jq '.uploaded[0].id')"
+	b="$(jq -n --arg a "$(address n1)" --arg b "$(address n2)" --arg c "$(address n3)" \
+		'[{address: $a}, {address: $b}, {address: $c, backup: true}]')"
+	save_route "$(jq -n --argjson b "$b" --arg t "certificate:$cert" '{name: "drill-backup", kind: "http", enabled: true,
+		hostnames: ["backup.drill.test"], tls: $t, backends: $b, options: {health: {path: "/"}}}')"
+	save_route "$(jq -n --argjson b "$b" '{name: "drill-backup-tcp", kind: "tcp", enabled: true, listen_port: 18081,
+		tls: "none", backends: $b, options: {health: {}}}')"
+	until_ok 30 all_up drill-backup
+	until_ok 30 all_up drill-backup-tcp
+	backups_under_load http -url https://backup.drill.test/ -connect $gw:443
+	backups_under_load tcp -url http://$gw:18081/
+	rm -f "$tool"
+}
+
+backups_under_load() { # backups_under_load NAME LOAD_ARGS...
+	local res="$out/backups-$1.jsonl" errs="$out/backups-$1-errors.log"
+	say "Over $1"
+	coproc LOAD { exec taskset -c "${CLIENT_CPUS:-8-9}" "$out/load-tool" load "${@:2}" -by X-Backend \
+		-c "${CLIENTS:-4}" -q "${RATE:-0}" ${KEEP:+-keep} >"$res" 2>"$errs"; }
+	local to=${LOAD[1]} pid=$LOAD_PID
+	phase() { say "$1"; echo "$1" >&"$to"; }
+	sleep 3
+	phase "both main up"; sleep 15
+	phase "n1 killed"; on n1 docker kill drill-backend >/dev/null; sleep 15
+	phase "n2 killed too"; on n2 docker kill drill-backend >/dev/null; sleep 40
+	phase "n1 starts again"; on n1 docker start drill-backend >/dev/null; sleep 40
+	phase "n2 starts again"; on n2 docker start drill-backend >/dev/null; sleep 40
+	eval "exec $to>&-"
+	wait "$pid"
+	say "Results ($res; every failure in $errs). Who answered: requests, first to last, in ms since the phase began"
+	jq -r 'select(.phase != "start") | [.phase, (.seconds | round), .requests, .failed, .p99_ms, .max_ms,
+		(.by // {} | to_entries | map("\(.key) \(.value.requests) (\(.value.first_ms | round)-\(.value.last_ms | round))") | join(", "))] | @tsv' "$res" |
+		{ printf 'phase\tseconds\trequests\tfailed\tp99\tmax\tanswered\n'; cat; } | column -t -s "$(printf '\t')"
+}
+
 down() {
 	docker rm -f $p-gw $p-n1 $p-n2 $p-n3 >/dev/null 2>&1 || true
 	docker volume rm $p-gw $p-n1 $p-n2 $p-n3 >/dev/null 2>&1 || true
@@ -176,7 +244,7 @@ down() {
 }
 
 case "${1:-}" in
-up | run | down) "$1" ;;
+up | run | backups | down) "$1" ;;
 api) api "${@:2}" ;;
 *) sed -n '2,/^set -/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 1 ;;
 esac

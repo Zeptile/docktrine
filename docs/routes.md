@@ -30,7 +30,8 @@ backends and their health, traffic over 1 hour to 30 days, TLS, its
 settings, and **Load balancing**. There, an app's route has its replicas
 (scaled as `docktrine scale` does) and its balancing (as
 `docktrine routes balance` does, below); a custom route has its backends'
-weights, policy, sticky sessions, health check and retries. Both are
+weights, [backups](#backup-backends), policy, sticky sessions, health check
+and retries. Both are
 checked with a dry run before they're saved.
 
 People without `routes.manage` see their apps' routes only, without the
@@ -149,8 +150,8 @@ traffic as usual:
 {
   "hostnames": ["app.example.com"],
   "backends": [
-    {"address": "10.88.0.16:80"},
-    {"address": "10.88.0.17:80"},
+    {"address": "192.168.1.16:80"},
+    {"address": "192.168.1.17:80"},
     {"address": "192.168.1.20:80", "backup": true}
   ],
   "options": {"health": {"path": "/healthz"}}
@@ -162,8 +163,13 @@ Send it to `POST /api/routes` (`PUT /api/routes/<id>` to replace a route), with
 `docktrine routes add --file`. Or with flags, `--backup` being repeatable:
 
 ```sh
-docktrine routes add --host app.example.com --backend 10.88.0.16:80 --backend 10.88.0.17:80 --backup 192.168.1.20:80 --health /healthz
+docktrine routes add --host app.example.com --backend 192.168.1.16:80 --backend 192.168.1.17:80 --backup 192.168.1.20:80 --health /healthz
 ```
+
+On the Routes page, **Backup backends** in a route's form takes them, and
+**Load balancing** in its view has a box to tick on each backend; both say
+which choices don't go together before you save. The view draws backups in
+dashed boxes of their own, and says when the route is running on them.
 
 `docktrine routes` and `docktrine routes status` mark them `(backup)`, and the
 status says when the route is running on them, as does the
@@ -173,6 +179,9 @@ status says when the route is running on them, as does the
   as up: visitors get the same answer as without backups.
 - **Back by itself.** New requests return to a main backend once it's healthy
   again. Open connections stay where they are.
+- **Fast with `health`.** With checks every 2 s, the backup answered 0.3 s
+  after the last main backend was killed, and a main one took over again 2 to
+  3 s after it started ([measured](lb-benchmark.md#backups)).
 - **Set `health`.** A backup turns on passive checks and retries like the
   options above, but without `health` it only takes over once requests to the
   main backends have failed; the answer to a save says so.
@@ -183,8 +192,7 @@ status says when the route is running on them, as does the
   WireGuard network needs `network.route`.
 - **Older clients drop it.** `PUT` replaces the whole route, so a client that
   doesn't know `backup` (an older `docktrine`, a script) sends the route back
-  without it, and the backup becomes a main backend. For now that includes
-  editing the route or its load balancing on the Routes page.
+  without it, and the backup becomes a main backend.
 - **Older load balancer images can't use backups.** Until the image is updated
   to Docktrine's version, the route runs on its main backends only. The answer
   to a save says so, and so does `backups_unused` in `GET /api/routes/state`.

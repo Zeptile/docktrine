@@ -6,6 +6,7 @@
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
   import Button from "../ui/Button.svelte";
+  import Alert from "../ui/Alert.svelte";
   import StatusBadge from "../ui/StatusBadge.svelte";
   import { Pencil, Trash2, Power, ArrowLeft } from "lucide-svelte";
   import RouteDiagram from "./RouteDiagram.svelte";
@@ -102,6 +103,8 @@
   let served = $derived(certs ? (route.hostnames ?? []).map((host) => ({ host, c: certs!.served.find((s) => s.hostname === host) })) : []);
 </script>
 
+{#snippet backupTag()}<span class="ml-2 inline-block rounded border border-dashed border-muted-foreground/60 px-1.5 text-[11px] text-muted-foreground" title="Used only when every main backend is down">backup</span>{/snippet}
+
 <a href="#/routes" class="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft class="size-4" /> Routes</a>
 
 <header class="mt-3 mb-6 flex flex-wrap items-start justify-between gap-4">
@@ -165,6 +168,13 @@
   </div>
 </div>
 
+{#if route.enabled && live?.on_backups}
+  <Alert kind="warning" class="mt-4"><span data-testid="on-backups"><strong>Running on its backups.</strong> Every main backend is down. New {isL4(route) ? "connections" : "requests"} go back to a main one once it's healthy again.</span></Alert>
+{/if}
+{#if live?.backups_unused}
+  <Alert kind="warning" class="mt-4"><span data-testid="backups-unused"><strong>Its backups aren't used:</strong> {live.backups_unused}.</span></Alert>
+{/if}
+
 <RouteDiagram {route} {live} {stateError} {tlsText} />
 
 <section class="mt-8" aria-labelledby="backends-title">
@@ -190,7 +200,7 @@
             {#each live.backends as b, i (b.address ?? `r${b.replica?.ordinal}-${i}`)}
               <tr class="border-b last:border-0" data-testid="backend-row">
                 <td class="px-4 py-2">
-                  <span class="font-mono whitespace-nowrap">{b.address ?? "-"}</span>{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}
+                  <span class="font-mono whitespace-nowrap">{b.address ?? "-"}</span>{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}{#if b.backup}{@render backupTag()}{/if}
                   {#if b.replica || b.node}<span class="block text-[12px] text-muted-foreground">{#if b.replica}replica {b.replica.ordinal}{#if b.replica.extra} (extra){/if}{/if}{#if b.node}{" "}on {b.node}{/if}{#if b.replica && b.replica.state !== "running"}, {b.replica.lost ? "lost" : b.replica.node_status === "asleep" ? "asleep" : b.replica.state}{/if}</span>{/if}
                 </td>
                 <td class="px-3 py-2 whitespace-nowrap">
@@ -206,7 +216,7 @@
           {:else}
             {#each route.backends as b}
               <tr class="border-b last:border-0" data-testid="backend-row">
-                <td class="px-4 py-2 font-mono whitespace-nowrap">{b.address}{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}</td>
+                <td class="px-4 py-2 whitespace-nowrap"><span class="font-mono">{b.address}</span>{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}{#if b.backup}{@render backupTag()}{/if}</td>
                 <td class="px-3 py-2 text-muted-foreground" colspan={isL4(route) ? 4 : 5}>{route.enabled ? "unknown" : "off"}</td>
               </tr>
             {/each}
