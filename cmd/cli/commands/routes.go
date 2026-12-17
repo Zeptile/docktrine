@@ -283,14 +283,9 @@ func undoMsysRoute() error {
 	if routeAdd.health, err = msysURLPath("--health", routeAdd.health); err != nil {
 		return err
 	}
-	for _, f := range []struct {
-		name   string
-		values []string
-	}{{"--path", routeAdd.paths}, {"--allow", routeAdd.allow}, {"--deny", routeAdd.deny}} {
-		for i := range f.values {
-			if f.values[i], err = msysURLPath(f.name, f.values[i]); err != nil {
-				return err
-			}
+	for i := range routeAdd.paths {
+		if routeAdd.paths[i], err = msysURLPath("--path", routeAdd.paths[i]); err != nil {
+			return err
 		}
 	}
 	return nil

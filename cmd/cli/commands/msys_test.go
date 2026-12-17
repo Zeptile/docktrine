@@ -30,7 +30,6 @@ func TestUndoMsys(t *testing.T) {
 		{git + "/usr/bin/sh", "/usr/bin/sh", false},
 		{"C:/data", "C:/data", false},
 		{`C:\Program Files\Git\a;C:\Program Files\Git\b`, `C:\Program Files\Git\a;C:\Program Files\Git\b`, false},
-		{`fd00;C:\Program Files\Git\8`, `fd00;C:\Program Files\Git\8`, false},
 	} {
 		setMsysRoot(t, git)
 		if got, ok := undoMsys(c.arrived); got != c.original || ok != c.ok {

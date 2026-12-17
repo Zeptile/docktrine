@@ -52,8 +52,7 @@ func undoMsys(value string) (original string, ok bool) {
 
 const msysHint = "Git Bash changes arguments that look like paths. Put MSYS_NO_PATHCONV=1 before the command: MSYS_NO_PATHCONV=1 docktrine ..."
 
-// msysURLPath undoes it for a flag that takes a URL path or an address
-// range.
+// msysURLPath undoes it for a flag that takes a URL path.
 func msysURLPath(flag, value string) (string, error) {
 	original, ok := undoMsys(value)
 	if !ok && !strings.HasPrefix(original, "/") {

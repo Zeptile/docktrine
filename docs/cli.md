@@ -56,8 +56,7 @@ Building images needs Docker Desktop.
 
 Git Bash rewrites arguments that look like Unix paths before a program sees
 them: `/healthz` arrives as `C:/Program Files/Git/healthz`. The CLI undoes that
-for `routes add --health`, `--path`, `--allow` and `--deny`, and for the values
-in `secrets set`. When it can't tell what you typed, as with `/c/data` or
+for `routes add --health` and `--path`, and for the values in `secrets set`. When it can't tell what you typed, as with `/c/data` or
 `/bin/sh`, it stops and changes nothing. Then turn the rewriting off for that
 command:
 

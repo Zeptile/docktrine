@@ -12,19 +12,23 @@ class Handler(BaseHTTPRequestHandler):
     def log_message(self, *args):
         pass
 
-    def record(self):
+    def record(self, status=200):
         body = self.rfile.read(int(self.headers.get("Content-Length") or 0))
         with open(sys.argv[1], "ab") as f:
             f.write(body + b"\n")
-        self.reply()
+        self.reply(status)
 
-    do_POST = do_PUT = record
+    do_PUT = record
 
-    def reply(self):
-        self.send_response(200)
+    # Routes: an error is enough, once the request is written down
+    def do_POST(self):
+        self.record(400)
+
+    def reply(self, status=200):
+        self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.end_headers()
-        self.wfile.write(b'{"message": "ok"}')
+        self.wfile.write(b'{"message": "ok", "error": "only a test"}')
 
     def do_GET(self):
         if "/logs" not in self.path:

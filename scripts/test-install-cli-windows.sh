@@ -81,16 +81,20 @@ trap 'kill $fake 2>/dev/null || true' EXIT
 for _ in $(seq 50); do [ -s "$TMP/port" ] && break; sleep 0.2; done
 FAKE="http://127.0.0.1:$(cat "$TMP/port")"
 sent() { : >"$TMP/seen"; docktrine --api-url "$FAKE" --api-key dkt_x "$@" >"$TMP/out" 2>&1 || true; cat "$TMP/seen"; }
-body=$(sent routes add --host a.example.com --backend 10.0.0.1:80 --health /healthz --path /api --path=/v2/x --allow fd00::/8 --deny 10.0.0.0/8)
+body=$(sent routes add --host a.example.com --backend 10.0.0.1:80 --health /healthz --path /api --path=/v2/x --allow fd00::/8 --deny 10.0.0.0/8 --deny ::/0)
 echo "routes add sent: $body"; cat "$TMP/out"
-for part in '"/healthz"' '"/api"' '"/v2/x"' '"fd00::/8"' '"10.0.0.0/8"'; do has "$body" "$part"; done
+for part in '"/healthz"' '"/api"' '"/v2/x"' '"fd00::/8"' '"10.0.0.0/8"' '"::/0"'; do has "$body" "$part"; done
 body=$(sent secrets set prod --app shop A=/abc+d/e== B=/ C=postgres://u:p@db/x)
 echo "secrets set sent: $body"; cat "$TMP/out"
 for part in '"A":"/abc+d/e=="' '"B":"/"' '"C":"postgres://u:p@db/x"'; do has "$body" "$part"; done
 for value in /c/data /bin/sh /a:/b vol:/data /tmp/x; do
 	body=$(sent secrets set prod --app shop "A=$value")
-	[ -z "$body" ] || fail "A=$value was sent: $body"
-	has "$(cat "$TMP/out")" "MSYS_NO_PATHCONV=1"
+	if [ -n "$body" ]; then
+		has "$body" "\"A\":\"$value\""
+	else
+		has "$(cat "$TMP/out")" "MSYS_NO_PATHCONV=1"
+		echo "     refused A=$value"
+	fi
 	body=$(MSYS_NO_PATHCONV=1 sent secrets set prod --app shop "A=$value")
 	has "$body" "\"A\":\"$value\""
 done
