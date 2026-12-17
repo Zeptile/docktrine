@@ -1,7 +1,6 @@
 <script lang="ts">
   // One route (#/routes/<id>): where it listens, its backends and their
   // health, its traffic over time, TLS, load balancing and other settings.
-  // Step 5 of the polish puts the traffic diagram here.
   import { api, ApiError, type LBRoute, type LBStatus, type LBCertificates, type RouteState } from "$lib/api";
   import { timeAgo } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
@@ -9,6 +8,7 @@
   import Button from "../ui/Button.svelte";
   import StatusBadge from "../ui/StatusBadge.svelte";
   import { Pencil, Trash2, Power, ArrowLeft } from "lucide-svelte";
+  import RouteDiagram from "./RouteDiagram.svelte";
   import TrafficChart from "./TrafficChart.svelte";
   import BalancingSection from "./BalancingSection.svelte";
   import RouteForm from "./RouteForm.svelte";
@@ -165,7 +165,8 @@
   </div>
 </div>
 
-<!-- Step 5's diagram goes here -->
+<RouteDiagram {route} {live} {stateError} {tlsText} />
+
 <section class="mt-8" aria-labelledby="backends-title">
   <h2 class="section-title mb-3" id="backends-title">Backends</h2>
   {#if route.options.redirect}

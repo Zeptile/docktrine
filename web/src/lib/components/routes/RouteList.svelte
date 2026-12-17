@@ -5,6 +5,7 @@
   import type { LBRoute, LBStatus, LBCertificates, RoutesState, RouteSparklines, RouteState } from "$lib/api";
   import StatusBadge from "../ui/StatusBadge.svelte";
   import Spark from "../dashboard/Spark.svelte";
+  import RoutesDiagram from "./RoutesDiagram.svelte";
   import TestURL from "./TestURL.svelte";
   import { Search, X, ChevronLeft, ChevronRight } from "lucide-svelte";
   import { sourceLabel, targets, to, policy, portState, portLabel, certSummary, health, manyErrors, errorRate, levelClass, count, isL4 } from "./util";
@@ -84,7 +85,7 @@
     routes
       .map((r): Row => {
         const st = byId.get(r.id);
-        const text = [r.name, r.app ? `${r.app}/${r.env}` : "", ...(r.hostnames ?? []), ...targets(r), ...r.backends.map((b) => b.address), r.listen_port ? String(r.listen_port) : ""]
+        const text = [r.name, r.app ? `${r.app}/${r.env}` : "", ...(r.hostnames ?? []), ...targets(r), ...r.backends.map((b) => b.address), r.listen_port ? String(r.listen_port) : "", ...(st?.backends ?? []).map((b) => b.node ?? "")]
           .join(" ")
           .toLowerCase();
         return { r, st, problems: problems(r, st), text };
@@ -131,7 +132,7 @@
   <div class="flex flex-wrap items-center gap-2 mb-3" bind:this={listTop} role="search" aria-label="Routes">
     <div class="relative grow basis-64 max-w-md">
       <Search class="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
-      <input type="search" bind:value={q} oninput={onSearch} class="input h-9 pl-9" placeholder="Search names, hostnames, backends, ports" aria-label="Search routes" autocomplete="off" spellcheck="false" />
+      <input type="search" bind:value={q} oninput={onSearch} class="input h-9 pl-9" placeholder="Search names, hostnames, nodes, ports" aria-label="Search routes" autocomplete="off" spellcheck="false" />
     </div>
     <select class={selectClass} aria-label="Filter by source" value={source} onchange={(e) => (location.hash = hrefWith({ source: e.currentTarget.value }))}>
       <option value="">Any source</option>
@@ -157,6 +158,10 @@
     {/if}
   </div>
   <p class="sr-only" aria-live="polite">{shown.length} route{shown.length === 1 ? "" : "s"}{filtered ? " match" : ""}</p>
+
+  {#if shown.length}
+    <RoutesDiagram rows={shown} {live} filter={[q.trim(), source, kind, stateF].join("|")} nodeHref={(n) => hrefWith({ q: n })} />
+  {/if}
 
   {#if shown.length === 0}
     <p class="text-sm text-muted-foreground py-6">No routes match. <a href="#/routes" class="text-link hover:underline">Show them all</a></p>

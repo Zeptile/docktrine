@@ -290,7 +290,7 @@ changed, decisions it made, traps it hit.
     `routes.manage`. Migrate from NPM and certificate upload weren't
     changed (upload moved as is) and weren't driven.
 
-- [ ] **5. The traffic diagram.** A live picture of where requests go.
+- [x] **5. The traffic diagram.** A live picture of where requests go.
   - **One route** (its view from step 4): visitor → gateway (TLS, port) →
     route (rules, policy) → replicas or backends, grouped by node, → app.
     Health by colour and by icon or text, the share of traffic by line
@@ -313,6 +313,38 @@ changed, decisions it made, traps it hit.
   - Test with made-up states for each case above, then for real with
     `lb/bench/failover.sh up`: kill a replica's node under load and watch the
     diagram follow. `down` when finished.
+
+  Notes:
+  - **Files**, in `components/routes/`: `diagram.ts` (what each backend is
+    doing, shares, which routes to show, coordinates; no drawing),
+    `RouteDiagram` (one route), `RoutesDiagram` (all, on top of the list),
+    `FlowLines` (the SVG lines and dots) and `SpotIcon`. The lines are SVG;
+    the boxes are HTML at the same coordinates, for ellipses, links and focus.
+  - **`npm test`** in `web/` is new, and runs in CI: Node's own runner on
+    `*.test.ts`, no library. A tested module may only import types from
+    `$lib`, since Node doesn't know that path.
+  - **Shares** are split among the backends with `takes_traffic`, because the
+    5-minute counts still include one that just failed. A backend that comes
+    back therefore shows a small share that grows for 5 minutes.
+  - **Nothing jumps:** all routes keep their slot between polls (`pick`), so
+    one that breaks while drawn turns red where it is; one that wasn't drawn
+    takes the quietest one's slot. Changing the filters sorts again. A lost
+    replica keeps its place by its number.
+  - `/routes/state` failing three times in a row now drops the old answer, so
+    health reads "unknown" instead of looking live (`Routes.svelte`).
+  - The list's search also finds node names, for "Show only its routes".
+  - Backup backends don't exist (step 3), so only standbys are drawn.
+  - Below 900 px (one route) or 720 px (all) it stacks top to bottom.
+  - **Tested:** 88 browser checks with made-up states against a local API:
+    every state, both themes at 375, 768, 1280 and 1920 px, 0, 5 and 200
+    routes, hidden tab, reduced motion, keyboard. Then on the failover bed at
+    60 requests a second with n2 killed: "failing" and 0% within 5 s, the
+    others at 50% each, "lost" after about 2 minutes, healthy again once the
+    node was back, and no box moved.
+  - **Traps:** right after a node returns, the API can still say `lost` for a
+    replica that's healthy and takes traffic; the diagram believes the
+    traffic. In Playwright a flat SVG line is never "visible": wait for
+    `state: "attached"`.
 
 - [ ] **6. Load balancer cards on the dashboard.** In the draggable grid,
   looking like the cards already there.
