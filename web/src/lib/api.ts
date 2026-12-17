@@ -1027,11 +1027,28 @@ export interface DashboardServer {
 
 export interface Attention {
   severity: "failed" | "warning";
-  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in";
+  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors";
   subject: string;
   title: string;
   detail: string;
   link: string;
+}
+
+// The load balancer at a glance; null is "not known" or "not measured"
+export interface DashboardLB {
+  mode: "live" | "paused" | "reverted" | "safe";
+  in_sync: boolean;
+  error?: string;
+  routes: number;
+  backends: { healthy: number; checked: number; not_checked: number } | null;
+  short: { route_id: number; app: string; environment: string; serving: number; wanted: number }[] | null;
+  next_certificate: { hostname: string; expires_at: string; expiring: boolean } | null;
+  missing_certificates: number;
+  traffic: {
+    hours: TrafficPoint[];
+    total: TrafficPoint;
+    busiest: { id: number; name: string; requests: number; errors_5xx: number }[];
+  };
 }
 
 export interface Dashboard {
@@ -1062,6 +1079,8 @@ export interface Dashboard {
     bad_sign_ins: number;
     bad_sign_in_sources: { ip: string; count: number; usernames: string[]; last: string }[];
   };
+  // Left out while the load balancer is off
+  load_balancer?: DashboardLB;
 }
 
 export interface RegistryPush {

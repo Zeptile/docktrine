@@ -77,7 +77,7 @@ func TestAccessDayAndAttention(t *testing.T) {
 	}
 	envs := []database.Environment{{ID: 1, App: "shop", Name: "prod", CurrentDeploymentID: &current}}
 	latest := map[int64]*database.Deployment{1: {ID: 418, Status: database.DeploymentFailed, Message: "web is unhealthy."}}
-	got := attention(d, envs, latest, now)
+	got := attention(d, envs, latest, nil, now)
 	var lines []string
 	for _, it := range got {
 		lines = append(lines, it.Severity+" "+it.Subject+" "+it.Title)

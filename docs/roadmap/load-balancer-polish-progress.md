@@ -346,7 +346,7 @@ changed, decisions it made, traps it hit.
     traffic. In Playwright a flat SVG line is never "visible": wait for
     `state: "attached"`.
 
-- [ ] **6. Load balancer cards on the dashboard.** In the draggable grid,
+- [x] **6. Load balancer cards on the dashboard.** In the draggable grid,
   looking like the cards already there.
   - **Traffic:** requests over 24 hours with errors marked, the error rate
     and p95, and the busiest routes.
@@ -366,6 +366,33 @@ changed, decisions it made, traps it hit.
   - Update `docs/dashboard.md`.
   - Start: `web/src/lib/components/Dashboard.svelte`,
     `web/src/lib/components/dashboard/`, `cmd/api/handlers/dashboard.go`.
+
+  Notes:
+  - **Files:** `cmd/api/handlers/dashboardlb.go` (the data and the attention
+    rules), `dashboard/TrafficCard.svelte` and `BalancerCard.svelte`. All of
+    it comes with `GET /api/dashboard` as `load_balancer`, left out when off,
+    so `dashboard.view` is enough to see it.
+  - **Attention:** one item per route. Many errors is 5 or more 5xx and 5% in
+    5 minutes, as `manyErrors` in `util.ts` (change both together); 50% is
+    "failed". Failing backends are left out when `replica-down` or
+    `replicas-short` is open for the app, during a deploy, and for extra
+    replicas on intermittent nodes. Errors are left out only when the alert
+    says no replica is left.
+  - The headline used to say "Everything is running." with alerts open. It
+    now says how many are open when there's no item to name.
+  - "Backends healthy out of all" counts those something checks, with "N more
+    not checked" under it.
+  - **Layouts:** still `layout.v3`. Cards a saved layout doesn't know go
+    below it. Hidden cards now keep their place when others are moved;
+    before, Registry went to the bottom. In `DEFAULT`, `y` is only an order,
+    while a saved one is in rows: don't mix them.
+  - **Tested:** the Go side with a fake gateway (off, unreachable, one
+    backend down). The cards in a browser with made-up `/api/dashboard`
+    answers on a local API: 80 checks over both themes, 375 to 1920 px, every
+    state, links, a layout saved before this step, drag, resize, reload and
+    reset. Not run against a real gateway.
+  - **Trap:** Back to `#/` shows Apps, not the dashboard (from before this
+    step): test with `#/dashboard`.
 
 - [ ] **7. `docktrine login`.** No more environment variables in shell files.
   - `docktrine login [url]` asks for an API key without showing it (with a
