@@ -5,6 +5,57 @@ where it belongs. It replaces Nginx Proxy Manager one hostname at a time.
 Moving an existing install over: [migrating.md](migrating.md). The design is
 in [roadmap/load-balancer.md](roadmap/load-balancer.md).
 
+## The Routes page
+
+The load balancer's state is a line at the top: live, paused, reverted or
+safe mode, and whether it runs what the routes say. It grows, with
+**Resume**, only when something is wrong. Below it are four tabs, each with
+its own address:
+
+- **Routes** (`#/routes`): test a URL, then every route, problems first
+  (backends down, a port that won't open, a missing or expiring
+  certificate, many 5xx errors). Search names, hostnames, backends and
+  ports, filter by source, kind and state; the search, filters and page are
+  in the address, so Back and shared links keep them. Each row has its
+  health, the last day's traffic as a sparkline, its balancing and its
+  certificate.
+- **Certificates** (`#/routes/certificates`): what each hostname is served,
+  missing and soonest to expire first, and uploaded certificates.
+- **History** (`#/routes/history`): the configs loaded, 20 to a page.
+- **Settings** (`#/routes/settings`): the certificate authority, the DNS
+  provider and the ports apps may take.
+
+A route opens its own view (`#/routes/<id>`): where it listens, its
+backends and their health, traffic over 1 hour to 30 days, TLS, its
+settings, and **Load balancing**. There, an app's route has its replicas
+(scaled as `docktrine scale` does) and its balancing (as
+`docktrine routes balance` does, below); a custom route has its backends'
+weights, policy, sticky sessions, health check and retries. Both are
+checked with a dry run before they're saved.
+
+People without `routes.manage` see their apps' routes only, without the
+tabs, and can change an app's balancing where they may deploy.
+
+### Where requests go
+
+A diagram on top of the list draws the gateway, the routes and the nodes
+behind them. It follows the search and the filters. Only 8 routes get a box
+of their own (6 on a phone): broken ones first, then the busiest; the rest
+share one. Point at a route or a node to see its path, click a route to open
+it, or a node to see what it serves. It can be folded away, and stays so in
+that browser.
+
+A route's own page draws its path from the visitor to each backend, by node:
+
+- **Thickness** is the share of the traffic, **moving dots** are measured
+  traffic. With none, or when it isn't measured, they stand still; with your
+  system's "reduce motion" they never move.
+- **Dashed** gets nothing new now: failing, lost, asleep, draining, or
+  standing by with `balance: first`. The icon and the word say which.
+- Shares cover the last 5 minutes, among the backends that take traffic now.
+  One that stops getting traffic drops to 0% at the next reading; one that
+  comes back climbs to its full share over 5 minutes.
+
 ## Kinds of route
 
 - **App routes** (`generated`) come from deploys: an environment's
@@ -87,6 +138,53 @@ failed requests are 30 s old.
 docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 10.88.0.17:80 --health /healthz --sticky cookie
 docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
 ```
+
+## Health and traffic
+
+`docktrine routes status [id|name]` shows every enabled route's backends and
+its traffic over the last 5 minutes. `GET /api/routes/state` (MCP
+`routes_state`) is the same as JSON, light enough to poll every few seconds.
+You see the routes you can see in the list.
+
+Each backend has a `state`:
+
+| State | Means |
+| --- | --- |
+| `healthy` | It passes its checks: a replica's, or the route's `health` |
+| `unhealthy` | It fails them. Without `health`, requests to it just failed (passive checks) |
+| `draining` | A replica about to stop: no new requests, the ones in flight finish |
+| `not_checked` | Nothing checks it, so nobody knows: routes without `health`, an app with one replica, and all UDP routes |
+| `unknown` | The load balancer can't be asked, or hasn't loaded or checked it yet |
+
+Next to it: `takes_traffic` (whether new requests go there now; with
+`balance: first`, only the first healthy one), `in_flight` (to its address,
+from every route that has it), the requests it answered, its node and its
+replica. A replica the load balancer sends nothing to (starting, lost) is
+listed without an `address`.
+
+`traffic` has the route's `requests`, `errors_4xx`, `errors_5xx`, `p50_ms` and
+`p95_ms`, over `seconds` (300, less just after Docktrine started). Latency is
+the time to the first byte, so long downloads and WebSockets don't count as
+slow. It's estimated from buckets, the way Prometheus does it. **What isn't
+measured is `null`, never 0**, and `why` says why:
+
+- **TCP and UDP routes** only have `connections` (for UDP, sessions). Errors
+  and latency aren't measured. `in_flight` starts again at 0 when a config
+  loads, and nothing is measured when two TCP or UDP routes share a backend.
+- **Hostnames with no route** aren't counted, nor is what passes through to
+  NPM during the migration.
+
+`GET /api/routes/<id>/traffic?hours=24` (MCP `route_traffic`) is one route's
+history, kept for 30 days: a point every 5 minutes up to a day back, every
+hour up to a week, else every 4 hours, and a `total`. A time when the load
+balancer wasn't measured (Docktrine was down, say) has no point; a quiet time
+has zeros. Restarting the load balancer loses at most the last 10 seconds,
+restarting Docktrine about a minute.
+
+`GET /api/routes/traffic` is every route's last 24 hours at once, for the
+list's sparklines: `counts` (requests, or connections for TCP and UDP) and
+`errors_5xx` per hour, oldest first, `null` for an hour nobody measured.
+Routes with no traffic at all are left out.
 
 ## TCP and UDP routes
 
@@ -244,9 +342,9 @@ The same from the CLI: `docktrine routes import [--apply]` and
 ## Certificates
 
 Caddy gets a certificate for each hostname with a route, from Let's
-Encrypt (ZeroSSL as the fallback). The **Certificates** section of the
+Encrypt (ZeroSSL as the fallback). The **Certificates** tab of the
 Routes page (or `docktrine routes certs`) shows what each hostname is
-served, and holds the settings:
+served; its **Settings** tab holds the settings:
 
 - **Staging:** set the certificate authority to Let's Encrypt staging
   while you try things out; its certificates aren't trusted, but mistakes
@@ -271,8 +369,8 @@ themselves.
 
 ## History, revert and resume
 
-Every config loaded into the load balancer is kept. The Routes page lists
-them with what caused each one; **Changes** shows the difference from the
+The last 100 configs loaded into the load balancer are kept. The Routes
+page's **History** tab lists them with what caused each one; **Changes** shows the difference from the
 one before, and **Revert** loads an older one and pins the load balancer
 to it, so route changes wait until you **Resume**.
 
@@ -326,6 +424,39 @@ Upgrading changes nothing for an environment with one replica: the same
 container on the same node, and the same config in the load balancer.
 Requests through a rolling deploy and a node failure are
 [measured here](lb-benchmark.md#replicas).
+
+### Changing an app's balancing without a deploy
+
+An app's balancing comes from `docktrine.yaml` (`http.balance`,
+`http.sticky`, `http.max_requests`, `http.retries`, `health`, `drain`). It
+can also be changed on the spot, checked as a deploy would check it:
+
+```sh
+docktrine routes balance shop/prod                       # what applies, and what the file says
+docktrine routes balance shop/prod --sticky cookie --max-requests 100 --dry-run
+docktrine routes balance shop/prod --sticky cookie --max-requests 100
+docktrine routes balance shop/prod --reset sticky        # back to the file's (or --reset all)
+```
+
+The change loads at once and is kept through rollbacks, `docktrine scale`,
+replaced replicas and restarts, **until the next deploy**, which goes back
+to `docktrine.yaml`. Each answer prints the part of `docktrine.yaml` that
+keeps it. Replicas and nodes change with `docktrine scale`, and the health
+check's path with `healthcheck:` and a deploy. An environment with one
+replica keeps the settings for when it has more; its route balances
+nothing until then. `drain` applies the next time a replica stops.
+
+It needs the deploy permission on the environment, not `routes.manage`, and
+is audited (`route.balancing`) with the route before and after.
+
+`GET /api/routes/<id>/balancing` (an app's route) answers `settings` (what
+applies, defaults filled in), `file` (what the deployed `docktrine.yaml`
+says), `changed` and `keys` (what differs) and `yaml`.
+`PATCH /api/routes/<id>/balancing?dry_run=true` takes the settings to
+change, like `{"sticky": "cookie", "health": {"interval": "5s"}}`: keys left
+out stay, and `null` puts back the file's value. It answers the same, with
+`action` (`update` or `none`), the route `before` and after (`route`),
+`loaded` and `notes`. MCP: `set_route_balancing`.
 
 ## When a node goes away
 

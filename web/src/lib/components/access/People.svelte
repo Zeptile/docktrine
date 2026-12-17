@@ -196,7 +196,7 @@
 
     <!-- Bulk actions -->
     {#if checked.length}
-      <div class="sticky top-0 z-10 mb-3 rounded-md bg-iron text-iron-foreground px-4 py-2 flex flex-wrap items-center gap-2 text-sm shadow-md">
+      <div class="sticky top-[calc(var(--header)+0.5rem)] z-10 mb-3 rounded-md bg-iron text-iron-foreground px-4 py-2 flex flex-wrap items-center gap-2 text-sm shadow-md">
         <span class="font-semibold mr-2">{checked.length} selected</span>
         <Button size="sm" variant="ghost" class="text-iron-foreground hover:bg-white/10 hover:text-iron-foreground" onclick={() => (bulk = bulk === "team" ? "" : "team")}>
           <UsersRound /> Add to team
@@ -236,7 +236,7 @@
     {/if}
 
     <!-- The list -->
-    <div class="riveted overflow-x-auto">
+    <div class="relative riveted overflow-x-auto">
       <table class="w-full text-sm">
         <thead>
           <tr class="text-left text-[12px] uppercase tracking-wider text-muted-foreground border-b">

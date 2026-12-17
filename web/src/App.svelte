@@ -21,12 +21,13 @@
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import Toaster from "./lib/components/ui/Toaster.svelte";
   import { me, canEverywhere, loadMe } from "./lib/session";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { get } from "svelte/store";
 
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import,
-  // #/containers, #/nodes, #/network, #/registry[/<repository>], #/routes[/migrate],
+  // #/containers, #/nodes, #/network, #/registry[/<repository>],
+  // #/routes[/migrate|certificates|history|settings|<id>][?search and filters],
   // #/access[/<tab>[/<item>]], #/account, #/shell/<node>/<container>,
   // #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
@@ -34,7 +35,7 @@
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
     | { page: "registry"; repo?: string }
-    | { page: "routes"; tab?: string }
+    | { page: "routes"; tab?: string; id?: number; query?: string }
     | { page: "environment"; app: string; env: string; tab?: string }
     | { page: "configure"; app: string; env: string }
     | { page: "shell"; server: string; container: string }
@@ -87,6 +88,13 @@
   });
 
   function parse(hash: string): Route {
+    // Only the Routes page keeps a query (its search, filters and page)
+    if (/^#\/?routes(\/|\?|$)/.test(hash)) {
+      const [path, query] = hash.split("?");
+      const sub = path.replace(/^#\/?routes\/?/, "").split("/")[0];
+      if (/^\d+$/.test(sub)) return { page: "routes", id: Number(sub) };
+      return { page: "routes", tab: sub || undefined, query: query || undefined };
+    }
     const parts = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
     if (parts[0] === "apps" && parts.length >= 4 && parts[3] === "configure") {
       return { page: "configure", app: parts[1], env: parts[2] };
@@ -102,7 +110,6 @@
     if (parts[0] === "access") return { page: "access", tab: parts[1] || undefined, item: parts.slice(2).join("/") || undefined };
     if (parts[0] === "launch" && parts[1] === "image" && parts[2]) return { page: "launch", image: parts.slice(2).join("/") };
     if (parts[0] === "launch") return { page: "launch", preset: parts[1] || undefined };
-    if (parts[0] === "routes") return { page: "routes", tab: parts[1] || undefined };
     if (parts[0] === "registry") return { page: "registry", repo: parts.slice(1).join("/") || undefined };
     if (parts[0] === "docs") return { page: "docs", doc: parts[1] || "gateway", anchor: parts.slice(2).join("/") || undefined };
     if (parts[0] === "shell" && parts[1] && parts[2]) return { page: "shell", server: parts[1], container: parts[2] };
@@ -112,14 +119,33 @@
     return { page: page ?? "apps" };
   }
 
+  // What's on screen, leaving out tabs, drawers and headings within it
+  function screen(r: Route): string {
+    const { tab, item, anchor, query, ...rest } = r as Route & { tab?: string; item?: string; anchor?: string; query?: string };
+    return JSON.stringify(rest);
+  }
+
+  // The top bar is in reach however far down you are, so another page has to
+  // start at its top. Back and Forward keep the browser's scroll position:
+  // their history entries were marked on the first visit.
+  async function onHashChange() {
+    const before = screen(route);
+    route = parse(location.hash);
+    const visited = history.state?.visited;
+    if (!visited) history.replaceState({ visited: true }, "");
+    if (visited || screen(route) === before) return;
+    await tick();
+    window.scrollTo(0, 0);
+  }
+
   onMount(() => {
+    history.replaceState({ visited: true }, "");
     loadMe().finally(() => {
       checked = true;
       // Admins land on the dashboard
       if (location.hash.replace(/^#\/?/, "") === "" && get(canEverywhere)("dashboard.view")) route = { page: "dashboard" };
     });
     const onUnauthorized = () => me.set(null);
-    const onHashChange = () => (route = parse(location.hash));
     const onKey = (e: KeyboardEvent) => {
       // In a terminal, Ctrl+K belongs to the shell (kill to end of line)
       const inTerminal = e.target instanceof Element && e.target.closest(".xterm");
@@ -182,7 +208,7 @@
     {:else if route.page === "registry"}
       <Registry repo={route.repo} />
     {:else if route.page === "routes"}
-      {#if route.tab === "migrate"}<Migrate />{:else}<Routes />{/if}
+      {#if route.tab === "migrate"}<Migrate />{:else}<Routes tab={route.tab} id={route.id} query={route.query} />{/if}
     {:else if route.page === "access"}
       <Access tab={route.tab} item={route.item} />
     {:else if route.page === "account"}

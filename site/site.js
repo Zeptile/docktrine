@@ -344,7 +344,7 @@ function renderHome() {
         ${codeHTML("curl -fsSL https://docktrine.example.com/join/… | sudo sh", "sh")}
         <a class="after" href="#/docs/gateway/add-nodes">Adding nodes →</a></div>
       <div class="riveted step"><span class="nixie">3</span><h3>Deploy</h3><p>Get the CLI from your own server (macOS, Linux or Windows), let <code>init</code> write the manifest, and ship.</p>
-        ${codeHTML("curl -fsSL https://docktrine.example.com/cli.sh | sh\ndocktrine init\ndocktrine deploy prod", "sh")}
+        ${codeHTML("curl -fsSL https://docktrine.example.com/cli.sh | sh\ndocktrine login https://docktrine.example.com\ndocktrine init\ndocktrine deploy prod", "sh")}
         <a class="after" href="#/docs/cli">CLI reference →</a></div>
     </div>
   </section>

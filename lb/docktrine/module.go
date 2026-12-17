@@ -7,9 +7,11 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"time"
 
 	"github.com/caddyserver/caddy/v2"
 	"github.com/caddyserver/caddy/v2/modules/caddyhttp/reverseproxy"
+	"github.com/prometheus/client_golang/prometheus"
 )
 
 func init() {
@@ -133,7 +135,12 @@ func weight(b Backend) int {
 //	GET    /docktrine/upstreams          every route's list, health and hash
 //	PUT    /docktrine/upstreams/<route>  sets a route's list (a List)
 //	DELETE /docktrine/upstreams/<route>  drops it
-type Admin struct{}
+//	GET    /docktrine/state              health and traffic of every route (State)
+type Admin struct {
+	// The running config's metrics, and when it was loaded
+	registry *prometheus.Registry
+	loadedAt time.Time
+}
 
 // CaddyModule returns the module's information.
 func (Admin) CaddyModule() caddy.ModuleInfo {
@@ -145,7 +152,8 @@ func (Admin) CaddyModule() caddy.ModuleInfo {
 
 // Provision loads the state file the first time, so a gateway restarted
 // while Docktrine is down routes with its last lists.
-func (*Admin) Provision(caddy.Context) error {
+func (a *Admin) Provision(ctx caddy.Context) error {
+	a.registry, a.loadedAt = ctx.GetMetricsRegistry(), time.Now()
 	start()
 	return nil
 }
@@ -155,6 +163,7 @@ func (a *Admin) Routes() []caddy.AdminRoute {
 	return []caddy.AdminRoute{
 		{Pattern: "/docktrine/upstreams", Handler: caddy.AdminHandlerFunc(a.list)},
 		{Pattern: "/docktrine/upstreams/", Handler: caddy.AdminHandlerFunc(a.route)},
+		{Pattern: "/docktrine/state", Handler: caddy.AdminHandlerFunc(a.state)},
 	}
 }
 
@@ -167,8 +176,10 @@ func (a *Admin) list(w http.ResponseWriter, r *http.Request) error {
 		return apiError(http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
 	}
 	w.Header().Set("Content-Type", "application/json")
-	return json.NewEncoder(w).Encode(map[string]any{"routes": thePool.status(inFlight())})
+	return writeJSON(w, map[string]any{"routes": thePool.status(inFlight())})
 }
+
+func writeJSON(w io.Writer, v any) error { return json.NewEncoder(w).Encode(v) }
 
 func (a *Admin) route(w http.ResponseWriter, r *http.Request) error {
 	id := strings.TrimPrefix(r.URL.Path, "/docktrine/upstreams/")

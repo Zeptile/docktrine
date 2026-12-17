@@ -1,0 +1,70 @@
+# The CLI in a terminal like Git Bash's window: a pseudo-terminal that isn't
+# a Windows console. Run by test-install-cli-windows.sh, with MSYS2's expect:
+#
+#   expect test-cli-mintty.exp <docktrine.exe> <server url> <api key> <test-cli-server url> <LOCALAPPDATA> <APPDATA>
+set timeout 60
+lassign $argv cli url key fake localappdata appdata
+proc fail {what} { puts "\nFAIL: $what"; exit 1 }
+proc want {what} {
+	expect {
+		-ex $what {}
+		timeout { fail "timed out waiting for: $what" }
+		eof { fail "ended before: $what" }
+	}
+}
+proc prompt {} { send "echo rea''dy\r"; want "ready" }
+
+# A wrong key, then Ctrl-C, then the right key from the installer's offer.
+# The shell is interactive, as in a window
+spawn bash --norc --noprofile -i
+prompt
+# expect loses these on the way
+send "export LOCALAPPDATA='$localappdata' APPDATA='$appdata'\r"
+prompt
+send "\"$cli\" login $url\r"
+want "won't show"
+sleep 1
+send "dkt_secretish\r"
+expect {
+	-ex "dkt_secretish" { fail "the key was shown" }
+	-ex "Nothing was saved" {}
+	timeout { fail "no answer to a wrong key" }
+}
+prompt
+puts "\nok   the hidden prompt"
+
+send "\"$cli\" login $url\r"
+want "won't show"
+sleep 1
+send "\003"
+sleep 1
+prompt
+send "stty -a | grep -o ' echo '\r"
+want " echo "
+puts "\nok   Ctrl-C at the prompt"
+
+send "\"$cli\" --api-url $fake --api-key dkt_x logs prod --app shop -f\r"
+want "line"
+send "\003"
+sleep 1
+prompt
+send "ps -W | grep -c '\[d\]ocktrine.exe'; echo coun''ted\r"
+expect {
+	-re "0\[\r\n\]+counted" {}
+	-re "\[1-9\]\[\r\n\]+counted" { fail "logs -f still runs after Ctrl-C" }
+	timeout { fail "logs -f still runs after Ctrl-C" }
+}
+puts "\nok   Ctrl-C in logs -f"
+
+send "curl -fsSL $url/cli.sh | sh\r"
+want {[Y/n]}
+send "y\r"
+want "won't show"
+sleep 1
+send "$key\r"
+want "Logged in to"
+want "brings it up to date"
+prompt
+puts "\nok   the installer's login offer"
+send "exit\r"
+expect eof

@@ -8,9 +8,11 @@
   import Spark from "./dashboard/Spark.svelte";
   import TimeChart from "./dashboard/TimeChart.svelte";
   import SelfUpdate from "./dashboard/SelfUpdate.svelte";
+  import TrafficCard from "./dashboard/TrafficCard.svelte";
+  import BalancerCard from "./dashboard/BalancerCard.svelte";
   import { canEverywhere } from "$lib/session";
   import {
-    RefreshCw, ArrowRight, ArrowUpCircle, ExternalLink, Eraser, Archive, ScrollText, Server, KeyRound, RotateCcw,
+    RefreshCw, ArrowRight, ArrowUpCircle, ExternalLink, Eraser, Archive, ScrollText, Server, KeyRound, RotateCcw, Waypoints,
   } from "lucide-svelte";
 
   let dash = $state<Dashboard | null>(null);
@@ -71,12 +73,18 @@
       case "disk": return a.severity === "failed" ? `${a.subject} is nearly out of disk` : `${a.subject} is filling its disk`;
       case "memory": return `${a.subject} is short on memory`;
       case "backup": return `${a.subject} has no recent backup`;
+      case "backend": return a.severity === "failed" ? `${a.subject} has no healthy backend` : `${a.subject} has a failing backend`;
+      case "errors": return `${a.subject} is answering with errors`;
       default: return `${a.title} from ${a.subject}`;
     }
   }
   let headline = $derived.by(() => {
     const top = dash?.attention.slice(0, 2) ?? [];
-    if (!top.length) return "Everything is running.";
+    if (!top.length) {
+      // What an alert says isn't repeated as an item, but it isn't nothing
+      if (alerts.length) return alerts.length === 1 ? "One alert is open." : `${alerts.length} alerts are open.`;
+      return "Everything is running.";
+    }
     // Names stay as they're spelled, even first
     return top.map(phrase).join(", and ") + ".";
   });
@@ -195,7 +203,7 @@
   // down instead. Every layout is computed from where the cards stood when
   // the gesture began, so it's the same for the same pointer position and
   // never flickers. Kept per browser.
-  type BlockId = "attention" | "nodes" | "deploys" | "updates" | "backups" | "access" | "registry";
+  type BlockId = "attention" | "nodes" | "deploys" | "updates" | "backups" | "access" | "registry" | "traffic" | "balancer";
   type Tile = { id: BlockId; x: number; y: number; w: number };
   type Box = Tile & { h: number };
   const COLS = 3;
@@ -203,13 +211,14 @@
   const GAP = 32;
   const TITLES: Record<BlockId, string> = {
     attention: "Needs attention", nodes: "Nodes", deploys: "Deploys", updates: "Updates out",
-    backups: "Backups", access: "Access", registry: "Registry",
+    backups: "Backups", access: "Access", registry: "Registry", traffic: "Traffic", balancer: "Load balancer",
   };
   // Rows grow as content is measured; the starting y only sets the order
   const DEFAULT: Tile[] = [
     { id: "attention", x: 0, y: 0, w: 2 }, { id: "updates", x: 2, y: 0, w: 1 },
-    { id: "nodes", x: 0, y: 1, w: 2 }, { id: "backups", x: 2, y: 1, w: 1 },
-    { id: "deploys", x: 0, y: 2, w: 2 }, { id: "access", x: 2, y: 2, w: 1 }, { id: "registry", x: 2, y: 3, w: 1 },
+    { id: "traffic", x: 0, y: 1, w: 2 }, { id: "balancer", x: 2, y: 1, w: 1 },
+    { id: "nodes", x: 0, y: 2, w: 2 }, { id: "backups", x: 2, y: 2, w: 1 },
+    { id: "deploys", x: 0, y: 3, w: 2 }, { id: "access", x: 2, y: 3, w: 1 }, { id: "registry", x: 2, y: 4, w: 1 },
   ];
   const KEY = "docktrine.dashboard.layout.v3";
 
@@ -247,7 +256,8 @@
     for (const b of rest) {
       const c = { ...b };
       for (let hit = placed.find((p) => overlaps(c, p)); hit; hit = placed.find((p) => overlaps(c, p))) c.y = hit.y + hit.h;
-      while (c.y > 0 && !placed.some((p) => overlaps({ ...c, y: c.y - 1 }, p))) c.y--;
+      // Up to the lowest card above it in its columns
+      c.y = Math.max(0, ...placed.filter((p) => c.x < p.x + p.w && p.x < c.x + c.w && p.y + p.h <= c.y).map((p) => p.y + p.h));
       placed.push(c);
     }
     return placed;
@@ -259,8 +269,11 @@
   let wide = $state(true);
   let grid = $state<HTMLElement>();
   const rowsOf = (id: BlockId) => Math.ceil(((heights[id] ?? 160) + GAP) / ROW);
+  // Cards of something that's off are hidden
+  const shown = (id: BlockId) =>
+    id === "registry" ? !!registry?.enabled : id === "traffic" || id === "balancer" ? !!dash?.load_balancer : true;
   const boxesOf = (ts: Tile[]): Box[] =>
-    ts.filter((t) => t.id !== "registry" || registry?.enabled).map((t) => ({ ...t, h: rowsOf(t.id) }));
+    ts.filter((t) => shown(t.id)).map((t) => ({ ...t, h: rowsOf(t.id) }));
 
   // While a gesture runs, the layout comes from it; otherwise from the tiles
   let gesture = $state<Box[] | null>(null);
@@ -274,9 +287,14 @@
   let gridHeight = $derived(Math.max(0, ...layout.map((b) => (b.y + b.h) * ROW)) - GAP);
 
   function commit(boxes: Box[]) {
+    const before = tiles;
     tiles = settle(boxes).map(({ id, x, y, w }) => ({ id, x, y, w }));
-    // Cards the registry hides keep their place
-    for (const t of DEFAULT) if (!tiles.some((x) => x.id === t.id)) tiles.push({ ...t, y: 100_000 });
+    // Hidden cards keep the place they were given, if they ever were: the
+    // default layout's y is only an order, so those go at the bottom
+    for (const t of DEFAULT) {
+      if (tiles.some((x) => x.id === t.id)) continue;
+      tiles.push((custom && before.find((x) => x.id === t.id)) || { ...t, y: 100_000 });
+    }
     localStorage.setItem(KEY, JSON.stringify(tiles));
     custom = true;
   }
@@ -450,8 +468,8 @@
     commit(layout.map((o) => (o.id === id ? moved : o.y >= moved.y && o.id !== id && e.key === "ArrowUp" ? { ...o, y: o.y + 1 } : o)));
   }
 
-  const actionIcon = { deploy: ArrowRight, server: Server, disk: Eraser, memory: Server, backup: Archive, "sign-in": ScrollText };
-  const actionLabel = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log" };
+  const actionIcon = { deploy: ArrowRight, server: Server, disk: Eraser, memory: Server, backup: Archive, "sign-in": ScrollText, backend: Waypoints, errors: Waypoints };
+  const actionLabel = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log", backend: "Open the route", errors: "Open the route" };
 </script>
 
 <svelte:window onpointermove={move} onpointerup={up} onpointercancel={up} onclickcapture={swallowClick} />
@@ -632,6 +650,8 @@
   {:else if id === "backups"}{@render backupsBlock(dash)}
   {:else if id === "access"}{@render accessBlock(dash)}
   {:else if id === "registry" && registry}{@render registryBlock(registry)}
+  {:else if id === "traffic" && dash.load_balancer}<TrafficCard lb={dash.load_balancer} />
+  {:else if id === "balancer" && dash.load_balancer}<BalancerCard lb={dash.load_balancer} at={dash.at} />
   {/if}
 {/snippet}
 
@@ -669,7 +689,7 @@
         {/each}
       </ol>
     {:else}
-      <p class="riveted px-4 sm:px-6 py-4 text-sm text-muted-foreground">No failed deploys, full disks, stale backups or suspicious sign-ins.</p>
+      <p class="riveted px-4 sm:px-6 py-4 text-sm text-muted-foreground">No failed deploys, full disks, failing backends, stale backups or suspicious sign-ins.</p>
     {/if}
   </section>
 {/snippet}

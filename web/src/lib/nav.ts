@@ -1,5 +1,5 @@
-// Every page in the main navigation, in one place. The header, its More
-// menu, the phone menu and Go to (⌘K) are all drawn from this list, so a new
+// Every page in the main navigation, in one place. The header's icons,
+// the phone menu and Go to (⌘K) are all drawn from this list, so a new
 // resource is one entry here: its group, icon, who may see it, and the pages
 // under it that Go to should find.
 //
@@ -41,8 +41,7 @@ export interface NavItem extends NavPage {
 
 export type GroupId = "overview" | "compute" | "traffic" | "data" | "infrastructure" | "admin";
 
-// In the order they appear: the header shows items in this order and moves
-// the last ones into More when they don't fit
+// In the order they appear, in the header and the phone menu
 export const GROUPS: { id: GroupId; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "compute", label: "Compute" },
@@ -107,7 +106,12 @@ export const NAV: NavItem[] = [
     blurb: "Hostnames, certificates and the load balancer",
     icon: Waypoints,
     visible: (h) => h.everywhere("routes.manage"),
-    pages: [{ href: "#/routes/migrate", label: "Migrate from NPM" }],
+    pages: [
+      { href: "#/routes/certificates", label: "Certificates" },
+      { href: "#/routes/history", label: "Load balancer history" },
+      { href: "#/routes/settings", label: "Load balancer settings" },
+      { href: "#/routes/migrate", label: "Migrate from NPM" },
+    ],
   },
   {
     id: "registry",

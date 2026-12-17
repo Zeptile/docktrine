@@ -207,6 +207,104 @@ export interface LBRoute {
   env?: string;
 }
 
+// An app route's load balancing (GET/PATCH /routes/{id}/balancing)
+export interface Balancing {
+  balance?: "round_robin" | "least_conn" | "random_two" | "first";
+  sticky?: "off" | "cookie" | "client_ip";
+  max_requests?: number;
+  retries?: { methods?: string[]; duration?: string };
+  health?: { interval?: string; timeout?: string; fall?: number; rise?: number; status?: string };
+  drain?: string;
+}
+
+export interface BalancingPlan {
+  app: string;
+  env: string;
+  route_id: number;
+  // What applies now and what docktrine.yaml says, defaults filled in
+  settings: Required<Balancing>;
+  file: Required<Balancing>;
+  // Only what differs, and those keys ("health.interval")
+  changed: Balancing;
+  keys: string[];
+  // Keeps it in docktrine.yaml
+  yaml?: string;
+  by?: string;
+  at?: string;
+  action?: "update" | "none";
+  before?: LBRoute;
+  route?: LBRoute;
+  dry_run: boolean;
+  loaded: boolean;
+  notes: string[];
+}
+
+// GET /routes/state: every enabled route's backends and traffic now.
+// null is "not measured", never 0 (docs/routes.md#health-and-traffic).
+export interface BackendState {
+  address?: string;
+  weight?: number;
+  state: "healthy" | "unhealthy" | "draining" | "not_checked" | "unknown";
+  error?: string;
+  takes_traffic: boolean | null;
+  in_flight: number | null;
+  requests: number | null;
+  errors_5xx: number | null;
+  node?: string;
+  replica?: { ordinal: number; state: string; extra?: boolean; node_status?: string; lost?: boolean };
+}
+
+export interface RouteTraffic {
+  measured: boolean;
+  why?: string;
+  seconds: number;
+  requests: number | null;
+  errors_4xx: number | null;
+  errors_5xx: number | null;
+  p50_ms: number | null;
+  p95_ms: number | null;
+  connections: number | null;
+}
+
+export interface RouteState {
+  id: number;
+  name: string;
+  kind: "http" | "tcp" | "udp";
+  backends: BackendState[];
+  traffic: RouteTraffic;
+}
+
+export interface RoutesState {
+  at: string;
+  error?: string;
+  routes: RouteState[];
+}
+
+export interface TrafficPoint {
+  at: string;
+  requests: number | null;
+  errors_4xx: number | null;
+  errors_5xx: number | null;
+  p50_ms: number | null;
+  p95_ms: number | null;
+  connections: number | null;
+}
+
+export interface TrafficHistory {
+  route_id: number;
+  since: string;
+  step_seconds: number;
+  points: TrafficPoint[];
+  total: TrafficPoint;
+}
+
+// GET /routes/traffic: hourly counts over a day, for the list's sparklines
+export interface RouteSparklines {
+  since: string;
+  step_seconds: number;
+  routes: { id: number; counts: (number | null)[]; errors_5xx?: (number | null)[] }[];
+}
+
 export interface RoutePlan {
   action: "create" | "update" | "delete" | "none";
   route?: LBRoute;
@@ -931,11 +1029,28 @@ export interface DashboardServer {
 
 export interface Attention {
   severity: "failed" | "warning";
-  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in";
+  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors";
   subject: string;
   title: string;
   detail: string;
   link: string;
+}
+
+// The load balancer at a glance; null is "not known" or "not measured"
+export interface DashboardLB {
+  mode: "live" | "paused" | "reverted" | "safe";
+  in_sync: boolean;
+  error?: string;
+  routes: number;
+  backends: { healthy: number; checked: number; not_checked: number } | null;
+  short: { route_id: number; app: string; environment: string; serving: number; wanted: number }[] | null;
+  next_certificate: { hostname: string; expires_at: string; expiring: boolean } | null;
+  missing_certificates: number;
+  traffic: {
+    hours: TrafficPoint[];
+    total: TrafficPoint;
+    busiest: { id: number; name: string; requests: number; errors_5xx: number }[];
+  };
 }
 
 export interface Dashboard {
@@ -966,6 +1081,8 @@ export interface Dashboard {
     bad_sign_ins: number;
     bad_sign_in_sources: { ip: string; count: number; usernames: string[]; last: string }[];
   };
+  // Left out while the load balancer is off
+  load_balancer?: DashboardLB;
 }
 
 export interface RegistryPush {
@@ -1327,6 +1444,12 @@ export const api = {
     testPort: (url: string, sni = "", connect = false): Promise<PortTest> => request("/routes/test", json("POST", { url, sni, connect })),
     move: (hostname: string, to: "lb" | "npm", dry_run = false): Promise<HostnameMove> =>
       request("/routes/move", json("POST", { hostname, to, dry_run })),
+    state: (): Promise<RoutesState> => request("/routes/state"),
+    sparklines: (): Promise<RouteSparklines> => request("/routes/traffic"),
+    traffic: (id: number, hours = 24): Promise<TrafficHistory> => request(`/routes/${id}/traffic?hours=${hours}`),
+    balancing: (id: number): Promise<BalancingPlan> => request(`/routes/${id}/balancing`),
+    setBalancing: (id: number, patch: Record<string, unknown>, dryRun = false): Promise<BalancingPlan> =>
+      request(`/routes/${id}/balancing${dryRun ? "?dry_run=true" : ""}`, json("PATCH", patch)),
   },
 
   network: {

@@ -1,0 +1,237 @@
+// The traffic diagrams' facts and geometry, without any drawing: what each
+// backend is doing, who gets which share, which routes to show, and where the
+// boxes and lines go. Only types are imported, so Node runs its tests as is.
+import type { BackendState, RouteTraffic } from "$lib/api";
+
+export type Level = "ok" | "warn" | "bad" | "none";
+export type Icon = "ok" | "failing" | "draining" | "lost" | "asleep" | "standby" | "waiting" | "unchecked" | "unknown" | "off";
+
+export interface Spot {
+  key: string;
+  node: string;
+  label: string;
+  sub: string;
+  level: Level;
+  icon: Icon;
+  status: string;
+  // New requests go there now, as the gateway says
+  takes: boolean;
+  // Its part of the route's traffic now, 0 to 1; null when that isn't known
+  share: number | null;
+  requests: number | null;
+}
+export interface Group { node: string; note: string; spots: Spot[] }
+
+// What a backend is doing, in a word. What the gateway sends it wins over
+// what we'd expect: with none healthy, it may try a failing one anyway.
+export function describe(b: BackendState): { level: Level; icon: Icon; status: string } {
+  const r = b.replica;
+  if (!b.takes_traffic) {
+    if (r?.node_status === "asleep") return { level: "none", icon: "asleep", status: "asleep" };
+    if (r?.lost) return { level: "bad", icon: "lost", status: "lost" };
+  }
+  if (b.state === "draining" || (!b.address && r?.state === "draining")) return { level: "warn", icon: "draining", status: "draining" };
+  if (b.state === "unhealthy") return { level: "bad", icon: "failing", status: b.takes_traffic ? "failing, tried anyway" : "failing" };
+  if (!b.address) return { level: "warn", icon: "waiting", status: r && r.state !== "running" ? r.state : "not in use yet" };
+  if (b.state === "unknown") return { level: "none", icon: "unknown", status: "unknown" };
+  if (b.takes_traffic === false) return { level: b.state === "healthy" ? "ok" : "none", icon: "standby", status: b.state === "healthy" ? "standby, healthy" : "standby, not checked" };
+  return b.state === "healthy" ? { level: "ok", icon: "ok", status: "healthy" } : { level: "none", icon: "unchecked", status: "not checked" };
+}
+
+// Each backend's share of the traffic now. Counts cover 5 minutes, so one
+// that just failed still has some: only those taking traffic share it. If
+// none of those has answered yet (a standby just took over), they split it.
+export function shares(backends: BackendState[]): (number | null)[] {
+  const taking = backends.filter((b) => b.takes_traffic);
+  const known = taking.every((b) => b.requests !== null);
+  const sum = taking.reduce((a, b) => a + (b.requests ?? 0), 0);
+  return backends.map((b) => {
+    if (b.takes_traffic === null) return null;
+    if (!b.takes_traffic) return 0;
+    if (!known) return null;
+    return sum ? b.requests! / sum : 1 / taking.length;
+  });
+}
+
+// A route's backends by node. Replicas go by number, so a lost one (which
+// the API lists last) keeps its place; others keep the route's order, which
+// is also the order of failover.
+export function groups(backends: BackendState[]): Group[] {
+  const part = shares(backends);
+  const order = backends.map((_, i) => i).sort((a, b) => (backends[a].replica?.ordinal ?? 0) - (backends[b].replica?.ordinal ?? 0) || a - b);
+  const out: Group[] = [];
+  const seen = new Map<string, number>();
+  for (const i of order) {
+    const b = backends[i];
+    const node = b.node ?? "";
+    let key = b.replica ? `r${b.replica.ordinal}@${node}` : (b.address ?? `b${i}`);
+    const n = seen.get(key) ?? 0;
+    seen.set(key, n + 1);
+    if (n) key += `#${n}`;
+    const ns = b.replica?.node_status;
+    let g = out.find((x) => x.node === node);
+    if (!g) out.push((g = { node, note: ns && ns !== "up" ? ns : "", spots: [] }));
+    g.spots.push({
+      key, node, ...describe(b), takes: !!b.takes_traffic, share: part[i], requests: b.requests,
+      label: b.replica ? `Replica ${b.replica.ordinal}${b.replica.extra ? " (extra)" : ""}` : (b.address ?? "-"),
+      sub: b.replica ? (b.address ?? "") : "",
+    });
+  }
+  return out;
+}
+
+// Requests, or connections, over the window; null when not measured
+export const volume = (t: RouteTraffic | undefined) => (t?.measured ? (t.requests ?? t.connections) : null);
+
+// How fast the dots move, 0 (still) to 4: in steps of ten times the traffic,
+// so small changes between polls don't touch a running animation
+export function speed(n: number | null, seconds: number): number {
+  if (!n || seconds <= 0) return 0;
+  return 1 + Math.min(3, Math.max(0, Math.floor(Math.log10((n / seconds) * 10))));
+}
+export const thickness = (share: number | null) => (share ? 1.5 + 5.5 * Math.min(1, share) : 1.5);
+
+// --- Which routes the diagram of all routes shows ---
+
+export interface Candidate { id: number | string; name: string; problem: boolean; enabled: boolean; volume: number | null }
+
+// Broken ones, then busy ones, up to max. Those already drawn keep their
+// slot, and leave only when clearly overtaken or pushed out by a broken one,
+// so nothing jumps between polls.
+export function pick<T extends Candidate>(all: T[], max: number, before: T["id"][] = []): T[] {
+  const ranked = [...all].sort((a, b) =>
+    Number(b.problem) - Number(a.problem) || (b.volume ?? 0) - (a.volume ?? 0) || Number(b.enabled) - Number(a.enabled) || a.name.localeCompare(b.name) || String(a.id).localeCompare(String(b.id)));
+  if (!before.length) return ranked.slice(0, max);
+  const chosen = new Set(ranked.filter((r) => r.problem).slice(0, max));
+  for (const r of ranked.slice(0, Math.ceil(max * 1.5))) if (before.includes(r.id) && chosen.size < max) chosen.add(r);
+  for (const r of ranked) if (chosen.size < max) chosen.add(r);
+  const slots: (T | undefined)[] = before.slice(0, max).map((id) => [...chosen].find((r) => r.id === id));
+  const fresh = [...chosen].filter((r) => !slots.includes(r));
+  const out = slots.map((s) => s ?? fresh.shift());
+  return [...out, ...fresh].filter((r): r is T => !!r);
+}
+
+// --- Where things go. Pixels: the drawing is as wide as its container ---
+
+export interface Box { x: number; y: number; w: number; h: number }
+// Below these widths it stacks from top to bottom
+export const NARROW_ROUTE = 900;
+export const NARROW_ALL = 720;
+
+const r1 = (n: number) => Math.round(n * 10) / 10;
+const mid = (b: Box) => b.y + b.h / 2;
+// Left to right, from one box's side to the other's
+export function across(a: Box, b: Box): string {
+  const x1 = a.x + a.w, x2 = b.x, c = (x1 + x2) / 2;
+  return `M${r1(x1)} ${r1(mid(a))}C${r1(c)} ${r1(mid(a))} ${r1(c)} ${r1(mid(b))} ${r1(x2)} ${r1(mid(b))}`;
+}
+const down = (a: Box, b: Box) => `M${r1(a.x + a.w / 2)} ${r1(a.y + a.h)}V${r1(b.y)}`;
+// Out of the bottom of a, down the left margin, into b's left side
+const leftLane = (a: Box, b: Box, x: number) => `M${r1(x)} ${r1(a.y + a.h)}V${r1(mid(b) - 8)}Q${r1(x)} ${r1(mid(b))} ${r1(x + 8)} ${r1(mid(b))}H${r1(b.x)}`;
+// Out of a's right side, down a lane, into b's right side
+const rightLane = (a: Box, b: Box, x: number) => `M${r1(a.x + a.w)} ${r1(mid(a))}H${r1(x - 6)}Q${r1(x)} ${r1(mid(a))} ${r1(x)} ${r1(mid(a) + 6)}V${r1(mid(b) - 6)}Q${r1(x)} ${r1(mid(b))} ${r1(x - 6)} ${r1(mid(b))}H${r1(b.x + b.w)}`;
+
+const ROW = 46, HEAD = 26, PAD = 6, GAP = 12;
+
+export interface RouteLayout {
+  height: number;
+  narrow: boolean;
+  visitor: Box; gateway: Box; route: Box; app: Box | null;
+  groups: Box[];
+  spots: Box[][];
+  lines: { enter: string; inside: string; to: string[][]; on: string[][] };
+}
+
+// One route: visitor, gateway, route, then its backends by node, then the app
+export function layoutRoute(width: number, sizes: number[], hasApp: boolean): RouteLayout {
+  const narrow = width < NARROW_ROUTE;
+  const heights = sizes.map((n) => HEAD + n * ROW + PAD);
+  const stack = heights.reduce((a, h) => a + h + GAP, 0) - (sizes.length ? GAP : 0);
+  const place = (x: number, y: number, w: number) => {
+    const gs: Box[] = [], ss: Box[][] = [];
+    heights.forEach((h, i) => {
+      gs.push({ x, y, w, h });
+      ss.push(Array.from({ length: sizes[i] }, (_, j) => ({ x: x + PAD, y: y + HEAD + j * ROW, w: w - 2 * PAD, h: ROW - 4 })));
+      y += h + GAP;
+    });
+    return { gs, ss };
+  };
+  if (narrow) {
+    const lane = 22, cx = Math.min(220, width) / 2;
+    const visitor = { x: width / 2 - cx, y: 0, w: cx * 2, h: 44 };
+    const gateway = { x: 0, y: 70, w: width, h: 62 };
+    const route = { x: 0, y: 158, w: width, h: 78 };
+    const { gs, ss } = place(lane, 260, width - lane * (hasApp ? 2 : 1));
+    const end = 260 + stack;
+    const app = hasApp ? { x: 0, y: end + 24, w: width, h: 48 } : null;
+    return {
+      narrow, visitor, gateway, route, app, groups: gs, spots: ss, height: app ? app.y + app.h : end,
+      lines: {
+        enter: down(visitor, gateway), inside: down(gateway, route),
+        to: ss.map((g) => g.map((b) => leftLane(route, b, 8))),
+        on: app ? ss.map((g) => g.map((b) => `M${r1(b.x + b.w)} ${r1(mid(b))}H${r1(width - 16)}Q${r1(width - 8)} ${r1(mid(b))} ${r1(width - 8)} ${r1(mid(b) + 8)}V${r1(app.y)}`)) : [],
+      },
+    };
+  }
+  const height = Math.max(stack, 92);
+  const fixed = [96, 150, 190, ...(hasApp ? [130] : [])];
+  const used = fixed.reduce((a, b) => a + b, 0);
+  const n = fixed.length; // gaps between the n + 1 columns
+  const wide = Math.min(320, width - used - n * 34);
+  const gap = Math.min(150, (width - used - wide) / n);
+  let x = (width - used - wide - n * gap) / 2;
+  const centred = (w: number, h: number) => { const b = { x, y: (height - h) / 2, w, h }; x += w + gap; return b; };
+  const visitor = centred(96, 54), gateway = centred(150, 78), route = centred(190, 92);
+  const { gs, ss } = place(x, (height - stack) / 2, wide);
+  x += wide + gap;
+  const app = hasApp ? centred(130, 58) : null;
+  return {
+    narrow, visitor, gateway, route, app, groups: gs, spots: ss, height,
+    lines: {
+      enter: across(visitor, gateway), inside: across(gateway, route),
+      to: ss.map((g) => g.map((b) => across(route, b))),
+      on: app ? ss.map((g) => g.map((b) => across(b, app))) : [],
+    },
+  };
+}
+
+export interface AllLayout {
+  height: number;
+  narrow: boolean;
+  gateway: Box;
+  routes: Box[];
+  nodes: Box[];
+  into: string[];
+  // links[i] is the line of the i-th [route, node] pair
+  links: string[];
+}
+
+// Every route: the gateway, rows of routes, and the nodes behind them
+export function layoutAll(width: number, routes: number, nodes: number, links: [number, number][]): AllLayout {
+  const narrow = width < NARROW_ALL;
+  const column = (n: number, x: number, y: number, w: number, h: number, gap: number): Box[] => Array.from({ length: n }, (_, i) => ({ x, y: y + i * (h + gap), w, h }));
+  const tall = (n: number, h: number, gap: number) => Math.max(0, n * (h + gap) - gap);
+  if (narrow) {
+    const right = nodes ? 12 + nodes * 8 : 0;
+    const gateway = { x: 0, y: 0, w: width, h: 48 };
+    const rs = column(routes, 22, 66, width - 22 - right, 42, 6);
+    const top = 66 + tall(routes, 42, 6) + 22;
+    const ns = column(nodes, 22, top, width - 22 - right, 42, 6);
+    return {
+      narrow, gateway, routes: rs, nodes: ns, height: nodes ? top + tall(nodes, 42, 6) : top - 22,
+      into: rs.map((b) => leftLane(gateway, b, 8)),
+      // The first node gets the innermost lane, so lanes don't cross its box
+      links: links.map(([r, n]) => rightLane(rs[r], ns[n], width - right + 12 + n * 8)),
+    };
+  }
+  const h1 = tall(routes, 40, 6), h2 = tall(nodes, 46, 10);
+  const height = Math.max(h1, h2, 72);
+  const gw = 150, nw = 200;
+  const rw = Math.min(380, width - gw - nw - 2 * 56);
+  const gap = Math.min(220, (width - gw - nw - rw) / 2);
+  const x = (width - gw - nw - rw - 2 * gap) / 2;
+  const gateway = { x, y: (height - 72) / 2, w: gw, h: 72 };
+  const rs = column(routes, x + gw + gap, (height - h1) / 2, rw, 40, 6);
+  const ns = column(nodes, x + gw + gap + rw + gap, (height - h2) / 2, nw, 46, 10);
+  return { narrow, gateway, routes: rs, nodes: ns, height, into: rs.map((b) => across(gateway, b)), links: links.map(([r, n]) => across(rs[r], ns[n])) };
+}

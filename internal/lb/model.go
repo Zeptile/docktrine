@@ -329,6 +329,9 @@ type Settings struct {
 	// PortKey); their tcp and udp routes are left out of the render, so
 	// the rest of the config still loads
 	TakenPorts map[string]bool `json:"-"`
+	// Not stored: count each HTTP route's traffic, when the gateway's
+	// image can (a config with it is refused by one that can't)
+	Traffic bool `json:"-"`
 }
 
 // DefaultSettings are what a new install starts with: deploys stay on NPM

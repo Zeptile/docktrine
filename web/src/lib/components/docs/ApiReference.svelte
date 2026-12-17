@@ -73,7 +73,7 @@
     // A link to the endpoint, without scrolling or another history entry
     if (isOpen) {
       last = e.id;
-      history.replaceState(null, "", `#/docs/api/${e.id}`);
+      history.replaceState(history.state, "", `#/docs/api/${e.id}`);
     }
   }
 

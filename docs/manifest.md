@@ -49,7 +49,7 @@ environments:
 | `hostnames` | Public hostnames. Requires `port`, or `expose` for compose apps. |
 | `port` | The port the app listens on inside the container. |
 | `publish` | Ports to open on the node, as `[address:]hostPort:containerPort[/udp]`, to reach the app without a hostname. See [Publishing ports](#publishing-ports). Not available for previews. |
-| `http` | Options of the hostnames' route on Docktrine's load balancer: `max_body`, `headers`, `allow`/`deny`, and with replicas `balance`, `sticky`, `retries`. See [HTTP options](#http-options). |
+| `http` | Options of the hostnames' route on Docktrine's load balancer: `max_body`, `headers`, `allow`/`deny`, and with replicas `balance`, `sticky`, `retries`, `max_requests`. See [HTTP options](#http-options). |
 | `routes` | TCP and UDP ports on the gateway that reach the app through the load balancer. See [TCP and UDP routes](#tcp-and-udp-routes). Not available for previews. |
 | `env` | Plain environment variables, committed with the repository. |
 | `secrets` | Names of secrets to inject as environment variables. Values live in Docktrine, never in the repository. |
@@ -88,7 +88,7 @@ hostnames:
 ```
 
 There are no path rules: the node's ingress routes by hostname only.
-`balance`, `sticky` and `retries` are for [replicas](#replicas).
+`balance`, `sticky`, `retries` and `max_requests` are for [replicas](#replicas).
 
 ## Replicas
 
@@ -114,6 +114,7 @@ environments:
       balance: least_conn            # round_robin (default), random_two, first
       sticky: cookie                 # off (default), client_ip
       retries: { methods: [GET, HEAD, OPTIONS], duration: 5s }
+      max_requests: 100              # in flight to each replica; 0 (default) is no limit
 ```
 
 (The values shown for `health`, `drain` and `retries` are the defaults.)
@@ -146,7 +147,11 @@ Labels are set with `docktrine nodes label n2 zone=east`.
 
 **`docktrine.yaml` decides.** `docktrine scale prod 3` changes the count
 right away, but the next deploy goes back to what the file says, and
-without `replicas:` that's one.
+without `replicas:` that's one. The same goes for `health`, `drain` and
+`http`'s `balance`, `sticky`, `retries` and `max_requests`, which
+`docktrine routes balance` changes without a deploy
+([Routes](routes.md#changing-an-apps-balancing-without-a-deploy)); it
+prints the lines to add here to keep them.
 
 **Compose apps** are replicated whole: every service runs on every
 replica's node, and reaches only the ones next to it. Each stack is briefly

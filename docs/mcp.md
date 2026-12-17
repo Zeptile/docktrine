@@ -24,11 +24,11 @@ only sees the tools its key has permission for:
 
 | Permission | Tools |
 | --- | --- |
-| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_routes`, `get_route`, `test_route` (each lists only what the key can see) |
+| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_routes`, `get_route`, `routes_state`, `route_traffic`, `test_route` (each lists only what the key can see) |
 | `servers.view` | `node_health` |
 | `containers.view` | `get_container` |
 | `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups` |
-| `apps.deploy` | `list_catalog`, `inspect_image`, `inspect_stack`, `preflight`, `check_dns`, `deploy`, `update_environment`, `check_updates`, `rollback`, `scale` |
+| `apps.deploy` | `list_catalog`, `inspect_image`, `inspect_stack`, `preflight`, `check_dns`, `deploy`, `update_environment`, `check_updates`, `rollback`, `scale`, `set_route_balancing` (an app route's balancing without a deploy, kept until the next one) |
 | `registry.pull` | `registry_overview`, `list_images` (images in the [built-in registry](server.md#built-in-registry)) |
 | `secrets.write` | `set_secrets`, `delete_secret` |
 | `containers.control` | `start_container`, `stop_container`, `restart_container` |

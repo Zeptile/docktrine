@@ -31,9 +31,9 @@
   .docs-side,
   .docs-toc {
     position: sticky;
-    top: 1rem;
+    top: calc(var(--header) + 1rem);
     align-self: start;
-    max-height: calc(100vh - 2rem);
+    max-height: calc(100vh - var(--header) - 2rem);
     overflow-y: auto;
     scrollbar-width: thin;
   }
@@ -129,7 +129,6 @@
 }
 .doc-prose :is(h2, h3, h4) {
   position: relative;
-  scroll-margin-top: 1rem;
 }
 .doc-prose .anchor {
   position: absolute;
@@ -385,7 +384,6 @@
   display: flex;
   align-items: baseline;
   gap: 12px;
-  scroll-margin-top: 1rem;
 }
 .api-tag > h2 small {
   font: 400 14px var(--doc-sans);
@@ -398,7 +396,6 @@
 .api-op {
   margin-bottom: 10px;
   overflow: hidden;
-  scroll-margin-top: 1rem;
 }
 .api-op > summary {
   list-style: none;

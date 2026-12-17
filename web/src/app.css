@@ -67,6 +67,10 @@
     @apply border-border;
   }
   html {
+    /* The sticky top bar with its brass trim. Whatever else sticks goes
+       below it, and nothing scrolled to or focused ends up under it. */
+    --header: 68px;
+    scroll-padding-top: calc(var(--header) + 1rem);
     -webkit-font-smoothing: antialiased;
   }
   body {

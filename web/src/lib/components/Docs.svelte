@@ -75,10 +75,11 @@
       (entries) => {
         entries.forEach((e) => (e.isIntersecting ? visible.add(e.target) : visible.delete(e.target)));
         const active =
-          heads.find((h) => visible.has(h)) ?? [...heads].reverse().find((h) => h.getBoundingClientRect().top < 120) ?? heads[0];
+          heads.find((h) => visible.has(h)) ?? [...heads].reverse().find((h) => h.getBoundingClientRect().top < 190) ?? heads[0];
         activeId = active?.id ?? "";
       },
-      { rootMargin: "0px 0px -65% 0px" },
+      // Below the sticky top bar, in the upper third
+      { rootMargin: "-68px 0px -65% 0px" },
     );
     heads.forEach((h) => spy.observe(h));
     return () => spy.disconnect();

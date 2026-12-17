@@ -331,7 +331,7 @@ func replicaOptions(o *lb.Options, spec *manifest.Spec) error {
 	}
 	o.Health = h
 	if hh := spec.HTTP; hh != nil {
-		o.Balance = hh.Balance
+		o.Balance, o.MaxRequests = hh.Balance, hh.MaxRequests
 		if hh.Sticky != "off" {
 			o.Sticky = hh.Sticky
 		}

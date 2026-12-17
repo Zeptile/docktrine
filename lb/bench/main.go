@@ -97,6 +97,8 @@ var curves []string
 func render(rs []lb.Route) ([]byte, error) {
 	s := lb.DefaultSettings()
 	s.Router = lb.RouterLB
+	// NO_TRAFFIC=1 leaves counting out, to compare
+	s.Traffic = os.Getenv("NO_TRAFFIC") == ""
 	config, err := lb.Render(rs, nil, s)
 	if err != nil {
 		return nil, err

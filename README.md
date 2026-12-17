@@ -101,11 +101,13 @@ and Go 1.27+ and Docker with `buildx` on your machine.
    curl -fsSL https://docktrine.example.com/cli.sh | sh
    ```
 
-   On Windows, in PowerShell: `irm https://docktrine.example.com/cli.ps1 | iex`.
+   On Windows that works in Git Bash; in PowerShell, run
+   `irm https://docktrine.example.com/cli.ps1 | iex`.
 
-   It installs `docktrine` to `/usr/local/bin` (with `sudo` if needed), or
-   `~/.local/bin` without `sudo`. When the server is upgraded, `docktrine
-   update` brings the CLI along. To build it from source instead:
+   It installs `docktrine`, adds it to your `PATH` if needed, and offers to log
+   in, which is the next step ([more on installing](docs/cli.md#install)). When
+   the server is upgraded, `docktrine update` brings the CLI along. To build it
+   from source instead:
 
    ```sh
    git clone https://github.com/Zeptile/docktrine.git && cd docktrine
@@ -114,11 +116,12 @@ and Go 1.27+ and Docker with `buildx` on your machine.
    ```
 
 2. **Connect to your server.** Create an API key on your Account page in the web
-   UI (ask an admin for an invite if you can't sign in).
+   UI (ask an admin for an invite if you can't sign in), then log in and paste
+   it. You do this once; see [Logging in](docs/cli.md#logging-in) for several
+   servers and CI.
 
    ```sh
-   export DOCKTRINE_API_URL=https://docktrine.example.com
-   export DOCKTRINE_API_KEY=dkt_...
+   docktrine login https://docktrine.example.com
    ```
 
 3. **Nothing to set up for images.** `docktrine deploy` pushes to the

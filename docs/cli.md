@@ -10,9 +10,27 @@ curl -fsSL https://docktrine.example.com/cli.sh | sh
 ```
 
 It picks the right build, checks it against the server's checksums, and
-installs to `/usr/local/bin` (or `~/.local/bin` without `sudo`). Set
-`DOCKTRINE_INSTALL_DIR` to choose. The binaries are also at
-`/cli/docktrine-<os>-<arch>`, with sums at `/cli/checksums.txt`.
+installs to `/usr/local/bin` (or `~/.local/bin` without `sudo`). Then it offers
+to [log in](#logging-in). Run it again any time to reinstall.
+
+When the directory isn't on your `PATH`, it's added to your shell's startup
+file, between `# >>> docktrine >>>` markers, and the installer says which file
+it changed: `~/.bashrc` (on macOS `~/.bash_profile`, or the login file you
+have), `~/.zshrc`, `~/.config/fish/config.fish`, or `~/.profile` for plain
+`sh`, which is read when you log in. Open a new terminal after that, or run the
+line it prints.
+
+| Variable | What it does |
+| --- | --- |
+| `DOCKTRINE_INSTALL_DIR` | Install to this directory instead. |
+| `DOCKTRINE_NO_MODIFY_PATH=1` | Don't change your `PATH`; print what to add. |
+| `DOCKTRINE_NO_LOGIN=1` | Don't offer to log in. Without a terminal, it never asks. |
+
+Put them on the `sh` side: `curl -fsSL https://docktrine.example.com/cli.sh |
+DOCKTRINE_INSTALL_DIR=~/bin sh`.
+
+The binaries are also at `/cli/docktrine-<os>-<arch>` (with `.exe` for
+Windows), with sums at `/cli/checksums.txt`.
 
 ### Windows
 
@@ -20,13 +38,104 @@ In PowerShell:
 
 ```powershell
 irm https://docktrine.example.com/cli.ps1 | iex
-$env:DOCKTRINE_API_URL = "https://docktrine.example.com"
-$env:DOCKTRINE_API_KEY = "<your key>"
 ```
 
-It installs to `%LOCALAPPDATA%\Programs\docktrine` and adds it to your
-`PATH`. Use `setx` instead of `$env:` to keep the variables for new windows.
+Or in Git Bash:
+
+```sh
+curl -fsSL https://docktrine.example.com/cli.sh | sh
+```
+
+Both install to `%LOCALAPPDATA%\Programs\docktrine` and add it to your user
+`PATH`, so PowerShell, cmd and Git Bash share one install and one login. Open a
+new window afterwards; an editor with a built-in terminal has to be restarted.
+The variables above work in both (`$env:DOCKTRINE_NO_LOGIN = 1` in PowerShell).
 Building images needs Docker Desktop.
+
+### Git Bash
+
+Git Bash rewrites arguments that look like Unix paths before a program sees
+them: `/healthz` arrives as `C:/Program Files/Git/healthz`. The CLI undoes that
+for `routes add --health` and `--path`, and for the values in `secrets set`. When it can't tell what you typed, as with `/c/data` or
+`/bin/sh`, it stops and changes nothing. Then turn the rewriting off for that
+command:
+
+```sh
+MSYS_NO_PATHCONV=1 docktrine secrets set prod DATA_DIR=/c/data
+```
+
+A value that starts with two slashes loses one without a trace, so use
+`MSYS_NO_PATHCONV=1` for those too. Arguments that are files, like `--file`,
+`--cert` and `--key`, need the rewriting: leave it on for them.
+
+### Uninstalling
+
+Remove the saved logins first, while there's still a CLI to do it, then the
+binary and the `PATH` entry. Revoke the key on your Account page if you're done
+with it.
+
+On macOS and Linux:
+
+```sh
+docktrine logout --all
+sudo rm /usr/local/bin/docktrine    # or: rm ~/.local/bin/docktrine
+```
+
+If the installer changed your startup file, delete the lines from
+`# >>> docktrine >>>` to `# <<< docktrine <<<`.
+
+On Windows, in PowerShell:
+
+```powershell
+docktrine logout --all
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\docktrine"
+```
+
+Then remove `%LOCALAPPDATA%\Programs\docktrine` from `Path`, under "Edit
+environment variables for your account" in the Start menu.
+
+## Logging in
+
+```sh
+docktrine login https://docktrine.example.com
+```
+
+It asks for an API key, which you create on your Account page, without showing
+it. It checks the key with the server, then saves it in your config directory,
+readable only by you: `~/.config/docktrine/login.json` on Linux,
+`~/Library/Application Support/docktrine/login.json` on macOS, and
+`%AppData%\docktrine\login.json` on Windows. The key isn't encrypted there, so
+treat the file like an SSH key.
+
+| Command | What it does |
+| --- | --- |
+| `login [url]` | Log in, or replace the key of a server you're logged in to. `--key-stdin` reads the key from a pipe. |
+| `whoami` | The server, your account and role, the key's name, and where each setting came from. |
+| `servers` | The servers you're logged in to. `*` marks the one commands use. |
+| `servers use <server>` | Switch to another one, by address or hostname. |
+| `logout [server]` | Remove the current login, or the given one; `--all` removes them all. The key works until you revoke it on your Account page. |
+
+A saved key is only sent to the server it was saved for. With another address
+from a flag or a variable, or when the server redirects elsewhere, the CLI
+stops and says so.
+
+### CI and scripts
+
+Flags come first, then variables, then the saved login:
+
+1. `--api-url` and `--api-key`
+2. `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY`
+3. the login you saved
+
+In CI, set the two variables from your CI's secrets; nothing is written to
+disk. To save a login from a script, pipe the key in:
+
+```sh
+docktrine login https://docktrine.example.com --key-stdin < key.txt
+```
+
+If you used the variables before, they keep working. To move to a login, run
+`docktrine login`, then take them out of your shell's files.
 
 ## Versions and updates
 
@@ -46,8 +155,7 @@ server supports stops until you update. Development builds aren't compared.
 
 ## Commands
 
-Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
-`--api-key`). App commands read the app from `docktrine.yaml`, or take
+Commands use the server you're [logged in](#logging-in) to. App commands read the app from `docktrine.yaml`, or take
 `--app`; preview commands use the current git branch, or `--branch`.
 
 | Command | What it does |
@@ -74,10 +182,12 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `registry tags <repo>` | Tags of a repository: digest, size, platforms, who pushed it, and which environments run it. |
 | `registry rm <repo>:<tag>` | Delete a tag. Asks first, and says if an environment runs it; `-y` doesn't ask. |
 | `routes [list]` | The load balancer's routes: source, hostnames and paths, backends, TLS, on or off. See [Routes](routes.md). |
+| `routes status [id\|name]` | Each route's backends (health, node, requests in flight, whether they take traffic) and its traffic over the last 5 minutes. See [Health and traffic](routes.md#health-and-traffic). |
 | `routes add` | Add a custom route: `--host` and `--backend` (repeatable; `host:port=3` weighs 3), `--path`, `--tls`, `--disabled`, `--health PATH` (or `tcp`, with `--health-port`), `--balance`, `--sticky`, `--retry-methods`, `--max-requests`, or `--file route.json` for every option (with an `id`, it replaces that route). `--dry-run` says what would change. Needs `routes.manage`. |
 | `routes rm <id\|name>` | Delete a custom or imported route. Asks first; `-y` doesn't. `--dry-run`. |
 | `routes test <url>` | Which route a URL would hit, and why. `-X` sets the method. |
 | `routes import` | What NPM's proxy hosts would become; `--apply` creates the imported routes, switched off. |
+| `routes balance <app/env>` | An app route's load balancing: what applies and what `docktrine.yaml` says. `--balance`, `--sticky`, `--max-requests`, `--retry-methods`, `--retry-duration`, `--health-interval`, `--health-timeout`, `--health-fall`, `--health-rise`, `--health-status`, `--drain` change it without a deploy, `--reset key` (or `all`) puts the file's back, `--dry-run`. Kept until the next deploy; prints the yaml that keeps it. Needs deploy on the environment. See [Routes](routes.md#changing-an-apps-balancing-without-a-deploy). |
 | `routes move <hostname> lb\|npm` | Move a hostname between NPM and the load balancer during the migration. `--dry-run`. |
 | `routes certs` | Which certificate each hostname gets (issuer, expiry, or none yet) and the uploaded ones; `--check` checks now. `routes certs add --name --cert --key` uploads one, `routes certs rm <id>` deletes it. See [Routes](routes.md#certificates). |
 | `alerts` | What's wrong right now (certificates near expiry or missing, the load balancer unreachable or refusing its config, routes waiting to load), most severe first; `--resolved` adds the ones resolved lately. |

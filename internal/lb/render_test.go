@@ -95,6 +95,8 @@ func TestRender(t *testing.T) {
 	staging.ACMECA = ACMEStaging
 	staging.ACMEEmail = "ops@example.com"
 	staging.DefaultCertificateID = ptr(int64(1))
+	// As on a gateway; the others are what an image that can't count gets
+	staging.Traffic = true
 
 	production := DefaultSettings()
 	production.ACMEEmail = "ops@example.com"

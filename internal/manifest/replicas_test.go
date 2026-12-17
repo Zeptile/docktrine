@@ -142,3 +142,25 @@ func TestComposeVolumesRefused(t *testing.T) {
 		t.Errorf("Validate: %v", err)
 	}
 }
+
+func TestBalancingInManifest(t *testing.T) {
+	b := Balancing{Sticky: "cookie", Health: &HealthOptions{Interval: "5s"}}
+	n := 100
+	b.MaxRequests = &n
+	y := b.YAML("prod")
+	m, err := Parse([]byte("app: shop\nimage: shop:1\n" + strings.Replace(y, "  prod:\n", "  prod:\n    replicas: 2\n    hostnames: [shop.example.com]\n    port: 80\n    healthcheck: /healthz\n", 1)))
+	if err != nil {
+		t.Fatalf("%v\n%s", err, y)
+	}
+	spec, err := m.Resolve("prod", "", "shop:1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := spec.Balancing()
+	if got.Sticky != "cookie" || *got.MaxRequests != 100 || got.Health.Interval != "5s" {
+		t.Fatalf("%+v", got)
+	}
+	if _, err := Parse([]byte("app: a\nimage: a:1\nenvironments:\n  p:\n    node: n\n    hostnames: [a.example.com]\n    port: 80\n    http: { max_requests: -1 }\n")); err == nil {
+		t.Error("negative max_requests")
+	}
+}

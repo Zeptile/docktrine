@@ -106,7 +106,7 @@ func (h *Handler) CreateDeployment(c *fiber.Ctx) error {
 			return forbidden(c, access.AppsDeploy, r)
 		}
 	}
-	dep, err := h.deployer.StartAs(&spec, createdBy(c), deployAccess(p, spec.App, spec.Environment))
+	dep, err := h.deployer.StartFile(&spec, createdBy(c), deployAccess(p, spec.App, spec.Environment))
 	if err != nil {
 		logger.Warn(fmt.Sprintf("Deployment of %s/%s rejected: %v", spec.App, spec.Environment, err))
 		return deployRefused(c, err)

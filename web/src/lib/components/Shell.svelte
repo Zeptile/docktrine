@@ -48,7 +48,7 @@
   {#await loadConsole}
     <Loading label="Loading the terminal" />
   {:then { default: Console }}
-    <Console {target} {label} class="h-[calc(100dvh-16rem)] min-h-[22rem]" />
+    <Console {target} {label} class="h-[calc(100dvh-18.5rem)] min-h-[22rem]" />
   {/await}
   <p class="hint">
     Copy with {navigator.platform.toUpperCase().includes("MAC") ? "⌘C" : "Ctrl+Shift+C"}, paste with

@@ -44,6 +44,13 @@ context. It adds:
 - `admin.api.docktrine`, on the admin socket: `GET /docktrine/upstreams`,
   `PUT` and `DELETE /docktrine/upstreams/<route>`. Docktrine sets lists
   there; none of them loads a config, so WebSockets stay open.
+- `http.handlers.docktrine_traffic`, around each HTTP route
+  (`{"handler": "docktrine_traffic", "route": "<id>"}`): counts requests,
+  errors, latency and requests per backend. Counters stay through config
+  loads.
+- `GET /docktrine/state`: those counters, every backend's health and requests
+  in flight, and what caddy-l4 counts. Docktrine only puts the handler in a
+  config when the image answers this.
 - Its own active health checks (Caddy runs none for dynamic upstreams), and
   a state file, `/data/docktrine/upstreams.json`, so a gateway restarted
   while Docktrine is down routes with its last lists.

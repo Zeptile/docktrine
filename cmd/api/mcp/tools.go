@@ -653,6 +653,25 @@ var tools = []tool{
 		Build: func(a *args) request { return request{method: "GET", path: "/api/routes/" + a.id("id")} },
 	},
 	{
+		Name: "routes_state", Title: "Route health and traffic",
+		Description: "Every enabled route as it is now: each backend's state (healthy, unhealthy, draining, unknown, or not_checked when nothing checks it), requests in flight, node, replica and whether it takes traffic, and the route's requests, 4xx and 5xx errors and p50/p95 latency over the last 5 minutes (connections for tcp and udp routes). null means not measured, not 0.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/routes/state"} },
+	},
+	{
+		Name: "route_traffic", Title: "Route traffic history",
+		Description: "One route's requests, errors and latency over time, by ID (from list_routes), kept for 30 days. Steps the load balancer wasn't measured in are left out.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"id": num("Route ID"), "hours": num("How far back, 1 to 720; 24 if left out")}, Required: []string{"id"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if n, ok := a.integer("hours"); ok {
+				q.Set("hours", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/routes/" + a.id("id") + "/traffic", query: q}
+		},
+	},
+	{
 		Name: "test_route", Title: "Test a URL",
 		Description: "Which route a URL would hit on the load balancer, and why (system routes first, exact hostname before wildcard, longer path prefix, more match rules, priority), or what happens when none matches (falls through to NPM, 404 page, or refused). For tcp and udp routes, give tcp://host:port or udp://:port: which route takes a connection to that gateway port (a route alone on its port takes every connection; routes sharing a port are chosen by SNI, exact before wildcard), or why none does (no route, unknown SNI, or the port taken by something else on the gateway). It reads the routes; with connect (tcp), Docktrine also dials each backend and does the TLS handshake through the gateway's port, returning the certificate a client gets (the load balancer's when it ends TLS, the backend's when passed through). It can't prove the gateway's firewall or a cloud firewall, since it doesn't come from outside.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
@@ -695,6 +714,29 @@ var tools = []tool{
 				return request{method: "PUT", path: "/api/routes/" + a.id("id"), query: q, body: body}
 			}
 			return request{method: "POST", path: "/api/routes", query: q, body: body}
+		},
+	},
+	{
+		Name: "set_route_balancing", Title: "Change an app route's load balancing",
+		Description: `An app's HTTP route (source generated, from list_routes): read or change its load balancing without a deploy. Without settings, returns what applies now (settings), what the deployed docktrine.yaml says (file), what differs (changed, keys) and the yaml that keeps it. settings is a patch: {balance: round_robin|least_conn|random_two|first, sticky: off|cookie|client_ip, max_requests: in flight per replica (0 no limit), retries: {methods: [GET, HEAD, OPTIONS], duration: "5s"}, health: {interval: "2s", timeout: "2s", fall: 2, rise: 2, status: "2xx"}, drain: "10s"}; keys left out stay, null puts back the file's value. The health path is the app's healthcheck: (a deploy). Replicas and nodes change with scale, not here. Checked as a deploy would; kept through rollbacks, scaling and replaced replicas; the next deploy of docktrine.yaml goes back to the file, so offer the user the returned yaml. An environment with one replica keeps them for when it has more. Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real. Custom routes' balancing is set_route's options.`,
+		Permission:  access.AppsDeploy,
+		Properties: map[string]any{
+			"id":       num("The app's route ID"),
+			"settings": obj("What to change; leave out to read them"),
+			"dry_run":  flag("Only say what would change"),
+		},
+		Required: []string{"id"},
+		Build: func(a *args) request {
+			path := "/api/routes/" + a.id("id") + "/balancing"
+			settings := a.object("settings", false)
+			if settings == nil {
+				return request{method: "GET", path: path}
+			}
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			return request{method: "PATCH", path: path, query: q, body: settings}
 		},
 	},
 	{

@@ -38,6 +38,7 @@ func TestAgainstCaddy(t *testing.T) {
 	// real rate limits on orders that fail
 	s.ACMECA = ACMEStaging
 	s.DefaultCertificateID = ptr(int64(1))
+	s.Traffic = true
 	routes := fullRoutes()
 	config, err := Render(routes, certs, s)
 	if err != nil {

@@ -24,8 +24,9 @@ func init() {
 	updateCmd := &cobra.Command{
 		Use:   "update",
 		Short: "Replace this CLI with the one from your Docktrine server",
-		Long: `Downloads the CLI from the server DOCKTRINE_API_URL points at, the same
-version as the server, and puts it in place of this one. Needs no API key.
+		Long: `Downloads the CLI from the server you're logged in to, the same version
+as the server, and puts it in place of this one. With --api-url it needs no
+login.
 
 With --check, only says whether there's an update.`,
 		Args: cobra.NoArgs,
@@ -33,7 +34,7 @@ With --check, only says whether there's an update.`,
 			check, _ := cmd.Flags().GetBool("check")
 			force, _ := cmd.Flags().GetBool("force")
 			if baseURL == "" {
-				return fmt.Errorf("DOCKTRINE_API_URL environment variable or --api-url flag must be set: it's the server to update from")
+				return fmt.Errorf("there's no server to update from. Run \"docktrine login\" first, or give one with --api-url")
 			}
 			info, err := fetchServerVersion()
 			if err != nil {
@@ -142,7 +143,10 @@ func replaceBinary(newPath, exe string, moveAside bool) error {
 		return os.Rename(newPath, exe)
 	}
 	old := exe + ".old"
-	os.Remove(old)
+	if err := os.Remove(old); err != nil && !errors.Is(err, fs.ErrNotExist) {
+		// Still running since an earlier update, say in logs -f
+		old = fmt.Sprintf("%s-%d", old, os.Getpid())
+	}
 	if err := os.Rename(exe, old); err != nil {
 		return err
 	}
@@ -156,13 +160,20 @@ func replaceBinary(newPath, exe string, moveAside bool) error {
 	return nil
 }
 
-// removeOldBinary deletes the binary a Windows update moved aside.
+// removeOldBinary deletes the binaries Windows updates moved aside, except
+// those still running.
 func removeOldBinary() {
 	if runtime.GOOS != "windows" {
 		return
 	}
 	if exe, err := os.Executable(); err == nil {
-		os.Remove(exe + ".old")
+		dir, name := filepath.Split(exe)
+		entries, _ := os.ReadDir(dir)
+		for _, e := range entries {
+			if e.Name() == name+".old" || strings.HasPrefix(e.Name(), name+".old-") {
+				os.Remove(filepath.Join(dir, e.Name()))
+			}
+		}
 	}
 }
 
