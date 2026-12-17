@@ -22,6 +22,19 @@ test("tells the states apart", () => {
   assert.equal(say({ ...gone, replica: rep(1, { state: "starting" }) }), "starting");
 });
 
+test("backups are told apart from standbys, and come last", () => {
+  const say = (o: Partial<BackendState>) => { const d = describe(b({ backup: true, ...o })); return [d.icon, d.status]; };
+  assert.deepEqual(say({ takes_traffic: false }), ["backup", "backup, healthy"]);
+  assert.deepEqual(say({ takes_traffic: false, state: "not_checked" }), ["backup", "backup, not checked"]);
+  assert.deepEqual(say({ takes_traffic: true }), ["ok", "backup in use, healthy"]);
+  assert.deepEqual(say({ takes_traffic: false, state: "unhealthy" }), ["failing", "backup, failing"]);
+  assert.deepEqual(say({ takes_traffic: null, state: "not_checked" }), ["unchecked", "backup, not checked"]);
+  // An image without the policy
+  assert.deepEqual(say({ takes_traffic: false, state: "unknown" }), ["unknown", "backup, not used"]);
+  const gs = groups([b({ address: "c", backup: true, node: "n1", takes_traffic: false }), b({ address: "a", node: "n1" }), b({ address: "b", node: "n2", takes_traffic: null })]);
+  assert.deepEqual(gs.map((g) => [g.key, g.backup, g.spots.map((s) => [s.label, s.takes])]), [["main@n1", false, [["a", true]]], ["main@n2", false, [["b", null]]], ["backup@n1", true, [["c", false]]]]);
+});
+
 test("traffic goes to the ones that take it", () => {
   assert.deepEqual(shares([b({ requests: 30 }), b({ requests: 10 })]), [0.75, 0.25]);
   // Just failed: it still has requests from the last 5 minutes

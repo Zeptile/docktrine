@@ -7,6 +7,8 @@
     width: number;
     // Nothing new goes there now
     dashed?: boolean;
+    // To backups: shorter dashes, apart from a standby's
+    backup?: boolean;
     // 0 stands still; see speed() in diagram.ts
     speed: number;
     dim?: boolean;
@@ -23,7 +25,7 @@
 <svg class="absolute inset-0 w-full pointer-events-none" {height} aria-hidden="true" fill="none">
   {#each lines as l (l.key)}
     <g class="{levelClass[l.level]} line" class:dim={l.dim} data-line={l.key} data-speed={l.speed}>
-      <path d={l.d} stroke="currentColor" stroke-width={l.width} stroke-opacity={l.dashed ? 0.75 : 0.4} stroke-dasharray={l.dashed ? "5 5" : undefined} />
+      <path d={l.d} stroke="currentColor" stroke-width={l.width} stroke-opacity={l.dashed ? 0.75 : 0.4} stroke-dasharray={l.dashed ? (l.backup ? "2 5" : "5 5") : undefined} />
       {#if l.speed > 0}
         <path d={l.d} class="flow speed-{l.speed}" stroke="currentColor" stroke-width={Math.max(3, Math.min(5, l.width))} stroke-linecap="round" stroke-dasharray="0.1 23.9" />
       {/if}

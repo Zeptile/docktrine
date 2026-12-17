@@ -18,12 +18,12 @@
     if (redirect) return [];
     if (route.enabled && live) return groups(live.backends);
     const off = !route.enabled;
-    return [{
-      node: "", note: "",
-      spots: route.backends.map((b, i) => ({ key: b.address + i, node: "", label: b.address, sub: "", level: "none" as Level, icon: off ? "off" as const : "unknown" as const, status: off ? "off" : "unknown", takes: false, share: null, requests: null })),
-    }];
+    const asleep = groups(route.backends.map((b) => ({ ...b, state: "unknown", takes_traffic: null, in_flight: null, requests: null, errors_5xx: null })));
+    if (off) for (const s of asleep.flatMap((g) => g.spots)) Object.assign(s, { icon: "off", status: s.backup ? "backup, off" : "off" });
+    return asleep;
   });
   let spots = $derived(gs.flatMap((g) => g.spots));
+  let hasBackups = $derived(spots.some((s) => s.backup));
   let t = $derived(route.enabled ? live?.traffic : undefined);
   let total = $derived(volume(t));
   let rate = $derived((share: number | null) => (total === null || share === null ? 0 : speed(total * share, t!.seconds)));
@@ -61,8 +61,7 @@
     ];
     if (redirect) out.push({ key: "redirect", d: l.lines.to[0][0], level: none, width: w, speed: on, dashed: !route.enabled });
     gs.forEach((g, i) => g.spots.forEach((s, j) => {
-      const known = route.enabled && !!live && s.status !== "unknown";
-      const line = { level: s.level, width: total ? thickness(s.share) : 1.5, speed: s.takes ? rate(s.share) : 0, dashed: !s.takes && (known || !route.enabled) };
+      const line = { level: s.level, width: total ? thickness(s.share) : 1.5, speed: s.takes ? rate(s.share) : 0, dashed: s.takes === false || !route.enabled, backup: s.backup };
       out.push({ key: `to:${s.key}`, d: l.lines.to[i][j], ...line });
       // A lost replica has nothing to answer with
       if (l.app && s.icon !== "lost") out.push({ key: `on:${s.key}`, d: l.lines.on[i][j], ...line });
@@ -94,13 +93,13 @@
           {#if redirect}
             <div class={card} style={at(l.groups[0])}><span class="flex items-center gap-2 font-medium"><CornerUpRight class="size-4 shrink-0 text-muted-foreground" /> Redirect</span><span class="text-[12px] font-mono truncate mt-1" title={redirect}>{redirect}</span></div>
           {:else}
-            {#each gs as g, i (g.node)}
+            {#each gs as g, i (g.key)}
               <div class="absolute rounded-md border border-dashed bg-muted/40" style={at(l.groups[i])}></div>
               <div class="absolute flex items-center gap-1.5 px-3 text-[12px] text-muted-foreground h-[26px] min-w-0" style="left:{l.groups[i].x}px;top:{l.groups[i].y}px;width:{l.groups[i].w}px">
-                <Server class="size-3.5 shrink-0" /><span class="truncate" title={g.node}>{g.node || (spots.length > 1 ? "Backends" : "Backend")}</span>{#if g.note}<span class="shrink-0">· node {g.note}</span>{/if}
+                <Server class="size-3.5 shrink-0" /><span class="truncate" title={g.node}>{g.node || (g.backup ? "Backups" : spots.filter((s) => !s.backup).length > 1 ? "Backends" : "Backend")}</span>{#if g.node && g.backup}<span class="shrink-0">· backup</span>{/if}{#if g.note}<span class="shrink-0">· node {g.note}</span>{/if}
               </div>
               {#each g.spots as s, j (s.key)}
-                <div class="absolute rounded border bg-card px-2.5 flex items-center gap-2.5 min-w-0" style={at(l.spots[i][j])} data-testid="spot" data-key={s.key} data-status={s.status}>
+                <div class="absolute rounded border bg-card px-2.5 flex items-center gap-2.5 min-w-0 {s.backup ? 'border-dashed border-muted-foreground/60' : ''}" style={at(l.spots[i][j])} data-testid="spot" data-key={s.key} data-status={s.status}>
                   <SpotIcon icon={s.icon} level={s.level} />
                   <div class="min-w-0 grow">
                     <p class="truncate font-medium" title={[s.label, s.sub].filter(Boolean).join(" ")}>{s.label}{#if s.sub}<span class="ml-1.5 font-mono font-normal text-[12px] text-muted-foreground">{s.sub}</span>{/if}</p>
@@ -120,14 +119,16 @@
     <p class="mt-4 text-[13px]" data-testid="diagram-traffic">
       {traffic}{#if t?.requests && manyErrors(live)}<span class="text-destructive"> {count(t.errors_5xx)} were 5xx errors.</span>{/if}
       {#if total && spots.length > 1}<span class="text-muted-foreground"> Thicker lines get more of it; dashed ones get nothing now.</span>{/if}
-      {#if route.enabled && live && !redirect && !spots.some((s) => s.takes || s.status === "unknown")}<span class="text-destructive"> No backend takes traffic.</span>{/if}
+      {#if hasBackups && live?.on_backups !== true}<span class="text-muted-foreground"> Backups, in dashed boxes, are for when every main backend is down.</span>{/if}
+      {#if route.enabled && live?.on_backups}<span class="text-warning"> Every main backend is down: the backups take the traffic.</span>{/if}
+      {#if route.enabled && live && !redirect && !spots.some((s) => s.takes !== false || s.icon === "unknown")}<span class="text-destructive"> No backend takes traffic.</span>{/if}
     </p>
     <div class="sr-only" data-testid="diagram-text">
       <p>Visitors reach the gateway on {port}. TLS: {tlsText}. Route {route.name} matches {names.join(", ")}.</p>
       {#if redirect}<p>It redirects to {redirect}.</p>{:else}
         <p>{balance}. It sends to{app ? ` app ${app} on` : ""}:</p>
         <ul>
-          {#each spots as s (s.key)}<li>{s.label}{s.node ? ` on node ${s.node}` : ""}: {s.status}{s.takes ? (total && s.share !== null ? `, gets ${percent(s.share)} of the traffic` : ", takes traffic") : s.status === "unknown" ? "" : ", gets no traffic"}</li>{/each}
+          {#each spots as s (s.key)}<li>{s.label}{s.node ? ` on node ${s.node}` : ""}: {s.status}{s.takes ? (total && s.share !== null ? `, gets ${percent(s.share)} of the traffic` : ", takes traffic") : s.takes === null ? (s.icon === "unknown" || s.icon === "off" ? "" : ", not known whether it gets traffic") : s.icon === "unknown" && !s.backup ? "" : ", gets no traffic"}</li>{/each}
         </ul>
       {/if}
     </div>

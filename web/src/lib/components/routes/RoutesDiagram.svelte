@@ -31,16 +31,20 @@
   const worst = (l: Level[]) => l.reduce<Level>((a, b) => (rank[b] > rank[a] ? b : a), "none");
   const icons = { ok: CircleCheck, warn: CircleAlert, bad: CircleX, none: CircleDashed };
 
-  type Link = { share: number | null; takes: boolean; level: Level };
+  // backup: only the route's backups are there
+  type Link = { share: number | null; takes: boolean | null; level: Level; backup: boolean };
   let all = $derived(rows.map(({ r, st, problems }) => {
     const h = health(r, st, live?.error ?? null);
     const on = new Map<string, Link>();
-    for (const g of r.enabled && st ? groups(st.backends) : []) {
-      const used = g.spots.filter((s) => s.takes);
-      on.set(g.node || OTHER, {
-        takes: used.length > 0,
-        share: g.spots.some((s) => s.share === null) ? null : g.spots.reduce((a, s) => a + s.share!, 0),
-        level: worst((used.length ? used : g.spots).map((s) => s.level)),
+    const gs = r.enabled && st ? groups(st.backends) : [];
+    for (const node of new Set(gs.map((g) => g.node))) {
+      const spots = gs.filter((g) => g.node === node).flatMap((g) => g.spots);
+      const used = spots.filter((s) => s.takes);
+      on.set(node || OTHER, {
+        takes: used.length > 0 || (spots.some((s) => s.takes === null) ? null : false),
+        share: spots.some((s) => s.share === null) ? null : spots.reduce((a, s) => a + s.share!, 0),
+        level: worst((used.length ? used : spots).map((s) => s.level)),
+        backup: spots.every((s) => s.backup),
       });
     }
     return {
@@ -58,12 +62,13 @@
     const shown = pick(all, narrow ? 6 : 8, was.routes);
     const rest = all.filter((x) => !shown.includes(x));
 
-    const byNode = new Map<string, { id: string; name: string; enabled: boolean; problem: boolean; volume: number; routes: string[]; spots: number; down: number }>();
+    const byNode = new Map<string, { id: string; name: string; enabled: boolean; problem: boolean; volume: number; routes: string[]; backup: number; down: number }>();
     for (const x of all) for (const [node, k] of x.on) {
       let n = byNode.get(node);
-      if (!n) byNode.set(node, (n = { id: node, name: node, enabled: true, problem: false, volume: 0, routes: [], spots: 0, down: 0 }));
+      if (!n) byNode.set(node, (n = { id: node, name: node, enabled: true, problem: false, volume: 0, routes: [], backup: 0, down: 0 }));
       n.volume += (x.volume ?? 0) * (k.share ?? 0);
       n.routes.push(x.name);
+      if (k.backup) n.backup++;
       if (k.level === "bad") { n.down++; n.problem = true; }
     }
     const nodes = pick([...byNode.values()], narrow ? 4 : 7, was.nodes);
@@ -79,7 +84,7 @@
     const boxes = [...shown.map((x) => ({ key: `r${x.id}`, of: [x] })), ...(rest.length ? [{ key: "rest", of: rest }] : [])];
     const ends = [...nodes.map((n) => ({ key: `n${n.id}`, names: [n.id] })), ...(moreNodes.length ? [{ key: "more", names: moreNodes.map((n) => n.id) }] : [])];
     const pairs: [number, number][] = [];
-    const links: { key: string; row: string; node: string; share: number; takes: boolean; level: Level; speed: number }[] = [];
+    const links: { key: string; row: string; node: string; share: number; takes: boolean; idle: boolean; backup: boolean; level: Level; speed: number }[] = [];
     boxes.forEach((b, i) => ends.forEach((e, j) => {
       const ks = b.of.flatMap((x) => e.names.flatMap((n) => { const k = x.on.get(n); return k ? [{ x, k }] : []; }));
       if (!ks.length) return;
@@ -87,7 +92,7 @@
       const amount = ks.reduce((a, { x, k }) => a + (x.volume ?? 0) * (k.share ?? 0), 0);
       const used = ks.filter(({ k }) => k.takes);
       links.push({
-        key: `${b.key}>${e.key}`, row: b.key, node: e.key, share: total ? amount / total : 0, takes: used.length > 0,
+        key: `${b.key}>${e.key}`, row: b.key, node: e.key, share: total ? amount / total : 0, takes: used.length > 0, idle: ks.every(({ k }) => k.takes === false), backup: ks.every(({ k }) => k.backup),
         // The box of the rest says how many are broken; its lines stay quiet
         level: b.key === "rest" ? "none" : worst((used.length ? used : ks).map(({ k }) => k.level)),
         speed: speed(amount, ks[0].x.seconds),
@@ -103,7 +108,7 @@
         const n = sum(b.of);
         return { key: `g>${b.key}`, d: l.into[i], level: "none", width: thickness(total ? n / total : 0), speed: speed(n, b.of[0].seconds), dashed: b.of.every((x) => !x.enabled), dim: !!valid && b.key !== valid && !rowsLit.has(b.key) };
       }),
-      ...links.map((k, i): Line => ({ key: k.key, d: l.links[i], level: k.level, width: thickness(k.share), speed: k.takes ? k.speed : 0, dashed: !k.takes && !!live && !live.error, dim: !on(k) })),
+      ...links.map((k, i): Line => ({ key: k.key, d: l.links[i], level: k.level, width: thickness(k.share), speed: k.takes ? k.speed : 0, dashed: k.idle && !!live && !live.error, backup: k.backup, dim: !on(k) })),
     ];
     const bright = new Set([...boxes.map((b) => b.key), ...ends.map((e) => e.key)].filter((k) => !valid || k === valid || rowsLit.has(k) || links.some((x) => x.row === valid && x.node === k)));
     return { l, boxes, ends, lines, bright, total };
@@ -121,7 +126,7 @@
   const noun = (r: LBRoute) => (isL4(r) ? (r.kind === "udp" ? "sessions" : "connections") : "requests");
   const amount = (x: (typeof all)[number]) => (!x.enabled ? "" : x.unmeasured ? "not measured" : x.volume === null ? "" : `${count(x.volume)} /5m`);
   function say(x: (typeof all)[number]) {
-    const where = [...x.on].map(([n, k]) => `${n}${!k.takes ? " (no traffic now)" : x.volume && k.share !== null ? ` ${Math.round(k.share * 100)}%` : ""}`).join(", ");
+    const where = [...x.on].map(([n, k]) => `${n}${k.backup ? " (backup)" : ""}${k.takes === false ? " (no traffic now)" : x.volume && k.share !== null ? ` ${Math.round(k.share * 100)}%` : ""}`).join(", ");
     return `${x.name}: ${x.text}${x.unmeasured ? ", traffic not measured" : x.volume === null ? "" : `, ${count(x.volume)} ${noun(x.r)} in 5 minutes`}${where ? `, to ${where}` : ""}`;
   }
   const at = (b: Box) => `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
@@ -172,7 +177,7 @@
               {:else}
                 <button class="{card} items-center gap-2.5 text-left hover:border-brass {pinned === e.key ? 'border-brass' : ''}" class:opacity-30={!bright.has(e.key)} style={at(l.nodes[i])} aria-pressed={pinned === e.key} title={n.name} data-testid="diagram-node" {...hover(e.key)} onclick={() => (pinned = pinned === e.key ? null : e.key)}>
                   <Server class="size-4 shrink-0 {n.down ? 'text-destructive' : 'text-muted-foreground'}" aria-hidden="true" />
-                  <span class="min-w-0"><span class="block truncate font-medium">{n.name}</span><span class="block truncate text-[12px] {n.down ? 'text-destructive' : 'text-muted-foreground'}">{n.down ? `failing for ${n.down} of ${n.routes.length}` : `${n.routes.length} route${n.routes.length === 1 ? "" : "s"}`}</span></span>
+                  <span class="min-w-0"><span class="block truncate font-medium">{n.name}</span><span class="block truncate text-[12px] {n.down ? 'text-destructive' : 'text-muted-foreground'}">{n.down ? `failing for ${n.down} of ${n.routes.length}` : `${n.routes.length} route${n.routes.length === 1 ? "" : "s"}${n.backup ? `, backup for ${n.backup}` : ""}`}</span></span>
                 </button>
               {/if}
             {/each}
