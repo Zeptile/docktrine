@@ -1,5 +1,6 @@
 #!/bin/bash
-# Tests both CLI installers on Windows, run from Git Bash:
+# Tests the CLI and its installers on Windows, from Git Bash
+# (test-install-cli.ps1 does it from PowerShell):
 #
 #   scripts/test-install-cli-windows.sh <server url> <api key> <cli dir>
 #
@@ -15,20 +16,6 @@ here=$(cd "$(dirname "$0")" && pwd)
 fail() { echo "FAIL: $*"; exit 1; }
 has() { grep -qF -- "$2" <<<"$1" || fail "expected \"$2\" in: $1"; }
 ps() { MSYS_NO_PATHCONV=1 powershell.exe -NoProfile -Command "$1" </dev/null | tr -d '\r'; }
-# Git Bash's timeout doesn't stop Windows programs, so a hang would last until
-# the job ends. This shows how far it came, in $TMP/out, and gives up
-bounded() {
-	MSYS_NO_PATHCONV=1 "$@" </dev/null >"$TMP/out" 2>&1 &
-	local pid=$!
-	for _ in $(seq 120); do
-		kill -0 $pid 2>/dev/null || { wait $pid; return; }
-		sleep 1
-	done
-	echo "timed out: $*"
-	ps 'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "powershell|pwsh|docktrine" } | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }'
-	taskkill //f //t //im "$(basename "$1")" >/dev/null 2>&1 || true
-	return 1
-}
 user_path() { ps '(Get-Item HKCU:\Environment).GetValue("Path", "", "DoNotExpandEnvironmentNames")'; }
 times_on_path() { user_path | tr ';' '\n' | grep -cixF -- "$WINDIR_" || true; }
 # The PATH a new window gets
@@ -51,19 +38,7 @@ curl -fsSL "$URL/cli.sh" | sh >/dev/null 2>&1
 PATH="$(new_path):/usr/bin" bash -c 'docktrine --version' || fail "a new Git Bash"
 echo "ok   cli.sh in Git Bash"
 
-# ---- the same install from PowerShell, 5.1 and 7
-for shell in powershell.exe pwsh.exe; do
-	command -v "$shell" >/dev/null || continue
-	bounded "$shell" -NoProfile -NonInteractive -Command "irm $URL/cli.ps1 | iex; docktrine --version" || fail "$shell: $(cat "$TMP/out")"
-	out=$(cat "$TMP/out")
-	has "$out" "Installed docktrine"
-	has "$out" "$WINDIR_"
-	has "$out" "docktrine login $URL"
-	has "$out" "docktrine version"
-	[ "$(times_on_path)" = 1 ] || fail "$shell: PATH $(user_path)"
-	echo "ok   cli.ps1 in $shell"
-done
-# And cli.ps1's own PATH entry
+# ---- the same install from PowerShell
 ps '[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true).SetValue("Path", "%USERPROFILE%\keepme", "ExpandString")'
 ps "\$env:DOCKTRINE_NO_MODIFY_PATH=1; irm $URL/cli.ps1 | iex" >/dev/null
 [ "$(times_on_path)" = 0 ] || fail "DOCKTRINE_NO_MODIFY_PATH in PowerShell"

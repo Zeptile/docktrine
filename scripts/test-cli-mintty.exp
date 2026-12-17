@@ -47,7 +47,8 @@ sleep 1
 prompt
 send "ps -W | grep -c '\[d\]ocktrine.exe'; echo coun''ted\r"
 expect {
-	-re "\n0\r?\n.*counted" {}
+	-re "0\[\r\n\]+counted" {}
+	-re "\[1-9\]\[\r\n\]+counted" { fail "logs -f still runs after Ctrl-C" }
 	timeout { fail "logs -f still runs after Ctrl-C" }
 }
 puts "\nok   Ctrl-C in logs -f"

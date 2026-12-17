@@ -105,8 +105,9 @@ and Go 1.23+ and Docker with `buildx` on your machine.
    `irm https://docktrine.example.com/cli.ps1 | iex`.
 
    It installs `docktrine`, adds it to your `PATH` if needed, and offers to log
-   in, which is the next step. [More on installing](docs/cli.md#install). When the server is upgraded, `docktrine
-   update` brings the CLI along. To build it from source instead:
+   in, which is the next step ([more on installing](docs/cli.md#install)). When
+   the server is upgraded, `docktrine update` brings the CLI along. To build it
+   from source instead:
 
    ```sh
    git clone https://github.com/Zeptile/docktrine.git && cd docktrine
