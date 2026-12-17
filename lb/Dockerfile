@@ -36,6 +36,7 @@ RUN apk add --no-cache git \
 WORKDIR /build
 
 # Our module, from this build context; its dependencies are Caddy's
+# and caddy-l4's, at the versions above (a test checks that its go.mod agrees)
 COPY docktrine /build/docktrine
 
 RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 \
