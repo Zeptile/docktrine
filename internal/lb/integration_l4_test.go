@@ -48,6 +48,7 @@ func TestAgainstCaddyL4(t *testing.T) {
 
 	s := DefaultSettings()
 	s.ACMECA = ACMEStaging
+	s.Traffic = true
 	s.DefaultCertificateID = ptr(int64(1))
 	load := func(routes []Route) {
 		t.Helper()

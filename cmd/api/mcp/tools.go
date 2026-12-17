@@ -653,6 +653,25 @@ var tools = []tool{
 		Build: func(a *args) request { return request{method: "GET", path: "/api/routes/" + a.id("id")} },
 	},
 	{
+		Name: "routes_state", Title: "Route health and traffic",
+		Description: "Every enabled route as it is now: each backend's state (healthy, unhealthy, draining, unknown, or not_checked when nothing checks it), requests in flight, node, replica and whether it takes traffic, and the route's requests, 4xx and 5xx errors and p50/p95 latency over the last 5 minutes (connections for tcp and udp routes). null means not measured, not 0.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/routes/state"} },
+	},
+	{
+		Name: "route_traffic", Title: "Route traffic history",
+		Description: "One route's requests, errors and latency over time, by ID (from list_routes), kept for 30 days. Steps the load balancer wasn't measured in are left out.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"id": num("Route ID"), "hours": num("How far back, 1 to 720; 24 if left out")}, Required: []string{"id"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if n, ok := a.integer("hours"); ok {
+				q.Set("hours", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/routes/" + a.id("id") + "/traffic", query: q}
+		},
+	},
+	{
 		Name: "test_route", Title: "Test a URL",
 		Description: "Which route a URL would hit on the load balancer, and why (system routes first, exact hostname before wildcard, longer path prefix, more match rules, priority), or what happens when none matches (falls through to NPM, 404 page, or refused). For tcp and udp routes, give tcp://host:port or udp://:port: which route takes a connection to that gateway port (a route alone on its port takes every connection; routes sharing a port are chosen by SNI, exact before wildcard), or why none does (no route, unknown SNI, or the port taken by something else on the gateway). It reads the routes; with connect (tcp), Docktrine also dials each backend and does the TLS handshake through the gateway's port, returning the certificate a client gets (the load balancer's when it ends TLS, the backend's when passed through). It can't prove the gateway's firewall or a cloud firewall, since it doesn't come from outside.",
 		Permission:  "", ReadOnly: true, Idempotent: true,

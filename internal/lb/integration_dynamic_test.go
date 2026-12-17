@@ -34,6 +34,7 @@ func TestAgainstCaddyDynamic(t *testing.T) {
 	admin := NewAdminClient(socket)
 	s := DefaultSettings()
 	s.ACMECA = ACMEStaging
+	s.Traffic = true
 
 	web := httpRoute(31, "dynamic", "dynamic.example.com")
 	web.TLS, web.Backends, web.Dynamic = TLSNone, []Backend{{Address: "app1:80"}}, true

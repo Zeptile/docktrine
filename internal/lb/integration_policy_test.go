@@ -31,6 +31,7 @@ func TestAgainstCaddyFailover(t *testing.T) {
 	admin := NewAdminClient(socket)
 	s := DefaultSettings()
 	s.ACMECA = ACMEStaging
+	s.Traffic = true
 	s.StickyKey = "0123456789abcdef"
 
 	load := func(routes []Route) {

@@ -78,7 +78,7 @@ changed, decisions it made, traps it hit.
     `DOCKTRINE_LOCAL_NODE=false`. With no nodes, `/api/containers` answers
     404, which shows up as a console error; it isn't a UI bug.
 
-- [ ] **2. Live health and traffic from the load balancer.** The data that
+- [x] **2. Live health and traffic from the load balancer.** The data that
   steps 4 to 6 draw. The design promises traffic, errors and latency per
   route, and a health dot per backend; neither is there yet.
   - **Health:** every enabled route's backends with their state in the
@@ -105,6 +105,37 @@ changed, decisions it made, traps it hit.
   - Start: `internal/lb/render.go`, `internal/lb/gateway/upstreams.go`,
     `internal/lb/gateway/health.go`, `lb/docktrine/module.go`,
     `cmd/api/handlers/routes.go`, `cmd/api/handlers/dashboard.go`.
+
+  Notes:
+  - **For steps 4 to 6:** `GET /api/routes/state` (all routes, now) and
+    `GET /api/routes/<id>/traffic?hours=` (history). Fields are in
+    [routes.md](../routes.md#health-and-traffic). `null` is "not measured":
+    show that, with `traffic.why`, never 0. Sending nothing for 5 minutes is
+    `requests: 0` with `p95_ms: null`.
+  - Backends carry `requests` and `errors_5xx` over the window (line weights
+    for step 5). Replicas the gateway sends nothing to have no `address`,
+    only `node` and `replica` (`lost`, `node_status: asleep`).
+  - **For step 6:** `db.RouteTraffic(database.AllRoutes, since, step)` has all
+    HTTP routes together. Add `lb.Traffic`s and then ask for the quantile;
+    never average two p95s. The list of busiest routes has no query yet.
+  - Caddy's own metrics were not used: they're per hostname, restart at every
+    load, and on TLS any Host header makes a series. Our module counts
+    instead; the [design](load-balancer.md#health-and-traffic) says how.
+  - An app with one replica is `not_checked`: the gateway doesn't check it.
+    Its container's health is known elsewhere, and isn't mixed in here.
+  - **Trap:** a gateway image without `docktrine_traffic` can't start from a
+    saved config that has it, so a rollback left the load balancer down.
+    `install.sh` now removes that file first (`forget_lb_config`). Any new
+    handler in the rendered config needs the same thought. Tested for real
+    with a downgrade and an upgrade on the failover bed; the automatic
+    rollback calls the same function but wasn't run.
+  - caddy-l4's health is the last check, so it can say unhealthy one check
+    before the backend is really out.
+  - **Cost:** 166.1 to 167.7 us of CPU a request (+0.9%), same p50, so it's
+    not a setting. Config loads fail no more requests than before: 5 of
+    10,000 with it, 10 without. That loads drop a few at all isn't new. Full
+    load couldn't be measured on a throttled laptop: run
+    `lb/bench/bench-traffic.sh IMAGE` again on a quiet one.
 
 - [ ] **3. Load balancing settings for apps' routes.** Today only custom
   routes can be changed on the Routes page; an app's balancing comes from

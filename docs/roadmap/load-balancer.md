@@ -455,8 +455,40 @@ before):
   the admin socket directory.
 - The image version is pinned by Docktrine's version. An upgrade is a
   container swap; Caddy resumes from `/data`.
-- Caddy's metrics (Prometheus) and JSON access logs are read by Docktrine
-  for the dashboard.
+- Docktrine reads each route's health and traffic from its own module over
+  the admin socket: see [Health and traffic](#health-and-traffic).
+
+### Health and traffic
+
+Built in the [polish milestone](load-balancer-polish-progress.md), step 2.
+The first plan was Caddy's Prometheus metrics. They can't do it:
+
+- They count hostnames, not routes, and two routes can share a hostname by
+  path.
+- They're kept per config, so each load starts them again at zero.
+- On a server with TLS, `per_host` gives every Host header a series of its
+  own, route or not. Anyone could fill the gateway's memory.
+
+So `lb/docktrine` has two more parts:
+
+- **`docktrine_traffic`**, a handler around each HTTP route: requests, 4xx,
+  5xx, a latency histogram (time to first byte) and requests per backend. One
+  fixed-size block per route, kept from one config to the next.
+- **`GET /docktrine/state`** on the admin socket: those counters, each static
+  backend as its own `reverse_proxy` sees it, the dynamic lists, and
+  caddy-l4's metrics (connections, open ones, the last active check; by
+  backend address, since the last load).
+
+Docktrine reads it every 10 seconds, and when someone polls (a reading is
+shared for 2 seconds). It keeps 5 minutes in memory and adds the rest to
+`route_traffic`: a row per route and 5 minutes with its histogram, since
+percentiles can't be averaged. Route 0 is all HTTP routes together and has a
+row even for quiet steps, which tells "no traffic" from "not measured".
+
+**Only an image that has the handler gets a config with it**: Docktrine asks
+for the state first. An older image can't start from such a saved config
+either, so `install.sh` removes it when it goes back to an older release
+([rolling back](../operations.md#upgrading-and-rolling-back)).
 
 ### Side by side with NPM
 
@@ -728,8 +760,8 @@ the reconcile loop repairs drift within a minute, and failing to is
 - **CLI:** `docktrine routes [list|add|rm|move|test|import]`, and
   `docktrine lb [status|history|revert|pause|resume|safe-mode]`. `routes
   move` is the migration switch (NPM ↔ load balancer).
-- **API and MCP:** `list_routes`, `get_route`, `set_route`, `delete_route`,
-  `test_route`, `lb_status`, `lb_history`, `lb_revert`, behind the
+- **API and MCP:** `list_routes`, `get_route`, `routes_state`,
+  `route_traffic`, `set_route`, `delete_route`, `test_route`, `lb_status`, `lb_history`, `lb_revert`, behind the
   permissions in [Who can route where](#who-can-route-where): deployers
   change generated routes through deploys, and custom routes need
   `routes.manage`.

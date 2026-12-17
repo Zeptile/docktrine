@@ -222,6 +222,7 @@ func main() {
 	// runs for them alone when the network is off
 	lbGateway.SetFirewall(wgHub)
 	go lbGateway.Run(context.Background())
+	go lbGateway.RunTraffic(context.Background())
 	// Replaces the replicas of nodes that are lost, and puts them back in
 	// order when the nodes return
 	deployer.StartKeeper(context.Background(), deploy.KeeperOptionsFromEnv())
@@ -482,7 +483,9 @@ func main() {
 	routes.Get("/", handler.ListRoutes)
 	routes.Post("/test", handler.TestRoute)
 	routes.Post("/move", act("route.move", ""), manageRoutes, handler.MoveHostname)
+	routes.Get("/state", handler.RoutesState)
 	routes.Get("/:id", handler.GetRoute)
+	routes.Get("/:id/traffic", handler.RouteTrafficHistory)
 	routes.Post("/", act("route.create", ""), manageRoutes, handler.SaveRoute)
 	routes.Put("/:id", act("route.update", "route"), manageRoutes, handler.SaveRoute)
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)

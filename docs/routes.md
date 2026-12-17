@@ -88,6 +88,48 @@ docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 
 docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
 ```
 
+## Health and traffic
+
+`docktrine routes status [id|name]` shows every enabled route's backends and
+its traffic over the last 5 minutes. `GET /api/routes/state` (MCP
+`routes_state`) is the same as JSON, light enough to poll every few seconds.
+You see the routes you can see in the list.
+
+Each backend has a `state`:
+
+| State | Means |
+| --- | --- |
+| `healthy` | It passes its checks: a replica's, or the route's `health` |
+| `unhealthy` | It fails them. Without `health`, requests to it just failed (passive checks) |
+| `draining` | A replica about to stop: no new requests, the ones in flight finish |
+| `not_checked` | Nothing checks it, so nobody knows: routes without `health`, an app with one replica, and all UDP routes |
+| `unknown` | The load balancer can't be asked, or hasn't loaded or checked it yet |
+
+Next to it: `takes_traffic` (whether new requests go there now; with
+`balance: first`, only the first healthy one), `in_flight` (to its address,
+from every route that has it), the requests it answered, its node and its
+replica. A replica the load balancer sends nothing to (starting, lost) is
+listed without an `address`.
+
+`traffic` has the route's `requests`, `errors_4xx`, `errors_5xx`, `p50_ms` and
+`p95_ms`, over `seconds` (300, less just after Docktrine started). Latency is
+the time to the first byte, so long downloads and WebSockets don't count as
+slow. It's estimated from buckets, the way Prometheus does it. **What isn't
+measured is `null`, never 0**, and `why` says why:
+
+- **TCP and UDP routes** only have `connections` (for UDP, sessions). Errors
+  and latency aren't measured. `in_flight` starts again at 0 when a config
+  loads, and nothing is measured when two TCP or UDP routes share a backend.
+- **Hostnames with no route** aren't counted, nor is what passes through to
+  NPM during the migration.
+
+`GET /api/routes/<id>/traffic?hours=24` (MCP `route_traffic`) is one route's
+history, kept for 30 days: a point every 5 minutes up to a day back, every
+hour up to a week, else every 4 hours, and a `total`. A time when the load
+balancer wasn't measured (Docktrine was down, say) has no point; a quiet time
+has zeros. Restarting the load balancer loses at most the last 10 seconds,
+restarting Docktrine about a minute.
+
 ## TCP and UDP routes
 
 A TCP or UDP route puts a port of the gateway in front of a backend, for
