@@ -100,21 +100,37 @@ func AuditSkip(c *fiber.Ctx) {
 
 // ClientIP is the peer address, or the address a reverse proxy on the
 // same host or private network forwarded for. Forwarding headers from
-// public peers are ignored: anyone can send them.
+// public peers are ignored: anyone can send them. Each proxy adds the
+// address it saw to the end of X-Forwarded-For, so it is read from there:
+// what comes before the first public address is the client's own claim.
 func ClientIP(c *fiber.Ctx) string {
 	peer := c.IP()
-	ip := net.ParseIP(peer)
-	trusted := ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified()
-	if trusted {
-		if real := strings.TrimSpace(c.Get("X-Real-IP")); real != "" {
-			return real
+	if !privatePeer(net.ParseIP(peer)) {
+		return peer
+	}
+	if fwd := c.Get("X-Forwarded-For"); fwd != "" {
+		client := peer
+		hops := strings.Split(fwd, ",")
+		for i := len(hops) - 1; i >= 0; i-- {
+			ip := net.ParseIP(strings.TrimSpace(hops[i]))
+			if ip == nil {
+				break
+			}
+			client = ip.String()
+			if !privatePeer(ip) {
+				break
+			}
 		}
-		if fwd := c.Get("X-Forwarded-For"); fwd != "" {
-			first, _, _ := strings.Cut(fwd, ",")
-			return strings.TrimSpace(first)
-		}
+		return client
+	}
+	if ip := net.ParseIP(strings.TrimSpace(c.Get("X-Real-IP"))); ip != nil {
+		return ip.String()
 	}
 	return peer
+}
+
+func privatePeer(ip net.IP) bool {
+	return ip == nil || ip.IsLoopback() || ip.IsPrivate() || ip.IsUnspecified()
 }
 
 // Via says how a principal authenticated.

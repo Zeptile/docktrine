@@ -2,7 +2,6 @@ package handlers
 
 import (
 	"fmt"
-	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
@@ -27,9 +26,6 @@ type Handler struct {
 	db       *database.DB
 	deployer *deploy.Deployer
 	box      *secrets.Box
-	// When StartShellJanitor ran; node shell helpers of ours from before
-	// then were left behind
-	shellStarted time.Time
 	// Audit events older than this are pruned; 0 keeps them forever
 	auditRetentionDays int
 	// The built-in registry; nil when it is turned off
@@ -250,7 +246,7 @@ func (h *Handler) RestartContainer(c *fiber.Ctx) error {
 
 // CreateContainer godoc
 // @Summary Create a container
-// @Description Create a new Docker container
+// @Description Create a new Docker container. Volumes need apps.deploy_host on the node.
 // @Tags containers
 // @Accept json
 // @Produce json
@@ -280,6 +276,21 @@ func (h *Handler) CreateContainer(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{
 			"error": "invalid request body",
 		})
+	}
+
+	// A volume can be any path of the node's, its Docker socket, or another
+	// app's data
+	if len(request.Volumes) > 0 {
+		server, err := h.db.ResolveServer(serverName)
+		if err != nil {
+			return c.Status(404).JSON(fiber.Map{"error": err.Error()})
+		}
+		if p := middleware.GetPrincipal(c); p == nil || !p.Can(access.AppsDeployHost, access.Resource{Server: server.Name}) {
+			return c.Status(403).JSON(fiber.Map{
+				"error":      fmt.Sprintf("A container with volumes reaches the node itself, so it needs the %q permission on %s", access.AppsDeployHost, server.Name),
+				"permission": access.AppsDeployHost,
+			})
+		}
 	}
 
 	config := &container.Config{

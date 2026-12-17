@@ -29,7 +29,9 @@ import (
 // copied to the node, and bind sources inside it are pointed at that copy.
 
 // helperImage runs on nodes to receive stack files and to delete them.
-const helperImage = "busybox:1.37"
+// By digest: a deploy can build an image and tag it busybox:1.37 on the
+// node, and these containers mount what deploys may not.
+const helperImage = "busybox:1.37@sha256:5b0da975d434fb4475a57a353c505122dffbe8b066b7414a3a4391e20bc41028"
 
 // composeCandidates are the names `docker compose` looks for, in its order.
 var composeCandidates = []string{"compose.yaml", "compose.yml", "docker-compose.yaml", "docker-compose.yml"}
@@ -47,7 +49,7 @@ func StacksDir() string {
 // gitEnviron is the environment git runs in when it reaches repositories
 // people name.
 func gitEnviron() []string {
-	return append(os.Environ(),
+	return toolEnviron(
 		// Never wait for a password: public repositories only
 		"GIT_TERMINAL_PROMPT=0",
 		"GIT_ASKPASS=/bin/false",
@@ -71,8 +73,9 @@ func gitError(command string, err error, out []byte) error {
 }
 
 // fetchRepo fetches one commit of src into dir, which must be empty, and
-// returns the commit hash.
-func fetchRepo(ctx context.Context, src *manifest.GitSource, dir string) (string, error) {
+// returns the commit hash, and the symlinks it left out since they lead out
+// of the repository.
+func fetchRepo(ctx context.Context, src *manifest.GitSource, dir string) (commit string, dropped []string, err error) {
 	git := func(args ...string) (string, error) {
 		cmd := exec.CommandContext(ctx, "git", args...)
 		cmd.Dir = dir
@@ -101,17 +104,21 @@ func fetchRepo(ctx context.Context, src *manifest.GitSource, dir string) (string
 	for _, args := range steps {
 		if _, err := git(args...); err != nil {
 			if args[0] == "fetch" && src.Ref != "" && src.Commit == "" {
-				return "", fmt.Errorf("couldn't fetch %q from %s: %w", src.Ref, src.Repo, err)
+				return "", nil, fmt.Errorf("couldn't fetch %q from %s: %w", src.Ref, src.Repo, err)
 			}
-			return "", err
+			return "", nil, err
 		}
 	}
-	if _, err := os.Stat(filepath.Join(dir, ".gitmodules")); err == nil {
+	if _, err := os.Lstat(filepath.Join(dir, ".gitmodules")); err == nil {
 		if _, err := git("submodule", "update", "--quiet", "--init", "--recursive", "--depth", "1"); err != nil {
-			return "", err
+			return "", nil, err
 		}
 	}
-	return git("rev-parse", "HEAD")
+	if commit, err = git("rev-parse", "HEAD"); err != nil {
+		return "", nil, err
+	}
+	dropped, err = dropEscapingLinks(dir)
+	return commit, dropped, err
 }
 
 // findComposeFile returns the compose file of a checked out repository,
@@ -220,7 +227,7 @@ func InspectStack(ctx context.Context, src *manifest.GitSource, compose string) 
 		}
 		defer os.RemoveAll(dir)
 
-		if info.Commit, err = fetchRepo(ctx, src, dir); err != nil {
+		if info.Commit, _, err = fetchRepo(ctx, src, dir); err != nil {
 			return nil, err
 		}
 		file, err := findComposeFile(dir, src.Path)
@@ -537,11 +544,9 @@ func unquote(v string) string {
 	return v
 }
 
-// resolveStack runs `docker compose config` over the stack and its override
-// and points bind mounts inside the checkout at nodeDir, the checkout's
-// copy on the node. The result is a single, self-contained compose file.
-func resolveStack(ctx context.Context, environ []string, args []string, root, nodeDir string) ([]byte, error) {
-	cmd := exec.CommandContext(ctx, "docker", append(args, "config", "--format", "json")...)
+// composeConfig is the stack as `docker compose config` resolves it.
+func composeConfig(ctx context.Context, environ []string, args []string) (map[string]any, error) {
+	cmd := exec.CommandContext(ctx, "docker", append(args[:len(args):len(args)], "config", "--format", "json")...)
 	cmd.Env = environ
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
@@ -550,10 +555,20 @@ func resolveStack(ctx context.Context, environ []string, args []string, root, no
 	if err != nil {
 		return nil, fmt.Errorf("docker compose config: %s", strings.TrimSpace(stderr.String()))
 	}
-
 	var doc map[string]any
 	if err := json.Unmarshal(out, &doc); err != nil {
 		return nil, fmt.Errorf("reading the resolved compose file: %w", err)
+	}
+	return doc, nil
+}
+
+// resolveStack runs `docker compose config` over the stack and its override
+// and points bind mounts inside the checkout at nodeDir, the checkout's
+// copy on the node. The result is a single, self-contained compose file.
+func resolveStack(ctx context.Context, environ []string, args []string, root, nodeDir string) ([]byte, error) {
+	doc, err := composeConfig(ctx, environ, args)
+	if err != nil {
+		return nil, err
 	}
 
 	moved := func(source string) (string, bool) {
@@ -621,6 +636,97 @@ func syncStack(ctx context.Context, cli *client.Client, root, dir string) error 
 		return fmt.Errorf("copying the stack to the node: %w", err)
 	}
 	return nil
+}
+
+// checkNodeLinks refuses a stack whose bind mounts lead out of its
+// directory on the node. The stack's own containers can write there, so a
+// symlink one of them left could turn ./data/x into any path of the node's.
+// A container that swaps one in between this and the mount isn't caught.
+func checkNodeLinks(ctx context.Context, cli *client.Client, dir string, resolved []byte) error {
+	var doc map[string]any
+	if err := json.Unmarshal(resolved, &doc); err != nil {
+		return err
+	}
+	sources := bindSources(doc, dir)
+	if len(sources) == 0 {
+		return nil
+	}
+	if err := ensureImage(ctx, cli, helperImage); err != nil {
+		return err
+	}
+	// Mounted at its own path, so absolute links read as they do on the node
+	created, err := cli.ContainerCreate(ctx,
+		&container.Config{
+			Image:  helperImage,
+			Cmd:    append([]string{"sh", "-c", nodeLinksScript, dir}, sources...),
+			Labels: map[string]string{LabelRole: "helper"},
+		},
+		&container.HostConfig{Binds: []string{dir + ":" + dir + ":ro"}, NetworkMode: "none"},
+		nil, nil, "")
+	if err != nil {
+		return fmt.Errorf("creating the helper container: %w", err)
+	}
+	defer removeContainer(cli, created.ID)
+	wait, errs := cli.ContainerWait(ctx, created.ID, container.WaitConditionNextExit)
+	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+		return fmt.Errorf("starting the helper container: %w", err)
+	}
+	select {
+	case res := <-wait:
+		switch {
+		case res.StatusCode == 0:
+			return nil
+		case res.StatusCode >= 10 && int(res.StatusCode)-10 < len(sources):
+			return hostAccessError([]string{fmt.Sprintf("mounts %s, where a symlink leads out of the stack's own files", sources[res.StatusCode-10])})
+		}
+		return fmt.Errorf("checking the stack's files on the node exited with %d", res.StatusCode)
+	case err := <-errs:
+		return err
+	}
+}
+
+// nodeLinksScript exits with 10 + the index of the first path that leads
+// out of $0, following symlinks; 125 paths on, with the last of them.
+const nodeLinksScript = `i=10
+for p in "$@"; do
+  q="$p"
+  while [ ! -e "$q" ] && [ ! -L "$q" ] && [ "$q" != "$0" ]; do q="${q%/*}"; done
+  r="$(readlink -f "$q")"
+  case "$r/" in "$0"/*) ;; *) exit "$i" ;; esac
+  [ -e "$q" ] || exit "$i"
+  [ "$i" -lt 134 ] && i=$((i+1))
+done`
+
+// bindSources are the paths in dir a resolved stack mounts.
+func bindSources(doc map[string]any, dir string) []string {
+	found := map[string]bool{}
+	add := func(v any) {
+		if p, _ := v.(string); p != dir && within(dir, p) {
+			found[filepath.Clean(p)] = true
+		}
+	}
+	services, _ := doc["services"].(map[string]any)
+	for _, s := range services {
+		svc, _ := s.(map[string]any)
+		for _, v := range list(svc["volumes"]) {
+			if vol, _ := v.(map[string]any); vol["type"] == "bind" {
+				add(vol["source"])
+			}
+		}
+	}
+	for _, section := range []string{"configs", "secrets"} {
+		entries, _ := doc[section].(map[string]any)
+		for _, e := range entries {
+			entry, _ := e.(map[string]any)
+			add(entry["file"])
+		}
+	}
+	out := []string{}
+	for p := range found {
+		out = append(out, p)
+	}
+	sort.Strings(out)
+	return out
 }
 
 // removeStackFiles deletes an environment's stack directory on the node.

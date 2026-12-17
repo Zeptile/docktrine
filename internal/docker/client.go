@@ -2,7 +2,10 @@ package docker
 
 import (
 	"context"
+	"fmt"
 	"io"
+	"net"
+	"net/url"
 	"strings"
 	"time"
 
@@ -29,6 +32,30 @@ func (d *DockerClient) newClient(serverName string) (*client.Client, error) {
 		return nil, err
 	}
 	return Connect(server, client.WithTimeout(15*time.Second))
+}
+
+// CheckHost refuses a Docker host that new nodes shouldn't use. Docktrine
+// speaks plain HTTP over tcp://, so a Docker that answers it takes orders
+// from anyone who reaches the port, and whoever does is root on the node.
+// That leaves addresses that don't cross a network: this machine, and
+// another container's name (a socket proxy next to Docktrine).
+func CheckHost(host string) error {
+	u, err := url.Parse(host)
+	if err != nil {
+		return fmt.Errorf("invalid host %q", host)
+	}
+	switch u.Scheme {
+	case "unix", "ssh":
+		return nil
+	case "tcp":
+		name := u.Hostname()
+		ip := net.ParseIP(name)
+		if name == "host.docker.internal" || (ip != nil && ip.IsLoopback()) || (ip == nil && name != "" && !strings.Contains(name, ".")) {
+			return nil
+		}
+		return fmt.Errorf("Docker over tcp:// has no password: anyone who reaches %s is root there. Use ssh://user@%s, and close that port", u.Host, name)
+	}
+	return fmt.Errorf("a node's host starts with ssh:// or unix://")
 }
 
 // Connect opens a Docker API client for a server. Hosts may be unix://,

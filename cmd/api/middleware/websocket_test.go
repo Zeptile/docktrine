@@ -43,7 +43,8 @@ func TestSameOrigin(t *testing.T) {
 		"http://evil.test":      403,
 		"":                      200,
 	} {
-		req := httptest.NewRequest("GET", "http://docktrine.test/shell", nil)
+		req := httptest.NewRequest("GET", "/shell", nil)
+		req.Host = "docktrine.test"
 		if origin != "" {
 			req.Header.Set("Origin", origin)
 		}

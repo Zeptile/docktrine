@@ -1,0 +1,121 @@
+# Known vulnerabilities in what Docktrine is built from, every night: new
+# ones are published for code that hasn't changed. A nightly failure opens
+# (or comments on) an issue, and a clean night closes it.
+name: Security
+
+on:
+  schedule:
+    - cron: "23 5 * * *"
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - "**/go.mod"
+      - "**/go.sum"
+      - "web/package.json"
+      - "web/package-lock.json"
+      - "**/Dockerfile"
+      - ".github/workflows/security.yml"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  # By digest, and not as an action: a tag can be moved to something else
+  TRIVY: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  # Fails for vulnerabilities the code reaches, in modules or in Go itself
+  go:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+
+  npm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - run: npm audit --package-lock-only --audit-level=high
+        working-directory: web
+
+  # The images as this branch builds them: Alpine's packages, and the Go
+  # modules in each binary, Caddy's and its plugins' included
+  images:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: docktrine, context: ., file: Dockerfile }
+          - { name: docktrine-lb, context: lb, file: lb/Dockerfile }
+          - { name: docktrine-wg, context: ., file: wg/Dockerfile }
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      # No layer cache: it would keep packages from before their fixes
+      - run: docker build --pull --no-cache -t "$IMAGE" -f "$FILE" "$CONTEXT"
+        env:
+          IMAGE: ${{ matrix.name }}:scan
+          FILE: ${{ matrix.file }}
+          CONTEXT: ${{ matrix.context }}
+      - run: >-
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY"
+          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+        env:
+          IMAGE: ${{ matrix.name }}:scan
+
+  # The latest release, which is what servers run. When this fails and
+  # `images` doesn't, a new release is all it takes.
+  released:
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        name: [docktrine, docktrine-lb, docktrine-wg]
+    steps:
+      - run: >-
+          docker run --rm "$TRIVY"
+          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+        env:
+          IMAGE: ghcr.io/zeptile/${{ matrix.name }}:latest
+
+  report:
+    if: always() && github.event_name == 'schedule'
+    needs: [go, npm, images, released]
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    steps:
+      - name: Open, update or close the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RESULTS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          title="Nightly security scan failed"
+          # Found by its title and author, so no label has to exist, and
+          # nobody else's issue is taken for it
+          issue="$(gh issue list --state open --author "app/github-actions" --limit 100 --json number,title |
+            jq -r --arg t "$title" 'map(select(.title == $t)) | .[0].number // empty')"
+          failed="$(jq -r 'to_entries | map(select(.value.result != "success") | "- `\(.key)`: \(.value.result)") | join("\n")' <<<"$RESULTS")"
+          if [ -z "$failed" ]; then
+            [ -z "$issue" ] || gh issue close "$issue" --comment "Clean again: $RUN_URL"
+            exit 0
+          fi
+          body="$(printf 'These jobs found known vulnerabilities, or could not run:\n\n%s\n\n%s\n' "$failed" "$RUN_URL")"
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title "$title" --body "$body"
+          fi

@@ -17,11 +17,10 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `backups.manage` | Take, restore and delete backups |
 | `containers.view` | See containers |
 | `containers.control` | Start, stop and restart containers |
-| `containers.create` | Run any container on a node |
-| `containers.shell` | Open a shell in a container |
+| `containers.create` | Run any container on a node, without volumes unless `apps.deploy_host` is held there too |
+| `containers.shell` | Open a shell in a container. One that reaches the node itself (privileged, host paths, the Docker socket) needs `apps.deploy_host` too |
 | `servers.view` | See nodes and their health |
-| `servers.manage` | Edit and remove nodes, install the ingress, prune images |
-| `servers.shell` | Open a root shell on a node |
+| `servers.manage` | Edit and remove nodes, install the ingress, prune images. Changing a node's address needs it everywhere |
 | `registry.pull` | See and pull images in the [built-in registry](server.md#built-in-registry) |
 | `registry.push` | Push images |
 | `registry.delete` | Delete tags; granted everywhere, also free unused space |
@@ -47,15 +46,30 @@ containers and volumes:
 
 - a setup command (it runs with the node's Docker socket),
 - a host-path volume, or a named volume another environment owns,
-- in compose: `privileged`, host namespaces, `cap_add`, `devices`,
-  `security_opt`, `sysctls`, `volumes_from`, bind mounts outside a Git
-  stack's own files, other environments' volumes, or its own `traefik.*` or
-  `docktrine.*` labels.
+- in compose: `privileged` (hooks and builds included), host namespaces,
+  `cap_add`, `devices`, `security_opt`, `sysctls`, `volumes_from`, bind
+  mounts outside a Git stack's own files, other environments' volumes and
+  networks (the shared `docktrine` network is fine), volume drivers and
+  `driver_opts`, its own `traefik.*` or `docktrine.*` labels, and any
+  service option Docktrine doesn't know to be harmless.
 
 Each of these is as good as root on the node. Admins have it, deployers
 don't, so a deployer scoped to an app stays inside that app. Rollbacks,
 updates, restores and imports are checked the same way, and a refused
 deploy says what it asked for.
+
+### What no stack can do
+
+Compose runs on the Docktrine server, so whoever deploys, a stack can only
+read its own files there:
+
+- `env_file`, `label_file`, `include`, `extends` and build paths must stay
+  inside the repository (or not be used, in a compose file sent on its own).
+  Remote includes, `provider` services, `build.ssh` and local build caches
+  are refused.
+- Symlinks that lead out of the repository are left out.
+- `${VAR}` reads the stack's `.env` and what is set in Docktrine, never the
+  server's own environment.
 
 ## Roles
 

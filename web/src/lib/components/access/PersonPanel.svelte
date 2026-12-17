@@ -241,7 +241,7 @@
                   <dt class="text-[11px] uppercase tracking-wider text-muted-foreground mb-1">{group.name}</dt>
                   {#each group.items as { p, where }}
                     <dd class="flex gap-3 py-0.5">
-                      <span class="w-40 shrink-0 {p.id.startsWith('servers.shell') || p.global_only ? 'font-semibold' : ''}">{p.label}</span>
+                      <span class="w-40 shrink-0 {p.id === 'apps.deploy_host' || p.global_only ? 'font-semibold' : ''}">{p.label}</span>
                       <span class="text-muted-foreground font-mono text-[12px] min-w-0 break-words">{where.join(", ")}</span>
                     </dd>
                   {/each}

@@ -16,7 +16,7 @@ const BodyLimit = 4 << 20
 // whole, as before.
 func LimitBody(limit int) fiber.Handler {
 	return func(c *fiber.Ctx) error {
-		if IsRegistryPath(c.Path()) || !c.Request().IsBodyStream() {
+		if streams(c.Path()) || !c.Request().IsBodyStream() {
 			return c.Next()
 		}
 		data, err := io.ReadAll(io.LimitReader(c.Context().RequestBodyStream(), int64(limit)+1))
@@ -31,6 +31,12 @@ func LimitBody(limit int) fiber.Handler {
 		c.Request().SetBody(data)
 		return c.Next()
 	}
+}
+
+// streams reports whether a path's bodies may be of any size. The
+// registry's token endpoint is under /v2 too, but takes a form, from anyone.
+func streams(path string) bool {
+	return IsRegistryPath(path) && !strings.EqualFold(strings.TrimRight(path, "/"), "/v2/token")
 }
 
 // IsRegistryPath reports whether path belongs to the registry's API (/v2),

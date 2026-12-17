@@ -31,35 +31,33 @@ func scoped(app string) *middleware.Principal {
 func TestCanOpenShell(t *testing.T) {
 	shop := access.Resource{Server: "local", App: "shop", Env: "prod"}
 	node := access.Resource{Server: "local"}
+	socket := []string{"it mounts the node's /var/run/docker.sock"}
 	cases := []struct {
 		p    *middleware.Principal
-		kind string
 		r    access.Resource
+		host []string
 		ok   bool
 	}{
-		{principal(access.RoleViewer), shellContainer, shop, false},
-		{principal(access.RoleDeployer), shellContainer, shop, true},
-		{principal(access.RoleAdmin), shellContainer, shop, true},
-		{principal(access.RoleViewer), shellNode, node, false},
-		{principal(access.RoleDeployer), shellNode, node, false},
-		{principal(access.RoleAdmin), shellNode, node, true},
-		// Scoped to an app: its containers, not others, never the node
-		{scoped("shop"), shellContainer, shop, true},
-		{scoped("blog"), shellContainer, shop, false},
-		{scoped("shop"), shellContainer, node, false},
-		{scoped("shop"), shellNode, node, false},
-		// An ownerless API key may do everything
-		{&middleware.Principal{Key: &database.APIKey{Name: "ci"}, Access: access.Everything()}, shellNode, node, true},
-		{nil, shellContainer, shop, false},
-		{principal(access.RoleAdmin), "something else", node, false},
+		{principal(access.RoleViewer), shop, nil, false},
+		{principal(access.RoleDeployer), shop, nil, true},
+		{principal(access.RoleAdmin), shop, nil, true},
+		// Scoped to an app: its containers, not others
+		{scoped("shop"), shop, nil, true},
+		{scoped("blog"), shop, nil, false},
+		{scoped("shop"), node, nil, false},
+		// A container that reaches the node takes host access too
+		{principal(access.RoleDeployer), shop, socket, false},
+		{scoped("shop"), shop, socket, false},
+		{principal(access.RoleAdmin), shop, socket, true},
+		{nil, shop, nil, false},
 	}
 	for _, c := range cases {
 		name := "nobody"
 		if c.p != nil {
 			name = c.p.Name() + "/" + c.p.Access.Summary()
 		}
-		if got := canOpenShell(c.p, c.kind, c.r); got != c.ok {
-			t.Errorf("%s opening a %s shell: %v, want %v", name, c.kind, got, c.ok)
+		if err := canOpenShell(c.p, c.r, c.host); (err == nil) != c.ok {
+			t.Errorf("%s opening a shell in %+v (%v): %v, want ok %v", name, c.r, c.host, err, c.ok)
 		}
 	}
 }
@@ -78,7 +76,6 @@ func TestShellGate(t *testing.T) {
 		return access.Resource{Server: "local"}, true, nil
 	}
 	app.Get("/containers/:id/shell", middleware.NeedOn(access.ContainersShell, onLocal), h.ShellUpgrade, ok)
-	app.Get("/servers/:name/shell", middleware.NeedOn(access.ServersShell, h.ServerResource), h.ShellUpgrade, ok)
 
 	cases := []struct {
 		path, role, origin string
@@ -87,14 +84,12 @@ func TestShellGate(t *testing.T) {
 	}{
 		{"/containers/abc/shell", access.RoleViewer, "http://docktrine.test", true, 403},
 		{"/containers/abc/shell", access.RoleDeployer, "http://docktrine.test", true, 200},
-		{"/servers/local/shell", access.RoleDeployer, "http://docktrine.test", true, 403},
-		{"/servers/local/shell", access.RoleAdmin, "http://docktrine.test", true, 200},
-		{"/servers/local/shell", access.RoleAdmin, "http://evil.test", true, 403},
 		{"/containers/abc/shell", access.RoleDeployer, "http://evil.test", true, 403},
 		{"/containers/abc/shell", access.RoleDeployer, "http://docktrine.test", false, 426},
 	}
 	for _, c := range cases {
-		req := httptest.NewRequest("GET", "http://docktrine.test"+c.path, nil)
+		req := httptest.NewRequest("GET", c.path, nil)
+		req.Host = "docktrine.test"
 		req.Header.Set("X-Test-Role", c.role)
 		req.Header.Set("Origin", c.origin)
 		if c.upgrade {

@@ -3,9 +3,11 @@ package handlers
 import (
 	"context"
 	"fmt"
-	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"strings"
 	"time"
 
+	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
@@ -83,6 +85,10 @@ func (h *Handler) CreateServer(c *fiber.Ctx) error {
 
 	if server.Name == "" || server.Host == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "name and host are required"})
+	}
+
+	if err := docker.CheckHost(server.Host); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
 
 	// Check if server already exists
@@ -168,6 +174,21 @@ func (h *Handler) UpdateServer(c *fiber.Ctx) error {
 	server.Name = name
 	if server.Host == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "host is required"})
+	}
+	if server.Host != before.Host {
+		if err := docker.CheckHost(server.Host); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
+	// Whoever manages one node would manage another by pointing this one at
+	// it, the gateway included
+	moved := server.Host != before.Host || server.IngressHost != before.IngressHost ||
+		server.IngressPort != before.IngressPort || server.IsDefault != before.IsDefault
+	if p := middleware.GetPrincipal(c); moved && (p == nil || !p.Access.CanGlobally(access.ServersManage)) {
+		return c.Status(403).JSON(fiber.Map{
+			"error":      fmt.Sprintf("Changing where a node is, or which one is the default, needs the %q permission everywhere", access.ServersManage),
+			"permission": access.ServersManage,
+		})
 	}
 
 	if err := h.db.UpdateServer(server); err != nil {
@@ -324,7 +345,20 @@ func (h *Handler) ServerHealth(c *fiber.Ctx) error {
 		"containers_running": info.ContainersRunning,
 		"images":             info.Images,
 		"ingress":            ingress,
+		"warnings":           exposureWarnings(info.Warnings),
 	})
+}
+
+// exposureWarnings are the ones Docker gives about its API being open to the
+// network: whoever reaches it is root on the node.
+func exposureWarnings(warnings []string) []string {
+	out := []string{}
+	for _, w := range warnings {
+		if strings.Contains(strings.ToLower(w), "api is accessible on") {
+			out = append(out, strings.TrimSpace(strings.TrimPrefix(w, "WARNING:")))
+		}
+	}
+	return out
 }
 
 // PruneServer godoc

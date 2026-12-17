@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 	"github.com/Zeptile/docktrine/internal/wgnet/hub"
@@ -25,6 +26,7 @@ func TestUpdateNodePushesItsFirewall(t *testing.T) {
 	opts.DockerHost = "tcp://127.0.0.1:1"
 	h := &Handler{db: db, network: hub.New(db, opts, nil)}
 	app := fiber.New()
+	app.Use(as(principal(access.RoleAdmin)))
 	app.Put("/nodes/:name", h.UpdateServer)
 	put := func(name, body string) int {
 		req := httptest.NewRequest("PUT", "/nodes/"+name, strings.NewReader(body))

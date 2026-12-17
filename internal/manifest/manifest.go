@@ -214,6 +214,8 @@ type Spec struct {
 
 var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
+var hostnamePattern = regexp.MustCompile(`^(\*\.)?[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?(\.[A-Za-z0-9_]([A-Za-z0-9_-]*[A-Za-z0-9_])?)*$`)
+
 func Load(path string) (*Manifest, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -453,6 +455,17 @@ func (s *Spec) Validate() error {
 	}
 	if !namePattern.MatchString(s.Environment) {
 		return fmt.Errorf("invalid environment name %q", s.Environment)
+	}
+	// A preview gets the secrets of the preview environment, so no other
+	// environment can pass for one
+	if s.Preview && !strings.HasPrefix(s.Environment, PreviewEnvironment+"-") {
+		return fmt.Errorf("a preview's environment is named preview-<branch>, not %q", s.Environment)
+	}
+	for _, host := range s.Hostnames {
+		// It's written into a routing rule
+		if len(host) > 253 || !hostnamePattern.MatchString(host) {
+			return fmt.Errorf("invalid hostname %q", host)
+		}
 	}
 	sources := 0
 	for _, set := range []bool{s.Image != "", s.Compose != "", s.Source != nil} {

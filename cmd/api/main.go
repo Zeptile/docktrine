@@ -262,6 +262,8 @@ func main() {
 	// Every response says which version answered, so the CLI can tell when
 	// it's out of step
 	app.Use(middleware.Version())
+	index, _ := os.ReadFile("./web/dist/index.html")
+	app.Use(middleware.SecurityHeaders(index))
 
 	// Unauthenticated liveness check for container health checks, ahead of
 	// the request logger so it doesn't log every probe
@@ -287,7 +289,7 @@ func main() {
 	handler.SetLoadBalancer(lbGateway)
 	handler.SetNetwork(wgHub)
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
-	handler.StartShellJanitor(context.Background())
+	go handler.RemoveNodeShells()
 	handler.StartAuditRetention(context.Background())
 	handler.StartSampler(context.Background())
 
@@ -418,7 +420,6 @@ func main() {
 		nodes.Put("/:name/labels", act("server.labels", "server"), onServer(access.ServersManage), handler.SetServerLabels)
 		nodes.Post("/:name/ingress", act("server.ingress_install", "server"), onServer(access.ServersManage), handler.InstallIngress)
 		nodes.Post("/:name/prune", act("server.prune", "server"), onServer(access.ServersManage), handler.PruneServer)
-		nodes.Get("/:name/shell", onServer(access.ServersShell), handler.ShellUpgrade, handler.NodeShell())
 	}
 
 	// One-time commands that turn a machine into a node
