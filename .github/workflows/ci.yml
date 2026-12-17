@@ -59,7 +59,7 @@ jobs:
       matrix:
         os: [ubuntu-latest, windows-latest, windows-11-arm]
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 20
+    timeout-minutes: 30
     defaults:
       run:
         shell: bash
@@ -102,7 +102,7 @@ jobs:
         run: scripts/test-install-cli.ps1 http://127.0.0.1:3000
       - name: Git Bash
         if: runner.os == 'Windows'
-        timeout-minutes: 10
+        timeout-minutes: 20
         run: scripts/test-install-cli-windows.sh http://127.0.0.1:3000 "$(cat data/initial-api-key)" dist
 
   image:

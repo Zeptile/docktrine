@@ -7,7 +7,6 @@
 # The server serves <cli dir>. This changes the user's PATH and saved login, so
 # it's for CI, not for a machine someone uses.
 set -euo pipefail
-set -x # TEMP
 URL=$1 KEY=$2 CLI=$3
 DIR="$(cygpath -u "$LOCALAPPDATA")/Programs/docktrine"
 WINDIR_=$(cygpath -w "$DIR")
@@ -17,7 +16,8 @@ here=$(cd "$(dirname "$0")" && pwd)
 fail() { echo "FAIL: $*"; exit 1; }
 has() { grep -qF -- "$2" <<<"$1" || fail "expected \"$2\" in: $1"; }
 ps() { MSYS_NO_PATHCONV=1 powershell.exe -NoProfile -Command "$1" </dev/null | tr -d '\r'; }
-user_path() { ps '(Get-Item HKCU:\Environment).GetValue("Path", "", "DoNotExpandEnvironmentNames")'; }
+# Not Get-Item, which takes 40 seconds to load from Git Bash on ARM64
+user_path() { ps '[Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment").GetValue("Path", "", "DoNotExpandEnvironmentNames")'; }
 times_on_path() { user_path | tr ';' '\n' | grep -cixF -- "$WINDIR_" || true; }
 # The PATH a new window gets
 new_path() { cygpath -u -p "$(ps '[Environment]::GetEnvironmentVariable("Path","Machine") + ";" + [Environment]::GetEnvironmentVariable("Path","User")' | sed 's/;;*$//')"; }
@@ -96,7 +96,7 @@ if [ -x /c/msys64/usr/bin/bash ]; then
 	MSYSTEM=MSYS timeout 300 /c/msys64/usr/bin/bash -lc 'command -v expect >/dev/null || pacman -S --noconfirm --needed expect >/dev/null'
 	docktrine logout --all >/dev/null
 	MSYS=disable_pcon MSYSTEM=MSYS /c/msys64/usr/bin/bash -lc \
-		"expect '$here/test-cli-mintty.exp' '$(cygpath -m "$DIR/docktrine.exe")' '$URL' '$KEY' '$FAKE' '$(cygpath -m "$LOCALAPPDATA")'" || fail "mintty"
+		"expect '$here/test-cli-mintty.exp' '$(cygpath -m "$DIR/docktrine.exe")' '$URL' '$KEY' '$FAKE' '$(cygpath -m "$LOCALAPPDATA")' '$(cygpath -m "$APPDATA")'" || fail "mintty"
 	docktrine whoami >/dev/null || fail "the login made in mintty"
 	echo "ok   mintty"
 fi
