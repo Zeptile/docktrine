@@ -885,4 +885,20 @@ func TestWebKnowsThePermissions(t *testing.T) {
 	if got := quoted(read("api.ts"), "export type Permission =", ";"); !slices.Equal(got, all) {
 		t.Errorf("Permission in api.ts: %v\nwant %v", got, all)
 	}
+
+	// Permissions that come with another
+	want := []string{}
+	for _, p := range access.Catalog {
+		with := access.Expand([]access.Permission{p.ID})
+		if len(with) == 1 {
+			continue
+		}
+		for _, q := range with {
+			want = append(want, string(q))
+		}
+	}
+	slices.Sort(want)
+	if got := quoted(read("access.ts"), "export const implied", ";"); !slices.Equal(got, want) {
+		t.Errorf("implied in access.ts: %v\nwant %v", got, want)
+	}
 }

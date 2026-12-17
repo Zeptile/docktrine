@@ -1,11 +1,12 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, ApiError, type RoleDef, type Team, type UserView } from "$lib/api";
+  import { api, ApiError, type Grant, type RoleDef, type Team, type UserView } from "$lib/api";
   import { toast } from "$lib/toast";
   import { confirmAction } from "$lib/confirm";
   import { loadMe } from "$lib/session";
   import Button from "../ui/Button.svelte";
   import Alert from "../ui/Alert.svelte";
+  import LoadError from "./LoadError.svelte";
   import Loading from "../ui/Loading.svelte";
   import Drawer from "../ui/Drawer.svelte";
   import Avatar from "./Avatar.svelte";
@@ -35,8 +36,13 @@
   let editDescription = $state("");
   let memberQuery = $state("");
   let lastOpen = 0;
+  let removed = $state<string | undefined>();
 
   let team = $derived(open ? (teams.find((t) => String(t.id) === open) ?? null) : null);
+  // As a member holds it
+  let teamGrants = $derived<Grant[]>(
+    (team?.grants ?? []).map((g) => ({ role: g.role, scope: g.scope, permissions: roles.find((r) => r.name === g.role)?.permissions ?? [], team: team?.name }))
+  );
   let byId = $derived(new Map(users.map((u) => [u.id, u])));
   let candidates = $derived.by(() => {
     if (!team) return [];
@@ -56,6 +62,11 @@
       panelError = null;
     }
   });
+
+  const avatarState = (u: UserView) => {
+    const s = personState(u);
+    return s === "expired" ? "invited" : s;
+  };
 
   onMount(load);
 
@@ -100,21 +111,25 @@
     if (!team) return;
     const ok = await confirmAction({
       title: `Delete the team ${team.name}?`,
-      message: `Its ${team.members.length} members lose what its grants gave them. Their own grants stay.`,
+      message: `Its ${team.members.length === 1 ? "member loses" : team.members.length + " members lose"} what its grants gave them. Their own grants stay.`,
       confirmLabel: "Delete team",
       danger: true,
     });
     if (!ok) return;
-    await run("delete the team", () => api.teams.remove(team.id), `Team ${team.name} deleted`);
+    const id = team.id;
+    await run("delete the team", () => api.teams.remove(id).then(() => (removed = String(id))), `Team ${team.name} deleted`);
     if (!panelError) location.hash = "#/access/teams";
   }
 </script>
 
-{#if error}<Alert class="mb-6">{error}</Alert>{/if}
+{#if error}<LoadError {error} retry={loaded ? undefined : load} />{/if}
 
 {#if !loaded}
   {#if !error}<Loading label="Loading teams" />{/if}
 {:else}
+  {#if open && !team && open !== removed}
+    <Alert kind="warning" class="mb-6">There is no such team. It may have been deleted.</Alert>
+  {/if}
   <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
     <p class="text-muted-foreground max-w-xl text-sm">
       Grant a role to a team and every member has it. People can be in several teams; leaving one takes its access away.
@@ -157,7 +172,7 @@
           <div class="flex -space-x-1.5 mt-3 h-7">
             {#each t.members.slice(0, 8) as id}
               {@const u = byId.get(id)}
-              {#if u}<span class="ring-2 ring-card rounded-full"><Avatar name={name(u)} size="sm" state={personState(u) === "suspended" ? "suspended" : "active"} /></span>{/if}
+              {#if u}<span class="ring-2 ring-card rounded-full"><Avatar name={name(u)} size="sm" state={avatarState(u)} /></span>{/if}
             {/each}
             {#if t.members.length > 8}<span class="text-[12px] text-muted-foreground self-center pl-3">+{t.members.length - 8}</span>{/if}
           </div>
@@ -170,7 +185,7 @@
   {/if}
 {/if}
 
-<Drawer open={!!team} title={team?.name ?? ""} subtitle={team ? `${team.members.length} members` : ""} onclose={() => (location.hash = "#/access/teams")}>
+<Drawer open={!!team} title={team?.name ?? ""} subtitle={team ? `${team.members.length} ${team.members.length === 1 ? "member" : "members"}` : ""} onclose={() => (location.hash = "#/access/teams")}>
   {#if team}
     <div class="space-y-9">
       {#if panelError}<Alert>{panelError}</Alert>{/if}
@@ -185,7 +200,7 @@
             {/each}
           </div>
         {/if}
-        <GrantForm {roles} onadd={(g) => run("add the grant", () => api.teams.grant(team.id, g), `Granted ${g.role} to ${team.name}`)} />
+        <GrantForm {roles} current={teamGrants} onadd={(g) => run("add the grant", () => api.teams.grant(team.id, g), `Granted ${g.role} to ${team.name}`)} />
       </section>
 
       <section>
@@ -214,7 +229,7 @@
             {@const u = byId.get(id)}
             {#if u}
               <li class="flex items-center gap-3 py-2">
-                <Avatar name={name(u)} size="sm" state={personState(u) === "suspended" ? "suspended" : "active"} />
+                <Avatar name={name(u)} size="sm" state={avatarState(u)} />
                 <a href="#/access/people/{u.id}" class="flex-1 min-w-0 truncate text-sm hover:underline">
                   {name(u)} <span class="text-muted-foreground font-mono text-[12px]">{u.username}</span>
                 </a>

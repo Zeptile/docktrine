@@ -1260,6 +1260,9 @@ export interface RoleDef {
   description: string;
   builtin: boolean;
   permissions: Permission[];
+  // Custom roles only: permissions it doesn't have that didn't exist when it
+  // was last saved
+  new_permissions?: Permission[];
   // Users and teams holding it
   grants: number;
   created_at: string;
@@ -1276,7 +1279,7 @@ export interface AuditEvent {
   at: string;
   actor_id?: number;
   actor: string;
-  via: "session" | "key" | "mcp" | "anonymous" | "system";
+  via: "session" | "key" | "mcp" | "anonymous" | "system" | "join";
   key_name?: string;
   ip: string;
   user_agent?: string;

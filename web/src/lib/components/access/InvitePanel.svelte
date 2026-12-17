@@ -1,6 +1,6 @@
 <script lang="ts">
-  import { api, ApiError, type NewGrant, type RoleDef, type Team } from "$lib/api";
-  import { scopeLabel } from "$lib/access";
+  import { api, ApiError, type Grant, type NewGrant, type RoleDef, type Team } from "$lib/api";
+  import { scopePhrase } from "$lib/access";
   import { parseScope } from "./scope";
   import Drawer from "../ui/Drawer.svelte";
   import Button from "../ui/Button.svelte";
@@ -34,7 +34,7 @@
   const presets = [
     { label: "Viewer everywhere", grants: [{ role: "viewer", scope: "*" }] },
     { label: "Deployer everywhere", grants: [{ role: "deployer", scope: "*" }] },
-    { label: "Admin", grants: [{ role: "admin", scope: "*" }] },
+    { label: "Admin everywhere", grants: [{ role: "admin", scope: "*" }] },
   ];
 
   $effect(() => {
@@ -46,6 +46,17 @@
       error = null;
       link = null;
     }
+  });
+
+  // What the invite gives so far, teams included
+  let current = $derived.by(() => {
+    const held = (role: string, scope: Grant["scope"], team?: string): Grant => ({
+      role, scope, team, permissions: roles.find((r) => r.name === role)?.permissions ?? [],
+    });
+    return [
+      ...grants.map((g) => held(g.role, parseScope(g.scope))),
+      ...teams.filter((t) => chosenTeams.includes(t.id)).flatMap((t) => t.grants.map((g) => held(g.role, g.scope, t.name))),
+    ];
   });
 
   function addGrant(g: NewGrant) {
@@ -128,7 +139,7 @@
             {/each}
           </div>
         {/if}
-        <GrantForm {roles} onadd={addGrant} label="Add" />
+        <GrantForm {roles} onadd={addGrant} label="Add" {current} />
       </section>
 
       {#if teams.length}
@@ -142,7 +153,7 @@
                 <span class="min-w-0">
                   <span class="font-medium text-sm">{t.name}</span>
                   <span class="block text-[12px] text-muted-foreground truncate">
-                    {t.grants.length ? t.grants.map((g) => `${g.role} on ${scopeLabel(g.scope)}`).join(", ") : "no grants yet"}
+                    {t.grants.length ? t.grants.map((g) => `${g.role} ${scopePhrase(g.scope)}`).join(", ") : "no grants yet"}
                   </span>
                 </span>
               </label>

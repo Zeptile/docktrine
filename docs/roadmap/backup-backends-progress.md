@@ -380,7 +380,7 @@ Change one only with the reason in the notes.
       themes at 375, 768, 1280 and 1920 px. The NPM import and move ran
       against a made-up NPM, in the Go tests only.
 
-- [ ] **7. The Access page, reviewed and polished.** After step 6, so that it
+- [x] **7. The Access page, reviewed and polished.** After step 6, so that it
   shows the final permissions.
   - Use every tab first as an admin with real data (several people, teams and
     custom roles, a long audit log), and list what's confusing before
@@ -410,3 +410,60 @@ Change one only with the reason in the notes.
   - Update `docs/access.md`.
   - Start: `web/src/lib/components/Access.svelte`,
     `web/src/lib/components/access/`.
+  - **Notes:**
+    - **First look, as an admin** with 12 people, 4 teams, 6 custom roles and
+      900 audit events: the roles table lost its header and names when
+      scrolled and was unusable at 375 px; "What this adds up to" was folded
+      away; the grant form opened with a yellow warning for the default
+      (deployer on an app); half the audit log was raw names, and dry runs
+      read as changes; at 375 px the Audit log tab was cut off and people's
+      access hidden; a failed load had no way to try again, and a link to a
+      person, team or role that's gone showed nothing.
+    - **Roles:** the table scrolls in its own box (as high as the screen),
+      so the header row and the permission names stick in both directions.
+      Descriptions can be turned off, and are off below 1024 px. The catalog
+      in `internal/access` is reordered: Load balancer, Network, then
+      Administration, the three global-only groups last, each saying so.
+    - **New permissions:** `roles.known_permissions`, set on every save; the
+      API's role has `new_permissions`. For roles saved by an older release
+      it's worked out once from the last `role.create`/`role.update` in the
+      audit log (else `created_at`) against the releases' dates, in
+      `releasedAfterRoles` (`internal/database/access.go`). A newer
+      permission needs no line there. `routes.view` counts as new for every
+      older role, unless it has `routes.manage`.
+    - **The role form** shows `routes.view` ticked and locked while
+      `routes.manage` is on, and that `network.route` does nothing without
+      `routes.manage`. `implied` and `needs` in `web/src/lib/access.ts` are
+      by hand; `TestWebKnowsThePermissions` checks `implied` against
+      `access.Expand`.
+    - **A person's panel:** "What they can do" is a section of its own, with
+      a link to it next to the grants, from `effective()` in `access.ts`:
+      permissions that come from the same grants are listed together, each
+      grant with its scope and team. One a wider grant covers is left out
+      (an app covers its environments; a node and an app don't cover each
+      other).
+    - **The grant form** shows what the grant adds to what's held, what's
+      already held there and what does nothing there, before saving, on a
+      person, a team (as a member holds it) and in the invite (teams
+      included). Everywhere has an icon, says "Grant everywhere", and lists
+      what a role can do beyond one app (`isPowerful` in `access.ts`).
+    - **Audit log:** wording for every action, and filters for every kind, in
+      groups. `web/src/lib/audit.test.ts` reads `cmd/api/*.go`,
+      `handlers/` and `middleware/` for `act("…")`, `Audit(c, "…")`,
+      `AuditAction`, `record(` and `Action: "…"`, and fails on an action
+      without both. Route, load balancer and network changes are sensitive,
+      dry runs aren't. `detailText` says what changed between `before` and
+      `after` ("router: npm → lb").
+    - `ui/Segments.svelte` is a radio group with arrow keys, used by the
+      grant form and the audit log's outcome.
+    - **Tested** on a seeded database upgraded from this branch's base, in
+      Chromium, as an admin, in both themes at 375, 768, 1280 and 1920 px
+      (438 checks): no console errors, no sideways scroll, sticky header and
+      names at the table's far corner, the previews, keyboard on the radios,
+      each kind of the audit filter, a failed load and Try again, and a real
+      save that cleared "new" and a real grant that showed up as held. The
+      seeder isn't committed.
+    - **Seen, not fixed (from step 3):** `svelte-check` fails on
+      `Dashboard.svelte`: `actionIcon` and `actionLabel` have no
+      `on-backups` or `backup-backend`, so those dashboard items get a button
+      with no icon and no label.
