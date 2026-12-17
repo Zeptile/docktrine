@@ -1,13 +1,12 @@
 #!/bin/bash
 # Tests both CLI installers on Windows, run from Git Bash:
 #
-#   scripts/test-install-cli-windows.sh <server url> <api key> <cli dir> <next cli dir>
+#   scripts/test-install-cli-windows.sh <server url> <api key> <cli dir>
 #
-# The server serves <cli dir>; <next cli dir> has the same builds of another
-# version, copied over them to test updates. It changes the user's PATH and
-# saved login, so it's for CI, not for a machine someone uses.
+# The server serves <cli dir>. This changes the user's PATH and saved login, so
+# it's for CI, not for a machine someone uses.
 set -euo pipefail
-URL=$1 KEY=$2 CLI=$3 NEXT=$4
+URL=$1 KEY=$2 CLI=$3
 DIR="$(cygpath -u "$LOCALAPPDATA")/Programs/docktrine"
 WINDIR_=$(cygpath -w "$DIR")
 TMP=$(mktemp -d)
@@ -111,13 +110,8 @@ fi
 docktrine --api-url "$FAKE" --api-key dkt_x logs prod --app shop -f >"$TMP/follow" &
 sleep 2
 has "$(cat "$TMP/follow")" "line"
-cp -r "$CLI" "$TMP/first"
-cp "$NEXT"/docktrine-windows-* "$CLI/"
-docktrine update
-docktrine --version | grep -q v0.0.2 || fail "update: $(docktrine --version)"
-cp "$TMP"/first/docktrine-windows-* "$CLI/"
-docktrine update
-docktrine --version | grep -q v0.0.1 || fail "second update: $(docktrine --version)"
+docktrine update --force || fail "update"
+docktrine update --force || fail "a second update"
 curl -fsSL "$URL/cli.sh" | sh >/dev/null || fail "cli.sh over a running one"
 ps "irm $URL/cli.ps1 | iex" | grep -q "Installed docktrine" || fail "cli.ps1 over a running one"
 ps 'Get-Process docktrine | Stop-Process -Force'

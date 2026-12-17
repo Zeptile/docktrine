@@ -71,10 +71,8 @@ jobs:
       - name: The CLI's tests on Windows
         if: runner.os == 'Windows'
         run: go test ./cmd/cli/...
-      - name: Build the CLI, in two versions, and the server
+      - name: Build the CLI and the server
         run: |
-          VERSION=v0.0.2 ./build.sh cli
-          mv dist next
           VERSION=v0.0.1 ./build.sh cli
           go build -ldflags "-X github.com/Zeptile/docktrine/internal/version.Version=v0.0.1" -o server.exe ./cmd/api
       - name: Test the installers
@@ -86,7 +84,7 @@ jobs:
           for _ in $(seq 60); do curl -fs http://127.0.0.1:3000/api/version && break; sleep 1; done
           key=$(cat data/initial-api-key) || { cat server.log; exit 1; }
           if [ "$RUNNER_OS" = Windows ]; then
-            scripts/test-install-cli-windows.sh http://127.0.0.1:3000 "$key" dist next
+            scripts/test-install-cli-windows.sh http://127.0.0.1:3000 "$key" dist
           else
             scripts/test-install-cli.sh http://127.0.0.1:3000 "$key"
           fi

@@ -10,9 +10,27 @@ curl -fsSL https://docktrine.example.com/cli.sh | sh
 ```
 
 It picks the right build, checks it against the server's checksums, and
-installs to `/usr/local/bin` (or `~/.local/bin` without `sudo`). Set
-`DOCKTRINE_INSTALL_DIR` to choose. The binaries are also at
-`/cli/docktrine-<os>-<arch>`, with sums at `/cli/checksums.txt`.
+installs to `/usr/local/bin` (or `~/.local/bin` without `sudo`). Then it offers
+to [log in](#logging-in). Run it again any time to reinstall.
+
+When the directory isn't on your `PATH`, it's added to your shell's startup
+file, between `# >>> docktrine >>>` markers, and the installer says which file
+it changed: `~/.bashrc` (on macOS `~/.bash_profile`, or the login file you
+have), `~/.zshrc`, `~/.config/fish/config.fish`, or `~/.profile` for plain
+`sh`, which is read when you log in. Open a new terminal after that, or run the
+line it prints.
+
+| Variable | What it does |
+| --- | --- |
+| `DOCKTRINE_INSTALL_DIR` | Install to this directory instead. |
+| `DOCKTRINE_NO_MODIFY_PATH=1` | Don't change your `PATH`; print what to add. |
+| `DOCKTRINE_NO_LOGIN=1` | Don't offer to log in. Without a terminal, it never asks. |
+
+Put them on the `sh` side: `curl -fsSL https://docktrine.example.com/cli.sh |
+DOCKTRINE_INSTALL_DIR=~/bin sh`.
+
+The binaries are also at `/cli/docktrine-<os>-<arch>` (with `.exe` for
+Windows), with sums at `/cli/checksums.txt`.
 
 ### Windows
 
@@ -22,8 +40,60 @@ In PowerShell:
 irm https://docktrine.example.com/cli.ps1 | iex
 ```
 
-It installs to `%LOCALAPPDATA%\Programs\docktrine` and adds it to your
-`PATH`. Building images needs Docker Desktop.
+Or in Git Bash:
+
+```sh
+curl -fsSL https://docktrine.example.com/cli.sh | sh
+```
+
+Both install to `%LOCALAPPDATA%\Programs\docktrine` and add it to your user
+`PATH`, so PowerShell, cmd and Git Bash share one install and one login. Open a
+new window afterwards; an editor with a built-in terminal has to be restarted.
+The variables above work in both (`$env:DOCKTRINE_NO_LOGIN = 1` in PowerShell).
+Building images needs Docker Desktop.
+
+### Git Bash
+
+Git Bash rewrites arguments that look like Unix paths before a program sees
+them: `/healthz` arrives as `C:/Program Files/Git/healthz`. The CLI undoes that
+for `routes add --health`, `--path`, `--allow` and `--deny`, and for the values
+in `secrets set`. When it can't tell what you typed, as with `/c/data` or
+`/bin/sh`, it stops and changes nothing. Then turn the rewriting off for that
+command:
+
+```sh
+MSYS_NO_PATHCONV=1 docktrine secrets set prod DATA_DIR=/c/data
+```
+
+A value that starts with two slashes loses one without a trace, so use
+`MSYS_NO_PATHCONV=1` for those too. Arguments that are files, like `--file`,
+`--cert` and `--key`, need the rewriting: leave it on for them.
+
+### Uninstalling
+
+Remove the saved logins first, while there's still a CLI to do it, then the
+binary and the `PATH` entry. Revoke the key on your Account page if you're done
+with it.
+
+On macOS and Linux:
+
+```sh
+docktrine logout --all
+sudo rm /usr/local/bin/docktrine    # or: rm ~/.local/bin/docktrine
+```
+
+If the installer changed your startup file, delete the lines from
+`# >>> docktrine >>>` to `# <<< docktrine <<<`.
+
+On Windows, in PowerShell:
+
+```powershell
+docktrine logout --all
+Remove-Item -Recurse "$env:LOCALAPPDATA\Programs\docktrine"
+```
+
+Then remove `%LOCALAPPDATA%\Programs\docktrine` from `Path`, under "Edit
+environment variables for your account" in the Start menu.
 
 ## Logging in
 

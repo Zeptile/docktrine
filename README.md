@@ -101,10 +101,11 @@ and Go 1.23+ and Docker with `buildx` on your machine.
    curl -fsSL https://docktrine.example.com/cli.sh | sh
    ```
 
-   On Windows, in PowerShell: `irm https://docktrine.example.com/cli.ps1 | iex`.
+   On Windows that works in Git Bash; in PowerShell, run
+   `irm https://docktrine.example.com/cli.ps1 | iex`.
 
-   It installs `docktrine` to `/usr/local/bin` (with `sudo` if needed), or
-   `~/.local/bin` without `sudo`. When the server is upgraded, `docktrine
+   It installs `docktrine`, adds it to your `PATH` if needed, and offers to log
+   in, which is the next step. [More on installing](docs/cli.md#install). When the server is upgraded, `docktrine
    update` brings the CLI along. To build it from source instead:
 
    ```sh
