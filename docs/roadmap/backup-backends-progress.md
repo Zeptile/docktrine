@@ -20,6 +20,10 @@ its box in its own pull request and leaves short handoff notes under it.
     would never take over.
   - More than two levels, and "use the backups when fewer than N are up".
 
+- **Also in this milestone, apart from backups:** the header's spacing
+  (step 5), and access control for what the last milestones added (steps 6
+  and 7).
+
 ## Decisions
 
 Change one only with the reason in the notes.
@@ -129,3 +133,91 @@ Change one only with the reason in the notes.
   - In `load-balancer.md`, change "not built" to what was built.
   - Start: `web/src/lib/components/routes/` (`RouteForm`,
     `BalancingSection`, `RouteView`, `diagram.ts`), `web/src/lib/api.ts`.
+
+- [ ] **5. Even spacing in the header.** The icons look scattered, and they
+  move when the page changes.
+  - Measured at 1280 px as an admin: 2 px between icons in a group, 14 px
+    between groups. Four of the six groups have one page, so the gaps read
+    as 14, 2, 14, 2, 14, 14, 14: uneven, not grouped. At 768 px the logo is
+    12 px from the first page.
+  - The current page's label makes it 121 px wide instead of 36, so every
+    icon after it jumps by up to 85 px on each change of page. Keep the
+    icons where they are, or show why that can't be done.
+  - Use one regular gap. If groups still need marking, use a thin divider,
+    and not around groups of one. Keep the name of the current page visible
+    somewhere in the bar or the page's own title.
+  - Line up the logo and the avatar with the page's content, and give search
+    and the avatar the same rhythm as the icons.
+  - Keep what the header does now: tooltips, accessible names, keyboard use,
+    the account menu, the phone menu, and room for 12 pages at 768 px.
+  - Compare before and after with Playwright, as an admin, a deployer and a
+    viewer (they see fewer pages), in both themes, at 375, 768, 1024, 1280
+    and 1920 px.
+  - Start: `web/src/lib/components/Header.svelte`, `web/src/lib/nav.ts`.
+
+- [ ] **6. Permissions that cover the new features.** Review every endpoint,
+  MCP tool and page added since the load balancer began, then close the gaps.
+  - First write the table: each route in `cmd/api/main.go` and each tool in
+    `cmd/api/mcp/tools.go`, with its permission, where that's checked
+    (middleware or handler), and what a viewer, a deployer, someone scoped to
+    one app and an admin get. Keep it as a test, so that a new endpoint
+    without a decision fails.
+  - Known gaps, from reading the code:
+    - `network.route` is only checked in `SaveRoute`. `ImportFromNPM` saves
+      routes (off) without it and `MoveHostname` turns them on, so the two
+      together get around it. `LBRevert` can bring such a route back too. Fix
+      this one first.
+    - `routes.manage` is one switch for reading and changing routes,
+      certificates, settings, history and the NPM import. Split it: at least
+      a read-only `routes.view`, and decide on certificates and settings.
+    - The API already gives people the routes of the apps they can see, but
+      the Routes page is only in the menu with `routes.manage`. Show them
+      theirs, read-only.
+    - `ListAlerts` shows any kind of alert it doesn't know to everyone. Hide
+      unknown kinds unless the person is an admin.
+    - The web UI never checks `network.route`: the route form should say so
+      before saving, not after.
+  - **Upgrades take nothing away:** a custom role that has `routes.manage`
+    keeps everything it allowed. Decide whether the built-in viewer and
+    deployer get the new view permissions, and write down why.
+  - `globalOnly` in `web/src/lib/access.ts` is a copy of the Go catalog, kept
+    by hand. Read it from the API or test that they match.
+  - Tests: each role against each gap, through the API and MCP. Refusals name
+    the missing permission and are in the audit log.
+  - `docs/access.md` leaves out `routes.manage`, `network.view`,
+    `network.manage` and `network.route`, and its "last six are
+    administrative" is out of date. Update `docs/mcp.md` too.
+  - Start: `internal/access/access.go`, `cmd/api/main.go`,
+    `cmd/api/handlers/routes.go`, `certificates.go`,
+    `internal/deploy/npmimport.go`, `cmd/api/mcp/tools.go`.
+
+- [ ] **7. The Access page, reviewed and polished.** After step 6, so that it
+  shows the final permissions.
+  - Use every tab first as an admin with real data (several people, teams and
+    custom roles, a long audit log), and list what's confusing before
+    changing anything.
+  - **Roles:** the table of every permission against every role grows with
+    both. Keep it readable: the header row and permission names stay in view,
+    groups are in a sensible order (Load balancer and Network are apart from
+    Administration but also global-only), and it works at 375 px.
+  - **Custom roles and new permissions:** built-in roles get a new permission
+    on upgrade, custom ones don't. Say which permissions are new since a role
+    was last saved, without granting them.
+  - **What can this person do?** A person's panel has "What this adds up to",
+    folded away, with scopes in code. Make it easier to find and read, say
+    which grant or team each permission comes from, and show what a grant
+    would add before it's saved.
+  - **Grants:** picking a scope that makes part of a role useless already
+    warns. Do the same for the new permissions, and make the Everywhere
+    choice stand out for powerful roles.
+  - **Audit log:** `web/src/lib/audit.ts` has no wording or filter for
+    `route.*`, `lb.*`, `network.*`, `registry.*`, `import.*`, `system.*`,
+    `env.scale`, `server.labels` or `server.join_*`, so they show as raw
+    names. Add both, with a test that every `act(...)` in `cmd/api/main.go`
+    has one. Mark network and load balancer changes as sensitive.
+  - Empty, loading and error states, keyboard use and screen reader names.
+    Playwright in both themes, at 375, 768, 1280 and 1920 px: no console
+    errors, no sideways scroll.
+  - Update `docs/access.md`.
+  - Start: `web/src/lib/components/Access.svelte`,
+    `web/src/lib/components/access/`.
