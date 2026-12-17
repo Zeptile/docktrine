@@ -1,9 +1,9 @@
 # The CLI in a terminal like Git Bash's window: a pseudo-terminal that isn't
 # a Windows console. Run by test-install-cli-windows.sh, with MSYS2's expect:
 #
-#   expect test-cli-mintty.exp <docktrine.exe> <server url> <api key> <test-cli-server url>
+#   expect test-cli-mintty.exp <docktrine.exe> <server url> <api key> <test-cli-server url> <LOCALAPPDATA>
 set timeout 60
-lassign $argv cli url key fake
+lassign $argv cli url key fake appdata
 proc fail {what} { puts "\nFAIL: $what"; exit 1 }
 proc want {what} {
 	expect {
@@ -17,6 +17,9 @@ proc prompt {} { send "echo rea''dy\r"; want "ready" }
 # A wrong key, then Ctrl-C, then the right key from the installer's offer.
 # The shell is interactive, as in a window
 spawn bash --norc --noprofile -i
+prompt
+# expect loses it on the way
+send "export LOCALAPPDATA='$appdata'\r"
 prompt
 send "\"$cli\" login $url\r"
 want "won't show"
