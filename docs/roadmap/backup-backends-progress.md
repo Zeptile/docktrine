@@ -55,7 +55,7 @@ Change one only with the reason in the notes.
 
 ## Steps
 
-- [ ] **1. The policy in the gateway's image.** Nothing uses it yet.
+- [x] **1. The policy in the gateway's image.** Nothing uses it yet.
   - Two modules in `lb/docktrine`, both named `docktrine_tiers`:
     `http.reverse_proxy.selection_policies.docktrine_tiers` and
     `layer4.proxy.selection_policies.docktrine_tiers`. Each takes how many
@@ -76,6 +76,31 @@ Change one only with the reason in the notes.
     backend left, and many requests at once under `-race`. Add both modules
     to the list in `lb/smoke-test.sh`.
   - Start: `lb/docktrine/module.go`, `lb/Dockerfile`, `lb/smoke-test.sh`.
+  - **Notes:**
+    - In `lb/docktrine/tiers.go`. The config, the same for both, under
+      `selection_policy` (HTTP) or `selection` (TCP): `{"policy":
+      "docktrine_tiers", "main": 2, "inner": {"policy": "round_robin"}}`.
+      `main` under 1, a missing `inner` or an unknown one doesn't load.
+      `main` above the number of upstreams means all of them.
+    - **`random_choose` on TCP is worse than the trap above:** it can also
+      panic, which ends the whole gateway, even with every backend up (it
+      needs one with an open connection). The TCP module refuses it, so a
+      config with it doesn't load: step 2 must refuse it first.
+    - **Not fixed, and not about backups:** `l4Balancing` in
+      `internal/lb/policy.go` renders that same policy today for TCP and UDP
+      routes with `balance: random_two`. Two backends in the real image were
+      enough to crash it. It needs a fix of its own.
+    - `round_robin` can return none too, when many requests move its counter
+      at once. HTTP asks `first` before believing "none"; TCP takes a lock,
+      since caddy-l4's counter is also a data race.
+    - TCP can't tell full from down, so `max_connections` would send
+      visitors to the backups. Docktrine doesn't render it; keep it so.
+    - The version check is a test, `TestVersionsMatchDockerfile`, for Caddy
+      and caddy-l4. It reads `../Dockerfile`, so copy all of `lb/` to run the
+      tests elsewhere.
+    - Tested with `-race` against real backends inside Caddy, and in the
+      built image: 20 of 20 requests went to the right tier with all up, one
+      down, both down and both back, for HTTP and TCP.
 
 - [ ] **2. Backups in routes, up to the API.** Saved, checked, rendered, and
   safe with older images.
