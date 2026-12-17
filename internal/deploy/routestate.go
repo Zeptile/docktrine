@@ -39,7 +39,9 @@ type BackendState struct {
 	// stopped or lost
 	Address string `json:"address,omitempty"`
 	Weight  int    `json:"weight,omitempty"`
-	State   string `json:"state"`
+	// Only used when every main backend is down
+	Backup bool   `json:"backup,omitempty"`
+	State  string `json:"state"`
 	// Why it's unhealthy or unknown, when that's known
 	Error string `json:"error,omitempty"`
 	// Whether new requests or connections go to it; null when unknown
@@ -81,6 +83,9 @@ type RouteState struct {
 	Kind     string         `json:"kind"`
 	Backends []BackendState `json:"backends"`
 	Traffic  RouteTraffic   `json:"traffic"`
+	// Whether its backups take the traffic, every main backend being down;
+	// null when unknown, false without backups
+	OnBackups *bool `json:"on_backups"`
 	// Why the route runs without its backup backends, when it does
 	BackupsUnused string `json:"backups_unused,omitempty"`
 }
@@ -108,6 +113,7 @@ func (d *Deployer) RouteStates(live lb.LiveState) ([]RouteState, error) {
 		}
 		st := RouteState{ID: r.ID, Name: r.Name, Kind: r.Kind, Backends: backendStates(r, live, shared[r.ID]),
 			Traffic: routeTraffic(r, live, shared[r.ID])}
+		st.OnBackups = onBackups(st.Backends)
 		if live.NoBackups && r.HasBackups() {
 			st.BackupsUnused = BackupsUnused
 		}
@@ -126,7 +132,7 @@ func backendStates(r *lb.Route, live lb.LiveState, shared bool) []BackendState {
 	// loaded: the gateway has the backend
 	loaded := make([]bool, len(r.Backends))
 	for i, b := range r.Backends {
-		s := BackendState{Address: b.Address, Weight: max(b.Weight, 1), State: BackendUnknown}
+		s := BackendState{Address: b.Address, Weight: max(b.Weight, 1), Backup: b.Backup, State: BackendUnknown}
 		switch {
 		case b.Backup && live.NoBackups:
 			// Left out of the config
@@ -192,6 +198,9 @@ func backendStates(r *lb.Route, live lb.LiveState, shared bool) []BackendState {
 		out = append(out, s)
 	}
 	takesTraffic(r, out, loaded)
+	if !live.NoBackups && r.HasBackups() {
+		tiersTraffic(r, out)
+	}
 	for i := range out {
 		if measured(r, live) && !shared {
 			c := live.Routes[r.ID].Backends[out[i].Address]
@@ -236,6 +245,54 @@ func takesTraffic(r *lb.Route, backends []BackendState, loaded []bool) {
 			backends[i].TakesTraffic = &takes
 		}
 	}
+}
+
+// tiersTraffic corrects takesTraffic for a route with backups: they get
+// something only when every main backend is out, as TiersPolicy picks them
+// (lb/docktrine/tiers.go).
+func tiersTraffic(r *lb.Route, backends []BackendState) {
+	if r.Kind == lb.KindTCP && r.Options.Health == nil {
+		// Only failed connections take a backend out, and caddy-l4 doesn't
+		// say which are: it could be either tier
+		for i := range backends {
+			backends[i].TakesTraffic = nil
+		}
+		return
+	}
+	takes, unknown := false, false
+	for _, b := range backends {
+		if !b.Backup {
+			takes = takes || b.TakesTraffic != nil && *b.TakesTraffic
+			unknown = unknown || b.TakesTraffic == nil
+		}
+	}
+	for i := range backends {
+		b := &backends[i]
+		switch {
+		case !b.Backup:
+		case takes:
+			no := false
+			b.TakesTraffic = &no
+		case unknown:
+			b.TakesTraffic = nil
+		}
+	}
+}
+
+// onBackups is whether a backup takes traffic, given each backend's
+// TakesTraffic: nil when that isn't known of any backup.
+func onBackups(backends []BackendState) *bool {
+	on, unknown := false, false
+	for _, b := range backends {
+		if b.Backup {
+			on = on || b.TakesTraffic != nil && *b.TakesTraffic
+			unknown = unknown || b.TakesTraffic == nil
+		}
+	}
+	if !on && unknown {
+		return nil
+	}
+	return &on
 }
 
 func measured(r *lb.Route, live lb.LiveState) bool {

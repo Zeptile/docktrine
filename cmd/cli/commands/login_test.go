@@ -72,7 +72,14 @@ func run(t *testing.T, stdin string, args ...string) (string, error) {
 	apiURL, baseURL, apiKey, urlSource, keySource = "", "", "", "", ""
 	var reset func(c *cobra.Command)
 	reset = func(c *cobra.Command) {
-		c.Flags().VisitAll(func(f *pflag.Flag) { f.Value.Set(f.DefValue); f.Changed = false })
+		c.Flags().VisitAll(func(f *pflag.Flag) {
+			if s, ok := f.Value.(pflag.SliceValue); ok {
+				s.Replace(nil)
+			} else {
+				f.Value.Set(f.DefValue)
+			}
+			f.Changed = false
+		})
 		for _, sub := range c.Commands() {
 			reset(sub)
 		}

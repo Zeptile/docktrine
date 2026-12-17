@@ -162,7 +162,7 @@ Change one only with the reason in the notes.
     - Idle, Caddy's `random_choose` always takes the first backend: send
       requests at once to see `random_two` share.
 
-- [ ] **3. Route state, CLI and MCP.** See which backend is a backup, and
+- [x] **3. Route state, CLI and MCP.** See which backend is a backup, and
   when the backups are in use.
   - `GET /api/routes/state`: `backup` on each backend, `takes_traffic` right
     for both tiers, and whether the route is running on its backups.
@@ -177,6 +177,36 @@ Change one only with the reason in the notes.
   - Start: `internal/deploy/routestate.go`,
     `cmd/api/handlers/dashboardlb.go`, `cmd/cli/commands/routes.go`,
     `cmd/api/mcp/tools.go`.
+  - **Notes:**
+    - **The API:** each backend has `backup` (left out when false), and each
+      route `on_backups`: `true`, `false` (also without backups, or when
+      everything is down), or `null` when unknown. `tiersTraffic` in
+      `routestate.go` corrects `takesTraffic` for the two tiers.
+    - **TCP with backups and no `health` is never known:** caddy-l4 doesn't
+      export which backends failed connections took out. `takes_traffic` is
+      `null` for all of them, main ones included, and the dashboard can't
+      warn. Knowing would take a change in `L4Tiers`, so a newer image.
+    - **TCP can lag on the way back:** `on_backups` went `false` 2 s after the
+      main backends returned, but the backup answered for 22 s more, until
+      the refused connections counted against them expired (30 s). HTTP has no
+      such gap: its health includes failed requests.
+    - **Dashboard:** two new kinds of item, `on-backups` (a warning; failed
+      when half the requests or more get a 5xx) and `backup-backend` (a
+      warning, listed after everything else). `Dashboard.svelte` words both
+      in the headline. With an old image and every main backend down, the
+      item says why the backups aren't used.
+    - **CLI:** `--backup` refuses a weight itself; the server refuses the
+      rest. `run` in the CLI's tests left `[]` as a value in list flags
+      between runs: fixed.
+    - **For step 4:** `BackendState` and `RouteState` in `web/src/lib/api.ts`
+      don't have `backup`, `on_backups` and `backups_unused` yet. Until then
+      `diagram.ts` calls an idle backup "standby, healthy", and `health` in
+      `routes/util.ts` counts backups with the others ("2/3 healthy").
+    - **Tested** on a gateway installed with `install-server.sh` in
+      `docker:dind`, with images built from this branch: HTTP, TCP and TCP
+      without `health`, each with two main backends and a backup, through
+      every mix of up and down. The CLI, the API, MCP and the dashboard (in
+      Chromium) agreed with who answered, apart from the lag above.
 
 - [ ] **4. Backups on the Routes page, and the whole thing for real.**
   - Mark a backend as a backup in the add and edit form and in the Load
