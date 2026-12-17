@@ -30,14 +30,35 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `import.run` | [Import from Portainer](import-portainer.md) |
 | `dashboard.view` | The [dashboard](dashboard.md) |
 | `docktrine.update` | See and [install](../deploy/README.md#automatic-updates) new Docktrine releases |
+| `routes.view` | See every [route](routes.md), the certificates, and the load balancer's status, settings and history. Without it, people see the routes of the apps they can view |
+| `routes.manage` | Change custom and imported routes, certificates, the load balancer's settings and config, and migrate from NPM. Includes `routes.view` |
+| `network.view` | See the [WireGuard network](network.md) and its members |
+| `network.manage` | Turn the network on and off, move nodes onto it and off it, rotate keys |
+| `network.route` | With `routes.manage`, send custom routes to machines on the network, which aren't public ([below](#routing-to-the-private-network)) |
 
-The last six are **administrative**: they only count in a grant that
-applies everywhere.
+The ones from `users.manage` down are **global-only**: they only count in a
+grant that applies everywhere.
 
 Some permissions are checked on something a scope may not reach:
 `containers.create` and `servers.*` on a node (an app grant doesn't give
 them), `registry.*` on an app (a node grant doesn't). The grant form warns
 when part of a role does nothing where it's granted.
+
+### Routing to the private network
+
+Whoever has `routes.manage` without `network.route` can't make a custom route
+to an address on the WireGuard network live, whichever way they try:
+
+- saving one is refused, as is turning on one that exists, or moving its
+  hostname to the load balancer,
+- the import from NPM leaves out the hosts that forward there, and says so,
+- reverting the load balancer is refused when the older version has such a
+  route that was changed or deleted since,
+- NPM's own address in the settings can't be there.
+
+An app's route reaches its node there without it. A backend given by name is
+looked up when the route is saved, so this doesn't stop a name whose address
+changes later.
 
 ### Host access
 
@@ -78,6 +99,10 @@ read its own files there:
 | viewer | `apps.view`, `containers.view`, `servers.view`, `registry.pull` |
 | deployer | A viewer's, plus `apps.deploy`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
 | admin | Everything |
+
+The viewer and the deployer don't have `routes.view`: they see their apps'
+routes without it, and the rest shows internal addresses and who may connect
+to them. To show someone everything, make a role with `routes.view`.
 
 The built-in roles can't be changed. Make your own under **Access → Roles**,
 such as a `release-manager` that deploys but can't destroy.

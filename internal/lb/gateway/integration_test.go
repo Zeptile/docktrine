@@ -153,7 +153,7 @@ func TestAgainstDocker(t *testing.T) {
 	}
 
 	// Revert to version 1: only app.example.com, pinned
-	if _, err := m.Revert(ctx, 1); err != nil {
+	if _, err := m.Revert(ctx, 1, nil); err != nil {
 		t.Fatal(err)
 	}
 	reconcile(m, CauseReconcile)

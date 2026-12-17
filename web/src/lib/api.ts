@@ -421,6 +421,9 @@ export interface LBStatus {
   // tcp and udp routes: the gateway's firewall and the ports routes listen on
   firewall?: string;
   ports?: LBPortStatus[];
+  // The WireGuard network's CIDR while it's on: routing to an address in it
+  // needs network.route
+  network?: string;
 }
 
 export interface LBSettings {
@@ -1153,7 +1156,7 @@ export type Permission =
   | "servers.view" | "servers.manage"
   | "registry.pull" | "registry.push" | "registry.delete"
   | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "docktrine.update"
-  | "routes.manage" | "network.route" | "network.view" | "network.manage";
+  | "routes.view" | "routes.manage" | "network.route" | "network.view" | "network.manage";
 
 // Updates of Docktrine itself, through the installer's updater on the host
 export interface SelfUpdate {

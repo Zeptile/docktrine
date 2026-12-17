@@ -248,7 +248,7 @@ func TestRevertPauseSafeMode(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	v, err := m.Revert(ctx, 1)
+	v, err := m.Revert(ctx, 1, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -283,7 +283,7 @@ func TestRevertPauseSafeMode(t *testing.T) {
 	if !strings.Contains(string(admin.running), "three.example.com") {
 		t.Fatal("resume didn't load the routes")
 	}
-	if _, err := m.Revert(ctx, 999); err == nil {
+	if _, err := m.Revert(ctx, 999, nil); err == nil {
 		t.Fatal("reverted to a version that doesn't exist")
 	}
 

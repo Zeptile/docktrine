@@ -34,8 +34,9 @@ weights, [backups](#backup-backends), policy, sticky sessions, health check
 and retries. Both are
 checked with a dry run before they're saved.
 
-People without `routes.manage` see their apps' routes only, without the
-tabs, and can change an app's balancing where they may deploy.
+People with `routes.view` see all of it and change nothing. Those without
+see their apps' routes only, without the tabs. Anyone can change an app's
+balancing where they may deploy.
 
 ### Where requests go
 
@@ -70,8 +71,9 @@ A route's own page draws its path from the visitor to each backend, by node:
 
 Changing custom and imported routes, the migration and the load balancer's
 settings need the `routes.manage` permission, which only admins have. It's
-granted everywhere (not per hostname yet). Everyone sees the app routes of
-the environments they can see.
+granted everywhere (not per hostname yet). Seeing every route, the
+certificates, the settings and the history takes `routes.view`, which comes
+with it. Everyone sees the app routes of the environments they can see.
 
 Some backends are always refused, whoever asks: Docker's ports and sockets,
 the load balancer's admin socket, Docktrine's own port, the gateway's SSH
@@ -81,7 +83,8 @@ like its other addresses, and each node's SSH port at its private address.
 
 A backend on the WireGuard network (a node's private address, say) also
 needs the `network.route` permission, which only admins have: those
-machines aren't public. App routes reach a node on the network at its
+machines aren't public. So does
+[every other way](access.md#routing-to-the-private-network) to such a route. App routes reach a node on the network at its
 private address without it.
 
 ## Custom routes

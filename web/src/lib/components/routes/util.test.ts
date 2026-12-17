@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { BackendState, LBRoute, RouteState } from "$lib/api";
-import { backupProblem, health, policy, to } from "./util.ts";
+import { backupProblem, health, inNetwork, policy, to } from "./util.ts";
 
 const route = (o: Partial<LBRoute> = {}): LBRoute => ({
   id: 1, name: "r", kind: "http", hostnames: ["a.example.com"], match: {}, tls: "auto", options: {}, priority: 0, source: "custom", enabled: true, created_at: "", updated_at: "",
@@ -48,4 +48,13 @@ test("a route's health counts its main backends", () => {
   assert.equal(say(["not_checked", "not_checked", "not_checked"], null), "none: not checked");
   assert.equal(say(["not_checked", "not_checked", "unhealthy"]), "warn: backup down");
   assert.equal(say(["unhealthy", "not_checked", "not_checked"]), "warn: 1/2 failing");
+});
+
+test("backends on the private network", () => {
+  const on = (...a: string[]) => inNetwork(a.map((address) => ({ address })), "10.88.0.0/16");
+  assert.equal(on("192.168.1.20:80", "10.88.3.16:80"), "10.88.3.16:80");
+  assert.equal(on("10.89.0.1:80", "nas.example.com:80", "10.88:80", ""), "");
+  assert.equal(inNetwork([{ address: "10.88.0.16:80" }], ""), "");
+  assert.equal(inNetwork([{ address: "10.88.0.130:80" }], "10.88.0.128/25"), "10.88.0.130:80");
+  assert.equal(inNetwork([{ address: "10.88.0.127:80" }], "10.88.0.128/25"), "");
 });

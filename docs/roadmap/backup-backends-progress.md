@@ -303,7 +303,7 @@ Change one only with the reason in the notes.
     - **Trap:** `go test -mod=mod` in `lb/docktrine` rewrites its `go.mod`.
       Don't commit that.
 
-- [ ] **6. Permissions that cover the new features.** Review every endpoint,
+- [x] **6. Permissions that cover the new features.** Review every endpoint,
   MCP tool and page added since the load balancer began, then close the gaps.
   - First write the table: each route in `cmd/api/main.go` and each tool in
     `cmd/api/mcp/tools.go`, with its permission, where that's checked
@@ -338,6 +338,47 @@ Change one only with the reason in the notes.
   - Start: `internal/access/access.go`, `cmd/api/main.go`,
     `cmd/api/handlers/routes.go`, `certificates.go`,
     `internal/deploy/npmimport.go`, `cmd/api/mcp/tools.go`.
+  - **Notes:**
+    - **The table** is `cmd/api/permissions_test.go`: every endpoint and MCP
+      tool, its permission, where it's checked, and what a viewer, a deployer
+      and a deployer on one app get. An endpoint or tool without a line fails,
+      and each line is tried with real keys. The API's routes moved from
+      `main.go` to `mountAPI` in `cmd/api/api.go`, so step 7's test on
+      `act(...)` should read that file.
+    - **`network.route`** is now checked in the import (those hosts are
+      flagged and left out, the rest imported), the move to the load balancer
+      and the revert, and for NPM's address in the settings. The check looks
+      at every backend, also after a name that doesn't resolve.
+    - **Revert:** `lb.BroughtBack` compares whole routes of the old config and
+      the current ones, apart from their IDs. An app's old route to a node on
+      the network counts too, if the app moved or was destroyed since: it
+      can't be told from a custom one there.
+    - **`routes.view`** covers the status, history, settings and
+      certificates. One version's whole config stays with `routes.manage`: it
+      has basic auth's password hashes. Certificates and settings weren't
+      split off: whoever changes routes can already send any hostname
+      anywhere.
+    - **The built-in viewer and deployer don't get it.** They already see
+      their apps' routes, and an upgrade shouldn't start showing everyone
+      internal addresses and who may connect.
+    - **Upgrades:** `access.Expand` adds `routes.view` to a role with
+      `routes.manage`, when it's read and when it's saved. For step 7:
+      unticking it in the role form does nothing while `routes.manage` is on,
+      which the form doesn't say, and it isn't a "new permission" for such a
+      role.
+    - **Alerts** of a kind nobody decided about need every permission,
+      everywhere (`Set.Admin`).
+    - **The web UI:** everyone who can see an app has the Routes page in the
+      menu. `GET /lb/status` has `network`, the CIDR, so the form can refuse an
+      address there while it's typed; a name is only refused by Check.
+      `globalOnly` stays by hand, with `TestWebKnowsThePermissions`.
+    - **Not changed:** `dashboard.view` still shows every route's problems
+      without `routes.view`: it's meant to show everything.
+    - **Tested** on the drill's gateway and nodes (`lb/bench/failover.sh up`)
+      with this branch's image: six people through the API, MCP, real
+      reverts in Caddy, the audit log, and the pages in Chromium, in both
+      themes at 375, 768, 1280 and 1920 px. The NPM import and move ran
+      against a made-up NPM, in the Go tests only.
 
 - [ ] **7. The Access page, reviewed and polished.** After step 6, so that it
   shows the final permissions.

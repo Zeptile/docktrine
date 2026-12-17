@@ -5,7 +5,7 @@
   // the policy for a custom one. Both show a dry run before saving.
   import { api, ApiError, type LBRoute, type BalancingPlan, type RoutePlan, type EnvironmentDetail, type Deployment } from "$lib/api";
   import { toast } from "$lib/toast";
-  import { can } from "$lib/session";
+  import { can, me } from "$lib/session";
   import Button from "../ui/Button.svelte";
   import Alert from "../ui/Alert.svelte";
   import Loading from "../ui/Loading.svelte";
@@ -13,7 +13,7 @@
   import { LoaderCircle, Copy, RotateCcw } from "lucide-svelte";
   import { balanceLabel, balanceHelp, policy, lines, backupProblem } from "./util";
 
-  let { route, manage, onchange }: { route: LBRoute; manage: boolean; onchange: () => void } = $props();
+  let { route, manage, refused = false, onchange }: { route: LBRoute; manage: boolean; refused?: boolean; onchange: () => void } = $props();
 
   let app = $derived(route.source === "generated" && !!route.app);
   let appHTTP = $derived(app && route.kind === "http");
@@ -30,6 +30,9 @@
   };
   let af = $state<AppForm | null>(null);
   let res = $derived({ app: route.app ?? "", env: route.env ?? "", server: env?.environment.server });
+  // With routes.view one sees every app's route, not every app. Which node
+  // it's on isn't known yet, so a grant on any node is worth asking
+  let seesApp = $derived($can("apps.view", res) || !!$me?.access.grants.some((g) => g.scope.kind === "server" && g.permissions.includes("apps.view")));
   let canDeploy = $derived($can("apps.deploy", res));
   let scaling = $state(false);
 
@@ -214,7 +217,7 @@
   $effect(() => {
     // Reload when the route changes under us (after a save)
     route.updated_at;
-    if (app) loadApp();
+    if (app) seesApp && loadApp();
     else if (custom) resetCustom();
   });
 
@@ -225,7 +228,9 @@
   <h2 class="section-title mb-3" id="balancing-title">Load balancing</h2>
 
   {#if app}
-    {#if loadError}
+    {#if !seesApp}
+      <p class="text-sm text-muted-foreground" data-testid="balancing-hidden">{policy(route) || (route.backends.length > 1 ? "Round robin." : "One backend.")} Its replicas and settings are shown to people who can see {route.app}/{route.env}.</p>
+    {:else if loadError}
       <Alert>{loadError}</Alert>
     {:else if !env}
       <Loading />
@@ -425,7 +430,7 @@
         {/if}
         <div class="flex justify-end gap-2">
           <Button variant="outline" type="button" onclick={resetCustom}>Reset</Button>
-          <Button type="submit" disabled={customSaving || !!problem || customPlan?.action === "none"}>{#if customSaving}<LoaderCircle class="animate-spin" />{/if} {customPlan ? "Save" : "Check"}</Button>
+          <Button type="submit" disabled={customSaving || refused || !!problem || customPlan?.action === "none"}>{#if customSaving}<LoaderCircle class="animate-spin" />{/if} {customPlan ? "Save" : "Check"}</Button>
         </div>
       </form>
     {/if}

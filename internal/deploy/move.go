@@ -49,8 +49,9 @@ func MoveCause(hostname string) string { return "move:" + hostname }
 // everything back; an unreachable instance leaves the move pending.
 //
 // With dryRun, it checks everything and says what would change, changing
-// nothing.
-func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string, dryRun bool) (*Move, error) {
+// nothing. Without network (the network.route permission), it doesn't turn
+// on a custom or imported route to the WireGuard network: a *NetworkError.
+func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string, dryRun, network bool) (*Move, error) {
 	host := strings.ToLower(strings.TrimSpace(hostname))
 	if host == "" {
 		return nil, errors.New("no hostname")
@@ -86,7 +87,7 @@ func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string, dryRun
 	var undo func() error
 	switch to {
 	case lb.RouterLB:
-		undo, err = d.moveToLB(ctx, m, current)
+		undo, err = d.moveToLB(ctx, m, current, network)
 	case lb.RouterNPM:
 		if !s.SideBySide() {
 			return nil, fmt.Errorf("NPM isn't behind the load balancer, so %s would have nowhere to fall through to", host)
@@ -117,12 +118,19 @@ func (d *Deployer) MoveHostname(ctx context.Context, hostname, to string, dryRun
 }
 
 // moveToLB routes host on the load balancer and returns how to undo it.
-func (d *Deployer) moveToLB(ctx context.Context, m *Move, current *lb.Route) (func() error, error) {
+func (d *Deployer) moveToLB(ctx context.Context, m *Move, current *lb.Route, network bool) (func() error, error) {
 	if current != nil {
 		m.Route = current.Name
 		m.With = others(current.Hostnames, m.Hostname)
 		if current.Enabled {
 			return nil, nil
+		}
+		if current.EnvironmentID == nil && !network {
+			if backend, err := d.RouteOnNetwork(ctx, *current); err != nil {
+				return nil, err
+			} else if backend != "" {
+				return nil, &NetworkError{Address: backend}
+			}
 		}
 		// Imported routes are made disabled: the switch enables them
 		return d.setEnabled(m, *current, true)

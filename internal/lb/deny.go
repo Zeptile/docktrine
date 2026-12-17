@@ -123,15 +123,18 @@ func (d DenyList) isGatewayAddr(a netip.Addr) bool {
 
 // OnNetwork returns the first of the route's backends on the WireGuard
 // network ("" for none, or with the network off), names looked up as Check
-// does.
+// does. One that doesn't resolve hides none of the others: its error only
+// comes back when no other backend is on the network.
 func (d DenyList) OnNetwork(ctx context.Context, r Route) (string, error) {
 	if !d.Network.IsValid() {
 		return "", nil
 	}
+	var failed error
 	for _, b := range r.Backends {
 		host, _, err := splitBackend(b.Address)
 		if err != nil {
-			return "", err
+			failed = err
+			continue
 		}
 		var addrs []netip.Addr
 		if a, err := netip.ParseAddr(host); err == nil {
@@ -139,7 +142,8 @@ func (d DenyList) OnNetwork(ctx context.Context, r Route) (string, error) {
 		} else if d.Resolve != nil {
 			found, err := d.Resolve(ctx, host)
 			if err != nil {
-				return "", fmt.Errorf("backend %s: looking up %s: %v", b.Address, host, err)
+				failed = fmt.Errorf("backend %s: looking up %s: %v", b.Address, host, err)
+				continue
 			}
 			for _, a := range found {
 				addrs = append(addrs, a.Unmap())
@@ -151,7 +155,7 @@ func (d DenyList) OnNetwork(ctx context.Context, r Route) (string, error) {
 			}
 		}
 	}
-	return "", nil
+	return "", failed
 }
 
 // SystemResolver looks names up with the system resolver, for DenyList.

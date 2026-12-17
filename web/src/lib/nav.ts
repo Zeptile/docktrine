@@ -105,12 +105,13 @@ export const NAV: NavItem[] = [
     href: "#/routes",
     blurb: "Hostnames, certificates and the load balancer",
     icon: Waypoints,
-    visible: (h) => h.everywhere("routes.manage"),
+    // Without routes.view, the routes of the apps they can see
+    visible: (h) => h.everywhere("routes.view") || h.can("apps.view"),
     pages: [
-      { href: "#/routes/certificates", label: "Certificates" },
-      { href: "#/routes/history", label: "Load balancer history" },
-      { href: "#/routes/settings", label: "Load balancer settings" },
-      { href: "#/routes/migrate", label: "Migrate from NPM" },
+      { href: "#/routes/certificates", label: "Certificates", visible: (h) => h.everywhere("routes.view") },
+      { href: "#/routes/history", label: "Load balancer history", visible: (h) => h.everywhere("routes.view") },
+      { href: "#/routes/settings", label: "Load balancer settings", visible: (h) => h.everywhere("routes.view") },
+      { href: "#/routes/migrate", label: "Migrate from NPM", visible: (h) => h.everywhere("routes.manage") },
     ],
   },
   {

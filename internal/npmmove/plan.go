@@ -252,7 +252,7 @@ func buildPlan(ctx context.Context, db *database.DB, d *deploy.Deployer, c *npm.
 	if err != nil {
 		return nil, cannot("streams", err)
 	}
-	imports, err := d.ImportFromNPM(ctx, true)
+	imports, err := d.ImportFromNPM(ctx, true, true)
 	if err != nil {
 		return nil, err
 	}

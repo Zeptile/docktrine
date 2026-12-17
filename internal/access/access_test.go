@@ -121,3 +121,29 @@ func TestNetworkPermissions(t *testing.T) {
 		}
 	}
 }
+
+func TestExpandAndAdmin(t *testing.T) {
+	if got := Expand([]Permission{AppsView, RoutesManage}); len(got) != 3 || got[2] != RoutesView {
+		t.Errorf("routes.manage brings %v", got)
+	}
+	if got := Expand([]Permission{RoutesView, RoutesManage}); len(got) != 2 {
+		t.Errorf("twice: %v", got)
+	}
+	if got := Expand([]Permission{RoutesView}); len(got) != 1 {
+		t.Errorf("routes.view brings %v", got)
+	}
+	for _, c := range []struct {
+		set  *Set
+		want bool
+	}{
+		{Everything(), true},
+		{&Set{Grants: []Grant{grant(RoleAdmin, "*", "")}}, true},
+		{&Set{Grants: []Grant{grant(RoleAdmin, "app:shop", "")}}, false},
+		{&Set{Grants: []Grant{grant(RoleDeployer, "*", "")}}, false},
+		{nil, false},
+	} {
+		if got := c.set.Admin(); got != c.want {
+			t.Errorf("admin of %+v: %v", c.set, got)
+		}
+	}
+}

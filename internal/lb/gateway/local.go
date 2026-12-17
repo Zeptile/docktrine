@@ -104,7 +104,7 @@ func (m *Manager) localHandler() http.Handler {
 			reply(w, nil, fmt.Errorf("version must be a number"))
 			return
 		}
-		act("lb.revert", func(ctx context.Context) (any, error) { return m.Revert(ctx, id) },
+		act("lb.revert", func(ctx context.Context) (any, error) { return m.Revert(ctx, id, nil) },
 			func() string { return instance() + "@" + strconv.FormatInt(id, 10) })(w, r)
 	})
 	mux.HandleFunc("POST /pause", act("lb.pause", func(ctx context.Context) (any, error) { return m.Pause(ctx) }, instance))

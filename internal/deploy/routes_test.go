@@ -196,7 +196,7 @@ func TestTestRoute(t *testing.T) {
 
 func TestMoveHostnameDryRun(t *testing.T) {
 	d, f, r := moveFixture(t)
-	m, err := d.MoveHostname(context.Background(), "notes.example.com", lb.RouterLB, true)
+	m, err := d.MoveHostname(context.Background(), "notes.example.com", lb.RouterLB, true, true)
 	if err != nil || !m.Changed || !m.DryRun || m.Route != "notes/dev" || !slices.Equal(m.Certificates, []string{"notes.example.com"}) {
 		t.Fatalf("dry run %+v, %v", m, err)
 	}
@@ -230,7 +230,7 @@ func TestImportFromNPM(t *testing.T) {
 	defer srv.Close()
 	d.cfg.NPM = npm.New(srv.URL, "a@b.c", "x")
 
-	preview, err := d.ImportFromNPM(context.Background(), true)
+	preview, err := d.ImportFromNPM(context.Background(), true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -250,7 +250,7 @@ func TestImportFromNPM(t *testing.T) {
 		t.Fatalf("preview created routes")
 	}
 
-	plan, err := d.ImportFromNPM(context.Background(), false)
+	plan, err := d.ImportFromNPM(context.Background(), false, true)
 	if err != nil || plan.Created != 1 {
 		t.Fatalf("import %+v, %v", plan, err)
 	}
@@ -264,7 +264,7 @@ func TestImportFromNPM(t *testing.T) {
 		t.Errorf("import loaded something: %v", f.applied)
 	}
 	// Again: it exists
-	plan, _ = d.ImportFromNPM(context.Background(), false)
+	plan, _ = d.ImportFromNPM(context.Background(), false, true)
 	if plan.Created != 0 || plan.Hosts[1].Status != ImportExists {
 		t.Errorf("second import %+v", plan.Hosts[1])
 	}

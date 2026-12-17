@@ -26,7 +26,11 @@
   let live = $state<RoutesState | null>(null);
   let sparks = $state<RouteSparklines | null>(null);
   let error = $state<string | null>(null);
+  // Every route and the other tabs; without it, the routes of one's apps
+  let view = $derived($canEverywhere("routes.view"));
   let manage = $derived($canEverywhere("routes.manage"));
+  // Addresses this person can't route to
+  let closed = $derived($canEverywhere("network.route") ? "" : (status?.network ?? ""));
   // The add form; editing happens from a route's view
   let adding = $state(false);
 
@@ -43,9 +47,9 @@
     try {
       const [list, st, c, s] = await Promise.all([
         api.routes.list(),
-        manage ? api.lb.status() : Promise.resolve(null),
-        manage ? api.lb.certificates() : Promise.resolve(null),
-        manage ? api.lb.settings() : Promise.resolve(null),
+        view ? api.lb.status() : Promise.resolve(null),
+        view ? api.lb.certificates() : Promise.resolve(null),
+        view ? api.lb.settings() : Promise.resolve(null),
       ]);
       routes = list;
       [status, certs, settings] = [st, c, s];
@@ -111,7 +115,7 @@
     <Alert class="mt-4">Route {id} doesn't exist, or you can't see it.</Alert>
   {:else}
     {#key id}
-      <RouteView {route} {status} {certs} {manage} live={live?.routes.find((s) => s.id === id)} stateError={live?.error ?? null} onchange={async () => { await load(); poll(); }} />
+      <RouteView {route} {status} {certs} {manage} {closed} live={live?.routes.find((s) => s.id === id)} stateError={live?.error ?? null} onchange={async () => { await load(); poll(); }} />
     {/key}
   {/if}
 {:else}
@@ -119,7 +123,8 @@
     <div>
       <h1 class="page-title">Routes</h1>
       <p class="text-muted-foreground mt-1.5">
-        Which hostnames and gateway ports the load balancer sends where: apps' routes from their deploys, Docktrine's own, and custom routes to anything else.
+        {#if view}Which hostnames and gateway ports the load balancer sends where: apps' routes from their deploys, Docktrine's own, and custom routes to anything else.
+        {:else}Which hostnames and gateway ports the load balancer sends to your apps. They come from deploys.{/if}
       </p>
     </div>
     {#if manage}
@@ -132,9 +137,9 @@
     {/if}
   </header>
 
-  {#if status}<StatusLine {status} onchange={load} />{/if}
+  {#if status}<StatusLine {status} {manage} onchange={load} />{/if}
 
-  {#if manage}
+  {#if view}
     <nav class="border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Routes">
       {#each tabs as t}
         <a
@@ -153,15 +158,15 @@
     <Alert>{error}</Alert>
   {:else if !routes}
     <Loading />
-  {:else if active === "certificates" && manage}
-    {#if certs && settings}<Certificates {certs} onchange={load} />{:else}<Loading />{/if}
-  {:else if active === "history" && manage}
-    <History {status} query={query ?? ""} onchange={load} />
-  {:else if active === "settings" && manage}
-    {#if certs && settings}<Settings {certs} {settings} onchange={load} />{:else}<Loading />{/if}
+  {:else if active === "certificates" && view}
+    {#if certs && settings}<Certificates {certs} {manage} onchange={load} />{:else}<Loading />{/if}
+  {:else if active === "history" && view}
+    <History {status} {manage} query={query ?? ""} onchange={load} />
+  {:else if active === "settings" && view}
+    {#if certs && settings}<Settings {certs} {settings} {manage} onchange={load} />{:else}<Loading />{/if}
   {:else}
     <RouteList {routes} {status} {certs} {live} {sparks} query={query ?? ""} />
   {/if}
 {/if}
 
-<RouteForm open={adding} {certs} onclose={() => (adding = false)} onsaved={created} />
+<RouteForm open={adding} {certs} {closed} onclose={() => (adding = false)} onsaved={created} />

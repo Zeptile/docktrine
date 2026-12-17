@@ -8,13 +8,15 @@
   import Alert from "../ui/Alert.svelte";
   import Drawer from "../ui/Drawer.svelte";
   import { LoaderCircle } from "lucide-svelte";
-  import { isL4, terminates, lines, targets, to, backupProblem } from "./util";
+  import { isL4, terminates, lines, targets, to, backupProblem, inNetwork } from "./util";
 
-  let { open, route, certs, onclose, onsaved }: {
+  let { open, route, certs, closed = "", onclose, onsaved }: {
     open: boolean;
     // Editing this one; none adds a route
     route?: LBRoute;
     certs: LBCertificates | null;
+    // The private network's CIDR, when this person may not route to it
+    closed?: string;
     onclose: () => void;
     onsaved: (r?: LBRoute) => void;
   } = $props();
@@ -149,9 +151,13 @@
 
   let problem = $derived(form ? backupProblem(toRoute(form) as LBRoute) : "");
 
+  // A backend they may not route to. One given by name is only known to the
+  // API: Check says so, before anything is saved
+  let refused = $derived(form ? inNetwork(toRoute(form).backends ?? [], closed) : "");
+
   // First a dry run, shown in the form; then the same route for real
   async function submit() {
-    if (!form || problem) return;
+    if (!form || problem || refused) return;
     saving = true;
     formError = null;
     try {
@@ -205,7 +211,10 @@
       {/if}
       <div>
         <label class="label" for="r-backends">Backends (host:port, one per line; host:port=3 weighs 3)</label>
-        <textarea id="r-backends" bind:value={form.backends} class="input font-mono h-20 py-2" placeholder="192.168.1.20:5000" spellcheck="false"></textarea>
+        <textarea id="r-backends" bind:value={form.backends} class="input font-mono h-20 py-2" placeholder="192.168.1.20:5000" spellcheck="false" aria-describedby={refused ? "r-refused" : undefined}></textarea>
+        <div aria-live="polite">
+          {#if refused}<p id="r-refused" class="text-[13px] mt-1 text-warning" data-testid="network-note"><span class="font-mono">{refused}</span> is on the WireGuard network, and routing there needs the <code>network.route</code> permission, which you don't have.</p>{/if}
+        </div>
       </div>
       {#if form.kind !== "udp" || form.backups.trim()}
         <div>
@@ -322,7 +331,7 @@
   {#snippet footer()}
     <div class="flex justify-end gap-2">
       <Button variant="outline" onclick={close}>Cancel</Button>
-      <Button type="submit" form="route-form" disabled={saving || !!problem || plan?.action === "none"}>
+      <Button type="submit" form="route-form" disabled={saving || !!problem || !!refused || plan?.action === "none"}>
         {#if saving}<LoaderCircle class="animate-spin" />{/if}
         {plan ? (form?.id ? "Save changes" : "Create route") : "Check"}
       </Button>

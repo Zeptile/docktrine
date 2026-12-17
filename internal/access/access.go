@@ -10,6 +10,7 @@ package access
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 )
@@ -46,15 +47,21 @@ const (
 	DashboardView   Permission = "dashboard.view"
 	DocktrineUpdate Permission = "docktrine.update"
 
-	// The load balancer: custom and imported routes, the migration from
-	// NPM, its settings and config history
+	// The load balancer, read-only: every route, with its state and
+	// traffic, certificates, settings and history. People without it still
+	// see the routes of the apps they can view
+	RoutesView Permission = "routes.view"
+	// Changing it: custom and imported routes, certificates, the migration
+	// from NPM, its settings and config history. Not split further: whoever
+	// changes routes can already send any hostname anywhere. Includes
+	// routes.view (see Expand)
 	RoutesManage Permission = "routes.manage"
 	// The WireGuard network: seeing its members, and turning it on and
 	// moving nodes onto it
 	NetworkView   Permission = "network.view"
 	NetworkManage Permission = "network.manage"
-	// Custom routes to backends on the WireGuard network, on top of
-	// routes.manage
+	// Sending custom and imported routes, or NPM's fall-through, to the
+	// WireGuard network, on top of routes.manage
 	NetworkRoute Permission = "network.route"
 )
 
@@ -97,7 +104,8 @@ var Catalog = []Info{
 	{AuditView, "Administration", "Read the audit log", "Search and export the access audit log", true, ""},
 	{DashboardView, "Administration", "See the dashboard", "See every node, deploy, backup and sign-in at a glance, with usage history", true, ""},
 	{DocktrineUpdate, "Administration", "Update Docktrine", "See whether a new Docktrine release is out and install it now", true, ""},
-	{RoutesManage, "Load balancer", "Manage routes", "Add, change and delete custom routes to any address the gateway reaches, import from NPM, move hostnames between NPM and the load balancer, change its settings and revert its config", true, ""},
+	{RoutesView, "Load balancer", "View every route", "See every route and where it goes, the certificates, and the load balancer's status, settings and history. Without it, people see the routes of their own apps", true, ""},
+	{RoutesManage, "Load balancer", "Manage routes", "Add, change and delete custom routes to any address the gateway reaches, upload certificates, import from NPM, move hostnames between NPM and the load balancer, change its settings and revert its config. Includes viewing every route", true, ""},
 	{NetworkView, "Network", "View the network", "See the private WireGuard network: its members, their addresses, status, last handshake and endpoint", true, ""},
 	{NetworkManage, "Network", "Manage the network", "Turn the private WireGuard network on and off, move nodes onto it and off it, rotate keys", true, ""},
 	{NetworkRoute, "Load balancer", "Route to the private network", "Send a route's traffic to machines on the WireGuard network, which aren't public", true, ""},
@@ -121,6 +129,26 @@ func GlobalOnly(p Permission) bool {
 	return catalogByID[p].GlobalOnly
 }
 
+// implied are the permissions that come with another. routes.view was split
+// from routes.manage, and roles saved before that only have the latter.
+var implied = map[Permission][]Permission{
+	RoutesManage: {RoutesView},
+}
+
+// Expand adds the permissions that come with the ones given, so a role
+// saved before one was split keeps everything it allowed.
+func Expand(perms []Permission) []Permission {
+	out := slices.Clone(perms)
+	for _, p := range perms {
+		for _, q := range implied[p] {
+			if !slices.Contains(out, q) {
+				out = append(out, q)
+			}
+		}
+	}
+	return out
+}
+
 // Built-in roles. Their permissions live in code so new permissions reach
 // them on upgrade; they can't be edited or deleted.
 const (
@@ -129,6 +157,10 @@ const (
 	RoleAdmin    = "admin"
 )
 
+// Neither the viewer nor the deployer has routes.view: both see their apps'
+// routes without it, and the rest (custom routes' internal addresses, who
+// may connect, the settings) is nothing an upgrade should start showing to
+// everyone who already has these roles. A custom role can give it.
 var viewerPerms = []Permission{AppsView, ContainersView, ServersView, RegistryPull}
 
 var deployerPerms = append(append([]Permission{}, viewerPerms...),
@@ -307,6 +339,16 @@ func (s *Set) CanGlobally(p Permission) bool {
 		}
 	}
 	return false
+}
+
+// Admin reports whether every permission is held everywhere.
+func (s *Set) Admin() bool {
+	for _, info := range Catalog {
+		if !s.CanGlobally(info.ID) {
+			return false
+		}
+	}
+	return true
 }
 
 // CanAnywhere reports whether the permission is held on any scope at all.
