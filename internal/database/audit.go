@@ -42,6 +42,10 @@ type AuditEvent struct {
 
 	PrevHash string `json:"-"`
 	Hash     string `json:"-"`
+	// Detail as the JSON text stored in the database. The hash covers this
+	// text: decoding it into a map and encoding it again would sort the keys
+	// of any struct it held, and the hash would no longer match.
+	rawDetail string
 }
 
 const auditTable = `CREATE TABLE IF NOT EXISTS audit_events (
@@ -69,11 +73,7 @@ CREATE INDEX IF NOT EXISTS audit_events_action ON audit_events (action, id)`
 var auditMu sync.Mutex
 
 func (e *AuditEvent) computeHash() string {
-	detail := ""
-	if len(e.Detail) > 0 {
-		b, _ := json.Marshal(e.Detail)
-		detail = string(b)
-	}
+	detail := e.rawDetail
 	actorID := ""
 	if e.ActorID != nil {
 		actorID = fmt.Sprint(*e.ActorID)
@@ -116,15 +116,15 @@ func (db *DB) RecordAudit(e *AuditEvent) error {
 	if err != nil && err != sql.ErrNoRows {
 		return err
 	}
-	detail := ""
+	e.rawDetail = ""
 	if len(e.Detail) > 0 {
 		b, _ := json.Marshal(e.Detail)
-		detail = string(b)
+		e.rawDetail = string(b)
 	}
 	result, err := tx.Exec(`
 		INSERT INTO audit_events (at, actor_id, actor, via, key_name, ip, user_agent, action, target, outcome, status, detail, prev_hash)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		e.At, e.ActorID, e.Actor, e.Via, e.KeyName, e.IP, e.UserAgent, e.Action, e.Target, e.Outcome, e.Status, detail, e.PrevHash)
+		e.At, e.ActorID, e.Actor, e.Via, e.KeyName, e.IP, e.UserAgent, e.Action, e.Target, e.Outcome, e.Status, e.rawDetail, e.PrevHash)
 	if err != nil {
 		return err
 	}
@@ -168,6 +168,7 @@ func scanAudit(row interface{ Scan(...any) error }) (*AuditEvent, error) {
 	if actorID.Valid {
 		e.ActorID = &actorID.Int64
 	}
+	e.rawDetail = detail
 	if detail != "" {
 		json.Unmarshal([]byte(detail), &e.Detail)
 	}
