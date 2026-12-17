@@ -55,8 +55,8 @@ The form checks the chosen node as you fill it in:
 - **Resources**: memory, CPUs and Docker version against what the stack
   needs (from its install script and compose reservations).
 - **Ports**: published ports against what already listens on the node.
-- **Hostnames**: the node's ingress, its address for the gateway, Nginx
-  Proxy Manager, and each hostname's DNS.
+- **Hostnames**: the node's ingress, its address for the gateway, the load
+  balancer (or Nginx Proxy Manager), and each hostname's DNS.
 
 A failed check stops the launch unless you launch anyway; warnings don't.
 

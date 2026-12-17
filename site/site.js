@@ -24,8 +24,8 @@ const DOCS = [
   ]},
   { group: "Teams & automation", items: [
     { slug: "access", path: "docs/access.md", title: "Access & audit log", blurb: "Roles, scoped grants, teams, API keys" },
-    { slug: "routes", path: "docs/routes.md", title: "Routes & load balancer", blurb: "Custom routes, TCP and UDP, playbooks" },
-    { slug: "network", path: "docs/network.md", title: "Private network", blurb: "WireGuard between nodes, key rotation, playbooks" },
+    { slug: "routes", path: "docs/routes.md", title: "Routes & load balancer", blurb: "Custom routes, TCP and UDP, troubleshooting" },
+    { slug: "network", path: "docs/network.md", title: "Private network", blurb: "WireGuard between nodes, key rotation" },
     { slug: "mcp", path: "docs/mcp.md", title: "AI assistants (MCP)", blurb: "Run Docktrine from Claude Code and others" },
   ]},
   { group: "Reference", items: [
@@ -33,7 +33,7 @@ const DOCS = [
   ]},
   { group: "Roadmap", items: [
     { slug: "roadmap", path: "docs/roadmap.md", title: "What's next", blurb: "The next milestones and why in that order" },
-    { slug: "load-balancer", path: "docs/roadmap/load-balancer.md", title: "Load balancer", blurb: "Routing, failover and a private network between nodes" },
+    { slug: "load-balancer", path: "docs/roadmap/load-balancer.md", title: "Load balancer (built)", blurb: "Why it exists and the decisions behind it" },
     { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases", blurb: "Replicas, snapshots and hostnames, like RDS" },
     { slug: "blob-storage", path: "docs/roadmap/blob-storage.md", title: "Blob storage", blurb: "Object storage spread across your nodes" },
     { slug: "static-hosting", path: "docs/roadmap/static-hosting.md", title: "Static hosting and CDN", blurb: "Sites served from blob storage, like CloudFront" },
@@ -173,10 +173,12 @@ const FEATURES = [
     { icon: "zap", title: "Zero-downtime deploys", text: "The old container serves until the new one is healthy and routed.", link: "operations/how-deploys-work" },
     { icon: "branch", title: "Previews for any branch", text: "Each branch on its own hostname, cleaned up after a few days.", link: "manifest/preview-environments" },
     { icon: "package", title: "A registry built in", text: "At your server's address, behind its TLS. Or bring your own.", link: "server/built-in-registry" },
+    { icon: "zap", title: "Its own load balancer", text: "HTTP, TCP and UDP routes from your apps, with certificates.", link: "routes" },
     { icon: "lock", title: "Encrypted secrets", text: "Write-only, encrypted at rest, never in your repository.", link: "manifest/secrets" },
   ]},
   { icon: "server", title: "Run", sub: "Your machines, looked after", items: [
     { icon: "server", title: "Nodes in one command", text: "Paste one line on a fresh machine. No agent, no open Docker port.", link: "gateway/add-nodes" },
+    { icon: "server", title: "Replicas and failover", text: "An app on several nodes keeps serving when one goes away.", link: "manifest/replicas" },
     { icon: "archive", title: "Volume backups", text: "Before upgrades if you like, with one-click restore.", link: "operations/backups" },
     { icon: "refresh", title: "Update checks", text: "New commits and image tags, updated from the app's page.", link: "launching/updates" },
     { icon: "activity", title: "A dashboard that warns early", text: "What needs attention, and when each disk will fill.", link: "dashboard" },
@@ -185,6 +187,7 @@ const FEATURES = [
     { icon: "shield", title: "Scoped access", text: "Roles per server, app or environment, teams and invites.", link: "access" },
     { icon: "file", title: "Tamper-evident audit log", text: "Every change, who made it, and proof it wasn't edited.", link: "access/audit-log" },
     { icon: "terminal", title: "Shells in the browser", text: "Into any container or node, every session logged.", link: "operations/shells" },
+    { icon: "lock", title: "A private network", text: "WireGuard between nodes, so they need no open ports.", link: "network" },
     { icon: "import", title: "Leave Portainer in place", text: "Take over running stacks, volumes and all.", link: "import-portainer" },
   ]},
 ];
@@ -269,7 +272,7 @@ function renderHome() {
       <ul class="happens">
         <li><span class="light light-live"></span><div><strong>Builds and pushes the image</strong><br><span>Tagged with the commit, sent to the built-in registry. Docker is logged in for you the first time.</span></div></li>
         <li><span class="light light-live"></span><div><strong>Starts it on the right node</strong><br><span>Over SSH, with your secrets, waiting for <code>/healthz</code> before anything changes.</span></div></li>
-        <li><span class="light light-live"></span><div><strong>Gives it HTTPS on its hostname</strong><br><span>A proxy host and a Let's Encrypt certificate in Nginx Proxy Manager, and a route in the node's ingress.</span></div></li>
+        <li><span class="light light-live"></span><div><strong>Gives it HTTPS on its hostname</strong><br><span>A route on Docktrine's own load balancer, with a Let's Encrypt certificate, to the node's ingress.</span></div></li>
         <li><span class="light light-live"></span><div><strong>Keeps a history you can roll back</strong><br><span><code>docktrine rollback prod</code> puts the previous release back, from the CLI or the UI.</span></div></li>
         <li><span class="light light-deploying"></span><div><strong>Compose stacks work too</strong><br><span>Point <code>compose:</code> at your file and the stack deploys the same way. <a href="#/docs/manifest/compose-apps">Compose apps</a></span></div></li>
       </ul>
@@ -353,10 +356,10 @@ function renderHome() {
     <div class="section-head">
       <span class="eyebrow">How it works</span>
       <h2>No agents. No exposed Docker ports.</h2>
-      <p>Docktrine runs on a gateway and reaches each node over SSH. Each node runs one Traefik ingress that routes by hostname, so adding an app never needs a new tunnel or port. <a href="#/docs/operations/how-deploys-work">How deploys work</a></p>
+      <p>Docktrine runs on a gateway and reaches each node over SSH, optionally through its own WireGuard network. Its load balancer sends each hostname to the right node, where one ingress routes it to the app, so adding an app never needs a new tunnel or port. <a href="#/docs/operations/how-deploys-work">How deploys work</a></p>
     </div>
     <div class="arch">
-      <img class="theme-img-light" src="docs/assets/architecture.svg" alt="The CLI pushes images to a registry and calls the Docktrine server on the gateway. Docktrine deploys to each node over SSH, and Nginx Proxy Manager forwards visitors to the node's Traefik ingress.">
+      <img class="theme-img-light" src="docs/assets/architecture.svg" alt="The CLI pushes images to a registry and calls the Docktrine server on the gateway. Docktrine deploys to each node over SSH, and its load balancer forwards visitors to the node's Traefik ingress.">
       <img class="theme-img-dark" src="docs/assets/architecture-dark.svg" alt="">
     </div>
   </section>
@@ -365,10 +368,10 @@ function renderHome() {
     <div class="section-head">
       <span class="eyebrow">What's next</span>
       <h2>From deploys to a small platform.</h2>
-      <p>Traffic, data, files, sites and background work, each managed the way apps already are, from the UI, the CLI and the API. Next up: a <a href="#/docs/load-balancer">load balancer</a>, then <a href="#/docs/managed-databases">managed databases</a>, <a href="#/docs/blob-storage">blob storage</a>, <a href="#/docs/static-hosting">static hosting</a> and a <a href="#/docs/compute-queue">compute queue</a>, each leaning on the ones before it.</p>
+      <p>Traffic, data, files, sites and background work, each managed the way apps already are, from the UI, the CLI and the API. The <a href="#/docs/load-balancer">load balancer</a> is built. Next up: <a href="#/docs/managed-databases">managed databases</a>, <a href="#/docs/blob-storage">blob storage</a>, <a href="#/docs/static-hosting">static hosting</a> and a <a href="#/docs/compute-queue">compute queue</a>, each leaning on the ones before it.</p>
     </div>
     <div class="arch">
-      <img class="theme-img-light" src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, then a load balancer, managed databases, blob storage, static hosting and a compute queue" loading="lazy">
+      <img class="theme-img-light" src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a load balancer (built), then managed databases, blob storage, static hosting and a compute queue" loading="lazy">
       <img class="theme-img-dark" src="docs/assets/roadmap-dark.svg" alt="" loading="lazy">
     </div>
   </section>

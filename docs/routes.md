@@ -1,9 +1,9 @@
 # Routes and the load balancer
 
-Docktrine's load balancer (Caddy, on the gateway) sends each hostname to
-where it belongs. It replaces Nginx Proxy Manager one hostname at a time.
-Moving an existing install over: [migrating.md](migrating.md). The design is
-in [roadmap/load-balancer.md](roadmap/load-balancer.md).
+Docktrine's load balancer (Caddy, on the gateway) sends each hostname and
+port to where it belongs. App routes come from deploys; anything else gets a
+custom route. Moving an existing install over from Nginx Proxy Manager:
+[migrating.md](migrating.md).
 
 ## The Routes page
 
@@ -167,9 +167,7 @@ traffic as usual:
 }
 ```
 
-Send it to `POST /api/routes` (`PUT /api/routes/<id>` to replace a route), with
-`?dry_run=true` to only see the plan, or save it as a file for
-`docktrine routes add --file`. Or with flags, `--backup` being repeatable:
+Save it as a file for `docktrine routes add --file`, or use flags:
 
 ```sh
 docktrine routes add --host app.example.com --backend 192.168.1.16:80 --backend 192.168.1.17:80 --backup 192.168.1.20:80 --health /healthz
@@ -190,7 +188,7 @@ status says when the route is running on them, as does the
   again. Open connections stay where they are.
 - **Fast with `health`.** With checks every 2 s, the backup answered 0.3 s
   after the last main backend was killed, and a main one took over again 2 to
-  3 s after it started ([measured](lb-benchmark.md#backups)).
+  3 s after it started ([measured](../lb/bench/README.md#backups)).
 - **Set `health`.** A backup turns on passive checks and retries like the
   options above, but without `health` it only takes over once requests to the
   main backends have failed; the answer to a save says so.
@@ -198,67 +196,31 @@ status says when the route is running on them, as does the
   (already failover, in the order of the list), `sticky`, weights or UDP.
 - **Backups are backends:** the same addresses are refused, and one on the
   WireGuard network needs `network.route`.
-- **Older clients drop it.** `PUT` replaces the whole route, so a client that
-  doesn't know `backup` (an older `docktrine`, a script) sends the route back
-  without it, and the backup becomes a main backend.
-- **Older load balancer images can't use backups.** Until the image is updated
-  to Docktrine's version, the route runs on its main backends only. The answer
-  to a save says so, and so does `backups_unused` in `GET /api/routes/state`.
+- **Update clients and the load balancer.** An older `docktrine` CLI drops
+  `backup` when it edits a route, and an older load balancer image ignores
+  backups; a save says so when that happens.
 
 ## Health and traffic
 
-`docktrine routes status [id|name]` shows every enabled route's backends and
-its traffic over the last 5 minutes. `GET /api/routes/state` (MCP
-`routes_state`) is the same as JSON, light enough to poll every few seconds.
-You see the routes you can see in the list.
-
-Each backend has a `state`:
+`docktrine routes status [route]` shows each route's backends and its last
+5 minutes of traffic. The Routes page shows the same, with history over 30
+days. Each backend is in one of these states:
 
 | State | Means |
 | --- | --- |
 | `healthy` | It passes its checks: a replica's, or the route's `health` |
-| `unhealthy` | It fails them. Without `health`, requests to it just failed (passive checks) |
+| `unhealthy` | It fails them. Without `health`, requests to it just failed |
 | `draining` | A replica about to stop: no new requests, the ones in flight finish |
-| `not_checked` | Nothing checks it, so nobody knows: routes without `health`, an app with one replica, and all UDP routes |
-| `unknown` | The load balancer can't be asked, or hasn't loaded or checked it yet |
+| `not_checked` | Nothing checks it: routes without `health`, an app with one replica, every UDP route |
+| `unknown` | The load balancer can't be asked, or hasn't checked it yet |
 
-Next to it: `takes_traffic` (whether new requests go there now; with
-`balance: first`, only the first healthy one), `in_flight` (to its address,
-from every route that has it), the requests it answered, its node and its
-replica. A replica the load balancer sends nothing to (starting, lost) is
-listed without an `address`.
+Traffic counts requests, 4xx and 5xx errors and latency (time to first byte,
+so downloads and WebSockets don't look slow). TCP and UDP routes only count
+connections. What isn't measured shows as empty, never as 0.
 
-A [backup](#backup-backends) has `backup: true`, and takes traffic only while
-every main backend is down. The route's `on_backups` is `true` while its backups
-take the traffic, `false` when they don't or it has none, and `null` when that
-isn't known. A TCP route with backups but no `health` is never known: the load
-balancer doesn't say which backends it left out after failed connections, so
-`takes_traffic` is `null` too. After an outage, a TCP route may keep using its
-backups for up to 30 s after its main backends show as `healthy`.
-
-`traffic` has the route's `requests`, `errors_4xx`, `errors_5xx`, `p50_ms` and
-`p95_ms`, over `seconds` (300, less just after Docktrine started). Latency is
-the time to the first byte, so long downloads and WebSockets don't count as
-slow. It's estimated from buckets, the way Prometheus does it. **What isn't
-measured is `null`, never 0**, and `why` says why:
-
-- **TCP and UDP routes** only have `connections` (for UDP, sessions). Errors
-  and latency aren't measured. `in_flight` starts again at 0 when a config
-  loads, and nothing is measured when two TCP or UDP routes share a backend.
-- **Hostnames with no route** aren't counted, nor is what passes through to
-  NPM during the migration.
-
-`GET /api/routes/<id>/traffic?hours=24` (MCP `route_traffic`) is one route's
-history, kept for 30 days: a point every 5 minutes up to a day back, every
-hour up to a week, else every 4 hours, and a `total`. A time when the load
-balancer wasn't measured (Docktrine was down, say) has no point; a quiet time
-has zeros. Restarting the load balancer loses at most the last 10 seconds,
-restarting Docktrine about a minute.
-
-`GET /api/routes/traffic` is every route's last 24 hours at once, for the
-list's sparklines: `counts` (requests, or connections for TCP and UDP) and
-`errors_5xx` per hour, oldest first, `null` for an hour nobody measured.
-Routes with no traffic at all are left out.
+For scripts, `GET /api/routes/state` returns all of this as JSON and is
+cheap enough to poll every few seconds; `GET /api/routes/<id>/traffic` is
+one route's history. See the [API reference](https://zeptile.github.io/docktrine/#/api).
 
 ## TCP and UDP routes
 
@@ -389,29 +351,10 @@ is open but nothing answers.
 
 ## Moving off NPM
 
-On the gateway, `install.sh --migrate-npm` does all of it: see [From NPM,
-with the installer](migrating.md#from-npm-with-the-installer). The **Migrate
-from NPM** screen (from the Routes page) walks through it by hand:
-
-1. **Put NPM behind the load balancer.** Move NPM's ports to 8080 and 8443
-   on the gateway, then give those addresses. The load balancer takes 80
-   and 443, and passes every hostname it has no route for to NPM, still
-   encrypted, so nothing changes yet.
-2. **Import NPM's proxy hosts.** The ones that aren't Docktrine apps become
-   imported routes, switched off. Hosts with advanced nginx configuration,
-   custom locations, access lists, HTTPS upstreams or a container name as
-   the destination (which the load balancer, on the host's network, can't
-   resolve) can't be translated: they stay on NPM until someone makes a
-   route for them by hand.
-   Certificates aren't copied; Caddy gets new ones as hostnames move.
-3. **Move hostnames, a few at a time.** Moving one gives it a route on the
-   load balancer from the next connection. An app's hostname moves through
-   its environment's route; an imported route moves with all its
-   hostnames. **Back to NPM** undoes it at once.
-4. **Send new deploys to the load balancer** once the apps work there.
-
-The same from the CLI: `docktrine routes import [--apply]` and
-`docktrine routes move <hostname> lb|npm [--dry-run]`.
+`install.sh --migrate-npm` on the gateway moves every hostname it can, one at
+a time, checking each and putting it back if it answers worse. The **Migrate
+from NPM** screen, under Routes, does the same by hand. Both are in
+[Migrating an existing install](migrating.md).
 
 ## Certificates
 
@@ -497,7 +440,7 @@ routes' do load it.
 Upgrading changes nothing for an environment with one replica: the same
 container on the same node, and the same config in the load balancer.
 Requests through a rolling deploy and a node failure are
-[measured here](lb-benchmark.md#replicas).
+[measured here](../lb/bench/README.md#replicas).
 
 ### Changing an app's balancing without a deploy
 
@@ -522,15 +465,6 @@ nothing until then. `drain` applies the next time a replica stops.
 
 It needs the deploy permission on the environment, not `routes.manage`, and
 is audited (`route.balancing`) with the route before and after.
-
-`GET /api/routes/<id>/balancing` (an app's route) answers `settings` (what
-applies, defaults filled in), `file` (what the deployed `docktrine.yaml`
-says), `changed` and `keys` (what differs) and `yaml`.
-`PATCH /api/routes/<id>/balancing?dry_run=true` takes the settings to
-change, like `{"sticky": "cookie", "health": {"interval": "5s"}}`: keys left
-out stay, and `null` puts back the file's value. It answers the same, with
-`action` (`update` or `none`), the route `before` and after (`route`),
-`loaded` and `notes`. MCP: `set_route_balancing`.
 
 ## When a node goes away
 
@@ -561,140 +495,38 @@ Alerts: `replica-down` (failing its checks for a minute, or its node is
 lost), `replicas-short` (fewer healthy than wanted; critical with none) and
 `replica-replace-failed`. Expect one 1 to 3 minutes after the fact.
 
-## Playbooks for assistants
-
-An assistant with the [MCP server](mcp.md) follows these. Tools that change
-routing take `dry_run`: run it first and show the plan. Ask before anything
-that changes public traffic: moving hostnames, changing or deleting routes,
-reverting.
-
-### A custom route that should survive a backend going down
-
-1. `list_routes`: the route needs at least two backends (`set_route` adds
-   them).
-2. Find a health path: the backend's own (`/healthz`, `/health`, `/up`),
-   or `/` when it answers 200 there. `test_route` against the hostname
-   shows what it answers today.
-3. `set_route` with `dry_run`, the route as it is plus
-   `options.health.path`. For a spare that only serves in an outage, add
-   `backup: true` to that backend; with one backend at a time, in order,
-   `balance: first`. Keep the `backup` of the backends that have it. Show
-   the plan, ask, then run it.
-4. `lb_status` to see the config loaded. A request in flight on a backend
-   that dies can still fail unless it's a GET, HEAD or OPTIONS.
-
-### Give an app replicas on several nodes
-
-1. `get_environment`: replicas need an environment that keeps no data (no
-   volumes, no `backup:`, no `publish:`) and, with hostnames, a
-   `healthcheck` path the app answers 200 on. Say why when it doesn't
-   qualify: each replica would write its own copy of its data. Ask about
-   what Docktrine can't see: files written inside the container, sessions
-   in memory, scheduled jobs (every replica would run them).
-2. `list_nodes`: replicas go one per node, on nodes on the WireGuard
-   network and up; `placement.labels` (set with `label_node`) narrows
-   them.
-3. `scale` with `dry_run` and the count: show where each replica would go
-   and which stop. Ask, then run it and follow the deployment: replicas
-   are replaced one at a time, and a failed one rolls them all back.
-4. `get_environment`: every replica `running` and `healthy`. The way back
-   is `scale` to 1.
-5. Tell the user to add `replicas:` to `docktrine.yaml`, or the next
-   deploy goes back to what it says.
-
-### A replica is down
-
-1. `list_alerts`: `replica-down` names the replica and why,
-   `replicas-short` whether the app still serves, `replica-replace-failed`
-   what stopped a replacement.
-2. `get_environment`: in `replica_list`, `lost_at` means its node is lost,
-   and Docktrine replaces it by itself after 5 minutes; `state: lost` means
-   it has. `node_status: asleep` on an `extra` one is normal: leave it.
-3. Node lost: `list_network` for its last handshake and endpoint. Is the
-   machine on? Once it's back for 2 minutes Docktrine tidies up by itself;
-   don't redeploy to force it.
-4. Node up but the replica unhealthy: `get_logs`, then `list_containers` on
-   that node. Docktrine doesn't replace a replica whose node is up, so fix
-   the app (`rollback` if it came with a deploy) or the node.
-5. `replicas-short` with no node to take one: it lists why each was left
-   out. Offer another node, `label_node`, or `scale` down with `dry_run`.
+## Troubleshooting
 
 ### A hostname returns 502 or a certificate error
 
-1. `check_dns` the hostname: does it point at the gateway?
-2. `test_route` its URL: which route does it hit? None means it falls
-   through to NPM (during the migration) or gets the 404 page.
-3. `get_route` that route: are the backends and TLS right? Is it on?
-4. `lb_status`: is the load balancer live and running what the routes say?
-   A refused config shows its error here; `lb_history` shows when it
-   started.
-5. For an app route, `get_environment`: are its containers running and
-   healthy? Then `get_logs`.
-6. A certificate error: `list_certificates` with `check` says what the
-   hostname is served (issuer, expiry, or none yet) and `list_alerts`
-   whether it's been failing. On a hostname that just moved, Caddy may
-   still be getting its certificate (seconds), or DNS doesn't reach the
-   gateway, so the ACME challenge fails.
+1. Does its DNS point at the gateway? Let's Encrypt can't issue a
+   certificate otherwise.
+2. `docktrine routes test https://<hostname>/` says which route it hits.
+   None means it falls through to NPM (during a migration) or the 404 page.
+3. `docktrine lb status`: is the load balancer live and in sync? A refused
+   config shows its error here.
+4. For an app, are its containers running and healthy? `docktrine status`,
+   then `docktrine logs`.
+5. `docktrine routes certs --check` says what certificate the hostname gets.
+   Right after a hostname moves, Caddy may still be fetching one (seconds).
 
-### Expose a database
+### A TCP or UDP port won't open
 
-1. Ask what may connect: an app on another network, the user's own
-   address, everyone? Prefer an `allow` list; a database open to the whole
-   internet is rarely what's wanted.
-2. `lb_status`: is the load balancer live? Without it there are no TCP
-   routes.
-3. For an app (the database is in its `docktrine.yaml`): the port must be
-   in the app ports (an admin: `docktrine routes app-ports 5432`), and its
-   node on the private network (`list_nodes`, `network status`). Add a
-   `routes:` entry with `tls: auto`, a hostname pointing at the gateway,
-   `options: { starttls: postgres, allow: [...] }` (for Postgres), and
-   deploy. Drop the port from `publish:` once clients use the gateway.
-4. For anything else, `set_route` with `kind: tcp`, `listen_port`, `tls:
-   auto`, the hostname, `options.starttls: postgres` and `allow_ips`, with
-   `dry_run` first: show the ports it opens and the certificate it gets.
-5. `test_route` `tcp://<hostname>:5432` with `connect`: the backend
-   answers, and the handshake shows the load balancer's certificate for
-   the hostname. A missing certificate right after: `check_dns` the
-   hostname (HTTP-01 needs it at the gateway).
-6. Give the user the client side: `psql "host=<hostname> port=5432
-   sslmode=verify-full sslrootcert=system user=…"`, and say a cloud
-   provider's firewall must let the port in.
+1. `docktrine routes test tcp://<gateway>:<port> --connect`: does a route
+   have the port, is it on, and does the backend answer?
+2. `docktrine lb status` lists each port's firewall state:
+   - **Port taken:** something else on the gateway holds the port. Stop it;
+     the route loads within a minute.
+   - **Firewall failed:** see `docker logs docktrine-wg` on the gateway.
+   - **Open**, and still nothing: a cloud firewall in front of the gateway,
+     which Docktrine can't see, needs the port opened.
+3. For an app on another node, check the node is up on the private network
+   and its container is running.
 
-### A port that won't open
+### A replica is down
 
-A client can't connect to a TCP or UDP route's port.
-
-1. `test_route` `tcp://<gateway>:<port>` (or `udp://:<port>`): does a route
-   have the port, and is it on? Then `connect`: does the backend answer
-   from Docktrine?
-2. `lb_status`, its ports: the port's firewall state and whether something
-   else holds it.
-   - **Port taken:** another program or a container publishing it on the
-     gateway. `list_alerts` (`lb-port-taken`) names the port; the user
-     stops the other one (or picks another port). The route loads within
-     a minute of the port coming free.
-   - **Firewall failed:** the gateway's agent couldn't add the rule
-     (`lb-firewall`, critical). `get_logs` isn't for this: the user runs
-     `docker logs docktrine-wg` on the gateway.
-   - **Open** and still nothing: the cloud provider's firewall in front of
-     the gateway, which Docktrine can't see. Ask the user to open the port
-     there (TCP or UDP).
-3. For an app's route on another node, the backend is the node's private
-   address: `node_health` for the node, and whether its container is
-   running (`get_environment`). After a node reboot Docktrine starts it
-   once the node is back on the private network.
-4. TLS: a client by IP needs the route's certificate to match what it
-   checks; passthrough needs the client to send the hostname (SNI).
-
-### Migrate off NPM
-
-1. `lb_status`: is NPM behind the load balancer (`npm` is set)? If not, the
-   user does step 1 of the Migrate screen first.
-2. `preview_npm_import`: explain what becomes a route, what stays on NPM
-   and why, and what changes for visitors (the notes).
-3. With the user's go-ahead, `import_from_npm`. Nothing moves yet.
-4. Move hostnames in small batches, least important first:
-   `move_hostname` with `dry_run`, then for real, one at a time.
-5. Check each one before the next: `test_route`, and `lb_status` for a
-   refused config or a pending move.
-6. If one fails, `move_hostname` it back to `npm` and report why.
+`docktrine alerts` names it and why. If its node is lost, Docktrine moves
+the replica after 5 minutes and tidies up when the node returns, so don't
+redeploy to force it. If the node is up and the replica is unhealthy, it's
+the app: check `docktrine logs`, and `docktrine rollback` if a deploy caused
+it.

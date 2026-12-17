@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 660" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
 <title id="t">How Docktrine works</title>
-<desc id="d">The CLI on your machine or CI pushes images to a registry and calls the Docktrine server on the gateway over HTTPS with an API key. Docktrine deploys to each node over SSH. Visitors reach the gateway over HTTPS, and Nginx Proxy Manager forwards them to the node's Traefik ingress, which routes by hostname to app containers.</desc>
+<desc id="d">The CLI on your machine or CI pushes images to a registry and calls the Docktrine server on the gateway over HTTPS with an API key. Docktrine deploys to each node over SSH, directly or through its private WireGuard network. Visitors reach the gateway over HTTPS, and Docktrine's load balancer forwards them to the node's Traefik ingress, which routes by hostname to app containers.</desc>
 <defs>
 <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f1a16"/><stop offset="1" stop-color="#14110e"/></linearGradient>
 <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a241e"/><stop offset="1" stop-color="#221d18"/></linearGradient>
@@ -19,7 +19,7 @@
 </g>
 <g transform="translate(40 34) scale(1.75)"><circle cx="16" cy="16" r="13.6" fill="none" stroke="#c99a45" stroke-width="1.8"/><circle cx="16" cy="16" r="8.4" fill="none" stroke="#c99a45" stroke-width="2.6"/><circle cx="16" cy="4.8" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="8.08" r="1.15" fill="#c99a45"/><circle cx="27.2" cy="16" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="16" cy="27.2" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="4.8" cy="16" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="8.08" r="1.15" fill="#c99a45"/><path d="M12.2 15.2a4.2 4.2 0 0 1 3-3" fill="none" stroke="#c99a45" stroke-width="1.6" stroke-linecap="round"/></g>
 <text x="112" y="66" font-size="30" font-weight="800" fill="#f1e8d6" letter-spacing="-.5">How Docktrine <tspan fill="#c99a45" font-weight="600">works</tspan></text>
-<text x="113" y="91" font-size="15" fill="#ad9f88">One gateway drives every node over SSH. No agents, no exposed Docker ports.</text>
+<text x="113" y="91" font-size="15" fill="#ad9f88">One gateway drives every node over SSH or WireGuard. No agents, no exposed Docker ports.</text>
 <rect x="40" y="140" width="260" height="170" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
 <rect x="62" y="162" width="44" height="44" rx="12" fill="#3b3024"/><rect x="73" y="175" width="22" height="15" rx="2.5" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M70 194h28" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M78 181l3 2.5l-3 2.5M85 186h5" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="120" y="181" font-size="19" font-weight="750" fill="#f1e8d6" letter-spacing="-.2">Your machine / CI</text>
@@ -39,8 +39,8 @@
 <text x="478" y="288.0" font-size="12.5" fill="#ad9f88">API, web UI and MCP</text>
 <rect x="646" y="226" width="172" height="92" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
 <circle cx="664" cy="264.0" r="4" fill="#c99a45"/>
-<text x="676" y="269.0" font-size="14.5" font-weight="700" fill="#f1e8d6">Proxy Manager</text>
-<text x="662" y="288.0" font-size="12.5" fill="#ad9f88">Nginx · TLS certificates</text>
+<text x="676" y="269.0" font-size="14.5" font-weight="700" fill="#f1e8d6">Load balancer</text>
+<text x="662" y="288.0" font-size="12.5" fill="#ad9f88">Caddy · TLS certificates</text>
 <rect x="960" y="140" width="200" height="170" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
 <rect x="982" y="162" width="44" height="44" rx="12" fill="#3b3024"/><circle cx="1004" cy="184" r="11" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="1004" cy="184" rx="4.5" ry="11" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M993 184h22" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
 <text x="1040" y="181" font-size="19" font-weight="750" fill="#f1e8d6" letter-spacing="-.2">Visitors</text>
@@ -64,7 +64,7 @@
 <rect x="440" y="420" width="720" height="200" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
 <rect x="462" y="442" width="44" height="44" rx="12" fill="#3b3024"/><rect x="473" y="453" width="22" height="9" rx="2.5" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="473" y="466" width="22" height="9" rx="2.5" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="478" cy="457.5" r="1.3" fill="#dcb768"/><circle cx="478" cy="470.5" r="1.3" fill="#dcb768"/>
 <text x="520" y="461" font-size="19" font-weight="750" fill="#f1e8d6" letter-spacing="-.2">Node</text>
-<text x="520" y="481" font-size="13.5" font-weight="600" fill="#c99a45">Docker, reached over SSH · one of many</text>
+<text x="520" y="481" font-size="13.5" font-weight="600" fill="#c99a45">Docker, over SSH or WireGuard · one of many</text>
 <rect x="462" y="516" width="200" height="80" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
 <circle cx="480" cy="548.0" r="4" fill="#c99a45"/>
 <text x="492" y="553.0" font-size="14.5" font-weight="700" fill="#f1e8d6">Traefik ingress</text>

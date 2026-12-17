@@ -84,7 +84,7 @@ and MCP.
 - Which engine, and does it work over Docker on SSH nodes without extra
   ports open between nodes?
 - Nodes talk over the WireGuard network from the
-  [load balancer milestone](load-balancer.md#wireguard-network-phase-2).
+  [load balancer milestone](../network.md).
   Is its hub-and-spoke layout fast enough, or does storage need direct
   links between nodes from the start?
 - What happens with two nodes, where erasure coding and quorum aren't

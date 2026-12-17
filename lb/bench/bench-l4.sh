@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The load balancer's TCP benchmark: a TCP route through docktrine-lb
 # against the same backend's port published by Docker. Results go in
-# docs/lb-benchmark.md ("TCP routes") by hand.
+# lb/bench/README.md ("TCP routes") by hand.
 #
 # As on a gateway, docktrine-lb runs on the host's network and the backend
 # on a bridge network. The client runs on the host and connects to the
