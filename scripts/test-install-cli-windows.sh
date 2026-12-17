@@ -69,7 +69,9 @@ echo "ok   one login"
 python "$here/test-cli-server.py" "$TMP/seen" "$TMP/port" &
 fake=$!
 trap 'kill $fake 2>/dev/null || true' EXIT
-for _ in $(seq 50); do [ -s "$TMP/port" ] && break; sleep 0.2; done
+# Python's first start can take a while on a fresh runner
+for _ in $(seq 60); do [ -s "$TMP/port" ] && break; sleep 1; done
+[ -s "$TMP/port" ] || fail "test-cli-server.py didn't start"
 FAKE="http://127.0.0.1:$(cat "$TMP/port")"
 sent() { : >"$TMP/seen"; docktrine --api-url "$FAKE" --api-key dkt_x "$@" >"$TMP/out" 2>&1 || true; cat "$TMP/seen"; }
 body=$(sent routes add --host a.example.com --backend 10.0.0.1:80 --health /healthz --path /api --path=/v2/x --allow fd00::/8 --deny 10.0.0.0/8 --deny ::/0)
