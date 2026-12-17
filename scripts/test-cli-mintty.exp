@@ -1,6 +1,9 @@
 # The CLI in a terminal like Git Bash's window: a pseudo-terminal that isn't
-# a Windows console. Run by test-install-cli-windows.sh, with MSYS2's expect.
+# a Windows console. Run by test-install-cli-windows.sh, with MSYS2's expect:
+#
+#   expect test-cli-mintty.exp <docktrine.exe> <server url> <api key> <test-cli-server url>
 set timeout 60
+lassign $argv cli url key fake
 proc fail {what} { puts "\nFAIL: $what"; exit 1 }
 proc want {what} {
 	expect {
@@ -15,7 +18,7 @@ proc prompt {} { send "echo rea''dy\r"; want "ready" }
 # The shell is interactive, as in a window
 spawn bash --norc --noprofile -i
 prompt
-send "\"\$TEST_CLI\" login \$TEST_URL\r"
+send "\"$cli\" login $url\r"
 want "won't show"
 sleep 1
 send "dkt_secretish\r"
@@ -27,7 +30,7 @@ expect {
 prompt
 puts "\nok   the hidden prompt"
 
-send "\"\$TEST_CLI\" login \$TEST_URL\r"
+send "\"$cli\" login $url\r"
 want "won't show"
 sleep 1
 send "\003"
@@ -37,7 +40,7 @@ send "stty -a | grep -o ' echo '\r"
 want " echo "
 puts "\nok   Ctrl-C at the prompt"
 
-send "\"\$TEST_CLI\" --api-url \$TEST_FAKE --api-key dkt_x logs prod --app shop -f\r"
+send "\"$cli\" --api-url $fake --api-key dkt_x logs prod --app shop -f\r"
 want "line"
 send "\003"
 sleep 1
@@ -49,12 +52,12 @@ expect {
 }
 puts "\nok   Ctrl-C in logs -f"
 
-send "curl -fsSL \$TEST_URL/cli.sh | sh\r"
+send "curl -fsSL $url/cli.sh | sh\r"
 want {[Y/n]}
 send "y\r"
 want "won't show"
 sleep 1
-send "$env(TEST_KEY)\r"
+send "$key\r"
 want "Logged in to"
 want "brings it up to date"
 prompt

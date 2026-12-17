@@ -15,6 +15,20 @@ here=$(cd "$(dirname "$0")" && pwd)
 fail() { echo "FAIL: $*"; exit 1; }
 has() { grep -qF -- "$2" <<<"$1" || fail "expected \"$2\" in: $1"; }
 ps() { MSYS_NO_PATHCONV=1 powershell.exe -NoProfile -Command "$1" </dev/null | tr -d '\r'; }
+# Git Bash's timeout doesn't stop Windows programs, so a hang would last until
+# the job ends. This shows how far it came, in $TMP/out, and gives up
+bounded() {
+	MSYS_NO_PATHCONV=1 "$@" </dev/null >"$TMP/out" 2>&1 &
+	local pid=$!
+	for _ in $(seq 120); do
+		kill -0 $pid 2>/dev/null || { wait $pid; return; }
+		sleep 1
+	done
+	echo "timed out: $*"
+	ps 'Get-CimInstance Win32_Process | Where-Object { $_.Name -match "powershell|pwsh|docktrine" } | ForEach-Object { "$($_.ProcessId) $($_.ParentProcessId) $($_.CommandLine)" }'
+	taskkill //f //t //im "$(basename "$1")" >/dev/null 2>&1 || true
+	return 1
+}
 user_path() { ps '(Get-Item HKCU:\Environment).GetValue("Path", "", "DoNotExpandEnvironmentNames")'; }
 times_on_path() { user_path | tr ';' '\n' | grep -cixF -- "$WINDIR_" || true; }
 # The PATH a new window gets
@@ -40,7 +54,7 @@ echo "ok   cli.sh in Git Bash"
 # ---- the same install from PowerShell, 5.1 and 7
 for shell in powershell.exe pwsh.exe; do
 	command -v "$shell" >/dev/null || continue
-	MSYS_NO_PATHCONV=1 timeout 120 "$shell" -NoProfile -NonInteractive -Command "irm $URL/cli.ps1 | iex; docktrine --version" </dev/null >"$TMP/out" 2>&1 || fail "$shell: $(cat "$TMP/out")"
+	bounded "$shell" -NoProfile -NonInteractive -Command "irm $URL/cli.ps1 | iex; docktrine --version" || fail "$shell: $(cat "$TMP/out")"
 	out=$(cat "$TMP/out")
 	has "$out" "Installed docktrine"
 	has "$out" "$WINDIR_"
@@ -105,8 +119,8 @@ echo "ok   arguments"
 if [ -x /c/msys64/usr/bin/bash ]; then
 	MSYSTEM=MSYS timeout 300 /c/msys64/usr/bin/bash -lc 'command -v expect >/dev/null || pacman -S --noconfirm --needed expect >/dev/null'
 	docktrine logout --all >/dev/null
-	MSYS=disable_pcon MSYSTEM=MSYS TEST_URL=$URL TEST_KEY=$KEY TEST_FAKE=$FAKE TEST_CLI=$(cygpath -m "$DIR/docktrine.exe") \
-		timeout 300 /c/msys64/usr/bin/bash -lc "expect '$(cygpath -u "$here")/test-cli-mintty.exp'" || fail "mintty"
+	MSYS=disable_pcon MSYSTEM=MSYS /c/msys64/usr/bin/bash -lc \
+		"expect '$here/test-cli-mintty.exp' '$(cygpath -m "$DIR/docktrine.exe")' '$URL' '$KEY' '$FAKE'" || fail "mintty"
 	docktrine whoami >/dev/null || fail "the login made in mintty"
 	echo "ok   mintty"
 fi
