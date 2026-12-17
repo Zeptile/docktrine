@@ -2,9 +2,10 @@
   import { onMount } from "svelte";
   import { api, ApiError, type AuditEvent, type AuditFilter, type AuditStats, type UserView } from "$lib/api";
   import { canEverywhere } from "$lib/session";
-  import { verb, categories, targetLabel, targetKind, detailText, isSensitive } from "$lib/audit";
+  import { verb, categories, categoryGroups, isDryRun, targetLabel, targetKind, detailText, isSensitive } from "$lib/audit";
   import Button from "../ui/Button.svelte";
-  import Alert from "../ui/Alert.svelte";
+  import LoadError from "./LoadError.svelte";
+  import Segments from "../ui/Segments.svelte";
   import Loading from "../ui/Loading.svelte";
   import { Search, Download, ShieldCheck, ShieldX, ChevronRight, KeyRound, Bot, Monitor, X, LoaderCircle } from "lucide-svelte";
 
@@ -160,10 +161,11 @@
       return u ? `#/access/people/${u.id}` : undefined;
     }
     if (kind === "server") return "#/nodes";
+    if (kind === "route" || kind === "hostname") return "#/routes";
   }
 </script>
 
-{#if error}<Alert class="mb-6">{error}</Alert>{/if}
+{#if error}<LoadError {error} retry={loaded ? undefined : () => load()} />{/if}
 
 <!-- The last day, at a glance -->
 {#if stats}
@@ -210,25 +212,24 @@
   </div>
   <select bind:value={category} class="input h-9 w-auto text-[13px]" aria-label="Kind of event">
     <option value="">Everything</option>
-    {#each categories as c}<option value={c.id}>{c.label}</option>{/each}
+    {#each categoryGroups as g}
+      <optgroup label={g.label}>
+        {#each g.items as c}<option value={c.id}>{c.label}</option>{/each}
+      </optgroup>
+    {/each}
     {#if category && !categories.some((c) => c.id === category)}<option value={category}>{category}</option>{/if}
   </select>
   {#if people.length}
-    <select bind:value={actorId} class="input h-9 w-auto text-[13px]" aria-label="Person">
+    <select bind:value={actorId} class="input h-9 w-auto max-w-full sm:max-w-56 truncate text-[13px]" aria-label="Person">
       <option value="">Anyone</option>
       {#each people as p}<option value={String(p.id)}>{p.display_name || p.username}</option>{/each}
     </select>
   {/if}
-  <div class="flex rounded-md border border-input overflow-hidden h-9 text-[13px]" role="radiogroup" aria-label="Outcome">
-    {#each [["", "All"], ["ok", "Done"], ["denied", "Refused"], ["failed", "Failed"]] as [id, label]}
-      <button
-        role="radio"
-        aria-checked={outcome === id}
-        class="px-3 border-r last:border-r-0 {outcome === id ? 'brass-fill font-semibold' : 'bg-card hover:bg-muted text-muted-foreground'}"
-        onclick={() => (outcome = id)}>{label}</button
-      >
-    {/each}
-  </div>
+  <Segments
+    label="Outcome"
+    bind:value={outcome}
+    options={[{ id: "", label: "All" }, { id: "ok", label: "Done" }, { id: "denied", label: "Refused" }, { id: "failed", label: "Failed" }]}
+  />
 </div>
 <div class="flex flex-wrap items-center gap-2 mb-6 text-[13px]">
   <label class="flex items-center gap-1.5 text-muted-foreground">From <input type="date" bind:value={since} class="input h-8 w-auto text-[13px]" /></label>
@@ -263,12 +264,15 @@
                 aria-expanded={expanded === e.id}
               >
                 <span class="font-mono text-[12px] text-muted-foreground tabular-nums pt-0.5 w-[4.5rem] shrink-0 whitespace-nowrap">{time(e.at)}</span>
-                <span class="light mt-1.5 {e.outcome === 'ok' ? 'light-live' : 'light-failed'}" title={e.outcome}></span>
+                <span class="light mt-1.5 {e.outcome === 'ok' ? 'light-live' : 'light-failed'}" title={e.outcome} aria-hidden="true"></span>
                 <span class="flex-1 min-w-0">
                   <span class="text-sm">
                     <strong class="font-semibold">{e.actor || "someone"}</strong>
                     {#if e.outcome !== "ok" && !e.action.startsWith("auth.")}
                       <span class="inline-block align-[1px] px-1.5 rounded text-[10.5px] font-semibold uppercase tracking-wider bg-destructive/15 text-destructive">{e.outcome === "denied" ? "refused" : "failed"}</span>
+                    {/if}
+                    {#if isDryRun(e)}
+                      <span class="inline-block align-[1px] px-1.5 rounded text-[10.5px] font-semibold uppercase tracking-wider bg-muted text-muted-foreground">dry run</span>
                     {/if}
                     {verb(e.action)}
                     {#if e.target && !isSelf(e)}

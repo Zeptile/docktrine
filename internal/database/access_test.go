@@ -2,6 +2,7 @@ package database
 
 import (
 	"errors"
+	"slices"
 	"testing"
 	"time"
 
@@ -187,5 +188,71 @@ func TestAuditChain(t *testing.T) {
 	}
 	if v, _ := db2.VerifyAudit(); !v.OK || v.Checked != 2 {
 		t.Errorf("after pruning: %+v", v)
+	}
+}
+
+// Custom roles don't get permissions added later: the role says which ones,
+// until it's saved again.
+func TestNewPermissionsSinceARoleWasSaved(t *testing.T) {
+	db, _ := openTestDB(t)
+	role := func(name string, perms ...access.Permission) *Role {
+		t.Helper()
+		r, err := db.CreateRole(name, "", perms)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(r.NewPermissions) > 0 {
+			t.Errorf("%s: new right after being made: %v", name, r.NewPermissions)
+		}
+		return r
+	}
+	now := func(id int64) []access.Permission {
+		t.Helper()
+		r, err := db.GetRole(id)
+		if err != nil || r == nil {
+			t.Fatal(r, err)
+		}
+		return r.NewPermissions
+	}
+
+	// A permission that didn't exist on the last save
+	r := role("releases", access.AppsView)
+	db.Exec(`UPDATE roles SET known_permissions = ? WHERE id = ?`, knownPermissions(access.NetworkRoute), r.ID)
+	if got := now(r.ID); !slices.Equal(got, []access.Permission{access.NetworkRoute}) {
+		t.Errorf("new: %v", got)
+	}
+	if u, _, err := db.CreateUser("rel", "", as("releases"), nil, "test"); err != nil {
+		t.Fatal(err)
+	} else if set, _ := db.UserAccess(u.ID); set.CanAnywhere(access.NetworkRoute) {
+		t.Error("a new permission was granted")
+	}
+	if _, err := db.UpdateRole(r.ID, "releases", "", r.Permissions); err != nil {
+		t.Fatal(err)
+	}
+	if got := now(r.ID); len(got) > 0 {
+		t.Errorf("still new after saving without it: %v", got)
+	}
+
+	// Roles an older release saved: by when that was
+	old := role("old", access.AppsView)
+	edited := role("edited", access.AppsView)
+	router := role("router", access.RoutesManage)
+	db.Exec(`UPDATE roles SET known_permissions = '', created_at = '2026-12-10 12:00:00' WHERE id IN (?, ?, ?)`, old.ID, edited.ID, router.ID)
+	if err := db.RecordAudit(&AuditEvent{At: time.Date(2026, 12, 17, 0, 0, 0, 0, time.UTC), Action: "role.update", Target: "role:edited", Outcome: AuditOK}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.setupAccess(); err != nil {
+		t.Fatal(err)
+	}
+	want := []access.Permission{access.AppsDeployHost, access.RoutesView, access.RoutesManage, access.NetworkRoute, access.NetworkView, access.NetworkManage, access.DocktrineUpdate}
+	if got := now(old.ID); !slices.Equal(got, want) {
+		t.Errorf("old: %v\nwant %v", got, want)
+	}
+	if got := now(edited.ID); !slices.Equal(got, []access.Permission{access.RoutesView}) {
+		t.Errorf("changed after v0.3.0: %v", got)
+	}
+	// It comes with routes.manage, so it isn't missing
+	if got := now(router.ID); slices.Contains(got, access.RoutesView) {
+		t.Errorf("routes.view is new to a role that has it: %v", got)
 	}
 }

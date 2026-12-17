@@ -44,10 +44,10 @@
       <a
         href="#/access/{t.id}"
         aria-current={active === t.id ? "page" : undefined}
-        class="flex items-center gap-2 px-3.5 h-10 -mb-px border-b-2 text-sm whitespace-nowrap
+        class="flex items-center gap-2 px-2.5 sm:px-3.5 h-10 -mb-px border-b-2 text-sm whitespace-nowrap
           {active === t.id ? 'border-brass font-semibold text-foreground' : 'border-transparent text-muted-foreground hover:text-foreground'}"
       >
-        <t.icon class="w-4 h-4" />
+        <t.icon class="w-4 h-4 hidden sm:block" />
         {t.label}
       </a>
     {/each}

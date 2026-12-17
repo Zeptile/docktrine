@@ -4810,6 +4810,13 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "new_permissions": {
+                    "description": "Permissions a custom role doesn't have that didn't exist when it was\nlast saved. Built-in roles get new ones by themselves",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/access.Permission"
+                    }
+                },
                 "permissions": {
                     "type": "array",
                     "items": {

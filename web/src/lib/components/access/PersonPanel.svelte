@@ -1,6 +1,5 @@
 <script lang="ts">
   import { api, ApiError, type AuditEvent, type NewGrant, type PermissionInfo, type RoleDef, type Team, type UserView } from "$lib/api";
-  import { scopeLabel, permissionGroups, appliesAt } from "$lib/access";
   import { me, loadMe, canEverywhere } from "$lib/session";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
@@ -11,10 +10,11 @@
   import Alert from "../ui/Alert.svelte";
   import Avatar from "./Avatar.svelte";
   import GrantChip from "./GrantChip.svelte";
+  import EffectiveAccess from "./EffectiveAccess.svelte";
   import GrantForm from "./GrantForm.svelte";
   import InviteLink from "./InviteLink.svelte";
   import { personState, name, statusLine, inviteURL } from "./status";
-  import { KeyRound, Ban, RotateCcw, Trash2, Plus, X, ChevronRight, ShieldAlert } from "lucide-svelte";
+  import { KeyRound, Ban, RotateCcw, Trash2, Plus, X, ShieldAlert } from "lucide-svelte";
 
   interface Props {
     person: UserView | null;
@@ -33,7 +33,7 @@
   let reason = $state("");
   let addTeam = $state("");
   let activity = $state<AuditEvent[]>([]);
-  let showEffective = $state(false);
+  let adds = $state<HTMLElement>();
   let lastId = 0;
 
   let isMe = $derived(!!person && person.id === $me?.user?.id);
@@ -41,26 +41,6 @@
   let memberOf = $derived(person ? teams.filter((t) => person.teams.includes(t.id)) : []);
   let notIn = $derived(person ? teams.filter((t) => !person.teams.includes(t.id)) : []);
   let teamGrants = $derived(person ? person.access.grants.filter((g) => g.team) : []);
-
-  // Each permission held, and where
-  let effective = $derived.by(() => {
-    if (!person) return [];
-    return permissionGroups(catalog)
-      .map((group) => ({
-        name: group.name,
-        items: group.items
-          .map((p) => {
-            const where = person.access.grants
-              // A permission a grant's scope can't reach adds nothing
-              .filter((g) => g.permissions.includes(p.id) && appliesAt(p, g.scope.kind))
-              .map((g) => (g.scope.kind === "global" ? "everywhere" : scopeLabel(g.scope)));
-            // Anything narrower than everywhere adds nothing next to it
-            return { p, where: where.includes("everywhere") ? ["everywhere"] : [...new Set(where)] };
-          })
-          .filter((x) => x.where.length),
-      }))
-      .filter((g) => g.items.length);
-  });
 
   $effect(() => {
     if (person && person.id !== lastId) {
@@ -70,7 +50,6 @@
       link = null;
       suspending = false;
       reason = "";
-      showEffective = false;
       activity = [];
       if ($canEverywhere("audit.view")) {
         api.audit.list({ actor_id: person.id, limit: 8 }).then((r) => (activity = r.events), () => {});
@@ -203,9 +182,12 @@
       <!-- Access -->
       <section>
         <div class="flex items-baseline justify-between gap-3 mb-3">
-          <h3 class="section-title">Access</h3>
-          <span class="text-[13px] text-muted-foreground">
-            {person.summary === "custom" ? "custom access" : person.summary === "none" ? "no access yet" : `${person.summary} everywhere`}
+          <h3 class="section-title">Grants</h3>
+          <span class="text-[13px] text-muted-foreground text-right">
+            {person.summary === "custom" ? "" : person.summary === "none" ? "no access yet" : `${person.summary} everywhere`}
+            {#if person.access.grants.length}
+              <button class="text-link hover:underline ml-2" onclick={() => { adds?.scrollIntoView({ block: "start" }); adds?.focus({ preventScroll: true }); }}>What they add up to</button>
+            {/if}
           </span>
         </div>
         {#if person.grants.length}
@@ -223,33 +205,17 @@
             {#each teamGrants as g}<GrantChip role={g.role} scope={g.scope} team={g.team} />{/each}
           </div>
         {/if}
-        <GrantForm {roles} onadd={grant} />
+        <GrantForm {roles} onadd={grant} current={person.access.grants} />
 
-        {#if effective.length}
-          <button
-            class="mt-4 flex items-center gap-1 text-[13px] text-link hover:underline"
-            onclick={() => (showEffective = !showEffective)}
-            aria-expanded={showEffective}
-          >
-            <ChevronRight class="w-3.5 h-3.5 transition-transform {showEffective ? 'rotate-90' : ''}" />
-            What this adds up to
-          </button>
-          {#if showEffective}
-            <dl class="mt-3 rounded-md border bg-card divide-y text-[13px]">
-              {#each effective as group}
-                <div class="px-3 py-2">
-                  <dt class="text-[11px] uppercase tracking-wider text-muted-foreground mb-1">{group.name}</dt>
-                  {#each group.items as { p, where }}
-                    <dd class="flex gap-3 py-0.5">
-                      <span class="w-40 shrink-0 {p.id === 'apps.deploy_host' || p.global_only ? 'font-semibold' : ''}">{p.label}</span>
-                      <span class="text-muted-foreground font-mono text-[12px] min-w-0 break-words">{where.join(", ")}</span>
-                    </dd>
-                  {/each}
-                </div>
-              {/each}
-            </dl>
-          {/if}
-        {/if}
+      </section>
+
+      <!-- What the grants add up to -->
+      <section>
+        <h3 bind:this={adds} tabindex="-1" class="section-title mb-1 !ring-0 !ring-offset-0">What {isMe ? "you" : name(person)} can do</h3>
+        <p class="text-[13px] text-muted-foreground mb-3">
+          {pstate === "suspended" ? "Nothing while suspended. Once reinstated, all" : "All"} {isMe ? "your" : "their"} grants and teams together, and which each permission comes from.
+        </p>
+        <EffectiveAccess grants={person.access.grants} {catalog} />
       </section>
 
       <!-- Teams -->

@@ -24,25 +24,30 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `registry.pull` | See and pull images in the [built-in registry](server.md#built-in-registry) |
 | `registry.push` | Push images |
 | `registry.delete` | Delete tags; granted everywhere, also free unused space |
+| `routes.view` | See every [route](routes.md), the certificates, and the load balancer's status, settings and history. Without it, people see the routes of the apps they can view |
+| `routes.manage` | Change custom and imported routes, certificates, the load balancer's settings and config, and migrate from NPM. Includes `routes.view` |
+| `network.route` | With `routes.manage`, send custom routes to machines on the network, which aren't public ([below](#routing-to-the-private-network)) |
+| `network.view` | See the [WireGuard network](network.md) and its members |
+| `network.manage` | Turn the network on and off, move nodes onto it and off it, rotate keys |
 | `users.manage` | Manage people, teams, roles and grants |
 | `keys.manage` | See and revoke everyone's API keys |
 | `audit.view` | Search and export the whole audit log |
 | `import.run` | [Import from Portainer](import-portainer.md) |
 | `dashboard.view` | The [dashboard](dashboard.md) |
 | `docktrine.update` | See and [install](../deploy/README.md#automatic-updates) new Docktrine releases |
-| `routes.view` | See every [route](routes.md), the certificates, and the load balancer's status, settings and history. Without it, people see the routes of the apps they can view |
-| `routes.manage` | Change custom and imported routes, certificates, the load balancer's settings and config, and migrate from NPM. Includes `routes.view` |
-| `network.view` | See the [WireGuard network](network.md) and its members |
-| `network.manage` | Turn the network on and off, move nodes onto it and off it, rotate keys |
-| `network.route` | With `routes.manage`, send custom routes to machines on the network, which aren't public ([below](#routing-to-the-private-network)) |
 
-The ones from `users.manage` down are **global-only**: they only count in a
-grant that applies everywhere.
+The ones from `routes.view` down (the load balancer, the network and
+administration) are **global-only**: they only count in a grant that applies
+everywhere.
 
 Some permissions are checked on something a scope may not reach:
 `containers.create` and `servers.*` on a node (an app grant doesn't give
-them), `registry.*` on an app (a node grant doesn't). The grant form warns
-when part of a role does nothing where it's granted.
+them), `registry.*` on an app (a node grant doesn't). Before a grant is
+saved, the grant form shows what it would add to what the person or team
+already has, and which of the role's permissions would do nothing there.
+Choosing **Everywhere** for a role that reaches past one app (host access,
+shells, creating containers, nodes, routes, the network, access, keys,
+imports or updates) says so.
 
 ### Routing to the private network
 
@@ -107,6 +112,17 @@ to them. To show someone everything, make a role with `routes.view`.
 The built-in roles can't be changed. Make your own under **Access → Roles**,
 such as a `release-manager` that deploys but can't destroy.
 
+**New permissions reach the built-in roles on upgrade, but never custom
+ones.** A custom role marks each permission that's newer than its last save
+as **new**, in the table and in its form, without granting it. Saving the
+role, with or without them, clears the mark. For roles saved by v0.3.1 or
+older, Docktrine works this out from the audit log and the releases' dates,
+so a role saved on an older release than the one running then may show
+fewer than it should.
+
+`routes.manage` includes `routes.view`, and `network.route` does nothing
+without `routes.manage`: the role form shows both.
+
 ## Grants and scopes
 
 A grant gives a role to a person or team on a scope:
@@ -132,6 +148,10 @@ belong only to their node.
 ## Teams
 
 A team holds grants for all its members. People can be in several teams.
+
+A person's panel shows **what they can do**: every permission their grants
+and teams add up to, where it counts, and which grant or team it comes from.
+A grant that a wider one covers is left out.
 
 ## People
 
@@ -170,7 +190,12 @@ action, the target and the outcome. Request bodies and secret values are
 never logged. The IP comes from `X-Real-IP`/`X-Forwarded-For` only for
 requests from a private address, such as your gateway.
 
-**Access → Audit log** searches and filters, and exports CSV or JSON lines.
+**Access → Audit log** searches and filters by kind (sign-ins, deploys,
+routes, the load balancer, the network, the registry, imports, updates and
+more), and exports CSV or JSON lines. Changes to access, routes, the load
+balancer and the network are marked as sensitive, as are refusals and
+failures. A dry run (checking a route change without making it) is marked
+as one.
 People without `audit.view` see their own events on their Account page.
 
 ### Integrity

@@ -36,6 +36,7 @@ const verbs: Record<string, string> = {
   "env.update": "updated",
   "env.update_check": "checked for updates to",
   "env.destroy": "destroyed",
+  "env.scale": "changed the replicas of",
   "secret.set": "set secrets of",
   "secret.delete": "deleted a secret of",
   "backup.create": "backed up",
@@ -55,6 +56,32 @@ const verbs: Record<string, string> = {
   "server.delete": "removed",
   "server.ingress_install": "installed the ingress on",
   "server.prune": "pruned images on",
+  "server.labels": "changed the labels of",
+  "server.join_create": "made an install command for a new node,",
+  "server.join_revoke": "revoked an install command,",
+  "server.join": "added a node,",
+  "route.create": "created the route",
+  "route.update": "changed the route",
+  "route.delete": "deleted the route",
+  "route.balancing": "changed the load balancing of",
+  "route.move": "moved the hostname",
+  "lb.settings": "changed the load balancer's settings",
+  "lb.revert": "reverted the load balancer to config",
+  "lb.resume": "put the load balancer back on its current routes",
+  "lb.import": "imported routes from NPM",
+  "lb.certificate.upload": "uploaded the certificate",
+  "lb.certificate.delete": "deleted a certificate,",
+  "network.enable": "turned on the private network",
+  "network.disable": "turned off the private network",
+  "network.join": "moved onto the private network:",
+  "network.leave": "moved off the private network:",
+  "network.set": "changed the network settings of",
+  "network.rotate": "rotated the network key of",
+  "registry.tag_delete": "deleted the image",
+  "registry.gc": "freed unused space in the registry",
+  "import.analyze": "looked at what to import from",
+  "import.apply": "started an import,",
+  "system.update_request": "asked for a Docktrine update",
   "launch.inspect_stack": "inspected a compose stack",
   "launch.preflight": "ran launch checks",
   "audit.export": "exported the audit log",
@@ -62,26 +89,59 @@ const verbs: Record<string, string> = {
   read: "read",
 };
 
+export const hasWording = (action: string) => action in verbs;
+
 export function verb(action: string): string {
   return verbs[action] ?? action.replace(/[._]/g, " ");
 }
 
-// Categories, for the filter
-export const categories = [
-  { id: "auth.", label: "Sign-ins" },
-  { id: "user.", label: "Users" },
-  { id: "grant.", label: "Grants" },
-  { id: "team.", label: "Teams" },
-  { id: "role.", label: "Roles" },
-  { id: "key.", label: "API keys" },
-  { id: "env.", label: "Deploys" },
-  { id: "secret.", label: "Secrets" },
-  { id: "backup.", label: "Backups" },
-  { id: "container.", label: "Containers" },
-  { id: "shell.", label: "Shells" },
-  { id: "server.", label: "Nodes" },
-  { id: "audit.", label: "Audit log" },
+// Categories, for the filter: each is the start of its actions' names
+export const categoryGroups = [
+  {
+    label: "People and access",
+    items: [
+      { id: "auth.", label: "Sign-ins" },
+      { id: "account.", label: "Own account" },
+      { id: "user.", label: "Users" },
+      { id: "grant.", label: "Grants" },
+      { id: "team.", label: "Teams" },
+      { id: "role.", label: "Roles" },
+      { id: "key.", label: "API keys" },
+    ],
+  },
+  {
+    label: "Apps",
+    items: [
+      { id: "env.", label: "Deploys" },
+      { id: "launch.", label: "Launch checks" },
+      { id: "secret.", label: "Secrets" },
+      { id: "backup.", label: "Backups" },
+      { id: "container.", label: "Containers" },
+      { id: "shell.", label: "Shells" },
+      { id: "registry.", label: "Registry" },
+    ],
+  },
+  {
+    label: "Infrastructure",
+    items: [
+      { id: "server.", label: "Nodes" },
+      { id: "route.", label: "Routes" },
+      { id: "lb.", label: "Load balancer" },
+      { id: "network.", label: "Private network" },
+    ],
+  },
+  {
+    label: "Docktrine",
+    items: [
+      { id: "import.", label: "Imports" },
+      { id: "system.", label: "Updates" },
+      { id: "audit.", label: "Audit log" },
+      { id: "read", label: "Refused reads" },
+    ],
+  },
 ];
+
+export const categories = categoryGroups.flatMap((g) => g.items);
 
 // "env:shop/prod" -> "shop/prod"; "user:alex" -> "alex"
 export function targetLabel(target: string): string {
@@ -94,34 +154,87 @@ export function targetKind(target: string): string {
   return i > 0 ? target.slice(0, i) : "";
 }
 
+// A dry run: checked, and nothing changed
+export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
+
+// Changes to who may do what, where visitors are sent, and the network
+// between the nodes. Kinds listed whole, so a new action in one counts
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network."];
+
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {
-  return (
-    e.outcome !== "ok" ||
-    e.action.startsWith("shell.node") ||
-    e.action.startsWith("grant.") ||
-    e.action.startsWith("role.") ||
-    e.action === "user.suspend" ||
-    e.action === "user.admin_invite"
-  );
+  if (e.outcome !== "ok") return true;
+  if (isDryRun(e)) return false;
+  return sensitive.some((s) => e.action.startsWith(s)) || e.action === "user.suspend" || e.action === "user.admin_invite";
+}
+
+type Fields = Record<string, unknown>;
+const isFields = (v: unknown): v is Fields => typeof v === "object" && v !== null && !Array.isArray(v);
+const words = (key: string) => key.replace(/_/g, " ");
+
+function short(v: unknown): string | undefined {
+  if (v === undefined || v === null || v === "") return "none";
+  if (typeof v === "boolean") return v ? "on" : "off";
+  if (typeof v === "number") return String(v);
+  if (typeof v === "string") return v.length > 40 ? undefined : v;
+  // Lists of names, and a route's backends
+  if (Array.isArray(v)) {
+    if (!v.length) return "none";
+    const parts = v.map((x) => (isFields(x) ? (typeof x.address === "string" ? x.address + (x.backup ? " (backup)" : "") : undefined) : String(x)));
+    const text = parts.join(", ");
+    return parts.includes(undefined) || text.length > 80 ? undefined : text;
+  }
+}
+
+// What differs between two versions: "router: npm → lb", or just the
+// field's name when its value is long
+export function changes(before: Fields, after: Fields): string[] {
+  const out: string[] = [];
+  for (const key of new Set([...Object.keys(before), ...Object.keys(after)])) {
+    if (["id", "created_at", "updated_at"].includes(key)) continue;
+    const [a, b] = [before[key], after[key]];
+    if (JSON.stringify(a) === JSON.stringify(b)) continue;
+    const [from, to] = [short(a), short(b)];
+    out.push(from !== undefined && to !== undefined && from !== to ? `${words(key)}: ${from} → ${to}` : `${words(key)} changed`);
+  }
+  return out;
 }
 
 export function detailText(e: AuditEvent): string[] {
   const d = e.detail ?? {};
   const out: string[] = [];
-  if (d.role && d.scope) out.push(`${d.role} on ${d.scope === "*" ? "everything" : d.scope}`);
-  if (Array.isArray(d.keys) && d.keys.length) out.push(`keys: ${d.keys.join(", ")}`);
+  if (isDryRun(e)) out.push("only checked, nothing changed");
+  if (d.role && d.scope) out.push(`${d.role} ${d.scope === "*" ? "everywhere" : `on ${String(d.scope).replace(/^server:/, "node:")}`}`);
+  if (Array.isArray(d.keys) && d.keys.length) out.push(`${e.action === "route.balancing" ? "settings" : "keys"}: ${d.keys.join(", ")}`);
   if (d.user) out.push(`member: ${d.user}`);
   if (d.reason) out.push(`reason: ${d.reason}`);
   if (Array.isArray(d.added) && d.added.length) out.push(`+ ${d.added.join(", ")}`);
   if (Array.isArray(d.removed) && d.removed.length) out.push(`− ${d.removed.join(", ")}`);
   if (d.renamed_to) out.push(`renamed to ${d.renamed_to}`);
   if (d.image) out.push(`image ${d.image}`);
+  if (d.replicas) out.push(`${d.replicas} ${String(d.replicas) === "1" ? "replica" : "replicas"}`);
+  if (isFields(d.before) && isFields(d.after)) {
+    // route.balancing has its own list of settings above
+    if (e.action !== "route.balancing") out.push(...changes(d.before, d.after));
+  } else if (isFields(d.after) && short(d.after.backends)) {
+    out.push(`to ${short(d.after.backends)}`);
+  }
+  if (e.action === "route.move" && d.to) out.push(`to ${d.to === "lb" ? "the load balancer" : "NPM"}`);
+  if (e.action === "lb.import" && typeof d.created === "number") out.push(`${d.created} ${d.created === 1 ? "route" : "routes"}`);
+  if (Array.isArray(d.refused) && d.refused.length) out.push(`left out: ${d.refused.join(", ")}`);
+  if (Array.isArray(d.domains) && d.domains.length) out.push(d.domains.join(", "));
+  if (e.action.startsWith("network.") && d.address) out.push(`address ${d.address}`);
+  if (typeof d.intermittent === "boolean") out.push(d.intermittent ? "may be offline at times" : "expected to stay online");
+  if (e.action === "network.rotate" && d.result && d.result !== "rotated") out.push(`result: ${d.result}`);
+  if (e.action === "server.join_create" && d.name) out.push(`for ${d.name}`);
+  if (typeof d.freed_bytes === "number") out.push(`freed ${formatMB(d.freed_bytes)}`);
   if (typeof d.duration_seconds === "number") out.push(`for ${formatSeconds(d.duration_seconds)}`);
   if (d.missing_permission) out.push(`lacked ${d.missing_permission}`);
   if (d.error) out.push(String(d.error));
   return out;
 }
+
+const formatMB = (n: number) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} GB` : `${(n / 1e6).toFixed(n < 1e7 ? 1 : 0)} MB`);
 
 function formatSeconds(s: number): string {
   if (s < 60) return `${s}s`;
