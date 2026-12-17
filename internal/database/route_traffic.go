@@ -100,3 +100,58 @@ func (db *DB) RouteTraffic(routeID int64, since time.Time, step time.Duration) (
 	}
 	return out, rows.Err()
 }
+
+// TrafficCounts is every route's requests (connections for tcp and udp)
+// and 5xx errors per step of step since a time, for sparklines. Each slice
+// has a value per step up to now: nil for a step the gateway wasn't
+// measured in, 0 for a quiet one. Routes with no traffic at all are left
+// out. Latency isn't read, so it stays cheap for every route at once.
+func (db *DB) TrafficCounts(since time.Time, step time.Duration) (counts, errors5xx map[int64][]*uint64, err error) {
+	since = since.Truncate(step)
+	n := int(time.Since(since)/step) + 1
+	rows, err := db.Query(`SELECT route_id, at, requests, errors_5xx, connections FROM route_traffic
+		WHERE at >= ? ORDER BY route_id`, since.Unix())
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	measured := make([]bool, n)
+	type sum struct{ count, errs []uint64 }
+	sums := map[int64]*sum{}
+	for rows.Next() {
+		var id, at int64
+		var requests, errs, conns uint64
+		if err := rows.Scan(&id, &at, &requests, &errs, &conns); err != nil {
+			return nil, nil, err
+		}
+		i := int((at - since.Unix()) / int64(step.Seconds()))
+		if i < 0 || i >= n {
+			continue
+		}
+		if id == AllRoutes {
+			measured[i] = true
+			continue
+		}
+		s := sums[id]
+		if s == nil {
+			s = &sum{make([]uint64, n), make([]uint64, n)}
+			sums[id] = s
+		}
+		s.count[i] += requests + conns
+		s.errs[i] += errs
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	counts, errors5xx = map[int64][]*uint64{}, map[int64][]*uint64{}
+	for id, s := range sums {
+		c, e := make([]*uint64, n), make([]*uint64, n)
+		for i := range n {
+			if measured[i] {
+				c[i], e[i] = &s.count[i], &s.errs[i]
+			}
+		}
+		counts[id], errors5xx[id] = c, e
+	}
+	return counts, errors5xx, nil
+}

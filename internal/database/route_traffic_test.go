@@ -60,3 +60,40 @@ func TestRouteTraffic(t *testing.T) {
 		t.Errorf("%d rows, want 2 (%v)", count(), err)
 	}
 }
+
+func TestTrafficCounts(t *testing.T) {
+	t.Setenv("CONFIG_PATH", t.TempDir())
+	db, err := NewDatabaseConnection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	now := time.Now().UTC()
+	since := now.Add(-2 * time.Hour)
+	add := func(at time.Time, traffic map[int64]lb.Traffic) {
+		t.Helper()
+		if err := db.AddRouteTraffic(at, traffic); err != nil {
+			t.Fatal(err)
+		}
+	}
+	// Two hours ago: route 1 busy; an hour ago measured and quiet; now
+	// route 2's connections. Nothing older than since counts.
+	add(since.Add(-2*time.Hour), map[int64]lb.Traffic{1: {Requests: 99}, AllRoutes: {Requests: 99}})
+	add(since, map[int64]lb.Traffic{1: {Requests: 5, Err5xx: 2}, AllRoutes: {Requests: 5}})
+	add(since.Add(time.Hour), map[int64]lb.Traffic{AllRoutes: {}})
+	add(now, map[int64]lb.Traffic{1: {Requests: 1}, 2: {Connections: 3}, AllRoutes: {Requests: 1}})
+
+	counts, errs, err := db.TrafficCounts(since, time.Hour)
+	if err != nil || len(counts) != 2 || len(counts[1]) != 3 {
+		t.Fatalf("%v %v", counts, err)
+	}
+	if *counts[1][0] != 5 || *errs[1][0] != 2 || *counts[1][1] != 0 || *counts[1][2] != 1 || *counts[2][2] != 3 || *counts[2][0] != 0 {
+		t.Errorf("counts %v errors %v", counts, errs)
+	}
+	// A step nobody measured is nil
+	add(now, map[int64]lb.Traffic{})
+	db.Exec(`DELETE FROM route_traffic WHERE route_id = 0 AND at = ?`, since.Add(time.Hour).Truncate(TrafficStep).Unix())
+	if counts, _, _ = db.TrafficCounts(since, time.Hour); counts[1][1] != nil {
+		t.Errorf("unmeasured step: %v", *counts[1][1])
+	}
+}

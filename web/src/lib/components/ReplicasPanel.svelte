@@ -160,6 +160,9 @@
         {#each plan.schedule.waiting ?? [] as p}
           <li>Replica {p.ordinal} on <span class="font-medium">{p.server}</span>: its node is away, updated once it's back</li>
         {/each}
+        {#each Object.entries(plan.schedule.skipped ?? {}) as [node, why]}
+          <li class="text-muted-foreground" data-testid="scale-skipped">Not on <span class="font-medium">{node}</span>: {why}</li>
+        {/each}
       </ul>
     {/if}
   {/if}
