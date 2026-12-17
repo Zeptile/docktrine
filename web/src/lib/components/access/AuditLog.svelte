@@ -251,7 +251,7 @@
   <div class="space-y-8">
     {#each days as day (day.label)}
       <section>
-        <h3 class="engraved text-sm text-muted-foreground mb-2 sticky top-0 bg-background py-1 z-[1]">{day.label}</h3>
+        <h3 class="engraved text-sm text-muted-foreground mb-2 sticky top-[var(--header)] bg-background py-1 z-[1]">{day.label}</h3>
         <ol class="riveted divide-y">
           {#each day.entries as e (e.id)}
             {@const href = targetHref(e.target)}

@@ -434,7 +434,7 @@
         {/each}
       </div>
 
-      <aside class="lg:sticky lg:top-6 riveted px-6 py-6">
+      <aside class="lg:sticky lg:top-[calc(var(--header)+1.5rem)] riveted px-6 py-6">
         <h2 class="section-title">Import</h2>
         <dl class="mt-4 space-y-3 text-sm">
           <div>

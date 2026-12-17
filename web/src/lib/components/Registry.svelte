@@ -50,7 +50,7 @@
 
   async function select(name: string, updateHash = true) {
     selected = name;
-    if (updateHash) history.replaceState(null, "", `#/registry/${name}`);
+    if (updateHash) history.replaceState(history.state, "", `#/registry/${name}`);
     loadingTags = true;
     try {
       tags = await api.registry.tags(name);
