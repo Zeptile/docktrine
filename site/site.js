@@ -202,9 +202,11 @@ const CATALOG = [
 ];
 
 const SHOTS = [
-  { key: "apps", title: "Every environment at a glance", text: "Release, address, node and the last 12 deploys of each environment, with updates waiting where there are any.", url: "docktrine.example.com/#/apps" },
-  { key: "environment", title: "Each deploy, with its log", text: "The history of an environment beside the full log of any deploy. Roll back to any earlier one.", url: "docktrine.example.com/#/apps/invoicer/prod" },
-  { key: "launch", title: "Known apps, ready to launch", text: "Sentry, Plausible, Uptime Kuma and more, pinned to tested versions with their volumes and secrets filled in.", url: "docktrine.example.com/#/launch" },
+  { key: "apps", title: "Every environment at a glance", text: "Release, address and recent deploys of each one.", url: "docktrine.example.com/#/apps" },
+  { key: "routes", title: "Routes, drawn", text: "Where each hostname's requests go, and what's healthy.", url: "docktrine.example.com/#/routes" },
+  { key: "route", title: "Failover you can see", text: "Backends sharing traffic, and a backup waiting.", url: "docktrine.example.com/#/routes/8" },
+  { key: "dashboard", title: "A dashboard that warns early", text: "What needs a look, traffic, and when disks fill.", url: "docktrine.example.com/#/dashboard" },
+  { key: "network", title: "A private network", text: "Nodes dial out over WireGuard: no open ports.", url: "docktrine.example.com/#/network" },
 ];
 
 function renderHome() {

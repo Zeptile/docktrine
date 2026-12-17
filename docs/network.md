@@ -8,6 +8,11 @@ open port, and they can change IP or sit behind NAT. The **Network** page
 shows every member with its address, status, last handshake, endpoint and
 traffic; `docktrine network` shows the same.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-dark.png">
+  <img src="assets/screenshots/network-light.png" alt="The Network page: the range, the gateway agent, and every member with its status, last handshake and traffic">
+</picture>
+
 Statuses: **up** (a handshake in the last 3 minutes), **stale** (3 to 10),
 **down** (over 10: a `network-member` alert), **asleep** instead of stale
 or down for a node marked intermittent (no alert), **joining** before the

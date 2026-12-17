@@ -7,6 +7,11 @@ custom route. Moving an existing install over from Nginx Proxy Manager:
 
 ## The Routes page
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/routes-dark.png">
+  <img src="assets/screenshots/routes-light.png" alt="The Routes page: the load balancer live, and a diagram of where requests go from the gateway through each route to the nodes">
+</picture>
+
 The load balancer's state is a line at the top: live, paused, reverted or
 safe mode, and whether it runs what the routes say. It grows, with
 **Resume**, only when something is wrong. Below it are four tabs, each with
@@ -33,6 +38,11 @@ settings, and **Load balancing**. There, an app's route has its replicas
 weights, [backups](#backup-backends), policy, sticky sessions, health check
 and retries. Both are
 checked with a dry run before they're saved.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/route-dark.png">
+  <img src="assets/screenshots/route-light.png" alt="A route with two healthy backends sharing the traffic, and a backup in a dashed box for when both are down">
+</picture>
 
 People with `routes.view` see all of it and change nothing. Those without
 see their apps' routes only, without the tabs. Anyone can change an app's

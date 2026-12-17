@@ -33,23 +33,34 @@ docktrine rollback prod
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/apps-dark.png">
-    <img src="docs/assets/screenshots/apps-light.png" alt="The web UI listing every environment with its release, hostname, node and recent deploys" width="760">
+    <img src="docs/assets/screenshots/apps-light.png" alt="Every environment with its release, hostname, recent deploys and replicas" width="760">
   </picture>
 </p>
 
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/routes-dark.png">
+    <img src="docs/assets/screenshots/routes-light.png" alt="The Routes page, with a diagram of where requests go from the gateway to each node" width="376">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/route-dark.png">
+    <img src="docs/assets/screenshots/route-light.png" alt="One route with two healthy backends and a backup" width="376">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/dashboard-dark.png">
+    <img src="docs/assets/screenshots/dashboard-light.png" alt="The dashboard: what needs attention, traffic, node usage and backups" width="376">
+  </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/environment-dark.png">
-    <img src="docs/assets/screenshots/environment-light.png" alt="Deployment history of an environment beside the log of a deploy" width="376">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/launch-dark.png">
-    <img src="docs/assets/screenshots/launch-light.png" alt="Known apps ready to launch, such as Uptime Kuma, Plausible and Sentry" width="376">
+    <img src="docs/assets/screenshots/environment-light.png" alt="Deployment history beside the log of a deploy" width="376">
   </picture>
 </p>
 
 <p align="center">
-  <sub>Every environment at a glance, the log of each deploy, and ready-made setups for known apps.</sub>
+  <sub>Every environment at a glance, routes and failover on the built-in load balancer, a dashboard that warns early, and the log of each deploy.</sub>
 </p>
 
 ## Features

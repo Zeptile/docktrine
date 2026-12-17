@@ -27,6 +27,11 @@
 
 Docktrine's containers carry `docktrine.app` and `docktrine.env` labels.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/environment-dark.png">
+  <img src="assets/screenshots/environment-light.png" alt="An environment's deployment history beside the log of its latest deploy">
+</picture>
+
 ## Backups
 
 Rolling back can't undo a database migration, so Docktrine backs up an
