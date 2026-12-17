@@ -11,6 +11,11 @@ Apps you didn't write, such as Sentry or Uptime Kuma, need no repository or
   variable the stack reads, with defaults and descriptions.
 - **Paste compose**, for a single compose file.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/launch-dark.png">
+  <img src="assets/screenshots/launch-light.png" alt="Known apps ready to launch, each with its tested version and what it needs">
+</picture>
+
 Or start from a **known app**: Uptime Kuma, n8n, Gitea, Umami, Plausible or
 Sentry. That fills in a pinned, tested version, the routing, volumes, setup
 command and variables, all still editable. They're also in the **Go to**
@@ -55,8 +60,8 @@ The form checks the chosen node as you fill it in:
 - **Resources**: memory, CPUs and Docker version against what the stack
   needs (from its install script and compose reservations).
 - **Ports**: published ports against what already listens on the node.
-- **Hostnames**: the node's ingress, its address for the gateway, Nginx
-  Proxy Manager, and each hostname's DNS.
+- **Hostnames**: the node's ingress, its address for the gateway, the load
+  balancer (or Nginx Proxy Manager), and each hostname's DNS.
 
 A failed check stops the launch unless you launch anyway; warnings don't.
 

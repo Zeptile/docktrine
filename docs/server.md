@@ -11,12 +11,12 @@ is a commented template. To install, see [Running Docktrine on the gateway](../d
 | `DOCKTRINE_REGISTRY_USER`, `DOCKTRINE_REGISTRY_PASSWORD` | Login for the external registry, if pulls need one. |
 | `DOCKTRINE_BUILTIN_REGISTRY` | Set to `false` to turn the built-in registry off. On by default. |
 | `DOCKTRINE_REGISTRY_HOST` | Optional. A hostname of the built-in registry's own, served over HTTPS by the same Docktrine, when `DOCKTRINE_URL`'s can't take large uploads (see [Cloudflare](#reverse-proxy-settings)). Defaults to `DOCKTRINE_URL`'s host. |
-| `DOCKTRINE_NPM_URL`, `DOCKTRINE_NPM_EMAIL`, `DOCKTRINE_NPM_PASSWORD` | NPM admin API, used to create proxy hosts and certificates. |
+| `DOCKTRINE_NPM_URL`, `DOCKTRINE_NPM_EMAIL`, `DOCKTRINE_NPM_PASSWORD` | Only for installs still on Nginx Proxy Manager: its admin API, used to create proxy hosts and certificates. |
 | `DOCKTRINE_LETSENCRYPT_EMAIL` | Contact address for new Let's Encrypt certificates. A new install also gives it to the load balancer (its ACME email on the Routes page). |
 | `DOCKTRINE_ROUTER` | How app hostnames are routed on the first start: `lb` starts the [load balancer](../deploy/README.md#load-balancer), `npm` or empty leaves it off. Read only while no load balancer settings are saved; after that it's a setting on the Routes page. The installer writes `lb` when ports 80 and 443 are free. |
 | `DOCKTRINE_NETWORK_ENDPOINT` | Turns on the [private network](network.md) on the first start, with this DNS name (pointing at the gateway) as its address. Once only: turned off later, it stays off. The installer writes it with `--wireguard-endpoint`; empty leaves the network off. `DOCKTRINE_NETWORK_PORT` (default 51820) and `DOCKTRINE_NETWORK_CIDR` (default `10.88.0.0/16`) go with it. |
 | `DOCKTRINE_LOCAL_NODE` | `false` removes the `local` node Docktrine adds on its first start (only while nothing runs on it), for a container that has Docker's socket for the load balancer only. |
-| `DOCKTRINE_NPM_CERTIFICATE_ID` | Optional. Reuse an existing certificate, such as a wildcard, instead of requesting one per hostname. |
+| `DOCKTRINE_NPM_CERTIFICATE_ID` | Optional, NPM only. Reuse an existing certificate, such as a wildcard, instead of requesting one per hostname. |
 | `DOCKTRINE_SECRET_KEY` | Master key for secrets: 64 hex characters from `openssl rand -hex 32`. If unset, Docktrine generates `data/secret.key` on first start. Losing this key means losing every stored secret. |
 | `CONFIG_PATH` | Where the database and keys are kept. Defaults to `data`. |
 | `DOCKTRINE_STACKS_DIR` | Where nodes keep the files of compose stacks launched from Git. Defaults to `/var/lib/docktrine/stacks`. |

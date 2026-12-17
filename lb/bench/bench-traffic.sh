@@ -2,7 +2,7 @@
 # What counting each route's traffic costs: the same docktrine-lb image with
 # and without the docktrine_traffic handler in its config, in turns, at full
 # load. Then it loads configs under traffic and counts failed requests.
-# Results go in docs/lb-benchmark.md by hand. Touches nothing but what it
+# Results go in lb/bench/README.md by hand. Touches nothing but what it
 # creates (all named lb-count-*).
 #
 #   lb/bench/bench-traffic.sh IMAGE

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The load balancer's benchmark: docktrine-lb against Nginx Proxy Manager on
 # the same machine, for the targets in docs/roadmap/load-balancer.md
-# (Performance targets). Results go in docs/lb-benchmark.md by hand.
+# (Performance targets). Results go in lb/bench/README.md by hand.
 #
 # Everything runs in containers on one Docker network, each on its own CPUs:
 # the backend (nginx) on BACKEND_CPUS, the proxy being measured on

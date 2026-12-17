@@ -10,18 +10,27 @@
   Docker port: `tcp://` has no password, so it is refused for anything but
   this machine, and a node whose Docker answers on the network gets a warning.
 - **One ingress per node.** A Traefik container on each node routes by
-  hostname to app containers. The gateway's Nginx Proxy Manager forwards
-  every hostname to that one port, so a new app never needs a new tunnel.
-- **Hostnames and certificates.** Docktrine creates a proxy host per
-  hostname, with a Let's Encrypt or existing wildcard certificate, and
-  removes it on destroy. DNS must point at the gateway; a wildcard like
-  `*.dev.example.com` covers every app.
+  hostname to app containers, so a new app never needs a new port.
+- **The load balancer.** Docktrine's own load balancer (Caddy) on the
+  gateway takes ports 80 and 443, gets certificates from Let's Encrypt, and
+  sends each hostname to its node's ingress. Routes come from each
+  environment's `hostnames:`, and go away on destroy. DNS must point at the
+  gateway; a wildcard like `*.dev.example.com` covers every app. See
+  [Routes](routes.md). Installs still on Nginx Proxy Manager get a proxy
+  host per hostname instead, until they [migrate](migrating.md).
+- **The private network.** With [WireGuard](network.md) on, nodes dial out
+  to the gateway, so they can sit behind NAT and need no open port.
 - **Zero-downtime deploys.** The new container starts next to the old one,
   which stops only once the new one is healthy and routed. If not, the new
   one is removed and the old one keeps serving. [Compose apps](manifest.md#compose-apps)
   briefly stop each changed service instead.
 
 Docktrine's containers carry `docktrine.app` and `docktrine.env` labels.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/environment-dark.png">
+  <img src="assets/screenshots/environment-light.png" alt="An environment's deployment history beside the log of its latest deploy">
+</picture>
 
 ## Backups
 

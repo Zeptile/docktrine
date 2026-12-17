@@ -20,7 +20,7 @@ import (
 // A deploy's tcp and udp routes (docktrine.yaml's routes:): each a
 // generated route on the gateway to a port Docktrine publishes on the
 // node's WireGuard address, so it's reachable only through the tunnel.
-// See docs/roadmap/load-balancer.md, "Apps: TCP and UDP routes".
+// See docs/manifest.md, "TCP and UDP routes".
 
 // appPort is a container port published for a route.
 type appPort struct {

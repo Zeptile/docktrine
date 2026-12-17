@@ -1,14 +1,16 @@
 # Running Docktrine on the gateway
 
-Docktrine runs as one container on the gateway, behind a reverse proxy with
-TLS. It reaches nodes over SSH, so a node needs only Docker and an SSH user:
-no agent, no exposed Docker port.
+Docktrine runs as one container on the gateway, with its own load balancer
+(Caddy) in front on ports 80 and 443. It reaches nodes over SSH, optionally
+through a private WireGuard network, so a node needs only Docker and an SSH
+user: no agent, no exposed Docker port.
 
 ```
-developer CLI ──HTTPS──▶ reverse proxy ──▶ Docktrine (gateway, 127.0.0.1:3000)
-                                              │  ssh://docktrine@node
-                                              ▼
-                                   node: Docker + Traefik ingress ◀── proxy hosts
+visitors, CLI ──HTTPS──▶ gateway: load balancer (:80, :443) ──▶ Docktrine (127.0.0.1:3000)
+                                  │                                │
+                                  │ HTTP          private network  │ SSH to Docker
+                                  ▼          (WireGuard) or LAN    ▼
+                         node: Traefik ingress ──▶ app containers, Docker
 ```
 
 ## Install

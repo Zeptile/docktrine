@@ -26,6 +26,8 @@ func GetGuide(c *fiber.Ctx) error {
 		c.Set(fiber.HeaderContentType, "text/markdown; charset=utf-8")
 	case ".svg":
 		c.Set(fiber.HeaderContentType, "image/svg+xml")
+	case ".png":
+		c.Set(fiber.HeaderContentType, "image/png")
 	}
 	// They only change with the server, which reloads the UI anyway
 	c.Set(fiber.HeaderCacheControl, "public, max-age=300")

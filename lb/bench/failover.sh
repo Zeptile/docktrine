@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The failover drill: a gateway and three nodes as docker:dind containers,
 # an app with three replicas, and requests from outside while nodes die and
-# versions change. Results go in docs/lb-benchmark.md ("Replicas") by hand.
+# versions change. Results go in lb/bench/README.md ("Replicas") by hand.
 #
 #   lb/bench/failover.sh up              # install the gateway, join n1-n3
 #   lb/bench/failover.sh run             # the drill, about 4 minutes

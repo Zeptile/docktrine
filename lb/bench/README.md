@@ -1,10 +1,8 @@
 # Load balancer benchmark
 
 How Docktrine's load balancer (`docktrine-lb`, Caddy) compares with Nginx
-Proxy Manager, measured against the
-[performance targets](roadmap/load-balancer.md#performance-targets). Run it
-again with [`lb/bench/bench.sh`](../lb/bench/bench.sh) before each phase
-ships, and replace the numbers here.
+Proxy Manager, and how replicas and backups fail over. Rerun [`bench.sh`](bench.sh) after changing the load balancer,
+and replace the numbers here.
 
 ## Setup
 
@@ -60,7 +58,7 @@ lower p99 (14.6 ms against 42 ms by default). Docktrine keeps Caddy's
 default: post-quantum key exchange protects today's traffic against later
 decryption, and 3,000 new connections a second on one core is far above what
 a gateway sees. This can be fixed by configuration, so it isn't the
-trigger for [leaving Caddy](roadmap/load-balancer.md#engine-caddy).
+trigger for [leaving Caddy](../../docs/roadmap/load-balancer.md#engine-caddy).
 
 **Dropped requests while a config loads.** With 500 requests a second over
 HTTP/1.1 and 500 over HTTP/2 to a route that doesn't change, through five
@@ -77,9 +75,9 @@ Caddy stops the bigger config first.
 
 ## TCP routes
 
-A [TCP route](routes.md#tcp-and-udp-routes) through docktrine-lb against
+A [TCP route](../../docs/routes.md#tcp-and-udp-routes) through docktrine-lb against
 the same backend's port published by Docker, measured on 2026-12-14 on the
-same machine with [`lb/bench/bench-l4.sh`](../lb/bench/bench-l4.sh)
+same machine with [`lb/bench/bench-l4.sh`](bench-l4.sh)
 (docktrine-lb v0.2.99, plain TCP, no TLS). As on a gateway, docktrine-lb
 runs on the host's network and the backend (a Go echo server and a sink,
 CPUs 6-7) on a bridge network. The client (CPUs 8-9) runs on the host and
@@ -111,8 +109,8 @@ more cores.
 ## Replicas
 
 Requests through a rolling deploy, a rollback and a node that dies, for an
-app with [three replicas](manifest.md#replicas), measured on 2026-12-15 on
-the same machine with [`lb/bench/failover.sh`](../lb/bench/failover.sh). A
+app with [three replicas](../../docs/manifest.md#replicas), measured on 2026-12-15 on
+the same machine with [`lb/bench/failover.sh`](failover.sh). A
 gateway installed by the installer and three nodes joined over WireGuard,
 each a `docker:dind` container (the gateway on CPUs 2-3, the nodes sharing
 4-7). The app is nginx, going from `1.27-alpine` to `alpine` and back. The
@@ -155,7 +153,7 @@ a second with new connections:
 ## Backups
 
 A custom route with two main backends (n1, n2) and a
-[backup](routes.md#backup-backends) (n3), measured on 2026-12-17 with
+[backup](../../docs/routes.md#backup-backends) (n3), measured on 2026-12-17 with
 `lb/bench/failover.sh backups` on the same setup as [Replicas](#replicas).
 Each backend is an nginx container on a node, reached by the node's own
 address and checked every 2 s; 4 clients open a new connection per request,
@@ -182,16 +180,16 @@ as fast as they can. "Killed" is `docker kill`. Two runs:
   for GETs; a POST would have failed.
 - **Back sooner than 30 s after a failure,** a TCP route may stay on its
   backups until the failed connections expire
-  ([routes.md](routes.md#health-and-traffic)). Here the outages were longer.
+  ([routes.md](../../docs/routes.md#health-and-traffic)). Here the outages were longer.
 - **Don't read the rates as capacity.** TCP did a third of its rate whenever
   one main backend was left. The same route without a backup did too, so it
   isn't the backups.
 
 ## Counting traffic
 
-What [measuring each route's traffic](routes.md#health-and-traffic) costs,
+What [measuring each route's traffic](../../docs/routes.md#health-and-traffic) costs,
 measured on 2026-12-16 on the same machine with
-[`lb/bench/bench-traffic.sh`](../lb/bench/bench-traffic.sh): one image, with
+[`lb/bench/bench-traffic.sh`](bench-traffic.sh): one image, with
 and without counting in its config, 10 runs of each in turns, 64 connections
 at a steady 2,000 requests a second.
 

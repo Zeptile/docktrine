@@ -317,9 +317,9 @@ def architecture(theme):
     c = T[theme]
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {AW} {AH}" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif">',
          '<title id="t">How Docktrine works</title>',
-         '<desc id="d">The CLI on your machine or CI pushes images to a registry and calls the Docktrine server on the gateway over HTTPS with an API key. Docktrine deploys to each node over SSH. Visitors reach the gateway over HTTPS, and Nginx Proxy Manager forwards them to the node\'s Traefik ingress, which routes by hostname to app containers.</desc>']
+         '<desc id="d">The CLI on your machine or CI pushes images to a registry and calls the Docktrine server on the gateway over HTTPS with an API key. Docktrine deploys to each node over SSH, directly or through its private WireGuard network. Visitors reach the gateway over HTTPS, and Docktrine\'s load balancer forwards them to the node\'s Traefik ingress, which routes by hostname to app containers.</desc>']
     o += defs(c, AW, AH)
-    o += header(c, "How Docktrine", "works", "One gateway drives every node over SSH. No agents, no exposed Docker ports.")
+    o += header(c, "How Docktrine", "works", "One gateway drives every node over SSH or WireGuard. No agents, no exposed Docker ports.")
     # cards
     TOP, BOT = 140, 420
     o += card(c, 40, TOP, 260, 170)
@@ -328,7 +328,7 @@ def architecture(theme):
     o += card(c, 440, TOP, 400, 200, hi=True)
     o += head(c, 462, TOP+22, "logo", "Gateway", "The control plane")
     o += tile(c, 462, TOP+86, 172, 92, "Docktrine", "API, web UI and MCP")
-    o += tile(c, 646, TOP+86, 172, 92, "Proxy Manager", "Nginx · TLS certificates")
+    o += tile(c, 646, TOP+86, 172, 92, "Load balancer", "Caddy · TLS certificates")
     o += card(c, 960, TOP, 200, 170)
     o += head(c, 982, TOP+22, "globe", "Visitors", "Your users")
     o += tile(c, 982, TOP+86, 156, 62, "app.example.com", "any hostname you add", dot=False)
@@ -340,7 +340,7 @@ def architecture(theme):
         o.append(f'<path d="M{bx+32} {BOT+110}l14 8v16l-14 8l-14-8v-16z" fill="{c["gold"] if k==0 else "none"}" stroke="{c["gold"]}" stroke-width="2" stroke-linejoin="round"/>')
         o.append(f'<path d="M{bx+20} {BOT+162}h24" stroke="{c["faint"]}" stroke-width="3" stroke-linecap="round"/>')
     o += card(c, 440, BOT, 720, 200)
-    o += head(c, 462, BOT+22, "server", "Node", "Docker, reached over SSH · one of many")
+    o += head(c, 462, BOT+22, "server", "Node", "Docker, over SSH or WireGuard · one of many")
     o += tile(c, 462, BOT+96, 200, 80, "Traefik ingress", "routes by hostname")
     for k in range(3):
         ax = 762 + k*128

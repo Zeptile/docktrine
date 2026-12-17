@@ -8,6 +8,11 @@ open port, and they can change IP or sit behind NAT. The **Network** page
 shows every member with its address, status, last handshake, endpoint and
 traffic; `docktrine network` shows the same.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-dark.png">
+  <img src="assets/screenshots/network-light.png" alt="The Network page: the range, the gateway agent, and every member with its status, last handshake and traffic">
+</picture>
+
 Statuses: **up** (a handshake in the last 3 minutes), **stale** (3 to 10),
 **down** (over 10: a `network-member` alert), **asleep** instead of stale
 or down for a node marked intermittent (no alert), **joining** before the
@@ -122,38 +127,12 @@ working. When you no longer need it:
 
 ### Performance
 
-From the gateway to an app behind a node's ingress (nginx, measured
-2026-12-14 on an Apple M1 Max, arm64, with
-[oha](https://github.com/hatoo/oha) and curl; two runs agreed within a few
-percent):
-
-| | SSH tunnel | WireGuard | Public address |
-| --- | --- | --- | --- |
-| Request, connection kept alive (p50 / p99) | 0.50 / 3.5 ms | 0.53 / 3.5 ms | 0.29 / 1.8 ms |
-| Request on a new connection (p50) | 1.11 ms | 0.82 ms | 0.50 ms |
-| Download, one stream | 738 MiB/s | 445 MiB/s | 868 MiB/s |
-| With 20 ms between them: request kept alive (p50) | 22.3 ms | 21.9 ms | 21.5 ms |
-| With 20 ms: request on a new connection (p50) | 44.7 ms | 43.2 ms | 42.6 ms |
-| With 20 ms: download, one stream | 88 MiB/s | (see below) | 127 MiB/s |
-
-Docktrine's own calls to a node's Docker (listing its containers, 30 in a
-row): 27 to 28 ms median over WireGuard, 22 ms over SSH directly.
-
-Requests cost the same either way. A new connection is quicker over
-WireGuard, which has no SSH channel to open. Between containers on one
-machine the SSH tunnel moved bulk data faster; either is far more than a
-gateway's link. Over a real link, one SSH connection is capped by its
-window, about 2 MB per round trip (88 MiB/s measured at 20 ms; by the same
-sum about 20 MB/s at 100 ms), and WireGuard has no such cap. The 20 ms runs added the delay with Linux's `netem`,
-which costs per packet: WireGuard's unbatched packets got 50 MiB/s through
-it, and so did the public path with batching (GSO) turned off, so that row
-measures `netem`, not WireGuard. Measure a real link with a large file
-through both paths.
-
-WireGuard runs in the kernel on the gateway and the nodes, so the load
-balancer's traffic to apps costs little. Docktrine's own traffic (SSH to
-nodes, Docker's API) goes through WireGuard in its own process, which is
-slower but small: deploys and logs, not your users' requests.
+Requests to apps cost the same over WireGuard as over an SSH tunnel (about
+0.5 ms on a LAN), and new connections are a little quicker, since there's no
+SSH channel to open. WireGuard runs in the kernel on the gateway and nodes,
+and unlike one SSH connection it has no per-connection window capping bulk
+transfers over long links. Docktrine's own calls to a node's Docker are a few
+milliseconds slower than SSH, which only shows in deploys and logs.
 
 ## Rotating a node's key
 
@@ -205,55 +184,23 @@ old SSH address still answers: `docktrine network leave <node>`, then
 `docktrine network join <node>`. Any other: remove it, run the `down forget`
 command above on it from its provider's console, then join it as a new node.
 
-## Playbooks for assistants
+## When a node goes quiet
 
-An assistant with the [MCP server](mcp.md) follows these. Moving a node,
-removing a member and rotating keys need `network.manage`, and `confirm`
-set to the node's name: ask the user first.
+1. **Check its status** on the Network page or with `docktrine network status`.
+   **asleep** is an intermittent node that's away: nothing to do. **stale**
+   often comes back by itself, since handshakes renew every two minutes.
+   **down** raises an alert.
+2. **Is the machine on and online?** The endpoint and last handshake say
+   where and when the gateway last saw it. A node whose NAT address changed
+   comes back on its next keepalive.
+3. **Is the gateway healthy?** A `network-hub` alert means its agent stopped
+   or refused its config, which strands every node.
+4. **Firewalls and DNS.** The gateway, and any cloud firewall in front of it,
+   must let the UDP port in, and the node must be able to send UDP out. The
+   endpoint's DNS name must still point at the gateway.
+5. **A laptop or home machine that sleeps:** mark it intermittent on the
+   Network page so it shows as asleep and stops alerting.
 
-### Joining a node over the network
-
-1. `list_network`: is the network on, and is the gateway up with its config
-   applied (`hub.in_sync`, no `hub.error`)? If it's off, the user turns it
-   on (`docktrine network enable --endpoint <name>`) and opens the UDP port
-   on the gateway's firewall (`firewall` lists the commands).
-2. A new machine: give the user the join command (`docktrine nodes join`);
-   it joins over the network by default, with no inbound port on the node.
-3. A node Docktrine already reaches over SSH: `join_network`. It checks SSH,
-   Docker and the ingress over the tunnel before switching, and undoes
-   everything if a check fails.
-4. Check: `list_network` shows the node `up` with a recent handshake, and
-   `node_health` answers.
-
-### A node that went quiet
-
-1. `list_network`: what's its status? **asleep** is an intermittent node
-   that's away: nothing to do. **stale** may come back by itself (a
-   handshake renews every two minutes); **down** is an alert.
-2. Is it on at all? Ask the user whether the machine is running and online.
-3. `endpoint` and `last_handshake_at`: where the gateway last saw it, and
-   when. A node behind a NAT that changed address comes back by itself on
-   its next keepalive.
-4. The gateway: `hub.error` and `hub.state` in `list_network`, and
-   `list_alerts` for `network-hub`. A gateway that isn't up strands every
-   node.
-5. The firewall: the gateway's (and its cloud provider's) must let the UDP
-   port in, and the node must be able to send UDP out. The gateway's DNS
-   name must still point at it: `check_dns` it.
-6. A laptop or a home machine that sleeps: suggest `set_member` with
-   `intermittent: true`, so it shows as asleep and stops alerting.
-
-### Rotating keys
-
-1. `list_network`: is the node `up`? If not, tell the user the rotation
-   will wait until it's back.
-2. With the user's go-ahead, `rotate_keys` (`confirm` = the node's name).
-   It waits up to two minutes and says how it ended.
-3. An error means no handshake with the new key: both sides went back to
-   the old one, and the node is still reachable. Go through "A node that
-   went quiet" (UDP blocked one way is the usual cause) before trying
-   again.
-4. A key that may be stolen: rotating isn't enough while the thief can
-   still use the old one. Remove the node from Docktrine to cut it off, or,
-   if it moved over and its old SSH address still answers, `remove_member`.
-   Either way it gets a new key when it joins again.
+A failed key rotation leaves both sides on the old key, so the node stays
+reachable. The usual cause is UDP blocked in one direction: go through the
+list above before trying again.

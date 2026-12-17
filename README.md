@@ -16,8 +16,8 @@
 </div>
 
 Describe an app in a `docktrine.yaml`, and one command builds its image, pushes
-it to Docktrine's built-in registry, starts it on the right node and points its hostnames at
-it through its own load balancer (or Nginx Proxy Manager).
+it to Docktrine's built-in registry, starts it on the right node and points its
+hostnames at it through Docktrine's own load balancer, with certificates.
 
 A **node** is a compute node: a machine with Docker where your apps' code
 actually runs, as containers. Docktrine itself runs on a gateway and reaches
@@ -33,23 +33,34 @@ docktrine rollback prod
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/apps-dark.png">
-    <img src="docs/assets/screenshots/apps-light.png" alt="The web UI listing every environment with its release, hostname, node and recent deploys" width="760">
+    <img src="docs/assets/screenshots/apps-light.png" alt="Every environment with its release, hostname, recent deploys and replicas" width="760">
   </picture>
 </p>
 
 <p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/routes-dark.png">
+    <img src="docs/assets/screenshots/routes-light.png" alt="The Routes page, with a diagram of where requests go from the gateway to each node" width="376">
+  </picture>
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/route-dark.png">
+    <img src="docs/assets/screenshots/route-light.png" alt="One route with two healthy backends and a backup" width="376">
+  </picture>
+</p>
+
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/dashboard-dark.png">
+    <img src="docs/assets/screenshots/dashboard-light.png" alt="The dashboard: what needs attention, traffic, node usage and backups" width="376">
+  </picture>
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/environment-dark.png">
-    <img src="docs/assets/screenshots/environment-light.png" alt="Deployment history of an environment beside the log of a deploy" width="376">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/launch-dark.png">
-    <img src="docs/assets/screenshots/launch-light.png" alt="Known apps ready to launch, such as Uptime Kuma, Plausible and Sentry" width="376">
+    <img src="docs/assets/screenshots/environment-light.png" alt="Deployment history beside the log of a deploy" width="376">
   </picture>
 </p>
 
 <p align="center">
-  <sub>Every environment at a glance, the log of each deploy, and ready-made setups for known apps.</sub>
+  <sub>Every environment at a glance, routes and failover on the built-in load balancer, a dashboard that warns early, and the log of each deploy.</sub>
 </p>
 
 ## Features
@@ -57,6 +68,13 @@ docktrine rollback prod
 - **Zero-downtime deploys** for single-image apps: if the new container
   isn't healthy and routed, the old one keeps serving.
   [Compose apps](docs/manifest.md#compose-apps) restart changed services.
+- **[Built-in load balancer](docs/routes.md)** (Caddy) for HTTP, TCP and
+  UDP, with automatic certificates. Routes come from your apps; anything
+  else gets a custom route.
+- **[Replicas](docs/manifest.md#replicas)** across nodes, with health checks
+  and failover when a node goes away.
+- **[Private network](docs/network.md)** (WireGuard) between the gateway and
+  nodes, so nodes can sit behind NAT with no open ports.
 - **One-command nodes**: run the command from Nodes → Add node on a
   fresh machine; it installs Docker and joins it over SSH, with nothing to
   edit on the gateway.
@@ -79,13 +97,14 @@ docktrine rollback prod
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
-    <img src="docs/assets/architecture.svg" alt="The CLI pushes images to a registry and calls the Docktrine server on the gateway. Docktrine deploys to each node over SSH, and Nginx Proxy Manager forwards visitors to the node's Traefik ingress, which routes by hostname to app containers." width="860">
+    <img src="docs/assets/architecture.svg" alt="The CLI pushes images to a registry and calls the Docktrine server on the gateway. Docktrine deploys to each node over SSH, and Docktrine's load balancer forwards visitors to the node's Traefik ingress, which routes by hostname to app containers." width="860">
   </picture>
 </p>
 
-A node reached over SSH needs only Docker and an SSH user: no agent and no
-exposed Docker port. Each node runs one Traefik ingress that routes by hostname,
-so adding an app never needs a new tunnel or port.
+A node needs only Docker and an SSH user: no agent and no exposed Docker
+port. The gateway's load balancer sends each hostname to the right node, where
+one Traefik ingress routes it to the app's container, so adding an app never
+needs a new tunnel or port.
 [More on how deploys work](docs/operations.md#how-deploys-work).
 
 ## Quick start
@@ -170,47 +189,43 @@ reload, see [Development](docs/development.md).
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg">
-    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, then a built-in load balancer replacing Nginx Proxy Manager, managed databases with replicas and snapshots, blob storage spread across nodes, static hosting with a CDN, and a compute queue" width="100%">
+    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a built-in load balancer (built), then managed databases with replicas and snapshots, blob storage spread across nodes, static hosting with a CDN, and a compute queue" width="100%">
   </picture>
 </p>
 
-1. **[Load balancer](docs/roadmap/load-balancer.md).** TCP, UDP and HTTP
-   routing from rules, mapped from your apps automatically, with replicas
-   across nodes, failover and a WireGuard network. Replaces Nginx Proxy
-   Manager.
-2. **[Managed databases](docs/roadmap/managed-databases.md).** Like RDS on
-   your own nodes: replicas across nodes, snapshots, hostnames and a UI to
-   configure them.
-3. **[Blob storage](docs/roadmap/blob-storage.md).** An object storage API
-   spread across nodes, with sharding and protection against data loss.
-4. **[Static hosting and CDN](docs/roadmap/static-hosting.md).** Sites and
-   assets served from blob storage and cached on your nodes, like
-   CloudFront.
-5. **[Compute queue](docs/roadmap/compute-queue.md).** Jobs placed on any
-   node with room, spare machines included, and retried elsewhere when a
-   node goes away.
-
-See the [roadmap](docs/roadmap.md) for why they come in this order.
+The [load balancer](docs/roadmap/load-balancer.md) is built. Next:
+[managed databases](docs/roadmap/managed-databases.md),
+[blob storage](docs/roadmap/blob-storage.md),
+[static hosting](docs/roadmap/static-hosting.md) and a
+[compute queue](docs/roadmap/compute-queue.md), each building on the ones
+before it. The [roadmap](docs/roadmap.md) says why in that order.
 
 ## Documentation
 
-| Guide | What's in it |
+The same guides are on the [website](https://zeptile.github.io/docktrine/)
+and under **Docs** in the web UI.
+
+| Start here | |
 | --- | --- |
-| [docktrine.yaml](docs/manifest.md) | Every field, images, Compose apps, previews, secrets |
-| [Launching apps](docs/launching.md) | Known apps, Git stacks, preflight checks, setup commands, updates |
-| [Dashboard](docs/dashboard.md) | What needs attention, node usage history and disk projections |
-| [Operations](docs/operations.md) | How deploys work, backups and restores, shells |
-| [Importing from Portainer](docs/import-portainer.md) | Taking over Portainer's stacks and containers, data included |
-| [CLI reference](docs/cli.md) | Commands and their main flags |
-| [MCP server](docs/mcp.md) | Controlling Docktrine from Claude Code and other AI assistants |
-| [Releasing](docs/releasing.md) | Cutting a release, versioning, the release workflow |
-| [Gateway setup](deploy/README.md) | Installing the server, users and API keys |
-| [Migrating an existing install](docs/migrating.md) | Moving from NPM, SSH tunnels or published ports to the load balancer and private network |
-| [Routes and the load balancer](docs/routes.md) | Custom routes, TCP and UDP, certificates, playbooks |
+| [Install the server](deploy/README.md) | The gateway, nodes, users, upgrades |
+| [docktrine.yaml](docs/manifest.md) | Every field, Compose apps, replicas, previews, secrets |
+| [CLI](docs/cli.md) | Install, log in, every command |
+| [Launching apps](docs/launching.md) | Known apps, Git stacks, preflight checks, updates |
+
+| Running it | |
+| --- | --- |
+| [Deploys, backups and shells](docs/operations.md) | How deploys work, backups and restores |
+| [Routes and the load balancer](docs/routes.md) | Custom routes, TCP and UDP, certificates, troubleshooting |
 | [Private network](docs/network.md) | WireGuard between the gateway and nodes |
-| [Server configuration](docs/server.md) | Environment variables |
-| [Development](docs/development.md) | Running locally, tests, project layout |
-| [Roadmap](docs/roadmap.md) | Upcoming milestones and their design notes |
+| [Dashboard](docs/dashboard.md) | What needs attention, usage and disk projections |
+| [Access and audit log](docs/access.md) | Roles, scoped grants, teams, API keys |
+| [MCP server](docs/mcp.md) | Running Docktrine from Claude Code and other assistants |
+| [Server configuration](docs/server.md) | Environment variables, the built-in registry |
+| [Migrating an existing install](docs/migrating.md) | From Nginx Proxy Manager or SSH tunnels |
+| [Moving from Portainer](docs/import-portainer.md) | Taking over stacks and containers, data included |
+
+Working on Docktrine itself: [Development](docs/development.md) and
+[Releasing](docs/releasing.md).
 
 ## License
 
