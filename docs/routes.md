@@ -139,9 +139,15 @@ A backend that comes back is used again once it passes its checks and its
 failed requests are 30 s old.
 
 ```sh
-docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 10.88.0.17:80 --health /healthz --sticky cookie
-docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
+docktrine routes add --host app.example.com --backend 192.168.1.20:80=3 --backend 192.168.1.21:80 --health /healthz --sticky cookie
+docktrine routes add --tcp 6379 --to 192.168.1.20:6379 --to 192.168.1.21:6379 --health tcp --balance first
 ```
+
+Give a custom route's backends an address the gateway can reach on that
+port, such as a node's own address. A node's address on the
+[private network](network.md) (`10.88.0.x`) only lets in its ingress and
+SSH, so a container's published port there doesn't answer; an app's port
+goes through its `routes:` instead ([below](#moving-a-published-port-to-the-gateway)).
 
 #### Backup backends
 
@@ -189,8 +195,7 @@ status says when the route is running on them, as does the
   options above, but without `health` it only takes over once requests to the
   main backends have failed; the answer to a save says so.
 - **Refused:** a route with only backups, and backups with `balance: first`
-  (already failover, in the order of the list), `sticky`, weights, UDP, or
-  `balance: random_two` on TCP.
+  (already failover, in the order of the list), `sticky`, weights or UDP.
 - **Backups are backends:** the same addresses are refused, and one on the
   WireGuard network needs `network.route`.
 - **Older clients drop it.** `PUT` replaces the whole route, so a client that
@@ -266,9 +271,9 @@ the gateway port; or from the CLI:
 
 ```sh
 docktrine routes add --tcp 7000 --to 192.168.1.20:7000
-docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --tls auto --host db.example.com --postgres --allow 198.51.100.7/32
-docktrine routes add --tcp 443 --to 10.88.0.17:443 --tls passthrough --host git.example.com
-docktrine routes add --udp 27015 --to 10.88.0.16:27015 --idle-timeout 2m
+docktrine routes add --tcp 5432 --to 192.168.1.20:5432 --tls auto --host db.example.com --postgres --allow 198.51.100.7/32
+docktrine routes add --tcp 443 --to 192.168.1.21:443 --tls passthrough --host git.example.com
+docktrine routes add --udp 27015 --to 192.168.1.20:27015 --idle-timeout 2m
 docktrine routes disable tcp-7000          # the port closes; enable opens it again
 docktrine routes test tcp://db.example.com:5432 --connect
 docktrine lb status                        # the open ports, and the gateway's firewall

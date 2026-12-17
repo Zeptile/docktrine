@@ -21,7 +21,7 @@ test("says which choices don't go with backups", () => {
   no({ backends: [{ address: "a:80", backup: true }] }, /at least one/);
   no({ backends: [{ address: "a:80" }, { address: "a:80", backup: true }] }, /^a:80 is both/);
   no({ options: { balance: "first" } }, /already fails over/);
-  no({ kind: "tcp", options: { balance: "random_two" } }, /On a TCP route/);
+  ok({ kind: "tcp", options: { balance: "random_two" } });
   no({ options: { sticky: "cookie" } }, /sticky/);
   no({ backends: [{ address: "a:80", weight: 2 }, { address: "b:80", backup: true }] }, /weights/);
 });

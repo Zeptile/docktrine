@@ -96,6 +96,10 @@ var (
 // its main backends are down (lb/docktrine/tiers.go), for http and tcp.
 const TiersPolicy = "docktrine_tiers"
 
+// L4RandomChoosePolicy is random_two on TCP and UDP routes, in the same
+// images as TiersPolicy.
+const L4RandomChoosePolicy = "docktrine_random_choose"
+
 // Balancing reports whether a route asks for any of phase 4's options, or
 // has backups. Only then does it get passive checks and retries.
 func (r Route) Balancing() bool { return r.Options.Balancing() || r.HasBackups() }
@@ -238,8 +242,6 @@ func validateBackups(k string, o *Options, backends []Backend) error {
 	switch {
 	case o.Balance == BalanceFirst:
 		return fmt.Errorf("backup backends don't work with balance first, which already fails over in the order of the list: use one or the other")
-	case o.Balance == BalanceRandomTwo && k == KindTCP:
-		return fmt.Errorf("backup backends don't work with balance random_two on a tcp route: use round_robin or least_conn")
 	case o.Sticky != "":
 		return fmt.Errorf("backup backends don't work with sticky %s", o.Sticky)
 	case weighted(backends):
@@ -418,7 +420,12 @@ func expectStatus(s string) int {
 
 // l4Balancing adds load balancing, retries and health checks to a layer4
 // proxy handler, for a route that asks for them.
-func l4Balancing(proxy obj, r *Route, weightedRR bool) {
+//
+// random_two is Docktrine's docktrine_random_choose: caddy-l4 v0.1.3's
+// random_choose panics, which ends the whole gateway, whenever its sample
+// has an empty slot. Images older than the policy (tiers false) get
+// least_conn, the nearest one that's safe.
+func l4Balancing(proxy obj, r *Route, weightedRR, tiers bool) {
 	o := r.Options
 	var sel obj
 	switch {
@@ -426,8 +433,10 @@ func l4Balancing(proxy obj, r *Route, weightedRR bool) {
 		sel = obj{"policy": "ip_hash"}
 	case o.Balance == BalanceLeastConn:
 		sel = obj{"policy": "least_conn"}
+	case o.Balance == BalanceRandomTwo && tiers:
+		sel = obj{"policy": L4RandomChoosePolicy, "choose": 2}
 	case o.Balance == BalanceRandomTwo:
-		sel = obj{"policy": "random_choose", "choose": 2}
+		sel = obj{"policy": "least_conn"}
 	case o.Balance == BalanceFirst:
 		sel = obj{"policy": "first"}
 	case weightedRR:

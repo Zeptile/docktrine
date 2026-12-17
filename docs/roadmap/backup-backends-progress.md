@@ -37,7 +37,8 @@ Change one only with the reason in the notes.
   again. Open connections stay where they are.
 - **Refused at first, each with a clear message:** backups with
   `balance: first` (it already is failover by order), with `sticky`, with
-  weights, on UDP, and TCP with `balance: random_two` (see step 1).
+  weights, on UDP, and TCP with `balance: random_two` (see step 1; allowed
+  since the leftovers below).
 - **A backup turns on passive checks and retries,** like the other balancing
   options. Without `health`, the answer to a save says that failover waits
   for failed requests.
@@ -467,3 +468,24 @@ Change one only with the reason in the notes.
       `Dashboard.svelte`: `actionIcon` and `actionLabel` have no
       `on-backups` or `backup-backend`, so those dashboard items get a button
       with no icon and no label.
+
+## Before the release: leftovers
+
+Fixed on the milestone's branch, before it went to `main`:
+
+- **`balance: random_two` on TCP and UDP no longer crashes the gateway.**
+  `lb/docktrine/choose.go` adds `docktrine_random_choose`: it shuffles the
+  upstreams and gives caddy-l4's own `least_conn` (which skips the ones that
+  aren't available) two at a time, until one answers. `l4Balancing` renders
+  it when the image has `docktrine_tiers` (the same release), and
+  `least_conn` for older images. caddy-l4's `random_choose` isn't rendered
+  anymore, and TCP backups with `random_two` aren't refused anymore.
+  `TestRandomChooseDown` panics on caddy-l4's policy and passes on ours.
+- **Dashboard:** the on-backups and backup-backend items get "Open the
+  route". `actionIcon` and `actionLabel` are typed by kind, so a new kind
+  without them fails `svelte-check`, which now has no errors.
+- **Traffic chart:** points sit in the middle of their step, so on a route
+  minutes old the first and the last overhung the chart (337 px past its
+  box, measured). They're kept inside it, and "Now" is when the answer came.
+- **`docs/routes.md`:** examples use LAN addresses, with a word on why not
+  a node's `10.88.0.x`.

@@ -233,7 +233,7 @@ func renderL4Entry(e l4Entry, alone bool, certs []Certificate, s Settings, out *
 		return route
 	}
 
-	proxy := renderL4Proxy(r)
+	proxy := renderL4Proxy(r, s.Tiers)
 	switch {
 	case r.Kind == KindUDP || r.TLS == TLSNone:
 		return []any{withMatch(nil, []any{proxy})}, nil
@@ -302,7 +302,8 @@ func defaultSNI(hosts []string) string {
 	return hosts[0]
 }
 
-func renderL4Proxy(r *Route) obj {
+// tiers: the gateway's image has Docktrine's policies (see l4Balancing).
+func renderL4Proxy(r *Route, tiers bool) obj {
 	var upstreams []any
 	weighted := false
 	for _, b := range r.Backends {
@@ -320,7 +321,7 @@ func renderL4Proxy(r *Route) obj {
 	}
 	proxy := obj{"handler": "proxy", "upstreams": upstreams}
 	if r.Balancing() {
-		l4Balancing(proxy, r, weighted)
+		l4Balancing(proxy, r, weighted, tiers)
 	} else if len(upstreams) > 1 {
 		policy := "round_robin"
 		if weighted {

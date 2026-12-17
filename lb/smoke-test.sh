@@ -91,7 +91,8 @@ grep -qx 'admin.api.docktrine' <<<"$mods" || fail "admin.api.docktrine missing"
 for m in http.reverse_proxy layer4.proxy; do
 	grep -qx "$m.selection_policies.docktrine_tiers" <<<"$mods" || fail "$m.selection_policies.docktrine_tiers missing"
 done
-pass "modules: layer4, layer4.handlers.proxy, dns.providers.cloudflare, docktrine upstreams, traffic, admin and tiers"
+grep -qx 'layer4.proxy.selection_policies.docktrine_random_choose' <<<"$mods" || fail "layer4.proxy.selection_policies.docktrine_random_choose missing"
+pass "modules: layer4, layer4.handlers.proxy, dns.providers.cloudflare, docktrine upstreams, traffic, admin, tiers and random_choose"
 echo "     $(docker run --rm --entrypoint caddy "$image" version)"
 
 # 2. Backend: a static page on :80

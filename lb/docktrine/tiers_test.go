@@ -117,7 +117,8 @@ const (
 )
 
 // runTiers runs Caddy with one route over the backends, the first main of
-// them main, and returns its address.
+// them main, and returns its address. With main 0 the inner policy is the
+// route's own, without tiers.
 func runTiers(t *testing.T, proto, inner string, main, maxRequests int, backends ...*tierBackend) string {
 	t.Helper()
 	addr := freeAddr(t)
@@ -134,6 +135,9 @@ func runTiers(t *testing.T, proto, inner string, main, maxRequests int, backends
 		}
 	}
 	policy := map[string]any{"policy": "docktrine_tiers", "main": main, "inner": map[string]any{"policy": inner}}
+	if main == 0 {
+		policy = map[string]any{"policy": inner}
+	}
 	active := map[string]any{"interval": "50ms", "timeout": "1s"}
 	apps := map[string]any{}
 	if proto == tierHTTP {
@@ -178,6 +182,7 @@ func TestTiersFailover(t *testing.T) {
 	for _, c := range []struct{ proto, inner string }{
 		{tierHTTP, "round_robin"}, {tierHTTP, "least_conn"}, {tierHTTP, "random"},
 		{tierTCP, "round_robin"}, {tierTCP, "least_conn"}, {tierTCP, "random"},
+		{tierTCP, "docktrine_random_choose"},
 	} {
 		t.Run(c.proto+"/"+c.inner, func(t *testing.T) {
 			a, b := newTierBackend(t, "a"), newTierBackend(t, "b")
@@ -241,7 +246,7 @@ func TestTiersFull(t *testing.T) {
 func TestTiersConcurrent(t *testing.T) {
 	for _, c := range []struct{ proto, inner string }{
 		{tierHTTP, "round_robin"}, {tierHTTP, "random_choose"},
-		{tierTCP, "round_robin"}, {tierTCP, "least_conn"},
+		{tierTCP, "round_robin"}, {tierTCP, "least_conn"}, {tierTCP, "docktrine_random_choose"},
 	} {
 		t.Run(c.proto+"/"+c.inner, func(t *testing.T) {
 			a, b, x := newTierBackend(t, "a"), newTierBackend(t, "b"), newTierBackend(t, "x")

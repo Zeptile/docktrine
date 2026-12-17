@@ -10,7 +10,7 @@ func TestGeneratedTCPChecks(t *testing.T) {
 	for source, passive := range map[string]bool{SourceGenerated: false, SourceCustom: true} {
 		r.Source = source
 		proxy := obj{}
-		l4Balancing(proxy, &r, false)
+		l4Balancing(proxy, &r, false, true)
 		checks := proxy["health_checks"].(obj)
 		if _, ok := checks["passive"]; ok != passive || checks["active"] == nil {
 			t.Errorf("%s: %v", source, checks)
