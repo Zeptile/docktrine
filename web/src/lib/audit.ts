@@ -47,6 +47,7 @@ const verbs: Record<string, string> = {
   "container.create": "created a container",
   "shell.container_open": "opened a shell in",
   "shell.container_close": "closed a shell in",
+  // Older releases could open a root shell on a node
   "shell.node_open": "opened a root shell on",
   "shell.node_close": "closed a root shell on",
   "server.create": "added a node",

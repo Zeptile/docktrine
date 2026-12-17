@@ -1,6 +1,6 @@
 // Package access decides what a signed-in user or API key may do.
 //
-// Permissions are fine-grained verbs ("apps.deploy", "servers.shell").
+// Permissions are fine-grained verbs ("apps.deploy", "servers.manage").
 // Roles bundle permissions. A grant gives a role to a user or a team on a
 // scope: everywhere, one server (and what runs on it), one app, or one
 // environment of an app. A user's access is the union of their own grants
@@ -34,7 +34,6 @@ const (
 
 	ServersView   Permission = "servers.view"
 	ServersManage Permission = "servers.manage"
-	ServersShell  Permission = "servers.shell"
 
 	RegistryPull   Permission = "registry.pull"
 	RegistryPush   Permission = "registry.push"
@@ -88,7 +87,6 @@ var Catalog = []Info{
 
 	{ServersView, "Nodes", "View nodes", "See nodes and their health", false, "server"},
 	{ServersManage, "Nodes", "Manage nodes", "Edit and remove nodes, install ingress, prune images", false, "server"},
-	{ServersShell, "Nodes", "Node shell", "Open a root shell on the node itself", false, "server"},
 
 	{RegistryPull, "Registry", "Pull images", "See images in the built-in registry and pull them", false, "app"},
 	{RegistryPush, "Registry", "Push images", "Push images to the built-in registry", false, "app"},
@@ -157,7 +155,7 @@ func BuiltinPermissions(role string) []Permission {
 var Builtins = []struct{ Name, Description string }{
 	{RoleViewer, "Sees apps, logs, containers, nodes and images"},
 	{RoleDeployer, "Also deploys, rolls back, sets secrets, manages backups, opens container shells and pushes images"},
-	{RoleAdmin, "Everything, including nodes, node shells, deleting images, access and the audit log"},
+	{RoleAdmin, "Everything, including nodes, deleting images, access and the audit log"},
 }
 
 // Resource is what an action touches. Empty fields are unknown or not

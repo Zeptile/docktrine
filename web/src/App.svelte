@@ -27,7 +27,7 @@
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import,
   // #/containers, #/nodes, #/network, #/registry[/<repository>], #/routes[/migrate],
-  // #/access[/<tab>[/<item>]], #/account, #/shell/<node>[/<container>],
+  // #/access[/<tab>[/<item>]], #/account, #/shell/<node>/<container>,
   // #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
     | { page: "dashboard" | "apps" | "import" | "containers" | "nodes" | "network" | "account" }
@@ -37,7 +37,7 @@
     | { page: "routes"; tab?: string }
     | { page: "environment"; app: string; env: string; tab?: string }
     | { page: "configure"; app: string; env: string }
-    | { page: "shell"; server: string; container?: string }
+    | { page: "shell"; server: string; container: string }
     | { page: "invite"; token: string }
     | { page: "docs"; doc: string; anchor?: string };
 
@@ -67,7 +67,7 @@
     route.page === "environment" || route.page === "configure" || route.page === "launch" || route.page === "import"
       ? "apps"
       : route.page === "shell"
-        ? route.container ? "containers" : "nodes"
+        ? "containers"
         : route.page
   );
 
@@ -105,7 +105,9 @@
     if (parts[0] === "routes") return { page: "routes", tab: parts[1] || undefined };
     if (parts[0] === "registry") return { page: "registry", repo: parts.slice(1).join("/") || undefined };
     if (parts[0] === "docs") return { page: "docs", doc: parts[1] || "gateway", anchor: parts.slice(2).join("/") || undefined };
-    if (parts[0] === "shell" && parts[1]) return { page: "shell", server: parts[1], container: parts[2] || undefined };
+    if (parts[0] === "shell" && parts[1] && parts[2]) return { page: "shell", server: parts[1], container: parts[2] };
+    // #/shell/<node> was a root shell on the node, which is gone
+    if (parts[0] === "shell") return { page: "nodes" };
     const page = simplePages.find((p) => p === parts[0]);
     return { page: page ?? "apps" };
   }

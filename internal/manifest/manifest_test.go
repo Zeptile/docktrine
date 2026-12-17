@@ -218,3 +218,20 @@ environments:
 		t.Errorf("preview: %v", err)
 	}
 }
+
+func TestSpecRefusesWhatOnlyLooksLikeAPreviewOrAHostname(t *testing.T) {
+	spec := func(env string, preview bool, hosts ...string) error {
+		return (&Spec{App: "shop", Environment: env, Image: "nginx", Preview: preview, Port: 80, Hostnames: hosts}).Validate()
+	}
+	if err := spec("preview-x", true, "x.dev.example.com", "*.example.com", "localhost"); err != nil {
+		t.Error(err)
+	}
+	if spec("staging", true) == nil {
+		t.Error("staging passed for a preview, and would get its secrets")
+	}
+	for _, host := range []string{"a`) || Host(`other.example.com", "a b", "", "a.example.com/x", "a..b"} {
+		if spec("prod", false, host) == nil {
+			t.Errorf("hostname %q was accepted", host)
+		}
+	}
+}

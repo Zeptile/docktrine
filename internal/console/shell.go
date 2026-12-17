@@ -17,13 +17,12 @@ import (
 )
 
 const (
-	// LabelConsole marks the helper containers that hold node shells, on
-	// top of docktrine.role=helper, so leftovers can be found.
+	// LabelConsole marked the helper containers that held root shells on
+	// nodes, which releases up to v0.3 could open. Only SweepNodeShells
+	// still looks for it.
 	LabelConsole = "docktrine.console"
-	// LabelConsoleUser records who opened a node shell.
-	LabelConsoleUser = "docktrine.console.user"
 	// LabelConsoleInstance is the fingerprint of the Docktrine installation
-	// that started a helper, so it can clean up after itself.
+	// that started a helper.
 	LabelConsoleInstance = "docktrine.console.instance"
 
 	// Docker's default detach keys are ctrl-p ctrl-q, which would swallow
@@ -52,8 +51,7 @@ type Shell interface {
 	Close() error
 }
 
-// session is a Shell over a hijacked Docker attach stream. The container
-// and node shells differ only in how they resize, wait and kill.
+// session is a Shell over a hijacked Docker attach stream.
 type session struct {
 	hijack  types.HijackedResponse
 	scanner markerScanner
@@ -219,119 +217,12 @@ func killExec(cli *client.Client, containerID, execID string, marker *Marker) {
 	cli.ContainerExecStart(ctx, kill.ID, container.ExecStartOptions{Detach: true})
 }
 
-// OpenNode starts a root shell on the node itself, from a privileged
-// helper container in the host's PID namespace that enters the namespaces
-// of PID 1. It works over any Docker transport, SSH included. labels are
-// added to the helper, which is removed when the session closes.
-func OpenNode(ctx context.Context, cli *client.Client, cols, rows uint, labels map[string]string) (Shell, error) {
-	if err := deploy.EnsureHelperImage(ctx, cli); err != nil {
-		return nil, err
-	}
-
-	all := map[string]string{deploy.LabelRole: "helper", LabelConsole: "node"}
-	for k, v := range labels {
-		all[k] = v
-	}
-	// Docker set HOSTNAME to the helper's id; unset, bash reads the host's
-	script := `cd "$HOME" 2>/dev/null; unset HOSTNAME; ` + wrapperScript("-l")
-	created, err := cli.ContainerCreate(ctx,
-		&container.Config{
-			Image:     deploy.HelperImage,
-			Cmd:       []string{"nsenter", "-t", "1", "-m", "-u", "-i", "-n", "-p", "--", "sh", "-c", script},
-			Env:       []string{term, "HOME=/root", "USER=root", "LOGNAME=root"},
-			Tty:       true,
-			OpenStdin: true,
-			// Stdin closes when the attach does, so the shell ends even if
-			// the API dies without removing the helper
-			StdinOnce:    true,
-			AttachStdin:  true,
-			AttachStdout: true,
-			AttachStderr: true,
-			Labels:       all,
-		},
-		&container.HostConfig{
-			Privileged:  true,
-			PidMode:     "host",
-			NetworkMode: "none",
-			AutoRemove:  true,
-			ConsoleSize: [2]uint{rows, cols},
-		},
-		nil, nil, "")
-	if err != nil {
-		return nil, fmt.Errorf("creating the helper container: %w", err)
-	}
-	remove := func() {
-		ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-		defer cancel()
-		// Errors are expected when AutoRemove got there first; anything
-		// that really failed is left for Sweep
-		cli.ContainerRemove(ctx, created.ID, container.RemoveOptions{Force: true})
-	}
-
-	hijack, err := cli.ContainerAttach(ctx, created.ID, container.AttachOptions{
-		Stream: true, Stdin: true, Stdout: true, Stderr: true, DetachKeys: detachKeys,
-	})
-	if err != nil {
-		remove()
-		return nil, fmt.Errorf("attaching to the helper container: %w", err)
-	}
-	// Registered before the start, so a shell that exits at once is seen
-	waitCtx, cancelWait := context.WithCancel(context.Background())
-	waitC, errC := cli.ContainerWait(waitCtx, created.ID, container.WaitConditionNextExit)
-	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
-		cancelWait()
-		hijack.Close()
-		remove()
-		return nil, fmt.Errorf("starting the helper container: %w", err)
-	}
-
-	s := &session{hijack: hijack}
-	s.resize = func(ctx context.Context, cols, rows uint) error {
-		return cli.ContainerResize(ctx, created.ID, container.ResizeOptions{Width: cols, Height: rows})
-	}
-	s.wait = func() (int, error) {
-		select {
-		case res := <-waitC:
-			if res.Error != nil {
-				return -1, errors.New(res.Error.Message)
-			}
-			return int(res.StatusCode), nil
-		case err := <-errC:
-			return -1, err
-		case <-time.After(15 * time.Second):
-			return -1, fmt.Errorf("the shell's output ended but it is still running")
-		}
-	}
-	s.kill = func(*Marker) {
-		cancelWait()
-		remove()
-	}
-	return s, nil
-}
-
-// Owner says whose node shell helpers a sweep may remove early: those of
-// this installation (by its fingerprint) created before this API started.
-// An API has no sessions from before its start, so those were left behind
-// by an earlier run that died. Any helper older than a session can last is
-// left behind too, whoever made it.
-type Owner struct {
-	Instance string
-	Started  time.Time
-}
-
-// Leftover reports whether a helper with these labels, created at created,
-// can't belong to a live session.
-func (o Owner) Leftover(labels map[string]string, created, now time.Time) bool {
-	if created.Before(now.Add(-DefaultMaxDuration)) {
-		return true
-	}
-	return o.Instance != "" && labels[LabelConsoleInstance] == o.Instance && created.Before(o.Started)
-}
-
-// Sweep removes the node shell helpers on a node that were left behind.
-// Helpers normally go with their session, and with their input if the API
-// dies, but a shell busy running something outlives its input.
-func Sweep(ctx context.Context, cli *client.Client, owner Owner) (int, error) {
+// SweepNodeShells removes what's left of the root shells older releases
+// opened on nodes: privileged helper containers, labelled LabelConsole.
+// Nothing makes them any more, so this installation's (by its fingerprint)
+// are all leftovers, and so is any older than a session could last, whoever
+// made it.
+func SweepNodeShells(ctx context.Context, cli *client.Client, instance string) (int, error) {
 	list, err := cli.ContainerList(ctx, container.ListOptions{
 		All: true,
 		Filters: filters.NewArgs(
@@ -345,7 +236,7 @@ func Sweep(ctx context.Context, cli *client.Client, owner Owner) (int, error) {
 	removed := 0
 	now := time.Now()
 	for _, c := range list {
-		if !owner.Leftover(c.Labels, time.Unix(c.Created, 0), now) {
+		if !leftover(instance, c.Labels, time.Unix(c.Created, 0), now) {
 			continue
 		}
 		if err := cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true}); err == nil {
@@ -353,6 +244,13 @@ func Sweep(ctx context.Context, cli *client.Client, owner Owner) (int, error) {
 		}
 	}
 	return removed, nil
+}
+
+func leftover(instance string, labels map[string]string, created, now time.Time) bool {
+	if created.Before(now.Add(-DefaultMaxDuration)) {
+		return true
+	}
+	return instance != "" && labels[LabelConsoleInstance] == instance
 }
 
 func trimSlash(name string) string {

@@ -254,7 +254,8 @@ func frame(s string) []byte {
 func fakeCLI(t *testing.T) string {
 	dir := t.TempDir()
 	calls := filepath.Join(dir, "calls")
-	script := "#!/bin/sh\necho \"$*\" >> " + calls + "\n"
+	// `compose config` has to answer with a stack
+	script := "#!/bin/sh\necho \"$*\" >> " + calls + "\ncase \"$*\" in *' config '*) echo '{\"services\":{}}' ;; esac\n"
 	if err := os.WriteFile(filepath.Join(dir, "docker"), []byte(script), 0755); err != nil {
 		t.Fatal(err)
 	}

@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { api, type AppSummary, type Preset, type Server } from "$lib/api";
+  import { api, type AppSummary, type Preset } from "$lib/api";
   import { can, canEverywhere } from "$lib/session";
   import StatusBadge from "./ui/StatusBadge.svelte";
   import { Search } from "lucide-svelte";
@@ -13,7 +13,6 @@
   let selected = $state(0);
   let envs = $state<AppSummary[]>([]);
   let catalog = $state<Preset[]>([]);
-  let servers = $state<Server[]>([]);
 
   interface Item {
     href: string;
@@ -57,13 +56,9 @@
     });
     // Known apps only when asked for, like "launch" or "sentry"
     const known = q ? catalog.map((p) => ({ href: `#/launch/${p.id}`, label: `Launch ${p.name}`, hint: "Known app" })) : [];
-    // A root shell on each node, for admins who ask for one
-    const shells = q && $can("servers.shell")
-      ? servers.filter((s) => $can("servers.shell", { server: s.name })).map((s) => ({ href: `#/shell/${encodeURIComponent(s.name)}`, label: `Shell on ${s.name}`, hint: "Node" }))
-      : [];
     // Each guide, when asked for, like "manifest" or "backups"
     const guides = q ? GUIDES.map((g) => ({ href: `#/docs/${g.slug}`, label: g.title, hint: "Guide", words: g.blurb })) : [];
-    const all: (Item & { words?: string })[] = [...envItems, ...pages, ...known, ...shells, ...guides];
+    const all: (Item & { words?: string })[] = [...envItems, ...pages, ...known, ...guides];
     if (!q) return all;
     const words = q.split(/\s+/);
     return all.filter((i) => words.every((w) => `${i.label} ${i.words ?? ""}`.toLowerCase().includes(w)));
@@ -76,7 +71,6 @@
       dialog.showModal();
       api.apps.list().then((list) => (envs = list), () => {});
       if ($can("apps.deploy") && !catalog.length) api.launch.catalog().then((list) => (catalog = list), () => {});
-      if ($can("servers.shell")) api.servers.list().then((list) => (servers = list), () => {});
     }
     if (!open && dialog.open) dialog.close();
   });
