@@ -21,7 +21,7 @@
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import Toaster from "./lib/components/ui/Toaster.svelte";
   import { me, canEverywhere, loadMe } from "./lib/session";
-  import { onMount } from "svelte";
+  import { onMount, tick } from "svelte";
   import { get } from "svelte/store";
 
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
@@ -110,14 +110,33 @@
     return { page: page ?? "apps" };
   }
 
+  // What's on screen, leaving out tabs, drawers and headings within it
+  function screen(r: Route): string {
+    const { tab, item, anchor, ...rest } = r as Route & { tab?: string; item?: string; anchor?: string };
+    return JSON.stringify(rest);
+  }
+
+  // The top bar is in reach however far down you are, so another page has to
+  // start at its top. Back and Forward keep the browser's scroll position:
+  // their history entries were marked on the first visit.
+  async function onHashChange() {
+    const before = screen(route);
+    route = parse(location.hash);
+    const visited = history.state?.visited;
+    if (!visited) history.replaceState({ visited: true }, "");
+    if (visited || screen(route) === before) return;
+    await tick();
+    window.scrollTo(0, 0);
+  }
+
   onMount(() => {
+    history.replaceState({ visited: true }, "");
     loadMe().finally(() => {
       checked = true;
       // Admins land on the dashboard
       if (location.hash.replace(/^#\/?/, "") === "" && get(canEverywhere)("dashboard.view")) route = { page: "dashboard" };
     });
     const onUnauthorized = () => me.set(null);
-    const onHashChange = () => (route = parse(location.hash));
     const onKey = (e: KeyboardEvent) => {
       // In a terminal, Ctrl+K belongs to the shell (kill to end of line)
       const inTerminal = e.target instanceof Element && e.target.closest(".xterm");

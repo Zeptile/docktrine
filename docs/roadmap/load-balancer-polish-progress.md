@@ -33,7 +33,7 @@ changed, decisions it made, traps it hit.
 
 ## Steps
 
-- [ ] **1. A cleaner, sticky header.** The bar has eight text links plus
+- [x] **1. A cleaner, sticky header.** The bar has eight text links plus
   search, docs, theme, account and sign out. Make it calm without hiding
   anything that's used often.
   - Pages become icons from `$lib/nav`, in group order with a thin gap
@@ -54,6 +54,29 @@ changed, decisions it made, traps it hit.
     page's height, drawers, dialogs and Go to.
   - Start: `web/src/lib/components/Header.svelte`, `web/src/lib/nav.ts`,
     `web/src/App.svelte`.
+
+  Notes:
+  - `Header.svelte` is rewritten: no width measuring, no More menu. With more
+    than 8 pages, the name beside the logo is hidden from 768 to 1023 px and
+    the icons sit closer; 12 pages then leave about 59 px spare at 768 px.
+  - **Anything else that sticks** goes below the bar: use `var(--header)`
+    (68 px, in `app.css`) for its `top`. `scroll-padding-top` on `html` keeps
+    link targets and focus clear of the bar, so headings need no
+    `scroll-margin-top`. The bar is `z-30`; keep page content below that.
+  - Another page now opens at its top (`onHashChange` in `App.svelte`), since
+    the bar can be used from far down. Tabs, drawers and headings in the same
+    page don't scroll. A new kind of sub-address (step 4's `#/routes/<id>`)
+    counts as another page unless its field is left out in `screen()`.
+    Visited history entries are marked in `history.state`: pass
+    `history.state` to `replaceState`, not `null`.
+  - Docs and Account aren't in the bar, so the avatar gets a ring there.
+  - Fixed on the way: People and Launch scrolled sideways at 375 px, and the
+    shell page was 32 px taller than a 1280 x 800 window.
+  - Not done: Back to a guide still starts at its top, as before. The
+    screenshots in `docs/assets/screenshots` show the old header.
+  - Testing: run the API with `CONFIG_PATH`, `PORT` and
+    `DOCKTRINE_LOCAL_NODE=false`. With no nodes, `/api/containers` answers
+    404, which shows up as a console error; it isn't a UI bug.
 
 - [ ] **2. Live health and traffic from the load balancer.** The data that
   steps 4 to 6 draw. The design promises traffic, errors and latency per

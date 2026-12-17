@@ -800,7 +800,7 @@
                     <span class="hidden sm:block text-[13px] text-muted-foreground mt-1 flex-1">{p.description}</span>
                     {#if needs}
                       <span class="flex items-start gap-1.5 text-[12px] text-muted-foreground mt-2 sm:mt-3">
-                        <MemoryStick class="w-3.5 h-3.5 mt-px shrink-0" />{needs}
+                        <MemoryStick class="w-3.5 h-3.5 mt-px shrink-0" /><span class="min-w-0 break-words">{needs}</span>
                       </span>
                     {/if}
                   </button>
@@ -1272,7 +1272,7 @@
     </div>
 
     <!-- What will happen, and the button that makes it happen -->
-    <aside class="lg:sticky lg:top-6 riveted px-6 py-6">
+    <aside class="lg:sticky lg:top-[calc(var(--header)+1.5rem)] riveted px-6 py-6">
       <h2 class="section-title">{editing ? "Deploy the changes" : "Ready to launch"}</h2>
       <dl class="mt-4 space-y-3 text-sm">
         <div>
