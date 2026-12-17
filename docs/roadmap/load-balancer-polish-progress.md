@@ -1,0 +1,233 @@
+# Load balancer polish: progress
+
+<!-- claude-steps: milestone=lb-polish -->
+
+Follow-ups to [milestone 1](load-balancer.md), one pull request per step, in
+order. Each step is done by one session, which ticks its box in its own pull
+request and leaves short handoff notes under it for the next one: what
+changed, decisions it made, traps it hit.
+
+## For every step
+
+- **Keep the look.** Reuse `web/src/app.css` (iron, brass, `riveted`,
+  `section-title`, `terminal`), `components/ui`, lucide icons and the
+  dashboard's chart components. No new UI or chart library without a reason
+  written in the notes. Light and dark themes, phones (375 px) to wide
+  screens, keyboard and screen readers.
+- **Test the experience, not only the state.** Drive UI work in a real
+  browser with Playwright, against a local API with enough made-up data to
+  be realistic (for Routes: none, 5 and 200 routes, and long names). Look at
+  the screenshots, in both themes and at 375, 768, 1280 and 1920 px. No
+  console errors, no sideways page scroll.
+- **`docktrine.yaml` stays the source of truth for apps.** A change made in
+  the UI applies now; the next deploy goes back to what the file says, as
+  `docktrine scale` does today. The UI says so.
+- **Upgrades change no behaviour** for installs that use none of the new
+  features.
+- Before the pull request: `go vet ./... && go test ./...`,
+  `npm run build` in `web/`, and the docs the step touches. API changes also
+  get their CLI and MCP counterparts where one already exists, and their
+  permission and audit entries.
+- A security review is being fixed on another branch. Don't fix its findings
+  here; keep changes in `cmd/api` small so the two merge easily.
+
+## Steps
+
+- [ ] **1. A cleaner, sticky header.** The bar has eight text links plus
+  search, docs, theme, account and sign out. Make it calm without hiding
+  anything that's used often.
+  - Pages become icons from `$lib/nav`, in group order with a thin gap
+    between groups. The current page shows its icon and label on the brass
+    fill; the others show their label in a tooltip, at once on hover and on
+    keyboard focus, and always have an accessible name.
+  - On the right, only search (⌘K) and the avatar. The avatar opens a menu:
+    name and role, Account, Docs, theme (system, light, dark) and Sign out.
+    Escape and clicking outside close it, arrow keys move in it, and focus
+    returns to the avatar.
+  - Drop the width measuring and the More menu if icons make them
+    unnecessary. There has to be room for the pages the roadmap adds
+    (Databases, Storage, Sites, Jobs): try it with 12 items at 768 px.
+  - Phones keep their full-screen menu, matched to the new look.
+  - The header and its brass trim stick to the top on every page. Check what
+    that can cover: docs headings reached by a link, anything else that's
+    sticky, focus scrolled under the bar, dashboard dragging, the shell
+    page's height, drawers, dialogs and Go to.
+  - Start: `web/src/lib/components/Header.svelte`, `web/src/lib/nav.ts`,
+    `web/src/App.svelte`.
+
+- [ ] **2. Live health and traffic from the load balancer.** The data that
+  steps 4 to 6 draw. The design promises traffic, errors and latency per
+  route, and a health dot per backend; neither is there yet.
+  - **Health:** every enabled route's backends with their state in the
+    gateway (healthy, unhealthy, draining, unknown), requests in flight,
+    node, replica and whether it takes traffic now. This covers apps'
+    replicas and custom routes with several backends. Never show "healthy"
+    for something nobody checks: that's "not checked".
+  - **Traffic:** requests, errors by class (4xx, 5xx) and latency (p50, p95)
+    per route. Caddy's own metrics, read over the admin socket, are the
+    first choice. Mind the number of series: only hostnames that have a
+    route. Counters go back to zero when Caddy restarts.
+  - **TCP and UDP:** whatever caddy-l4 can really tell. If it's nothing, the
+    API says "not measured" instead of 0.
+  - **History:** kept like the dashboard's samples
+    (`internal/database/metrics.go`), 30 days, with the same pruning.
+  - **API:** one call for the state of all routes, light enough to poll
+    every few seconds, and one for a route's history. A viewer sees only the
+    routes they can see today. Document both in `docs/routes.md`.
+  - Turning metrics on changes the rendered config: update the golden files,
+    check that a load still drops nothing, and compare throughput before and
+    after with `lb/bench`. Put the numbers in the notes. If it costs more
+    than about 5%, say so and make it a setting.
+  - Update the design document where the result differs from it.
+  - Start: `internal/lb/render.go`, `internal/lb/gateway/upstreams.go`,
+    `internal/lb/gateway/health.go`, `lb/docktrine/module.go`,
+    `cmd/api/handlers/routes.go`, `cmd/api/handlers/dashboard.go`.
+
+- [ ] **3. Load balancing settings for apps' routes.** Today only custom
+  routes can be changed on the Routes page; an app's balancing comes from
+  `docktrine.yaml` alone, and its replicas are scaled on its own page. This
+  step is the backend and API; step 4 is the UI.
+  - For an app's HTTP route, set `balance`, `sticky`, `retries`, `health`,
+    `drain` and `max_requests` without a deploy, with the same validation as
+    the manifest and a dry run. Add `max_requests` to the manifest if it
+    isn't there, so everything that can be set can also be kept.
+  - Nodes and replica count go through the existing scale operation: don't
+    make a second way to do it.
+  - The next deploy goes back to the file. The API returns what differs from
+    the last deployed manifest, and the YAML to paste to keep it.
+  - A rollback, a scale, a replaced replica and a Docktrine restart must not
+    lose or half-apply a change. Test each.
+  - **Backup backends** for custom HTTP and TCP routes: backends that only
+    get traffic when no main one is healthy. `balance: first` gives plain
+    failover by order; check first whether it, or a small policy in
+    `lb/docktrine`, can do "balance over these, else those". If it needs
+    more than that, write down what and leave it out.
+  - Permission: deploy on the environment for an app's route,
+    `routes.manage` for the others. Audited with before and after.
+  - CLI and MCP (`routes`, `set_route`) get the same.
+  - Start: `internal/lb/policy.go`, `internal/lb/generated.go`,
+    `internal/manifest`, `cmd/api/handlers/routes.go`, and "Policies" and
+    "Surfaces for replicas" in [load-balancer.md](load-balancer.md).
+
+- [ ] **4. A Routes page that scales.** One long page holds the routes,
+  certificates, ports and history in plain tables, with no search or paging.
+  - Split it into tabs with their own addresses: **Routes**,
+    **Certificates**, **History** and **Settings** (ports apps may take,
+    certificate authority, DNS provider). The load balancer's state stays a
+    compact line on top, and grows only when something is wrong.
+  - The route list: search over names, hostnames, backends and ports;
+    filters for source, kind and state; problems first. Compact rows with
+    health, traffic with a sparkline, balancing and certificate. Page it or
+    render it as it scrolls, whichever feels better with 200 routes. Keep the
+    search, filters and page in the address, so Back works.
+  - A route opens its own view (`#/routes/<id>`) with its backends and their
+    health, traffic over time, TLS, and its settings. Step 5 puts the
+    diagram there.
+  - **Load balancing is edited there**, as a clear section instead of a
+    corner of a long form: replicas and nodes (apps), backends with weights
+    and main or backup (custom routes), balancing policy with a line on what
+    each does, sticky sessions, health checks, retries. Show a dry run before
+    saving. For apps, say that the next deploy goes back to the file, and
+    offer the YAML to copy.
+  - When replicas can't be used, say why in the API's words.
+  - History has paging too. Split `Routes.svelte` (over 1,000 lines) into
+    components under `components/routes/`.
+  - Keep what's there working: test a URL, migrate from NPM, revert and
+    resume, certificate upload, TCP and UDP routes, and people without
+    `routes.manage`.
+
+- [ ] **5. The traffic diagram.** A live picture of where requests go.
+  - **One route** (its view from step 4): visitor → gateway (TLS, port) →
+    route (rules, policy) → replicas or backends, grouped by node, → app.
+    Health by colour and by icon or text, the share of traffic by line
+    weight, standby and backup backends dashed, and draining, lost and
+    asleep replicas told apart. When one fails, the picture shows traffic
+    going to the others.
+  - **All routes** (the top of the Routes tab, can be folded away): the
+    gateway, routes and nodes. It has to stay readable with 200 routes:
+    group the quiet ones, put the busy and broken ones first, and follow the
+    list's search and filters. Picking something highlights its path and
+    opens it.
+  - Movement along the lines follows measured traffic; with no traffic it
+    stands still, and with `prefers-reduced-motion` nothing moves. Routes
+    that aren't measured say so.
+  - Plain SVG and Svelte with a small layout function that has tests of its
+    own. On phones it stacks top to bottom. The same facts are available as
+    text to screen readers.
+  - Updates keep their place: nothing jumps or flickers between polls.
+    Polling stops while the tab is hidden.
+  - Test with made-up states for each case above, then for real with
+    `lb/bench/failover.sh up`: kill a replica's node under load and watch the
+    diagram follow. `down` when finished.
+
+- [ ] **6. Load balancer cards on the dashboard.** In the draggable grid,
+  looking like the cards already there.
+  - **Traffic:** requests over 24 hours with errors marked, the error rate
+    and p95, and the busiest routes.
+  - **Load balancer:** live, paused, reverted or safe mode, whether it runs
+    what the routes say, backends healthy out of all, routes short of
+    replicas, and the next certificate to expire. Each links to its place on
+    the Routes page.
+  - Failing backends and high error rates also count for the "Needs
+    attention" list and the headline, without repeating what the alerts
+    already say. A few errors on a quiet route are not a problem: pick a
+    minimum and document it.
+  - Hidden when the load balancer is off, as the Registry card is. With no
+    traffic yet, say that instead of drawing an empty chart.
+  - Saved layouts keep their order: new cards go in without moving or
+    covering the others. Test with a layout saved before this step, plus
+    dragging, resizing and reset.
+  - Update `docs/dashboard.md`.
+  - Start: `web/src/lib/components/Dashboard.svelte`,
+    `web/src/lib/components/dashboard/`, `cmd/api/handlers/dashboard.go`.
+
+- [ ] **7. `docktrine login`.** No more environment variables in shell files.
+  - `docktrine login [url]` asks for an API key without showing it (with a
+    link to the Account page), checks it against the server, and saves it in
+    the user's config directory, readable only by them. `--key-stdin` for
+    scripts; never a key as an argument. `logout` removes it, and `whoami`
+    shows the server, the account and where the settings came from.
+  - Order: flags, then `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY`, then the
+    saved login. Existing setups and CI keep working as they are.
+  - **A saved key only ever goes to the server it was saved for.** With
+    another URL from a flag or the environment, it isn't used. Test this.
+  - Several servers: logging in to another one keeps the first; a command
+    switches between them and lists them.
+  - Errors say what to do: not logged in, key refused or revoked, server
+    unreachable. They name `docktrine login` instead of the variables.
+  - `version`, `update`, `init` and the registry login use it too.
+  - Docs: README, `docs/cli.md`, the Account page, `site/`, and the
+    Docktrine skill if it's in this repository.
+  - Tests run with a temporary `HOME` and both variables unset, so they never
+    read or use a real login.
+  - Start: `cmd/cli/commands/root.go`, `client.go`, `version.go`, `update.go`.
+
+- [ ] **8. One-command install, Git Bash included.** After it, `docktrine`
+  works in a new terminal with nothing edited by hand.
+  - **macOS and Linux:** when the directory isn't on `PATH`, add it to the
+    right file for bash, zsh or fish, once, between markers, and say which
+    file changed. `DOCKTRINE_NO_MODIFY_PATH=1` turns that off.
+  - **All installers** end by offering `docktrine login` for this server,
+    when there's a terminal to ask on (piped into `sh`, that's `/dev/tty`).
+    Without one, print the command.
+  - **Git Bash:** `curl -fsSL <server>/cli.sh | sh` works there instead of
+    sending people to PowerShell. It installs the Windows build to the same
+    place as `cli.ps1` and adds the same user `PATH` entry, so PowerShell,
+    cmd and Git Bash share one install. Say to open a new window, and print
+    the line that makes it work in this one.
+  - **The CLI in Git Bash:** a hidden prompt may not work, because mintty
+    isn't always a Windows console. Git Bash also rewrites arguments that
+    look like paths (`--health /healthz` can arrive as
+    `C:/Program Files/Git/healthz`): find every flag and argument this
+    touches, and undo it or explain it. Also check colours, Ctrl-C in
+    `logs -f`, `update` replacing a running `.exe`, and ARM64 detection.
+  - **Uninstalling** is written down: the binary, the `PATH` entry, the saved
+    login.
+  - There's no Windows machine here: add a CI job on `windows-latest` that
+    runs both installers, from Git Bash and from PowerShell, against a local
+    server, then uses the CLI from each. On Linux, test bash, zsh, fish and
+    plain `sh` in containers, and running the installer twice.
+  - The Account page shows the command for PowerShell and Git Bash. Update
+    README and `docs/cli.md`.
+  - Start: `scripts/install-cli.sh`, `scripts/install-cli.ps1`,
+    `cmd/api/handlers/cli.go` and its tests, `.github/workflows/ci.yml`.
