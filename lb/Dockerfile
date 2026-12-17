@@ -9,11 +9,15 @@
 
 # Pinned versions. caddy-l4 sets the minimum Go version.
 ARG GO_VERSION=1.27.5
-ARG ALPINE_VERSION=3.22
+ARG ALPINE_VERSION=3.25
 ARG XCADDY_VERSION=v0.4.7
 ARG CADDY_VERSION=v2.11.9
 ARG CADDY_L4_VERSION=v0.1.3
 ARG CADDY_CLOUDFLARE_VERSION=v0.2.4
+# Newer than the ones Caddy ${CADDY_VERSION} asks for, for their security
+# fixes; drop them once a Caddy release has these or later
+ARG X_NET_VERSION=v0.65.0
+ARG COMPRESS_VERSION=v1.20.5
 
 FROM --platform=$BUILDPLATFORM golang:${GO_VERSION}-alpine AS builder
 
@@ -21,6 +25,8 @@ ARG XCADDY_VERSION
 ARG CADDY_VERSION
 ARG CADDY_L4_VERSION
 ARG CADDY_CLOUDFLARE_VERSION
+ARG X_NET_VERSION
+ARG COMPRESS_VERSION
 ARG TARGETOS
 ARG TARGETARCH
 
@@ -39,6 +45,8 @@ RUN GOOS=$TARGETOS GOARCH=$TARGETARCH CGO_ENABLED=0 \
       --with github.com/mholt/caddy-l4@${CADDY_L4_VERSION} \
       --with github.com/caddy-dns/cloudflare@${CADDY_CLOUDFLARE_VERSION} \
       --with github.com/Zeptile/docktrine/lb/docktrine=/build/docktrine \
+      --replace golang.org/x/net=golang.org/x/net@${X_NET_VERSION} \
+      --replace github.com/klauspost/compress=github.com/klauspost/compress@${COMPRESS_VERSION} \
  && mkdir -p /out/run/docktrine-lb /out/data
 
 FROM alpine:${ALPINE_VERSION}

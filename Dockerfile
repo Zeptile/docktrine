@@ -4,7 +4,7 @@
 # The UI is platform independent, so it builds natively; the API uses cgo
 # (SQLite) and builds for the target platform.
 
-FROM --platform=$BUILDPLATFORM node:22-alpine AS web-builder
+FROM --platform=$BUILDPLATFORM node:24-alpine AS web-builder
 
 WORKDIR /web
 
@@ -19,7 +19,7 @@ RUN npm run build
 # The CLI the server hands out (/cli.sh, `docktrine update`), from the same
 # source and version as the API. It has no cgo, so it cross-compiles
 # natively instead of under emulation.
-FROM --platform=$BUILDPLATFORM golang:1.23-alpine AS cli-builder
+FROM --platform=$BUILDPLATFORM golang:1.27.5-alpine AS cli-builder
 
 WORKDIR /app
 
@@ -41,9 +41,9 @@ RUN for target in darwin/arm64 darwin/amd64 linux/amd64 linux/arm64 windows/amd6
             -o /cli/docktrine-$os-$arch$ext ./cmd/cli || exit 1; \
     done
 
-FROM golang:1.23-alpine AS builder
+FROM golang:1.27.5-alpine3.25 AS builder
 
-RUN apk add --no-cache gcc musl-dev sqlite-dev
+RUN apk add --no-cache gcc musl-dev
 
 WORKDIR /app
 
@@ -52,7 +52,7 @@ COPY go.mod go.sum ./
 RUN go mod download
 
 # Same swag version as go.mod, so generated docs match the runtime
-RUN go install github.com/swaggo/swag/cmd/swag@v1.16.4
+RUN go install github.com/swaggo/swag/cmd/swag@v1.16.6
 
 COPY . .
 
@@ -69,7 +69,7 @@ RUN CGO_ENABLED=1 GOOS=linux go build -trimpath \
     -o /docktrine-api ./cmd/api
 
 # Same Alpine release as the builder, so the cgo binary's musl matches
-FROM alpine:3.22
+FROM alpine:3.25
 
 ARG VERSION=dev
 LABEL org.opencontainers.image.source="https://github.com/Zeptile/docktrine" \
@@ -80,8 +80,8 @@ LABEL org.opencontainers.image.source="https://github.com/Zeptile/docktrine" \
 # git: compose stacks launched from a Git repository
 # tini: the API would otherwise be PID 1 and never reap the ssh and docker
 #   processes it starts once they exit
-RUN apk add --no-cache \
-    sqlite-libs \
+# upgrade: the base image lags behind Alpine's own security fixes
+RUN apk upgrade --no-cache && apk add --no-cache \
     ca-certificates \
     docker-cli \
     docker-cli-compose \

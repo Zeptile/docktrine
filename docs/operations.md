@@ -6,7 +6,9 @@
   such as `dev` and `prod`, each on one node. Every deploy is recorded, so
   any earlier one can be redeployed.
 - **Nodes.** Docktrine reaches each node's Docker over SSH
-  (`ssh://user@host`), or `unix://`/`tcp://`. No agent, no exposed Docker port.
+  (`ssh://user@host`), or `unix://`. No agent, no exposed
+  Docker port: `tcp://` has no password, so it is refused for anything but
+  this machine, and a node whose Docker answers on the network gets a warning.
 - **One ingress per node.** A Traefik container on each node routes by
   hostname to app containers. The gateway's Nginx Proxy Manager forwards
   every hostname to that one port, so a new app never needs a new tunnel.
@@ -79,15 +81,11 @@ it rolls back or downgrades.
 
 ## Shells
 
-The UI opens terminals in containers and on nodes:
+The UI opens terminals in containers, from an environment's **Shell** tab
+or the terminal icon under Containers. Bash if there is one, else sh. It
+needs `containers.shell`, and `apps.deploy_host` too for a container that
+reaches the node itself. There is no shell on the nodes themselves: use SSH.
 
-- **In a container**: from an environment's **Shell** tab, or the terminal
-  icon under Containers. Bash if there is one, else sh. Needs
-  `containers.shell`.
-- **On a node**: **Shell** on the node's page, a root shell on the host
-  through a short-lived helper container. Needs `servers.shell`.
-
-Shells close after 30 minutes idle or 12 hours in all, and helpers are
-cleaned up. Each shell is in the [audit log](access.md#audit-log) with who,
+Shells close after 30 minutes idle or 12 hours in all. Each shell is in the [audit log](access.md#audit-log) with who,
 where and how long, but not what was typed. Behind a reverse proxy, allow
 WebSocket upgrades and keep the `Host` header.

@@ -106,6 +106,8 @@ export interface ServerHealth {
   containers_running?: number;
   images?: number;
   ingress?: string;
+  // Docker saying its API is open to the network
+  warnings?: string[];
 }
 
 export type DeploymentStatus = "pending" | "running" | "succeeded" | "failed";
@@ -1140,9 +1142,9 @@ export interface RegistryGCResult {
 // Built-in roles; admins can also make custom ones
 export type Role = string;
 export type Permission =
-  | "apps.view" | "apps.deploy" | "apps.destroy" | "secrets.write" | "backups.manage"
+  | "apps.view" | "apps.deploy" | "apps.deploy_host" | "apps.destroy" | "secrets.write" | "backups.manage"
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
-  | "servers.view" | "servers.manage" | "servers.shell"
+  | "servers.view" | "servers.manage"
   | "registry.pull" | "registry.push" | "registry.delete"
   | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "docktrine.update"
   | "routes.manage" | "network.route" | "network.view" | "network.manage";
@@ -1374,8 +1376,8 @@ function headers(): Record<string, string> {
   return h;
 }
 
-// Where a shell opens: in a container, or on the node itself (admins only)
-export type ShellTarget = { kind: "container"; server: string; id: string } | { kind: "node"; server: string };
+// Where a shell opens: in a container
+export type ShellTarget = { server: string; id: string };
 
 // Status messages from a shell socket; terminal bytes arrive as binary
 export type ShellMessage =
@@ -1386,7 +1388,6 @@ export type ShellMessage =
 
 function shellPath(target: ShellTarget, size: { cols: number; rows: number }) {
   const q = new URLSearchParams({ cols: String(size.cols), rows: String(size.rows) });
-  if (target.kind === "node") return `${API_BASE}/nodes/${enc(target.server)}/shell?${q}`;
   q.set("server", target.server);
   return `${API_BASE}/containers/${enc(target.id)}/shell?${q}`;
 }

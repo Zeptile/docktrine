@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes) need routes.manage, and the WireGuard\nnetwork's (network-member, network-hub) network.view.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes) need routes.manage, and the WireGuard\nnetwork's (network-member, network-hub) network.view. Replicas'\n(replica-down, replicas-short, replica-replace-failed) are shown\nto whoever sees the environment.",
                 "produces": [
                     "application/json"
                 ],
@@ -387,6 +387,57 @@ const docTemplate = `{
                         "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/database.Deployment"
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/scale": {
+            "post": {
+                "description": "Redeploy the current deployment with replicas replicas, one per node, rolling one at a time. nodes pins them (the rest are scheduled). With dry_run=true, only lists where the replicas would go and which stop.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Scale an environment's replicas",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only schedule",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.ScaleResult"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.ScaleResult"
                         }
                     }
                 }
@@ -885,7 +936,7 @@ const docTemplate = `{
         },
         "/containers/create": {
             "post": {
-                "description": "Create a new Docker container",
+                "description": "Create a new Docker container. Volumes need apps.deploy_host on the node.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1165,7 +1216,7 @@ const docTemplate = `{
         },
         "/containers/{id}/shell": {
             "get": {
-                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container.",
+                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself.",
                 "tags": [
                     "containers"
                 ],
@@ -2701,6 +2752,51 @@ const docTemplate = `{
                 }
             }
         },
+        "/nodes/{name}/labels": {
+            "put": {
+                "description": "Labels place replicas: an environment's placement.labels only schedules onto nodes that have them. Give labels to replace them all, or set and remove to change some. With dry_run, nothing changes.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Set a node's labels",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    },
+                    {
+                        "description": "Labels",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.labelsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/nodes/{name}/prune": {
             "post": {
                 "description": "Remove dangling images, and with all=true every image not used by a container",
@@ -2729,45 +2825,6 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "OK",
-                        "schema": {}
-                    }
-                }
-            }
-        },
-        "/nodes/{name}/shell": {
-            "get": {
-                "description": "WebSocket, with the same messages as a container shell. Runs in a privileged helper container that enters the host's namespaces, removed when the socket closes. Needs servers.shell on the node.",
-                "tags": [
-                    "nodes"
-                ],
-                "summary": "Open a root shell on a node",
-                "parameters": [
-                    {
-                        "type": "string",
-                        "description": "Node name",
-                        "name": "name",
-                        "in": "path",
-                        "required": true
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Terminal columns",
-                        "name": "cols",
-                        "in": "query"
-                    },
-                    {
-                        "type": "integer",
-                        "description": "Terminal rows",
-                        "name": "rows",
-                        "in": "query"
-                    }
-                ],
-                "responses": {
-                    "101": {
-                        "description": "Switching Protocols"
-                    },
-                    "403": {
-                        "description": "Forbidden",
                         "schema": {}
                     }
                 }
@@ -3131,6 +3188,7 @@ const docTemplate = `{
         },
         "/routes/test": {
             "post": {
+                "description": "An http(s) URL, or tcp://host:port and udp://:port for tcp\nand udp routes (sni: the TLS server name, when the host is\nan address); those reply with a deploy.PortTestResult.\nWith connect (tcp), Docktrine also dials the backends and\ndoes the TLS handshake through the gateway's port.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3915,7 +3973,6 @@ const docTemplate = `{
                 "containers.shell",
                 "servers.view",
                 "servers.manage",
-                "servers.shell",
                 "registry.pull",
                 "registry.push",
                 "registry.delete",
@@ -3943,7 +4000,6 @@ const docTemplate = `{
                 "ContainersShell",
                 "ServersView",
                 "ServersManage",
-                "ServersShell",
                 "RegistryPull",
                 "RegistryPush",
                 "RegistryDelete",
@@ -4655,6 +4711,13 @@ const docTemplate = `{
                 "is_default": {
                     "type": "boolean"
                 },
+                "labels": {
+                    "description": "Set by admins, for placing replicas: {\"zone\": \"east\"}",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
                 "name": {
                     "type": "string"
                 },
@@ -4901,6 +4964,28 @@ const docTemplate = `{
                 }
             }
         },
+        "deploy.Placed": {
+            "type": "object",
+            "properties": {
+                "extra": {
+                    "description": "On an intermittent node, on top of the count",
+                    "type": "boolean"
+                },
+                "new": {
+                    "description": "Not running there yet",
+                    "type": "boolean"
+                },
+                "ordinal": {
+                    "type": "integer"
+                },
+                "pinned": {
+                    "type": "boolean"
+                },
+                "server": {
+                    "type": "string"
+                }
+            }
+        },
         "deploy.PreflightPort": {
             "type": "object",
             "properties": {
@@ -5046,6 +5131,12 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "close_ports": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "dry_run": {
                     "type": "boolean"
                 },
@@ -5053,11 +5144,82 @@ const docTemplate = `{
                     "description": "The load balancer runs it; false while it's pending (off,\nunreachable, paused, reverted or in safe mode)",
                     "type": "boolean"
                 },
+                "open_ports": {
+                    "description": "tcp and udp: gateway ports the change opens and closes, as tcp/5432",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "route": {
                     "$ref": "#/definitions/lb.Route"
                 },
                 "warning": {
                     "type": "string"
+                }
+            }
+        },
+        "deploy.ScaleResult": {
+            "type": "object",
+            "properties": {
+                "deployment": {
+                    "$ref": "#/definitions/database.Deployment"
+                },
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "schedule": {
+                    "$ref": "#/definitions/deploy.Schedule"
+                }
+            }
+        },
+        "deploy.Schedule": {
+            "type": "object",
+            "properties": {
+                "candidates": {
+                    "description": "Nodes the scheduler could have added, and why the others couldn't",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "lost": {
+                    "description": "Replicas on nodes that are lost or asleep whose place is taken, or\nthat it no longer wants: their containers go when the node is back",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Placed"
+                    }
+                },
+                "remove": {
+                    "description": "Replicas it has now that stop (scaling down, or a pin that moved)",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Placed"
+                    }
+                },
+                "replicas": {
+                    "description": "Every replica it will have, by ordinal",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Placed"
+                    }
+                },
+                "short": {
+                    "description": "How many replicas no node can take now",
+                    "type": "integer"
+                },
+                "skipped": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "waiting": {
+                    "description": "Replicas on nodes that are lost or asleep with nothing in their\nplace: they're brought up to date when the node is back",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Placed"
+                    }
                 }
             }
         },
@@ -5346,6 +5508,32 @@ const docTemplate = `{
                 }
             }
         },
+        "gateway.PortStatus": {
+            "type": "object",
+            "properties": {
+                "held_by": {
+                    "description": "What holds a taken port: the addresses it's bound on",
+                    "type": "string"
+                },
+                "message": {
+                    "description": "A firewall error, or what to do",
+                    "type": "string"
+                },
+                "port": {
+                    "description": "tcp/5432",
+                    "type": "string"
+                },
+                "routes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "state": {
+                    "type": "string"
+                }
+            }
+        },
         "gateway.Status": {
             "type": "object",
             "properties": {
@@ -5356,6 +5544,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "error": {
+                    "type": "string"
+                },
+                "firewall": {
+                    "description": "The gateway's firewall (iptables, firewalld or unknown) and the ports\ntcp and udp routes listen on; empty with none",
                     "type": "string"
                 },
                 "image": {
@@ -5380,6 +5572,12 @@ const docTemplate = `{
                 "pinned": {
                     "$ref": "#/definitions/database.LBConfigVersion"
                 },
+                "ports": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/gateway.PortStatus"
+                    }
+                },
                 "router": {
                     "description": "Where deploys put their hostnames",
                     "type": "string"
@@ -5387,11 +5585,36 @@ const docTemplate = `{
                 "running_hash": {
                     "type": "string"
                 },
+                "upstreams": {
+                    "description": "Replicated routes' backends and their health, as the gateway's\ndocktrine module last reported them; none without such routes",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/gateway.UpstreamsStatus"
+                        }
+                    ]
+                },
                 "want_hash": {
                     "type": "string"
                 },
                 "want_image": {
                     "type": "string"
+                }
+            }
+        },
+        "gateway.UpstreamsStatus": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "routes": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/lb.UpstreamStatus"
+                    }
                 }
             }
         },
@@ -5805,6 +6028,10 @@ const docTemplate = `{
                 "created_at": {
                     "type": "string"
                 },
+                "dynamic": {
+                    "description": "http: the backends come from the docktrine module (UpstreamList),\nnot the config, so they change without a load. Set when rendering a\ngenerated route whose environment has more than one replica; not\nstored. See \"Dynamic upstreams\" in the design.",
+                    "type": "boolean"
+                },
                 "enabled": {
                     "type": "boolean"
                 },
@@ -5828,7 +6055,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "listen_port": {
-                    "description": "tcp and udp only",
+                    "description": "tcp and udp only: the gateway port they take, 1-65535",
                     "type": "integer"
                 },
                 "match": {
@@ -6055,6 +6282,31 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.labelsRequest": {
+            "type": "object",
+            "properties": {
+                "labels": {
+                    "description": "Replaces every label when given",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "remove": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "set": {
+                    "description": "Otherwise these are added or changed, and these removed",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -6775,6 +7027,45 @@ const docTemplate = `{
                 }
             }
         },
+        "lb.Health": {
+            "type": "object",
+            "properties": {
+                "fall": {
+                    "description": "Failures in a row before a backend leaves the pool; 2 when unset",
+                    "type": "integer"
+                },
+                "host": {
+                    "description": "http, dynamic routes only: the Host header of checks (generated\nroutes set the first hostname, for the node's Traefik)",
+                    "type": "string"
+                },
+                "interval": {
+                    "description": "2s when unset",
+                    "type": "string",
+                    "example": "2s"
+                },
+                "path": {
+                    "description": "http: GET this path on each backend; without it, only passive\nchecks run (failed connections)",
+                    "type": "string"
+                },
+                "port": {
+                    "description": "tcp: dial this port instead of the backend's",
+                    "type": "integer"
+                },
+                "rise": {
+                    "description": "Successes in a row before it's back; 2 when unset",
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "http: what a healthy backend answers, 200 or a class like 2xx (the\ndefault)",
+                    "type": "string"
+                },
+                "timeout": {
+                    "description": "2s when unset",
+                    "type": "string",
+                    "example": "2s"
+                }
+            }
+        },
         "lb.Match": {
             "type": "object",
             "properties": {
@@ -6808,11 +7099,22 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "allow_ips": {
-                    "description": "Addresses or CIDRs. With an allow list, everyone else gets 403;\nthe deny list is checked first.",
+                    "description": "Addresses or CIDRs. With an allow list, everyone else gets 403 (a\nclosed connection on tcp and udp routes); the deny list is checked\nfirst.",
                     "type": "array",
                     "items": {
                         "type": "string"
                     }
+                },
+                "alpn": {
+                    "description": "tcp with TLS termination: the protocols offered, e.g. [\"postgresql\"]",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "balance": {
+                    "description": "round_robin (default), least_conn, random_two or first",
+                    "type": "string"
                 },
                 "basic_auth": {
                     "description": "Visitors must log in; passwords are bcrypt hashes",
@@ -6820,6 +7122,10 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/lb.BasicAuthUser"
                     }
+                },
+                "close_if_unhealthy": {
+                    "description": "tcp with health checks: close open connections to a backend that\nfails them",
+                    "type": "boolean"
                 },
                 "compression": {
                     "description": "gzip and zstd for text types; on unless set to false",
@@ -6835,13 +7141,34 @@ const docTemplate = `{
                     "description": "The backend speaks HTTP/2 without TLS (gRPC)",
                     "type": "boolean"
                 },
+                "health": {
+                    "description": "Active checks of each backend (not udp)",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.Health"
+                        }
+                    ]
+                },
                 "hsts": {
                     "description": "On unless set to false; only sent on HTTPS",
                     "type": "boolean"
                 },
+                "idle_timeout": {
+                    "description": "udp: how long a client's session lasts with no packets; 60 s when\nunset, 5 s to 1 h",
+                    "type": "string",
+                    "example": "60s"
+                },
                 "max_body_size": {
                     "description": "Bytes; 0 is unlimited and streamed",
                     "type": "integer"
+                },
+                "max_requests": {
+                    "description": "http: most requests in flight to each backend; 0 is no limit",
+                    "type": "integer"
+                },
+                "proxy_protocol": {
+                    "description": "Sends the visitor's address to the backends: off (or empty), v1\n(tcp only) or v2",
+                    "type": "string"
                 },
                 "rate_limit": {
                     "description": "Not in the docktrine-lb image yet (it needs a Caddy plugin), so a\nroute with one is refused",
@@ -6877,6 +7204,22 @@ const docTemplate = `{
                     "type": "string",
                     "example": "60s"
                 },
+                "retries": {
+                    "description": "Which requests are tried again on another backend (not udp)",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.Retries"
+                        }
+                    ]
+                },
+                "starttls": {
+                    "description": "tcp with TLS termination: \"postgres\" when the backend is Postgres,\nwhose clients ask for TLS in plain text first",
+                    "type": "string"
+                },
+                "sticky": {
+                    "description": "off (default), cookie (http) or client_ip",
+                    "type": "string"
+                },
                 "websockets": {
                     "description": "On unless set to false",
                     "type": "boolean"
@@ -6911,6 +7254,23 @@ const docTemplate = `{
                 }
             }
         },
+        "lb.Retries": {
+            "type": "object",
+            "properties": {
+                "duration": {
+                    "description": "How long to keep trying; 5s when unset",
+                    "type": "string",
+                    "example": "5s"
+                },
+                "methods": {
+                    "description": "http: GET, HEAD and OPTIONS when unset",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "lb.Route": {
             "type": "object",
             "properties": {
@@ -6922,6 +7282,10 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "type": "string"
+                },
+                "dynamic": {
+                    "description": "http: the backends come from the docktrine module (UpstreamList),\nnot the config, so they change without a load. Set when rendering a\ngenerated route whose environment has more than one replica; not\nstored. See \"Dynamic upstreams\" in the design.",
+                    "type": "boolean"
                 },
                 "enabled": {
                     "type": "boolean"
@@ -6943,7 +7307,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "listen_port": {
-                    "description": "tcp and udp only",
+                    "description": "tcp and udp only: the gateway port they take, 1-65535",
                     "type": "integer"
                 },
                 "match": {
@@ -7005,6 +7369,10 @@ const docTemplate = `{
                 },
                 "not_before": {
                     "type": "string"
+                },
+                "port": {
+                    "description": "The gateway port it was checked on (443, or a tcp route's)",
+                    "type": "integer"
                 }
             }
         },
@@ -7015,6 +7383,10 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "acme_email": {
+                    "type": "string"
+                },
+                "app_ports": {
+                    "description": "Gateway ports apps may take for tcp and udp routes, as ports and\nranges (\"5432,6379,27000-27100\"); only admins set it. Empty: none.",
                     "type": "string"
                 },
                 "default_certificate_id": {
@@ -7052,6 +7424,48 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "unknown_host": {
+                    "type": "string"
+                }
+            }
+        },
+        "lb.UpstreamBackendStatus": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "checked_at": {
+                    "type": "string"
+                },
+                "draining": {
+                    "description": "Takes no new requests; the ones in flight finish",
+                    "type": "boolean"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "healthy": {
+                    "type": "boolean"
+                },
+                "in_flight": {
+                    "description": "Requests in flight to its address, across routes",
+                    "type": "integer"
+                },
+                "weight": {
+                    "type": "integer"
+                }
+            }
+        },
+        "lb.UpstreamStatus": {
+            "type": "object",
+            "properties": {
+                "backends": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.UpstreamBackendStatus"
+                    }
+                },
+                "hash": {
                     "type": "string"
                 }
             }
@@ -7100,6 +7514,168 @@ const docTemplate = `{
                 }
             }
         },
+        "manifest.HTTPOptions": {
+            "type": "object",
+            "properties": {
+                "allow": {
+                    "description": "Addresses or CIDRs. With allow, everyone else gets 403; deny is\nchecked first.",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "balance": {
+                    "description": "With several replicas: round_robin (default), least_conn,\nrandom_two or first",
+                    "type": "string"
+                },
+                "deny": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "headers": {
+                    "description": "Set on every response",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "max_body": {
+                    "description": "The largest request body, e.g. 2GB; unlimited when empty",
+                    "type": "string"
+                },
+                "retries": {
+                    "$ref": "#/definitions/manifest.Retries"
+                },
+                "sticky": {
+                    "description": "off (default), cookie or client_ip",
+                    "type": "string"
+                }
+            }
+        },
+        "manifest.HealthOptions": {
+            "type": "object",
+            "properties": {
+                "fall": {
+                    "description": "Failures in a row before a replica leaves the pool",
+                    "type": "integer"
+                },
+                "interval": {
+                    "type": "string"
+                },
+                "rise": {
+                    "description": "Successes in a row before it's back",
+                    "type": "integer"
+                },
+                "status": {
+                    "description": "The status a healthy replica answers: 200, or a class like 2xx",
+                    "type": "string"
+                },
+                "timeout": {
+                    "type": "string"
+                }
+            }
+        },
+        "manifest.Placement": {
+            "type": "object",
+            "properties": {
+                "intermittent": {
+                    "description": "never (default): intermittent nodes get no replica; extra: each\ngets one on top of the count",
+                    "type": "string"
+                },
+                "labels": {
+                    "description": "Scheduled nodes must have every one of these labels",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "manifest.Retries": {
+            "type": "object",
+            "properties": {
+                "duration": {
+                    "type": "string"
+                },
+                "methods": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "manifest.RouteOptions": {
+            "type": "object",
+            "properties": {
+                "allow": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "alpn": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "deny": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "idle_timeout": {
+                    "description": "udp: e.g. 2m",
+                    "type": "string"
+                },
+                "proxy_protocol": {
+                    "description": "off, v1 (tcp only) or v2",
+                    "type": "string"
+                },
+                "starttls": {
+                    "description": "tcp with TLS ending on the gateway: postgres",
+                    "type": "string"
+                }
+            }
+        },
+        "manifest.RouteSpec": {
+            "type": "object",
+            "properties": {
+                "hostnames": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "options": {
+                    "$ref": "#/definitions/manifest.RouteOptions"
+                },
+                "port": {
+                    "description": "The port on the gateway",
+                    "type": "integer"
+                },
+                "protocol": {
+                    "description": "tcp (default) or udp",
+                    "type": "string"
+                },
+                "service": {
+                    "description": "Compose apps: the service; expose.service when empty",
+                    "type": "string"
+                },
+                "target": {
+                    "description": "The container's port; port when empty",
+                    "type": "integer"
+                },
+                "tls": {
+                    "description": "tcp: none (default), auto (a certificate for hostnames), passthrough\n(chosen by SNI) or certificate:\u003cid\u003e",
+                    "type": "string"
+                }
+            }
+        },
         "manifest.Setup": {
             "type": "object",
             "properties": {
@@ -7137,6 +7713,10 @@ const docTemplate = `{
                 "compose": {
                     "type": "string"
                 },
+                "drain": {
+                    "description": "How long a replica drains before it stops, e.g. 10s",
+                    "type": "string"
+                },
                 "env": {
                     "type": "object",
                     "additionalProperties": {
@@ -7149,6 +7729,9 @@ const docTemplate = `{
                 "expose": {
                     "$ref": "#/definitions/manifest.Expose"
                 },
+                "health": {
+                    "$ref": "#/definitions/manifest.HealthOptions"
+                },
                 "healthcheck": {
                     "type": "string"
                 },
@@ -7158,15 +7741,34 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "http": {
+                    "description": "Options of the hostnames' route on the load balancer",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.HTTPOptions"
+                        }
+                    ]
+                },
                 "image": {
                     "type": "string"
                 },
                 "node": {
+                    "description": "The first pinned node",
                     "type": "string"
+                },
+                "nodes": {
+                    "description": "Every pinned node, Node first; empty with a single node:",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "origin": {
                     "description": "\"ui\" for apps launched from the web UI, which docktrine.yaml doesn't describe",
                     "type": "string"
+                },
+                "placement": {
+                    "$ref": "#/definitions/manifest.Placement"
                 },
                 "port": {
                     "type": "integer"
@@ -7179,6 +7781,17 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                },
+                "replicas": {
+                    "description": "Replicas wanted; 0 means one per pinned node, or 1",
+                    "type": "integer"
+                },
+                "routes": {
+                    "description": "TCP and UDP ports on the load balancer",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/manifest.RouteSpec"
                     }
                 },
                 "secrets": {
