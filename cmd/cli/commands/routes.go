@@ -276,8 +276,31 @@ func routeTo(r lb.Route) string {
 	return strings.Join(b, ",")
 }
 
+// undoMsysRoute takes back what Git Bash did to the flags that look like
+// paths on this machine and aren't. --file is one, and stays.
+func undoMsysRoute() error {
+	var err error
+	if routeAdd.health, err = msysURLPath("--health", routeAdd.health); err != nil {
+		return err
+	}
+	for _, f := range []struct {
+		name   string
+		values []string
+	}{{"--path", routeAdd.paths}, {"--allow", routeAdd.allow}, {"--deny", routeAdd.deny}} {
+		for i := range f.values {
+			if f.values[i], err = msysURLPath(f.name, f.values[i]); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func addRoute(cmd *cobra.Command, args []string) error {
 	var r lb.Route
+	if err := undoMsysRoute(); err != nil {
+		return err
+	}
 	if routeAdd.file != "" {
 		data, err := os.ReadFile(routeAdd.file)
 		if err != nil {

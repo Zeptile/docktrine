@@ -5,10 +5,14 @@
 #
 #   irm https://docktrine.example.com/cli.ps1 | iex
 #
-# It goes in %LOCALAPPDATA%\Programs\docktrine, which it adds to your PATH.
+# It goes in %LOCALAPPDATA%\Programs\docktrine, which it adds to your PATH,
+# and offers to log in to the server. cli.sh does the same from Git Bash.
 # To choose the directory:
 #
 #   $env:DOCKTRINE_INSTALL_DIR = "C:\tools"; irm https://docktrine.example.com/cli.ps1 | iex
+#
+# $env:DOCKTRINE_NO_MODIFY_PATH = 1 leaves your PATH alone, and
+# $env:DOCKTRINE_NO_LOGIN = 1 doesn't offer to log in.
 #
 # Run it again any time to reinstall; `docktrine update` does the same.
 #
@@ -57,6 +61,8 @@
 	try {
 		$arch = [string][System.Runtime.InteropServices.RuntimeInformation]::OSArchitecture
 	} catch {}
+	# Which an emulated Windows PowerShell may report as X64
+	if ("$env:PROCESSOR_ARCHITEW6432 $env:PROCESSOR_IDENTIFIER" -match "ARM64|ARMv[89]") { $arch = "ARM64" }
 	if (-not $arch) {
 		$arch = if ($env:PROCESSOR_ARCHITEW6432) { $env:PROCESSOR_ARCHITEW6432 } else { $env:PROCESSOR_ARCHITECTURE }
 	}
@@ -137,6 +143,8 @@
 			# Windows won't replace a running .exe, but will rename it: move
 			# the old one aside, then the new one in
 			if (Test-Path $old) { Remove-Item $old -Force -ErrorAction SilentlyContinue }
+			# Still running since an earlier update
+			if (Test-Path $old) { $old = "$old-$PID" }
 			if (Test-Path $dest) { Move-Item $dest $old -Force }
 			Move-Item "$dest.new" $dest -Force
 		} catch {
@@ -152,12 +160,24 @@
 
 		# ---------------------------------------------------------- PATH
 
-		$userPath = [Environment]::GetEnvironmentVariable("Path", "User")
+		# Read unexpanded, so entries like %USERPROFILE%\bin stay as they are.
+		# cli.sh does the same from Git Bash
+		$dir = $dir.TrimEnd("\")
+		$key = [Microsoft.Win32.Registry]::CurrentUser.OpenSubKey("Environment", $true)
+		$userPath = [string]$key.GetValue("Path", "", "DoNotExpandEnvironmentNames")
 		$entries = @($userPath -split ";" | Where-Object { $_ })
-		if ($entries -notcontains $dir -and $entries -notcontains "$dir\") {
-			[Environment]::SetEnvironmentVariable("Path", (($entries + $dir) -join ";"), "User")
-			Ok "Added $dir to your PATH"
+		$have = @($entries | ForEach-Object { [Environment]::ExpandEnvironmentVariables($_).TrimEnd("\") })
+		if ($have -notcontains $dir) {
+			if ($env:DOCKTRINE_NO_MODIFY_PATH) {
+				Warn "$dir isn't on your PATH. Add it under ""Edit environment variables for your account""."
+			} else {
+				$key.SetValue("Path", (($entries + $dir) -join ";"), "ExpandString")
+				# Tells Explorer, so new windows get it
+				[Environment]::SetEnvironmentVariable("DOCKTRINE_PATH_DIR", $null, "User")
+				Ok "Added $dir to your PATH"
+			}
 		}
+		$key.Close()
 		if (($env:Path -split ";") -notcontains $dir) { $env:Path = "$env:Path;$dir" }
 		$found = Get-Command docktrine -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1
 		if ($found -and $found.Source -ne $dest) {
@@ -169,9 +189,41 @@
 		Write-Host ""
 		Write-Host "OK The Docktrine CLI is ready." -ForegroundColor Green
 		Write-Host ""
-		Write-Host "Log in to this server, with an API key from $DocktrineUrl/#/account:"
-		Write-Host ""
-		Write-Host "  docktrine login $DocktrineUrl"
+		# With only a login saved for this server: a key in the environment
+		# may be for another one
+		$envUrl, $envKey = $env:DOCKTRINE_API_URL, $env:DOCKTRINE_API_KEY
+		$loggedIn = $false
+		$ErrorActionPreference = "Continue"
+		try {
+			$env:DOCKTRINE_API_URL = $env:DOCKTRINE_API_KEY = $null
+			& $dest whoami --api-url $DocktrineUrl *> $null
+			if ($LASTEXITCODE -eq 0) {
+				Ok "You're logged in to $DocktrineUrl"
+				$loggedIn = $true
+			} elseif (-not $envKey -and -not $env:DOCKTRINE_NO_LOGIN) {
+				# Only when there's someone to ask; Read-Host throws under
+				# -NonInteractive
+				$ask = $false
+				try { $ask = [Environment]::UserInteractive -and -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected } catch {}
+				$answer = "n"
+				if ($ask) {
+					try { $answer = Read-Host "Log in to $DocktrineUrl now? [Y/n]" } catch {}
+				}
+				if ($answer -match "^\s*(y|yes)?\s*$") {
+					& $dest login $DocktrineUrl
+					$loggedIn = $LASTEXITCODE -eq 0
+				}
+			}
+		} catch {
+		} finally {
+			$env:DOCKTRINE_API_URL, $env:DOCKTRINE_API_KEY = $envUrl, $envKey
+			$ErrorActionPreference = "Stop"
+		}
+		if (-not $loggedIn) {
+			Write-Host "Log in to this server, with an API key from $DocktrineUrl/#/account:"
+			Write-Host ""
+			Write-Host "  docktrine login $DocktrineUrl"
+		}
 		Write-Host ""
 		Info "Later, ``docktrine update`` brings it up to date with the server."
 		Write-Host ""

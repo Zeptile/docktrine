@@ -3,7 +3,7 @@ name: CI
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, feature/8-one-command-install-git-bash-included] # TEMP
 
 permissions:
   contents: read
@@ -50,6 +50,46 @@ jobs:
             echo "bash -n $f"
             bash -n "$f"
           done
+
+  # The CLI installers against a server from this commit: on Linux in
+  # containers, on Windows from Git Bash and PowerShell
+  install-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: The CLI's tests on Windows
+        if: runner.os == 'Windows'
+        run: go test ./cmd/cli/...
+      - name: Build the CLI, in two versions, and the server
+        run: |
+          VERSION=v0.0.2 ./build.sh cli
+          mv dist next
+          VERSION=v0.0.1 ./build.sh cli
+          go build -ldflags "-X github.com/Zeptile/docktrine/internal/version.Version=v0.0.1" -o server.exe ./cmd/api
+      - name: Test the installers
+        env:
+          PORT: "3000"
+          DOCKTRINE_LOCAL_NODE: "false"
+        run: |
+          DOCKTRINE_CLI_DIR=dist ./server.exe >server.log 2>&1 &
+          for _ in $(seq 60); do curl -fs http://127.0.0.1:3000/api/version && break; sleep 1; done
+          key=$(cat data/initial-api-key) || { cat server.log; exit 1; }
+          if [ "$RUNNER_OS" = Windows ]; then
+            scripts/test-install-cli-windows.sh http://127.0.0.1:3000 "$key" dist next
+          else
+            scripts/test-install-cli.sh http://127.0.0.1:3000 "$key"
+          fi
 
   image:
     runs-on: ubuntu-latest
