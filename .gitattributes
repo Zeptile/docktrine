@@ -1,0 +1,3 @@
+# The server hands these out, and sh reads no CRLF
+*.sh text eol=lf
+*.exp text eol=lf

@@ -51,6 +51,60 @@ jobs:
             bash -n "$f"
           done
 
+  # The CLI installers against a server from this commit: on Linux in
+  # containers, on Windows from Git Bash and PowerShell
+  install-cli:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, windows-latest, windows-11-arm]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+      - name: The CLI's tests on Windows
+        if: runner.os == 'Windows'
+        run: go test ./cmd/cli/...
+      - name: Build the CLI and the server
+        env:
+          CGO_ENABLED: "1"
+        run: |
+          VERSION=v0.0.1 ./build.sh cli
+          # The ARM64 runner's gcc, for SQLite, only makes x64 programs
+          [ "$RUNNER_OS" = Windows ] && export GOARCH=amd64
+          go build -ldflags "-X github.com/Zeptile/docktrine/internal/version.Version=v0.0.1" -o server.exe ./cmd/api
+      - name: Start the server
+        env:
+          PORT: "3000"
+          DOCKTRINE_LOCAL_NODE: "false"
+        run: |
+          DOCKTRINE_CLI_DIR=dist ./server.exe >server.log 2>&1 &
+          for _ in $(seq 60); do curl -fs http://127.0.0.1:3000/api/version && exit; sleep 1; done
+          cat server.log; exit 1
+      - name: Linux
+        if: runner.os == 'Linux'
+        run: scripts/test-install-cli.sh http://127.0.0.1:3000 "$(cat data/initial-api-key)"
+      - name: Windows PowerShell
+        if: runner.os == 'Windows'
+        timeout-minutes: 4
+        shell: powershell
+        run: scripts/test-install-cli.ps1 http://127.0.0.1:3000
+      - name: PowerShell 7
+        if: runner.os == 'Windows'
+        timeout-minutes: 4
+        shell: pwsh
+        run: scripts/test-install-cli.ps1 http://127.0.0.1:3000
+      - name: Git Bash
+        if: runner.os == 'Windows'
+        timeout-minutes: 20
+        run: scripts/test-install-cli-windows.sh http://127.0.0.1:3000 "$(cat data/initial-api-key)" dist
+
   image:
     runs-on: ubuntu-latest
     steps:

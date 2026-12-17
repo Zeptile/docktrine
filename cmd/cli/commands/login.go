@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"os/signal"
 	"strings"
 	"text/tabwriter"
@@ -96,6 +97,9 @@ func findServer(address string) (string, error) {
 // to turn the terminal's echo back on before leaving.
 func readSecret(prompt string) (string, error) {
 	fd := int(os.Stdin.Fd())
+	if !term.IsTerminal(fd) {
+		return readSecretMintty(prompt)
+	}
 	state, err := term.GetState(fd)
 	if err != nil {
 		return "", err
@@ -120,6 +124,56 @@ func readSecret(prompt string) (string, error) {
 	return string(data), err
 }
 
+// stdinIsTerminal says whether there's someone to ask. Git Bash's window,
+// mintty, isn't a Windows console: programs get a pipe there.
+func stdinIsTerminal() bool {
+	return term.IsTerminal(int(os.Stdin.Fd())) || isMintty(os.Stdin)
+}
+
+// readSecretMintty is readSecret in mintty, where only Git Bash's own stty
+// can hide what's typed.
+func readSecretMintty(prompt string) (string, error) {
+	stty := func(args ...string) (string, error) {
+		cmd := exec.Command("stty", args...)
+		cmd.Stdin = os.Stdin
+		out, err := cmd.Output()
+		return strings.TrimSpace(string(out)), err
+	}
+	state, err := stty("-g")
+	if err == nil {
+		_, err = stty("-echo")
+	}
+	if err != nil {
+		return "", fmt.Errorf("this terminal can't hide what you type (stty: %w). Pipe the key in with --key-stdin, or put winpty before the command", err)
+	}
+	restore := func() {
+		stty(state)
+		fmt.Fprintln(os.Stderr)
+	}
+	interrupted := make(chan os.Signal, 1)
+	signal.Notify(interrupted, os.Interrupt)
+	defer signal.Stop(interrupted)
+	fmt.Fprint(os.Stderr, prompt)
+	type line struct {
+		text string
+		err  error
+	}
+	read := make(chan line, 1)
+	go func() {
+		text, err := bufio.NewReader(os.Stdin).ReadString('\n')
+		read <- line{text, err}
+	}()
+	select {
+	case <-interrupted:
+		restore()
+		os.Exit(130)
+		return "", nil
+	case l := <-read:
+		restore()
+		return strings.TrimRight(l.text, "\r\n"), l.err
+	}
+}
+
 // checkKey catches what can't be a key before it's sent anywhere.
 func checkKey(key string) (string, error) {
 	key = strings.TrimSpace(key)
@@ -142,7 +196,7 @@ func readKey(base string, fromStdin bool) (string, error) {
 		}
 		return checkKey(string(data))
 	}
-	if !term.IsTerminal(int(os.Stdin.Fd())) {
+	if !stdinIsTerminal() {
 		return "", fmt.Errorf("there's no terminal to ask for the key on. Pipe it in with --key-stdin")
 	}
 	fmt.Fprintf(os.Stderr, "Create an API key at %s\n", accountPage(base))
@@ -167,7 +221,7 @@ func loginAddress(cmd *cobra.Command, args []string) (string, error) {
 		return "", err
 	} else if l.Current != "" {
 		given = l.Current
-	} else if fromStdin, _ := cmd.Flags().GetBool("key-stdin"); !fromStdin && term.IsTerminal(int(os.Stdin.Fd())) {
+	} else if fromStdin, _ := cmd.Flags().GetBool("key-stdin"); !fromStdin && stdinIsTerminal() {
 		fmt.Fprint(os.Stderr, "Your server's address (https://docktrine.example.com): ")
 		line, err := bufio.NewReader(os.Stdin).ReadString('\n')
 		if err != nil {

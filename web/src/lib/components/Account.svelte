@@ -46,9 +46,14 @@
 
   // The CLI comes from this server, so it's always the same version
   const origin = window.location.origin;
-  let cliWindows = $state(/Windows/i.test(navigator.userAgent));
+  const shells = [
+    { id: "unix", label: "macOS / Linux", where: "a terminal" },
+    { id: "powershell", label: "PowerShell", where: "PowerShell on Windows" },
+    { id: "gitbash", label: "Git Bash", where: "Git Bash on Windows" },
+  ];
+  let cliShell = $state(/Windows/i.test(navigator.userAgent) ? "powershell" : "unix");
   const cliCommand = $derived(
-    cliWindows ? `irm ${origin}/cli.ps1 | iex` : `curl -fsSL ${origin}/cli.sh | sh`,
+    cliShell === "powershell" ? `irm ${origin}/cli.ps1 | iex` : `curl -fsSL ${origin}/cli.sh | sh`,
   );
   let serverVersion = $state("");
   let cliCopied = $state(false);
@@ -388,17 +393,14 @@
       </p>
     </div>
     <div class="min-w-0 space-y-3 max-w-2xl">
-      <div class="inline-flex rounded-md border p-0.5 text-sm" role="group" aria-label="Operating system">
-        <button
-          type="button"
-          class="px-3 py-1 rounded {cliWindows ? 'text-muted-foreground' : 'bg-muted font-medium'}"
-          aria-pressed={!cliWindows}
-          onclick={() => (cliWindows = false)}>macOS / Linux</button>
-        <button
-          type="button"
-          class="px-3 py-1 rounded {cliWindows ? 'bg-muted font-medium' : 'text-muted-foreground'}"
-          aria-pressed={cliWindows}
-          onclick={() => (cliWindows = true)}>Windows</button>
+      <div class="inline-flex rounded-md border p-0.5 text-sm" role="group" aria-label="Where you'll use it">
+        {#each shells as shell (shell.id)}
+          <button
+            type="button"
+            class="px-3 py-1 rounded {cliShell === shell.id ? 'bg-muted font-medium' : 'text-muted-foreground'}"
+            aria-pressed={cliShell === shell.id}
+            onclick={() => (cliShell = shell.id)}>{shell.label}</button>
+        {/each}
       </div>
       <div class="flex flex-wrap gap-2">
         <input
@@ -413,7 +415,8 @@
         </Button>
       </div>
       <p class="text-sm text-muted-foreground">
-        Run it in {cliWindows ? "PowerShell" : "a terminal"}, then log in to this server. It asks for a key, so create one above:
+        Run it in {shells.find((s) => s.id === cliShell)?.where}. It adds <code>docktrine</code> to your
+        <code>PATH</code> and offers to log in to this server. It asks for a key, so create one above. To log in later:
       </p>
       <div class="relative">
         <pre class="terminal rounded-md px-5 py-4 pr-28 text-[13px] overflow-x-auto">{loginCommand}</pre>

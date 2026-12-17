@@ -70,6 +70,10 @@ Secrets set on "preview" are shared by every preview of the app.`,
 				if !ok || key == "" {
 					return fmt.Errorf("expected KEY=value, got %q", pair)
 				}
+				value, err := msysSecret(key, value)
+				if err != nil {
+					return err
+				}
 				values[key] = value
 			}
 			var result struct {

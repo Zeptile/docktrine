@@ -448,7 +448,7 @@ changed, decisions it made, traps it hit.
   - **Trap:** `docktrine init` writes to the current directory: don't try it
     from the repository.
 
-- [ ] **8. One-command install, Git Bash included.** After it, `docktrine`
+- [x] **8. One-command install, Git Bash included.** After it, `docktrine`
   works in a new terminal with nothing edited by hand.
   - **macOS and Linux:** when the directory isn't on `PATH`, add it to the
     right file for bash, zsh or fish, once, between markers, and say which
@@ -477,3 +477,48 @@ changed, decisions it made, traps it hit.
     README and `docs/cli.md`.
   - Start: `scripts/install-cli.sh`, `scripts/install-cli.ps1`,
     `cmd/api/handlers/cli.go` and its tests, `.github/workflows/ci.yml`.
+
+  Notes:
+  - **Files:** `scripts/install-cli.sh` (PATH, Git Bash, login offer),
+    `scripts/install-cli.ps1`, and in `cmd/cli/commands`: `msys.go` (undoes
+    Git Bash's rewriting), `mintty_windows.go` and `login.go` (the hidden
+    prompt there).
+  - **PATH:** one block per startup file, between `# >>> docktrine >>>`
+    markers, replaced where it is when the directory changes. It isn't touched
+    when its end marker is gone, under `sudo`, or for a shell the script
+    doesn't know: it prints the line instead. On Windows the registry value is
+    read unexpanded, so entries like `%USERPROFILE%\bin` survive; `cli.ps1`
+    used to expand them.
+  - **Login offer:** asked only on a terminal, and not when there's already a
+    login for the server, `DOCKTRINE_API_KEY` is set, or `DOCKTRINE_NO_LOGIN=1`
+    (new, for provisioning over `ssh -t`). The check ignores the variables, so
+    a key for another server isn't sent to this one.
+  - **Git Bash's rewriting** touches `routes add --health` and `--path`, and
+    values in `secrets set`. They're undone with `cygpath -m /`. When the
+    original can't be told (`/c/data`, `/bin/sh`, `/a:/b`), the command stops
+    and names `MSYS_NO_PATHCONV=1`. IPv6 ranges, URLs and `name:/path` arrive
+    intact. A new flag that takes a URL path needs `msysURLPath`.
+  - **mintty:** stdin is a pipe with a `msys-...-pty` name there. The prompt
+    hides typing with Git Bash's own `stty`. The CLI prints no colours, so
+    there was nothing to fix there.
+  - **Updating a running `.exe`:** a second update failed while a `logs -f`
+    from before the first still ran. The old file now gets another name then,
+    and later runs delete it.
+  - `.gitattributes` keeps `.sh` files LF: built on Windows, the server would
+    hand out a script `sh` can't read.
+  - **Tested:** CI's `install-cli` job runs on `ubuntu-latest`,
+    `windows-latest` and `windows-11-arm`, against a server built from the
+    commit. Linux: bash, zsh, fish, `sh` and Alpine in containers, each twice,
+    and the login offer on a pseudo-terminal. Windows: both installers from
+    Windows PowerShell, PowerShell 7 and Git Bash, rewritten arguments, updates
+    over a running `.exe`, and, with MSYS2's `expect` in a terminal like
+    mintty's, the hidden prompt, Ctrl-C and the login offer. The Account page
+    was checked in both themes at 375 to 1920 px.
+  - **Not tested:** macOS, beyond compiling and a syntax check (the startup
+    file it picks, for one), `cli.ps1`'s own login question, which needs a
+    real console, and a real mintty window.
+  - **Traps:** log lines of a cancelled Actions job can be missing, so a slow
+    step looks like a hang at the wrong place: use `timeout-minutes`. On
+    ARM64, Git Bash is emulated and some PowerShell cmdlets take 40 seconds to
+    load from it; .NET calls don't. That runner's gcc only builds x64, so the
+    server there is x64. `expect` drops `APPDATA` and `LOCALAPPDATA`.

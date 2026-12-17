@@ -23,6 +23,10 @@ go test ./...
   serves at `/cli.sh`, `/cli.ps1` and `/cli/` (the image ships them in `/app/cli`; set
   `DOCKTRINE_CLI_DIR` to serve another directory). `./build.sh image` builds
   the server image.
+- `scripts/test-install-cli.sh <url> <key>` tests the CLI installer in Linux
+  containers against a throwaway server. CI also runs
+  `scripts/test-install-cli-windows.sh`, which changes the user's `PATH` and
+  login, so don't run that one on your own machine.
 
 ## Project layout
 
