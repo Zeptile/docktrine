@@ -74,6 +74,8 @@
       case "memory": return `${a.subject} is short on memory`;
       case "backup": return `${a.subject} has no recent backup`;
       case "backend": return a.severity === "failed" ? `${a.subject} has no healthy backend` : `${a.subject} has a failing backend`;
+      case "on-backups": return `${a.subject} is running on its backups`;
+      case "backup-backend": return `${a.subject} has a backup backend down`;
       case "errors": return `${a.subject} is answering with errors`;
       default: return `${a.title} from ${a.subject}`;
     }

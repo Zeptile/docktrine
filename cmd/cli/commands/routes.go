@@ -20,6 +20,7 @@ var (
 	routeAdd     struct {
 		name, tls, file string
 		hosts, backends []string
+		backups         []string
 		paths           []string
 		disabled        bool
 		tcp, udp        int
@@ -56,6 +57,7 @@ the routes.manage permission.
   docktrine routes add --udp 27015 --to 10.88.0.16:27015 --idle-timeout 2m
   docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 10.88.0.17:80 --health /healthz
   docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
+  docktrine routes add --host app.example.com --backend 10.88.0.16:80 --backend 10.88.0.17:80 --backup 192.168.1.20:80 --health /healthz
   docktrine routes disable tcp-5432                   # or enable
   docktrine routes rm nas.example.com
   docktrine routes test https://nas.example.com/photos
@@ -80,6 +82,7 @@ func init() {
 	add.Flags().StringSliceVar(&routeAdd.hosts, "host", nil, "Hostname, repeatable (*.example.com for a wildcard); SNI names for --tcp with TLS")
 	add.Flags().StringSliceVar(&routeAdd.backends, "backend", nil, "Backend host:port, repeatable; host:port=3 gives it a weight of 3")
 	add.Flags().StringSliceVar(&routeAdd.backends, "to", nil, "Same as --backend")
+	add.Flags().StringSliceVar(&routeAdd.backups, "backup", nil, "Backup host:port, repeatable: only used when every --backend is down (HTTP and --tcp; not with weights, --sticky or --balance first)")
 	add.Flags().StringSliceVar(&routeAdd.paths, "path", nil, "Path prefix, repeatable; every path if left out")
 	add.Flags().StringVar(&routeAdd.tls, "tls", "", "auto, none or certificate:<id> (auto for HTTP; none for --tcp, which also takes passthrough); with TLS, --tcp needs --host (SNI names)")
 	add.Flags().IntVar(&routeAdd.tcp, "tcp", 0, "A TCP route on this gateway port, instead of an HTTP route")
@@ -267,11 +270,14 @@ func routeTo(r lb.Route) string {
 	}
 	var b []string
 	for _, x := range r.Backends {
+		s := x.Address
 		if x.Weight > 1 {
-			b = append(b, x.Address+"="+strconv.Itoa(x.Weight))
-		} else {
-			b = append(b, x.Address)
+			s += "=" + strconv.Itoa(x.Weight)
 		}
+		if x.Backup {
+			s += " (backup)"
+		}
+		b = append(b, s)
 	}
 	return strings.Join(b, ",")
 }
@@ -338,6 +344,12 @@ func addRoute(cmd *cobra.Command, args []string) error {
 				return err
 			}
 			r.Backends = append(r.Backends, backend)
+		}
+		for _, b := range routeAdd.backups {
+			if strings.Contains(b, "=") {
+				return fmt.Errorf("--backup %s: backups don't work with weights; give just host:port", b)
+			}
+			r.Backends = append(r.Backends, lb.Backend{Address: b, Backup: true})
 		}
 		if err := routePolicyFlags(&r); err != nil {
 			return err

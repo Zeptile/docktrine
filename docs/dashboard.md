@@ -7,13 +7,17 @@ that needs a look, worst first:
 - nodes that can't be reached;
 - disks over 90% full, or that fill within two weeks at their current rate;
 - routes whose backends fail, unless an open alert already says a replica is
-  down, or the app is being deployed;
+  down, or the app is being deployed. A route whose main backends are all down
+  while its [backups](routes.md#backup-backends) work is listed once, as
+  "running on its backups";
 - routes where at least 5 requests, and at least 5% of them, got a 5xx answer
   in the last 5 minutes. Fewer isn't listed: one error on a quiet route is no
   reason to look. From 50% on it counts as failed;
 - memory over 95% used;
 - environments with no good backup for a week;
-- five or more failed sign-ins from one address in a day.
+- five or more failed sign-ins from one address in a day;
+- backup backends that are down while the main ones work. Not urgent, so they
+  come last.
 
 When nothing is listed but an [alert](routes.md) is open, the sentence says
 so instead of "Everything is running."

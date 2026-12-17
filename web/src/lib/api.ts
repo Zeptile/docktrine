@@ -1029,7 +1029,7 @@ export interface DashboardServer {
 
 export interface Attention {
   severity: "failed" | "warning";
-  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors";
+  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors" | "on-backups" | "backup-backend";
   subject: string;
   title: string;
   detail: string;

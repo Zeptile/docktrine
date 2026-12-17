@@ -72,6 +72,72 @@ func TestBackendStates(t *testing.T) {
 	}
 }
 
+// Backups get traffic only once every main backend is out, whatever the
+// order they're saved in: here the backup c is first.
+func TestBackupStates(t *testing.T) {
+	yes, no := true, false
+	checked := lb.Options{Health: &lb.Health{Path: "/up"}}
+	route := func(kind string, o lb.Options) lb.Route {
+		return lb.Route{ID: 1, Kind: kind, Options: o,
+			Backends: []lb.Backend{{Address: "c:1", Backup: true}, {Address: "a:1"}, {Address: "b:1"}}}
+	}
+	http := func(c, a, b bool) *lb.GatewayState {
+		return &lb.GatewayState{Tiers: true, Proxies: map[string][]lb.ProxyBackend{"1": {
+			{Address: "a:1", Healthy: a}, {Address: "b:1", Healthy: b}, {Address: "c:1", Healthy: c}}}}
+	}
+	tcp := func(c, a, b *bool) *lb.GatewayState {
+		return &lb.GatewayState{Tiers: true, L4: map[string]lb.L4Counters{"a:1": {Healthy: a}, "b:1": {Healthy: b}, "c:1": {Healthy: c}}}
+	}
+	dial := lb.Options{Health: &lb.Health{}}
+	for name, c := range map[string]struct {
+		route lb.Route
+		live  lb.LiveState
+		// of c (the backup), a and b, then whether it's on its backups
+		want string
+	}{
+		"all up":              {route(lb.KindHTTP, checked), lb.LiveState{State: http(true, true, true)}, "healthy no, healthy yes, healthy yes: no"},
+		"one main down":       {route(lb.KindHTTP, checked), lb.LiveState{State: http(true, false, true)}, "healthy no, unhealthy no, healthy yes: no"},
+		"both main down":      {route(lb.KindHTTP, checked), lb.LiveState{State: http(true, false, false)}, "healthy yes, unhealthy no, unhealthy no: yes"},
+		"backup down":         {route(lb.KindHTTP, checked), lb.LiveState{State: http(false, true, true)}, "unhealthy no, healthy yes, healthy yes: no"},
+		"all down":            {route(lb.KindHTTP, checked), lb.LiveState{State: http(false, false, false)}, "unhealthy no, unhealthy no, unhealthy no: no"},
+		"http without health": {route(lb.KindHTTP, lb.Options{}), lb.LiveState{State: http(true, false, false)}, "not_checked yes, unhealthy no, unhealthy no: yes"},
+		"tcp, all up":         {route(lb.KindTCP, dial), lb.LiveState{State: tcp(&yes, &yes, &yes)}, "healthy no, healthy yes, healthy yes: no"},
+		"tcp, both main down": {route(lb.KindTCP, dial), lb.LiveState{State: tcp(&yes, &no, &no)}, "healthy yes, unhealthy no, unhealthy no: yes"},
+		"tcp, one main not checked yet": {route(lb.KindTCP, dial), lb.LiveState{State: tcp(&yes, &no, nil)},
+			"healthy ?, unhealthy no, unknown ?: ?"},
+		"tcp, the backup not checked yet": {route(lb.KindTCP, dial), lb.LiveState{State: tcp(nil, &yes, &no)},
+			"unknown no, healthy yes, unhealthy no: no"},
+		"tcp without health": {route(lb.KindTCP, lb.Options{}), lb.LiveState{State: tcp(nil, nil, nil)},
+			"not_checked ?, not_checked ?, not_checked ?: ?"},
+		"old image": {route(lb.KindHTTP, checked), lb.LiveState{State: http(true, false, false), NoBackups: true},
+			"unknown no, unhealthy no, unhealthy no: no"},
+		"old image, tcp without health": {route(lb.KindTCP, lb.Options{}), lb.LiveState{State: tcp(nil, nil, nil), NoBackups: true},
+			"unknown no, not_checked yes, not_checked yes: no"},
+		"unreachable": {route(lb.KindHTTP, checked), lb.LiveState{}, "unknown ?, unknown ?, unknown ?: ?"},
+	} {
+		say := func(b *bool) string {
+			if b == nil {
+				return "?"
+			}
+			return map[bool]string{true: "yes", false: "no"}[*b]
+		}
+		states := backendStates(&c.route, c.live, false)
+		var got []string
+		for i, b := range states {
+			if b.Backup != (i == 0) {
+				t.Errorf("%s: %s backup: %v", name, b.Address, b.Backup)
+			}
+			got = append(got, b.State+" "+say(b.TakesTraffic))
+		}
+		if s := strings.Join(got, ", ") + ": " + say(onBackups(states)); s != c.want {
+			t.Errorf("%s: %s, want %s", name, s, c.want)
+		}
+	}
+	if on := onBackups([]BackendState{{Address: "a:1"}}); on == nil || *on {
+		t.Error("a route without backups isn't on them")
+	}
+}
+
 // What nobody measured is null, not 0.
 func TestNotMeasured(t *testing.T) {
 	http := &lb.Route{ID: 1, Kind: lb.KindHTTP}

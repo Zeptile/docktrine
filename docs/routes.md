@@ -159,7 +159,15 @@ traffic as usual:
 
 Send it to `POST /api/routes` (`PUT /api/routes/<id>` to replace a route), with
 `?dry_run=true` to only see the plan, or save it as a file for
-`docktrine routes add --file`.
+`docktrine routes add --file`. Or with flags, `--backup` being repeatable:
+
+```sh
+docktrine routes add --host app.example.com --backend 10.88.0.16:80 --backend 10.88.0.17:80 --backup 192.168.1.20:80 --health /healthz
+```
+
+`docktrine routes` and `docktrine routes status` mark them `(backup)`, and the
+status says when the route is running on them, as does the
+[dashboard](dashboard.md).
 
 - **Down, not busy.** Main backends that are only at `max_requests` still count
   as up: visitors get the same answer as without backups.
@@ -203,6 +211,14 @@ Next to it: `takes_traffic` (whether new requests go there now; with
 from every route that has it), the requests it answered, its node and its
 replica. A replica the load balancer sends nothing to (starting, lost) is
 listed without an `address`.
+
+A [backup](#backup-backends) has `backup: true`, and takes traffic only while
+every main backend is down. The route's `on_backups` is `true` while its backups
+take the traffic, `false` when they don't or it has none, and `null` when that
+isn't known. A TCP route with backups but no `health` is never known: the load
+balancer doesn't say which backends it left out after failed connections, so
+`takes_traffic` is `null` too. After an outage, a TCP route may keep using its
+backups for up to 30 s after its main backends show as `healthy`.
 
 `traffic` has the route's `requests`, `errors_4xx`, `errors_5xx`, `p50_ms` and
 `p95_ms`, over `seconds` (300, less just after Docktrine started). Latency is
@@ -544,8 +560,10 @@ reverting.
    or `/` when it answers 200 there. `test_route` against the hostname
    shows what it answers today.
 3. `set_route` with `dry_run`, the route as it is plus
-   `options.health.path` (and `balance: first` when one backend is a
-   standby). Show the plan, ask, then run it.
+   `options.health.path`. For a spare that only serves in an outage, add
+   `backup: true` to that backend; with one backend at a time, in order,
+   `balance: first`. Keep the `backup` of the backends that have it. Show
+   the plan, ask, then run it.
 4. `lb_status` to see the config loaded. A request in flight on a backend
    that dies can still fail unless it's a GET, HEAD or OPTIONS.
 

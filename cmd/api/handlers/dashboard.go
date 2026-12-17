@@ -482,9 +482,10 @@ func contains(list []string, s string) bool {
 
 // attention lists what needs a person, worst first: failed deploys and
 // servers out of reach or disk, then routes (see routeAttention), then
-// stale backups, memory and sign-ins.
+// stale backups, memory and sign-ins. A backup backend that's down while the
+// main ones work comes last: nobody notices it yet.
 func attention(d *Dashboard, envs []database.Environment, latest map[int64]*database.Deployment, routes []Attention, now time.Time) []Attention {
-	failed, warn := []Attention{}, []Attention{}
+	failed, warn, later := []Attention{}, []Attention{}, []Attention{}
 	for _, e := range envs {
 		dep := latest[e.ID]
 		if dep == nil || dep.Status != database.DeploymentFailed {
@@ -522,9 +523,12 @@ func attention(d *Dashboard, envs []database.Environment, latest map[int64]*data
 		}
 	}
 	for _, a := range routes {
-		if a.Severity == "failed" {
+		switch {
+		case a.Severity == "failed":
 			failed = append(failed, a)
-		} else {
+		case a.Kind == attentionBackupDown:
+			later = append(later, a)
+		default:
 			warn = append(warn, a)
 		}
 	}
@@ -549,7 +553,7 @@ func attention(d *Dashboard, envs []database.Environment, latest map[int64]*data
 		warn = append(warn, Attention{"warning", "sign-in", s.IP, fmt.Sprintf("%d failed sign-ins", s.Count),
 			fmt.Sprintf("From %s, for %s.", s.IP, joinNames(s.Names)), "#/access/audit"})
 	}
-	return append(failed, warn...)
+	return append(append(failed, warn...), later...)
 }
 
 func joinNames(names []string) string {

@@ -182,8 +182,8 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `registry tags <repo>` | Tags of a repository: digest, size, platforms, who pushed it, and which environments run it. |
 | `registry rm <repo>:<tag>` | Delete a tag. Asks first, and says if an environment runs it; `-y` doesn't ask. |
 | `routes [list]` | The load balancer's routes: source, hostnames and paths, backends, TLS, on or off. See [Routes](routes.md). |
-| `routes status [id\|name]` | Each route's backends (health, node, requests in flight, whether they take traffic) and its traffic over the last 5 minutes. See [Health and traffic](routes.md#health-and-traffic). |
-| `routes add` | Add a custom route: `--host` and `--backend` (repeatable; `host:port=3` weighs 3), `--path`, `--tls`, `--disabled`, `--health PATH` (or `tcp`, with `--health-port`), `--balance`, `--sticky`, `--retry-methods`, `--max-requests`, or `--file route.json` for every option (with an `id`, it replaces that route). `--dry-run` says what would change. Needs `routes.manage`. |
+| `routes status [id\|name]` | Each route's backends (health, node, requests in flight, whether they take traffic, which are backups) and its traffic over the last 5 minutes, and whether it's running on its backups. See [Health and traffic](routes.md#health-and-traffic). |
+| `routes add` | Add a custom route: `--host` and `--backend` (repeatable; `host:port=3` weighs 3), `--backup` (repeatable; only used when every `--backend` is down, see [Backup backends](routes.md#backup-backends)), `--path`, `--tls`, `--disabled`, `--health PATH` (or `tcp`, with `--health-port`), `--balance`, `--sticky`, `--retry-methods`, `--max-requests`, or `--file route.json` for every option (with an `id`, it replaces that route). `--dry-run` says what would change. Needs `routes.manage`. |
 | `routes rm <id\|name>` | Delete a custom or imported route. Asks first; `-y` doesn't. `--dry-run`. |
 | `routes test <url>` | Which route a URL would hit, and why. `-X` sets the method. |
 | `routes import` | What NPM's proxy hosts would become; `--apply` creates the imported routes, switched off. |

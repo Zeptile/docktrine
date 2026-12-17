@@ -22,7 +22,7 @@ type RoutesState struct {
 // RoutesState godoc
 // @Summary Health and traffic of every enabled route
 // @Description Each route's backends (state, requests in flight, node,
-// @Description replica, whether it takes traffic now) and its traffic over
+// @Description replica, whether it's a backup and takes traffic now) and its traffic over
 // @Description the last 5 minutes. Light enough to poll every few seconds.
 // @Description What isn't measured is null, never 0.
 // @Tags routes
