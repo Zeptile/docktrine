@@ -2040,23 +2040,22 @@ put on top of the spec whenever the environment's routes are written again
 `docktrine.yaml` (`POST /deployments`) leaves it out, and drops it once it
 succeeds; a failed one leaves it. Replicas and nodes stay with `scale`.
 
-**Backup backends** (custom routes, not built). Wanted: balance over the
-main backends, and use the backups only when no main one is healthy.
+**Backup backends** (custom HTTP and TCP routes, not built; steps in
+[backup-backends-progress.md](backup-backends-progress.md)). Wanted: balance
+over the main backends, and use the backups only when no main one is healthy.
 `balance: first` already gives failover in order, one backend at a time. No
 policy of Caddy's or caddy-l4's does "these, else those": each picks among
 all available upstreams. It needs:
 
-- a selection policy module in `lb/docktrine` for HTTP
-  (`http.reverse_proxy.selection_policies.docktrine_tiers`: the available
-  upstreams among the first N, else the rest, handed to an inner policy
-  over that sub-pool; weights would have to follow the sub-pool);
-- the same for caddy-l4 (`layer4.proxy.selection_policies.*`), which makes
-  `lb/docktrine` depend on caddy-l4;
+- a selection policy module in `lb/docktrine`, once for HTTP and once for
+  caddy-l4 (`docktrine_tiers`): it asks an inner policy for one of the main
+  upstreams, and asks for a backup when there is none. `lb/docktrine` then
+  depends on caddy-l4;
 - `Backend.Backup`, its validation (not with `first`, sticky or weights at
   first), the render, `takesTraffic` in the route state, and the CLI flag;
 - and, since a config with a new module can't load in an older image, the
-  same care as `docktrine_traffic`: render it only when the image says it
-  has it, and `forget_lb_config` in `install.sh` for downgrades.
+  same care as `docktrine_traffic`: render it only when the image has it,
+  and `forget_lb_config` in `install-server.sh` for downgrades.
 
 #### Dynamic upstreams
 
