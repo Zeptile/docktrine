@@ -114,6 +114,8 @@ func init() {
 	move := &cobra.Command{Use: "move <hostname> <lb|npm>", Short: "Move a hostname between NPM and the load balancer", Args: cobra.ExactArgs(2), RunE: moveRoute}
 	move.Flags().BoolVar(&routesDryRun, "dry-run", false, "Only say what would change")
 
+	status := &cobra.Command{Use: "status [id|name]", Short: "Each route's backends, their health, and its traffic over the last 5 minutes", Args: cobra.MaximumNArgs(1), RunE: routesStatus}
+
 	test := &cobra.Command{Use: "test <url>", Short: "Which route a URL (or tcp://host:port, udp://:port) would hit, and why", Args: cobra.ExactArgs(1), RunE: testRoute}
 	test.Flags().StringVarP(&routeTestMethod, "method", "X", "GET", "HTTP method")
 	test.Flags().StringVar(&routeTestSNI, "sni", "", "tcp: the TLS server name the client sends, when the host is an address")
@@ -125,7 +127,7 @@ func init() {
 	appPorts := &cobra.Command{Use: "app-ports [ports]", Short: "Show or set the gateway ports apps' routes: may take (admins), e.g. 5432,27000-27100; \"\" for none",
 		Args: cobra.MaximumNArgs(1), RunE: appPortsCmd}
 
-	routesCmd.AddCommand(list, add, rm, enable, disable, move, test, imp, appPorts)
+	routesCmd.AddCommand(list, status, add, rm, enable, disable, move, test, imp, appPorts)
 	rootCmd.AddCommand(routesCmd)
 }
 

@@ -167,6 +167,7 @@ func (db *DB) createTables() error {
 		registryTables,
 		samplesTable,
 		samplesIndex,
+		routeTrafficTable,
 		lbTables,
 		networkTables,
 		replicasTable,

@@ -1706,6 +1706,7 @@ upgrade() {
 
 	set_image "$TARGET_IMAGE"
 	apply_npm_settings
+	[ "$ACTION" != downgrade ] || forget_lb_config
 	if ! start; then
 		show_logs
 		if [ "$UNATTENDED" -eq 1 ]; then
@@ -1736,12 +1737,31 @@ restore_data() {
 	rmdir "$INSTALL_DIR/data.restoring"
 }
 
+# LB_FORGET: run in the docktrine-lb image, removes the config saved in its
+# data volume when an older image can't load it (it counts each route's
+# traffic). That image would fail on it at every start, so Docktrine
+# couldn't give it another one. Without it, it starts empty and Docktrine
+# loads its routes within seconds.
+LB_FORGET='f=/data/config/caddy/autosave.json; ! grep -q docktrine_traffic $f 2>/dev/null || rm -f $f'
+
+# forget_lb_config: before an older release starts, with Docktrine stopped.
+# The load balancer itself goes on serving until it's replaced.
+forget_lb_config() {
+	local image
+	image="$(docker inspect -f '{{.Config.Image}}' docktrine-lb 2>/dev/null)" || return 0
+	docker run --rm --network none -v docktrine-lb-data:/data --entrypoint sh "$image" -c "$LB_FORGET" >>"$LOG_FILE" 2>&1 ||
+		warn "Couldn't check the load balancer's saved config; see docs/operations.md if it doesn't start."
+}
+
 rollback_help() {
 	printf '\n%sTo go back to %s:%s\n' "$BOLD" "${CURRENT_VERSION:-$CURRENT_IMAGE}" "$RESET" >&2
 	printf '  The new release may already have changed the database, and a release refuses\n' >&2
 	printf '  a database a newer one has opened, so restore the backup too:\n\n' >&2
 	printf '    cd %s\n' "$INSTALL_DIR" >&2
 	printf '    docker compose down\n' >&2
+	if docker inspect docktrine-lb >/dev/null 2>&1; then
+		printf '    docker exec docktrine-lb rm -f /data/config/caddy/autosave.json\n' >&2
+	fi
 	printf '    mv data data.failed-%s\n' "$TARGET_VERSION" >&2
 	printf '    tar -xzf %s   # data/ and .env, with DOCKTRINE_IMAGE=%s\n' "$BACKUP" "$CURRENT_IMAGE" >&2
 	printf '    docker compose up -d\n' >&2
@@ -2018,6 +2038,7 @@ roll_back() {
 	fi
 	warn "Rolling back to ${CURRENT_VERSION:-$CURRENT_IMAGE}"
 	compose down >>"$LOG_FILE" 2>&1 || true
+	forget_lb_config
 	local failed="$INSTALL_DIR/data.failed-$TARGET_VERSION-$(date +%Y%m%d-%H%M%S)"
 	if mv "$INSTALL_DIR/data" "$failed" && tar -C "$INSTALL_DIR" -xzf "$BACKUP" data .env && start; then
 		write_status rolled_back "$TARGET_VERSION didn't become healthy, so Docktrine went back to ${CURRENT_VERSION:-$CURRENT_IMAGE}. Its data is in $failed." "${CURRENT_VERSION:-}"

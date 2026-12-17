@@ -91,8 +91,13 @@ func (db *DB) Series(subject string, since time.Time, metrics ...string) (map[st
 	return out, rows.Err()
 }
 
-// PruneSamples deletes readings older than a time.
+// PruneSamples deletes readings older than a time, and the traffic of
+// routes that are gone.
 func (db *DB) PruneSamples(before time.Time) error {
-	_, err := db.Exec(`DELETE FROM metric_samples WHERE at < ?`, before.Unix())
+	if _, err := db.Exec(`DELETE FROM metric_samples WHERE at < ?`, before.Unix()); err != nil {
+		return err
+	}
+	_, err := db.Exec(`DELETE FROM route_traffic WHERE at < ?
+		OR route_id != ? AND route_id NOT IN (SELECT id FROM lb_routes)`, before.Unix(), AllRoutes)
 	return err
 }

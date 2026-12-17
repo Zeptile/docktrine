@@ -86,8 +86,9 @@ grep -qx 'layer4' <<<"$mods" || fail "layer4 module missing"
 grep -qx 'layer4.handlers.proxy' <<<"$mods" || fail "layer4.handlers.proxy missing"
 grep -qx 'dns.providers.cloudflare' <<<"$mods" || fail "dns.providers.cloudflare missing"
 grep -qx 'http.reverse_proxy.upstreams.docktrine' <<<"$mods" || fail "http.reverse_proxy.upstreams.docktrine missing"
+grep -qx 'http.handlers.docktrine_traffic' <<<"$mods" || fail "http.handlers.docktrine_traffic missing"
 grep -qx 'admin.api.docktrine' <<<"$mods" || fail "admin.api.docktrine missing"
-pass "modules: layer4, layer4.handlers.proxy, dns.providers.cloudflare, docktrine upstreams and admin"
+pass "modules: layer4, layer4.handlers.proxy, dns.providers.cloudflare, docktrine upstreams, traffic and admin"
 echo "     $(docker run --rm --entrypoint caddy "$image" version)"
 
 # 2. Backend: a static page on :80

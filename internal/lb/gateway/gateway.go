@@ -161,6 +161,11 @@ type Manager struct {
 	onUpstreams   func(map[string]lb.UpstreamStatus)
 	upstreams     UpstreamsStatus
 
+	// Whether the running image counts traffic, as prepare last saw
+	countsTraffic bool
+	// What the gateway counted (traffic.go)
+	traffic tracker
+
 	// The last certificate check
 	servedMu sync.Mutex
 	served   []lb.ServedCertificate
@@ -288,6 +293,7 @@ func (m *Manager) settings() (lb.Settings, error) {
 	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
 	s.TakenPorts = m.takenKeys()
 	s.StickyKey = m.stickyKey
+	s.Traffic = m.countsTraffic
 	if s.DNSTokenSet && m.decrypt != nil {
 		token, err := m.db.LBDNSToken()
 		if err != nil {
@@ -381,6 +387,7 @@ func (m *Manager) prepare(ctx context.Context) (*database.LBInstance, string, er
 	if err != nil {
 		return inst, "", m.fail(inst, lb.InstanceUnreachable, err)
 	}
+	m.detectTraffic(ctx)
 	return inst, running, nil
 }
 

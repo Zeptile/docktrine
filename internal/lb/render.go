@@ -80,7 +80,7 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 
 	for _, rule := range Rules(routes) {
 		r := rule.Route
-		cr, err := renderRule(rule)
+		cr, err := renderRule(rule, s.Traffic)
 		if err != nil {
 			return nil, err
 		}
@@ -252,8 +252,9 @@ func selfSigned(s Settings) bool {
 
 func duration(d time.Duration) string { return d.String() }
 
-// renderRule makes one Caddy route of one hostname and path of a route.
-func renderRule(rule Rule) (obj, error) {
+// renderRule makes one Caddy route of one hostname and path of a route,
+// with traffic counted around everything it does.
+func renderRule(rule Rule, traffic bool) (obj, error) {
 	r := rule.Route
 	match := obj{"host": []string{rule.Hostname}}
 	if p := rule.PathPrefix; p != "" {
@@ -278,9 +279,13 @@ func renderRule(rule Rule) (obj, error) {
 	if err != nil {
 		return nil, fmt.Errorf("route %q: %w", r.Name, err)
 	}
+	handle := []any{obj{"handler": "subroute", "routes": handlers}}
+	if traffic {
+		handle = slices.Insert(handle, 0, any(obj{"handler": TrafficHandler, "route": strconv.FormatInt(r.ID, 10)}))
+	}
 	return obj{
 		"match":    []any{match},
-		"handle":   []any{obj{"handler": "subroute", "routes": handlers}},
+		"handle":   handle,
 		"terminal": true,
 	}, nil
 }

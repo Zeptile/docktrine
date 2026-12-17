@@ -152,6 +152,25 @@ a second with new connections:
 | The load balancer loading a config (an environment going from one replica to several, or back) | 0 to 4, at that instant |
 | Upgrading Docktrine (the gateway's load balancer restarts) | 40: about 0.2 s of refused connections |
 
+## Counting traffic
+
+What [measuring each route's traffic](routes.md#health-and-traffic) costs,
+measured on 2026-12-16 on the same machine with
+[`lb/bench/bench-traffic.sh`](../lb/bench/bench-traffic.sh): one image, with
+and without counting in its config, 10 runs of each in turns, 64 connections
+at a steady 2,000 requests a second.
+
+| | Without | With |
+| --- | --- | --- |
+| CPU time per request | 166.1 us | 167.7 us (+0.9%, less than runs differ) |
+| p50 | 0.30 ms | 0.30 ms |
+| Failed of 10,000 requests during five config loads | 10 | 5 |
+
+p99 was too noisy to compare (4 to 48 ms, both ways). The counting itself
+takes 0.2 us a request in a Go benchmark. There's no figure for
+full load: the laptop was throttled that day, and the same config went from
+260 to 11,000 requests a second between runs.
+
 ## Running it
 
 ```sh

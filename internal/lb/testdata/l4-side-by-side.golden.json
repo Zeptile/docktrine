@@ -111,6 +111,10 @@
             {
               "handle": [
                 {
+                  "handler": "docktrine_traffic",
+                  "route": "1"
+                },
+                {
                   "handler": "subroute",
                   "routes": [
                     {
@@ -193,6 +197,10 @@
             },
             {
               "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "2"
+                },
                 {
                   "handler": "subroute",
                   "routes": [

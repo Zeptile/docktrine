@@ -19,6 +19,10 @@
             {
               "handle": [
                 {
+                  "handler": "docktrine_traffic",
+                  "route": "6"
+                },
+                {
                   "handler": "subroute",
                   "routes": [
                     {
@@ -48,6 +52,10 @@
             },
             {
               "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "7"
+                },
                 {
                   "handler": "subroute",
                   "routes": [
@@ -167,6 +175,10 @@
             {
               "handle": [
                 {
+                  "handler": "docktrine_traffic",
+                  "route": "1"
+                },
+                {
                   "handler": "subroute",
                   "routes": [
                     {
@@ -249,6 +261,10 @@
             },
             {
               "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "3"
+                },
                 {
                   "handler": "subroute",
                   "routes": [
@@ -343,6 +359,10 @@
             {
               "handle": [
                 {
+                  "handler": "docktrine_traffic",
+                  "route": "9"
+                },
+                {
                   "handler": "subroute",
                   "routes": [
                     {
@@ -421,6 +441,10 @@
             },
             {
               "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "2"
+                },
                 {
                   "handler": "subroute",
                   "routes": [
@@ -504,6 +528,10 @@
             },
             {
               "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "4"
+                },
                 {
                   "handler": "subroute",
                   "routes": [
@@ -633,6 +661,10 @@
             {
               "handle": [
                 {
+                  "handler": "docktrine_traffic",
+                  "route": "5"
+                },
+                {
                   "handler": "subroute",
                   "routes": [
                     {
@@ -734,6 +766,10 @@
             },
             {
               "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "8"
+                },
                 {
                   "handler": "subroute",
                   "routes": [
