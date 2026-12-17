@@ -110,9 +110,19 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 	p.Route = r
 	p.Certificates = newCertificates(before, r)
 	p.OpenPorts, p.ClosePorts = portChanges(routes, before, r)
+	var warnings []string
 	if len(p.OpenPorts) > 0 {
-		p.Warning = "the gateway opens " + strings.Join(p.OpenPorts, ", ") + " in its own firewall; a cloud provider's firewall in front of it is yours to open"
+		warnings = append(warnings, "the gateway opens "+strings.Join(p.OpenPorts, ", ")+" in its own firewall; a cloud provider's firewall in front of it is yours to open")
 	}
+	if r.HasBackups() {
+		if d.lb != nil && d.lb.NoBackups(ctx) {
+			warnings = append(warnings, BackupsUnused)
+		}
+		if !activeChecks(r) {
+			warnings = append(warnings, "without health checks, the backups only take over once requests to the main backends have failed: set health to notice sooner")
+		}
+	}
+	p.Warning = strings.Join(warnings, "; ")
 	if before != nil && sameRoute(*before, *r) {
 		p.Action = "none"
 	}
@@ -128,6 +138,17 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 		undo = func() error { b := *before; return d.db.SaveLBRoute(&b) }
 	}
 	return p, d.applyRoute(ctx, p, RouteCause(r.ID), undo)
+}
+
+// BackupsUnused is what a route with backups says while the gateway's image
+// is too old for them.
+const BackupsUnused = "the load balancer's image is too old for backup backends, so the route runs on its main ones only until it's updated to this version's"
+
+// activeChecks reports whether the gateway checks the route's backends
+// itself, rather than noticing failed requests.
+func activeChecks(r *lb.Route) bool {
+	h := r.Options.Health
+	return h != nil && (r.Kind == lb.KindTCP || r.Kind == lb.KindHTTP && h.Path != "")
 }
 
 // DeleteRoute deletes a custom or imported route and loads the change.

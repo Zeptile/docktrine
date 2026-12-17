@@ -105,6 +105,55 @@ func TestSaveRoute(t *testing.T) {
 	}
 }
 
+func TestSaveRouteWithBackups(t *testing.T) {
+	d, f, _ := moveFixture(t)
+	ctx := context.Background()
+	route := func() *lb.Route {
+		r := customRoute("nas.example.com", "192.168.1.20:5000")
+		r.Backends = []lb.Backend{{Address: "192.168.1.30:5000", Backup: true}, r.Backends[0]}
+		return r
+	}
+	const noChecks, oldImage = "without health checks", "too old for backup backends"
+	p, err := d.SaveRoute(ctx, route(), true)
+	if err != nil || !strings.Contains(p.Warning, noChecks) || strings.Contains(p.Warning, oldImage) {
+		t.Fatalf("dry run %+v, %v", p, err)
+	}
+	f.noBackups = true
+	r := route()
+	r.Options.Health = &lb.Health{Path: "/up"}
+	p, err = d.SaveRoute(ctx, r, false)
+	if err != nil || strings.Contains(p.Warning, noChecks) || !strings.Contains(p.Warning, oldImage) {
+		t.Fatalf("old image %+v, %v", p, err)
+	}
+	// Saved in the order given, old image or not
+	if saved, _ := d.db.GetLBRoute(r.ID); !slices.Equal(saved.Backends, route().Backends) {
+		t.Errorf("saved %+v", saved.Backends)
+	}
+	// Sent back without the flag, as an older client does: that's a change
+	again := *r
+	again.Backends = []lb.Backend{{Address: "192.168.1.30:5000"}, {Address: "192.168.1.20:5000"}}
+	if p, err := d.SaveRoute(ctx, &again, true); err != nil || p.Action != "update" || p.Warning != "" {
+		t.Errorf("without the flag %+v, %v", p, err)
+	}
+	// Backups pass the same address checks
+	bad := route()
+	bad.Backends[0].Address = "169.254.169.254:80"
+	if _, err := d.SaveRoute(ctx, bad, true); err == nil || !strings.Contains(err.Error(), "metadata") {
+		t.Errorf("refused backup: %v", err)
+	}
+
+	for _, noBackups := range []bool{true, false} {
+		states, err := d.RouteStates(lb.LiveState{State: &lb.GatewayState{}, NoBackups: noBackups})
+		if err != nil || len(states) != 1 {
+			t.Fatalf("%+v %v", states, err)
+		}
+		st := states[0]
+		if b := st.Backends[0]; (st.BackupsUnused != "") != noBackups || (b.TakesTraffic != nil && !*b.TakesTraffic) != noBackups || (b.Error != "") != noBackups {
+			t.Errorf("no backups %v: %+v", noBackups, st)
+		}
+	}
+}
+
 func TestTestRoute(t *testing.T) {
 	d, _, _ := moveFixture(t)
 	ctx := context.Background()

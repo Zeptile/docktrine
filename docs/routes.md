@@ -139,6 +139,48 @@ docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 
 docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
 ```
 
+#### Backup backends
+
+`"backup": true` on a backend of a custom HTTP or TCP route keeps it for when
+every main backend (the ones without it) is down. The main ones share the
+traffic as usual:
+
+```json
+{
+  "hostnames": ["app.example.com"],
+  "backends": [
+    {"address": "10.88.0.16:80"},
+    {"address": "10.88.0.17:80"},
+    {"address": "192.168.1.20:80", "backup": true}
+  ],
+  "options": {"health": {"path": "/healthz"}}
+}
+```
+
+Send it to `POST /api/routes` (`PUT /api/routes/<id>` to replace a route), with
+`?dry_run=true` to only see the plan, or save it as a file for
+`docktrine routes add --file`.
+
+- **Down, not busy.** Main backends that are only at `max_requests` still count
+  as up: visitors get the same answer as without backups.
+- **Back by itself.** New requests return to a main backend once it's healthy
+  again. Open connections stay where they are.
+- **Set `health`.** A backup turns on passive checks and retries like the
+  options above, but without `health` it only takes over once requests to the
+  main backends have failed; the answer to a save says so.
+- **Refused:** a route with only backups, and backups with `balance: first`
+  (already failover, in the order of the list), `sticky`, weights, UDP, or
+  `balance: random_two` on TCP.
+- **Backups are backends:** the same addresses are refused, and one on the
+  WireGuard network needs `network.route`.
+- **Older clients drop it.** `PUT` replaces the whole route, so a client that
+  doesn't know `backup` (an older `docktrine`, a script) sends the route back
+  without it, and the backup becomes a main backend. For now that includes
+  editing the route or its load balancing on the Routes page.
+- **Older load balancer images can't use backups.** Until the image is updated
+  to Docktrine's version, the route runs on its main backends only. The answer
+  to a save says so, and so does `backups_unused` in `GET /api/routes/state`.
+
 ## Health and traffic
 
 `docktrine routes status [id|name]` shows every enabled route's backends and

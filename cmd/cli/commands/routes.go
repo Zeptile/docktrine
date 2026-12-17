@@ -405,7 +405,7 @@ func routePolicyFlags(r *lb.Route) error {
 // routePolicy sums up a route's health checks and balancing, or "".
 func routePolicy(r lb.Route) string {
 	o := r.Options
-	if !o.Balancing() {
+	if !r.Balancing() {
 		return ""
 	}
 	var parts []string

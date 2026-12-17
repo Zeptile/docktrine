@@ -58,6 +58,55 @@ func TestCountsOnlyWhenTheImageCan(t *testing.T) {
 	}
 }
 
+// An image without docktrine_tiers refuses a config that names it, so its
+// routes run on their main backends until it's updated.
+func TestBackupsOnlyWhenTheImageCan(t *testing.T) {
+	m, db, admin, _ := setup(t)
+	// Reports its state, but says nothing about tiers (v0.3.1)
+	c := &countingAdmin{fakeAdmin: admin, state: &lb.GatewayState{}}
+	m.admin = c
+	turnOn(t, db)
+	r := addRoute(t, db, "web.example.com")
+	r.Backends = []lb.Backend{{Address: "spare:80", Backup: true}, {Address: "app:80"}}
+	if err := db.SaveLBRoute(r); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	check := func(when string, tiers bool) {
+		t.Helper()
+		if err := m.Reconcile(ctx, CauseReconcile); err != nil {
+			t.Fatal(err)
+		}
+		config := string(admin.running)
+		if strings.Contains(config, lb.TiersPolicy) != tiers || strings.Contains(config, "spare:80") != tiers || !strings.Contains(config, "app:80") {
+			t.Errorf("%s: want backups %v in\n%s", when, tiers, config)
+		}
+		// Not a reading from before the change
+		m.traffic.at = time.Time{}
+		if m.NoBackups(ctx) == tiers {
+			t.Errorf("%s: NoBackups is %v", when, tiers)
+		}
+		if st, err := m.Status(ctx); err != nil || !st.InSync {
+			t.Errorf("%s: not in sync: %+v %v", when, st, err)
+		}
+	}
+	check("old image", false)
+	c.state.Tiers = true
+	check("updated", true)
+	c.old = true
+	check("an even older image", false)
+
+	// An image that doesn't answer isn't known to be old
+	c.down, m.traffic.at = true, time.Time{}
+	if m.NoBackups(ctx) {
+		t.Error("an unreachable gateway was called too old")
+	}
+	// The saved order stays
+	if saved, _ := db.GetLBRoute(r.ID); !saved.Backends[0].Backup || saved.Backends[1].Backup {
+		t.Errorf("saved %+v", saved.Backends)
+	}
+}
+
 func counters(since time.Time, requests, err5xx uint64) lb.RouteCounters {
 	h := make([]uint64, len(lb.LatencyBounds)+1)
 	h[5] = requests

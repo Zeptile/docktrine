@@ -92,8 +92,15 @@ var (
 	healthStatusPattern = regexp.MustCompile(`^[1-5]([0-9][0-9]|xx)$`)
 )
 
-// Balancing reports whether a route asks for any of phase 4's options.
-// Only then does it get passive checks and retries.
+// TiersPolicy is the docktrine module that uses a route's backups only when
+// its main backends are down (lb/docktrine/tiers.go), for http and tcp.
+const TiersPolicy = "docktrine_tiers"
+
+// Balancing reports whether a route asks for any of phase 4's options, or
+// has backups. Only then does it get passive checks and retries.
+func (r Route) Balancing() bool { return r.Options.Balancing() || r.HasBackups() }
+
+// Balancing reports whether any of phase 4's options is set.
 func (o Options) Balancing() bool {
 	return o.Health != nil || o.Balance != "" || o.Sticky != "" || o.Retries != nil ||
 		o.MaxRequests != 0 || o.CloseIfUnhealthy
@@ -124,6 +131,9 @@ func validatePolicy(k string, o *Options, backends []Backend) error {
 		if o.Sticky == StickyClientIP {
 			return fmt.Errorf("backend weights don't work with sticky client_ip: the address alone picks the backend")
 		}
+	}
+	if err := validateBackups(k, o, backends); err != nil {
+		return err
 	}
 	if o.MaxRequests < 0 || o.MaxRequests > maxMaxRequests {
 		return fmt.Errorf("max_requests must be between 0 (no limit) and %d", maxMaxRequests)
@@ -197,6 +207,93 @@ func validatePolicy(k string, o *Options, backends []Backend) error {
 		return fmt.Errorf("health.fall and health.rise must be between 1 and 10")
 	}
 	return nil
+}
+
+// validateBackups checks a route with backup backends, after sticky off is
+// unset.
+func validateBackups(k string, o *Options, backends []Backend) error {
+	main := map[string]bool{}
+	var backups []string
+	for _, b := range backends {
+		if b.Backup {
+			backups = append(backups, b.Address)
+		} else {
+			main[b.Address] = true
+		}
+	}
+	if len(backups) == 0 {
+		return nil
+	}
+	if k == KindUDP {
+		return fmt.Errorf("a udp route has no backup backends: the load balancer can't tell a dead udp backend from a quiet one, so a backup would never take over")
+	}
+	if len(main) == 0 {
+		return fmt.Errorf("every backend is a backup: at least one must be a main one")
+	}
+	for _, a := range backups {
+		if main[a] {
+			return fmt.Errorf("backend %s is both a main backend and a backup", a)
+		}
+	}
+	switch {
+	case o.Balance == BalanceFirst:
+		return fmt.Errorf("backup backends don't work with balance first, which already fails over in the order of the list: use one or the other")
+	case o.Balance == BalanceRandomTwo && k == KindTCP:
+		return fmt.Errorf("backup backends don't work with balance random_two on a tcp route: use round_robin or least_conn")
+	case o.Sticky != "":
+		return fmt.Errorf("backup backends don't work with sticky %s", o.Sticky)
+	case weighted(backends):
+		return fmt.Errorf("backup backends don't work with backend weights")
+	}
+	return nil
+}
+
+// withTiers puts each route's main backends before its backups, as
+// TiersPolicy needs them. For an image without the policy it leaves the
+// backups out: a config that names it wouldn't load at all, and a backup
+// must never get a main backend's share. The routes given aren't changed.
+func withTiers(routes []Route, tiers bool) []Route {
+	out := slices.Clone(routes)
+	for i := range out {
+		r := &out[i]
+		if !r.HasBackups() {
+			continue
+		}
+		var main, backups []Backend
+		for _, b := range r.Backends {
+			if b.Backup {
+				backups = append(backups, b)
+			} else {
+				main = append(main, b)
+			}
+		}
+		if tiers {
+			r.Backends = append(main, backups...)
+			continue
+		}
+		r.Backends = main
+		if !r.Options.Balancing() {
+			// The defaults, so it keeps the passive checks and retries its
+			// backups turned on
+			r.Options.Retries = &Retries{}
+		}
+	}
+	return out
+}
+
+// tiered wraps a route's selection policy so that it picks among the main
+// backends, then among the backups (see withTiers for their order).
+func tiered(r *Route, inner any) any {
+	if !r.HasBackups() {
+		return inner
+	}
+	main := 0
+	for _, b := range r.Backends {
+		if !b.Backup {
+			main++
+		}
+	}
+	return obj{"policy": TiersPolicy, "main": main, "inner": inner}
 }
 
 func validMethod(m string) bool {
@@ -338,7 +435,7 @@ func l4Balancing(proxy obj, r *Route, weightedRR bool) {
 	default:
 		sel = obj{"policy": "round_robin"}
 	}
-	lbObj := obj{"selection": sel}
+	lbObj := obj{"selection": tiered(r, sel)}
 	if r.Kind == KindTCP {
 		try := defaultTryDuration
 		if o.Retries != nil && o.Retries.Duration != 0 {

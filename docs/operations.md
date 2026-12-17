@@ -67,9 +67,10 @@ that backup and run the older image. `DOCKTRINE_ALLOW_DOWNGRADE=true` starts
 anyway, at your own risk.
 
 With the load balancer on, going back from a release that
-[measures traffic](routes.md#health-and-traffic) to one that doesn't takes
-one more step, while Docktrine is stopped: the older load balancer can't
-start from the newer one's saved config.
+[measures traffic](routes.md#health-and-traffic) or has
+[backup backends](routes.md#backup-backends) to one that doesn't takes one
+more step, while Docktrine is stopped: the older load balancer can't start
+from the newer one's saved config.
 
 ```sh
 docker exec docktrine-lb rm -f /data/config/caddy/autosave.json
@@ -78,6 +79,10 @@ docker exec docktrine-lb rm -f /data/config/caddy/autosave.json
 The running load balancer keeps serving. The older one starts empty and gets
 its routes from Docktrine within seconds. `install.sh` does this itself when
 it rolls back or downgrades.
+
+With `DOCKTRINE_ALLOW_DOWNGRADE=true` and no restored backup, a release without
+backup backends sends them traffic like any other: take them out of their
+routes first.
 
 ## Shells
 

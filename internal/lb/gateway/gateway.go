@@ -163,6 +163,8 @@ type Manager struct {
 
 	// Whether the running image counts traffic, as prepare last saw
 	countsTraffic bool
+	// Whether it can use backup backends, as prepare last saw
+	tiers bool
 	// What the gateway counted (traffic.go)
 	traffic tracker
 
@@ -293,7 +295,7 @@ func (m *Manager) settings() (lb.Settings, error) {
 	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
 	s.TakenPorts = m.takenKeys()
 	s.StickyKey = m.stickyKey
-	s.Traffic = m.countsTraffic
+	s.Traffic, s.Tiers = m.countsTraffic, m.tiers
 	if s.DNSTokenSet && m.decrypt != nil {
 		token, err := m.db.LBDNSToken()
 		if err != nil {
@@ -387,7 +389,7 @@ func (m *Manager) prepare(ctx context.Context) (*database.LBInstance, string, er
 	if err != nil {
 		return inst, "", m.fail(inst, lb.InstanceUnreachable, err)
 	}
-	m.detectTraffic(ctx)
+	m.detectImage(ctx)
 	return inst, running, nil
 }
 

@@ -78,6 +78,7 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	// Hostnames a default certificate covers: Caddy gets none of their own
 	var skip []string
 
+	routes = withTiers(routes, s.Tiers)
 	for _, rule := range Rules(routes) {
 		r := rule.Route
 		cr, err := renderRule(rule, s.Traffic)
@@ -434,13 +435,15 @@ func renderProxy(r *Route) obj {
 		return proxy
 	}
 	proxy["upstreams"] = upstreams
-	if o.Balancing() {
+	if r.Balancing() {
 		if o.MaxRequests > 0 {
 			for _, u := range upstreams {
 				u.(obj)["max_requests"] = o.MaxRequests
 			}
 		}
 		httpBalancing(proxy, o, weights, weighted, true)
+		balancing := proxy["load_balancing"].(obj)
+		balancing["selection_policy"] = tiered(r, balancing["selection_policy"])
 	} else if len(upstreams) > 1 {
 		policy := obj{"policy": "round_robin"}
 		if weighted {

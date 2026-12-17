@@ -55,8 +55,8 @@ context. It adds:
   (`{"policy": "docktrine_tiers", "main": 2, "inner": {"policy":
   "round_robin"}}`): the inner policy picks among the first `main`
   upstreams, and among the rest only when every main one is down. Main ones
-  that are only at `max_requests` aren't down. Docktrine doesn't render it
-  yet.
+  that are only at `max_requests` aren't down. Docktrine only puts it in a
+  config when `GET /docktrine/state` says `"tiers": true`.
 - `GET /docktrine/state`: those counters, every backend's health and requests
   in flight, and what caddy-l4 counts. Docktrine only puts the handler in a
   config when the image answers this.
@@ -97,8 +97,8 @@ it on every pull request.
 `lb/test-render.sh` checks the configs Docktrine renders (`internal/lb`)
 against the image: it loads them through Docktrine's admin client and sends
 requests through them to whoami backends (redirects, certificates,
-precedence, forwarded headers, basic auth, refused configs, failover, and
-the docktrine module: backends added, drained, removed and weighed under
-load with a WebSocket and a TCP connection open on other routes, then a
-backend killed and the gateway restarted with no pushes). It needs Go,
-uses only things named `lb-render-*`, and isn't in CI yet.
+precedence, forwarded headers, basic auth, refused configs, failover, backup
+backends, and the docktrine module: backends added, drained, removed and
+weighed under load with a WebSocket and a TCP connection open on other
+routes, then a backend killed and the gateway restarted with no pushes). It
+needs Go, uses only things named `lb-render-*`, and isn't in CI yet.
