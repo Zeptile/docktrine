@@ -2030,6 +2030,34 @@ Per route (custom routes' `options`, an environment's `http:` or a
   (`max_requests`, HTTP, static upstreams only). Caddy ships no circuit
   breaker module, and we don't add one in this phase.
 
+**Changed without a deploy** (polish step 3): an app's `balance`, `sticky`,
+`max_requests`, `retries`, `health` (all but its path) and `drain` can be
+set through `PATCH /api/routes/<id>/balancing`, with deploy on the
+environment. What differs from the current deployment's spec is kept in
+`environments.balancing`, written in the same transaction as the route, and
+put on top of the spec whenever the environment's routes are written again
+(a rollback, a scale, the keeper replacing a replica). Only a deploy of
+`docktrine.yaml` (`POST /deployments`) leaves it out, and drops it once it
+succeeds; a failed one leaves it. Replicas and nodes stay with `scale`.
+
+**Backup backends** (custom routes, not built). Wanted: balance over the
+main backends, and use the backups only when no main one is healthy.
+`balance: first` already gives failover in order, one backend at a time. No
+policy of Caddy's or caddy-l4's does "these, else those": each picks among
+all available upstreams. It needs:
+
+- a selection policy module in `lb/docktrine` for HTTP
+  (`http.reverse_proxy.selection_policies.docktrine_tiers`: the available
+  upstreams among the first N, else the rest, handed to an inner policy
+  over that sub-pool; weights would have to follow the sub-pool);
+- the same for caddy-l4 (`layer4.proxy.selection_policies.*`), which makes
+  `lb/docktrine` depend on caddy-l4;
+- `Backend.Backup`, its validation (not with `first`, sticky or weights at
+  first), the render, `takesTraffic` in the route state, and the CLI flag;
+- and, since a config with a new module can't load in an older image, the
+  same care as `docktrine_traffic`: render it only when the image says it
+  has it, and `forget_lb_config` in `install.sh` for downgrades.
+
 #### Dynamic upstreams
 
 **A Caddy module in our build** (`lb/docktrine/`, compiled in with

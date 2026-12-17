@@ -369,6 +369,39 @@ container on the same node, and the same config in the load balancer.
 Requests through a rolling deploy and a node failure are
 [measured here](lb-benchmark.md#replicas).
 
+### Changing an app's balancing without a deploy
+
+An app's balancing comes from `docktrine.yaml` (`http.balance`,
+`http.sticky`, `http.max_requests`, `http.retries`, `health`, `drain`). It
+can also be changed on the spot, checked as a deploy would check it:
+
+```sh
+docktrine routes balance shop/prod                       # what applies, and what the file says
+docktrine routes balance shop/prod --sticky cookie --max-requests 100 --dry-run
+docktrine routes balance shop/prod --sticky cookie --max-requests 100
+docktrine routes balance shop/prod --reset sticky        # back to the file's (or --reset all)
+```
+
+The change loads at once and is kept through rollbacks, `docktrine scale`,
+replaced replicas and restarts, **until the next deploy**, which goes back
+to `docktrine.yaml`. Each answer prints the part of `docktrine.yaml` that
+keeps it. Replicas and nodes change with `docktrine scale`, and the health
+check's path with `healthcheck:` and a deploy. An environment with one
+replica keeps the settings for when it has more; its route balances
+nothing until then. `drain` applies the next time a replica stops.
+
+It needs the deploy permission on the environment, not `routes.manage`, and
+is audited (`route.balancing`) with the route before and after.
+
+`GET /api/routes/<id>/balancing` (an app's route) answers `settings` (what
+applies, defaults filled in), `file` (what the deployed `docktrine.yaml`
+says), `changed` and `keys` (what differs) and `yaml`.
+`PATCH /api/routes/<id>/balancing?dry_run=true` takes the settings to
+change, like `{"sticky": "cookie", "health": {"interval": "5s"}}`: keys left
+out stay, and `null` puts back the file's value. It answers the same, with
+`action` (`update` or `none`), the route `before` and after (`route`),
+`loaded` and `notes`. MCP: `set_route_balancing`.
+
 ## When a node goes away
 
 An environment with `replicas:` above 1 keeps serving when a node dies: the

@@ -120,13 +120,17 @@ func oneOf(value string, allowed []string) bool {
 	return false
 }
 
-// validatePolicy checks http.balance, http.sticky and http.retries.
+// validatePolicy checks http.balance, http.sticky, http.retries and
+// http.max_requests.
 func (h *HTTPOptions) validatePolicy() error {
 	if h.Balance != "" && !oneOf(h.Balance, balancePolicies) {
 		return fmt.Errorf("http.balance: %q, expected one of %s", h.Balance, strings.Join(balancePolicies, ", "))
 	}
 	if h.Sticky != "" && !oneOf(h.Sticky, stickyModes) {
 		return fmt.Errorf("http.sticky: %q, expected one of %s", h.Sticky, strings.Join(stickyModes, ", "))
+	}
+	if h.MaxRequests < 0 || h.MaxRequests > MaxMaxRequests {
+		return fmt.Errorf("http.max_requests: must be between 0 (no limit) and %d", MaxMaxRequests)
 	}
 	if r := h.Retries; r != nil {
 		for _, m := range r.Methods {

@@ -49,6 +49,10 @@ type routing struct {
 	// A replicated deploy: every replica's node, by ordinal (server is
 	// the first). nil for one replica.
 	servers []*database.Server
+	// A deploy of docktrine.yaml: load balancing changed since the last one
+	// goes back to what spec says. Otherwise it's kept (rollback, scale,
+	// replacing a replica).
+	file bool
 }
 
 // LoadBalancer is the gateway's load balancer (gateway.Manager), as
@@ -242,6 +246,9 @@ type lbChange struct {
 
 func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 	var routes []lb.Route
+	if !r.file {
+		r.spec = l.d.balancedSpec(r.spec)
+	}
 	hosts := r.spec.Hostnames
 	if l.only != nil {
 		hosts = slices.DeleteFunc(slices.Clone(hosts), func(h string) bool {

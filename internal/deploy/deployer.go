@@ -117,6 +117,12 @@ func (d *Deployer) StartAs(spec *manifest.Spec, createdBy string, by Access) (*d
 	return d.start(spec, createdBy, startOptions{by: by})
 }
 
+// StartFile is StartAs for a deploy of docktrine.yaml: load balancing
+// changed since the last one goes back to what the file says.
+func (d *Deployer) StartFile(spec *manifest.Spec, createdBy string, by Access) (*database.Deployment, error) {
+	return d.start(spec, createdBy, startOptions{by: by, fromFile: true})
+}
+
 // Access is what whoever deploys an environment may do on a node, by the
 // node's name. A nil func allows every node.
 type Access struct {
@@ -147,6 +153,8 @@ type startOptions struct {
 	by Access
 	// Where a replicated deploy's replicas go; nil for one replica
 	schedule *Schedule
+	// A deploy of docktrine.yaml (StartFile)
+	fromFile bool
 }
 
 func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOptions) (*database.Deployment, error) {
@@ -365,7 +373,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	for _, w := range publishWarnings(spec, server.Name, plan.ports) {
 		log.Printf("Note: %s", w)
 	}
-	routes, err := router.Routes(ctx, routing{env: env, spec: spec, server: server, deploymentID: dep.ID, log: log, l4: plan.routes})
+	routes, err := router.Routes(ctx, routing{env: env, spec: spec, server: server, deploymentID: dep.ID, log: log, l4: plan.routes, file: opts.fromFile})
 	if err != nil {
 		fail(err)
 		return
@@ -377,7 +385,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 		err = d.deployImage(ctx, target, log)
 	}
 	if err == nil {
-		err = d.db.SetCurrentDeployment(env.ID, dep.ID)
+		err = d.setCurrent(env.ID, dep.ID, opts.fromFile)
 	}
 	if err != nil {
 		routes.Rollback()
@@ -397,6 +405,15 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	// What it now runs may be the newest, or not; the last check was about
 	// what it replaced
 	go d.checkAfterDeploy(spec.App, spec.Environment)
+}
+
+// setCurrent records a deploy that succeeded; one of docktrine.yaml also
+// drops the load balancing changed since the last one.
+func (d *Deployer) setCurrent(envID, depID int64, file bool) error {
+	if file {
+		return d.db.SetDeployedFile(envID, depID)
+	}
+	return d.db.SetCurrentDeployment(envID, depID)
 }
 
 // target is everything a deploy strategy needs.

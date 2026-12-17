@@ -486,6 +486,9 @@ func main() {
 	routes.Get("/state", handler.RoutesState)
 	routes.Get("/:id", handler.GetRoute)
 	routes.Get("/:id/traffic", handler.RouteTrafficHistory)
+	// An app's route: apps.deploy on its environment, not routes.manage
+	routes.Get("/:id/balancing", handler.GetRouteBalancing)
+	routes.Patch("/:id/balancing", act("route.balancing", "route"), handler.SetRouteBalancing)
 	routes.Post("/", act("route.create", ""), manageRoutes, handler.SaveRoute)
 	routes.Put("/:id", act("route.update", "route"), manageRoutes, handler.SaveRoute)
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)

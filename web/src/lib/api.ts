@@ -205,6 +205,38 @@ export interface LBRoute {
   env?: string;
 }
 
+// An app route's load balancing (GET/PATCH /routes/{id}/balancing)
+export interface Balancing {
+  balance?: "round_robin" | "least_conn" | "random_two" | "first";
+  sticky?: "off" | "cookie" | "client_ip";
+  max_requests?: number;
+  retries?: { methods?: string[]; duration?: string };
+  health?: { interval?: string; timeout?: string; fall?: number; rise?: number; status?: string };
+  drain?: string;
+}
+
+export interface BalancingPlan {
+  app: string;
+  env: string;
+  route_id: number;
+  // What applies now and what docktrine.yaml says, defaults filled in
+  settings: Required<Balancing>;
+  file: Required<Balancing>;
+  // Only what differs, and those keys ("health.interval")
+  changed: Balancing;
+  keys: string[];
+  // Keeps it in docktrine.yaml
+  yaml?: string;
+  by?: string;
+  at?: string;
+  action?: "update" | "none";
+  before?: LBRoute;
+  route?: LBRoute;
+  dry_run: boolean;
+  loaded: boolean;
+  notes: string[];
+}
+
 export interface RoutePlan {
   action: "create" | "update" | "delete" | "none";
   route?: LBRoute;

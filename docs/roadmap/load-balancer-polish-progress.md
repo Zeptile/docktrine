@@ -137,7 +137,7 @@ changed, decisions it made, traps it hit.
     load couldn't be measured on a throttled laptop: run
     `lb/bench/bench-traffic.sh IMAGE` again on a quiet one.
 
-- [ ] **3. Load balancing settings for apps' routes.** Today only custom
+- [x] **3. Load balancing settings for apps' routes.** Today only custom
   routes can be changed on the Routes page; an app's balancing comes from
   `docktrine.yaml` alone, and its replicas are scaled on its own page. This
   step is the backend and API; step 4 is the UI.
@@ -162,6 +162,49 @@ changed, decisions it made, traps it hit.
   - Start: `internal/lb/policy.go`, `internal/lb/generated.go`,
     `internal/manifest`, `cmd/api/handlers/routes.go`, and "Policies" and
     "Surfaces for replicas" in [load-balancer.md](load-balancer.md).
+
+  Notes:
+  - **For step 4:** `GET` and `PATCH /api/routes/<id>/balancing` (an app's
+    HTTP route only; custom routes keep `options` in `PUT /routes/<id>`).
+    Answer: `settings` and `file` (both complete, defaults filled in),
+    `changed`/`keys` (what differs), `yaml` to copy, `notes` (one replica,
+    drain, the next deploy), and with a change `action`, `before`, `route`,
+    `loaded`. PATCH takes a patch: keys left out stay, `null` puts back the
+    file's value, `retries` and `health` are patched key by key;
+    `?dry_run=true`. Types `Balancing` and `BalancingPlan` are in `api.ts`.
+    Replicas and nodes: the existing `POST /apps/:app/:env/scale`.
+  - Kept in `environments.balancing` (only what differs from the current
+    deployment's spec) and written **in the same transaction as the route**
+    (`db.SetBalancingRoutes`), so a crash never saves one without the other.
+    `lbRouter.Routes` puts it on top of the spec (`balancedSpec`) unless the
+    routing is a deploy of the file (`routing.file`), so rollbacks, scale
+    and the keeper's replacements keep it; replica drain uses it too.
+  - **"A deploy of the file" is `POST /deployments`** (`StartFile`: the CLI,
+    the UI's launch, MCP `deploy`). It drops the change only once it
+    succeeds (`SetDeployedFile`); a failed one leaves it. Rollback, update,
+    restore and scale use `StartAs`/`start` and keep it.
+  - `max_requests` added to `docktrine.yaml` (`http.max_requests`) and to
+    replicated routes' options (the module already applied it).
+  - A one-replica environment saves the settings but its route stays as
+    before (no balancing options), as phase 4 decided; the answer says so.
+  - Permission: `apps.deploy` on the environment for PATCH, `apps.view` for
+    GET; audited as `route.balancing` with the route before and after. CLI
+    `docktrine routes balance <app/env>`; MCP `set_route_balancing` (a new
+    tool, since `set_route` needs `routes.manage`).
+  - **Backup backends: not built.** No Caddy or caddy-l4 policy does "these,
+    else those"; it needs selection policy modules for both (caddy-l4 as a
+    dependency of `lb/docktrine`), and image detection plus
+    `forget_lb_config` like `docktrine_traffic`. Written down under
+    "Policies" in the design. `balance: first` stays the failover by order.
+  - Testing: unit tests with sqlite and a fake load balancer for dry run,
+    save, refusal and pending loads, rollback/scale/keeper rewrites, drain,
+    a restart and the file's next deploy (`internal/deploy/balancing_test.go`),
+    permissions in `cmd/api/handlers/balancing_test.go`, and the CLI against
+    a local API with a seeded database (save, refuse, reset, audit, restart).
+    Not run on a real gateway: the render path is the replicated route's,
+    unchanged, so it wasn't rebuilt into images.
+  - Trap: `claim()` refuses while a deployment is pending or running, so
+    tests must mark their fixture's deployments finished.
 
 - [ ] **4. A Routes page that scales.** One long page holds the routes,
   certificates, ports and history in plain tables, with no search or paging.

@@ -717,6 +717,29 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "set_route_balancing", Title: "Change an app route's load balancing",
+		Description: `An app's HTTP route (source generated, from list_routes): read or change its load balancing without a deploy. Without settings, returns what applies now (settings), what the deployed docktrine.yaml says (file), what differs (changed, keys) and the yaml that keeps it. settings is a patch: {balance: round_robin|least_conn|random_two|first, sticky: off|cookie|client_ip, max_requests: in flight per replica (0 no limit), retries: {methods: [GET, HEAD, OPTIONS], duration: "5s"}, health: {interval: "2s", timeout: "2s", fall: 2, rise: 2, status: "2xx"}, drain: "10s"}; keys left out stay, null puts back the file's value. The health path is the app's healthcheck: (a deploy). Replicas and nodes change with scale, not here. Checked as a deploy would; kept through rollbacks, scaling and replaced replicas; the next deploy of docktrine.yaml goes back to the file, so offer the user the returned yaml. An environment with one replica keeps them for when it has more. Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real. Custom routes' balancing is set_route's options.`,
+		Permission:  access.AppsDeploy,
+		Properties: map[string]any{
+			"id":       num("The app's route ID"),
+			"settings": obj("What to change; leave out to read them"),
+			"dry_run":  flag("Only say what would change"),
+		},
+		Required: []string{"id"},
+		Build: func(a *args) request {
+			path := "/api/routes/" + a.id("id") + "/balancing"
+			settings := a.object("settings", false)
+			if settings == nil {
+				return request{method: "GET", path: path}
+			}
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			return request{method: "PATCH", path: path, query: q, body: settings}
+		},
+	},
+	{
 		Name: "delete_route", Title: "Delete a route",
 		Description: "Delete a custom or imported route. Its hostnames fall through to NPM while it's behind the load balancer, else get the page for unknown hostnames. Ask the user first.",
 		Permission:  access.RoutesManage, Destructive: true,

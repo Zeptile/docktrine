@@ -203,6 +203,8 @@ func (db *DB) migrate() error {
 		{"environments", "replicas", "INTEGER NOT NULL DEFAULT 1"},
 		{"environments", "placement", "TEXT"},
 		{"environments", "candidates", "TEXT"},
+		// Load balancing changed since the last deploy
+		{"environments", "balancing", "TEXT"},
 		{"replicas", "extra", "BOOLEAN NOT NULL DEFAULT 0"},
 		{"servers", "labels", "TEXT NOT NULL DEFAULT '{}'"},
 	}
