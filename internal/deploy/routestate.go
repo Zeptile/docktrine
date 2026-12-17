@@ -81,6 +81,8 @@ type RouteState struct {
 	Kind     string         `json:"kind"`
 	Backends []BackendState `json:"backends"`
 	Traffic  RouteTraffic   `json:"traffic"`
+	// Why the route runs without its backup backends, when it does
+	BackupsUnused string `json:"backups_unused,omitempty"`
 }
 
 // RouteStates are the enabled routes' backends and traffic, from the
@@ -106,6 +108,9 @@ func (d *Deployer) RouteStates(live lb.LiveState) ([]RouteState, error) {
 		}
 		st := RouteState{ID: r.ID, Name: r.Name, Kind: r.Kind, Backends: backendStates(r, live, shared[r.ID]),
 			Traffic: routeTraffic(r, live, shared[r.ID])}
+		if live.NoBackups && r.HasBackups() {
+			st.BackupsUnused = BackupsUnused
+		}
 		where.place(r, &st)
 		out = append(out, st)
 	}
@@ -123,6 +128,10 @@ func backendStates(r *lb.Route, live lb.LiveState, shared bool) []BackendState {
 	for i, b := range r.Backends {
 		s := BackendState{Address: b.Address, Weight: max(b.Weight, 1), State: BackendUnknown}
 		switch {
+		case b.Backup && live.NoBackups:
+			// Left out of the config
+			no := false
+			s.Error, s.TakesTraffic = BackupsUnused, &no
 		case gw == nil:
 			if live.Err != nil {
 				s.Error = live.Err.Error()

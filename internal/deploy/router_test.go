@@ -21,6 +21,7 @@ type fakeLB struct {
 	loaded          bool
 	synced          time.Time
 	applied, pushed []string
+	noBackups       bool
 }
 
 func (f *fakeLB) Apply(_ context.Context, cause string) (bool, error) {
@@ -32,6 +33,8 @@ func (f *fakeLB) Apply(_ context.Context, cause string) (bool, error) {
 }
 func (f *fakeLB) Push(cause string)   { f.pushed = append(f.pushed, cause) }
 func (f *fakeLB) SyncedAt() time.Time { return f.synced }
+
+func (f *fakeLB) NoBackups(context.Context) bool { return f.noBackups }
 
 func routerFixture(t *testing.T) (*Deployer, *fakeLB, routing) {
 	t.Helper()

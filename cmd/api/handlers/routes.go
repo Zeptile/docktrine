@@ -135,7 +135,8 @@ func (h *Handler) GetRoute(c *fiber.Ctx) error {
 // @Description take a password (hashed on save); one sent without keeps its
 // @Description old one. With dry_run, nothing changes: the reply is the plan.
 // @Description Without enabled, a new route is on and a replaced one keeps
-// @Description its state.
+// @Description its state. A backend with backup true is only used when
+// @Description every one without it is down (custom http and tcp routes).
 // @Tags routes
 // @Accept json
 // @Produce json

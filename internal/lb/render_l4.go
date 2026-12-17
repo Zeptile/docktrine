@@ -319,7 +319,7 @@ func renderL4Proxy(r *Route) obj {
 		upstreams = append(upstreams, u)
 	}
 	proxy := obj{"handler": "proxy", "upstreams": upstreams}
-	if r.Options.Balancing() {
+	if r.Balancing() {
 		l4Balancing(proxy, r, weighted)
 	} else if len(upstreams) > 1 {
 		policy := "round_robin"

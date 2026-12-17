@@ -1739,10 +1739,10 @@ restore_data() {
 
 # LB_FORGET: run in the docktrine-lb image, removes the config saved in its
 # data volume when an older image can't load it (it counts each route's
-# traffic). That image would fail on it at every start, so Docktrine
-# couldn't give it another one. Without it, it starts empty and Docktrine
-# loads its routes within seconds.
-LB_FORGET='f=/data/config/caddy/autosave.json; ! grep -q docktrine_traffic $f 2>/dev/null || rm -f $f'
+# traffic, or a route has backup backends). That image would fail on it at
+# every start, so Docktrine couldn't give it another one. Without it, it
+# starts empty and Docktrine loads its routes within seconds.
+LB_FORGET='f=/data/config/caddy/autosave.json; ! grep -Eq "docktrine_(traffic|tiers)" $f 2>/dev/null || rm -f $f'
 
 # forget_lb_config: before an older release starts, with Docktrine stopped.
 # The load balancer itself goes on serving until it's replaced.

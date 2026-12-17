@@ -102,7 +102,7 @@ Change one only with the reason in the notes.
       built image: 20 of 20 requests went to the right tier with all up, one
       down, both down and both back, for HTTP and TCP.
 
-- [ ] **2. Backups in routes, up to the API.** Saved, checked, rendered, and
+- [x] **2. Backups in routes, up to the API.** Saved, checked, rendered, and
   safe with older images.
   - `Backend.Backup` in `internal/lb/model.go`, the refusals above in
     `validatePolicy`, and `Balancing()` true for a route with a backup.
@@ -125,6 +125,42 @@ Change one only with the reason in the notes.
     `lb/test-render.sh` a real failover and return for HTTP and TCP.
   - Start: `internal/lb/model.go`, `policy.go`, `render.go`,
     `internal/lb/gateway/traffic.go`, `cmd/api/handlers/routes.go`.
+  - **Notes:**
+    - **Knowing the image:** `GET /docktrine/state` now says `"tiers": true`.
+      v0.3.1 answers it without the field, which is the old image to test
+      with. `detectTraffic` became `detectImage` and sets `Settings.Tiers`.
+    - `withTiers` in `policy.go` runs first in `Render`, on a copy: main
+      backends first, or no backups at all without `Tiers`. Such a route gets
+      empty `Retries`, to keep the passive checks and retries on.
+    - Use `Route.Balancing()`, not `Options.Balancing()`, which doesn't know
+      about backups. Also refused: one address as both main and backup.
+    - The answer to a save has both messages in `warning`, joined by "; ".
+      `LiveState.NoBackups` is true only when the gateway answered; the
+      route's state then has `backups_unused`, and each backup is `unknown`
+      with `takes_traffic: false`.
+    - Everything else finds backends by address, or by position in the saved
+      list, so nothing more had to change for the order.
+    - **For step 3:** with a current image, `takesTraffic` still says that a
+      healthy backup takes traffic, and `BackendState` has no `backup`.
+    - **For step 4:** until then, saving a route in `RouteForm` or
+      `BalancingSection` drops `backup`, so the backup becomes a main backend.
+      `docs/routes.md` says so: remove that sentence. `BalancingSection` also
+      still says that backups aren't available.
+    - **Going back:** the installer restores the older database, so only the
+      saved config mattered. With `DOCKTRINE_ALLOW_DOWNGRADE` and no restore,
+      an older release uses backups as main backends; `docs/operations.md`
+      warns about it.
+    - **Tested** in `lb/test-render.sh`, on this image and on v0.3.1's: both
+      main backends killed one by one and started again, for HTTP and TCP,
+      with and without `health`. No request failed on this image, and the
+      backup never answered on v0.3.1's. A main backend took up to 30 s to
+      come back, until the failures counted against it expired.
+    - `lb/test-gateway.sh` (in CI) goes v0.3.1, this image, v0.3.1, this
+      image, with the installer's own `LB_FORGET`, and checks that v0.3.1
+      can't start without it. `DOCKTRINE_LB_TEST_ONLY=backups` runs only
+      that. The installer itself wasn't run from end to end.
+    - Idle, Caddy's `random_choose` always takes the first backend: send
+      requests at once to see `random_two` share.
 
 - [ ] **3. Route state, CLI and MCP.** See which backend is a backup, and
   when the backups are in use.

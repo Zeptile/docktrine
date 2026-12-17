@@ -32,6 +32,8 @@ type GatewayState struct {
 	// By dial address: "10.0.0.2:5432", or "udp/10.0.0.2:27015"
 	L4        map[string]L4Counters     `json:"l4"`
 	Upstreams map[string]UpstreamStatus `json:"upstreams"`
+	// The image has TiersPolicy; older ones don't say
+	Tiers bool `json:"tiers"`
 }
 
 // RouteCounters are an HTTP route's, since Since.
@@ -203,6 +205,9 @@ type LiveState struct {
 	State *GatewayState
 	Err   error
 	At    time.Time
+	// The gateway answered, and its image is too old for backup backends:
+	// routes run on their main ones
+	NoBackups bool
 	// How much of the window was measured: less just after a start
 	Window time.Duration
 	Routes map[int64]LiveTraffic

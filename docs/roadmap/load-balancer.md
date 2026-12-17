@@ -2040,7 +2040,7 @@ put on top of the spec whenever the environment's routes are written again
 `docktrine.yaml` (`POST /deployments`) leaves it out, and drops it once it
 succeeds; a failed one leaves it. Replicas and nodes stay with `scale`.
 
-**Backup backends** (custom HTTP and TCP routes, not built; steps in
+**Backup backends** (custom HTTP and TCP routes, being built; steps in
 [backup-backends-progress.md](backup-backends-progress.md)). Wanted: balance
 over the main backends, and use the backups only when no main one is healthy.
 `balance: first` already gives failover in order, one backend at a time. No

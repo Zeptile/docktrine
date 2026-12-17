@@ -65,6 +65,8 @@ type LoadBalancer interface {
 	Push(cause string)
 	// When the routes were last read for a config that runs
 	SyncedAt() time.Time
+	// Whether the gateway's image is too old for backup backends
+	NoBackups(ctx context.Context) bool
 }
 
 // SetLoadBalancer gives deploys the load balancer to route through when

@@ -57,21 +57,27 @@ type tracker struct {
 	unsaved map[int64]lb.Traffic
 }
 
-// detectTraffic asks the running image whether it can count, before a
-// config that tells it to is rendered. Callers hold m.mu.
-func (m *Manager) detectTraffic(ctx context.Context) {
+// detectImage asks the running image whether it can count traffic and use
+// backup backends, before a config that tells it to is rendered: an older
+// image would refuse all of it. Callers hold m.mu.
+func (m *Manager) detectImage(ctx context.Context) {
 	sa, ok := m.admin.(StateAdmin)
 	if !ok {
 		return
 	}
 	ctx, cancel := context.WithTimeout(ctx, stateTimeout)
 	defer cancel()
-	if _, err := sa.State(ctx); err == nil {
-		m.countsTraffic = true
+	if st, err := sa.State(ctx); err == nil {
+		m.countsTraffic, m.tiers = true, st.Tiers
 	} else if lb.NoState(err) {
-		m.countsTraffic = false
+		m.countsTraffic, m.tiers = false, false
 	}
 }
+
+// NoBackups reports whether the gateway's image is known to be too old for
+// backup backends, so routes run on their main ones only. It's false while
+// the gateway is off or doesn't answer.
+func (m *Manager) NoBackups(ctx context.Context) bool { return m.Live(ctx).NoBackups }
 
 // RunTraffic reads the gateway every few seconds while it's on, until ctx
 // is done.
@@ -272,6 +278,11 @@ func (t *tracker) live(now time.Time) lb.LiveState {
 	t.mu.Lock()
 	defer t.mu.Unlock()
 	l := lb.LiveState{State: t.last, Err: t.err, At: t.at, Routes: map[int64]lb.LiveTraffic{}}
+	if t.last != nil {
+		l.NoBackups = !t.last.Tiers
+	} else {
+		l.NoBackups = errors.Is(t.err, ErrNoTraffic)
+	}
 	if !t.since.IsZero() {
 		l.Window = min(now.Sub(t.since), TrafficWindow)
 	}
