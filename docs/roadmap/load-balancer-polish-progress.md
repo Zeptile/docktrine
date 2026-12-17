@@ -206,7 +206,7 @@ changed, decisions it made, traps it hit.
   - Trap: `claim()` refuses while a deployment is pending or running, so
     tests must mark their fixture's deployments finished.
 
-- [ ] **4. A Routes page that scales.** One long page holds the routes,
+- [x] **4. A Routes page that scales.** One long page holds the routes,
   certificates, ports and history in plain tables, with no search or paging.
   - Split it into tabs with their own addresses: **Routes**,
     **Certificates**, **History** and **Settings** (ports apps may take,
@@ -232,6 +232,63 @@ changed, decisions it made, traps it hit.
   - Keep what's there working: test a URL, migrate from NPM, revert and
     resume, certificate upload, TCP and UDP routes, and people without
     `routes.manage`.
+
+  Notes:
+  - **Layout:** `Routes.svelte` is now the shell (loads, polls, tabs); the
+    rest is in `components/routes/`: `RouteList`, `RouteView`,
+    `BalancingSection`, `TrafficChart`, `RouteForm` (the add/edit drawer),
+    `Certificates`, `History`, `Settings`, `StatusLine`, `TestURL`, and
+    `util.ts` (targets, health in a word, problems, certificates).
+  - **Addresses:** `App.svelte` parses `#/routes[/<tab>|/<id>][?query]`; only
+    the Routes page keeps a `?query`. `query` is left out of `screen()`, so
+    filters and pages don't scroll to the top; an `id` does. The list types
+    the search with `replaceState` (no history entry per key) and pushes
+    filters and pages. History pages are `#/routes/history?page=N`.
+  - **For step 5:** `RouteView.svelte` has a `<!-- Step 5's diagram goes
+    here -->` before Backends. `Routes.svelte` polls `/routes/state` every
+    5 s, skipped while the tab is hidden, and passes the route's state down
+    as `live`. The list's top is where the all-routes diagram goes; its
+    filtered rows are `shown` in `RouteList`.
+  - **New API:** `GET /api/routes/traffic` (`db.TrafficCounts`): every
+    visible route's last 24 hours, per hour, for sparklines, without
+    reading latency. One call instead of 200 histories. Documented in
+    `docs/routes.md`; no CLI or MCP twin, since it only feeds the list.
+  - **Paging, not virtual scrolling:** 50 routes a page. It keeps Back,
+    Find in page and screen readers simple; 200 rows rendered at once were
+    fine too, but pages put "problems first" on one screen. History is
+    paged on the client: the server keeps only 100 versions.
+  - **Problems** (sorted first, and the "Problems" filter): backends down
+    or some not serving, a port not open, a missing or expiring
+    certificate, or 5xx at least 5 and 5% over 5 minutes (step 6 can reuse
+    `manyErrors` in `util.ts`).
+  - **Balancing moved out of the drawer.** The add/edit form no longer has
+    health, policy, sticky or max requests; it keeps whatever the route
+    has. The route view's Load balancing section edits them, with weights,
+    as a dry run then Save. Apps get `ReplicasPanel` (the existing scale)
+    and the `/balancing` API with Check → Apply now, the YAML to copy and
+    "Back to the file". `ReplicasPanel` now also lists `skipped` nodes and
+    why, in the API's words.
+  - Row actions (turn off, edit, delete) moved to the route's view; a new
+    route opens its view once created.
+  - **Traps:** the API refuses weights with any policy but round robin, and
+    with sticky by client address; the form warns for the first and shows
+    the API's message for both. A route's history starts at its
+    `created_at`, so seeded routes need an old one to show traffic.
+    Playwright: the drawer's buttons clash by name with the page's (scope to
+    `getByRole("dialog")`), and `getByRole` names match substrings ("Pages
+    of routes" matches "Routes"; use `exact`).
+  - **Testing:** a throwaway seed program (not committed) filled temporary
+    databases with 0, 5 and 200 routes (long names, apps with 1 and 3
+    replicas, TCP and UDP, a day of traffic) behind three local APIs.
+    There's no gateway here, so Playwright put made-up `/routes/state`,
+    `/lb/status` (live, then paused) and served certificates on top of
+    the real answers. 48 checks pass: no console errors and no sideways
+    scroll in both themes at 375, 768, 1280 and 1920 px; search, filters,
+    pages and Back; keyboard open; app balancing dry run, apply, YAML and
+    reset; custom weights and policy; edit, turn on, delete; add HTTP and
+    TCP routes; test a URL and a port; tabs; app ports; a deployer without
+    `routes.manage`. Migrate from NPM and certificate upload weren't
+    changed (upload moved as is) and weren't driven.
 
 - [ ] **5. The traffic diagram.** A live picture of where requests go.
   - **One route** (its view from step 4): visitor → gateway (TLS, port) →

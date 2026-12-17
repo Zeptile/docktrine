@@ -154,3 +154,58 @@ func (h *Handler) RouteTrafficHistory(c *fiber.Ctx) error {
 	out.Total = trafficPoint(r.Kind, since, total)
 	return c.JSON(out)
 }
+
+// RouteSparkline is one route's traffic per step, oldest first: requests
+// (connections for tcp and udp) and 5xx errors. null is a step the gateway
+// wasn't measured in.
+type RouteSparkline struct {
+	ID     int64     `json:"id"`
+	Counts []*uint64 `json:"counts"`
+	// http only
+	Errors5xx []*uint64 `json:"errors_5xx,omitempty"`
+}
+
+// RouteSparklines is every visible route's recent traffic, for lists.
+type RouteSparklines struct {
+	Since       time.Time        `json:"since"`
+	StepSeconds int              `json:"step_seconds"`
+	Routes      []RouteSparkline `json:"routes"`
+}
+
+// RoutesTraffic godoc
+// @Summary Every route's traffic over the last day, for sparklines
+// @Description Requests (connections for tcp and udp) and 5xx errors per
+// @Description hour over the last 24 hours, for every route the caller may
+// @Description see that had traffic. A route left out had none.
+// @Tags routes
+// @Produce json
+// @Success 200 {object} RouteSparklines
+// @Router /routes/traffic [get]
+func (h *Handler) RoutesTraffic(c *fiber.Ctx) error {
+	routes, err := h.db.ListLBRoutes()
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	views, err := h.visibleRoutes(c, routes)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	step := time.Hour
+	since := time.Now().UTC().Add(-23 * step).Truncate(step)
+	counts, errs, err := h.db.TrafficCounts(since, step)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	out := RouteSparklines{Since: since, StepSeconds: int(step.Seconds()), Routes: []RouteSparkline{}}
+	for _, v := range views {
+		if counts[v.ID] == nil {
+			continue
+		}
+		s := RouteSparkline{ID: v.ID, Counts: counts[v.ID]}
+		if v.Kind == lb.KindHTTP {
+			s.Errors5xx = errs[v.ID]
+		}
+		out.Routes = append(out.Routes, s)
+	}
+	return c.JSON(out)
+}

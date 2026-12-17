@@ -484,6 +484,7 @@ func main() {
 	routes.Post("/test", handler.TestRoute)
 	routes.Post("/move", act("route.move", ""), manageRoutes, handler.MoveHostname)
 	routes.Get("/state", handler.RoutesState)
+	routes.Get("/traffic", handler.RoutesTraffic)
 	routes.Get("/:id", handler.GetRoute)
 	routes.Get("/:id/traffic", handler.RouteTrafficHistory)
 	// An app's route: apps.deploy on its environment, not routes.manage

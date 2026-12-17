@@ -5,6 +5,37 @@ where it belongs. It replaces Nginx Proxy Manager one hostname at a time.
 Moving an existing install over: [migrating.md](migrating.md). The design is
 in [roadmap/load-balancer.md](roadmap/load-balancer.md).
 
+## The Routes page
+
+The load balancer's state is a line at the top: live, paused, reverted or
+safe mode, and whether it runs what the routes say. It grows, with
+**Resume**, only when something is wrong. Below it are four tabs, each with
+its own address:
+
+- **Routes** (`#/routes`): test a URL, then every route, problems first
+  (backends down, a port that won't open, a missing or expiring
+  certificate, many 5xx errors). Search names, hostnames, backends and
+  ports, filter by source, kind and state; the search, filters and page are
+  in the address, so Back and shared links keep them. Each row has its
+  health, the last day's traffic as a sparkline, its balancing and its
+  certificate.
+- **Certificates** (`#/routes/certificates`): what each hostname is served,
+  missing and soonest to expire first, and uploaded certificates.
+- **History** (`#/routes/history`): the configs loaded, 20 to a page.
+- **Settings** (`#/routes/settings`): the certificate authority, the DNS
+  provider and the ports apps may take.
+
+A route opens its own view (`#/routes/<id>`): where it listens, its
+backends and their health, traffic over 1 hour to 30 days, TLS, its
+settings, and **Load balancing**. There, an app's route has its replicas
+(scaled as `docktrine scale` does) and its balancing (as
+`docktrine routes balance` does, below); a custom route has its backends'
+weights, policy, sticky sessions, health check and retries. Both are
+checked with a dry run before they're saved.
+
+People without `routes.manage` see their apps' routes only, without the
+tabs, and can change an app's balancing where they may deploy.
+
 ## Kinds of route
 
 - **App routes** (`generated`) come from deploys: an environment's
@@ -129,6 +160,11 @@ hour up to a week, else every 4 hours, and a `total`. A time when the load
 balancer wasn't measured (Docktrine was down, say) has no point; a quiet time
 has zeros. Restarting the load balancer loses at most the last 10 seconds,
 restarting Docktrine about a minute.
+
+`GET /api/routes/traffic` is every route's last 24 hours at once, for the
+list's sparklines: `counts` (requests, or connections for TCP and UDP) and
+`errors_5xx` per hour, oldest first, `null` for an hour nobody measured.
+Routes with no traffic at all are left out.
 
 ## TCP and UDP routes
 
@@ -286,9 +322,9 @@ The same from the CLI: `docktrine routes import [--apply]` and
 ## Certificates
 
 Caddy gets a certificate for each hostname with a route, from Let's
-Encrypt (ZeroSSL as the fallback). The **Certificates** section of the
+Encrypt (ZeroSSL as the fallback). The **Certificates** tab of the
 Routes page (or `docktrine routes certs`) shows what each hostname is
-served, and holds the settings:
+served; its **Settings** tab holds the settings:
 
 - **Staging:** set the certificate authority to Let's Encrypt staging
   while you try things out; its certificates aren't trusted, but mistakes
@@ -313,8 +349,8 @@ themselves.
 
 ## History, revert and resume
 
-Every config loaded into the load balancer is kept. The Routes page lists
-them with what caused each one; **Changes** shows the difference from the
+The last 100 configs loaded into the load balancer are kept. The Routes
+page's **History** tab lists them with what caused each one; **Changes** shows the difference from the
 one before, and **Revert** loads an older one and pins the load balancer
 to it, so route changes wait until you **Resume**.
 

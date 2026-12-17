@@ -1,0 +1,155 @@
+// What the Routes page's components share: how a route reads, its health in
+// a word, and what counts as a problem.
+import type { LBRoute, LBStatus, LBPortStatus, RouteState, ServedCertificate } from "$lib/api";
+
+export const sourceLabel: Record<string, string> = {
+  generated: "app",
+  custom: "custom",
+  imported: "imported",
+  system: "Docktrine",
+};
+
+export const isL4 = (r: { kind: string }) => r.kind === "tcp" || r.kind === "udp";
+// A tcp route's TLS mode ends TLS on the gateway (auto or an uploaded certificate)
+export const terminates = (tls: string) => tls === "auto" || tls.startsWith("certificate:");
+export const portKey = (r: LBRoute) => `${r.kind}/${r.listen_port}`;
+export const lines = (s: string) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
+
+// Where it listens: hostnames and paths, or the gateway port and SNI names
+export function targets(r: LBRoute) {
+  // A tcp or udp route's hostnames may come back null
+  const hosts = r.hostnames ?? [];
+  if (isL4(r)) return [portKey(r), ...hosts.map((h) => `SNI ${h}`)];
+  const paths = r.match?.path_prefixes?.length ? r.match.path_prefixes : [""];
+  return hosts.flatMap((h) => paths.map((p) => h + p));
+}
+
+export function to(r: LBRoute) {
+  if (r.options.redirect) return `redirect to ${r.options.redirect.to}`;
+  return r.backends.map((b) => ((b.weight ?? 1) > 1 ? `${b.address}=${b.weight}` : b.address)).join(", ");
+}
+
+// Phase 4's options, any of which turns on passive checks and retries
+export function balancing(o: LBRoute["options"]) {
+  return !!(o.health || o.balance || (o.sticky && o.sticky !== "off") || o.retries || o.max_requests || o.close_if_unhealthy);
+}
+
+export const balanceLabel: Record<string, string> = {
+  round_robin: "Round robin",
+  least_conn: "Fewest connections",
+  random_two: "Better of two at random",
+  first: "First healthy (failover)",
+};
+
+// What each policy does, in a line
+export const balanceHelp: Record<string, string> = {
+  round_robin: "Each backend in turn, by weight.",
+  least_conn: "The backend with the fewest requests in flight: good when some requests are slow.",
+  random_two: "Picks two at random and takes the less busy one: spreads load well across many gateways.",
+  first: "Everything to the first healthy backend, in order; the next takes over when it fails.",
+};
+
+// A route's health checks and policy, in a line, or ""
+export function policy(r: LBRoute) {
+  const o = r.options;
+  if (!balancing(o)) return "";
+  const parts: string[] = [];
+  if (o.health?.path) parts.push(`checks GET ${o.health.path}`);
+  else if (o.health && r.kind === "tcp") parts.push(o.health.port ? `checks dial :${o.health.port}` : "checks dial");
+  else parts.push("passive checks");
+  parts.push((o.balance ?? "round_robin").replace("_", " "));
+  if (o.sticky && o.sticky !== "off") parts.push(`sticky by ${o.sticky === "cookie" ? "cookie" : "client IP"}`);
+  if (o.max_requests) parts.push(`max ${o.max_requests} per backend`);
+  return parts.join(" · ");
+}
+
+// A tcp or udp route's port on the gateway, as lb status sees it
+export function portState(r: LBRoute, status: LBStatus | null): LBPortStatus | undefined {
+  if (!isL4(r) || !r.enabled) return undefined;
+  return status?.ports?.find((p) => p.port === portKey(r) && p.routes.includes(r.name));
+}
+export const portLabel: Record<string, string> = {
+  open: "port open",
+  failed: "Firewall failed",
+  unmanaged: "open it in your firewall",
+  taken: "Port taken",
+  "not loaded": "not loaded yet",
+};
+
+const day = 86_400_000;
+export function daysLeft(c: { not_after: string }) {
+  return Math.floor((new Date(c.not_after).getTime() - Date.now()) / day);
+}
+// The alerts' rule (lb.ServedCertificate.Expiring): 14 days for uploaded
+// certificates, a sixth of their life for short-lived ACME ones
+export function expiring(c: ServedCertificate) {
+  let warn = 14 * day;
+  const life = new Date(c.not_after).getTime() - new Date(c.not_before).getTime();
+  if (!c.certificate_id && life > 0) warn = Math.min(warn, life / 6);
+  return new Date(c.not_after).getTime() - Date.now() < warn;
+}
+export const dateOf = (t: string) => new Date(t).toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric" });
+
+// A route's certificates, worst first: what its hostnames are served
+export type CertSummary = { level: "ok" | "warn" | "bad" | "none"; text: string; title: string };
+export function certSummary(r: LBRoute, served: Map<string, ServedCertificate> | null): CertSummary | null {
+  if (!served) return null;
+  if (r.tls === "none" || !r.enabled) return { level: "none", text: "-", title: r.tls === "none" ? "No TLS" : "Off" };
+  if (r.tls === "passthrough") return { level: "none", text: "the backend's", title: "Passed through: the backend holds the certificate" };
+  const hosts = r.hostnames ?? [];
+  if (!hosts.length) return { level: "none", text: "-", title: "" };
+  let worst: CertSummary | null = null;
+  const rank = { none: 0, ok: 1, warn: 2, bad: 3 };
+  for (const h of hosts) {
+    const c = served.get(h);
+    const s: CertSummary = !c
+      ? { level: "none", text: "not checked", title: `${h}: not checked yet` }
+      : c.missing
+        ? { level: "bad", text: "none yet", title: `${h}: ${c.error ?? "none yet"}` }
+        : { level: expiring(c) ? "bad" : "ok", text: `${daysLeft(c)}d left`, title: `${h}: ${c.certificate_id ? "uploaded" : c.issuer}, ${c.names?.join(", ")}` };
+    if (!worst || rank[s.level] > rank[worst.level] || (s.level === worst.level && s.level !== "none" && parseInt(s.text) < parseInt(worst.text))) worst = s;
+  }
+  return worst;
+}
+
+// A route's backends in a word, from /routes/state
+export type Health = { level: "ok" | "warn" | "bad" | "none"; text: string; title: string };
+export function health(r: LBRoute, st: RouteState | undefined, stateError: string | null): Health {
+  if (!r.enabled) return { level: "none", text: "off", title: isL4(r) ? "Off routes keep their port: no other route can take it" : "Off: nothing is served" };
+  if (r.options.redirect) return { level: "none", text: "redirect", title: `Redirects to ${r.options.redirect.to}` };
+  if (!st) return { level: "none", text: "unknown", title: stateError ?? "Not known yet" };
+  const b = st.backends;
+  // A replica the gateway sends nothing to (starting, lost) isn't healthy
+  const healthy = b.filter((x) => x.state === "healthy" && x.address).length;
+  const bad = b.filter((x) => x.state === "unhealthy" || (!x.address && x.replica)).length;
+  const checked = b.filter((x) => x.state !== "not_checked" && x.state !== "unknown").length;
+  if (!b.length) return { level: "bad", text: "no backends", title: "Nothing to send to" };
+  if (checked === 0) {
+    const unknown = b.some((x) => x.state === "unknown");
+    return { level: "none", text: unknown ? "unknown" : "not checked", title: unknown ? b.find((x) => x.error)?.error ?? stateError ?? "The load balancer can't be asked yet" : "Nothing checks these backends" };
+  }
+  const title = b.map((x) => `${x.address ?? `replica ${x.replica?.ordinal} on ${x.node}`}: ${x.state.replace("_", " ")}${x.error ? ` (${x.error})` : ""}`).join("\n");
+  if (healthy === 0) return { level: "bad", text: `0/${b.length} healthy`, title };
+  if (bad > 0) return { level: "warn", text: `${healthy}/${b.length} healthy`, title };
+  return { level: "ok", text: `${healthy}/${b.length} healthy`, title };
+}
+
+// A few errors on a quiet route aren't a problem: at least 5 errors and 5%
+export const errorRate = (st: RouteState | undefined) => {
+  const t = st?.traffic;
+  if (!t?.requests || t.errors_5xx === null) return 0;
+  return t.errors_5xx / t.requests;
+};
+export const manyErrors = (st: RouteState | undefined) => (st?.traffic.errors_5xx ?? 0) >= 5 && errorRate(st) >= 0.05;
+
+export const levelClass: Record<string, string> = { ok: "text-success", warn: "text-warning", bad: "text-destructive", none: "text-muted-foreground" };
+
+// Requests or connections, short
+export function count(n: number | null | undefined) {
+  if (n === null || n === undefined) return "-";
+  if (n < 1000) return String(n);
+  if (n < 1_000_000) return `${(n / 1000).toFixed(n < 10_000 ? 1 : 0)}k`;
+  return `${(n / 1_000_000).toFixed(1)}M`;
+}
+
+export const ms = (v: number | null | undefined) => (v === null || v === undefined ? "-" : v < 10 ? `${v.toFixed(1)} ms` : `${Math.round(v)} ms`);

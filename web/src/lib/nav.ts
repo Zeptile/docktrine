@@ -106,7 +106,12 @@ export const NAV: NavItem[] = [
     blurb: "Hostnames, certificates and the load balancer",
     icon: Waypoints,
     visible: (h) => h.everywhere("routes.manage"),
-    pages: [{ href: "#/routes/migrate", label: "Migrate from NPM" }],
+    pages: [
+      { href: "#/routes/certificates", label: "Certificates" },
+      { href: "#/routes/history", label: "Load balancer history" },
+      { href: "#/routes/settings", label: "Load balancer settings" },
+      { href: "#/routes/migrate", label: "Migrate from NPM" },
+    ],
   },
   {
     id: "registry",
