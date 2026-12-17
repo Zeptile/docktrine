@@ -9,7 +9,7 @@
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
   import AddNode from "./servers/AddNode.svelte";
-  import { Plus, Trash2, Activity, Network, Eraser, Pencil, RefreshCw, SquareTerminal, Cable } from "lucide-svelte";
+  import { Plus, Trash2, Activity, Network, Eraser, Pencil, RefreshCw, Cable } from "lucide-svelte";
 
   type Panel = "edit" | "ingress" | "prune" | null;
 
@@ -432,16 +432,18 @@
                     <Cable /> {moving[server.name] ? "Moving…" : "Move to the network"}
                   </Button>
                 {/if}
-                <a
-                  href="#/shell/{encodeURIComponent(server.name)}"
-                  class="inline-flex items-center justify-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium border border-input bg-card hover:bg-muted hover:border-foreground/30 [&_svg]:size-4"
-                  title="A root shell on {server.name}"
-                >
-                  <SquareTerminal /> Shell
-                </a>
                 {/if}
               </div>
             </div>
+
+            {#if h && h !== "loading" && h.warnings?.length}
+              <div class="mt-4">
+                <Alert>
+                  Docker on {server.name} answers on the network without a password, so anyone who reaches it is root there. Close that port; Docktrine can reach the node over ssh://.
+                  {#each h.warnings as w}<span class="block mt-1 font-mono text-[12px] break-words">{w}</span>{/each}
+                </Alert>
+              </div>
+            {/if}
 
             <dl class="mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-4 text-sm">
               <div class="min-w-0 sm:col-span-2">

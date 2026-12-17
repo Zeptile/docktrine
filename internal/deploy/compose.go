@@ -44,9 +44,12 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 
 	if src := t.spec.Source; src != nil {
 		log.Printf("Fetching %s%s", src.Repo, refSuffix(src))
-		commit, err := fetchRepo(ctx, src, root)
+		commit, dropped, err := fetchRepo(ctx, src, root)
 		if err != nil {
 			return err
+		}
+		if len(dropped) > 0 {
+			log.Printf("Left out symlinks that lead out of the repository: %s", strings.Join(dropped, ", "))
 		}
 		file, err := findComposeFile(root, src.Path)
 		if err != nil {
@@ -110,6 +113,9 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	if len(env) > 0 {
 		env = append(env, []byte("\n# Set in Docktrine\n")...)
 	}
+	if err := checkLocalFiles(root, composePath, t.env, string(env)); err != nil {
+		return err
+	}
 	env = append(env, dotenv(t.env)...)
 
 	files := map[string][]byte{
@@ -132,9 +138,13 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		"-f", composePath,
 	}
 	base := append(append([]string{}, own...), "-f", filepath.Join(work, "docktrine.override.yml"))
-	environ := append(os.Environ(),
+	environ := toolEnviron(
 		"DOCKER_HOST="+t.server.Host,
 		"DOCKER_CONFIG="+filepath.Join(work, "config"),
+		// Not the stack's .env to choose: it could name any file here
+		"COMPOSE_ENV_FILES="+filepath.Join(projectDir, ".env"),
+		"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false",
+		"COMPOSE_EXPERIMENTAL_OCI_REMOTE=false",
 	)
 
 	cli, err := connect(t.server)
@@ -144,15 +154,19 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	defer cli.Close()
 
 	// Before anything on the node changes
+	doc, err := composeConfig(ctx, environ, own)
+	if err != nil {
+		return err
+	}
+	if err := checkBuilds(doc, root); err != nil {
+		return err
+	}
 	if !t.hostAccess {
 		stackRoot := ""
 		if t.spec.Source != nil {
 			stackRoot = root
 		}
-		reasons, err := composeHostAccessOf(ctx, cli, t, environ, own, stackRoot)
-		if err != nil {
-			return err
-		}
+		reasons := composeHostAccessOf(ctx, cli, t, doc, stackRoot)
 		if reasons = append(specHostAccess(t.spec), reasons...); len(reasons) > 0 {
 			return hostAccessError(reasons)
 		}
@@ -209,6 +223,11 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		// and holds nothing the containers' own environment doesn't.
 		if err := syncStack(ctx, cli, root, nodeDir); err != nil {
 			return err
+		}
+		if !t.hostAccess {
+			if err := checkNodeLinks(ctx, cli, nodeDir, resolved); err != nil {
+				return err
+			}
 		}
 
 		if t.spec.Setup != nil {

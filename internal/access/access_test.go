@@ -48,7 +48,7 @@ func TestScopedGrants(t *testing.T) {
 		{AppsDeploy, shopProd, true},
 		{AppsDeploy, blog, true},
 		{ContainersShell, eu1, true},
-		{ServersShell, eu1, false},
+		{AppsDeployHost, eu1, false},
 		{AppsDeploy, Resource{Server: "eu-2", App: "blog", Env: "production"}, false},
 		{SecretsWrite, Resource{Server: "eu-2", App: "shop", Env: "production"}, false},
 	}
@@ -88,10 +88,10 @@ func TestBuiltinsMatchTheOldRoles(t *testing.T) {
 	if viewer.Can(AppsDeploy, any) || !viewer.Can(AppsView, any) {
 		t.Error("viewer")
 	}
-	if !deployer.Can(ContainersShell, any) || deployer.Can(ServersShell, any) || deployer.CanGlobally(UsersManage) {
+	if !deployer.Can(ContainersShell, any) || deployer.Can(AppsDeployHost, any) || deployer.CanGlobally(UsersManage) {
 		t.Error("deployer")
 	}
-	if !Everything().Can(ServersShell, any) {
+	if !Everything().Can(AppsDeployHost, any) {
 		t.Error("ownerless keys do everything")
 	}
 	var none *Set

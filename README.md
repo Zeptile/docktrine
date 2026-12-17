@@ -7,7 +7,7 @@
 <p>Deploy apps to your own Docker nodes from the command line.</p>
 
 [![License: MIT](https://img.shields.io/github/license/Zeptile/docktrine?color=c99a45)](LICENSE)
-![Go](https://img.shields.io/badge/Go-1.23%2B-00ADD8?logo=go&logoColor=white)
+![Go](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)
 ![Svelte](https://img.shields.io/badge/UI-Svelte_5-FF3E00?logo=svelte&logoColor=white)
 ![Docker](https://img.shields.io/badge/runs_on-Docker-2496ED?logo=docker&logoColor=white)
 
@@ -91,7 +91,7 @@ so adding an app never needs a new tunnel or port.
 ## Quick start
 
 You need a Docktrine server on your gateway ([setup guide](deploy/README.md)),
-and Go 1.23+ and Docker with `buildx` on your machine.
+and Go 1.27+ and Docker with `buildx` on your machine.
 
 1. **Install the CLI.** Your Docktrine server hands out its own CLI, the same
    version as the server, for macOS, Linux and Windows. The command is also
@@ -151,7 +151,7 @@ and Go 1.23+ and Docker with `buildx` on your machine.
 
 ## Run locally
 
-To try Docktrine on your own machine, you need Go 1.23+ with a C compiler (for
+To try Docktrine on your own machine, you need Go 1.27+ with a C compiler (for
 SQLite), Node.js 18+ and Docker. From a clone of this repository:
 
 ```sh

@@ -12,39 +12,28 @@ import (
 func RequestLogger() fiber.Handler {
 	return func(c *fiber.Ctx) error {
 		start := time.Now()
-		path := c.Path()
+		path := loggedPath(c.Path())
 		method := c.Method()
-		// Join tokens are in the path; keep them out of the log
-		if i := strings.Index(path, "/join/dkj_"); i >= 0 {
-			path = path[:i] + "/join/dkj_…"
-		}
+		realIP := ClientIP(c)
 
-		ip := c.IP()
-
-		// X-REAL-IP > X-FORWARDED-FOR > IP
-		// - GBF 2024-12-03
-		realIP := c.Get("X-Real-IP", c.Get("X-Forwarded-For", ip))
-
+		// Never the body: specs, secrets, certificates, sign-ins and
+		// settings all carry secret values
 		logger.Info(fmt.Sprintf("--> %s %s [IP: %s]", method, path, realIP))
-
-		// Bodies of secrets and MCP calls (which can set secrets) carry
-		// secret values; sign-ins, invites and password changes carry
-		// passwords; imports carry another tool's access token. Registry
-		// uploads (and any other streamed body) are never read here:
-		// c.Body() would pull a whole image layer into memory before the
-		// registry could stream it to disk
-		if IsRegistryPath(c.Path()) || c.Request().IsBodyStream() {
-			return logRest(c, method, path, realIP, start)
-		}
-		body := string(c.Body())
-		if len(body) > 0 && path != "/mcp" && !strings.Contains(path, "/secrets") &&
-			!strings.HasPrefix(path, "/api/auth") && !strings.HasPrefix(path, "/api/me") &&
-			!strings.HasPrefix(path, "/api/import") {
-			logger.Debug(fmt.Sprintf("Request Body: %s", body))
-		}
-
 		return logRest(c, method, path, realIP, start)
 	}
+}
+
+// loggedPath is a path without the join or invite token it may hold.
+func loggedPath(path string) string {
+	lower := strings.ToLower(path)
+	if i := strings.Index(lower, "/join/dkj_"); i >= 0 {
+		return path[:i] + "/join/dkj_…"
+	}
+	const invite = "/api/auth/invite/"
+	if strings.HasPrefix(lower, invite) && len(path) > len(invite) {
+		return path[:len(invite)] + "…"
+	}
+	return path
 }
 
 // logRest runs the rest of the chain and logs how it answered.

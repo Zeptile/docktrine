@@ -2,15 +2,16 @@ package deploy
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
-	"os/exec"
-	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 
 	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/docker/docker/api/types"
+	"github.com/docker/docker/api/types/mount"
+	"github.com/docker/docker/api/types/network"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/errdefs"
 )
@@ -61,38 +62,73 @@ var riskyLists = map[string]string{
 	"sysctls":             "changes kernel settings",
 }
 
+// plainKeys are the service options that only concern the service itself.
+// Anything else needs host access, so an option compose gains later is
+// refused until someone has looked at what it gives away.
+var plainKeys = keySet(`attach blkio_config build cap_drop command configs
+	container_name cpu_count cpu_percent cpu_period cpu_quota cpu_rt_period
+	cpu_rt_runtime cpu_shares cpus cpuset depends_on deploy develop dns dns_opt
+	dns_search domainname entrypoint env_file environment expose extra_hosts
+	gpus group_add healthcheck hostname image init labels label_file links
+	logging mac_address mem_limit mem_reservation mem_swappiness memswap_limit
+	networks oom_kill_disable oom_score_adj pids_limit platform ports post_start
+	pre_stop profiles pull_policy pull_refresh_after read_only restart scale
+	secrets shm_size stdin_open stop_grace_period stop_signal storage_opt tmpfs
+	tty ulimits user volumes working_dir`)
+
+// checkedKeys are the ones composeHostAccess looks into.
+var checkedKeys = keySet(`privileged cgroup_parent cap_add devices
+	device_cgroup_rules security_opt volumes_from sysctls
+	network_mode pid ipc uts userns_mode cgroup`)
+
+// plainBuildKeys are the build options that keep to the build. Paths are
+// checkBuilds' business.
+var plainBuildKeys = keySet(`additional_contexts args cache_from cache_to context
+	dockerfile dockerfile_inline labels no_cache platforms provenance pull sbom
+	secrets shm_size ssh tags target ulimits`)
+
+func keySet(names string) map[string]bool {
+	set := map[string]bool{}
+	for _, n := range strings.Fields(names) {
+		set[n] = true
+	}
+	return set
+}
+
+// owned says which of the node's named things are the environment's.
+type owned struct {
+	volume  func(name string) bool
+	network func(name string) bool
+}
+
 // composeHostAccess reads a stack resolved by `docker compose config
 // --format json`, before Docktrine's override. root is the stack's own
 // directory when it comes from Git: bind mounts inside it are its files.
-// owned says whether a named volume is the environment's.
-func composeHostAccess(doc map[string]any, root string, owned func(name string) bool) []string {
+func composeHostAccess(doc map[string]any, root string, owned owned) []string {
 	reasons := []string{}
 	add := func(format string, a ...any) { reasons = append(reasons, fmt.Sprintf(format, a...)) }
-	inside := func(source string) bool {
-		if root == "" {
-			return false
-		}
-		rel, err := filepath.Rel(root, source)
-		return err == nil && rel != ".." && !strings.HasPrefix(rel, "../")
-	}
 
 	services, _ := doc["services"].(map[string]any)
-	names := make([]string, 0, len(services))
-	for name := range services {
-		names = append(names, name)
-	}
-	sort.Strings(names)
-	for _, name := range names {
-		svc, _ := services[name].(map[string]any)
+	for name, s := range services {
+		svc, _ := s.(map[string]any)
 		if svc == nil {
 			continue
 		}
-		if p, _ := svc["privileged"].(bool); p {
+		for key, v := range svc {
+			if !plainKeys[key] && !checkedKeys[key] && !strings.HasPrefix(key, "x-") && present(v) {
+				add("sets %s on %s", key, name)
+			}
+		}
+		if isTrue(svc["privileged"]) {
 			add("runs %s privileged", name)
 		}
 		for _, key := range hostNamespaces {
-			if v, _ := svc[key].(string); v == "host" || strings.HasPrefix(v, "container:") {
+			v, _ := svc[key].(string)
+			if v == "host" || strings.HasPrefix(v, "container:") {
 				add("sets %s: %s on %s", key, v, name)
+			} else if key == "network_mode" && !slices.Contains([]string{"", "none", "bridge", "default"}, v) && !strings.HasPrefix(v, "service:") {
+				// Any other mode is the name of a network
+				add("joins the network %s (network_mode on %s)", v, name)
 			}
 		}
 		if v, _ := svc["cgroup_parent"].(string); v != "" {
@@ -103,6 +139,13 @@ func composeHostAccess(doc map[string]any, root string, owned func(name string) 
 				add("%s (%s on %s)", what, key, name)
 			}
 		}
+		for _, key := range []string{"post_start", "pre_stop"} {
+			for _, h := range list(svc[key]) {
+				if hook, _ := h.(map[string]any); isTrue(hook["privileged"]) {
+					add("runs a privileged %s command in %s", key, name)
+				}
+			}
+		}
 		if labels, _ := svc["labels"].(map[string]any); labels != nil {
 			for k := range labels {
 				if strings.HasPrefix(k, "traefik.") || strings.HasPrefix(k, "docktrine.") {
@@ -111,16 +154,23 @@ func composeHostAccess(doc map[string]any, root string, owned func(name string) 
 				}
 			}
 		}
-		volumes, _ := svc["volumes"].([]any)
-		for _, v := range volumes {
+		if build, _ := svc["build"].(map[string]any); build != nil {
+			for key, v := range build {
+				if !plainBuildKeys[key] && !strings.HasPrefix(key, "x-") && present(v) {
+					add("sets build.%s on %s", key, name)
+				}
+			}
+		}
+		for _, v := range list(svc["volumes"]) {
 			vol, _ := v.(map[string]any)
 			source, _ := vol["source"].(string)
 			switch vol["type"] {
 			case "bind":
-				if !inside(source) {
+				if !within(root, source) {
 					add("mounts the node's %s into %s", source, name)
 				}
-			case "npipe", "cluster":
+			case "volume", "tmpfs", "image":
+			default:
 				add("mounts %s into %s", source, name)
 			}
 		}
@@ -135,21 +185,61 @@ func composeHostAccess(doc map[string]any, root string, owned func(name string) 
 		if name == "" {
 			name = key
 		}
-		if !owned(name) {
+		if !owned.volume(name) {
 			add("uses the volume %s, which isn't this environment's", name)
+		}
+		// The local driver mounts whatever its options say, the node's /
+		// included; other drivers are programs on the node
+		if driver, _ := vol["driver"].(string); driver != "" && driver != "local" {
+			add("uses the volume driver %s (volume %s)", driver, key)
+		}
+		opts, _ := vol["driver_opts"].(map[string]any)
+		if kind, _ := opts["type"].(string); present(vol["driver_opts"]) && kind != "tmpfs" {
+			add("mounts a filesystem of the node's choosing as the volume %s (driver_opts)", key)
+		}
+	}
+	// Networks, the same: another app's network reaches its containers
+	networks, _ := doc["networks"].(map[string]any)
+	for key, v := range networks {
+		n, _ := v.(map[string]any)
+		name, _ := n["name"].(string)
+		if name == "" {
+			name = key
+		}
+		if !owned.network(name) {
+			add("joins the network %s, which isn't this environment's", name)
+		}
+		if driver, _ := n["driver"].(string); driver != "" && driver != "bridge" {
+			add("uses the network driver %s (network %s)", driver, key)
+		}
+		opts, _ := n["driver_opts"].(map[string]any)
+		for opt := range opts {
+			if opt != "com.docker.network.driver.mtu" && opt != "com.docker.network.bridge.enable_icc" {
+				add("sets %s on the network %s", opt, key)
+			}
 		}
 	}
 	for _, section := range []string{"configs", "secrets"} {
 		entries, _ := doc[section].(map[string]any)
 		for key, e := range entries {
 			entry, _ := e.(map[string]any)
-			if file, ok := entry["file"].(string); ok && !inside(file) {
+			if file, ok := entry["file"].(string); ok && !within(root, file) {
 				add("reads the node's %s (%s %s)", file, strings.TrimSuffix(section, "s"), key)
 			}
 		}
 	}
 	sort.Strings(reasons)
 	return reasons
+}
+
+func isTrue(v any) bool {
+	switch x := v.(type) {
+	case bool:
+		return x
+	case string:
+		return x == "true"
+	}
+	return false
 }
 
 func present(v any) bool {
@@ -162,42 +252,90 @@ func present(v any) bool {
 		return len(x) > 0
 	case string:
 		return x != ""
+	case bool:
+		return x
 	}
 	return true
 }
 
-// composeHostAccessOf resolves the stack's own files, without Docktrine's
-// override, and reads what it asks of the node.
-func composeHostAccessOf(ctx context.Context, cli *client.Client, t target, environ []string, args []string, root string) ([]string, error) {
-	cmd := exec.CommandContext(ctx, "docker", append(args, "config", "--format", "json")...)
-	cmd.Env = environ
-	var stderr strings.Builder
-	cmd.Stderr = &stderr
-	// Its output holds every secret; it never goes to the log
-	out, err := cmd.Output()
-	if err != nil {
-		return nil, fmt.Errorf("docker compose config: %s", strings.TrimSpace(stderr.String()))
-	}
-	var doc map[string]any
-	if err := json.Unmarshal(out, &doc); err != nil {
-		return nil, fmt.Errorf("reading the resolved compose file: %w", err)
-	}
+// composeHostAccessOf reads what a stack, resolved without Docktrine's
+// override, asks of the node.
+func composeHostAccessOf(ctx context.Context, cli *client.Client, t target, doc map[string]any, root string) []string {
 	project := strings.ToLower(t.project())
 	w := t.workload()
-	owned := func(name string) bool {
-		if w.adoptedVolume(name) {
-			return true
-		}
-		if !strings.HasPrefix(name, project+"_") {
-			return false
-		}
-		// A volume of that name that exists must be this project's: another
-		// project's name can share the prefix
-		v, err := cli.VolumeInspect(ctx, name)
+	// Something of that name that exists must be this project's: another
+	// project's name can share the prefix
+	ours := func(labels map[string]string, err error) bool {
 		if err != nil {
 			return errdefs.IsNotFound(err)
 		}
-		return v.Labels["com.docker.compose.project"] == project
+		return labels["com.docker.compose.project"] == project
 	}
-	return composeHostAccess(doc, root, owned), nil
+	return composeHostAccess(doc, root, owned{
+		volume: func(name string) bool {
+			if w.adoptedVolume(name) {
+				return true
+			}
+			if !strings.HasPrefix(name, project+"_") {
+				return false
+			}
+			v, err := cli.VolumeInspect(ctx, name)
+			return ours(v.Labels, err)
+		},
+		network: func(name string) bool {
+			if name == Network {
+				return true
+			}
+			if !strings.HasPrefix(name, project+"_") {
+				return false
+			}
+			n, err := cli.NetworkInspect(ctx, name, network.InspectOptions{})
+			return ours(n.Labels, err)
+		},
+	})
+}
+
+// ContainerHostAccess is what a container reaches beyond itself: the node,
+// or everything on it through Docker's socket. A shell in one is a shell on
+// the node.
+func ContainerHostAccess(c types.ContainerJSON) []string {
+	reasons := []string{}
+	add := func(format string, a ...any) { reasons = append(reasons, fmt.Sprintf(format, a...)) }
+	if c.ContainerJSONBase == nil || c.HostConfig == nil {
+		return []string{"its settings couldn't be read"}
+	}
+	h := c.HostConfig
+	if h.Privileged {
+		add("it's privileged")
+	}
+	// Not the cgroup one: sharing it is the default on cgroup v1
+	for _, ns := range []struct{ name, mode string }{
+		{"network", string(h.NetworkMode)}, {"PID", string(h.PidMode)}, {"IPC", string(h.IpcMode)},
+		{"UTS", string(h.UTSMode)}, {"user", string(h.UsernsMode)},
+	} {
+		if ns.mode == "host" {
+			add("it shares the node's %s namespace", ns.name)
+		}
+	}
+	if len(h.CapAdd) > 0 {
+		add("it has added capabilities")
+	}
+	if len(h.Devices) > 0 || len(h.DeviceCgroupRules) > 0 {
+		add("it has the node's devices")
+	}
+	if len(h.SecurityOpt) > 0 && !slices.Equal(h.SecurityOpt, []string{"no-new-privileges"}) && !slices.Equal(h.SecurityOpt, []string{"no-new-privileges:true"}) {
+		add("it has security options of its own")
+	}
+	// Docktrine's own containers hold its keys or everyone's traffic
+	if c.Config != nil && c.Config.Labels[LabelRole] != "" {
+		add("it's part of Docktrine")
+	}
+	for _, m := range c.Mounts {
+		// A Git stack's own files, as composeHostAccess allows
+		if m.Type != mount.TypeBind || within(StacksDir(), m.Source) && c.Config != nil && strings.HasPrefix(m.Source+"/", StacksDir()+"/"+c.Config.Labels["com.docker.compose.project"]+"/") {
+			continue
+		}
+		add("it mounts the node's %s", m.Source)
+	}
+	return reasons
 }

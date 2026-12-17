@@ -20,7 +20,9 @@ import (
 // setupImage runs setup commands: the docker CLI with compose, on Alpine.
 // Scripts like Sentry's install.sh want bash and GNU tools, which are added
 // when the container starts.
-const setupImage = "docker:cli"
+//
+// By digest, like helperImage: it gets the node's Docker socket.
+const setupImage = "docker:cli@sha256:cc8dfc3346c62e18fef4a763004e6a4a09edbe23c2796b5a531bc416fea27439"
 
 // setupScript prepares the container and runs the command, in bash, from
 // DOCKTRINE_SETUP so it needs no quoting. It stops at the first command

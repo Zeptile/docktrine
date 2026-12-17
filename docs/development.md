@@ -1,6 +1,6 @@
 # Development
 
-Prerequisites: Go 1.23+, Node.js 18+, and Docker.
+Prerequisites: Go 1.27+, Node.js 24+, and Docker.
 
 ```sh
 go run ./cmd/api                        # API and built UI on :3000
@@ -36,3 +36,19 @@ go test ./...
 | `internal/database` | SQLite storage |
 | `web` | Svelte UI |
 | `deploy` | Running Docktrine on the gateway |
+
+## Vulnerability scans
+
+The **Security** workflow (`.github/workflows/security.yml`) runs every
+night, on demand, and on pull requests that change dependencies:
+
+| Job | Checks | Fails on |
+| --- | --- | --- |
+| `go` | `govulncheck` over the Go code | Anything the code reaches |
+| `npm` | `npm audit` of the UI's lockfile | High or critical |
+| `images` | Trivy, on the three images as built from the branch | High or critical with a fix |
+| `released` | Trivy, on the latest released images | The same |
+
+A failed night opens an issue, and a clean one closes it. If only
+`released` fails, the fixes are already in: release a new version. Actions
+are pinned to commits, so update the hash and its comment together.

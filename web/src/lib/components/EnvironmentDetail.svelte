@@ -507,7 +507,7 @@
         {#if module}
           {#key `${environment.server}/${shellTarget.id}`}
             <module.default
-              target={{ kind: "container", server: environment.server, id: shellTarget.id }}
+              target={{ server: environment.server, id: shellTarget.id }}
               label="{shellTarget.service ?? shellTarget.name} on {environment.server}"
               class="h-[34rem]"
             />

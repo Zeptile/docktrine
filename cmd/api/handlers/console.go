@@ -4,35 +4,35 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/console"
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/gofiber/contrib/websocket"
 	"github.com/gofiber/fiber/v2"
 )
 
-// Shell kinds and the permission each needs. A container shell can do what
-// a deployer can already do by redeploying; a node shell is root on the host.
-const (
-	shellContainer = "container"
-	shellNode      = "node"
-)
-
-var shellPermissions = map[string]access.Permission{
-	shellContainer: access.ContainersShell,
-	shellNode:      access.ServersShell,
-}
-
-// canOpenShell is checked again inside the socket handler, so a route
-// wired without its permission middleware still can't hand out a root shell.
-func canOpenShell(p *middleware.Principal, kind string, r access.Resource) bool {
-	perm, ok := shellPermissions[kind]
-	return ok && p != nil && p.Can(perm, r)
+// canOpenShell decides who gets a shell in a container, and says why not.
+// host is what the container can reach beyond itself (ContainerHostAccess):
+// a shell in one of those is a shell on the node, so it takes the
+// permission to deploy such a container too. Checked inside the socket
+// handler, so a route wired without its permission middleware still can't
+// hand out a shell.
+func canOpenShell(p *middleware.Principal, r access.Resource, host []string) error {
+	if p == nil || !p.Can(access.ContainersShell, r) {
+		return fmt.Errorf("This needs the %q permission", access.ContainersShell)
+	}
+	if len(host) > 0 && !p.Can(access.AppsDeployHost, r) {
+		return fmt.Errorf("This container reaches the node itself (%s), so a shell in it needs the %q permission too",
+			strings.Join(host, "; "), access.AppsDeployHost)
+	}
+	return nil
 }
 
 // ShellUpgrade checks a shell request before the WebSocket handshake: it
@@ -55,7 +55,7 @@ var shellSocket = websocket.Config{
 
 // ContainerShell godoc
 // @Summary Open a shell in a container
-// @Description WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {"type":"resize","cols":N,"rows":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container.
+// @Description WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {"type":"resize","cols":N,"rows":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself.
 // @Tags containers
 // @Param id path string true "Container ID or name"
 // @Param server query string false "Node name"
@@ -66,27 +66,11 @@ var shellSocket = websocket.Config{
 // @Router /containers/{id}/shell [get]
 func (h *Handler) ContainerShell() fiber.Handler {
 	return websocket.New(func(conn *websocket.Conn) {
-		h.serveShell(conn, shellContainer, conn.Query("server"), conn.Params("id"))
+		h.serveShell(conn, conn.Query("server"), conn.Params("id"))
 	}, shellSocket)
 }
 
-// NodeShell godoc
-// @Summary Open a root shell on a node
-// @Description WebSocket, with the same messages as a container shell. Runs in a privileged helper container that enters the host's namespaces, removed when the socket closes. Needs servers.shell on the node.
-// @Tags nodes
-// @Param name path string true "Node name"
-// @Param cols query int false "Terminal columns"
-// @Param rows query int false "Terminal rows"
-// @Success 101
-// @Failure 403 {object} interface{}
-// @Router /nodes/{name}/shell [get]
-func (h *Handler) NodeShell() fiber.Handler {
-	return websocket.New(func(conn *websocket.Conn) {
-		h.serveShell(conn, shellNode, conn.Params("name"), "")
-	}, shellSocket)
-}
-
-func (h *Handler) serveShell(conn *websocket.Conn, kind, serverName, containerID string) {
+func (h *Handler) serveShell(conn *websocket.Conn, serverName, containerID string) {
 	p, _ := conn.Locals("principal").(*middleware.Principal)
 	if p == nil {
 		shellError(conn, "Sign in first")
@@ -106,18 +90,17 @@ func (h *Handler) serveShell(conn *websocket.Conn, kind, serverName, containerID
 	}
 	defer cli.Close()
 
-	resource := access.Resource{Server: server.Name}
-	auditTarget := "server:" + server.Name
-	if kind == shellContainer {
-		if info, err := cli.ContainerInspect(context.Background(), containerID); err == nil && info.Config != nil {
-			resource = containerOwner(server.Name, info.ID, info.Config.Labels, h.adoptedOn(server.Name))
-		}
-		auditTarget = "container:" + containerID + "@" + server.Name
-	}
-	if !canOpenShell(p, kind, resource) {
-		shellError(conn, fmt.Sprintf("This needs the %q permission", shellPermissions[kind]))
+	// Without knowing what the container is there's no telling who may
+	// open a shell in it
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	info, err := cli.ContainerInspect(ctx, containerID)
+	if err != nil || info.ContainerJSONBase == nil || info.Config == nil {
+		shellError(conn, fmt.Sprintf("Container %s couldn't be inspected on %s", containerID, server.Name))
 		return
 	}
+	resource := containerOwner(server.Name, info.ID, info.Config.Labels, h.adoptedOn(server.Name))
+	auditTarget := "container:" + containerID + "@" + server.Name
 	record := func(action, outcome string, detail map[string]any) {
 		tmpl, _ := conn.Locals("shell_audit").(*database.AuditEvent)
 		if tmpl == nil {
@@ -130,40 +113,30 @@ func (h *Handler) serveShell(conn *websocket.Conn, kind, serverName, containerID
 		}
 	}
 
-	cols, rows := console.ParseSize(conn.Query("cols"), conn.Query("rows"))
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	var sh console.Shell
-	var target string
-	if kind == shellNode {
-		target = "on " + server.Name
-		// Leftovers from an API that died mid-session
-		if n, err := console.Sweep(ctx, cli, h.shellOwner()); err == nil && n > 0 {
-			logger.Info(fmt.Sprintf("Removed %d leftover shell helpers on %s", n, server.Name))
-		}
-		sh, err = console.OpenNode(ctx, cli, cols, rows, map[string]string{
-			console.LabelConsoleUser:     who,
-			console.LabelConsoleInstance: h.shellOwner().Instance,
-		})
-	} else {
-		var name string
-		sh, name, err = console.OpenContainer(ctx, cli, containerID, cols, rows)
-		target = fmt.Sprintf("in container %s on %s", firstNonEmpty(name, containerID), server.Name)
+	if err := canOpenShell(p, resource, deploy.ContainerHostAccess(info)); err != nil {
+		record("shell.container_open", database.AuditDenied, map[string]any{"error": err.Error()})
+		shellError(conn, err.Error())
+		return
 	}
-	cancel()
+
+	cols, rows := console.ParseSize(conn.Query("cols"), conn.Query("rows"))
+	// By the ID just checked: a name could have moved to another container
+	sh, name, err := console.OpenContainer(ctx, cli, info.ID, cols, rows)
+	target := fmt.Sprintf("in container %s on %s", firstNonEmpty(name, containerID), server.Name)
 	if err != nil {
 		logger.Warn(fmt.Sprintf("Shell for %s %s failed to open: %v", who, target, err))
-		record("shell."+kind+"_open", database.AuditFailed, map[string]any{"error": err.Error()})
+		record("shell.container_open", database.AuditFailed, map[string]any{"error": err.Error()})
 		shellError(conn, err.Error())
 		return
 	}
 
 	opened := time.Now()
 	logger.Info(fmt.Sprintf("Shell opened by %s %s [IP: %s]", who, target, conn.IP()))
-	record("shell."+kind+"_open", database.AuditOK, nil)
+	record("shell.container_open", database.AuditOK, nil)
 	res := console.Bridge(conn, sh, console.Options{})
 	duration := time.Since(opened).Round(time.Second)
 	logger.Info(fmt.Sprintf("Shell closed for %s %s after %s: %s", who, target, duration, res))
-	record("shell."+kind+"_close", database.AuditOK, map[string]any{
+	record("shell.container_close", database.AuditOK, map[string]any{
 		"duration_seconds": int(duration.Seconds()), "result": fmt.Sprint(res),
 	})
 }
@@ -177,26 +150,13 @@ func shellError(conn *websocket.Conn, msg string) {
 	conn.Close()
 }
 
-// StartShellJanitor removes node shell helpers left behind on any server,
-// at startup and then hourly. Helpers end with their session, and with
-// their stdin if the API dies; this catches whatever is left.
-func (h *Handler) StartShellJanitor(ctx context.Context) {
-	h.shellStarted = time.Now()
-	go func() {
-		ticker := time.NewTicker(time.Hour)
-		defer ticker.Stop()
-		for {
-			h.sweepShells()
-			select {
-			case <-ctx.Done():
-				return
-			case <-ticker.C:
-			}
-		}
-	}()
-}
-
-func (h *Handler) sweepShells() {
+// RemoveNodeShells clears away, once at startup, privileged helpers left by
+// a release that could open a root shell on a node.
+func (h *Handler) RemoveNodeShells() {
+	instance := ""
+	if h.box != nil {
+		instance = h.box.Fingerprint("node shells")
+	}
 	servers, err := h.db.GetServers()
 	if err != nil {
 		logger.Error(err, "Failed to list nodes for the shell sweep")
@@ -209,21 +169,12 @@ func (h *Handler) sweepShells() {
 			continue
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		if n, err := console.Sweep(ctx, cli, h.shellOwner()); err == nil && n > 0 {
-			logger.Info(fmt.Sprintf("Removed %d leftover shell helpers on %s", n, server.Name))
+		if n, err := console.SweepNodeShells(ctx, cli, instance); err == nil && n > 0 {
+			logger.Info(fmt.Sprintf("Removed %d leftover root shell helpers on %s", n, server.Name))
 		}
 		cancel()
 		cli.Close()
 	}
-}
-
-// shellOwner identifies this API's node shell helpers. Without a key (in
-// tests) it claims none, and only age decides.
-func (h *Handler) shellOwner() console.Owner {
-	if h.box == nil {
-		return console.Owner{}
-	}
-	return console.Owner{Instance: h.box.Fingerprint("node shells"), Started: h.shellStarted}
 }
 
 func firstNonEmpty(values ...string) string {

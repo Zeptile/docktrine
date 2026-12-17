@@ -2,6 +2,8 @@ package handlers
 
 import (
 	"fmt"
+	"net/netip"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -12,46 +14,80 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// Sign-in attempts allowed per IP address in loginWindow before further
-// attempts are refused until the window passes.
+// Passwords tried in loginWindow before further tries are refused until the
+// window passes: from one address, and against one account from anywhere.
+// The account's is higher, since anyone can use it up and lock its owner
+// out of signing in.
 const (
-	loginAttempts = 10
-	loginWindow   = 15 * time.Minute
+	loginAttempts   = 10
+	accountAttempts = 100
+	loginWindow     = 15 * time.Minute
 )
 
 type loginLimiter struct {
 	mu       sync.Mutex
-	failures map[string][]time.Time
+	attempts map[string][]time.Time
 }
 
-var logins = &loginLimiter{failures: map[string][]time.Time{}}
+var logins = &loginLimiter{attempts: map[string][]time.Time{}}
 
-func (l *loginLimiter) recent(ip string) []time.Time {
+func (l *loginLimiter) recent(key string) []time.Time {
 	cutoff := time.Now().Add(-loginWindow)
-	kept := l.failures[ip][:0]
-	for _, t := range l.failures[ip] {
+	kept := l.attempts[key][:0]
+	for _, t := range l.attempts[key] {
 		if t.After(cutoff) {
 			kept = append(kept, t)
 		}
 	}
 	if len(kept) == 0 {
-		delete(l.failures, ip)
+		delete(l.attempts, key)
 	} else {
-		l.failures[ip] = kept
+		l.attempts[key] = kept
 	}
 	return kept
 }
 
-func (l *loginLimiter) blocked(ip string) bool {
+// take counts an attempt, before the password is checked so that attempts
+// made at the same time count too, or refuses it. The returned func takes
+// it back, for a password that was right.
+func (l *loginLimiter) take(ip, account string) (undo func(), ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	return len(l.recent(ip)) >= loginAttempts
+	// Forget addresses that stopped trying
+	if len(l.attempts) > 10000 {
+		for key := range l.attempts {
+			l.recent(key)
+		}
+	}
+	ipKey, accountKey := "ip:"+limitedAddress(ip), "account:"+account
+	if len(l.recent(ipKey)) >= loginAttempts || len(l.recent(accountKey)) >= accountAttempts {
+		return nil, false
+	}
+	now := time.Now()
+	for _, key := range []string{ipKey, accountKey} {
+		l.attempts[key] = append(l.attempts[key], now)
+	}
+	return func() {
+		l.mu.Lock()
+		defer l.mu.Unlock()
+		for _, key := range []string{ipKey, accountKey} {
+			if i := slices.Index(l.attempts[key], now); i >= 0 {
+				l.attempts[key] = slices.Delete(l.attempts[key], i, i+1)
+			}
+			l.recent(key)
+		}
+	}, true
 }
 
-func (l *loginLimiter) fail(ip string) {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	l.failures[ip] = append(l.recent(ip), time.Now())
+// limitedAddress is an address as the limiter counts it: an IPv6 network
+// hands each customer at least a /64, so that counts as one.
+func limitedAddress(ip string) string {
+	a, err := netip.ParseAddr(ip)
+	if err != nil || a.Unmap().Is4() {
+		return ip
+	}
+	p, _ := a.WithZone("").Prefix(64)
+	return p.String()
 }
 
 func setSessionCookie(c *fiber.Ctx, token string) {
@@ -117,7 +153,8 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 	}
 	middleware.AuditActor(c, attempted)
 	middleware.Audit(c, "auth.login", "user:"+attempted)
-	if logins.blocked(c.IP()) {
+	undo, ok := logins.take(middleware.ClientIP(c), attempted)
+	if !ok {
 		middleware.AuditAction(c, "auth.login_blocked")
 		return c.Status(429).JSON(fiber.Map{"error": "Too many failed sign-ins; try again in 15 minutes"})
 	}
@@ -126,16 +163,16 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	if u == nil {
-		logins.fail(c.IP())
 		middleware.AuditAction(c, "auth.login_failed")
 		return c.Status(401).JSON(fiber.Map{"error": "Wrong username or password"})
 	}
+	undo()
 	if u.SuspendedAt != nil {
 		middleware.AuditAction(c, "auth.suspended_refused")
 		return c.Status(403).JSON(fiber.Map{"error": "Your account is suspended. Ask an admin to reinstate it."})
 	}
 	c.Locals("principal", &middleware.Principal{User: u})
-	logger.Info(fmt.Sprintf("%s signed in from %s", u.Username, c.IP()))
+	logger.Info(fmt.Sprintf("%s signed in from %s", u.Username, middleware.ClientIP(c)))
 	return h.signIn(c, u)
 }
 
@@ -292,8 +329,14 @@ func (h *Handler) ChangePassword(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
 	middleware.Audit(c, "account.password_change", "user:"+p.User.Username)
+	// The current password can be guessed here too, with a stolen session
+	undo, ok := logins.take(middleware.ClientIP(c), strings.ToLower(p.User.Username))
+	if !ok {
+		return c.Status(429).JSON(fiber.Map{"error": "Too many attempts; try again in 15 minutes"})
+	}
 	if err := h.db.ChangePassword(p.User.ID, body.Current, body.New, p.SessionID); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
+	undo()
 	return c.SendStatus(204)
 }
