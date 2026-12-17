@@ -7,7 +7,7 @@
   import StatusBadge from "../ui/StatusBadge.svelte";
   import { Play } from "lucide-svelte";
 
-  let { status, onchange }: { status: LBStatus; onchange: () => void } = $props();
+  let { status, manage, onchange }: { status: LBStatus; manage: boolean; onchange: () => void } = $props();
 
   const modeText: Record<string, string> = {
     off: "Off: NPM serves everything",
@@ -44,8 +44,8 @@
 </div>
 {#if held}
   <Alert kind="warning" class="mb-4">
-    <span class="flex-1">{modeText[status.mode]}.</span>
-    <Button size="sm" variant="outline" onclick={resume}><Play /> Resume</Button>
+    <span class="flex-1">{manage ? modeText[status.mode] : modeText[status.mode].replace("you resume", "someone resumes it")}.</span>
+    {#if manage}<Button size="sm" variant="outline" onclick={resume}><Play /> Resume</Button>{/if}
   </Alert>
 {/if}
 {#if status.error}<Alert class="mb-4">{status.error}</Alert>{/if}

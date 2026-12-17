@@ -13,13 +13,15 @@
   import TrafficChart from "./TrafficChart.svelte";
   import BalancingSection from "./BalancingSection.svelte";
   import RouteForm from "./RouteForm.svelte";
-  import { sourceLabel, targets, isL4, portState, portLabel, health, levelClass, count, ms, daysLeft, expiring, manyErrors, errorRate } from "./util";
+  import { sourceLabel, targets, isL4, portState, portLabel, health, levelClass, count, ms, daysLeft, expiring, manyErrors, errorRate, inNetwork } from "./util";
 
-  let { route, status, certs, manage, live, stateError, onchange }: {
+  let { route, status, certs, manage, closed, live, stateError, onchange }: {
     route: LBRoute;
     status: LBStatus | null;
     certs: LBCertificates | null;
     manage: boolean;
+    // The private network's CIDR, when this person may not route to it
+    closed: string;
     live?: RouteState;
     stateError: string | null;
     onchange: () => void;
@@ -27,6 +29,8 @@
 
   let editing = $state(false);
   let editable = $derived(manage && (route.source === "custom" || route.source === "imported"));
+  // It goes where they may not route: any save would be refused
+  let refused = $derived(editable ? inNetwork(route.backends, closed) : "");
   let h = $derived(health(route, live, stateError));
   let ps = $derived(portState(route, status));
   let t = $derived(live?.traffic);
@@ -123,12 +127,16 @@
   </div>
   {#if editable}
     <div class="flex flex-wrap gap-2">
-      <Button variant="outline" onclick={toggle}><Power /> {route.enabled ? "Turn off" : "Turn on"}</Button>
+      <Button variant="outline" onclick={toggle} disabled={!!refused}><Power /> {route.enabled ? "Turn off" : "Turn on"}</Button>
       <Button variant="outline" onclick={() => (editing = true)}><Pencil /> Edit</Button>
       <Button variant="outline" class="hover:text-destructive" onclick={remove}><Trash2 /> Delete</Button>
     </div>
   {/if}
 </header>
+
+{#if refused}
+  <Alert kind="warning" class="mb-4"><span data-testid="network-note"><span class="font-mono">{refused}</span> is on the WireGuard network: keeping this route there needs the <code>network.route</code> permission, which you don't have. You can point it elsewhere or delete it.</span></Alert>
+{/if}
 
 <!-- Now: health, traffic over the last 5 minutes, where it listens -->
 <div class="riveted px-4 sm:px-6 py-4 grid gap-x-8 gap-y-4 grid-cols-2 lg:grid-cols-4 text-sm" data-testid="route-summary">
@@ -229,7 +237,7 @@
 
 {#if route.enabled}<TrafficChart {route} />{/if}
 
-<BalancingSection {route} {manage} {onchange} />
+<BalancingSection {route} {manage} refused={!!refused} {onchange} />
 
 <section class="mt-8" aria-labelledby="settings-title">
   <div class="flex items-baseline justify-between gap-3 mb-3">
@@ -245,5 +253,5 @@
 </section>
 
 {#if editable}
-  <RouteForm open={editing} {route} {certs} onclose={() => (editing = false)} onsaved={() => { editing = false; onchange(); }} />
+  <RouteForm open={editing} {route} {certs} {closed} onclose={() => (editing = false)} onsaved={() => { editing = false; onchange(); }} />
 {/if}

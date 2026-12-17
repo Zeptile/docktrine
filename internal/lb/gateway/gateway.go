@@ -14,6 +14,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -625,9 +626,14 @@ func (m *Manager) instance() (*database.LBInstance, error) {
 	return m.db.EnsureLBInstance(m.opts.InstanceName, "unix/"+m.opts.AdminSocket)
 }
 
-// Revert loads an older version and pins the instance to it, so the
+// RevertCheck may refuse a revert. It gets the addresses the older config
+// sends visitors to through routes that no longer exist as they were then.
+type RevertCheck func(broughtBack []string) error
+
+// Revert loads an older version and pins the instance to it, unless check
+// (when there's one) refuses, so the
 // reconcile loop doesn't undo it a minute later. Routes are unchanged.
-func (m *Manager) Revert(ctx context.Context, id int64) (*database.LBConfigVersion, error) {
+func (m *Manager) Revert(ctx context.Context, id int64, check RevertCheck) (*database.LBConfigVersion, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	inst, err := m.instance()
@@ -650,6 +656,26 @@ func (m *Manager) Revert(ctx context.Context, id int64) (*database.LBConfigVersi
 	config, err := m.fill([]byte(old.ConfigJSON))
 	if err != nil {
 		return nil, err
+	}
+	if check != nil {
+		s, err := m.settings()
+		if err != nil {
+			return nil, err
+		}
+		now, err := m.render(s, false)
+		if err != nil {
+			return nil, err
+		}
+		back, err := lb.BroughtBack(config, now)
+		if err != nil {
+			return nil, err
+		}
+		// NPM's fall-through names the hostnames that don't go to it, so it
+		// differs after any route change; where it goes is a setting
+		back = slices.DeleteFunc(back, func(a string) bool { return a == s.NPMHTTP || a == s.NPMHTTPS })
+		if err := check(back); err != nil {
+			return nil, err
+		}
 	}
 	return m.loadAndPin(ctx, inst, config, CauseRevert+":"+strconv.FormatInt(id, 10))
 }
@@ -765,6 +791,9 @@ type Status struct {
 	// Replicated routes' backends and their health, as the gateway's
 	// docktrine module last reported them; none without such routes
 	Upstreams *UpstreamsStatus `json:"upstreams,omitempty"`
+	// The WireGuard network's CIDR while it's on: a custom route to an
+	// address in it needs network.route
+	Network string `json:"network,omitempty"`
 }
 
 // Status looks at the instance as it is now, without changing anything.

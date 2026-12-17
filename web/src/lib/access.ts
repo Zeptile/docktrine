@@ -26,7 +26,9 @@ export interface Resource {
   env?: string;
 }
 
-const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view", "import.run", "dashboard.view", "docktrine.update", "routes.manage", "network.route", "network.view", "network.manage"]);
+// The same as GlobalOnly in internal/access; TestWebKnowsThePermissions
+// (cmd/api) fails when they differ
+const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view", "import.run", "dashboard.view", "docktrine.update", "routes.view", "routes.manage", "network.route", "network.view", "network.manage"]);
 
 function isGlobal(s: Scope) {
   return s.kind === "global" || !s.kind;

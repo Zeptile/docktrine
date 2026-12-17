@@ -184,6 +184,9 @@ func rolePermissions(q querier) (map[int64][]access.Permission, map[int64]string
 			perms[id] = append(perms[id], access.Permission(p))
 		}
 	}
+	for _, id := range custom {
+		perms[id] = access.Expand(perms[id])
+	}
 	return perms, names, rows.Err()
 }
 
@@ -362,7 +365,7 @@ func (db *DB) GetRole(id int64) (*Role, error) {
 func cleanPermissions(perms []access.Permission) ([]access.Permission, error) {
 	seen := map[access.Permission]bool{}
 	out := []access.Permission{}
-	for _, p := range perms {
+	for _, p := range access.Expand(perms) {
 		if !access.Known(p) {
 			return nil, fmt.Errorf("%w %q", ErrUnknownPerm, p)
 		}

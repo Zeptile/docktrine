@@ -117,10 +117,11 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // ListAlerts godoc
 // @Summary Open alerts, and recently resolved ones with resolved=true
 // @Description The load balancer's alerts (certificates, the instance,
-// @Description pending routes) need routes.manage, and the WireGuard
+// @Description pending routes) need routes.view, and the WireGuard
 // @Description network's (network-member, network-hub) network.view. Replicas'
 // @Description (replica-down, replicas-short, replica-replace-failed) are shown
-// @Description to whoever sees the environment.
+// @Description to whoever sees the environment. Any other kind is only shown
+// @Description to admins.
 // @Tags alerts
 // @Produce json
 // @Param resolved query bool false "Include resolved alerts"
@@ -132,7 +133,8 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	p := middleware.GetPrincipal(c)
-	lbAlerts, networkAlerts := p.CanGlobally(access.RoutesManage), p.CanGlobally(access.NetworkView)
+	lbAlerts, networkAlerts := p.CanGlobally(access.RoutesView), p.CanGlobally(access.NetworkView)
+	admin := p != nil && p.Access.Admin()
 	out := []database.Alert{}
 	servers := map[string]string{}
 	if envs, err := h.db.ListEnvironments(); err == nil {
@@ -147,10 +149,17 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 			}
 			continue
 		}
-		if isLBAlert(a.Kind) && !lbAlerts || isNetworkAlert(a.Kind) && !networkAlerts {
-			continue
+		// A kind nobody decided about here is for admins only
+		allowed := admin
+		switch {
+		case isLBAlert(a.Kind):
+			allowed = lbAlerts
+		case isNetworkAlert(a.Kind):
+			allowed = networkAlerts
 		}
-		out = append(out, a)
+		if allowed {
+			out = append(out, a)
+		}
 	}
 	return c.JSON(out)
 }

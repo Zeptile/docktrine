@@ -27,7 +27,7 @@ func (h *Handler) balancingRoute(c *fiber.Ctx, perm access.Permission) (*lb.Rout
 		env, _ = h.deployer.EnvironmentByID(*r.EnvironmentID)
 	}
 	p := middleware.GetPrincipal(c)
-	if r == nil || env == nil && !p.CanGlobally(access.RoutesManage) || env != nil && !p.Can(access.AppsView, envResource(env)) {
+	if r == nil || env == nil && !p.CanGlobally(access.RoutesView) || env != nil && !p.Can(access.AppsView, envResource(env)) {
 		return nil, nil, c.Status(404).JSON(fiber.Map{"error": "route not found"})
 	}
 	middleware.AuditTarget(c, "route:"+r.Name)

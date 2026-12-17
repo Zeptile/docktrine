@@ -11,7 +11,7 @@
   import { LoaderCircle, RefreshCw, Upload, Trash2, Search } from "lucide-svelte";
   import { daysLeft, expiring, dateOf } from "./util";
 
-  let { certs, onchange }: { certs: LBCertificates; onchange: () => void } = $props();
+  let { certs, manage, onchange }: { certs: LBCertificates; manage: boolean; onchange: () => void } = $props();
 
   let checked = $state<LBCertificates | null>(null);
   let shown = $derived(checked ?? certs);
@@ -91,7 +91,7 @@
       <Button size="sm" variant="outline" onclick={checkNow} disabled={checking}>
         {#if checking}<LoaderCircle class="animate-spin" />{:else}<RefreshCw />{/if} Check now
       </Button>
-      <Button size="sm" variant="outline" onclick={() => { upload = { name: "", cert: "", key: "" }; uploadError = null; }}><Upload /> Upload</Button>
+      {#if manage}<Button size="sm" variant="outline" onclick={() => { upload = { name: "", cert: "", key: "" }; uploadError = null; }}><Upload /> Upload</Button>{/if}
     </div>
   </div>
 
@@ -104,7 +104,7 @@
             <th class="font-medium px-4 py-2.5">Name</th>
             <th class="font-medium px-3 py-2.5">Domains</th>
             <th class="font-medium px-3 py-2.5">Expires</th>
-            <th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>
+            {#if manage}<th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>{/if}
           </tr>
         </thead>
         <tbody>
@@ -114,9 +114,9 @@
                 <span class="text-[12px] text-muted-foreground">#{c.id}{#if shown.default_certificate_id === c.id}, default{/if}</span></td>
               <td class="px-3 py-2.5 font-mono text-[13px] break-all">{c.domains.join(" ")}</td>
               <td class="px-3 py-2.5 text-[13px] whitespace-nowrap {daysLeft({ not_after: c.expires_at }) < 14 ? 'text-destructive' : ''}">{dateOf(c.expires_at)}</td>
-              <td class="px-3 py-2 text-right">
+              {#if manage}<td class="px-3 py-2 text-right">
                 <Button size="icon" variant="ghost" class="h-8 w-8 hover:text-destructive" title="Delete {c.name}" aria-label="Delete {c.name}" onclick={() => removeCert(c.id, c.name)}><Trash2 /></Button>
-              </td>
+              </td>{/if}
             </tr>
           {/each}
         </tbody>

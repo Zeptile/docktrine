@@ -184,3 +184,20 @@ export function count(n: number | null | undefined) {
 }
 
 export const ms = (v: number | null | undefined) => (v === null || v === undefined ? "-" : v < 10 ? `${v.toFixed(1)} ms` : `${Math.round(v)} ms`);
+
+// The first backend whose address is in the network (a CIDR, "" for none).
+// Names aren't looked up.
+export function inNetwork(backends: LBRoute["backends"], cidr: string): string {
+  const bits = (ip: string) => {
+    const p = ip.split(".").map(Number);
+    return p.length === 4 && p.every((n) => Number.isInteger(n) && n >= 0 && n < 256) ? p.reduce((a, n) => a * 256 + n, 0) : null;
+  };
+  const [base, len] = cidr.split("/");
+  const net = bits(base);
+  if (net === null) return "";
+  const size = 2 ** (32 - Number(len));
+  return backends.find((b) => {
+    const ip = bits((b.address ?? "").replace(/:\d*$/, ""));
+    return ip !== null && Math.floor(ip / size) === Math.floor(net / size);
+  })?.address ?? "";
+}

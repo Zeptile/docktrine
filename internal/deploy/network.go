@@ -337,6 +337,25 @@ func (d *Deployer) denyList() lb.DenyList {
 	return deny
 }
 
+// NetworkError refuses to send visitors to a machine on the WireGuard
+// network without the network.route permission: those aren't public.
+type NetworkError struct{ Address string }
+
+func (e *NetworkError) Error() string {
+	return e.Address + " is on the WireGuard network: routing to it needs the network.route permission"
+}
+
+// AddressesOnNetwork is RouteOnNetwork for addresses outside a route.
+func (d *Deployer) AddressesOnNetwork(ctx context.Context, addresses ...string) (string, error) {
+	var r lb.Route
+	for _, a := range addresses {
+		if a != "" {
+			r.Backends = append(r.Backends, lb.Backend{Address: a})
+		}
+	}
+	return d.RouteOnNetwork(ctx, r)
+}
+
 // RouteOnNetwork reports the first of the route's backends that's on the
 // WireGuard network ("" for none), which needs network.route on top of
 // routes.manage.

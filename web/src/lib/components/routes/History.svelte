@@ -12,7 +12,7 @@
   import Drawer from "../ui/Drawer.svelte";
   import { Undo2, ChevronLeft, ChevronRight } from "lucide-svelte";
 
-  let { status, query, onchange }: { status: LBStatus | null; query: string; onchange: () => void } = $props();
+  let { status, manage, query, onchange }: { status: LBStatus | null; manage: boolean; query: string; onchange: () => void } = $props();
 
   const PAGE = 20;
   let history = $state<LBConfigVersion[] | null>(null);
@@ -81,7 +81,7 @@
   }
 </script>
 
-<p class="text-sm text-muted-foreground mb-3">Every config loaded into the load balancer, the last 100 kept. Revert loads an older one and pauses route changes until you resume.</p>
+<p class="text-sm text-muted-foreground mb-3">Every config loaded into the load balancer, the last 100 kept.{#if manage} Revert loads an older one and pauses route changes until you resume.{/if}</p>
 {#if error}
   <Alert>{error}</Alert>
 {:else if !history}
@@ -97,7 +97,7 @@
           <th class="font-medium px-3 py-2.5">Cause</th>
           <th class="font-medium px-3 py-2.5">Result</th>
           <th class="font-medium px-3 py-2.5">When</th>
-          <th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>
+          {#if manage}<th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>{/if}
         </tr>
       </thead>
       <tbody>
@@ -112,7 +112,7 @@
               {:else}<span class="text-muted-foreground" title={v.error}>no answer</span>{/if}
             </td>
             <td class="px-3 py-2.5 text-[13px] whitespace-nowrap" title={new Date(v.created_at).toLocaleString()}>{timeAgo(v.created_at)}</td>
-            <td class="px-3 py-2">
+            {#if manage}<td class="px-3 py-2">
               <div class="flex items-center justify-end gap-1">
                 {#if history[i + 1]}
                   <Button size="sm" variant="ghost" onclick={() => diff(history![i + 1].id, v.id)}>Changes</Button>
@@ -121,7 +121,7 @@
                   <Button size="sm" variant="ghost" onclick={() => revert(v)}><Undo2 /> Revert</Button>
                 {/if}
               </div>
-            </td>
+            </td>{/if}
           </tr>
         {/each}
       </tbody>

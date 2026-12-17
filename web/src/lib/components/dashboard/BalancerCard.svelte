@@ -6,9 +6,9 @@
 
   let { lb, at }: { lb: DashboardLB; at: string } = $props();
 
-  // The other tabs of the Routes page need routes.manage
-  let history = $derived($canEverywhere("routes.manage") ? "#/routes/history" : "#/routes");
-  let certificates = $derived($canEverywhere("routes.manage") ? "#/routes/certificates" : "#/routes");
+  // The other tabs of the Routes page need routes.view
+  let history = $derived($canEverywhere("routes.view") ? "#/routes/history" : "#/routes");
+  let certificates = $derived($canEverywhere("routes.view") ? "#/routes/certificates" : "#/routes");
 
   type Row = { id: string; label: string; value: string; note?: string; level: "ok" | "warn" | "bad" | "none"; href: string };
   const modes: Record<string, { value: string; note?: string }> = {

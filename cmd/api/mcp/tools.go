@@ -637,7 +637,7 @@ var tools = []tool{
 	},
 
 	// The load balancer: generated routes are visible to whoever sees their
-	// environment; the rest needs routes.manage
+	// environment; seeing the rest needs routes.view, changing it routes.manage
 
 	{
 		Name: "list_routes", Title: "List routes",
@@ -762,7 +762,7 @@ var tools = []tool{
 	},
 	{
 		Name: "move_hostname", Title: "Move a hostname",
-		Description: "The migration switch, while NPM is behind the load balancer: to lb, the hostname gets a route (a Docktrine app's through its environment's generated route; an imported or custom route is enabled, with all its hostnames) and Caddy requests a certificate; to npm, it falls through to NPM again. Use dry_run first. Changes public traffic: ask the user, move a few hostnames at a time, and check each one (check_dns, test_route, lb_status) before the next.",
+		Description: "The migration switch, while NPM is behind the load balancer: to lb, the hostname gets a route (a Docktrine app's through its environment's generated route; an imported or custom route is enabled, with all its hostnames) and Caddy requests a certificate; to npm, it falls through to NPM again. Use dry_run first. Changes public traffic: ask the user, move a few hostnames at a time, and check each one (check_dns, test_route, lb_status) before the next. Turning on a custom or imported route to the WireGuard network also needs the network.route permission.",
 		Permission:  access.RoutesManage,
 		Properties: map[string]any{
 			"hostname": str("The hostname"),
@@ -783,7 +783,7 @@ var tools = []tool{
 	},
 	{
 		Name: "import_from_npm", Title: "Import from NPM",
-		Description: "Create a disabled imported route for each NPM proxy host the preview marks import. Nothing moves: move_hostname enables them. With dry_run, the same as the preview.",
+		Description: "Create a disabled imported route for each NPM proxy host the preview marks import. Nothing moves: move_hostname enables them. With dry_run, the same as the preview. Hosts that forward to the WireGuard network are flagged and left out without the network.route permission.",
 		Permission:  access.RoutesManage,
 		Properties:  map[string]any{"dry_run": flag("Only say what would be created")},
 		Build: func(a *args) request {
@@ -796,7 +796,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage; network alerts need network.view; replicas' need apps.view on the environment.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts")},
 		Build: func(a *args) request {
@@ -810,7 +810,7 @@ var tools = []tool{
 	{
 		Name: "list_certificates", Title: "List certificates",
 		Description: "Which certificate each hostname the load balancer serves gets (issuer, expiry, or none yet), the uploaded certificates (id, domains, expiry; never keys), the default one and the DNS-01 wildcards. check=true checks every hostname now instead of returning the last check.",
-		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"check": flag("Check every hostname now")},
 		Build: func(a *args) request {
 			q := url.Values{}
@@ -823,13 +823,13 @@ var tools = []tool{
 	{
 		Name: "lb_status", Title: "Load balancer status",
 		Description: "The gateway's load balancer: mode (off, live, paused, reverted, safe), the router setting, NPM behind it, the container and image, whether the running config is the one the routes render, the last config loaded and its error, and for tcp and udp routes the gateway's firewall (iptables, firewalld or unknown) and each port with its routes and state: open, failed (not open in the firewall), unmanaged (the user's own nftables: open it there), taken (something else on the gateway holds it, so its routes aren't loaded; held_by and message say what and what to do) or not loaded.",
-		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/lb/status"} },
 	},
 	{
 		Name: "lb_history", Title: "Load balancer history",
 		Description: "The configs loaded into the load balancer, newest first: version ID, cause (deploy:<id>, route:<id>, move:<hostname>, destroy, revert, pause, resume, safe-mode, settings, reconcile), whether it was accepted, and the error.",
-		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"limit": num("How many; 50 if left out")},
 		Build: func(a *args) request {
 			q := url.Values{}
@@ -841,7 +841,7 @@ var tools = []tool{
 	},
 	{
 		Name: "lb_revert", Title: "Revert the load balancer",
-		Description: "Load an older accepted config version (from lb_history) and pin the load balancer to it: route changes aren't loaded until someone fixes them and resumes (docktrine lb resume, or the Routes page). Changes public traffic: ask the user first.",
+		Description: "Load an older accepted config version (from lb_history) and pin the load balancer to it: route changes aren't loaded until someone fixes them and resumes (docktrine lb resume, or the Routes page). A version with a route to the WireGuard network that was changed or deleted since also needs the network.route permission. Changes public traffic: ask the user first.",
 		Permission:  access.RoutesManage,
 		Properties:  map[string]any{"version": num("Version ID")}, Required: []string{"version"},
 		Build: func(a *args) request { return request{method: "POST", path: "/api/lb/revert/" + a.id("version")} },

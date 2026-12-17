@@ -724,7 +724,7 @@ func (h *Handler) UpdateRole(c *fiber.Ctx) error {
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
-	added, removed := diffPermissions(r.Permissions, body.Permissions)
+	added, removed := diffPermissions(r.Permissions, access.Expand(body.Permissions))
 	middleware.AuditDetail(c, "added", added)
 	middleware.AuditDetail(c, "removed", removed)
 	if body.Name != r.Name {

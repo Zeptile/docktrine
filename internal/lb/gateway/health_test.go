@@ -120,7 +120,7 @@ func TestSecretsStayOutOfHistory(t *testing.T) {
 	}
 	// Reverting to one fills the secrets back in, and stays in sync
 	admin.running = nil
-	if _, err := m.Revert(ctx, h[len(h)-1].ID); err != nil {
+	if _, err := m.Revert(ctx, h[len(h)-1].ID, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !strings.Contains(string(admin.running), token) {
