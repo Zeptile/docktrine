@@ -254,7 +254,7 @@ Change one only with the reason in the notes.
       six states, HTTP and TCP. The old image's message and backends on named
       nodes were tested with made-up answers of `/routes/state`.
 
-- [ ] **5. Even spacing in the header.** The icons look scattered, and they
+- [x] **5. Even spacing in the header.** The icons look scattered, and they
   move when the page changes.
   - Measured at 1280 px as an admin: 2 px between icons in a group, 14 px
     between groups. Four of the six groups have one page, so the gaps read
@@ -274,6 +274,34 @@ Change one only with the reason in the notes.
     viewer (they see fewer pages), in both themes, at 375, 768, 1024, 1280
     and 1920 px.
   - Start: `web/src/lib/components/Header.svelte`, `web/src/lib/nav.ts`.
+  - **Notes:**
+    - Only `Header.svelte` changed. Every icon is 36 px with 4 px between
+      them, at every width, and the current one is the same size in brass.
+      None of them moves with the page any more.
+    - **The current page's name** is after the last icon, where its width
+      moves nothing. It couldn't be left to the pages' titles: the
+      dashboard's and Apps' are sentences ("Everything is running."). The
+      current icon now has a tooltip too.
+    - **No dividers:** only Compute and Infrastructure have more than one
+      page, so there would be one line in the whole bar. The groups are still
+      there for screen readers (`role="group"`), and as headings in the phone
+      menu.
+    - The logo is 24 px from the first page at every width, and moved 1.5 px
+      left because its drawing has that much empty space. The avatar is 36 px
+      (was 32), 4 px from search, and ends where the content does.
+    - **Room at 768 px:** with more than 8 pages the name "Docktrine" is
+      hidden there, as before. 12 pages fit without shrinking the icons; a
+      13th would not fit with the page's name.
+    - **For step 6:** showing Routes to more people only adds an icon, with
+      nothing to change here.
+    - **Tested** in Chromium on the real API, before and after, as an admin,
+      a deployer and a viewer, in both themes at the five widths: positions
+      on every page, tooltips, keyboard, account menu and phone menu. 12 pages
+      were tried with four made-up ones in a throwaway build. The test API had
+      no Docker and no registry, so those requests gave 404s, before and
+      after alike.
+    - **Trap:** `go test -mod=mod` in `lb/docktrine` rewrites its `go.mod`.
+      Don't commit that.
 
 - [ ] **6. Permissions that cover the new features.** Review every endpoint,
   MCP tool and page added since the load balancer began, then close the gaps.

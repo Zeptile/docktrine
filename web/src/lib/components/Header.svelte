@@ -14,7 +14,7 @@
   let items = $derived(navFor({ can: (p) => $can(p), everywhere: (p) => $canEverywhere(p) }));
   let current = $derived(items.find((i) => i.id === active));
   // More pages than fit beside the name on a tablet: the logo stands alone
-  // there and the icons move closer, which leaves room for 12
+  // there, which leaves room for 12
   let crowded = $derived(items.length > 8);
 
   const themes: { id: Theme; label: string; icon: typeof Sun }[] = [
@@ -129,26 +129,33 @@
 
 <div class="sticky top-0 z-30">
   <header class="bg-iron text-iron-foreground">
-    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center gap-x-3 lg:gap-x-6">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 h-16 flex items-center gap-x-3">
       <a href="#/apps" class="flex items-center gap-2.5 shrink-0 rounded-md" aria-label="Docktrine home">
-        <Logo class="w-8 h-8 sm:w-9 sm:h-9" />
+        <Logo class="w-8 h-8 sm:w-9 sm:h-9 -ml-[1.5px]" />
         <span class="font-slab text-xl sm:text-2xl font-bold tracking-[0.01em] {crowded ? 'md:max-lg:hidden' : ''}">Docktrine</span>
       </a>
 
-      <!-- Wide screens: every page, its group set apart by a gap -->
-      <nav class="hidden md:flex items-center gap-2.5 lg:gap-3.5" aria-label="Main">
+      <!-- Wide screens: every page, one gap between them all. The groups are
+           for screen readers: most have one page, so marking them looks
+           uneven. Nothing here changes size with the page, so the icons
+           stay where they are. -->
+      <nav class="hidden md:flex items-center gap-1 ml-3 shrink-0" aria-label="Main">
         {#each grouped(items) as g (g.id)}
-          <div class="flex items-center gap-0.5" role="group" aria-label={g.label}>
+          <div class="flex items-center gap-1" role="group" aria-label={g.label}>
             {#each g.items as item (item.id)}
               {@render page(item)}
             {/each}
           </div>
         {/each}
       </nav>
+      {#if current}
+        <!-- The links' aria-current already says it to screen readers -->
+        <span data-current class="hidden md:block min-w-0 truncate text-sm font-semibold" aria-hidden="true">{current.label}</span>
+      {/if}
 
-      <div class="ml-auto flex items-center gap-1 sm:gap-2 shrink-0">
+      <div class="ml-auto flex items-center gap-1 shrink-0">
         <button
-          class="h-9 px-2 sm:px-2.5 flex items-center gap-2 rounded-md text-sm text-iron-muted hover:text-iron-foreground hover:bg-white/10"
+          class="h-9 px-[9px] flex items-center gap-2 rounded-md text-sm text-iron-muted hover:text-iron-foreground hover:bg-white/10"
           onclick={ongoto}
           aria-label="Go to an app or page"
         >
@@ -225,7 +232,7 @@
       <div class="bg-iron text-iron-foreground shrink-0">
         <div class="px-4 sm:px-6 h-16 flex items-center gap-3">
           <a href="#/apps" class="flex items-center gap-2.5" aria-label="Docktrine home">
-            <Logo class="w-8 h-8 sm:w-9 sm:h-9" />
+            <Logo class="w-8 h-8 sm:w-9 sm:h-9 -ml-[1.5px]" />
             <span class="font-slab text-xl sm:text-2xl font-bold tracking-[0.01em]">Docktrine</span>
           </a>
           <button
@@ -282,10 +289,8 @@
     href={item.href}
     aria-label={item.label}
     aria-current={here ? "page" : undefined}
-    class="relative h-9 shrink-0 flex items-center justify-center rounded-md
-      {here
-      ? 'brass-fill gap-2 pl-2.5 pr-3 text-sm font-semibold whitespace-nowrap'
-      : `${crowded ? 'w-8 lg:w-9' : 'w-9'} text-iron-muted hover:text-iron-foreground hover:bg-white/10`}"
+    class="relative w-9 h-9 shrink-0 flex items-center justify-center rounded-md
+      {here ? 'brass-fill' : 'text-iron-muted hover:text-iron-foreground hover:bg-white/10'}"
     onpointerenter={(e) => e.pointerType === "mouse" && showTip(item.id)}
     onpointerleave={() => (tip = "")}
     onfocus={(e) => e.currentTarget.matches(":focus-visible") && showTip(item.id)}
@@ -293,9 +298,7 @@
     onclick={() => (tip = "")}
   >
     <Icon class="w-[18px] h-[18px] shrink-0" />
-    {#if here}
-      {item.label}
-    {:else if tip === item.id}
+    {#if tip === item.id}
       <!-- The link's own label already says it to screen readers -->
       <span
         data-tip
@@ -350,7 +353,7 @@
 {/snippet}
 
 {#snippet avatar()}
-  <span class="w-8 h-8 shrink-0 rounded-full brass-fill grid place-items-center text-xs font-bold">
+  <span class="w-9 h-9 shrink-0 rounded-full brass-fill grid place-items-center text-xs font-bold">
     {initials(displayName($me))}
   </span>
 {/snippet}
