@@ -169,7 +169,8 @@ export interface LBRoute {
   // tcp and udp: the gateway port they take
   listen_port?: number;
   match: { path_prefixes?: string[]; methods?: string[]; headers?: Record<string, string[]> };
-  backends: { address: string; weight?: number }[];
+  // backup: used only when every other backend is down
+  backends: { address: string; weight?: number; backup?: boolean }[];
   tls: string;
   options: {
     websockets?: boolean;
@@ -244,6 +245,7 @@ export interface BalancingPlan {
 export interface BackendState {
   address?: string;
   weight?: number;
+  backup?: boolean;
   state: "healthy" | "unhealthy" | "draining" | "not_checked" | "unknown";
   error?: string;
   takes_traffic: boolean | null;
@@ -272,6 +274,10 @@ export interface RouteState {
   kind: "http" | "tcp" | "udp";
   backends: BackendState[];
   traffic: RouteTraffic;
+  // Its backups take the traffic; null when that isn't known
+  on_backups: boolean | null;
+  // Why the load balancer can't use them
+  backups_unused?: string;
 }
 
 export interface RoutesState {
@@ -415,6 +421,9 @@ export interface LBStatus {
   // tcp and udp routes: the gateway's firewall and the ports routes listen on
   firewall?: string;
   ports?: LBPortStatus[];
+  // The WireGuard network's CIDR while it's on: routing to an address in it
+  // needs network.route
+  network?: string;
 }
 
 export interface LBSettings {
@@ -1029,7 +1038,7 @@ export interface DashboardServer {
 
 export interface Attention {
   severity: "failed" | "warning";
-  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors";
+  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors" | "on-backups" | "backup-backend";
   subject: string;
   title: string;
   detail: string;
@@ -1147,7 +1156,7 @@ export type Permission =
   | "servers.view" | "servers.manage"
   | "registry.pull" | "registry.push" | "registry.delete"
   | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "docktrine.update"
-  | "routes.manage" | "network.route" | "network.view" | "network.manage";
+  | "routes.view" | "routes.manage" | "network.route" | "network.view" | "network.manage";
 
 // Updates of Docktrine itself, through the installer's updater on the host
 export interface SelfUpdate {
@@ -1251,6 +1260,9 @@ export interface RoleDef {
   description: string;
   builtin: boolean;
   permissions: Permission[];
+  // Custom roles only: permissions it doesn't have that didn't exist when it
+  // was last saved
+  new_permissions?: Permission[];
   // Users and teams holding it
   grants: number;
   created_at: string;
@@ -1267,7 +1279,7 @@ export interface AuditEvent {
   at: string;
   actor_id?: number;
   actor: string;
-  via: "session" | "key" | "mcp" | "anonymous" | "system";
+  via: "session" | "key" | "mcp" | "anonymous" | "system" | "join";
   key_name?: string;
   ip: string;
   user_agent?: string;

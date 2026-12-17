@@ -74,6 +74,8 @@
       case "memory": return `${a.subject} is short on memory`;
       case "backup": return `${a.subject} has no recent backup`;
       case "backend": return a.severity === "failed" ? `${a.subject} has no healthy backend` : `${a.subject} has a failing backend`;
+      case "on-backups": return `${a.subject} is running on its backups`;
+      case "backup-backend": return `${a.subject} has a backup backend down`;
       case "errors": return `${a.subject} is answering with errors`;
       default: return `${a.title} from ${a.subject}`;
     }
@@ -468,8 +470,9 @@
     commit(layout.map((o) => (o.id === id ? moved : o.y >= moved.y && o.id !== id && e.key === "ArrowUp" ? { ...o, y: o.y + 1 } : o)));
   }
 
-  const actionIcon = { deploy: ArrowRight, server: Server, disk: Eraser, memory: Server, backup: Archive, "sign-in": ScrollText, backend: Waypoints, errors: Waypoints };
-  const actionLabel = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log", backend: "Open the route", errors: "Open the route" };
+  // Typed by kind, so that a new kind without its button fails svelte-check
+  const actionIcon: Record<Attention["kind"], typeof ArrowRight> = { deploy: ArrowRight, server: Server, disk: Eraser, memory: Server, backup: Archive, "sign-in": ScrollText, backend: Waypoints, errors: Waypoints, "on-backups": Waypoints, "backup-backend": Waypoints };
+  const actionLabel: Record<Attention["kind"], string> = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log", backend: "Open the route", errors: "Open the route", "on-backups": "Open the route", "backup-backend": "Open the route" };
 </script>
 
 <svelte:window onpointermove={move} onpointerup={up} onpointercancel={up} onclickcapture={swallowClick} />

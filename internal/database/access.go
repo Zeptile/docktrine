@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"regexp"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -36,6 +37,9 @@ type Role struct {
 	Description string              `json:"description"`
 	Builtin     bool                `json:"builtin"`
 	Permissions []access.Permission `json:"permissions"`
+	// Permissions a custom role doesn't have that didn't exist when it was
+	// last saved. Built-in roles get new ones by themselves
+	NewPermissions []access.Permission `json:"new_permissions,omitempty"`
 	// How many users and teams hold it, on any scope
 	Grants    int       `json:"grants"`
 	CreatedAt time.Time `json:"created_at"`
@@ -114,6 +118,10 @@ func (db *DB) setupAccess() error {
 		}
 	}
 
+	if err := db.fillKnownPermissions(); err != nil {
+		return err
+	}
+
 	var done int
 	if err := db.QueryRow(`SELECT COUNT(*) FROM schema_flags WHERE name = 'roles_to_grants'`).Scan(&done); err != nil {
 		return err
@@ -135,6 +143,90 @@ func (db *DB) setupAccess() error {
 		return err
 	}
 	return tx.Commit()
+}
+
+// releasedAfterRoles is when the permissions added since custom roles began
+// were first in a release. It's only for roles saved before roles recorded
+// what they knew (known_permissions): a newer permission needs no line here.
+var releasedAfterRoles = []struct {
+	at          string
+	permissions []access.Permission
+}{
+	{"2026-12-10T03:49:30Z", []access.Permission{access.RegistryPull, access.RegistryPush, access.RegistryDelete, access.ImportRun, access.DashboardView}}, // v0.2.0
+	{"2026-12-10T15:19:29Z", []access.Permission{access.AppsDeployHost, access.DocktrineUpdate}},                                                           // v0.2.1
+	{"2026-12-16T19:58:46Z", []access.Permission{access.RoutesManage, access.NetworkView, access.NetworkManage, access.NetworkRoute}},                      // v0.3.0
+	{"9999-01-01T00:00:00Z", []access.Permission{access.RoutesView}},                                                                                       // with known_permissions itself
+}
+
+// knownPermissions is every permission there is now, as stored with a role.
+func knownPermissions(except ...access.Permission) string {
+	ids := []string{}
+	for _, p := range access.Catalog {
+		if !slices.Contains(except, p.ID) {
+			ids = append(ids, string(p.ID))
+		}
+	}
+	return strings.Join(ids, " ")
+}
+
+// fillKnownPermissions works out what custom roles saved by an older release
+// knew, from when they were last saved: their last change in the audit log,
+// or else their creation. A permission released after that is new to them.
+func (db *DB) fillKnownPermissions() error {
+	rows, err := db.Query(`
+		SELECT r.id, r.created_at, (
+			SELECT a.at FROM audit_events a
+			WHERE a.action IN ('role.create', 'role.update') AND a.outcome = 'ok' AND a.target = 'role:' || r.name
+			ORDER BY a.id DESC LIMIT 1)
+		FROM roles r WHERE r.builtin = 0 AND r.known_permissions = ''`)
+	if err != nil {
+		return err
+	}
+	known := map[int64]string{}
+	for rows.Next() {
+		var id int64
+		var saved time.Time
+		var changed sql.NullTime
+		if err := rows.Scan(&id, &saved, &changed); err != nil {
+			rows.Close()
+			return err
+		}
+		if changed.Valid && changed.Time.After(saved) {
+			saved = changed.Time
+		}
+		unknown := []access.Permission{}
+		for _, release := range releasedAfterRoles {
+			if at, err := time.Parse(time.RFC3339, release.at); err == nil && saved.Before(at) {
+				unknown = append(unknown, release.permissions...)
+			}
+		}
+		known[id] = knownPermissions(unknown...)
+	}
+	rows.Close()
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for id, k := range known {
+		if _, err := db.Exec(`UPDATE roles SET known_permissions = ? WHERE id = ?`, k, id); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// newPermissions are those that aren't known and that the role doesn't have.
+func newPermissions(known string, has []access.Permission) []access.Permission {
+	if known == "" {
+		return nil
+	}
+	ids := strings.Fields(known)
+	var out []access.Permission
+	for _, p := range access.Catalog {
+		if !slices.Contains(ids, string(p.ID)) && !slices.Contains(has, p.ID) {
+			out = append(out, p.ID)
+		}
+	}
+	return out
 }
 
 // rolePermissions maps every role ID to its permissions.
@@ -183,6 +275,9 @@ func rolePermissions(q querier) (map[int64][]access.Permission, map[int64]string
 		if access.Known(access.Permission(p)) {
 			perms[id] = append(perms[id], access.Permission(p))
 		}
+	}
+	for _, id := range custom {
+		perms[id] = access.Expand(perms[id])
 	}
 	return perms, names, rows.Err()
 }
@@ -317,7 +412,7 @@ func (db *DB) ListRoles() ([]Role, error) {
 		return nil, err
 	}
 	rows, err := db.Query(`
-		SELECT r.id, r.name, r.description, r.builtin, r.created_at,
+		SELECT r.id, r.name, r.description, r.builtin, r.created_at, r.known_permissions,
 			(SELECT COUNT(*) FROM grants g WHERE g.role_id = r.id)
 		FROM roles r ORDER BY r.builtin DESC, r.id`)
 	if err != nil {
@@ -328,10 +423,14 @@ func (db *DB) ListRoles() ([]Role, error) {
 	rank := map[string]int{access.RoleViewer: 1, access.RoleDeployer: 2, access.RoleAdmin: 3}
 	for rows.Next() {
 		var r Role
-		if err := rows.Scan(&r.ID, &r.Name, &r.Description, &r.Builtin, &r.CreatedAt, &r.Grants); err != nil {
+		var known string
+		if err := rows.Scan(&r.ID, &r.Name, &r.Description, &r.Builtin, &r.CreatedAt, &known, &r.Grants); err != nil {
 			return nil, err
 		}
 		r.Permissions = perms[r.ID]
+		if !r.Builtin {
+			r.NewPermissions = newPermissions(known, r.Permissions)
+		}
 		roles = append(roles, r)
 	}
 	sort.SliceStable(roles, func(i, j int) bool {
@@ -362,7 +461,7 @@ func (db *DB) GetRole(id int64) (*Role, error) {
 func cleanPermissions(perms []access.Permission) ([]access.Permission, error) {
 	seen := map[access.Permission]bool{}
 	out := []access.Permission{}
-	for _, p := range perms {
+	for _, p := range access.Expand(perms) {
 		if !access.Known(p) {
 			return nil, fmt.Errorf("%w %q", ErrUnknownPerm, p)
 		}
@@ -379,6 +478,10 @@ func cleanPermissions(perms []access.Permission) ([]access.Permission, error) {
 
 func setRolePermissions(tx *sql.Tx, id int64, perms []access.Permission) error {
 	if _, err := tx.Exec(`DELETE FROM role_permissions WHERE role_id = ?`, id); err != nil {
+		return err
+	}
+	// Saving is deciding about every permission there is now
+	if _, err := tx.Exec(`UPDATE roles SET known_permissions = ? WHERE id = ?`, knownPermissions(), id); err != nil {
 		return err
 	}
 	for _, p := range perms {

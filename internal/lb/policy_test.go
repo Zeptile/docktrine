@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -143,11 +144,72 @@ func TestRenderPlainUnchanged(t *testing.T) {
 	}
 }
 
+// backupRoutes have backups: the backends are whoami containers in
+// TestAgainstCaddyBackups, and saved in an order the config can't keep.
+func backupRoutes() []Route {
+	backends := []Backend{{Address: "app3:80", Backup: true}, {Address: "app1:80"}, {Address: "app2:80"}}
+	web := httpRoute(1, "web", "web.example.com")
+	web.TLS, web.Backends = TLSNone, backends
+	web.Options.Health = &Health{Path: "/health"}
+	plain := httpRoute(2, "no options", "plain.example.com")
+	plain.TLS, plain.Backends = TLSNone, backends
+	limited := httpRoute(3, "limited", "limited.example.com")
+	limited.TLS, limited.Backends = TLSNone, backends
+	limited.Options.Balance, limited.Options.MaxRequests = BalanceRandomTwo, 100
+	tcp := l4Route(4, "tcp", KindTCP, 7000, "")
+	tcp.Backends = backends
+	tcp.Options.Health = &Health{}
+	tcpPlain := l4Route(5, "tcp no options", KindTCP, 7001, "")
+	tcpPlain.Backends = backends
+	tcpPlain.Options.Balance = BalanceLeastConn
+	return []Route{web, plain, limited, tcp, tcpPlain}
+}
+
+func TestRenderBackups(t *testing.T) {
+	routes := backupRoutes()
+	for i := range routes {
+		if err := Validate(&routes[i]); err != nil {
+			t.Fatalf("route %q: %v", routes[i].Name, err)
+		}
+	}
+	for name, tiers := range map[string]bool{"backups": true, "backups-old-image": false} {
+		s := DefaultSettings()
+		s.Tiers = tiers
+		got, err := Render(routes, nil, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		golden := filepath.Join("testdata", name+".golden.json")
+		if *update {
+			if err := os.WriteFile(golden, got, 0644); err != nil {
+				t.Fatal(err)
+			}
+		}
+		want, err := os.ReadFile(golden)
+		if err != nil {
+			t.Fatalf("%v (run go test ./internal/lb -run TestRenderBackups -update)", err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("config differs from %s; if the change is meant, run with -update and review the diff", golden)
+		}
+		// An image without the policy gets neither it nor the backups
+		for _, part := range []string{TiersPolicy, "app3:80"} {
+			if strings.Contains(string(got), part) != tiers {
+				t.Errorf("%s: has %s: %v", name, part, !tiers)
+			}
+		}
+	}
+	// Rendering reorders a copy
+	if b := routes[0].Backends; !b[0].Backup || b[0].Address != "app3:80" || routes[1].Options.Retries != nil {
+		t.Errorf("Render changed the route: %+v", routes[0])
+	}
+}
+
 func TestValidatePolicy(t *testing.T) {
 	three := []Backend{{Address: "a:80"}, {Address: "b:80"}, {Address: "c:80"}}
 	http := func(f func(r *Route)) Route {
 		r := httpRoute(1, "r", "r.example.com")
-		r.Backends = three
+		r.Backends = slices.Clone(three)
 		f(&r)
 		return r
 	}
@@ -200,6 +262,22 @@ func TestValidatePolicy(t *testing.T) {
 		"udp route has no retri":  l4(KindUDP, func(r *Route) { r.Options.Retries = &Retries{} }),
 		"with health checks":      l4(KindTCP, func(r *Route) { r.Options.CloseIfUnhealthy = true }),
 	}
+	backup := func(r *Route) { r.Backends[1].Backup = true }
+	for want, r := range map[string]Route{
+		"at least one must be a main": http(func(r *Route) {
+			r.Backends = []Backend{{Address: "a:80", Backup: true}}
+		}),
+		"both a main backend and a backup": http(func(r *Route) {
+			r.Backends = []Backend{{Address: "a:80"}, {Address: "a:80", Backup: true}}
+		}),
+		"with balance first":        http(func(r *Route) { backup(r); r.Options.Balance = BalanceFirst }),
+		"with sticky cookie":        http(func(r *Route) { backup(r); r.Options.Sticky = StickyCookie }),
+		"with sticky client_ip":     l4(KindTCP, func(r *Route) { backup(r); r.Options.Sticky = StickyClientIP }),
+		"with backend weights":      http(func(r *Route) { backup(r); r.Backends[0].Weight = 2 }),
+		"a udp route has no backup": l4(KindUDP, backup),
+	} {
+		bad[want] = r
+	}
 	redirect := httpRoute(1, "r", "r.example.com")
 	redirect.Backends = nil
 	redirect.Options.Redirect = &Redirect{To: "https://example.com/"}
@@ -209,6 +287,37 @@ func TestValidatePolicy(t *testing.T) {
 		err := Validate(&r)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", want, err)
+		}
+	}
+}
+
+// random_two on TCP and UDP is Docktrine's own policy: caddy-l4's
+// random_choose can end the gateway. An image without it gets least_conn.
+func TestL4RandomTwo(t *testing.T) {
+	for _, kind := range []string{KindTCP, KindUDP} {
+		r := l4Route(1, "two", kind, 5432, "db1:5432")
+		r.Backends = []Backend{{Address: "db1:5432"}, {Address: "db2:5432"}}
+		r.Options.Balance = BalanceRandomTwo
+		if kind == KindTCP {
+			r.Backends = append(r.Backends, Backend{Address: "db3:5432", Backup: true})
+			r.Options.Health = &Health{}
+		}
+		if err := Validate(&r); err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		for tiers, want := range map[bool]string{true: L4RandomChoosePolicy, false: "least_conn"} {
+			proxy := obj{}
+			l4Balancing(proxy, &r, false, tiers)
+			sel := proxy["load_balancing"].(obj)["selection"]
+			if sel.(obj)["policy"] == TiersPolicy {
+				sel = sel.(obj)["inner"]
+			}
+			if got := sel.(obj)["policy"]; got != want {
+				t.Errorf("%s, tiers %v: %v, want %s", kind, tiers, got, want)
+			}
+			if out, _ := json.Marshal(proxy); strings.Contains(string(out), `"random_choose"`) {
+				t.Errorf("%s, tiers %v: caddy-l4's random_choose in %s", kind, tiers, out)
+			}
 		}
 	}
 }

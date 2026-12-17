@@ -18,8 +18,8 @@ import (
 )
 
 // The load balancer's routes, settings and config history. Generated
-// routes come from deploys; everything else needs routes.manage
-// everywhere (see "Who can route where" in docs/roadmap/load-balancer.md).
+// routes come from deploys; seeing everything else needs routes.view
+// everywhere, and changing it routes.manage (see "Who can route where" in docs/roadmap/load-balancer.md).
 
 // SetLoadBalancer gives the handlers the gateway's load balancer.
 func (h *Handler) SetLoadBalancer(m *gateway.Manager) { h.lb = m }
@@ -46,7 +46,7 @@ func redactRoute(r *lb.Route) *lb.Route {
 }
 
 // visibleRoutes are the routes the caller may see: all of them with
-// routes.manage, else the generated routes of environments they can view.
+// routes.view, else the generated routes of environments they can view.
 func (h *Handler) visibleRoutes(c *fiber.Ctx, routes []lb.Route) ([]RouteView, error) {
 	envs, err := h.db.ListEnvironments()
 	if err != nil {
@@ -57,7 +57,7 @@ func (h *Handler) visibleRoutes(c *fiber.Ctx, routes []lb.Route) ([]RouteView, e
 		byID[envs[i].ID] = &envs[i]
 	}
 	p := middleware.GetPrincipal(c)
-	all := p.CanGlobally(access.RoutesManage)
+	all := p.CanGlobally(access.RoutesView)
 	out := []RouteView{}
 	for i := range routes {
 		v := RouteView{Route: *redactRoute(&routes[i])}
@@ -75,9 +75,20 @@ func (h *Handler) visibleRoutes(c *fiber.Ctx, routes []lb.Route) ([]RouteView, e
 	return out, nil
 }
 
+// mayRouteToNetwork: machines on the WireGuard network aren't public, so
+// sending a custom route's visitors to them takes network.route on top of
+// routes.manage. Every way to make such a route live asks this.
+func mayRouteToNetwork(c *fiber.Ctx) bool {
+	return middleware.GetPrincipal(c).CanGlobally(access.NetworkRoute)
+}
+
 func routeError(c *fiber.Ctx, err error) error {
 	var conflict *lb.ConflictError
+	var network *deploy.NetworkError
 	switch {
+	case errors.As(err, &network):
+		c.Locals("audit_permission", string(access.NetworkRoute))
+		return c.Status(403).JSON(fiber.Map{"error": err.Error(), "permission": access.NetworkRoute})
 	case errors.As(err, &conflict):
 		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
 	case errors.Is(err, gateway.ErrOff):
@@ -135,7 +146,8 @@ func (h *Handler) GetRoute(c *fiber.Ctx) error {
 // @Description take a password (hashed on save); one sent without keeps its
 // @Description old one. With dry_run, nothing changes: the reply is the plan.
 // @Description Without enabled, a new route is on and a replaced one keeps
-// @Description its state.
+// @Description its state. A backend with backup true is only used when
+// @Description every one without it is down (custom http and tcp routes).
 // @Tags routes
 // @Accept json
 // @Produce json
@@ -172,12 +184,10 @@ func (h *Handler) SaveRoute(c *fiber.Ctx) error {
 			r.Enabled = true
 		}
 	}
-	// Machines on the WireGuard network aren't public: routing to them
-	// takes network.route on top of routes.manage
 	if backend, err := h.deployer.RouteOnNetwork(c.UserContext(), r); err != nil {
 		return routeError(c, err)
-	} else if backend != "" && !middleware.GetPrincipal(c).CanGlobally(access.NetworkRoute) {
-		return c.Status(403).JSON(fiber.Map{"error": fmt.Sprintf("backend %s is on the WireGuard network: routing to it needs the network.route permission", backend)})
+	} else if backend != "" && !mayRouteToNetwork(c) {
+		return routeError(c, &deploy.NetworkError{Address: backend})
 	}
 	plan, err := h.deployer.SaveRoute(c.UserContext(), &r, c.QueryBool("dry_run"))
 	if err != nil {
@@ -332,7 +342,7 @@ func (h *Handler) MoveHostname(c *fiber.Ctx) error {
 	if body.DryRun {
 		middleware.AuditDetail(c, "dry_run", true)
 	}
-	m, err := h.deployer.MoveHostname(c.UserContext(), body.Hostname, body.To, body.DryRun)
+	m, err := h.deployer.MoveHostname(c.UserContext(), body.Hostname, body.To, body.DryRun, mayRouteToNetwork(c))
 	if err != nil {
 		return routeError(c, err)
 	}
@@ -342,19 +352,25 @@ func (h *Handler) MoveHostname(c *fiber.Ctx) error {
 // ImportFromNPM godoc
 // @Summary Preview or run the import of NPM's proxy hosts
 // @Description GET is the preview. POST creates disabled imported routes
-// @Description (with dry_run, only says which).
+// @Description (with dry_run, only says which). Hosts that forward to the
+// @Description WireGuard network are flagged and left out without network.route.
 // @Tags routes
 // @Produce json
 // @Success 200 {object} deploy.ImportPlan
 // @Router /lb/import [post]
 func (h *Handler) ImportFromNPM(c *fiber.Ctx) error {
 	dry := c.Method() == fiber.MethodGet || c.QueryBool("dry_run")
-	plan, err := h.deployer.ImportFromNPM(c.UserContext(), dry)
+	plan, err := h.deployer.ImportFromNPM(c.UserContext(), dry, mayRouteToNetwork(c))
 	if err != nil {
 		return c.Status(502).JSON(fiber.Map{"error": err.Error()})
 	}
 	if c.Method() != fiber.MethodGet {
 		middleware.AuditDetail(c, "created", plan.Created)
+		if len(plan.NeedNetwork) > 0 {
+			// The rest was imported; these were refused
+			c.Locals("audit_permission", string(access.NetworkRoute))
+			middleware.AuditDetail(c, "refused", plan.NeedNetwork)
+		}
 		if dry {
 			middleware.AuditDetail(c, "dry_run", true)
 		}
@@ -372,6 +388,9 @@ func (h *Handler) LBStatus(c *fiber.Ctx) error {
 	st, err := h.lb.Status(c.UserContext())
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if n, err := h.db.GetNetwork(); err == nil && n != nil {
+		st.Network = n.CIDR
 	}
 	return c.JSON(st)
 }
@@ -412,6 +431,8 @@ func (h *Handler) LBVersion(c *fiber.Ctx) error {
 
 // LBRevert godoc
 // @Summary Load an older config and pin the load balancer to it
+// @Description Needs network.route too when the older config has a route to
+// @Description the WireGuard network that the routes don't have any more.
 // @Tags routes
 // @Produce json
 // @Param id path int true "Version"
@@ -419,7 +440,20 @@ func (h *Handler) LBVersion(c *fiber.Ctx) error {
 // @Router /lb/revert/{id} [post]
 func (h *Handler) LBRevert(c *fiber.Ctx) error {
 	id, _ := strconv.ParseInt(c.Params("id"), 10, 64)
-	v, err := h.lb.Revert(c.UserContext(), id)
+	middleware.AuditDetail(c, "version", id)
+	var check gateway.RevertCheck
+	if !mayRouteToNetwork(c) {
+		// An older config may hold a route to the WireGuard network that
+		// was deleted or changed since
+		check = func(broughtBack []string) error {
+			if a, err := h.deployer.AddressesOnNetwork(c.UserContext(), broughtBack...); err != nil || a == "" {
+				return err
+			} else {
+				return fmt.Errorf("version %d has a route that has changed or gone since: %w", id, &deploy.NetworkError{Address: a})
+			}
+		}
+	}
+	v, err := h.lb.Revert(c.UserContext(), id, check)
 	if err != nil {
 		return routeError(c, err)
 	}
@@ -538,6 +572,14 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 	}
 	if err := lb.ValidateSettings(s); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	// Every hostname with no route goes to NPM's address
+	if (s.NPMHTTP != before.NPMHTTP || s.NPMHTTPS != before.NPMHTTPS) && !mayRouteToNetwork(c) {
+		if a, err := h.deployer.AddressesOnNetwork(c.UserContext(), s.NPMHTTP, s.NPMHTTPS); err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		} else if a != "" {
+			return routeError(c, &deploy.NetworkError{Address: a})
+		}
 	}
 	// Starting it on an install that can't run it would only fail later
 	if s.Active() && !before.Active() && h.lb != nil {

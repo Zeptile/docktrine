@@ -36,9 +36,14 @@
     return [1, 2, 5, 10].map((m) => m * p).find((x) => x >= v)!;
   }
 
-  // Each step's value in the middle of the step
+  let from = $derived(data ? new Date(data.since).getTime() : Date.now() - hours * 3600_000);
+  // Now as of the answer, not as of the first render
+  let to = $derived(data ? Math.max(Date.now(), from) : Date.now());
+
+  // Each step's value in the middle of the step, kept inside the chart: on a
+  // route minutes old, the steps around its start and now overhang both ends
   let step = $derived((data?.step_seconds ?? 300) * 1000);
-  let mid = $derived((at: string) => new Date(new Date(at).getTime() + step / 2).toISOString());
+  let mid = $derived((at: string) => new Date(Math.min(to, Math.max(from, new Date(at).getTime() + step / 2))).toISOString());
   let series = $derived.by(() => {
     const pts = data?.points ?? [];
     const pick = (f: (p: (typeof pts)[0]) => number | null): Point[] => pts.flatMap((p) => (f(p) === null ? [] : [{ at: mid(p.at), value: f(p)! }]));
@@ -49,8 +54,6 @@
       p50: pick((p) => p.p50_ms),
     };
   });
-  let from = $derived(data ? new Date(data.since).getTime() : Date.now() - hours * 3600_000);
-  let to = $derived(Date.now());
   let tick = $derived((t: number) =>
     hours <= 24
       ? new Date(t).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })

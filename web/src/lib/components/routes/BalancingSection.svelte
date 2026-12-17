@@ -5,15 +5,15 @@
   // the policy for a custom one. Both show a dry run before saving.
   import { api, ApiError, type LBRoute, type BalancingPlan, type RoutePlan, type EnvironmentDetail, type Deployment } from "$lib/api";
   import { toast } from "$lib/toast";
-  import { can } from "$lib/session";
+  import { can, me } from "$lib/session";
   import Button from "../ui/Button.svelte";
   import Alert from "../ui/Alert.svelte";
   import Loading from "../ui/Loading.svelte";
   import ReplicasPanel from "../ReplicasPanel.svelte";
   import { LoaderCircle, Copy, RotateCcw } from "lucide-svelte";
-  import { balanceLabel, balanceHelp, policy, lines } from "./util";
+  import { balanceLabel, balanceHelp, policy, lines, backupProblem } from "./util";
 
-  let { route, manage, onchange }: { route: LBRoute; manage: boolean; onchange: () => void } = $props();
+  let { route, manage, refused = false, onchange }: { route: LBRoute; manage: boolean; refused?: boolean; onchange: () => void } = $props();
 
   let app = $derived(route.source === "generated" && !!route.app);
   let appHTTP = $derived(app && route.kind === "http");
@@ -30,6 +30,9 @@
   };
   let af = $state<AppForm | null>(null);
   let res = $derived({ app: route.app ?? "", env: route.env ?? "", server: env?.environment.server });
+  // With routes.view one sees every app's route, not every app. Which node
+  // it's on isn't known yet, so a grant on any node is worth asking
+  let seesApp = $derived($can("apps.view", res) || !!$me?.access.grants.some((g) => g.scope.kind === "server" && g.permissions.includes("apps.view")));
   let canDeploy = $derived($can("apps.deploy", res));
   let scaling = $state(false);
 
@@ -135,7 +138,7 @@
 
   // ---- A custom route ----
   type CustomForm = {
-    weights: { address: string; weight: string }[];
+    weights: { address: string; weight: string; backup: boolean }[];
     balance: string; sticky: string; maxRequests: string;
     healthPath: string; healthDial: boolean; healthPort: string;
     interval: string; fall: string; rise: string;
@@ -149,7 +152,7 @@
   function resetCustom() {
     const o = route.options;
     cf = {
-      weights: route.backends.map((b) => ({ address: b.address, weight: String(b.weight ?? 1) })),
+      weights: route.backends.map((b) => ({ address: b.address, weight: String(b.weight ?? 1), backup: !!b.backup })),
       balance: o.balance ?? "round_robin", sticky: o.sticky ?? "off", maxRequests: o.max_requests ? String(o.max_requests) : "",
       healthPath: o.health?.path ?? "", healthDial: route.kind === "tcp" && !!o.health, healthPort: o.health?.port ? String(o.health.port) : "",
       interval: o.health?.interval ?? "", fall: o.health?.fall ? String(o.health.fall) : "", rise: o.health?.rise ? String(o.health.rise) : "",
@@ -178,13 +181,20 @@
     }
     return {
       ...route,
-      backends: f.weights.map((w) => (Number(w.weight) > 1 ? { address: w.address, weight: Number(w.weight) } : { address: w.address })),
+      backends: f.weights.map((w) => ({
+        address: w.address,
+        ...(Number(w.weight) > 1 ? { weight: Number(w.weight) } : {}),
+        ...(w.backup ? { backup: true } : {}),
+      })),
       options,
     };
   }
 
+  let problem = $derived(custom && cf ? backupProblem(customRoute(cf)) : "");
+  const backupsOf = (r: LBRoute) => r.backends.filter((b) => b.backup).map((b) => b.address).join(", ");
+
   async function submitCustom() {
-    if (!cf) return;
+    if (!cf || problem) return;
     customSaving = true;
     customError = null;
     try {
@@ -207,7 +217,7 @@
   $effect(() => {
     // Reload when the route changes under us (after a save)
     route.updated_at;
-    if (app) loadApp();
+    if (app) seesApp && loadApp();
     else if (custom) resetCustom();
   });
 
@@ -218,7 +228,9 @@
   <h2 class="section-title mb-3" id="balancing-title">Load balancing</h2>
 
   {#if app}
-    {#if loadError}
+    {#if !seesApp}
+      <p class="text-sm text-muted-foreground" data-testid="balancing-hidden">{policy(route) || (route.backends.length > 1 ? "Round robin." : "One backend.")} Its replicas and settings are shown to people who can see {route.app}/{route.env}.</p>
+    {:else if loadError}
       <Alert>{loadError}</Alert>
     {:else if !env}
       <Loading />
@@ -335,15 +347,21 @@
           <p class="label">Backends</p>
           <ul class="divide-y border rounded-md">
             {#each cf.weights as w, i}
-              <li class="flex items-center gap-3 px-3 py-2">
-                <span class="font-mono text-[13px] truncate grow min-w-0" title={w.address}>{w.address}</span>
+              <li class="flex flex-wrap items-center gap-x-4 gap-y-1 px-3 py-2" data-testid="balancing-backend">
+                <span class="font-mono text-[13px] truncate grow basis-40 min-w-0" title={w.address}>{w.address}</span>
+                <span class="flex items-center gap-4 shrink-0">
+                {#if route.kind !== "udp"}
+                  <label class="text-[12px] text-muted-foreground flex items-center gap-2 shrink-0"><input type="checkbox" bind:checked={cf.weights[i].backup} class="accent-[rgb(var(--brass))]" aria-label="{w.address} is a backup" /> Backup</label>
+                {/if}
                 <label class="text-[12px] text-muted-foreground flex items-center gap-2 shrink-0">Weight
                   <input type="number" min="1" max="100" bind:value={cf.weights[i].weight} class="input h-8 w-20 font-mono" aria-label="Weight of {w.address}" />
                 </label>
+                </span>
               </li>
             {/each}
           </ul>
-          <p class={hint}>A backend with weight 3 gets three times the share of weight 1. Addresses change in Edit. Backup backends, used only when every main one is down, aren't available yet: <em>First healthy</em> gives failover in this order.</p>
+          <p class={hint}>A backend with weight 3 gets three times the share of weight 1. Addresses change in Edit. {#if route.kind !== "udp"}A backup is used only when every other backend is down.{:else}UDP has no backups: a dead UDP backend looks like a quiet one.{/if}</p>
+          <p class="text-[12.5px] text-warning mt-1" aria-live="polite" data-testid="backups-problem">{problem}</p>
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
           <div class="sm:col-span-2">
@@ -405,13 +423,14 @@
           <Alert kind="success">
             <div data-testid="balancing-plan">
               {#if customPlan.action === "none"}Nothing changes.
-              {:else}This changes route <strong>{route.name}</strong>: {policy(route) || "no balancing"} → <strong>{customPlan.route ? policy(customPlan.route) || "no balancing" : ""}</strong>{#if customPlan.route && customPlan.route.backends.some((b, i) => (b.weight ?? 1) !== (route.backends[i]?.weight ?? 1))}, weights {customPlan.route.backends.map((b) => b.weight ?? 1).join(":")}{/if}.{/if}
+              {:else}This changes route <strong>{route.name}</strong>: {policy(route) || "no balancing"} → <strong>{customPlan.route ? policy(customPlan.route) || "no balancing" : ""}</strong>{#if customPlan.route && customPlan.route.backends.some((b, i) => (b.weight ?? 1) !== (route.backends[i]?.weight ?? 1))}, weights {customPlan.route.backends.map((b) => b.weight ?? 1).join(":")}{/if}{#if customPlan.route && backupsOf(customPlan.route) !== backupsOf(route)}, {backupsOf(customPlan.route) ? `backups: ${backupsOf(customPlan.route)}` : "no backups"}{/if}.{/if}
+              {#if customPlan.warning && customPlan.route && backupsOf(customPlan.route)}<br />Note: {customPlan.warning}.{/if}
             </div>
           </Alert>
         {/if}
         <div class="flex justify-end gap-2">
           <Button variant="outline" type="button" onclick={resetCustom}>Reset</Button>
-          <Button type="submit" disabled={customSaving || customPlan?.action === "none"}>{#if customSaving}<LoaderCircle class="animate-spin" />{/if} {customPlan ? "Save" : "Check"}</Button>
+          <Button type="submit" disabled={customSaving || refused || !!problem || customPlan?.action === "none"}>{#if customSaving}<LoaderCircle class="animate-spin" />{/if} {customPlan ? "Save" : "Check"}</Button>
         </div>
       </form>
     {/if}

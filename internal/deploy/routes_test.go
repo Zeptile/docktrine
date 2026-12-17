@@ -105,6 +105,55 @@ func TestSaveRoute(t *testing.T) {
 	}
 }
 
+func TestSaveRouteWithBackups(t *testing.T) {
+	d, f, _ := moveFixture(t)
+	ctx := context.Background()
+	route := func() *lb.Route {
+		r := customRoute("nas.example.com", "192.168.1.20:5000")
+		r.Backends = []lb.Backend{{Address: "192.168.1.30:5000", Backup: true}, r.Backends[0]}
+		return r
+	}
+	const noChecks, oldImage = "without health checks", "too old for backup backends"
+	p, err := d.SaveRoute(ctx, route(), true)
+	if err != nil || !strings.Contains(p.Warning, noChecks) || strings.Contains(p.Warning, oldImage) {
+		t.Fatalf("dry run %+v, %v", p, err)
+	}
+	f.noBackups = true
+	r := route()
+	r.Options.Health = &lb.Health{Path: "/up"}
+	p, err = d.SaveRoute(ctx, r, false)
+	if err != nil || strings.Contains(p.Warning, noChecks) || !strings.Contains(p.Warning, oldImage) {
+		t.Fatalf("old image %+v, %v", p, err)
+	}
+	// Saved in the order given, old image or not
+	if saved, _ := d.db.GetLBRoute(r.ID); !slices.Equal(saved.Backends, route().Backends) {
+		t.Errorf("saved %+v", saved.Backends)
+	}
+	// Sent back without the flag, as an older client does: that's a change
+	again := *r
+	again.Backends = []lb.Backend{{Address: "192.168.1.30:5000"}, {Address: "192.168.1.20:5000"}}
+	if p, err := d.SaveRoute(ctx, &again, true); err != nil || p.Action != "update" || p.Warning != "" {
+		t.Errorf("without the flag %+v, %v", p, err)
+	}
+	// Backups pass the same address checks
+	bad := route()
+	bad.Backends[0].Address = "169.254.169.254:80"
+	if _, err := d.SaveRoute(ctx, bad, true); err == nil || !strings.Contains(err.Error(), "metadata") {
+		t.Errorf("refused backup: %v", err)
+	}
+
+	for _, noBackups := range []bool{true, false} {
+		states, err := d.RouteStates(lb.LiveState{State: &lb.GatewayState{}, NoBackups: noBackups})
+		if err != nil || len(states) != 1 {
+			t.Fatalf("%+v %v", states, err)
+		}
+		st := states[0]
+		if b := st.Backends[0]; (st.BackupsUnused != "") != noBackups || (b.TakesTraffic != nil && !*b.TakesTraffic) != noBackups || (b.Error != "") != noBackups {
+			t.Errorf("no backups %v: %+v", noBackups, st)
+		}
+	}
+}
+
 func TestTestRoute(t *testing.T) {
 	d, _, _ := moveFixture(t)
 	ctx := context.Background()
@@ -147,7 +196,7 @@ func TestTestRoute(t *testing.T) {
 
 func TestMoveHostnameDryRun(t *testing.T) {
 	d, f, r := moveFixture(t)
-	m, err := d.MoveHostname(context.Background(), "notes.example.com", lb.RouterLB, true)
+	m, err := d.MoveHostname(context.Background(), "notes.example.com", lb.RouterLB, true, true)
 	if err != nil || !m.Changed || !m.DryRun || m.Route != "notes/dev" || !slices.Equal(m.Certificates, []string{"notes.example.com"}) {
 		t.Fatalf("dry run %+v, %v", m, err)
 	}
@@ -181,7 +230,7 @@ func TestImportFromNPM(t *testing.T) {
 	defer srv.Close()
 	d.cfg.NPM = npm.New(srv.URL, "a@b.c", "x")
 
-	preview, err := d.ImportFromNPM(context.Background(), true)
+	preview, err := d.ImportFromNPM(context.Background(), true, true)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -201,7 +250,7 @@ func TestImportFromNPM(t *testing.T) {
 		t.Fatalf("preview created routes")
 	}
 
-	plan, err := d.ImportFromNPM(context.Background(), false)
+	plan, err := d.ImportFromNPM(context.Background(), false, true)
 	if err != nil || plan.Created != 1 {
 		t.Fatalf("import %+v, %v", plan, err)
 	}
@@ -215,7 +264,7 @@ func TestImportFromNPM(t *testing.T) {
 		t.Errorf("import loaded something: %v", f.applied)
 	}
 	// Again: it exists
-	plan, _ = d.ImportFromNPM(context.Background(), false)
+	plan, _ = d.ImportFromNPM(context.Background(), false, true)
 	if plan.Created != 0 || plan.Hosts[1].Status != ImportExists {
 		t.Errorf("second import %+v", plan.Hosts[1])
 	}

@@ -6,19 +6,22 @@
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
   import Button from "../ui/Button.svelte";
+  import Alert from "../ui/Alert.svelte";
   import StatusBadge from "../ui/StatusBadge.svelte";
   import { Pencil, Trash2, Power, ArrowLeft } from "lucide-svelte";
   import RouteDiagram from "./RouteDiagram.svelte";
   import TrafficChart from "./TrafficChart.svelte";
   import BalancingSection from "./BalancingSection.svelte";
   import RouteForm from "./RouteForm.svelte";
-  import { sourceLabel, targets, isL4, portState, portLabel, health, levelClass, count, ms, daysLeft, expiring, manyErrors, errorRate } from "./util";
+  import { sourceLabel, targets, isL4, portState, portLabel, health, levelClass, count, ms, daysLeft, expiring, manyErrors, errorRate, inNetwork } from "./util";
 
-  let { route, status, certs, manage, live, stateError, onchange }: {
+  let { route, status, certs, manage, closed, live, stateError, onchange }: {
     route: LBRoute;
     status: LBStatus | null;
     certs: LBCertificates | null;
     manage: boolean;
+    // The private network's CIDR, when this person may not route to it
+    closed: string;
     live?: RouteState;
     stateError: string | null;
     onchange: () => void;
@@ -26,6 +29,8 @@
 
   let editing = $state(false);
   let editable = $derived(manage && (route.source === "custom" || route.source === "imported"));
+  // It goes where they may not route: any save would be refused
+  let refused = $derived(editable ? inNetwork(route.backends, closed) : "");
   let h = $derived(health(route, live, stateError));
   let ps = $derived(portState(route, status));
   let t = $derived(live?.traffic);
@@ -102,6 +107,8 @@
   let served = $derived(certs ? (route.hostnames ?? []).map((host) => ({ host, c: certs!.served.find((s) => s.hostname === host) })) : []);
 </script>
 
+{#snippet backupTag()}<span class="ml-2 inline-block rounded border border-dashed border-muted-foreground/60 px-1.5 text-[11px] text-muted-foreground" title="Used only when every main backend is down">backup</span>{/snippet}
+
 <a href="#/routes" class="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft class="size-4" /> Routes</a>
 
 <header class="mt-3 mb-6 flex flex-wrap items-start justify-between gap-4">
@@ -120,12 +127,16 @@
   </div>
   {#if editable}
     <div class="flex flex-wrap gap-2">
-      <Button variant="outline" onclick={toggle}><Power /> {route.enabled ? "Turn off" : "Turn on"}</Button>
+      <Button variant="outline" onclick={toggle} disabled={!!refused}><Power /> {route.enabled ? "Turn off" : "Turn on"}</Button>
       <Button variant="outline" onclick={() => (editing = true)}><Pencil /> Edit</Button>
       <Button variant="outline" class="hover:text-destructive" onclick={remove}><Trash2 /> Delete</Button>
     </div>
   {/if}
 </header>
+
+{#if refused}
+  <Alert kind="warning" class="mb-4"><span data-testid="network-note"><span class="font-mono">{refused}</span> is on the WireGuard network: keeping this route there needs the <code>network.route</code> permission, which you don't have. You can point it elsewhere or delete it.</span></Alert>
+{/if}
 
 <!-- Now: health, traffic over the last 5 minutes, where it listens -->
 <div class="riveted px-4 sm:px-6 py-4 grid gap-x-8 gap-y-4 grid-cols-2 lg:grid-cols-4 text-sm" data-testid="route-summary">
@@ -165,6 +176,13 @@
   </div>
 </div>
 
+{#if route.enabled && live?.on_backups}
+  <Alert kind="warning" class="mt-4"><span data-testid="on-backups"><strong>Running on its backups.</strong> Every main backend is down. New {isL4(route) ? "connections" : "requests"} go back to a main one once it's healthy again.</span></Alert>
+{/if}
+{#if live?.backups_unused}
+  <Alert kind="warning" class="mt-4"><span data-testid="backups-unused"><strong>Its backups aren't used:</strong> {live.backups_unused}.</span></Alert>
+{/if}
+
 <RouteDiagram {route} {live} {stateError} {tlsText} />
 
 <section class="mt-8" aria-labelledby="backends-title">
@@ -190,7 +208,7 @@
             {#each live.backends as b, i (b.address ?? `r${b.replica?.ordinal}-${i}`)}
               <tr class="border-b last:border-0" data-testid="backend-row">
                 <td class="px-4 py-2">
-                  <span class="font-mono whitespace-nowrap">{b.address ?? "-"}</span>{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}
+                  <span class="font-mono whitespace-nowrap">{b.address ?? "-"}</span>{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}{#if b.backup}{@render backupTag()}{/if}
                   {#if b.replica || b.node}<span class="block text-[12px] text-muted-foreground">{#if b.replica}replica {b.replica.ordinal}{#if b.replica.extra} (extra){/if}{/if}{#if b.node}{" "}on {b.node}{/if}{#if b.replica && b.replica.state !== "running"}, {b.replica.lost ? "lost" : b.replica.node_status === "asleep" ? "asleep" : b.replica.state}{/if}</span>{/if}
                 </td>
                 <td class="px-3 py-2 whitespace-nowrap">
@@ -206,7 +224,7 @@
           {:else}
             {#each route.backends as b}
               <tr class="border-b last:border-0" data-testid="backend-row">
-                <td class="px-4 py-2 font-mono whitespace-nowrap">{b.address}{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}</td>
+                <td class="px-4 py-2 whitespace-nowrap"><span class="font-mono">{b.address}</span>{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}{#if b.backup}{@render backupTag()}{/if}</td>
                 <td class="px-3 py-2 text-muted-foreground" colspan={isL4(route) ? 4 : 5}>{route.enabled ? "unknown" : "off"}</td>
               </tr>
             {/each}
@@ -219,7 +237,7 @@
 
 {#if route.enabled}<TrafficChart {route} />{/if}
 
-<BalancingSection {route} {manage} {onchange} />
+<BalancingSection {route} {manage} refused={!!refused} {onchange} />
 
 <section class="mt-8" aria-labelledby="settings-title">
   <div class="flex items-baseline justify-between gap-3 mb-3">
@@ -235,5 +253,5 @@
 </section>
 
 {#if editable}
-  <RouteForm open={editing} {route} {certs} onclose={() => (editing = false)} onsaved={() => { editing = false; onchange(); }} />
+  <RouteForm open={editing} {route} {certs} {closed} onclose={() => (editing = false)} onsaved={() => { editing = false; onchange(); }} />
 {/if}

@@ -30,11 +30,13 @@ backends and their health, traffic over 1 hour to 30 days, TLS, its
 settings, and **Load balancing**. There, an app's route has its replicas
 (scaled as `docktrine scale` does) and its balancing (as
 `docktrine routes balance` does, below); a custom route has its backends'
-weights, policy, sticky sessions, health check and retries. Both are
+weights, [backups](#backup-backends), policy, sticky sessions, health check
+and retries. Both are
 checked with a dry run before they're saved.
 
-People without `routes.manage` see their apps' routes only, without the
-tabs, and can change an app's balancing where they may deploy.
+People with `routes.view` see all of it and change nothing. Those without
+see their apps' routes only, without the tabs. Anyone can change an app's
+balancing where they may deploy.
 
 ### Where requests go
 
@@ -69,8 +71,9 @@ A route's own page draws its path from the visitor to each backend, by node:
 
 Changing custom and imported routes, the migration and the load balancer's
 settings need the `routes.manage` permission, which only admins have. It's
-granted everywhere (not per hostname yet). Everyone sees the app routes of
-the environments they can see.
+granted everywhere (not per hostname yet). Seeing every route, the
+certificates, the settings and the history takes `routes.view`, which comes
+with it. Everyone sees the app routes of the environments they can see.
 
 Some backends are always refused, whoever asks: Docker's ports and sockets,
 the load balancer's admin socket, Docktrine's own port, the gateway's SSH
@@ -80,7 +83,8 @@ like its other addresses, and each node's SSH port at its private address.
 
 A backend on the WireGuard network (a node's private address, say) also
 needs the `network.route` permission, which only admins have: those
-machines aren't public. App routes reach a node on the network at its
+machines aren't public. So does
+[every other way](access.md#routing-to-the-private-network) to such a route. App routes reach a node on the network at its
 private address without it.
 
 ## Custom routes
@@ -135,9 +139,71 @@ A backend that comes back is used again once it passes its checks and its
 failed requests are 30 s old.
 
 ```sh
-docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 10.88.0.17:80 --health /healthz --sticky cookie
-docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
+docktrine routes add --host app.example.com --backend 192.168.1.20:80=3 --backend 192.168.1.21:80 --health /healthz --sticky cookie
+docktrine routes add --tcp 6379 --to 192.168.1.20:6379 --to 192.168.1.21:6379 --health tcp --balance first
 ```
+
+Give a custom route's backends an address the gateway can reach on that
+port, such as a node's own address. A node's address on the
+[private network](network.md) (`10.88.0.x`) only lets in its ingress and
+SSH, so a container's published port there doesn't answer; an app's port
+goes through its `routes:` instead ([below](#moving-a-published-port-to-the-gateway)).
+
+#### Backup backends
+
+`"backup": true` on a backend of a custom HTTP or TCP route keeps it for when
+every main backend (the ones without it) is down. The main ones share the
+traffic as usual:
+
+```json
+{
+  "hostnames": ["app.example.com"],
+  "backends": [
+    {"address": "192.168.1.16:80"},
+    {"address": "192.168.1.17:80"},
+    {"address": "192.168.1.20:80", "backup": true}
+  ],
+  "options": {"health": {"path": "/healthz"}}
+}
+```
+
+Send it to `POST /api/routes` (`PUT /api/routes/<id>` to replace a route), with
+`?dry_run=true` to only see the plan, or save it as a file for
+`docktrine routes add --file`. Or with flags, `--backup` being repeatable:
+
+```sh
+docktrine routes add --host app.example.com --backend 192.168.1.16:80 --backend 192.168.1.17:80 --backup 192.168.1.20:80 --health /healthz
+```
+
+On the Routes page, **Backup backends** in a route's form takes them, and
+**Load balancing** in its view has a box to tick on each backend; both say
+which choices don't go together before you save. The view draws backups in
+dashed boxes of their own, and says when the route is running on them.
+
+`docktrine routes` and `docktrine routes status` mark them `(backup)`, and the
+status says when the route is running on them, as does the
+[dashboard](dashboard.md).
+
+- **Down, not busy.** Main backends that are only at `max_requests` still count
+  as up: visitors get the same answer as without backups.
+- **Back by itself.** New requests return to a main backend once it's healthy
+  again. Open connections stay where they are.
+- **Fast with `health`.** With checks every 2 s, the backup answered 0.3 s
+  after the last main backend was killed, and a main one took over again 2 to
+  3 s after it started ([measured](lb-benchmark.md#backups)).
+- **Set `health`.** A backup turns on passive checks and retries like the
+  options above, but without `health` it only takes over once requests to the
+  main backends have failed; the answer to a save says so.
+- **Refused:** a route with only backups, and backups with `balance: first`
+  (already failover, in the order of the list), `sticky`, weights or UDP.
+- **Backups are backends:** the same addresses are refused, and one on the
+  WireGuard network needs `network.route`.
+- **Older clients drop it.** `PUT` replaces the whole route, so a client that
+  doesn't know `backup` (an older `docktrine`, a script) sends the route back
+  without it, and the backup becomes a main backend.
+- **Older load balancer images can't use backups.** Until the image is updated
+  to Docktrine's version, the route runs on its main backends only. The answer
+  to a save says so, and so does `backups_unused` in `GET /api/routes/state`.
 
 ## Health and traffic
 
@@ -161,6 +227,14 @@ Next to it: `takes_traffic` (whether new requests go there now; with
 from every route that has it), the requests it answered, its node and its
 replica. A replica the load balancer sends nothing to (starting, lost) is
 listed without an `address`.
+
+A [backup](#backup-backends) has `backup: true`, and takes traffic only while
+every main backend is down. The route's `on_backups` is `true` while its backups
+take the traffic, `false` when they don't or it has none, and `null` when that
+isn't known. A TCP route with backups but no `health` is never known: the load
+balancer doesn't say which backends it left out after failed connections, so
+`takes_traffic` is `null` too. After an outage, a TCP route may keep using its
+backups for up to 30 s after its main backends show as `healthy`.
 
 `traffic` has the route's `requests`, `errors_4xx`, `errors_5xx`, `p50_ms` and
 `p95_ms`, over `seconds` (300, less just after Docktrine started). Latency is
@@ -197,9 +271,9 @@ the gateway port; or from the CLI:
 
 ```sh
 docktrine routes add --tcp 7000 --to 192.168.1.20:7000
-docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --tls auto --host db.example.com --postgres --allow 198.51.100.7/32
-docktrine routes add --tcp 443 --to 10.88.0.17:443 --tls passthrough --host git.example.com
-docktrine routes add --udp 27015 --to 10.88.0.16:27015 --idle-timeout 2m
+docktrine routes add --tcp 5432 --to 192.168.1.20:5432 --tls auto --host db.example.com --postgres --allow 198.51.100.7/32
+docktrine routes add --tcp 443 --to 192.168.1.21:443 --tls passthrough --host git.example.com
+docktrine routes add --udp 27015 --to 192.168.1.20:27015 --idle-timeout 2m
 docktrine routes disable tcp-7000          # the port closes; enable opens it again
 docktrine routes test tcp://db.example.com:5432 --connect
 docktrine lb status                        # the open ports, and the gateway's firewall
@@ -502,8 +576,10 @@ reverting.
    or `/` when it answers 200 there. `test_route` against the hostname
    shows what it answers today.
 3. `set_route` with `dry_run`, the route as it is plus
-   `options.health.path` (and `balance: first` when one backend is a
-   standby). Show the plan, ask, then run it.
+   `options.health.path`. For a spare that only serves in an outage, add
+   `backup: true` to that backend; with one backend at a time, in order,
+   `balance: first`. Keep the `backup` of the backends that have it. Show
+   the plan, ask, then run it.
 4. `lb_status` to see the config loaded. A request in flight on a backend
    that dies can still fail unless it's a GET, HEAD or OPTIONS.
 

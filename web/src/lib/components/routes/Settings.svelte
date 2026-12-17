@@ -8,7 +8,7 @@
   import { LoaderCircle } from "lucide-svelte";
   import { lines } from "./util";
 
-  let { certs, settings, onchange }: { certs: LBCertificates; settings: LBSettings; onchange: () => void } = $props();
+  let { certs, settings, manage, onchange }: { certs: LBCertificates; settings: LBSettings; manage: boolean; onchange: () => void } = $props();
 
   type CertForm = { acme_ca: string; acme_email: string; dns_provider: string; dns_token: string; dns_wildcards: string; default_id: number };
   let certForm = $state<CertForm>(fromSettings());
@@ -68,12 +68,14 @@
   }
 </script>
 
+{#if !manage}<p class="text-sm text-muted-foreground mb-4" data-testid="read-only">You can see these settings; changing them needs <code>routes.manage</code>.</p>{/if}
 <section>
   <h2 class="section-title mb-3">Certificates</h2>
   <p class="text-sm text-muted-foreground mb-3">
     Where Caddy gets certificates. A default certificate (an uploaded wildcard, or one Caddy gets by DNS-01) covers many hostnames at once.
   </p>
-  <form class="riveted px-4 sm:px-6 py-4 grid gap-4 sm:grid-cols-2" onsubmit={(e) => { e.preventDefault(); saveCertSettings(); }} data-testid="cert-settings">
+  <form class="riveted px-4 sm:px-6 py-4" onsubmit={(e) => { e.preventDefault(); saveCertSettings(); }} data-testid="cert-settings">
+   <fieldset disabled={!manage} class="grid gap-4 sm:grid-cols-2">
     <div>
       <label class="label" for="c-ca">Certificate authority</label>
       <select id="c-ca" bind:value={certForm.acme_ca} class="input">
@@ -111,10 +113,11 @@
       </div>
     {/if}
     {#if certFormError}<div class="sm:col-span-2"><Alert>{certFormError}</Alert></div>{/if}
-    <div class="sm:col-span-2 flex justify-end gap-2">
+    {#if manage}<div class="sm:col-span-2 flex justify-end gap-2">
       <Button variant="outline" type="button" onclick={() => (certForm = fromSettings())}>Reset</Button>
       <Button type="submit" disabled={savingCerts}>{#if savingCerts}<LoaderCircle class="animate-spin" />{/if} Save</Button>
-    </div>
+    </div>{/if}
+   </fieldset>
   </form>
 </section>
 
@@ -127,9 +130,9 @@
   <form class="riveted px-4 sm:px-6 py-4 flex flex-wrap items-end gap-3" onsubmit={(e) => { e.preventDefault(); saveAppPorts(); }} data-testid="app-ports">
     <div class="grow min-w-48">
       <label class="label" for="app-ports">Ports and ranges</label>
-      <input id="app-ports" bind:value={appPorts} class="input font-mono" placeholder="5432,6379,27000-27100" autocomplete="off" spellcheck="false" />
+      <input id="app-ports" disabled={!manage} bind:value={appPorts} class="input font-mono" placeholder="5432,6379,27000-27100" autocomplete="off" spellcheck="false" />
     </div>
-    <Button type="submit" disabled={savingAppPorts}>{#if savingAppPorts}<LoaderCircle class="animate-spin" />{/if} Save</Button>
+    {#if manage}<Button type="submit" disabled={savingAppPorts}>{#if savingAppPorts}<LoaderCircle class="animate-spin" />{/if} Save</Button>{/if}
     {#if appPortsError}<div class="basis-full"><Alert>{appPortsError}</Alert></div>{/if}
   </form>
 </section>

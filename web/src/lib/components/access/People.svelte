@@ -6,6 +6,7 @@
   import { confirmAction } from "$lib/confirm";
   import Button from "../ui/Button.svelte";
   import Alert from "../ui/Alert.svelte";
+  import LoadError from "./LoadError.svelte";
   import Loading from "../ui/Loading.svelte";
   import Avatar from "./Avatar.svelte";
   import GrantChip from "./GrantChip.svelte";
@@ -127,13 +128,14 @@
   const closePerson = () => (location.hash = "#/access/people");
 </script>
 
-{#if error}
-  <Alert class="mb-6">{error}</Alert>
-{/if}
+{#if error}<LoadError {error} retry={loaded ? undefined : load} />{/if}
 
 {#if !loaded}
   {#if !error}<Loading label="Loading people" />{/if}
 {:else}
+  {#if open && !person}
+    <Alert kind="warning" class="mb-6">There is no such person. They may have been removed.</Alert>
+  {/if}
   <!-- Who's here, at a glance; each figure filters the list -->
   <div class="flex flex-wrap items-end justify-between gap-4 mb-6">
     <dl class="flex flex-wrap gap-x-8 gap-y-2">
@@ -240,11 +242,11 @@
       <table class="w-full text-sm">
         <thead>
           <tr class="text-left text-[12px] uppercase tracking-wider text-muted-foreground border-b">
-            <th class="w-10 pl-4 py-2.5">
+            <th class="w-11 pl-4 pr-2 py-2.5">
               <input type="checkbox" checked={allChecked} onchange={toggleAll} aria-label="Select all shown" class="accent-[rgb(var(--brass))]" />
             </th>
             <th class="py-2.5 pr-4 font-medium">Person</th>
-            <th class="py-2.5 pr-4 font-medium">Access</th>
+            <th class="py-2.5 pr-4 font-medium hidden sm:table-cell">Access</th>
             <th class="py-2.5 pr-4 font-medium hidden lg:table-cell">Teams</th>
             <th class="py-2.5 pr-4 font-medium hidden md:table-cell">Status</th>
             <th class="w-8"><span class="sr-only">Open</span></th>
@@ -253,17 +255,15 @@
         <tbody>
           {#each visible as u (u.id)}
             {@const st = personState(u)}
-            {@const own = u.access.grants.filter((g) => !g.team)}
-            {@const viaTeams = u.access.grants.filter((g) => g.team)}
             <tr
               class="border-b last:border-0 hover:bg-muted/50 cursor-pointer {checked.includes(u.id) ? 'bg-brass/5' : ''} {st === 'suspended' ? 'opacity-70' : ''}"
               onclick={() => openPerson(u)}
             >
-              <td class="pl-4 py-3" onclick={(e) => e.stopPropagation()}>
+              <td class="pl-4 pr-2 py-3" onclick={(e) => e.stopPropagation()}>
                 <input type="checkbox" value={u.id} bind:group={checked} aria-label="Select {name(u)}" class="accent-[rgb(var(--brass))]" />
               </td>
               <td class="py-3 pr-4">
-                <div class="flex items-center gap-3 min-w-0">
+                <div class="flex items-center gap-3 min-w-0 max-sm:max-w-[calc(100vw-9rem)]">
                   <Avatar name={name(u)} state={st === "suspended" ? "suspended" : st === "active" ? "active" : "invited"} />
                   <div class="min-w-0">
                     <a href="#/access/people/{u.id}" class="font-medium truncate block hover:underline" onclick={(e) => e.stopPropagation()}>
@@ -273,17 +273,10 @@
                     <div class="text-[12.5px] text-muted-foreground truncate font-mono">{u.username}</div>
                   </div>
                 </div>
+                <div class="sm:hidden mt-2 max-w-[calc(100vw-9rem)]">{@render access(u)}</div>
+                {#if st !== "active"}<div class="sm:hidden mt-1.5 text-[12.5px] {st === 'suspended' ? 'text-destructive' : 'text-warning'}">{statusLine(u)}</div>{/if}
               </td>
-              <td class="py-3 pr-4">
-                <div class="flex flex-wrap gap-1 max-w-md">
-                  {#each own.slice(0, 3) as g}<GrantChip size="sm" role={g.role} scope={g.scope} />{/each}
-                  {#if own.length > 3}<span class="text-[12px] text-muted-foreground self-center">+{own.length - 3} more</span>{/if}
-                  {#if viaTeams.length}
-                    <span class="text-[12px] text-muted-foreground self-center">+{viaTeams.length} via {viaTeams.length === 1 ? "team" : "teams"}</span>
-                  {/if}
-                  {#if !u.access.grants.length}<span class="text-[12.5px] text-warning">no access</span>{/if}
-                </div>
-              </td>
+              <td class="py-3 pr-4 hidden sm:table-cell">{@render access(u)}</td>
               <td class="py-3 pr-4 hidden lg:table-cell text-[13px] text-muted-foreground">
                 {u.teams.map((t) => teamName.get(t)).filter(Boolean).join(", ") || "—"}
               </td>
@@ -309,3 +302,16 @@
 
 <PersonPanel {person} {roles} {teams} {catalog} onchange={load} onclose={closePerson} />
 <InvitePanel open={inviting} {roles} {teams} firstUser={loaded && users.length === 0 && !$me?.user} onclose={() => (inviting = false)} oninvited={load} />
+
+{#snippet access(u: UserView)}
+  {@const own = u.access.grants.filter((g) => !g.team)}
+  {@const viaTeams = u.access.grants.filter((g) => g.team)}
+  <div class="flex flex-wrap gap-1 max-w-md">
+    {#each own.slice(0, 3) as g}<GrantChip size="sm" role={g.role} scope={g.scope} />{/each}
+    {#if own.length > 3}<span class="text-[12px] text-muted-foreground self-center">+{own.length - 3} more</span>{/if}
+    {#if viaTeams.length}
+      <span class="text-[12px] text-muted-foreground self-center">{own.length ? "+" : ""}{viaTeams.length} via {new Set(viaTeams.map((g) => g.team)).size === 1 ? "team " + viaTeams[0].team : "teams"}</span>
+    {/if}
+    {#if !u.access.grants.length}<span class="text-[12.5px] text-warning">no access</span>{/if}
+  </div>
+{/snippet}

@@ -8,13 +8,15 @@
   import Alert from "../ui/Alert.svelte";
   import Drawer from "../ui/Drawer.svelte";
   import { LoaderCircle } from "lucide-svelte";
-  import { isL4, terminates, lines, targets, to } from "./util";
+  import { isL4, terminates, lines, targets, to, backupProblem, inNetwork } from "./util";
 
-  let { open, route, certs, onclose, onsaved }: {
+  let { open, route, certs, closed = "", onclose, onsaved }: {
     open: boolean;
     // Editing this one; none adds a route
     route?: LBRoute;
     certs: LBCertificates | null;
+    // The private network's CIDR, when this person may not route to it
+    closed?: string;
     onclose: () => void;
     onsaved: (r?: LBRoute) => void;
   } = $props();
@@ -29,6 +31,7 @@
     postgres: boolean;
     hostnames: string;
     backends: string;
+    backups: string;
     paths: string;
     tls: string;
     enabled: boolean;
@@ -54,6 +57,18 @@
   // The parent closes it, which clears the form
   const close = () => onclose();
 
+  type Backends = LBRoute["backends"];
+  // One per line: host:port, or host:port=weight
+  const write = (bs: Backends = []) => bs.map((b) => ((b.weight ?? 1) > 1 ? `${b.address}=${b.weight}` : b.address)).join("\n");
+  const read = (text: string, backup: boolean): Backends =>
+    lines(text).map((line) => {
+      const [address, w] = line.split("=");
+      const weight = Number(w);
+      return { address, ...(weight > 1 ? { weight } : {}), ...(backup ? { backup } : {}) };
+    });
+  const mains = (r?: LBRoute | null) => write(r?.backends.filter((b) => !b.backup));
+  const spares = (r?: LBRoute | null) => write(r?.backends.filter((b) => b.backup));
+
   function openForm(r?: LBRoute) {
     editing = r ?? null;
     plan = null;
@@ -68,7 +83,8 @@
       proxyProtocol: r?.options.proxy_protocol ?? "off",
       postgres: r?.options.starttls === "postgres",
       hostnames: r?.hostnames?.join("\n") ?? "",
-      backends: r?.backends.map((b) => ((b.weight ?? 1) > 1 ? `${b.address}=${b.weight}` : b.address)).join("\n") ?? "",
+      backends: mains(r),
+      backups: spares(r),
       paths: r?.match.path_prefixes?.join("\n") ?? "",
       tls: r?.tls ?? "auto",
       enabled: r?.enabled ?? true,
@@ -121,12 +137,10 @@
       kind: f.kind,
       listen_port: l4 ? port : undefined,
       hostnames,
-      // host:port, or host:port=weight
-      backends: lines(f.backends).map((line) => {
-        const [address, w] = line.split("=");
-        const weight = Number(w);
-        return w !== undefined && weight > 1 ? { address, weight } : { address };
-      }),
+      // Untouched, they keep the order they were saved in
+      backends: editing && f.backends === mains(editing) && f.backups === spares(editing)
+        ? editing.backends
+        : [...read(f.backends, false), ...read(f.backups, true)],
       match: l4 ? {} : { ...(editing?.match ?? {}), path_prefixes: lines(f.paths) },
       tls: f.tls,
       enabled: f.enabled,
@@ -135,9 +149,15 @@
     };
   }
 
+  let problem = $derived(form ? backupProblem(toRoute(form) as LBRoute) : "");
+
+  // A backend they may not route to. One given by name is only known to the
+  // API: Check says so, before anything is saved
+  let refused = $derived(form ? inNetwork(toRoute(form).backends ?? [], closed) : "");
+
   // First a dry run, shown in the form; then the same route for real
   async function submit() {
-    if (!form) return;
+    if (!form || problem || refused) return;
     saving = true;
     formError = null;
     try {
@@ -191,10 +211,23 @@
       {/if}
       <div>
         <label class="label" for="r-backends">Backends (host:port, one per line; host:port=3 weighs 3)</label>
-        <textarea id="r-backends" bind:value={form.backends} class="input font-mono h-20 py-2" placeholder="192.168.1.20:5000" spellcheck="false"></textarea>
+        <textarea id="r-backends" bind:value={form.backends} class="input font-mono h-20 py-2" placeholder="192.168.1.20:5000" spellcheck="false" aria-describedby={refused ? "r-refused" : undefined}></textarea>
+        <div aria-live="polite">
+          {#if refused}<p id="r-refused" class="text-[13px] mt-1 text-warning" data-testid="network-note"><span class="font-mono">{refused}</span> is on the WireGuard network, and routing there needs the <code>network.route</code> permission, which you don't have.</p>{/if}
+        </div>
       </div>
+      {#if form.kind !== "udp" || form.backups.trim()}
+        <div>
+          <label class="label" for="r-backups">Backup backends (optional)</label>
+          <textarea id="r-backups" bind:value={form.backups} class="input font-mono h-14 py-2" placeholder="None" spellcheck="false" aria-describedby="r-backups-note"></textarea>
+          <p id="r-backups-note" class="text-[13px] mt-1 {problem ? 'text-warning' : 'text-muted-foreground'}" aria-live="polite" data-testid="backups-note">
+            {#if problem}{problem}{#if editing && (editing.options.balance || editing.options.sticky)} Policies and sticky sessions are under Load balancing in the route's view.{/if}
+            {:else}Used only when every backend above is down.{/if}
+          </p>
+        </div>
+      {/if}
       {#if !form.id && form.kind !== "udp"}
-        <p class="text-[13px] text-muted-foreground -mt-2">Health checks, balancing and sticky sessions are set in the route's view once it exists.</p>
+        <p class="text-[13px] text-muted-foreground">Health checks, balancing and sticky sessions are set in the route's view once it exists.</p>
       {/if}
       <div class="grid grid-cols-2 gap-3">
         <div>
@@ -288,6 +321,7 @@
             {#if plan.certificates?.length}<br />Caddy requests certificates for {plan.certificates.join(", ")}.{/if}
             {#if plan.open_ports?.length}<br />The gateway opens {plan.open_ports.join(", ")} in its firewall.{/if}
             {#if plan.close_ports?.length}<br />The gateway closes {plan.close_ports.join(", ")}.{/if}
+            {#if plan.warning && plan.route?.backends.some((b) => b.backup)}<br />Note: {plan.warning}.{/if}
             {#if plan.route && !plan.route.enabled}<br />It's off: nothing is served until it's enabled.{/if}
           </div>
         </Alert>
@@ -297,7 +331,7 @@
   {#snippet footer()}
     <div class="flex justify-end gap-2">
       <Button variant="outline" onclick={close}>Cancel</Button>
-      <Button type="submit" form="route-form" disabled={saving || plan?.action === "none"}>
+      <Button type="submit" form="route-form" disabled={saving || !!problem || !!refused || plan?.action === "none"}>
         {#if saving}<LoaderCircle class="animate-spin" />{/if}
         {plan ? (form?.id ? "Save changes" : "Create route") : "Check"}
       </Button>

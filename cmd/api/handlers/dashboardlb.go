@@ -280,7 +280,8 @@ func shortRoutes(states []deploy.RouteState, envs map[int64]*database.Environmen
 
 // routeAttention lists the routes with failing backends or many errors, one
 // item per route. What an open replica alert already says is left out, and
-// so are the backends of an app that's being deployed: they come and go.
+// so are the backends of an app that's being deployed: they come and go. A
+// route that its backups keep up says so once, whatever failed.
 func routeAttention(states []deploy.RouteState, envs map[int64]*database.Environment, latest map[int64]*database.Deployment, alerts []database.Alert) []Attention {
 	alerted, down := map[string]bool{}, map[string]bool{}
 	for _, a := range alerts {
@@ -304,10 +305,17 @@ func routeAttention(states []deploy.RouteState, envs map[int64]*database.Environ
 
 		var a *Attention
 		if !alerted[name] && !deploying {
-			var failing []string
-			total := 0
+			var failing, backups []string
+			total, totalBackups := 0, 0
 			for _, b := range st.Backends {
 				if extra(b) || b.Replica != nil && b.Replica.State != database.ReplicaRunning {
+					continue
+				}
+				if b.Backup {
+					totalBackups++
+					if b.State == deploy.BackendUnhealthy {
+						backups = append(backups, backendText(b))
+					}
 					continue
 				}
 				total++
@@ -315,7 +323,19 @@ func routeAttention(states []deploy.RouteState, envs map[int64]*database.Environ
 					failing = append(failing, backendText(b))
 				}
 			}
-			if n := len(failing); n > 0 {
+			n := len(failing)
+			switch {
+			case n > 0 && totalBackups > 0:
+				a = mainsFailing(st, failing, backups, total)
+				a.Link = link
+			case n == 0 && len(backups) > 0:
+				title := "its backup backend is failing"
+				if totalBackups > 1 {
+					title = fmt.Sprintf("%d of %d backup backends failing", len(backups), totalBackups)
+				}
+				a = &Attention{"warning", attentionBackupDown, st.Name, title,
+					joinFailing(backups) + " It only matters once its main backends are down.", link}
+			case n > 0:
 				a = &Attention{"warning", "backend", st.Name, fmt.Sprintf("%d of %d backends failing", n, total), joinFailing(failing), link}
 				if n == total {
 					a.Severity = "failed"
@@ -331,6 +351,10 @@ func routeAttention(states []deploy.RouteState, envs map[int64]*database.Environ
 			if a == nil {
 				a = &Attention{"warning", "errors", st.Name, fmt.Sprintf("%.0f%% of requests fail", math.Floor(share*100)), detail, link}
 			} else {
+				if a.Kind == attentionBackupDown {
+					// The errors are what visitors see
+					a.Kind, a.Title = "errors", fmt.Sprintf("%.0f%% of requests fail", math.Floor(share*100))
+				}
 				a.Detail += " " + detail
 			}
 			if share >= mostErrorsShare {
@@ -343,6 +367,38 @@ func routeAttention(states []deploy.RouteState, envs map[int64]*database.Environ
 	}
 	return out
 }
+
+// Kinds of Attention for routes with backup backends
+const (
+	attentionOnBackups  = "on-backups"
+	attentionBackupDown = "backup-backend"
+)
+
+// mainsFailing is the item for a route with backups and failing main
+// backends, out of total main ones. backups are the backups that fail too.
+func mainsFailing(st deploy.RouteState, failing, backups []string, total int) *Attention {
+	a := &Attention{Severity: "warning", Kind: "backend", Subject: st.Name, Detail: joinFailing(failing)}
+	switch {
+	case st.OnBackups != nil && *st.OnBackups:
+		a.Kind, a.Title = attentionOnBackups, "running on its backups"
+	case len(failing) < total:
+		a.Title = fmt.Sprintf("%d of %d main backends failing", len(failing), total)
+	case st.OnBackups == nil:
+		a.Title = "every main backend is failing"
+	default:
+		a.Severity, a.Title = "failed", "every backend is failing"
+		if st.BackupsUnused != "" {
+			a.Title = "every main backend is failing"
+			a.Detail += " Its backups aren't used: " + st.BackupsUnused + "."
+		}
+	}
+	if len(backups) > 0 {
+		a.Detail += " Backups " + lowerFirst(joinFailing(backups))
+	}
+	return a
+}
+
+func lowerFirst(s string) string { return strings.ToLower(s[:1]) + s[1:] }
 
 func manyErrors(t deploy.RouteTraffic) bool {
 	return t.Requests != nil && t.Err5xx != nil && *t.Err5xx >= manyErrorsMin &&

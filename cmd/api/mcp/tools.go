@@ -637,7 +637,7 @@ var tools = []tool{
 	},
 
 	// The load balancer: generated routes are visible to whoever sees their
-	// environment; the rest needs routes.manage
+	// environment; seeing the rest needs routes.view, changing it routes.manage
 
 	{
 		Name: "list_routes", Title: "List routes",
@@ -654,7 +654,7 @@ var tools = []tool{
 	},
 	{
 		Name: "routes_state", Title: "Route health and traffic",
-		Description: "Every enabled route as it is now: each backend's state (healthy, unhealthy, draining, unknown, or not_checked when nothing checks it), requests in flight, node, replica and whether it takes traffic, and the route's requests, 4xx and 5xx errors and p50/p95 latency over the last 5 minutes (connections for tcp and udp routes). null means not measured, not 0.",
+		Description: "Every enabled route as it is now: each backend's state (healthy, unhealthy, draining, unknown, or not_checked when nothing checks it), requests in flight, node, replica, whether it's a backup and whether it takes traffic; on_backups, whether the route is running on its backups because every main backend is down (false without backups); and the route's requests, 4xx and 5xx errors and p50/p95 latency over the last 5 minutes (connections for tcp and udp routes). null means not measured, not 0.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/routes/state"} },
 	},
@@ -696,7 +696,7 @@ var tools = []tool{
 	},
 	{
 		Name: "set_route", Title: "Create or change a route",
-		Description: `Create a custom route (no id) or replace a custom or imported one (id). An HTTP route: {name, hostnames, backends: [{address: "host:port", weight}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. Several backends (any kind): weights balance round robin; options.health checks each backend ({path: "/healthz", interval: "2s", timeout: "2s", fall: 2, rise: 2, status: "2xx"} for http, which needs path for active checks; {port} for tcp, which dials each backend, or that port; udp has no checks), options.balance (round_robin by default, least_conn, random_two, or first: the first healthy backend takes everything), options.sticky (off, cookie for http, client_ip), options.retries ({methods: [GET, HEAD, OPTIONS] by default, http only; duration: "5s"}; not udp), options.max_requests (http: in flight per backend) and options.close_if_unhealthy (tcp with health). Weights work only with round_robin and without sticky client_ip. Any of these also turns on passive checks (a backend failing 3 requests, 1 tcp connection, is out for 30s) and retries of connections that never got through; a route with none of them is balanced round robin with no checks. A TCP or UDP route takes a port on the gateway: {kind: "tcp"|"udp", listen_port, name (default tcp-<port>), backends, tls (tcp: none by default, passthrough, auto or certificate:<id>, the last three with SNI hostnames; udp: none), options: {allow_ips, deny_ips, proxy_protocol: off|v1|v2, idle_timeout (udp, e.g. "2m", default 60s), starttls: postgres, alpn}, enabled}. TLS for tcp: passthrough hands the still-encrypted connection to the backend, chosen by SNI; auto (a certificate Caddy gets by HTTP-01 on port 80, so the hostname's DNS must point at the gateway) and certificate:<id> (uploaded, see list_certificates) end TLS on the gateway and send plain TCP to the backend. A Postgres backend needs starttls: postgres (clients ask for TLS in plain text first; ALPN postgresql is offered for it) and takes its port alone. A terminating route alone on a port (not 443) answers clients that send no SNI too. On 443, tcp routes are chosen by SNI before HTTP routes, and a hostname can't be on both. proxy_protocol sends the visitor's address to the backend (v1 tcp only, v2 tcp and udp); only for backends that expect it (nginx, HAProxy, Traefik, many mail and game servers; not Postgres, MySQL or Redis). One route per port and protocol, except tcp routes chosen by SNI; reserved ports (SSH, 80, Docktrine's, Docker's, the WireGuard port, 443 except by SNI) are refused. The gateway opens and closes the port in its own firewall (the plan's open_ports and close_ports); a cloud provider's firewall is the user's. Every change to the load balancer restarts UDP sessions (clients get a new source port). Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port; on the WireGuard network, Docktrine's address and nodes' SSH). Backends on the WireGuard network (see list_network) also need the network.route permission. Use dry_run first: it returns exactly what would change, which certificates Caddy would request and which gateway ports open or close. Changes public traffic: ask the user before running it for real.`,
+		Description: `Create a custom route (no id) or replace a custom or imported one (id). An HTTP route: {name, hostnames, backends: [{address: "host:port", weight, backup}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. Several backends (any kind): weights balance round robin; options.health checks each backend ({path: "/healthz", interval: "2s", timeout: "2s", fall: 2, rise: 2, status: "2xx"} for http, which needs path for active checks; {port} for tcp, which dials each backend, or that port; udp has no checks), options.balance (round_robin by default, least_conn, random_two, or first: the first healthy backend takes everything), options.sticky (off, cookie for http, client_ip), options.retries ({methods: [GET, HEAD, OPTIONS] by default, http only; duration: "5s"}; not udp), options.max_requests (http: in flight per backend) and options.close_if_unhealthy (tcp with health). Weights work only with round_robin and without sticky client_ip. backup: true on a backend (http and tcp) keeps it for when every main backend, those without it, is down; traffic returns by itself. Use it when several main backends share the traffic, or for a spare that must only serve in an outage, like a status page or a smaller machine; use balance: first instead when one backend at a time should take everything, in the order of the list. Backups need at least one main backend and options.health to take over quickly, and are refused with balance first, sticky, weights and udp. An update replaces the whole route: send each backend's backup back, or it becomes a main one. Any of these also turns on passive checks (a backend failing 3 requests, 1 tcp connection, is out for 30s) and retries of connections that never got through; a route with none of them is balanced round robin with no checks. A TCP or UDP route takes a port on the gateway: {kind: "tcp"|"udp", listen_port, name (default tcp-<port>), backends, tls (tcp: none by default, passthrough, auto or certificate:<id>, the last three with SNI hostnames; udp: none), options: {allow_ips, deny_ips, proxy_protocol: off|v1|v2, idle_timeout (udp, e.g. "2m", default 60s), starttls: postgres, alpn}, enabled}. TLS for tcp: passthrough hands the still-encrypted connection to the backend, chosen by SNI; auto (a certificate Caddy gets by HTTP-01 on port 80, so the hostname's DNS must point at the gateway) and certificate:<id> (uploaded, see list_certificates) end TLS on the gateway and send plain TCP to the backend. A Postgres backend needs starttls: postgres (clients ask for TLS in plain text first; ALPN postgresql is offered for it) and takes its port alone. A terminating route alone on a port (not 443) answers clients that send no SNI too. On 443, tcp routes are chosen by SNI before HTTP routes, and a hostname can't be on both. proxy_protocol sends the visitor's address to the backend (v1 tcp only, v2 tcp and udp); only for backends that expect it (nginx, HAProxy, Traefik, many mail and game servers; not Postgres, MySQL or Redis). One route per port and protocol, except tcp routes chosen by SNI; reserved ports (SSH, 80, Docktrine's, Docker's, the WireGuard port, 443 except by SNI) are refused. The gateway opens and closes the port in its own firewall (the plan's open_ports and close_ports); a cloud provider's firewall is the user's. Every change to the load balancer restarts UDP sessions (clients get a new source port). Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port; on the WireGuard network, Docktrine's address and nodes' SSH). Backends on the WireGuard network (see list_network) also need the network.route permission. Use dry_run first: it returns exactly what would change, which certificates Caddy would request and which gateway ports open or close. Changes public traffic: ask the user before running it for real.`,
 		Permission:  access.RoutesManage,
 		Properties: map[string]any{
 			"id":      num("The route to replace; leave out to create one"),
@@ -762,7 +762,7 @@ var tools = []tool{
 	},
 	{
 		Name: "move_hostname", Title: "Move a hostname",
-		Description: "The migration switch, while NPM is behind the load balancer: to lb, the hostname gets a route (a Docktrine app's through its environment's generated route; an imported or custom route is enabled, with all its hostnames) and Caddy requests a certificate; to npm, it falls through to NPM again. Use dry_run first. Changes public traffic: ask the user, move a few hostnames at a time, and check each one (check_dns, test_route, lb_status) before the next.",
+		Description: "The migration switch, while NPM is behind the load balancer: to lb, the hostname gets a route (a Docktrine app's through its environment's generated route; an imported or custom route is enabled, with all its hostnames) and Caddy requests a certificate; to npm, it falls through to NPM again. Use dry_run first. Changes public traffic: ask the user, move a few hostnames at a time, and check each one (check_dns, test_route, lb_status) before the next. Turning on a custom or imported route to the WireGuard network also needs the network.route permission.",
 		Permission:  access.RoutesManage,
 		Properties: map[string]any{
 			"hostname": str("The hostname"),
@@ -783,7 +783,7 @@ var tools = []tool{
 	},
 	{
 		Name: "import_from_npm", Title: "Import from NPM",
-		Description: "Create a disabled imported route for each NPM proxy host the preview marks import. Nothing moves: move_hostname enables them. With dry_run, the same as the preview.",
+		Description: "Create a disabled imported route for each NPM proxy host the preview marks import. Nothing moves: move_hostname enables them. With dry_run, the same as the preview. Hosts that forward to the WireGuard network are flagged and left out without the network.route permission.",
 		Permission:  access.RoutesManage,
 		Properties:  map[string]any{"dry_run": flag("Only say what would be created")},
 		Build: func(a *args) request {
@@ -796,7 +796,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.manage; network alerts need network.view; replicas' need apps.view on the environment.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts")},
 		Build: func(a *args) request {
@@ -810,7 +810,7 @@ var tools = []tool{
 	{
 		Name: "list_certificates", Title: "List certificates",
 		Description: "Which certificate each hostname the load balancer serves gets (issuer, expiry, or none yet), the uploaded certificates (id, domains, expiry; never keys), the default one and the DNS-01 wildcards. check=true checks every hostname now instead of returning the last check.",
-		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"check": flag("Check every hostname now")},
 		Build: func(a *args) request {
 			q := url.Values{}
@@ -823,13 +823,13 @@ var tools = []tool{
 	{
 		Name: "lb_status", Title: "Load balancer status",
 		Description: "The gateway's load balancer: mode (off, live, paused, reverted, safe), the router setting, NPM behind it, the container and image, whether the running config is the one the routes render, the last config loaded and its error, and for tcp and udp routes the gateway's firewall (iptables, firewalld or unknown) and each port with its routes and state: open, failed (not open in the firewall), unmanaged (the user's own nftables: open it there), taken (something else on the gateway holds it, so its routes aren't loaded; held_by and message say what and what to do) or not loaded.",
-		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/lb/status"} },
 	},
 	{
 		Name: "lb_history", Title: "Load balancer history",
 		Description: "The configs loaded into the load balancer, newest first: version ID, cause (deploy:<id>, route:<id>, move:<hostname>, destroy, revert, pause, resume, safe-mode, settings, reconcile), whether it was accepted, and the error.",
-		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"limit": num("How many; 50 if left out")},
 		Build: func(a *args) request {
 			q := url.Values{}
@@ -841,7 +841,7 @@ var tools = []tool{
 	},
 	{
 		Name: "lb_revert", Title: "Revert the load balancer",
-		Description: "Load an older accepted config version (from lb_history) and pin the load balancer to it: route changes aren't loaded until someone fixes them and resumes (docktrine lb resume, or the Routes page). Changes public traffic: ask the user first.",
+		Description: "Load an older accepted config version (from lb_history) and pin the load balancer to it: route changes aren't loaded until someone fixes them and resumes (docktrine lb resume, or the Routes page). A version with a route to the WireGuard network that was changed or deleted since also needs the network.route permission. Changes public traffic: ask the user first.",
 		Permission:  access.RoutesManage,
 		Properties:  map[string]any{"version": num("Version ID")}, Required: []string{"version"},
 		Build: func(a *args) request { return request{method: "POST", path: "/api/lb/revert/" + a.id("version")} },

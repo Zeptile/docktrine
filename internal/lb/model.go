@@ -7,6 +7,7 @@
 package lb
 
 import (
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -98,6 +99,14 @@ type Backend struct {
 	Address string `json:"address"`
 	// Relative share when there are several; 0 counts as 1
 	Weight int `json:"weight,omitempty"`
+	// Only used when every main backend (the ones without it) is down;
+	// custom http and tcp routes
+	Backup bool `json:"backup,omitempty"`
+}
+
+// HasBackups reports whether any of the route's backends is a backup.
+func (r Route) HasBackups() bool {
+	return slices.ContainsFunc(r.Backends, func(b Backend) bool { return b.Backup })
 }
 
 // Options change a route's defaults. The zero value is what every HTTP
@@ -332,6 +341,9 @@ type Settings struct {
 	// Not stored: count each HTTP route's traffic, when the gateway's
 	// image can (a config with it is refused by one that can't)
 	Traffic bool `json:"-"`
+	// Not stored: the gateway's image can use backup backends
+	// (TiersPolicy). Without it, routes render with their main ones only
+	Tiers bool `json:"-"`
 }
 
 // DefaultSettings are what a new install starts with: deploys stay on NPM

@@ -1,0 +1,904 @@
+package main
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/Zeptile/docktrine/cmd/api/handlers"
+	"github.com/Zeptile/docktrine/internal/access"
+	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
+	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/lb/gateway"
+	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/Zeptile/docktrine/internal/npm"
+	"github.com/Zeptile/docktrine/internal/secrets"
+	"github.com/Zeptile/docktrine/internal/wgnet"
+	"github.com/gofiber/fiber/v2"
+)
+
+// Who may use every endpoint and MCP tool. A new one without a line here
+// fails TestEveryEndpointHasAPermission: decide, then write it down.
+//
+// Where the permission is checked:
+//
+//	public      nobody signs in (or a one-time token does)
+//	signed-in   anyone with a session or key, for themselves or public facts
+//	middleware  in api.go, before the handler
+//	handler     in the handler: it depends on the body, or on what's found
+//
+// What people get: yes; no (403, naming the permission); own (only what
+// belongs to the apps they can see: the rest is left out of lists, and 403
+// or 404 by name). The viewer and the deployer have their role everywhere,
+// scoped is a deployer on app shop only. An admin gets everything.
+type endpoint struct {
+	route    string
+	perm     access.Permission
+	where    string
+	viewer   string
+	deployer string
+	scoped   string
+	// What the handler checks on top of the middleware
+	also string
+}
+
+const (
+	public   = "public"
+	signedIn = "signed-in"
+	guard    = "middleware"
+	inside   = "handler"
+)
+
+var endpoints = []endpoint{
+	// Before signing in
+	{"GET /api/auth/status", "", public, "yes", "yes", "yes", ""},
+	{"POST /api/auth/login", "", public, "yes", "yes", "yes", ""},
+	{"POST /api/auth/logout", "", public, "yes", "yes", "yes", ""},
+	{"GET /api/auth/invite/:token", "", public, "yes", "yes", "yes", "the invite's token"},
+	{"POST /api/auth/invite/:token", "", public, "yes", "yes", "yes", "the invite's token"},
+	{"GET /join/:token", "", public, "yes", "yes", "yes", "the join's token"},
+	{"GET /api/join/:token", "", public, "yes", "yes", "yes", "the join's token"},
+	{"POST /api/join/:token", "", public, "yes", "yes", "yes", "the join's token"},
+	{"POST /api/join/:token/network", "", public, "yes", "yes", "yes", "the join's token"},
+	{"GET /cli.sh", "", public, "yes", "yes", "yes", ""},
+	{"GET /cli.ps1", "", public, "yes", "yes", "yes", ""},
+	{"GET /cli/:file", "", public, "yes", "yes", "yes", ""},
+	{"GET /api/version", "", public, "yes", "yes", "yes", ""},
+	{"GET /api/docs/*", "", public, "yes", "yes", "yes", ""},
+	{"GET /api/swagger/*", "", public, "yes", "yes", "yes", ""},
+	// An API key, then each tool's own endpoint
+	{"POST /mcp", "", public, "yes", "yes", "yes", "an API key; see mcpTools"},
+
+	// Oneself, and reference data
+	{"GET /api/me", "", signedIn, "yes", "yes", "yes", ""},
+	{"PATCH /api/me", "", signedIn, "yes", "yes", "yes", ""},
+	{"PUT /api/me/password", "", signedIn, "yes", "yes", "yes", ""},
+	{"GET /api/permissions", "", signedIn, "yes", "yes", "yes", ""},
+	{"GET /api/roles", "", signedIn, "yes", "yes", "yes", ""},
+	{"GET /api/config", "", signedIn, "yes", "yes", "yes", ""},
+	// One's own keys; keys.manage for everyone's
+	{"GET /api/keys/", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
+	{"POST /api/keys/", "", signedIn, "yes", "yes", "yes", ""},
+	{"PATCH /api/keys/:id", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
+	{"DELETE /api/keys/:id", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
+	{"GET /api/audit/", "", signedIn, "yes", "yes", "yes", "audit.view for others' events"},
+	{"GET /api/audit/export", "", signedIn, "yes", "yes", "yes", "audit.view for others' events"},
+
+	// Administration
+	{"GET /api/audit/stats", access.AuditView, guard, "no", "no", "no", ""},
+	{"GET /api/audit/verify", access.AuditView, guard, "no", "no", "no", ""},
+	{"GET /api/dashboard", access.DashboardView, guard, "no", "no", "no", ""},
+	{"GET /api/users/", access.UsersManage, guard, "no", "no", "no", ""},
+	{"POST /api/users/", access.UsersManage, guard, "no", "no", "no", ""},
+	{"GET /api/users/:id", access.UsersManage, guard, "no", "no", "no", ""},
+	{"PATCH /api/users/:id", access.UsersManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/users/:id", access.UsersManage, guard, "no", "no", "no", ""},
+	{"POST /api/users/:id/reset", access.UsersManage, guard, "no", "no", "no", ""},
+	{"POST /api/users/:id/suspend", access.UsersManage, guard, "no", "no", "no", ""},
+	{"POST /api/users/:id/reinstate", access.UsersManage, guard, "no", "no", "no", ""},
+	{"POST /api/users/:id/grants", access.UsersManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/grants/:id", access.UsersManage, guard, "no", "no", "no", ""},
+	{"GET /api/teams/", access.UsersManage, guard, "no", "no", "no", ""},
+	{"POST /api/teams/", access.UsersManage, guard, "no", "no", "no", ""},
+	{"PATCH /api/teams/:id", access.UsersManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/teams/:id", access.UsersManage, guard, "no", "no", "no", ""},
+	{"POST /api/teams/:id/members", access.UsersManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/teams/:id/members/:user", access.UsersManage, guard, "no", "no", "no", ""},
+	{"POST /api/teams/:id/grants", access.UsersManage, guard, "no", "no", "no", ""},
+	{"POST /api/roles/", access.UsersManage, guard, "no", "no", "no", ""},
+	{"PUT /api/roles/:id", access.UsersManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/roles/:id", access.UsersManage, guard, "no", "no", "no", ""},
+	{"GET /api/system/update", access.DocktrineUpdate, guard, "no", "no", "no", ""},
+	{"POST /api/system/update", access.DocktrineUpdate, guard, "no", "no", "no", ""},
+	{"POST /api/system/update/check", access.DocktrineUpdate, guard, "no", "no", "no", ""},
+	{"POST /api/import/portainer/analyze", access.ImportRun, guard, "no", "no", "no", ""},
+	{"POST /api/import/portainer/apply", access.ImportRun, guard, "no", "no", "no", "apps.deploy_host for stacks that need it"},
+	{"GET /api/import/runs", access.ImportRun, guard, "no", "no", "no", ""},
+	{"GET /api/import/runs/:id", access.ImportRun, guard, "no", "no", "no", ""},
+
+	// Containers
+	{"GET /api/containers/", access.ContainersView, inside, "yes", "yes", "own", ""},
+	{"GET /api/containers/:id", access.ContainersView, guard, "yes", "yes", "own", ""},
+	{"POST /api/containers/start/:id", access.ContainersControl, guard, "no", "yes", "own", ""},
+	{"POST /api/containers/stop/:id", access.ContainersControl, guard, "no", "yes", "own", ""},
+	{"POST /api/containers/restart/:id", access.ContainersControl, guard, "no", "yes", "own", ""},
+	{"POST /api/containers/create", access.ContainersCreate, guard, "no", "yes", "no", "apps.deploy_host with volumes"},
+	{"GET /api/containers/:id/shell", access.ContainersShell, guard, "no", "yes", "own", "apps.deploy_host when it reaches the node"},
+
+	// Nodes. A deployer on an app may pick any node to deploy it to, so
+	// they're all visible to one
+	{"GET /api/nodes/", access.ServersView, inside, "yes", "yes", "yes", ""},
+	{"GET /api/nodes/:name", access.ServersView, guard, "yes", "yes", "yes", ""},
+	{"GET /api/nodes/:name/health", access.ServersView, guard, "yes", "yes", "yes", ""},
+	{"POST /api/nodes/", access.ServersManage, guard, "no", "no", "no", ""},
+	{"PUT /api/nodes/:name", access.ServersManage, guard, "no", "no", "no", "everywhere, to change its address"},
+	{"DELETE /api/nodes/:name", access.ServersManage, guard, "no", "no", "no", ""},
+	{"PUT /api/nodes/:name/labels", access.ServersManage, guard, "no", "no", "no", ""},
+	{"POST /api/nodes/:name/ingress", access.ServersManage, guard, "no", "no", "no", ""},
+	{"POST /api/nodes/:name/prune", access.ServersManage, guard, "no", "no", "no", ""},
+	{"GET /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
+	{"GET /api/joins/defaults", access.ServersManage, guard, "no", "no", "no", ""},
+	{"POST /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
+	{"GET /api/joins/:id", access.ServersManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/joins/:id", access.ServersManage, guard, "no", "no", "no", ""},
+
+	// The registry: held on any app, then filtered by repository
+	{"GET /api/registry/", access.RegistryPull, guard, "yes", "yes", "yes", "only their repositories"},
+	{"GET /api/registry/repos", access.RegistryPull, guard, "yes", "yes", "yes", "only their repositories"},
+	{"GET /api/registry/tags", access.RegistryPull, guard, "yes", "yes", "yes", "only their repositories"},
+	{"DELETE /api/registry/tags", access.RegistryDelete, guard, "no", "no", "no", "on the repository's app"},
+	{"POST /api/registry/gc", access.RegistryDelete, guard, "no", "no", "no", ""},
+
+	// Deploying
+	{"GET /api/deployments/", access.AppsView, inside, "yes", "yes", "own", ""},
+	{"GET /api/deployments/:id", access.AppsView, inside, "yes", "yes", "own", ""},
+	{"POST /api/deployments/", access.AppsDeploy, guard, "no", "yes", "yes", "on the app and node; apps.deploy_host for what reaches the node"},
+	{"POST /api/stacks/inspect", access.AppsDeploy, guard, "no", "yes", "yes", ""},
+	{"GET /api/images/inspect", access.AppsDeploy, guard, "no", "yes", "yes", ""},
+	{"POST /api/launch/preflight", access.AppsDeploy, guard, "no", "yes", "yes", "on the node"},
+	{"GET /api/catalog", access.AppsDeploy, guard, "no", "yes", "yes", ""},
+	{"GET /api/dns/check", access.AppsDeploy, guard, "no", "yes", "yes", ""},
+
+	// Apps
+	{"GET /api/apps/", access.AppsView, inside, "yes", "yes", "own", ""},
+	{"GET /api/apps/:app/:env", access.AppsView, guard, "yes", "yes", "own", ""},
+	{"DELETE /api/apps/:app/:env", access.AppsDestroy, guard, "no", "yes", "own", ""},
+	{"GET /api/apps/:app/:env/logs", access.AppsView, guard, "yes", "yes", "own", ""},
+	{"POST /api/apps/:app/:env/rollback", access.AppsDeploy, guard, "no", "yes", "own", "apps.deploy_host for what reaches the node"},
+	{"POST /api/apps/:app/:env/scale", access.AppsDeploy, guard, "no", "yes", "own", "on every node it goes to"},
+	{"POST /api/apps/:app/:env/update", access.AppsDeploy, guard, "no", "yes", "own", "apps.deploy_host for what reaches the node"},
+	{"POST /api/apps/:app/:env/update/check", access.AppsDeploy, guard, "no", "yes", "own", ""},
+	{"GET /api/apps/:app/:env/secrets", access.AppsView, guard, "yes", "yes", "own", ""},
+	{"PUT /api/apps/:app/:env/secrets", access.SecretsWrite, guard, "no", "yes", "own", ""},
+	{"DELETE /api/apps/:app/:env/secrets/:key", access.SecretsWrite, guard, "no", "yes", "own", ""},
+	{"GET /api/apps/:app/:env/backups", access.AppsView, guard, "yes", "yes", "own", ""},
+	{"POST /api/apps/:app/:env/backups", access.BackupsManage, guard, "no", "yes", "own", ""},
+	{"POST /api/apps/:app/:env/backups/:id/restore", access.BackupsManage, guard, "no", "yes", "own", "apps.deploy_host for what reaches the node"},
+	{"DELETE /api/apps/:app/:env/backups/:id", access.BackupsManage, guard, "no", "yes", "own", ""},
+
+	// Routes. Without routes.view, an app's routes come with apps.view on
+	// it, so "own" for the viewer and deployer is every app's
+	{"GET /api/routes/", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's"},
+	{"GET /api/routes/state", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's"},
+	{"GET /api/routes/traffic", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's"},
+	{"GET /api/routes/:id", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's"},
+	{"GET /api/routes/:id/traffic", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's"},
+	{"POST /api/routes/test", access.RoutesView, inside, "own", "own", "own", "says that a hidden route matches, not which"},
+	{"GET /api/routes/:id/balancing", access.AppsView, inside, "yes", "yes", "own", ""},
+	{"PATCH /api/routes/:id/balancing", access.AppsDeploy, inside, "no", "yes", "own", ""},
+	{"POST /api/routes/", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
+	{"PUT /api/routes/:id", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
+	{"DELETE /api/routes/:id", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"POST /api/routes/move", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
+	// Each alert by its kind: apps.view, routes.view, network.view, else admins
+	{"GET /api/alerts", access.AppsView, inside, "own", "own", "own", "routes.view, network.view, or every permission, by kind"},
+
+	// The load balancer
+	{"GET /api/lb/status", access.RoutesView, guard, "no", "no", "no", ""},
+	{"GET /api/lb/history", access.RoutesView, guard, "no", "no", "no", ""},
+	{"GET /api/lb/settings", access.RoutesView, guard, "no", "no", "no", "the DNS token is never shown"},
+	{"GET /api/lb/certificates", access.RoutesView, guard, "no", "no", "no", "keys are never shown"},
+	// The whole config, with basic auth's password hashes
+	{"GET /api/lb/history/:id", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"POST /api/lb/revert/:id", access.RoutesManage, guard, "no", "no", "no", "network.route for a route to the WireGuard network that's gone or changed"},
+	{"POST /api/lb/resume", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"PATCH /api/lb/settings", access.RoutesManage, guard, "no", "no", "no", "network.route for NPM's address there"},
+	{"POST /api/lb/certificates", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/lb/certificates/:id", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"GET /api/lb/import", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"POST /api/lb/import", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
+
+	// The WireGuard network. Global-only: a deployer on one app has none
+	{"GET /api/network/", access.NetworkView, guard, "no", "yes", "no", ""},
+	{"POST /api/network/", access.NetworkManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/network/", access.NetworkManage, guard, "no", "no", "no", ""},
+	{"POST /api/network/members", access.NetworkManage, guard, "no", "no", "no", ""},
+	{"PATCH /api/network/members/:node", access.NetworkManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/network/members/:node", access.NetworkManage, guard, "no", "no", "no", ""},
+	{"POST /api/network/members/:node/rotate", access.NetworkManage, guard, "no", "no", "no", ""},
+}
+
+// Every MCP tool and the endpoint it calls, whose line above says who gets
+// what. A tool's own permission only decides who's offered it: it's the
+// endpoint's, or none when the endpoint answers everyone with what's theirs.
+var mcpTools = []struct {
+	tool, route, args string
+}{
+	{"whoami", "GET /api/me", `{}`},
+	{"list_nodes", "GET /api/nodes/", `{}`},
+	{"node_health", "GET /api/nodes/:name/health", `{"node": "eu-1"}`},
+	{"list_containers", "GET /api/containers/", `{}`},
+	{"get_container", "GET /api/containers/:id", `{"id": "shop-web"}`},
+	{"list_apps", "GET /api/apps/", `{}`},
+	{"get_environment", "GET /api/apps/:app/:env", `{"app": "shop", "env": "production"}`},
+	{"get_logs", "GET /api/apps/:app/:env/logs", `{"app": "shop", "env": "production"}`},
+	{"list_deployments", "GET /api/deployments/", `{}`},
+	{"get_deployment", "GET /api/deployments/:id", `{"id": 1}`},
+	{"list_secrets", "GET /api/apps/:app/:env/secrets", `{"app": "shop", "env": "production"}`},
+	{"list_backups", "GET /api/apps/:app/:env/backups", `{"app": "shop", "env": "production"}`},
+	{"list_catalog", "GET /api/catalog", `{}`},
+	{"inspect_image", "GET /api/images/inspect", `{"image": "nginx"}`},
+	{"registry_overview", "GET /api/registry/", `{}`},
+	{"list_images", "GET /api/registry/tags", `{}`},
+	{"inspect_stack", "POST /api/stacks/inspect", `{"compose": "services: {}"}`},
+	{"preflight", "POST /api/launch/preflight", `{"request": {"server": "eu-1"}}`},
+	{"check_dns", "GET /api/dns/check", `{"hostnames": "a.example.com"}`},
+	{"deploy", "POST /api/deployments/", `{"spec": {}}`},
+	{"update_environment", "POST /api/apps/:app/:env/update", `{"app": "shop", "env": "production"}`},
+	{"check_updates", "POST /api/apps/:app/:env/update/check", `{"app": "shop", "env": "production"}`},
+	{"rollback", "POST /api/apps/:app/:env/rollback", `{"app": "shop", "env": "production"}`},
+	{"scale", "POST /api/apps/:app/:env/scale", `{"app": "shop", "env": "production", "replicas": 2}`},
+	{"set_secrets", "PUT /api/apps/:app/:env/secrets", `{"app": "shop", "env": "production", "values": {"A": "b"}}`},
+	{"delete_secret", "DELETE /api/apps/:app/:env/secrets/:key", `{"app": "shop", "env": "production", "key": "A"}`},
+	{"start_container", "POST /api/containers/start/:id", `{"id": "shop-web"}`},
+	{"stop_container", "POST /api/containers/stop/:id", `{"id": "shop-web"}`},
+	{"restart_container", "POST /api/containers/restart/:id", `{"id": "shop-web"}`},
+	{"create_backup", "POST /api/apps/:app/:env/backups", `{"app": "shop", "env": "production"}`},
+	{"restore_backup", "POST /api/apps/:app/:env/backups/:id/restore", `{"app": "shop", "env": "production", "backup_id": 1, "confirm": "shop/production"}`},
+	{"delete_backup", "DELETE /api/apps/:app/:env/backups/:id", `{"app": "shop", "env": "production", "backup_id": 1, "confirm": "shop/production"}`},
+	{"destroy_environment", "DELETE /api/apps/:app/:env", `{"app": "shop", "env": "production", "confirm": "shop/production"}`},
+	{"list_network", "GET /api/network/", `{}`},
+	{"join_network", "POST /api/network/members", `{"node": "eu-1"}`},
+	{"set_member", "PATCH /api/network/members/:node", `{"node": "eu-1", "intermittent": true}`},
+	{"remove_member", "DELETE /api/network/members/:node", `{"node": "eu-1", "confirm": "eu-1"}`},
+	{"rotate_keys", "POST /api/network/members/:node/rotate", `{"node": "eu-1", "confirm": "eu-1"}`},
+	{"list_routes", "GET /api/routes/", `{}`},
+	{"get_route", "GET /api/routes/:id", `{"id": 1}`},
+	{"routes_state", "GET /api/routes/state", `{}`},
+	{"route_traffic", "GET /api/routes/:id/traffic", `{"id": 1}`},
+	{"test_route", "POST /api/routes/test", `{"url": "https://shop.example.com"}`},
+	{"set_route", "POST /api/routes/", `{"route": {}}`},
+	{"set_route", "PUT /api/routes/:id", `{"id": 3, "route": {}}`},
+	// Offered to deployers, who may change it; reading needs less
+	{"set_route_balancing", "PATCH /api/routes/:id/balancing", `{"id": 1, "settings": {}, "dry_run": true}`},
+	{"delete_route", "DELETE /api/routes/:id", `{"id": 3, "confirm": "nas"}`},
+	{"move_hostname", "POST /api/routes/move", `{"hostname": "nas.example.com", "to": "lb"}`},
+	{"preview_npm_import", "GET /api/lb/import", `{}`},
+	{"import_from_npm", "POST /api/lb/import", `{}`},
+	{"list_alerts", "GET /api/alerts", `{}`},
+	{"list_certificates", "GET /api/lb/certificates", `{}`},
+	{"lb_status", "GET /api/lb/status", `{}`},
+	{"lb_history", "GET /api/lb/history", `{}`},
+	{"lb_revert", "POST /api/lb/revert/:id", `{"version": 1}`},
+	{"install_ingress", "POST /api/nodes/:name/ingress", `{"node": "eu-1"}`},
+	{"label_node", "PUT /api/nodes/:name/labels", `{"node": "eu-1", "set": {"zone": "east"}}`},
+	{"prune_node", "POST /api/nodes/:name/prune", `{"node": "eu-1"}`},
+}
+
+type fakeGateway struct{ running []byte }
+
+func (g *fakeGateway) Load(_ context.Context, config []byte) error { g.running = config; return nil }
+func (g *fakeGateway) Config(context.Context) ([]byte, error) {
+	if g.running == nil {
+		return []byte("null"), nil
+	}
+	return g.running, nil
+}
+func (g *fakeGateway) Ensure(context.Context) (bool, error) { return false, nil }
+func (g *fakeGateway) Stop(context.Context) (bool, error)   { return true, nil }
+func (g *fakeGateway) Inspect(context.Context) (string, string, error) {
+	return "docktrine-lb:test", "running", nil
+}
+
+// server is the real API on a test database, with a key for each kind of
+// person, a Docker node with a container of each app, NPM behind a load
+// balancer, and the WireGuard network on (10.88.0.0/24).
+type server struct {
+	t    *testing.T
+	app  *fiber.App
+	db   *database.DB
+	keys map[string]string
+	npm  []map[string]any
+	// The route that answered the last request to /api
+	last string
+}
+
+const (
+	shopRoute = 1
+	blogRoute = 2
+	nasRoute  = 3
+)
+
+func newServer(t *testing.T) *server {
+	t.Helper()
+	t.Setenv("CONFIG_PATH", t.TempDir())
+	t.Setenv("HOME", t.TempDir())
+	logger.Init()
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	db, err := database.NewDatabaseConnection()
+	must(err)
+	t.Cleanup(func() { db.Close() })
+	s := &server{t: t, db: db, keys: map[string]string{}}
+
+	docker := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		for _, app := range []string{"shop", "blog"} {
+			if strings.HasSuffix(r.URL.Path, "/containers/"+app+"-web/json") {
+				json.NewEncoder(w).Encode(map[string]any{"Id": app + "-web", "Config": map[string]any{
+					"Labels": map[string]string{deploy.LabelApp: app, deploy.LabelEnv: "production"}}})
+				return
+			}
+		}
+		if strings.HasSuffix(r.URL.Path, "/containers/json") {
+			w.Write([]byte("[]"))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(docker.Close)
+	npmServer := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/api/tokens" {
+			json.NewEncoder(w).Encode(map[string]any{"token": "t", "expires": "2099-01-01T00:00:00Z"})
+			return
+		}
+		json.NewEncoder(w).Encode(s.npm)
+	}))
+	t.Cleanup(npmServer.Close)
+
+	must(db.CreateServer(&database.Server{Name: "eu-1", IsDefault: true,
+		Host: "tcp://" + strings.TrimPrefix(docker.URL, "http://"), IngressHost: "10.88.0.16", IngressPort: 8880}))
+	must(db.CreateNetwork(&wgnet.Network{CIDR: "10.88.0.0/24", Endpoint: "wg.example.com", ListenPort: 51820, Enabled: true}, []byte("key")))
+	settings := lb.DefaultSettings()
+	settings.Router, settings.NPMHTTP, settings.NPMHTTPS = lb.RouterLB, "127.0.0.1:8080", "127.0.0.1:8443"
+	must(db.SaveLBSettings(settings))
+	for _, app := range []string{"shop", "blog"} {
+		spec := &manifest.Spec{App: app, Environment: "production", Node: "eu-1", Image: "nginx"}
+		env, err := db.UpsertEnvironment(spec)
+		must(err)
+		_, err = db.CreateDeployment(env, spec, "test")
+		must(err)
+		_, err = db.ReplaceLBEnvironmentRoutes(env.ID, []lb.Route{*lb.GeneratedRoute(app, "production", env.ID, []string{app + ".example.com"}, "10.88.0.16:8880")})
+		must(err)
+	}
+	nas := &lb.Route{Name: "nas", Kind: lb.KindHTTP, Hostnames: []string{"nas.example.com"}, TLS: lb.TLSAuto,
+		Backends: []lb.Backend{{Address: "192.0.2.20:5000"}}, Source: lb.SourceCustom, Enabled: true}
+	must(db.SaveLBRoute(nas))
+	if nas.ID != nasRoute {
+		t.Fatalf("the custom route is %d, want %d", nas.ID, nasRoute)
+	}
+
+	_, err = db.CreateRole("routes", "", []access.Permission{access.RoutesManage})
+	must(err)
+	// As releases before routes.view saved it
+	_, err = db.Exec(`DELETE FROM role_permissions WHERE permission = ?`, string(access.RoutesView))
+	must(err)
+	_, err = db.CreateRole("looker", "", []access.Permission{access.RoutesView})
+	must(err)
+	for _, who := range []struct{ name, role, scope string }{
+		{"viewer", access.RoleViewer, "*"}, {"deployer", access.RoleDeployer, "*"},
+		{"scoped", access.RoleDeployer, "app:shop"}, {"admin", access.RoleAdmin, "*"},
+		{"routes", "routes", "*"}, {"looker", "looker", "*"},
+		// A global-only permission does nothing here
+		{"narrow", "routes", "app:shop"},
+	} {
+		u, _, err := db.CreateUser(who.name, "", []database.NewGrant{{Role: who.role, Scope: who.scope}}, nil, "test")
+		must(err)
+		k, err := db.CreateAPIKey(who.name, &u.ID)
+		must(err)
+		s.keys[who.name] = k.Key
+	}
+
+	box, err := secrets.LoadBox(database.DataPath())
+	must(err)
+	d := deploy.New(db, box, deploy.Config{NPM: npm.New(npmServer.URL, "a@b.c", "x")})
+	fake := &fakeGateway{}
+	m := gateway.New(db, gateway.OptionsFromEnv(), fake, fake)
+	m.SetDecrypt(box.Decrypt)
+	d.SetLoadBalancer(m)
+	h := handlers.NewHandler(db, d, box)
+	h.SetLoadBalancer(m)
+
+	s.app = fiber.New()
+	s.app.Use("/api", func(c *fiber.Ctx) error {
+		err := c.Next()
+		s.last = c.Method() + " " + c.Route().Path
+		return err
+	})
+	mountAPI(s.app, db, h)
+	return s
+}
+
+func (s *server) do(who, method, path, body string) (int, string) {
+	s.t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	if who != "" {
+		req.Header.Set("X-API-Key", s.keys[who])
+	}
+	res, err := s.app.Test(req, -1)
+	if err != nil {
+		s.t.Fatalf("%s %s as %s: %v", method, path, who, err)
+	}
+	defer res.Body.Close()
+	data, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(data)
+}
+
+// tool calls an MCP tool, and returns its text and whether it's an error.
+func (s *server) tool(who, name, args string) (string, bool) {
+	s.t.Helper()
+	code, body := s.do(who, "POST", "/mcp", `{"jsonrpc": "2.0", "id": 1, "method": "tools/call", "params": {"name": "`+name+`", "arguments": `+args+`}}`)
+	var out struct {
+		Result struct {
+			Content []struct{ Text string }
+			IsError bool
+		}
+		Error *struct{ Message string }
+	}
+	if err := json.Unmarshal([]byte(body), &out); err != nil || code != 200 || out.Error != nil || len(out.Result.Content) == 0 {
+		s.t.Fatalf("%s as %s: %d %s", name, who, code, body)
+	}
+	return out.Result.Content[0].Text, out.Result.IsError
+}
+
+// refused fails unless the last audit entry is a refusal of who, naming
+// the permission.
+func (s *server) refused(who string, perm access.Permission) {
+	s.t.Helper()
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 1})
+	if err != nil || len(events) == 0 {
+		s.t.Fatalf("audit: %v, %v", events, err)
+	}
+	e := events[0]
+	if e.Actor != who || e.Outcome != database.AuditDenied || e.Detail["missing_permission"] != string(perm) {
+		s.t.Errorf("last audit entry: %s %s %s %v, want %s denied for lack of %s", e.Actor, e.Action, e.Outcome, e.Detail, who, perm)
+	}
+}
+
+// stubChecked replaces the handlers of endpoints whose permission is
+// checked before them: the test is about who gets there, and some of them
+// would go on to do it.
+func (s *server) stubChecked() {
+	stub := map[string]bool{}
+	for _, e := range endpoints {
+		stub[e.route] = e.where == guard
+	}
+	for _, stack := range s.app.Stack() {
+		for _, r := range stack {
+			route := r.Method + " " + strings.Replace(r.Path, "/api/servers/", "/api/nodes/", 1)
+			if stub[route] && len(r.Handlers) > 1 {
+				r.Handlers[len(r.Handlers)-1] = func(c *fiber.Ctx) error { return c.SendStatus(204) }
+			}
+		}
+	}
+}
+
+func TestEveryEndpointHasAPermission(t *testing.T) {
+	s := newServer(t)
+	listed := map[string]bool{}
+	for _, e := range endpoints {
+		if listed[e.route] {
+			t.Errorf("%s is listed twice", e.route)
+		}
+		listed[e.route] = true
+		if (e.perm == "") != (e.where == public || e.where == signedIn) || e.perm != "" && !access.Known(e.perm) {
+			t.Errorf("%s: permission %q, checked in %q", e.route, e.perm, e.where)
+		}
+	}
+	mounted := map[string]bool{}
+	for _, r := range s.app.GetRoutes(true) {
+		switch r.Method {
+		case "GET", "POST", "PUT", "PATCH", "DELETE":
+		default:
+			continue
+		}
+		// What's left gets a 404, and MCP only answers POST
+		if r.Path == "/api/*" || r.Path == "/mcp" && r.Method != "POST" {
+			continue
+		}
+		// The old name of the same endpoints
+		route := r.Method + " " + strings.Replace(r.Path, "/api/servers/", "/api/nodes/", 1)
+		mounted[route] = true
+		if !listed[route] {
+			t.Errorf("%s has no line in endpoints: decide who may use it and where that's checked", route)
+		}
+	}
+	for route := range listed {
+		if !mounted[route] {
+			t.Errorf("%s is listed but doesn't exist", route)
+		}
+	}
+}
+
+func TestWhoMayUseEachEndpoint(t *testing.T) {
+	s := newServer(t)
+	s.stubChecked()
+	path := func(route, app string, id int) string {
+		return strings.NewReplacer(":app", app, ":env", "production", ":name", "eu-1", ":node", "eu-1",
+			":key", "A", ":user", "1", ":token", "nope", ":file", "nope", "*", "nope",
+			"/containers/:id", "/containers/"+app+"-web", "/start/:id", "/start/"+app+"-web",
+			"/stop/:id", "/stop/"+app+"-web", "/restart/:id", "/restart/"+app+"-web",
+			":id", fmt.Sprint(id)).Replace(strings.SplitN(route, " ", 2)[1])
+	}
+	for _, e := range endpoints {
+		method := strings.SplitN(e.route, " ", 2)[0]
+		body := ""
+		if method != "GET" && method != "DELETE" {
+			body = "{}"
+		}
+		code, text := s.do("", method, path(e.route, "shop", 1), body)
+		if e.where != public && code != 401 {
+			t.Errorf("%s without a key: %d %s, want 401", e.route, code, text)
+		}
+		if e.where == public {
+			continue
+		}
+		for _, who := range []struct{ name, gets string }{
+			{"viewer", e.viewer}, {"deployer", e.deployer}, {"scoped", e.scoped}, {"admin", "yes"},
+		} {
+			code, text := s.do(who.name, method, path(e.route, "shop", shopRoute), body)
+			switch who.gets {
+			case "yes", "own":
+				if code == 401 || code == 403 {
+					t.Errorf("%s as %s: %d %s, want it allowed", e.route, who.name, code, text)
+				}
+			case "no":
+				if code != 403 || !strings.Contains(text, `"permission":"`+string(e.perm)+`"`) {
+					t.Errorf("%s as %s: %d %s, want 403 for %s", e.route, who.name, code, text, e.perm)
+				} else {
+					s.refused(who.name, e.perm)
+				}
+			default:
+				t.Errorf("%s: %s gets %q", e.route, who.name, who.gets)
+			}
+			// Someone else's: the other app, or for a viewer and a deployer
+			// everywhere, a route that isn't an app's
+			if who.gets != "own" || !strings.Contains(e.route, ":") {
+				continue
+			}
+			other := blogRoute
+			if who.name != "scoped" {
+				other = nasRoute
+			}
+			if code, text := s.do(who.name, method, path(e.route, "blog", other), body); code != 403 && code != 404 {
+				t.Errorf("%s as %s, on someone else's: %d %s, want 403 or 404", e.route, who.name, code, text)
+			}
+		}
+	}
+}
+
+func TestMCPToolsMatchTheirEndpoints(t *testing.T) {
+	s := newServer(t)
+	s.stubChecked()
+	byRoute := map[string]endpoint{}
+	for _, e := range endpoints {
+		byRoute[e.route] = e
+	}
+	offered := func(who string) []string {
+		_, body := s.do(who, "POST", "/mcp", `{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}`)
+		var out struct {
+			Result struct{ Tools []struct{ Name string } }
+		}
+		if err := json.Unmarshal([]byte(body), &out); err != nil {
+			t.Fatal(err)
+		}
+		names := []string{}
+		for _, tool := range out.Result.Tools {
+			names = append(names, tool.Name)
+		}
+		return names
+	}
+	tools := map[string][]string{}
+	for _, who := range []string{"viewer", "deployer", "scoped", "admin"} {
+		tools[who] = offered(who)
+	}
+	listed := map[string]bool{}
+	for _, m := range mcpTools {
+		listed[m.tool] = true
+		e, ok := byRoute[m.route]
+		if !ok {
+			t.Errorf("%s: no endpoint %s", m.tool, m.route)
+			continue
+		}
+		for who, gets := range map[string]string{"viewer": e.viewer, "deployer": e.deployer, "scoped": e.scoped, "admin": "yes"} {
+			if has := slices.Contains(tools[who], m.tool); has != (gets != "no") {
+				t.Errorf("%s offered to %s: %v, but %s gives them %q", m.tool, who, has, m.route, gets)
+			}
+			s.last = ""
+			text, failed := s.tool(who, m.tool, m.args)
+			if gets == "no" {
+				if !failed || !strings.Contains(text, string(e.perm)) || s.last != "" {
+					t.Errorf("%s as %s: %q (reached %q), want it refused for %s", m.tool, who, text, s.last, e.perm)
+				}
+			} else if s.last != m.route {
+				t.Errorf("%s as %s went to %q, want %s (%s)", m.tool, who, s.last, m.route, text)
+			} else if strings.Contains(text, "(HTTP 403)") {
+				t.Errorf("%s as %s: %s", m.tool, who, text)
+			}
+		}
+	}
+	for _, name := range tools["admin"] {
+		if !listed[name] {
+			t.Errorf("tool %s has no line in mcpTools", name)
+		}
+	}
+	if len(listed) != len(tools["admin"]) {
+		t.Errorf("%d tools listed, %d exist", len(listed), len(tools["admin"]))
+	}
+}
+
+// Every way to make a route to the WireGuard network live needs
+// network.route on top of routes.manage.
+func TestNetworkRouteCannotBeGoneAround(t *testing.T) {
+	s := newServer(t)
+	denied := func(what, method, path, body string) {
+		t.Helper()
+		code, text := s.do("routes", method, path, body)
+		if code != 403 || !strings.Contains(text, `"permission":"network.route"`) || !strings.Contains(text, "WireGuard network") {
+			t.Errorf("%s: %d %s, want 403 for network.route", what, code, text)
+			return
+		}
+		s.refused("routes", access.NetworkRoute)
+	}
+	allowed := func(who, what, method, path, body string) string {
+		t.Helper()
+		code, text := s.do(who, method, path, body)
+		if code != 200 {
+			t.Errorf("%s as %s: %d %s", what, who, code, text)
+		}
+		return text
+	}
+	route := func(address string) string {
+		return `{"name": "db", "hostnames": ["db.example.com"], "backends": [` + address + `]}`
+	}
+
+	// Saving, with and without a name that resolves to nothing before it
+	denied("save", "POST", "/api/routes", route(`{"address": "10.88.0.16:80"}`))
+	denied("save, dry run", "POST", "/api/routes?dry_run=true", route(`{"address": "10.88.0.16:80"}`))
+	denied("save behind a dead name", "POST", "/api/routes", route(`{"address": "nothing.invalid:80"}, {"address": "10.88.0.16:80"}`))
+	denied("replace", "PUT", "/api/routes/3", route(`{"address": "192.0.2.1:80"}, {"address": "10.88.0.16:80", "backup": true}`))
+	allowed("routes", "save elsewhere", "PUT", "/api/routes/3", `{"name": "nas", "hostnames": ["nas.example.com"], "backends": [{"address": "192.0.2.21:80"}]}`)
+
+	// The import leaves those hosts out, and says so
+	s.npm = []map[string]any{
+		{"id": 1, "domain_names": []string{"inner.example.com"}, "forward_scheme": "http", "forward_host": "10.88.0.16", "forward_port": 9000, "enabled": true, "certificate_id": 0},
+		{"id": 2, "domain_names": []string{"wiki.example.com"}, "forward_scheme": "http", "forward_host": "192.0.2.30", "forward_port": 80, "enabled": true, "certificate_id": 0},
+	}
+	for _, c := range []struct{ method, path string }{{"GET", "/api/lb/import"}, {"POST", "/api/lb/import"}} {
+		text := allowed("routes", "import", c.method, c.path, "")
+		var plan deploy.ImportPlan
+		if err := json.Unmarshal([]byte(text), &plan); err != nil || plan.Created != 1 || plan.Hosts[0].Status != deploy.ImportFlagged ||
+			!strings.Contains(strings.Join(plan.Hosts[0].Flags, " "), "network.route") {
+			t.Fatalf("%s import: %s", c.method, text)
+		}
+	}
+	events, _ := s.db.ListAudit(database.AuditFilter{Limit: 1})
+	if d := events[0].Detail; d["missing_permission"] != "network.route" || fmt.Sprint(d["refused"]) != "[inner.example.com]" {
+		t.Errorf("the import's audit detail: %v", d)
+	}
+	if text, failed := s.tool("routes", "import_from_npm", `{}`); failed || !strings.Contains(text, "network.route") {
+		t.Errorf("import through MCP: %s", text)
+	}
+
+	// One imported by an admin, or before this was checked: not turned on
+	allowed("admin", "import", "POST", "/api/lb/import", "")
+	denied("move", "POST", "/api/routes/move", `{"hostname": "inner.example.com", "to": "lb"}`)
+	denied("move, dry run", "POST", "/api/routes/move", `{"hostname": "inner.example.com", "to": "lb", "dry_run": true}`)
+	if text, failed := s.tool("routes", "move_hostname", `{"hostname": "inner.example.com", "to": "lb"}`); !failed || !strings.Contains(text, "network.route") {
+		t.Errorf("move through MCP: %s", text)
+	}
+	s.refused("routes", access.NetworkRoute)
+	allowed("routes", "move elsewhere", "POST", "/api/routes/move", `{"hostname": "wiki.example.com", "to": "lb"}`)
+	// An app's hostnames reach its node there without it
+	allowed("routes", "move an app's", "POST", "/api/routes/move", `{"hostname": "shop.example.com", "to": "lb"}`)
+
+	// Reverting: to a version that only has what the routes have now, then
+	// to one with a route that was deleted since
+	latest := func() int64 {
+		t.Helper()
+		var versions []database.LBConfigVersion
+		if err := json.Unmarshal([]byte(allowed("admin", "history", "GET", "/api/lb/history", "")), &versions); err != nil || len(versions) == 0 {
+			t.Fatalf("history: %v %v", versions, err)
+		}
+		return versions[0].ID
+	}
+	before := latest()
+	allowed("admin", "move", "POST", "/api/routes/move", `{"hostname": "inner.example.com", "to": "lb"}`)
+	with := latest()
+	if with == before {
+		t.Fatal("the move loaded no config")
+	}
+	allowed("routes", "revert to what's live", "POST", fmt.Sprintf("/api/lb/revert/%d", with), "")
+	allowed("routes", "resume", "POST", "/api/lb/resume", "")
+	allowed("routes", "revert to less", "POST", fmt.Sprintf("/api/lb/revert/%d", before), "")
+	allowed("routes", "resume", "POST", "/api/lb/resume", "")
+	// Taking it off needs nothing more
+	allowed("routes", "move back", "POST", "/api/routes/move", `{"hostname": "inner.example.com", "to": "npm"}`)
+	revert := fmt.Sprintf("/api/lb/revert/%d", with)
+	denied("revert", "POST", revert, "")
+	if text, failed := s.tool("routes", "lb_revert", fmt.Sprintf(`{"version": %d}`, with)); !failed || !strings.Contains(text, "network.route") {
+		t.Errorf("revert through MCP: %s", text)
+	}
+	allowed("admin", "revert", "POST", revert, "")
+	allowed("admin", "resume", "POST", "/api/lb/resume", "")
+
+	// NPM's address gets every hostname with no route
+	denied("NPM's address", "PATCH", "/api/lb/settings", `{"npm_http": "10.88.0.16:80", "npm_https": "10.88.0.16:443"}`)
+	allowed("routes", "other settings", "PATCH", "/api/lb/settings", `{"npm_http": "127.0.0.1:8081"}`)
+	allowed("admin", "NPM's address", "PATCH", "/api/lb/settings", `{"npm_http": "10.88.0.16:80", "npm_https": "10.88.0.16:443"}`)
+	allowed("routes", "settings next to it", "PATCH", "/api/lb/settings", `{"app_ports": "5432"}`)
+}
+
+func TestRoutesViewIsReadOnly(t *testing.T) {
+	s := newServer(t)
+	names := func(who string) []string {
+		t.Helper()
+		_, text := s.do(who, "GET", "/api/routes", "")
+		var routes []handlers.RouteView
+		if err := json.Unmarshal([]byte(text), &routes); err != nil {
+			t.Fatalf("%s: %s", who, text)
+		}
+		out := []string{}
+		for _, r := range routes {
+			out = append(out, r.Hostnames...)
+		}
+		slices.Sort(out)
+		return out
+	}
+	every := []string{"blog.example.com", "nas.example.com", "shop.example.com"}
+	for who, want := range map[string][]string{
+		"viewer": {"blog.example.com", "shop.example.com"}, "deployer": {"blog.example.com", "shop.example.com"},
+		"scoped": {"shop.example.com"}, "narrow": {}, "admin": every, "looker": every,
+		// A role saved with routes.manage alone
+		"routes": every,
+	} {
+		if got := names(who); !slices.Equal(got, want) {
+			t.Errorf("%s sees %v, want %v", who, got, want)
+		}
+	}
+	for _, e := range endpoints {
+		if e.where != guard || e.perm != access.RoutesView && e.perm != access.RoutesManage {
+			continue
+		}
+		method, path, _ := strings.Cut(strings.ReplaceAll(e.route, ":id", "3"), " ")
+		code, text := s.do("looker", method, path, "{}")
+		if e.perm == access.RoutesView && code != 200 {
+			t.Errorf("%s with routes.view: %d %s", e.route, code, text)
+		}
+		if e.perm == access.RoutesManage && (code != 403 || !strings.Contains(text, "routes.manage")) {
+			t.Errorf("%s with routes.view only: %d %s, want 403", e.route, code, text)
+		}
+	}
+	// routes.manage came with everything routes.view now covers
+	for _, path := range []string{"/api/lb/status", "/api/lb/history", "/api/lb/settings", "/api/lb/certificates", "/api/routes/3"} {
+		if code, text := s.do("routes", "GET", path, ""); code != 200 {
+			t.Errorf("%s with routes.manage: %d %s", path, code, text)
+		}
+	}
+	if _, text := s.do("looker", "GET", "/api/lb/status", ""); !strings.Contains(text, `"network":"10.88.0.0/24"`) {
+		t.Errorf("the status doesn't say what the network is: %s", text)
+	}
+	roles, _ := s.db.ListRoles()
+	for _, r := range roles {
+		if r.Name == "routes" && !slices.Contains(r.Permissions, access.RoutesView) {
+			t.Errorf("the role with routes.manage shows %v", r.Permissions)
+		}
+	}
+}
+
+func TestAlertsByKind(t *testing.T) {
+	s := newServer(t)
+	for kind, subject := range map[string]string{
+		gateway.AlertInstance: "gateway", "network-hub": "gateway", "replicas-short": "shop/production", "something-new": "x",
+	} {
+		if err := s.db.OpenAlert(kind, subject, database.AlertWarning, "test"); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for who, want := range map[string][]string{
+		"viewer":   {"replicas-short"},
+		"deployer": {"network-hub", "replicas-short"},
+		"scoped":   {"replicas-short"},
+		"narrow":   {},
+		"looker":   {gateway.AlertInstance},
+		"routes":   {gateway.AlertInstance},
+		"admin":    {gateway.AlertInstance, "network-hub", "replicas-short", "something-new"},
+	} {
+		_, text := s.do(who, "GET", "/api/alerts", "")
+		var alerts []database.Alert
+		if err := json.Unmarshal([]byte(text), &alerts); err != nil {
+			t.Fatalf("%s: %s", who, text)
+		}
+		got := []string{}
+		for _, a := range alerts {
+			got = append(got, a.Kind)
+		}
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s sees %v, want %v", who, got, want)
+		}
+	}
+}
+
+// The web UI keeps its own list of global-only permissions, so that its
+// checks don't wait for the catalog.
+func TestWebKnowsThePermissions(t *testing.T) {
+	read := func(path string) string {
+		data, err := os.ReadFile("../../web/src/lib/" + path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return string(data)
+	}
+	quoted := func(text, from, to string) []string {
+		_, rest, ok := strings.Cut(text, from)
+		list, _, ok2 := strings.Cut(rest, to)
+		if !ok || !ok2 {
+			t.Fatalf("no %q … %q", from, to)
+		}
+		out := []string{}
+		for i, part := range strings.Split(list, `"`) {
+			if i%2 == 1 {
+				out = append(out, part)
+			}
+		}
+		slices.Sort(out)
+		return out
+	}
+	var all, global []string
+	for _, p := range access.Catalog {
+		all = append(all, string(p.ID))
+		if p.GlobalOnly {
+			global = append(global, string(p.ID))
+		}
+	}
+	slices.Sort(all)
+	slices.Sort(global)
+	if got := quoted(read("access.ts"), "globalOnly = new Set<Permission>([", "]"); !slices.Equal(got, global) {
+		t.Errorf("globalOnly in access.ts: %v\nwant %v", got, global)
+	}
+	if got := quoted(read("api.ts"), "export type Permission =", ";"); !slices.Equal(got, all) {
+		t.Errorf("Permission in api.ts: %v\nwant %v", got, all)
+	}
+
+	// Permissions that come with another
+	want := []string{}
+	for _, p := range access.Catalog {
+		with := access.Expand([]access.Permission{p.ID})
+		if len(with) == 1 {
+			continue
+		}
+		for _, q := range with {
+			want = append(want, string(q))
+		}
+	}
+	slices.Sort(want)
+	if got := quoted(read("access.ts"), "export const implied", ";"); !slices.Equal(got, want) {
+		t.Errorf("implied in access.ts: %v\nwant %v", got, want)
+	}
+}

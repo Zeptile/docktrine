@@ -26,7 +26,9 @@ export interface Resource {
   env?: string;
 }
 
-const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view", "import.run", "dashboard.view", "docktrine.update", "routes.manage", "network.route", "network.view", "network.manage"]);
+// The same as GlobalOnly in internal/access; TestWebKnowsThePermissions
+// (cmd/api) fails when they differ
+const globalOnly = new Set<Permission>(["users.manage", "keys.manage", "audit.view", "import.run", "dashboard.view", "docktrine.update", "routes.view", "routes.manage", "network.route", "network.view", "network.manage"]);
 
 function isGlobal(s: Scope) {
   return s.kind === "global" || !s.kind;
@@ -90,12 +92,113 @@ export function scopeLabel(s: Scope): string {
   return "everywhere";
 }
 
-export const permissionGroups = (catalog: PermissionInfo[]) => {
-  const groups: { name: string; items: PermissionInfo[] }[] = [];
+// How a scope reads after a verb: "everywhere", "on app shop"
+export function scopePhrase(s: Scope): string {
+  return isGlobal(s) ? "everywhere" : `on ${scopeLabel(s)}`;
+}
+
+export interface PermissionGroup {
+  name: string;
+  items: PermissionInfo[];
+  // Its permissions only count in a grant made everywhere
+  globalOnly: boolean;
+}
+
+// The catalog's groups, in its order
+export const permissionGroups = (catalog: PermissionInfo[]): PermissionGroup[] => {
+  const groups: PermissionGroup[] = [];
   for (const p of catalog) {
     let g = groups.find((x) => x.name === p.group);
-    if (!g) groups.push((g = { name: p.group, items: [] }));
+    if (!g) groups.push((g = { name: p.group, items: [], globalOnly: true }));
     g.items.push(p);
+    g.globalOnly &&= p.global_only;
   }
   return groups;
 };
+
+// Permissions that come with another, as access.Expand adds them (checked
+// by TestWebKnowsThePermissions)
+export const implied: Partial<Record<Permission, Permission[]>> = { "routes.manage": ["routes.view"] };
+
+export const expand = (perms: Permission[]): Permission[] => [...new Set(perms.flatMap((p) => [p, ...(implied[p] ?? [])]))];
+
+// Permissions that do nothing without another
+export const needs: Partial<Record<Permission, Permission>> = { "network.route": "routes.manage" };
+
+// What makes a grant everywhere worth a second look: each reaches past one
+// app, into the machines, the traffic or other people's access
+const powerful = new Set<Permission>([
+  "apps.deploy_host", "containers.create", "containers.shell", "servers.manage", "routes.manage", "network.manage",
+  "users.manage", "keys.manage", "import.run", "docktrine.update",
+]);
+export const isPowerful = (p: Permission) => powerful.has(p);
+
+// Whether a covers everything b does
+export function contains(a: Scope, b: Scope): boolean {
+  if (isGlobal(a)) return true;
+  if (isGlobal(b)) return false;
+  if (a.kind === "app") return b.kind !== "server" && a.app === b.app;
+  return scopeString(a) === scopeString(b);
+}
+
+// A grant a permission comes from
+export interface Source {
+  role: string;
+  scope: Scope;
+  team?: string;
+}
+
+export interface Held {
+  // Permissions of one group that come from the same grants
+  permissions: PermissionInfo[];
+  sources: Source[];
+}
+
+const sourceKey = (s: Source) => `${s.role}|${scopeString(s.scope)}|${s.team ?? ""}`;
+
+// The grants that give a permission. One that a wider grant covers adds
+// nothing, so it's left out.
+export function sourcesOf(grants: Grant[], p: PermissionInfo): Source[] {
+  const all = grants.filter((g) => g.permissions.includes(p.id) && appliesAt(p, g.scope.kind));
+  return all
+    .filter((g) => !all.some((o) => contains(o.scope, g.scope) && !contains(g.scope, o.scope)))
+    .map(({ role, scope, team }) => ({ role, scope, team }));
+}
+
+// What grants add up to, by group
+export function effective(grants: Grant[], catalog: PermissionInfo[]): { name: string; held: Held[] }[] {
+  return permissionGroups(catalog)
+    .map((group) => {
+      const held: Held[] = [];
+      for (const p of group.items) {
+        const sources = sourcesOf(grants, p);
+        if (!sources.length) continue;
+        const key = sources.map(sourceKey).sort().join();
+        const same = held.find((h) => h.sources.map(sourceKey).sort().join() === key);
+        if (same) same.permissions.push(p);
+        else held.push({ permissions: [p], sources });
+      }
+      return { name: group.name, held };
+    })
+    .filter((g) => g.held.length);
+}
+
+// What granting a role on a scope would do for someone who holds `current`:
+// new permissions, ones they already have there, and ones that do nothing
+// on that kind of scope
+export function preview(current: Grant[], role: Permission[], scope: Scope, catalog: PermissionInfo[]) {
+  const out = { adds: [] as PermissionInfo[], already: [] as PermissionInfo[], inert: [] as PermissionInfo[] };
+  for (const p of catalog) {
+    if (!role.includes(p.id)) continue;
+    if (!appliesAt(p, scope.kind)) out.inert.push(p);
+    else if (sourcesOf(current, p).some((s) => contains(s.scope, scope))) out.already.push(p);
+    else out.adds.push(p);
+  }
+  return out;
+}
+
+// Where a permission would have to be granted to count
+export function countsWhere(p: PermissionInfo): string {
+  if (p.global_only) return "everywhere";
+  return p.applies === "server" ? "on a node or everywhere" : p.applies === "app" ? "on an app or everywhere" : "more widely";
+}

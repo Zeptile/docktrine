@@ -3,6 +3,7 @@
   import { api, ApiError, type LBSettings, type NPMImportPlan, type NPMImportHost } from "$lib/api";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
+  import { canEverywhere } from "$lib/session";
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -19,7 +20,11 @@
   let behind = $derived(!!settings?.npm_https);
   let toImport = $derived(preview?.hosts.filter((h) => h.status === "import").length ?? 0);
 
-  onMount(load);
+  let manage = $derived($canEverywhere("routes.manage"));
+
+  onMount(() => {
+    if (manage) load();
+  });
 
   async function load() {
     try {
@@ -130,7 +135,9 @@
   </p>
 </header>
 
-{#if error}
+{#if !manage}
+  <Alert>Migrating needs the <code>routes.manage</code> permission, which you don't have.</Alert>
+{:else if error}
   <Alert>{error}</Alert>
 {:else if !settings}
   <Loading />

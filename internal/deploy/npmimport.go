@@ -58,13 +58,17 @@ type ImportPlan struct {
 	// Routes created (or that would be, with dry_run)
 	Created int  `json:"created"`
 	DryRun  bool `json:"dry_run"`
+	// Hostnames left out because they forward to the WireGuard network and
+	// the caller lacks network.route
+	NeedNetwork []string `json:"need_network_route,omitempty"`
 }
 
 // ImportFromNPM reads NPM's proxy hosts and creates a disabled imported
 // route for each one that isn't a Docktrine app's and can be translated.
 // Nothing moves: the migration switch enables them one by one. With
-// dryRun, it's the preview.
-func (d *Deployer) ImportFromNPM(ctx context.Context, dryRun bool) (*ImportPlan, error) {
+// dryRun, it's the preview. Without network (the network.route permission),
+// hosts that forward to the WireGuard network are flagged, not imported.
+func (d *Deployer) ImportFromNPM(ctx context.Context, dryRun, network bool) (*ImportPlan, error) {
 	if d.cfg.NPM == nil {
 		return nil, errors.New("NPM isn't configured (DOCKTRINE_NPM_URL)")
 	}
@@ -83,6 +87,15 @@ func (d *Deployer) ImportFromNPM(ctx context.Context, dryRun bool) (*ImportPlan,
 	plan := &ImportPlan{Hosts: []ImportHost{}, DryRun: dryRun}
 	for _, h := range hosts {
 		ih, route := d.planImport(ctx, h, routes)
+		if route != nil && !network {
+			if backend, err := d.RouteOnNetwork(ctx, *route); err != nil {
+				return nil, err
+			} else if backend != "" {
+				ih.Status, ih.Route, route = ImportFlagged, "", nil
+				ih.Flags = append(ih.Flags, (&NetworkError{Address: backend}).Error())
+				plan.NeedNetwork = append(plan.NeedNetwork, ih.Hostnames...)
+			}
+		}
 		for _, e := range envs {
 			if ih.envID != 0 && e.ID == ih.envID {
 				ih.App, ih.Env = e.App, e.Name

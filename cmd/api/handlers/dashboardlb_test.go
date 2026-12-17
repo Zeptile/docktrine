@@ -70,6 +70,70 @@ func TestRouteAttention(t *testing.T) {
 	}
 }
 
+// A route on its backups is one item, and a backup that's down while the
+// main ones work comes after everything else.
+func TestBackupAttention(t *testing.T) {
+	yes, no := true, false
+	b := func(n int, state string, backup bool) deploy.BackendState {
+		return deploy.BackendState{Address: fmt.Sprintf("192.0.2.%d:80", n), State: state, Backup: backup}
+	}
+	up, down := deploy.BackendHealthy, deploy.BackendUnhealthy
+	st := func(on *bool, m1, m2, spare string) deploy.RouteState {
+		return deploy.RouteState{ID: 1, Name: "nas", OnBackups: on, Backends: []deploy.BackendState{b(9, spare, true), b(1, m1, false), b(2, m2, false)}}
+	}
+	old := st(&no, down, down, deploy.BackendUnknown)
+	old.BackupsUnused = deploy.BackupsUnused
+	errs := st(&yes, down, down, up)
+	errs.Traffic = traffic(10, 6)
+	quiet := st(&no, up, up, down)
+	quiet.Traffic = traffic(100, 10)
+	for name, c := range map[string]struct {
+		st   deploy.RouteState
+		want string
+		// in the detail, and not in it
+		says, not string
+	}{
+		"all up":                 {st: st(&no, up, up, up)},
+		"one main down":          {st(&no, down, up, up), "warning backend 1 of 2 main backends failing", "192.0.2.1:80", "Backups"},
+		"on its backups":         {st(&yes, down, down, up), "warning on-backups running on its backups", "192.0.2.1:80, 192.0.2.2:80", "192.0.2.9"},
+		"everything down":        {st(&no, down, down, down), "failed backend every backend is failing", "Backups failing: 192.0.2.9:80.", "aren't used"},
+		"backups not known yet":  {st(nil, down, down, deploy.BackendUnknown), "warning backend every main backend is failing", "192.0.2.2:80", "aren't used"},
+		"backups not used":       {old, "failed backend every main backend is failing", "image is too old", "192.0.2.9"},
+		"only the backup":        {st(&no, up, up, down), "warning backup-backend its backup backend is failing", "192.0.2.9:80", "192.0.2.1"},
+		"on them, with errors":   {errs, "failed on-backups running on its backups", "6 of 10 requests", "192.0.2.9"},
+		"the backup, and errors": {quiet, "warning errors 10% of requests fail", "192.0.2.9:80", "192.0.2.1"},
+	} {
+		items := routeAttention([]deploy.RouteState{c.st}, nil, nil, nil)
+		if c.want == "" {
+			if len(items) != 0 {
+				t.Errorf("%s: %+v", name, items)
+			}
+			continue
+		}
+		if len(items) != 1 {
+			t.Errorf("%s: %d items: %+v", name, len(items), items)
+			continue
+		}
+		a := items[0]
+		if got := a.Severity + " " + a.Kind + " " + a.Title; got != c.want || a.Link != "#/routes/1" || a.Subject != "nas" {
+			t.Errorf("%s: %+v, want %s", name, a, c.want)
+		}
+		if !strings.Contains(a.Detail, c.says) || strings.Contains(a.Detail, c.not) {
+			t.Errorf("%s: %q", name, a.Detail)
+		}
+	}
+
+	routes := routeAttention([]deploy.RouteState{st(&no, up, up, down), st(&yes, down, down, up)}, nil, nil, nil)
+	d := &Dashboard{Backups: []DashboardBackup{{App: "shop", Env: "prod"}}}
+	var kinds []string
+	for _, a := range attention(d, nil, nil, routes, time.Now()) {
+		kinds = append(kinds, a.Kind)
+	}
+	if got := strings.Join(kinds, " "); got != "on-backups backup backup-backend" {
+		t.Errorf("order: %s", got)
+	}
+}
+
 func TestBackendsAndShortRoutes(t *testing.T) {
 	envs := map[int64]*database.Environment{
 		1: {ID: 1, App: "shop", Name: "prod", Replicas: 3},

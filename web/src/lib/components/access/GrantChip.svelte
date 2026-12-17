@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Scope } from "$lib/api";
   import { scopeLabel } from "$lib/access";
-  import { X, Users } from "lucide-svelte";
+  import { Globe, X, Users } from "lucide-svelte";
 
   interface Props {
     role: string;
@@ -28,9 +28,10 @@
 >
   <span class="px-2 flex items-center font-semibold {tone[role] ?? 'bg-brass/10 text-foreground'}">{role}</span>
   <span class="px-2 flex items-center gap-1 bg-card min-w-0 {global ? 'text-muted-foreground' : 'font-mono'}">
+    {#if global}<Globe class="w-3 h-3 shrink-0" aria-hidden="true" />{/if}
     <span class="truncate">{global ? "everywhere" : scopeLabel(scope)}</span>
     {#if team}
-      <span class="flex items-center gap-0.5 text-muted-foreground font-sans"><Users class="w-3 h-3" />{team}</span>
+      <span class="flex items-center gap-0.5 text-muted-foreground font-sans whitespace-nowrap"><Users class="w-3 h-3" aria-hidden="true" /><span class="sr-only">through team</span>{team}</span>
     {/if}
   </span>
   {#if onremove}

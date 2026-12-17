@@ -2,6 +2,7 @@ package commands
 
 import (
 	"fmt"
+	"io"
 	"os"
 	"strings"
 	"text/tabwriter"
@@ -44,9 +45,13 @@ func routesStatus(_ *cobra.Command, args []string) error {
 		fmt.Println("No enabled routes.")
 		return nil
 	}
-	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	return printRouteStates(os.Stdout, st.Routes)
+}
+
+func printRouteStates(out io.Writer, routes []deploy.RouteState) error {
+	w := tabwriter.NewWriter(out, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(w, "ID\tROUTE\tTRAFFIC (5 MIN)\tP95\tBACKEND\tNODE\tSTATE\tIN FLIGHT\tTAKES TRAFFIC")
-	for _, r := range st.Routes {
+	for _, r := range routes {
 		lead := fmt.Sprintf("%d\t%s\t%s\t%s", r.ID, r.Name, trafficText(r.Traffic), latencyText(r.Traffic.P95))
 		if len(r.Backends) == 0 {
 			fmt.Fprintf(w, "%s\t-\t-\t-\t-\t-\n", lead)
@@ -55,6 +60,9 @@ func routesStatus(_ *cobra.Command, args []string) error {
 			address, node, inFlight, takes := b.Address, b.Node, "?", "?"
 			if address == "" {
 				address = "-"
+			}
+			if b.Backup {
+				address += " (backup)"
 			}
 			if node == "" {
 				node = "-"
@@ -69,7 +77,18 @@ func routesStatus(_ *cobra.Command, args []string) error {
 			lead = "\t\t\t"
 		}
 	}
-	return w.Flush()
+	if err := w.Flush(); err != nil {
+		return err
+	}
+	for _, r := range routes {
+		switch {
+		case r.OnBackups != nil && *r.OnBackups:
+			fmt.Fprintf(out, "%s is running on its backups: every main backend is down.\n", r.Name)
+		case r.BackupsUnused != "":
+			fmt.Fprintf(out, "%s doesn't use its backups: %s.\n", r.Name, r.BackupsUnused)
+		}
+	}
+	return nil
 }
 
 func backendText(b deploy.BackendState) string {

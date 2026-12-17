@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes) need routes.manage, and the WireGuard\nnetwork's (network-member, network-hub) network.view. Replicas'\n(replica-down, replicas-short, replica-replace-failed) are shown\nto whoever sees the environment.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub) network.view. Replicas'\n(replica-down, replicas-short, replica-replace-failed) are shown\nto whoever sees the environment. Any other kind is only shown\nto admins.",
                 "produces": [
                     "application/json"
                 ],
@@ -1261,7 +1261,7 @@ const docTemplate = `{
         },
         "/dashboard": {
             "get": {
-                "description": "Servers' usage now and over 30 days with disk projections, two weeks of deploys, backups, the audit log's last day, registry and backup storage over time, and what needs attention, worst first",
+                "description": "Servers' usage now and over 30 days with disk projections, two weeks of deploys, backups, the audit log's last day, registry and backup storage over time, the load balancer's state and traffic, and what needs attention, worst first",
                 "produces": [
                     "application/json"
                 ],
@@ -2077,7 +2077,7 @@ const docTemplate = `{
         },
         "/lb/import": {
             "post": {
-                "description": "GET is the preview. POST creates disabled imported routes\n(with dry_run, only says which).",
+                "description": "GET is the preview. POST creates disabled imported routes\n(with dry_run, only says which). Hosts that forward to the\nWireGuard network are flagged and left out without network.route.",
                 "produces": [
                     "application/json"
                 ],
@@ -2116,6 +2116,7 @@ const docTemplate = `{
         },
         "/lb/revert/{id}": {
             "post": {
+                "description": "Needs network.route too when the older config has a route to\nthe WireGuard network that the routes don't have any more.",
                 "produces": [
                     "application/json"
                 ],
@@ -3135,7 +3136,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "POST creates, PUT /routes/{id} replaces. Basic auth users\ntake a password (hashed on save); one sent without keeps its\nold one. With dry_run, nothing changes: the reply is the plan.\nWithout enabled, a new route is on and a replaced one keeps\nits state.",
+                "description": "POST creates, PUT /routes/{id} replaces. Basic auth users\ntake a password (hashed on save); one sent without keeps its\nold one. With dry_run, nothing changes: the reply is the plan.\nWithout enabled, a new route is on and a replaced one keeps\nits state. A backend with backup true is only used when\nevery one without it is down (custom http and tcp routes).",
                 "consumes": [
                     "application/json"
                 ],
@@ -3186,6 +3187,26 @@ const docTemplate = `{
                 }
             }
         },
+        "/routes/state": {
+            "get": {
+                "description": "Each route's backends (state, requests in flight, node,\nreplica, whether it's a backup and takes traffic now) and its traffic over\nthe last 5 minutes. Light enough to poll every few seconds.\nWhat isn't measured is null, never 0.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Health and traffic of every enabled route",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RoutesState"
+                        }
+                    }
+                }
+            }
+        },
         "/routes/test": {
             "post": {
                 "description": "An http(s) URL, or tcp://host:port and udp://:port for tcp\nand udp routes (sni: the TLS server name, when the host is\nan address); those reply with a deploy.PortTestResult.\nWith connect (tcp), Docktrine also dials the backends and\ndoes the TLS handshake through the gateway's port.",
@@ -3204,6 +3225,26 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/deploy.TestResult"
+                        }
+                    }
+                }
+            }
+        },
+        "/routes/traffic": {
+            "get": {
+                "description": "Requests (connections for tcp and udp) and 5xx errors per\nhour over the last 24 hours, for every route the caller may\nsee that had traffic. A route left out had none.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Every route's traffic over the last day, for sparklines",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RouteSparklines"
                         }
                     }
                 }
@@ -3270,6 +3311,106 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/deploy.RoutePlan"
+                        }
+                    }
+                }
+            }
+        },
+        "/routes/{id}/balancing": {
+            "get": {
+                "description": "What applies now, what the deployed docktrine.yaml says, what\ndiffers and the yaml that keeps it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "An app route's load balancing",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.BalancingPlan"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "balance, sticky, max_requests, retries {methods, duration},\nhealth {interval, timeout, fall, rise, status} and drain.\nKeys left out stay; null puts back what docktrine.yaml says.\nChecked as a deploy would. Kept through rollbacks, scaling and\nreplaced replicas; the next deploy goes back to the file.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Change an app route's load balancing without a deploy",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.BalancingPlan"
+                        }
+                    }
+                }
+            }
+        },
+        "/routes/{id}/traffic": {
+            "get": {
+                "description": "Requests, errors and latency per step (5 minutes up to a\nday, an hour up to a week, else 4 hours), kept for 30 days;\nconnections for tcp and udp routes.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "A route's traffic over time",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "How far back, 1 to 720 (default 24)",
+                        "name": "hours",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TrafficHistory"
                         }
                     }
                 }
@@ -3982,6 +4123,7 @@ const docTemplate = `{
                 "import.run",
                 "dashboard.view",
                 "docktrine.update",
+                "routes.view",
                 "routes.manage",
                 "network.view",
                 "network.manage",
@@ -4009,6 +4151,7 @@ const docTemplate = `{
                 "ImportRun",
                 "DashboardView",
                 "DocktrineUpdate",
+                "RoutesView",
                 "RoutesManage",
                 "NetworkView",
                 "NetworkManage",
@@ -4667,6 +4810,13 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "new_permissions": {
+                    "description": "Permissions a custom role doesn't have that didn't exist when it was\nlast saved. Built-in roles get new ones by themselves",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/access.Permission"
+                    }
+                },
                 "permissions": {
                     "type": "array",
                     "items": {
@@ -4780,6 +4930,153 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "username": {
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.BackendReplica": {
+            "type": "object",
+            "properties": {
+                "extra": {
+                    "description": "On an intermittent node, on top of the count",
+                    "type": "boolean"
+                },
+                "lost": {
+                    "type": "boolean"
+                },
+                "node_status": {
+                    "description": "Its node on the WireGuard network: up, stale, down or asleep",
+                    "type": "string"
+                },
+                "ordinal": {
+                    "type": "integer"
+                },
+                "state": {
+                    "description": "What Docktrine means it to be doing: running, draining, lost, ...",
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.BackendState": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "Empty for a replica that isn't in the gateway's list: it's starting,\nstopped or lost",
+                    "type": "string"
+                },
+                "backup": {
+                    "description": "Only used when every main backend is down",
+                    "type": "boolean"
+                },
+                "error": {
+                    "description": "Why it's unhealthy or unknown, when that's known",
+                    "type": "string"
+                },
+                "errors_5xx": {
+                    "type": "integer"
+                },
+                "in_flight": {
+                    "description": "Requests in flight (connections open, for tcp and udp) to its\naddress, from every route that has it; null when unknown",
+                    "type": "integer"
+                },
+                "node": {
+                    "description": "The node it's on, when it's one of Docktrine's",
+                    "type": "string"
+                },
+                "replica": {
+                    "$ref": "#/definitions/deploy.BackendReplica"
+                },
+                "requests": {
+                    "description": "What it answered over the window; null when not measured",
+                    "type": "integer"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "takes_traffic": {
+                    "description": "Whether new requests or connections go to it; null when unknown",
+                    "type": "boolean"
+                },
+                "weight": {
+                    "type": "integer"
+                }
+            }
+        },
+        "deploy.BalancingPlan": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "With a change: update or none",
+                    "type": "string"
+                },
+                "app": {
+                    "type": "string"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "before": {
+                    "$ref": "#/definitions/lb.Route"
+                },
+                "by": {
+                    "description": "Who changed them last, and when",
+                    "type": "string"
+                },
+                "changed": {
+                    "description": "Only what differs from the file, and those keys (\"health.interval\")",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Balancing"
+                        }
+                    ]
+                },
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "file": {
+                    "description": "What the deployed docktrine.yaml says, defaults filled in",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Balancing"
+                        }
+                    ]
+                },
+                "keys": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "loaded": {
+                    "type": "boolean"
+                },
+                "notes": {
+                    "description": "Things to know: one replica, drain, the next deploy",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "route": {
+                    "$ref": "#/definitions/lb.Route"
+                },
+                "route_id": {
+                    "description": "The route it's on; 0 when its hostnames aren't on the load balancer",
+                    "type": "integer"
+                },
+                "settings": {
+                    "description": "What applies now, every setting with its default filled in",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Balancing"
+                        }
+                    ]
+                },
+                "yaml": {
+                    "description": "The part of docktrine.yaml that keeps them; \"\" when nothing differs",
                     "type": "string"
                 }
             }
@@ -4914,6 +5211,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/deploy.ImportHost"
+                    }
+                },
+                "need_network_route": {
+                    "description": "Hostnames left out because they forward to the WireGuard network and\nthe caller lacks network.route",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
                     }
                 }
             }
@@ -5155,6 +5459,73 @@ const docTemplate = `{
                     "$ref": "#/definitions/lb.Route"
                 },
                 "warning": {
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.RouteState": {
+            "type": "object",
+            "properties": {
+                "backends": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.BackendState"
+                    }
+                },
+                "backups_unused": {
+                    "description": "Why the route runs without its backup backends, when it does",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "on_backups": {
+                    "description": "Whether its backups take the traffic, every main backend being down;\nnull when unknown, false without backups",
+                    "type": "boolean"
+                },
+                "traffic": {
+                    "$ref": "#/definitions/deploy.RouteTraffic"
+                }
+            }
+        },
+        "deploy.RouteTraffic": {
+            "type": "object",
+            "properties": {
+                "connections": {
+                    "description": "tcp: connections; udp: sessions",
+                    "type": "integer"
+                },
+                "errors_4xx": {
+                    "type": "integer"
+                },
+                "errors_5xx": {
+                    "type": "integer"
+                },
+                "measured": {
+                    "type": "boolean"
+                },
+                "p50_ms": {
+                    "description": "Time to the response's first byte, in milliseconds; also null with\nno requests",
+                    "type": "number"
+                },
+                "p95_ms": {
+                    "type": "number"
+                },
+                "requests": {
+                    "type": "integer"
+                },
+                "seconds": {
+                    "description": "The seconds it covers: 300, less just after a start",
+                    "type": "integer"
+                },
+                "why": {
+                    "description": "Why it isn't",
                     "type": "string"
                 }
             }
@@ -5565,6 +5936,10 @@ const docTemplate = `{
                 "mode": {
                     "type": "string"
                 },
+                "network": {
+                    "description": "The WireGuard network's CIDR while it's on: a custom route to an\naddress in it needs network.route",
+                    "type": "string"
+                },
                 "npm": {
                     "description": "NPM's addresses while it's behind the load balancer, else \"\"",
                     "type": "string"
@@ -5722,6 +6097,14 @@ const docTemplate = `{
                         "$ref": "#/definitions/handlers.DashboardDeploy"
                     }
                 },
+                "load_balancer": {
+                    "description": "Left out while the load balancer is off",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.DashboardLB"
+                        }
+                    ]
+                },
                 "registry_30d": {
                     "type": "array",
                     "items": {
@@ -5778,6 +6161,21 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.DashboardBackends": {
+            "type": "object",
+            "properties": {
+                "checked": {
+                    "description": "Healthy or not, of those something checks",
+                    "type": "integer"
+                },
+                "healthy": {
+                    "type": "integer"
+                },
+                "not_checked": {
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.DashboardBackup": {
             "type": "object",
             "properties": {
@@ -5799,6 +6197,21 @@ const docTemplate = `{
                 },
                 "size": {
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.DashboardCertificate": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string"
+                },
+                "expiring": {
+                    "description": "Close enough to its expiry for an alert",
+                    "type": "boolean"
+                },
+                "hostname": {
+                    "type": "string"
                 }
             }
         },
@@ -5828,6 +6241,71 @@ const docTemplate = `{
                 },
                 "status": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.DashboardLB": {
+            "type": "object",
+            "properties": {
+                "backends": {
+                    "description": "Their backends; null when the gateway can't be asked",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.DashboardBackends"
+                        }
+                    ]
+                },
+                "error": {
+                    "type": "string"
+                },
+                "in_sync": {
+                    "type": "boolean"
+                },
+                "missing_certificates": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "description": "live, paused, reverted or safe",
+                    "type": "string"
+                },
+                "next_certificate": {
+                    "description": "The certificate that expires first, and hostnames with none yet, as\nlast checked; null and 0 before the first check",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.DashboardCertificate"
+                        }
+                    ]
+                },
+                "routes": {
+                    "description": "Enabled routes",
+                    "type": "integer"
+                },
+                "short": {
+                    "description": "Replicated routes with fewer replicas serving than wanted; null when\nthe gateway can't be asked",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.DashboardShort"
+                    }
+                },
+                "traffic": {
+                    "$ref": "#/definitions/handlers.DashboardTraffic"
+                }
+            }
+        },
+        "handlers.DashboardRoute": {
+            "type": "object",
+            "properties": {
+                "errors_5xx": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "requests": {
+                    "type": "integer"
                 }
             }
         },
@@ -5882,6 +6360,48 @@ const docTemplate = `{
                 },
                 "usage": {
                     "$ref": "#/definitions/deploy.Usage"
+                }
+            }
+        },
+        "handlers.DashboardShort": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "route_id": {
+                    "type": "integer"
+                },
+                "serving": {
+                    "type": "integer"
+                },
+                "wanted": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.DashboardTraffic": {
+            "type": "object",
+            "properties": {
+                "busiest": {
+                    "description": "The http routes with the most requests, at most five",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.DashboardRoute"
+                    }
+                },
+                "hours": {
+                    "description": "24 hourly steps, oldest first; the last is the current hour. null is\nan hour the gateway wasn't measured in",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TrafficPoint"
+                    }
+                },
+                "total": {
+                    "$ref": "#/definitions/handlers.TrafficPoint"
                 }
             }
         },
@@ -6013,6 +6533,44 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.RouteSparkline": {
+            "type": "object",
+            "properties": {
+                "counts": {
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "errors_5xx": {
+                    "description": "http only",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "id": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.RouteSparklines": {
+            "type": "object",
+            "properties": {
+                "routes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.RouteSparkline"
+                    }
+                },
+                "since": {
+                    "type": "string"
+                },
+                "step_seconds": {
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.RouteView": {
             "type": "object",
             "properties": {
@@ -6082,6 +6640,24 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.RoutesState": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "description": "When the gateway was last asked, and why it didn't answer",
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "routes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.RouteState"
+                    }
+                }
+            }
+        },
         "handlers.SignInFailures": {
             "type": "object",
             "properties": {
@@ -6099,6 +6675,61 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "handlers.TrafficHistory": {
+            "type": "object",
+            "properties": {
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TrafficPoint"
+                    }
+                },
+                "route_id": {
+                    "type": "integer"
+                },
+                "since": {
+                    "type": "string"
+                },
+                "step_seconds": {
+                    "type": "integer"
+                },
+                "total": {
+                    "description": "The points together; its at is since",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.TrafficPoint"
+                        }
+                    ]
+                }
+            }
+        },
+        "handlers.TrafficPoint": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "description": "The step's start",
+                    "type": "string"
+                },
+                "connections": {
+                    "type": "integer"
+                },
+                "errors_4xx": {
+                    "type": "integer"
+                },
+                "errors_5xx": {
+                    "type": "integer"
+                },
+                "p50_ms": {
+                    "type": "number"
+                },
+                "p95_ms": {
+                    "type": "number"
+                },
+                "requests": {
+                    "type": "integer"
                 }
             }
         },
@@ -6978,6 +7609,10 @@ const docTemplate = `{
                     "description": "host:port",
                     "type": "string"
                 },
+                "backup": {
+                    "description": "Only used when every main backend (the ones without it) is down;\ncustom http and tcp routes",
+                    "type": "boolean"
+                },
                 "weight": {
                     "description": "Relative share when there are several; 0 counts as 1",
                     "type": "integer"
@@ -7482,6 +8117,37 @@ const docTemplate = `{
                 }
             }
         },
+        "manifest.Balancing": {
+            "type": "object",
+            "properties": {
+                "balance": {
+                    "description": "round_robin, least_conn, random_two or first",
+                    "type": "string"
+                },
+                "drain": {
+                    "type": "string"
+                },
+                "health": {
+                    "description": "The gateway's checks; the path is healthcheck:, which needs a deploy",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.HealthOptions"
+                        }
+                    ]
+                },
+                "max_requests": {
+                    "description": "Requests in flight to each replica; 0 is no limit",
+                    "type": "integer"
+                },
+                "retries": {
+                    "$ref": "#/definitions/manifest.Retries"
+                },
+                "sticky": {
+                    "description": "off, cookie or client_ip",
+                    "type": "string"
+                }
+            }
+        },
         "manifest.Expose": {
             "type": "object",
             "properties": {
@@ -7544,6 +8210,10 @@ const docTemplate = `{
                 "max_body": {
                     "description": "The largest request body, e.g. 2GB; unlimited when empty",
                     "type": "string"
+                },
+                "max_requests": {
+                    "description": "Most requests in flight to each replica; 0 is no limit",
+                    "type": "integer"
                 },
                 "retries": {
                     "$ref": "#/definitions/manifest.Retries"

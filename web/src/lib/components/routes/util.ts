@@ -26,7 +26,24 @@ export function targets(r: LBRoute) {
 
 export function to(r: LBRoute) {
   if (r.options.redirect) return `redirect to ${r.options.redirect.to}`;
-  return r.backends.map((b) => ((b.weight ?? 1) > 1 ? `${b.address}=${b.weight}` : b.address)).join(", ");
+  return r.backends.map((b) => ((b.weight ?? 1) > 1 ? `${b.address}=${b.weight}` : b.address) + (b.backup ? " (backup)" : "")).join(", ");
+}
+
+// Why a route can't have the backups it asks for, or "": the server's rules
+// (validateBackups in internal/lb/policy.go), said before saving
+export function backupProblem(r: Pick<LBRoute, "kind" | "backends" | "options">): string {
+  const backups = r.backends.filter((b) => b.backup);
+  const main = r.backends.filter((b) => !b.backup);
+  if (!backups.length) return "";
+  if (r.kind === "udp") return "A UDP route can't have backups: a dead UDP backend looks like a quiet one, so a backup would never take over.";
+  if (!main.length) return "Every backend is a backup: at least one must be a main one.";
+  const both = backups.find((b) => main.some((m) => m.address === b.address));
+  if (both) return `${both.address} is both a main backend and a backup: keep one.`;
+  const { balance, sticky } = r.options;
+  if (balance === "first") return `Backups don't go with the policy ${balanceLabel.first}, which already fails over in the order of the list. Use one or the other.`;
+  if (sticky && sticky !== "off") return "Backups don't go with sticky sessions. Turn those off, or have no backups.";
+  if (r.backends.some((b) => (b.weight ?? 1) > 1)) return "Backups don't go with weights. Set every weight to 1, or have no backups.";
+  return "";
 }
 
 // Phase 4's options, any of which turns on passive checks and retries
@@ -52,7 +69,8 @@ export const balanceHelp: Record<string, string> = {
 // A route's health checks and policy, in a line, or ""
 export function policy(r: LBRoute) {
   const o = r.options;
-  if (!balancing(o)) return "";
+  const backups = r.backends.filter((b) => b.backup).length;
+  if (!balancing(o) && !backups) return "";
   const parts: string[] = [];
   if (o.health?.path) parts.push(`checks GET ${o.health.path}`);
   else if (o.health && r.kind === "tcp") parts.push(o.health.port ? `checks dial :${o.health.port}` : "checks dial");
@@ -60,6 +78,7 @@ export function policy(r: LBRoute) {
   parts.push((o.balance ?? "round_robin").replace("_", " "));
   if (o.sticky && o.sticky !== "off") parts.push(`sticky by ${o.sticky === "cookie" ? "cookie" : "client IP"}`);
   if (o.max_requests) parts.push(`max ${o.max_requests} per backend`);
+  if (backups) parts.push(backups === 1 ? "1 backup" : `${backups} backups`);
   return parts.join(" · ");
 }
 
@@ -118,18 +137,29 @@ export function health(r: LBRoute, st: RouteState | undefined, stateError: strin
   if (!r.enabled) return { level: "none", text: "off", title: isL4(r) ? "Off routes keep their port: no other route can take it" : "Off: nothing is served" };
   if (r.options.redirect) return { level: "none", text: "redirect", title: `Redirects to ${r.options.redirect.to}` };
   if (!st) return { level: "none", text: "unknown", title: stateError ?? "Not known yet" };
-  const b = st.backends;
+  const all = st.backends;
+  // The main backends count; the backups only when they're used, or down
+  const b = all.filter((x) => !x.backup);
+  const backups = all.filter((x) => x.backup);
   // A replica the gateway sends nothing to (starting, lost) isn't healthy
   const healthy = b.filter((x) => x.state === "healthy" && x.address).length;
   const bad = b.filter((x) => x.state === "unhealthy" || (!x.address && x.replica)).length;
+  const unchecked = b.filter((x) => x.state === "not_checked").length;
   const checked = b.filter((x) => x.state !== "not_checked" && x.state !== "unknown").length;
   if (!b.length) return { level: "bad", text: "no backends", title: "Nothing to send to" };
+  const title = all.map((x) => `${x.backup ? "backup " : ""}${x.address ?? `replica ${x.replica?.ordinal} on ${x.node}`}: ${x.state.replace("_", " ")}${x.error ? ` (${x.error})` : ""}`).join("\n");
+  if (st.on_backups) return { level: "warn", text: "on its backups", title: `Every main backend is down\n${title}` };
+  const down = backups.filter((x) => x.state === "unhealthy").length;
+  const backupDown = backups.length === 1 ? "backup down" : `${down}/${backups.length} backups down`;
   if (checked === 0) {
+    if (down) return { level: "warn", text: backupDown, title };
     const unknown = b.some((x) => x.state === "unknown");
     return { level: "none", text: unknown ? "unknown" : "not checked", title: unknown ? b.find((x) => x.error)?.error ?? stateError ?? "The load balancer can't be asked yet" : "Nothing checks these backends" };
   }
-  const title = b.map((x) => `${x.address ?? `replica ${x.replica?.ordinal} on ${x.node}`}: ${x.state.replace("_", " ")}${x.error ? ` (${x.error})` : ""}`).join("\n");
+  // Without health checks only failures are known, not who is healthy
+  if (healthy === 0 && unchecked) return { level: "warn", text: `${bad}/${b.length} failing`, title };
   if (healthy === 0) return { level: "bad", text: `0/${b.length} healthy`, title };
+  if (down) return { level: "warn", text: `${healthy}/${b.length} healthy, ${backupDown}`, title };
   if (bad > 0) return { level: "warn", text: `${healthy}/${b.length} healthy`, title };
   return { level: "ok", text: `${healthy}/${b.length} healthy`, title };
 }
@@ -153,3 +183,20 @@ export function count(n: number | null | undefined) {
 }
 
 export const ms = (v: number | null | undefined) => (v === null || v === undefined ? "-" : v < 10 ? `${v.toFixed(1)} ms` : `${Math.round(v)} ms`);
+
+// The first backend whose address is in the network (a CIDR, "" for none).
+// Names aren't looked up.
+export function inNetwork(backends: LBRoute["backends"], cidr: string): string {
+  const bits = (ip: string) => {
+    const p = ip.split(".").map(Number);
+    return p.length === 4 && p.every((n) => Number.isInteger(n) && n >= 0 && n < 256) ? p.reduce((a, n) => a * 256 + n, 0) : null;
+  };
+  const [base, len] = cidr.split("/");
+  const net = bits(base);
+  if (net === null) return "";
+  const size = 2 ** (32 - Number(len));
+  return backends.find((b) => {
+    const ip = bits((b.address ?? "").replace(/:\d*$/, ""));
+    return ip !== null && Math.floor(ip / size) === Math.floor(net / size);
+  })?.address ?? "";
+}

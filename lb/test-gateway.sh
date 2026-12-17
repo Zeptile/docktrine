@@ -7,7 +7,9 @@
 # certificates and alerts (TestCertificatesAgainstDocker). Then TLS for
 # tcp routes and the PROXY protocol (TestTCPTLSAgainstDocker), with a
 # Pebble that validates HTTP-01 for real (names resolved by
-# pebble-challtestsrv), Postgres and psql 18. Needs Docker and Go; touches nothing
+# pebble-challtestsrv), Postgres and psql 18. Then backup backends across an
+# upgrade and a downgrade (TestBackupsAcrossImages), with v0.3.1, the last
+# release without them, as the old image. Needs Docker and Go; touches nothing
 # but the containers, volumes and network it creates (all named lb-gw-*)
 # and the docktrine-lb:gw-* tags.
 #
@@ -31,10 +33,10 @@ net=$p-net
 bin="$root/dist/lb-gateway-test"
 
 cleanup() {
-	docker rm -f $p-lb $p-app $p-pebble $p-npm $p-npm-http $p-challtestsrv $p-postgres >/dev/null 2>&1 || true
-	docker volume rm $p-data $p-admin >/dev/null 2>&1 || true
+	docker rm -f $p-lb $p-forget $p-app $p-pebble $p-npm $p-npm-http $p-challtestsrv $p-postgres >/dev/null 2>&1 || true
+	docker volume rm $p-data $p-tiers-data $p-admin >/dev/null 2>&1 || true
 	docker network rm $net >/dev/null 2>&1 || true
-	docker rmi docktrine-lb:gw-b >/dev/null 2>&1 || true
+	docker rmi docktrine-lb:gw-b docktrine-lb:gw-old >/dev/null 2>&1 || true
 	rm -rf "$bin"
 }
 trap cleanup EXIT
@@ -72,8 +74,9 @@ docker run --rm -v $p-data:/data -v "$bin":/bin-test "$busybox" true
 docker cp $p-pebble:/test/certs/pebble.minica.pem "$bin/pebble.minica.pem"
 docker run --rm -v $p-data:/data -v "$bin":/bin-test:ro "$busybox" cp /bin-test/pebble.minica.pem /data/
 
-# DOCKTRINE_LB_TEST_ONLY=tcp-tls skips straight to the last phase
-if [ "${DOCKTRINE_LB_TEST_ONLY:-}" != tcp-tls ]; then
+# DOCKTRINE_LB_TEST_ONLY=tcp-tls or backups runs only that phase
+only="${DOCKTRINE_LB_TEST_ONLY:-}"
+if [ -z "$only" ]; then
 docker run --rm --network $net --user 0 \
 	-v /var/run/docker.sock:/var/run/docker.sock \
 	-v $p-admin:/run/docktrine-lb \
@@ -84,6 +87,7 @@ docker run --rm --network $net --user 0 \
 	{ docker logs --tail 40 $p-lb >&2; exit 1; }
 fi
 
+if [ "$only" != backups ]; then
 # TLS for tcp routes: a Pebble that checks HTTP-01 on port 80 for real,
 # with challtestsrv answering every name with the load balancer's address
 # (the test sets it), and a fresh load balancer
@@ -111,3 +115,29 @@ docker run --rm --network $net --network-alias tester --user 0 \
 	-e DOCKTRINE_LB_TEST_NETWORK=$net -e DOCKTRINE_LB_TEST_PREFIX=$p \
 	"$busybox" /bin-test/gateway.test -test.run 'TestTCPTLSAgainstDocker' -test.v ||
 	{ docker logs --tail 60 $p-lb >&2; docker logs --tail 20 $p-pebble >&2; exit 1; }
+fi
+
+# Backups, across images. The release is only published for amd64: elsewhere,
+# build it from its tag
+if [ "$only" != tcp-tls ]; then
+old=ghcr.io/zeptile/docktrine-lb:v0.3.1
+if docker pull -q "$old" >/dev/null 2>&1; then
+	docker tag "$old" docktrine-lb:gw-old
+else
+	mkdir "$bin/old"
+	git -C "$root" archive v0.3.1 lb | tar -x -C "$bin/old"
+	docker build -q -t docktrine-lb:gw-old "$bin/old/lb" >/dev/null
+fi
+docker rm -f $p-lb >/dev/null 2>&1 || true
+# What the installer runs before a downgrade
+forget="$(sed -n "s/^LB_FORGET='\(.*\)'$/\1/p" "$root/scripts/install-server.sh")"
+docker run --rm --network $net --user 0 \
+	-v /var/run/docker.sock:/var/run/docker.sock \
+	-v $p-admin:/run/docktrine-lb \
+	-v "$bin":/bin-test:ro \
+	-e DOCKTRINE_LB_TEST_IMAGE="$image" -e DOCKTRINE_LB_TEST_OLD_IMAGE=docktrine-lb:gw-old \
+	-e DOCKTRINE_LB_TEST_FORGET="$forget" \
+	-e DOCKTRINE_LB_TEST_NETWORK=$net -e DOCKTRINE_LB_TEST_PREFIX=$p \
+	"$busybox" /bin-test/gateway.test -test.run 'TestBackupsAcrossImages' -test.v ||
+	{ docker logs --tail 40 $p-lb >&2; exit 1; }
+fi
