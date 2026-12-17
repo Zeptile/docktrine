@@ -20,8 +20,8 @@ func initCmd() *cobra.Command {
 		Use:   "init [app-name]",
 		Short: "Create a " + manifest.FileName + " from what's in this repo and on your server",
 		Long: `Writes a starting ` + manifest.FileName + `. It looks at the repo for a compose file
-or Dockerfile and the port the app listens on, and, when DOCKTRINE_API_URL
-is set, asks the server for its nodes and the domain your apps use.
+or Dockerfile and the port the app listens on, and, when you're logged
+in, asks the server for its nodes and the domain your apps use.
 
 When the app is one imported from Portainer, it takes that over instead:
 it writes the stack as it runs to ` + takeoverCompose + `, building each
@@ -53,7 +53,7 @@ environment when the app name here differs.`,
 					return runTakeover(adopted, yes)
 				}
 			} else if from, _ := cmd.Flags().GetString("from"); from != "" {
-				return fmt.Errorf("--from needs DOCKTRINE_API_URL and DOCKTRINE_API_KEY")
+				return fmt.Errorf("--from asks your server: run \"docktrine login\" first")
 			}
 
 			var found []string
@@ -63,7 +63,7 @@ environment when the app name here differs.`,
 			if baseURL != "" && apiKey != "" {
 				askServer(&o, &found)
 			} else {
-				found = append(found, "DOCKTRINE_API_URL isn't set, so the node and domain are placeholders")
+				found = append(found, "you're not logged in (\"docktrine login\"), so the node and domain are placeholders")
 			}
 
 			if err := os.WriteFile(manifestFile, []byte(manifest.Template(o)), 0644); err != nil {

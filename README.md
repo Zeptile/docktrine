@@ -114,11 +114,12 @@ and Go 1.23+ and Docker with `buildx` on your machine.
    ```
 
 2. **Connect to your server.** Create an API key on your Account page in the web
-   UI (ask an admin for an invite if you can't sign in).
+   UI (ask an admin for an invite if you can't sign in), then log in and paste
+   it. You do this once; see [Logging in](docs/cli.md#logging-in) for several
+   servers and CI.
 
    ```sh
-   export DOCKTRINE_API_URL=https://docktrine.example.com
-   export DOCKTRINE_API_KEY=dkt_...
+   docktrine login https://docktrine.example.com
    ```
 
 3. **Nothing to set up for images.** `docktrine deploy` pushes to the

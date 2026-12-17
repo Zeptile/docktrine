@@ -1,10 +1,6 @@
 package commands
 
 import (
-	"fmt"
-	"os"
-	"strings"
-
 	"github.com/Zeptile/docktrine/internal/version"
 	"github.com/spf13/cobra"
 )
@@ -19,9 +15,8 @@ var (
 		Short: "Docktrine CLI - Deploy and manage apps on your Docker nodes",
 		Long: `Deploy apps to your Docker nodes through a Docktrine server.
 
-Point it at your server once:
-  export DOCKTRINE_API_URL=https://docktrine.example.com
-  export DOCKTRINE_API_KEY=...        # from the Account page
+Log in to your server once:
+  docktrine login https://docktrine.example.com
 
 Then, in a repo:
   docktrine init                      # writes docktrine.yaml from what it finds
@@ -34,48 +29,45 @@ Then, in a repo:
 				return nil
 			}
 
-			if !cmd.Flags().Changed("api-url") {
-				if envURL := os.Getenv("DOCKTRINE_API_URL"); envURL != "" {
-					apiURL = envURL
-				}
-			}
-
-			if !cmd.Flags().Changed("api-key") {
-				if envKey := os.Getenv("DOCKTRINE_API_KEY"); envKey != "" {
-					apiKey = envKey
-				}
-			}
-
-			baseURL = strings.TrimRight(apiURL, "/")
-			if baseURL != "" {
-				apiURL = baseURL + "/api"
-			}
-
-			// Both work with whatever is set: they're how a CLI that's out
-			// of step with its server gets back in step
-			if (noKeyNeeded[cmd.Name()] || cmd.Name() == "init") && cmd.Parent() != nil && !cmd.Parent().HasParent() {
-				return nil
-			}
-
 			// lb talks to the local admin socket on the gateway, with no
 			// login
 			if cmd.Parent() != nil && cmd.Parent().Name() == "lb" {
 				return nil
 			}
-
-			if baseURL == "" {
-				return fmt.Errorf("DOCKTRINE_API_URL environment variable or --api-url flag must be set")
+			name := topLevelName(cmd)
+			// These change the saved logins, and settle the server
+			// themselves
+			if managesLogins[name] {
+				return nil
 			}
 
-			if apiKey == "" {
-				return fmt.Errorf("DOCKTRINE_API_KEY environment variable or --api-key flag must be set")
-			}
+			err := resolveConnection(cmd.Flags().Changed("api-url"), cmd.Flags().Changed("api-key"))
 
-			return nil
+			// These work with whatever is set. version and update are how
+			// a CLI that's out of step with its server gets back in step
+			if noKeyNeeded[name] {
+				if baseURL != "" {
+					return nil
+				}
+				return err
+			}
+			if err != nil {
+				return err
+			}
+			return requireConnection()
 		},
 	}
-	noKeyNeeded = map[string]bool{"version": true, "update": true}
+	noKeyNeeded   = map[string]bool{"version": true, "update": true, "init": true}
+	managesLogins = map[string]bool{"login": true, "logout": true, "servers": true}
 )
+
+// topLevelName is the command right under docktrine that cmd belongs to.
+func topLevelName(cmd *cobra.Command) string {
+	for cmd.HasParent() && cmd.Parent().HasParent() {
+		cmd = cmd.Parent()
+	}
+	return cmd.Name()
+}
 
 func Execute() error {
 	removeOldBinary()
@@ -83,6 +75,6 @@ func Execute() error {
 }
 
 func init() {
-	rootCmd.PersistentFlags().StringVar(&apiURL, "api-url", "", "Docktrine API URL (overrides DOCKTRINE_API_URL env var)")
-	rootCmd.PersistentFlags().StringVar(&apiKey, "api-key", "", "API Key for authentication (overrides DOCKTRINE_API_KEY env var)")
+	rootCmd.PersistentFlags().StringVar(&apiURL, "api-url", "", "Docktrine server to use, instead of DOCKTRINE_API_URL or the saved login")
+	rootCmd.PersistentFlags().StringVar(&apiKey, "api-key", "", "API key to use, instead of DOCKTRINE_API_KEY or the saved login")
 }

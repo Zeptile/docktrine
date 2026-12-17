@@ -5,7 +5,7 @@ Prerequisites: Go 1.23+, Node.js 18+, and Docker.
 ```sh
 go run ./cmd/api                        # API and built UI on :3000
 cd web && npm install && npm run dev    # UI with hot reload on :5173
-go run ./cmd/cli status                 # the CLI, against DOCKTRINE_API_URL
+go run ./cmd/cli status                 # the CLI, against the server you logged in to
 go test ./...
 ```
 
@@ -13,6 +13,9 @@ go test ./...
   `DOCKTRINE_API_PROXY` to proxy to another API.
 - On first start the API creates an API key and writes it to
   `data/initial-api-key`.
+- To use the CLI against it: `go run ./cmd/cli login http://localhost:3000
+  --key-stdin < data/initial-api-key`. The CLI's tests use a temporary home
+  directory, so they never touch a login.
 - API documentation is served at `/api/swagger`. After changing handler
   annotations, regenerate it with `./swagger-gen.sh`.
 - `./build.sh` builds the UI, API and CLI for this machine. `./build.sh cli`

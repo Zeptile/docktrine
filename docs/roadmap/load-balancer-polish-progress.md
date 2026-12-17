@@ -394,7 +394,7 @@ changed, decisions it made, traps it hit.
   - **Trap:** Back to `#/` shows Apps, not the dashboard (from before this
     step): test with `#/dashboard`.
 
-- [ ] **7. `docktrine login`.** No more environment variables in shell files.
+- [x] **7. `docktrine login`.** No more environment variables in shell files.
   - `docktrine login [url]` asks for an API key without showing it (with a
     link to the Account page), checks it against the server, and saves it in
     the user's config directory, readable only by them. `--key-stdin` for
@@ -414,6 +414,39 @@ changed, decisions it made, traps it hit.
   - Tests run with a temporary `HOME` and both variables unset, so they never
     read or use a real login.
   - Start: `cmd/cli/commands/root.go`, `client.go`, `version.go`, `update.go`.
+
+  Notes:
+  - **Files:** `credentials.go` (the login file, which setting wins, the
+    errors) and `login.go` (`login`, `logout`, `whoami`, `servers`, `servers
+    use`). The file is `docktrine/login.json` in `os.UserConfigDir()`, 0600 in
+    a 0700 directory; a file others can read is closed again with a warning.
+    With both variables set it's never read.
+  - **Where a key goes:** it's matched on scheme, host, port and path. Go
+    forwards `X-API-Key` across redirects, so `apiClient` stops a saved key
+    from following one to another origin. Keys from flags and variables still
+    follow, as before. Make new requests with the key through `makeRequest`.
+  - `login` finds the server with `/api/version` before asking for the key,
+    and saves the https address when http redirects there. It doesn't use
+    `DOCKTRINE_API_KEY`, and refuses `--api-key`.
+  - After `logout` no other server is picked, so a deploy can't quietly go
+    somewhere else.
+  - **For step 8:** the installers now print `docktrine login <server>`, but
+    don't offer to run it. The prompt reads the key from stdin and needs it to
+    be a terminal, so from `curl | sh` run it with `</dev/tty`. In mintty
+    stdin may be a pipe: it then says to use `--key-stdin`. To uninstall,
+    `docktrine logout --all` removes the file; the empty directory stays.
+  - `golang.org/x/term` is new, at v0.31.0: later ones need a newer `x/sys`.
+  - The Docktrine skill isn't in this repository, so it still names the
+    variables. Examples that call the API with curl keep
+    `$DOCKTRINE_API_KEY`.
+  - **Tested:** Go tests with a temporary home, then the built CLI against a
+    local API: the hidden prompt and Ctrl-C on a real pseudo-terminal, a
+    revoked key, `update`, `init` and the shell installer. The registry login
+    ran against a fake `docker`. The Account page was checked in both themes
+    at 375 to 1920 px. macOS and Windows were only compiled, and `cli.ps1`
+    wasn't run.
+  - **Trap:** `docktrine init` writes to the current directory: don't try it
+    from the repository.
 
 - [ ] **8. One-command install, Git Bash included.** After it, `docktrine`
   works in a new terminal with nothing edited by hand.

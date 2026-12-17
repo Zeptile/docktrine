@@ -96,6 +96,13 @@ func confirm(prompt string) bool {
 func handleError(resp *http.Response) error {
 	if resp.StatusCode < 200 || resp.StatusCode >= 300 {
 		var errorResponse map[string]interface{}
+		if resp.StatusCode == http.StatusUnauthorized {
+			var refused struct {
+				Error string `json:"error"`
+			}
+			json.NewDecoder(resp.Body).Decode(&refused)
+			return refusedError(refused.Error)
+		}
 		if err := json.NewDecoder(resp.Body).Decode(&errorResponse); err != nil {
 			return fmt.Errorf("HTTP %d: %v", resp.StatusCode, err)
 		}
@@ -121,9 +128,9 @@ func makeRequest(method, url string, body io.Reader) (*http.Response, error) {
 		return nil, err
 	}
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiClient.Do(req)
 	if err != nil {
-		return nil, err
+		return nil, unreachableError(baseURL, err)
 	}
 	if err := checkServerVersion(resp); err != nil {
 		// Commands handle errors their own way, some by carrying on:

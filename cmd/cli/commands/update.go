@@ -24,8 +24,9 @@ func init() {
 	updateCmd := &cobra.Command{
 		Use:   "update",
 		Short: "Replace this CLI with the one from your Docktrine server",
-		Long: `Downloads the CLI from the server DOCKTRINE_API_URL points at, the same
-version as the server, and puts it in place of this one. Needs no API key.
+		Long: `Downloads the CLI from the server you're logged in to, the same version
+as the server, and puts it in place of this one. With --api-url it needs no
+login.
 
 With --check, only says whether there's an update.`,
 		Args: cobra.NoArgs,
@@ -33,7 +34,7 @@ With --check, only says whether there's an update.`,
 			check, _ := cmd.Flags().GetBool("check")
 			force, _ := cmd.Flags().GetBool("force")
 			if baseURL == "" {
-				return fmt.Errorf("DOCKTRINE_API_URL environment variable or --api-url flag must be set: it's the server to update from")
+				return fmt.Errorf("there's no server to update from. Run \"docktrine login\" first, or give one with --api-url")
 			}
 			info, err := fetchServerVersion()
 			if err != nil {
