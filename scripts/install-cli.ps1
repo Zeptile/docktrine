@@ -169,13 +169,10 @@
 		Write-Host ""
 		Write-Host "OK The Docktrine CLI is ready." -ForegroundColor Green
 		Write-Host ""
-		Write-Host "Point it at this server, with an API key from $DocktrineUrl/#/account:"
+		Write-Host "Log in to this server, with an API key from $DocktrineUrl/#/account:"
 		Write-Host ""
-		Write-Host "  `$env:DOCKTRINE_API_URL = `"$DocktrineUrl`""
-		Write-Host "  `$env:DOCKTRINE_API_KEY = `"<your key>`""
-		Write-Host "  docktrine version"
+		Write-Host "  docktrine login $DocktrineUrl"
 		Write-Host ""
-		Info "To keep them for new windows, use setx instead (e.g. setx DOCKTRINE_API_URL $DocktrineUrl)."
 		Info "Later, ``docktrine update`` brings it up to date with the server."
 		Write-Host ""
 	} finally {

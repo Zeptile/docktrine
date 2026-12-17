@@ -44,7 +44,7 @@ func fetchServerVersion() (*serverVersion, error) {
 	req.Header.Set("Accept", "application/json")
 	resp, err := shortClient.Do(req)
 	if err != nil {
-		return nil, fmt.Errorf("couldn't reach %s: %w", baseURL, err)
+		return nil, unreachableError(baseURL, err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != 200 {
@@ -124,13 +124,13 @@ func init() {
 	versionCmd := &cobra.Command{
 		Use:   "version",
 		Short: "Show the CLI's version, and the server's",
-		Long: `Shows this CLI's version and, when DOCKTRINE_API_URL is set, the server's,
-and whether they match. Needs no API key.`,
+		Long: `Shows this CLI's version and, when you're logged in, the server's, and
+whether they match. Needs no API key.`,
 		Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error {
 			fmt.Printf("CLI     %s\n", version.String())
 			if baseURL == "" {
-				fmt.Println("Server  not configured (set DOCKTRINE_API_URL)")
+				fmt.Println("Server  not logged in (run \"docktrine login\")")
 				return nil
 			}
 			info, err := fetchServerVersion()

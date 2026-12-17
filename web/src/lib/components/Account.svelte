@@ -63,6 +63,19 @@
     }
   }
 
+  const loginCommand = `docktrine login ${origin}`;
+  let loginCopied = $state(false);
+
+  async function copyLoginCommand() {
+    try {
+      await navigator.clipboard.writeText(loginCommand);
+      loginCopied = true;
+      setTimeout(() => (loginCopied = false), 2000);
+    } catch {
+      // Clipboard blocked; the command stays selectable
+    }
+  }
+
   // Claude Code's command to add this server's MCP endpoint; uses the key
   // just created when there is one, so it can be pasted as is
   let mcpCommand = $derived(
@@ -400,15 +413,18 @@
         </Button>
       </div>
       <p class="text-sm text-muted-foreground">
-        Run it in {cliWindows ? "PowerShell" : "a terminal"}, then point the CLI at this server with a key from above:
+        Run it in {cliWindows ? "PowerShell" : "a terminal"}, then log in to this server. It asks for a key, so create one above:
       </p>
-      {#if cliWindows}
-        <pre class="terminal rounded-md px-5 py-4 text-[13px] overflow-x-auto">$env:DOCKTRINE_API_URL = "{origin}"
-$env:DOCKTRINE_API_KEY = "&lt;your key&gt;"</pre>
-      {:else}
-        <pre class="terminal rounded-md px-5 py-4 text-[13px] overflow-x-auto">export DOCKTRINE_API_URL={origin}
-export DOCKTRINE_API_KEY=&lt;your key&gt;</pre>
-      {/if}
+      <div class="relative">
+        <pre class="terminal rounded-md px-5 py-4 pr-28 text-[13px] overflow-x-auto">{loginCommand}</pre>
+        <Button size="sm" variant="secondary" class="absolute top-3 right-3" aria-label="Copy the login command" onclick={copyLoginCommand}>
+          {#if loginCopied}<Check /> Copied{:else}<Copy /> Copy{/if}
+        </Button>
+      </div>
+      <p class="hint mt-0">
+        The key is saved on your computer, readable only by you, and only sent to this server. In CI, set
+        <code>DOCKTRINE_API_URL</code> and <code>DOCKTRINE_API_KEY</code> instead.
+      </p>
       <p class="hint mt-0">
         When this server is upgraded, <code>docktrine update</code> brings the CLI along.
       </p>

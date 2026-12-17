@@ -211,10 +211,8 @@ check_path() {
 
 finish() {
 	printf '\n%s%s✓ The Docktrine CLI is ready.%s\n\n' "$GREEN" "$BOLD" "$RESET"
-	printf 'Point it at this server, with an API key from %s%s/#/account%s:\n\n' "$CYAN" "$DOCKTRINE_URL" "$RESET"
-	printf '  export DOCKTRINE_API_URL=%s\n' "$DOCKTRINE_URL"
-	printf '  export DOCKTRINE_API_KEY=<your key>\n'
-	printf '  docktrine version\n\n'
+	printf 'Log in to this server, with an API key from %s%s/#/account%s:\n\n' "$CYAN" "$DOCKTRINE_URL" "$RESET"
+	printf '  docktrine login %s\n\n' "$DOCKTRINE_URL"
 	info "Later, \`docktrine update\` brings it up to date with the server."
 	printf '\n'
 }

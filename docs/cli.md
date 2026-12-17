@@ -20,13 +20,53 @@ In PowerShell:
 
 ```powershell
 irm https://docktrine.example.com/cli.ps1 | iex
-$env:DOCKTRINE_API_URL = "https://docktrine.example.com"
-$env:DOCKTRINE_API_KEY = "<your key>"
 ```
 
 It installs to `%LOCALAPPDATA%\Programs\docktrine` and adds it to your
-`PATH`. Use `setx` instead of `$env:` to keep the variables for new windows.
-Building images needs Docker Desktop.
+`PATH`. Building images needs Docker Desktop.
+
+## Logging in
+
+```sh
+docktrine login https://docktrine.example.com
+```
+
+It asks for an API key, which you create on your Account page, without showing
+it. It checks the key with the server, then saves it in your config directory,
+readable only by you: `~/.config/docktrine/login.json` on Linux,
+`~/Library/Application Support/docktrine/login.json` on macOS, and
+`%AppData%\docktrine\login.json` on Windows. The key isn't encrypted there, so
+treat the file like an SSH key.
+
+| Command | What it does |
+| --- | --- |
+| `login [url]` | Log in, or replace the key of a server you're logged in to. `--key-stdin` reads the key from a pipe. |
+| `whoami` | The server, your account and role, the key's name, and where each setting came from. |
+| `servers` | The servers you're logged in to. `*` marks the one commands use. |
+| `servers use <server>` | Switch to another one, by address or hostname. |
+| `logout [server]` | Remove the current login, or the given one; `--all` removes them all. The key works until you revoke it on your Account page. |
+
+A saved key is only sent to the server it was saved for. With another address
+from a flag or a variable, or when the server redirects elsewhere, the CLI
+stops and says so.
+
+### CI and scripts
+
+Flags come first, then variables, then the saved login:
+
+1. `--api-url` and `--api-key`
+2. `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY`
+3. the login you saved
+
+In CI, set the two variables from your CI's secrets; nothing is written to
+disk. To save a login from a script, pipe the key in:
+
+```sh
+docktrine login https://docktrine.example.com --key-stdin < key.txt
+```
+
+If you used the variables before, they keep working. To move to a login, run
+`docktrine login`, then take them out of your shell's files.
 
 ## Versions and updates
 
@@ -46,8 +86,7 @@ server supports stops until you update. Development builds aren't compared.
 
 ## Commands
 
-Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
-`--api-key`). App commands read the app from `docktrine.yaml`, or take
+Commands use the server you're [logged in](#logging-in) to. App commands read the app from `docktrine.yaml`, or take
 `--app`; preview commands use the current git branch, or `--branch`.
 
 | Command | What it does |

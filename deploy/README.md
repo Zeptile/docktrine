@@ -87,7 +87,8 @@ Then:
 2. **Sign in** with the printed API key and [invite yourself](#users-and-api-keys).
    Then delete `data/initial-api-key`.
 3. **Install the CLI**: `curl -fsSL https://docktrine.example.com/cli.sh | sh`
-   (Windows: `irm https://docktrine.example.com/cli.ps1 | iex`).
+   (Windows: `irm https://docktrine.example.com/cli.ps1 | iex`), then
+   `docktrine login https://docktrine.example.com`.
 4. **[Add nodes](#add-nodes).**
 
 ## Manual setup
