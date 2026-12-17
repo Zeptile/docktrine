@@ -15,7 +15,7 @@ proc prompt {} { send "echo rea''dy\r"; want "ready" }
 # The shell is interactive, as in a window
 spawn bash --norc --noprofile -i
 prompt
-send "\"\$EXE\" login \$URL\r"
+send "\"\$TEST_CLI\" login \$TEST_URL\r"
 want "won't show"
 sleep 1
 send "dkt_secretish\r"
@@ -27,7 +27,7 @@ expect {
 prompt
 puts "\nok   the hidden prompt"
 
-send "\"\$EXE\" login \$URL\r"
+send "\"\$TEST_CLI\" login \$TEST_URL\r"
 want "won't show"
 sleep 1
 send "\003"
@@ -37,7 +37,7 @@ send "stty -a | grep -o ' echo '\r"
 want " echo "
 puts "\nok   Ctrl-C at the prompt"
 
-send "\"\$EXE\" --api-url \$FAKE --api-key dkt_x logs prod --app shop -f\r"
+send "\"\$TEST_CLI\" --api-url \$TEST_FAKE --api-key dkt_x logs prod --app shop -f\r"
 want "line"
 send "\003"
 sleep 1
@@ -49,12 +49,12 @@ expect {
 }
 puts "\nok   Ctrl-C in logs -f"
 
-send "curl -fsSL \$URL/cli.sh | sh\r"
+send "curl -fsSL \$TEST_URL/cli.sh | sh\r"
 want {[Y/n]}
 send "y\r"
 want "won't show"
 sleep 1
-send "$env(KEY)\r"
+send "$env(TEST_KEY)\r"
 want "Logged in to"
 want "brings it up to date"
 prompt

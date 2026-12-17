@@ -40,7 +40,8 @@ echo "ok   cli.sh in Git Bash"
 # ---- the same install from PowerShell, 5.1 and 7
 for shell in powershell.exe pwsh.exe; do
 	command -v "$shell" >/dev/null || continue
-	out=$(MSYS_NO_PATHCONV=1 "$shell" -NoProfile -NonInteractive -Command "irm $URL/cli.ps1 | iex; docktrine --version" </dev/null 2>&1) || fail "$shell: $out"
+	MSYS_NO_PATHCONV=1 timeout 120 "$shell" -NoProfile -NonInteractive -Command "irm $URL/cli.ps1 | iex; docktrine --version" </dev/null >"$TMP/out" 2>&1 || fail "$shell: $(cat "$TMP/out")"
+	out=$(cat "$TMP/out")
 	has "$out" "Installed docktrine"
 	has "$out" "$WINDIR_"
 	has "$out" "docktrine login $URL"
@@ -102,10 +103,10 @@ echo "ok   arguments"
 
 # ---- Git Bash's window, mintty, where programs get a pipe for a terminal
 if [ -x /c/msys64/usr/bin/bash ]; then
-	MSYSTEM=MSYS /c/msys64/usr/bin/bash -lc 'command -v expect >/dev/null || pacman -S --noconfirm --needed expect >/dev/null'
+	MSYSTEM=MSYS timeout 300 /c/msys64/usr/bin/bash -lc 'command -v expect >/dev/null || pacman -S --noconfirm --needed expect >/dev/null'
 	docktrine logout --all >/dev/null
-	MSYS=disable_pcon MSYSTEM=MSYS URL=$URL KEY=$KEY FAKE=$FAKE EXE="$DIR/docktrine.exe" CHERE_INVOKING=1 \
-		/c/msys64/usr/bin/bash -lc "expect '$(cygpath -u "$here")/test-cli-mintty.exp'" || fail "mintty"
+	MSYS=disable_pcon MSYSTEM=MSYS TEST_URL=$URL TEST_KEY=$KEY TEST_FAKE=$FAKE TEST_CLI=$(cygpath -m "$DIR/docktrine.exe") \
+		timeout 300 /c/msys64/usr/bin/bash -lc "expect '$(cygpath -u "$here")/test-cli-mintty.exp'" || fail "mintty"
 	docktrine whoami >/dev/null || fail "the login made in mintty"
 	echo "ok   mintty"
 fi
