@@ -1,0 +1,221 @@
+package handlers
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
+	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/lb/gateway"
+)
+
+func traffic(requests, errs uint64) deploy.RouteTraffic {
+	return deploy.RouteTraffic{Measured: true, Seconds: 300, Requests: &requests, Err5xx: &errs}
+}
+
+func replica(n int, state string) deploy.BackendState {
+	return deploy.BackendState{Address: fmt.Sprintf("10.0.0.%d:80", n), State: state, Node: fmt.Sprintf("n%d", n),
+		Replica: &deploy.BackendReplica{Ordinal: n, State: database.ReplicaRunning}}
+}
+
+func TestRouteAttention(t *testing.T) {
+	shop := &database.Environment{ID: 1, App: "shop", Name: "prod", Replicas: 2}
+	envs := map[int64]*database.Environment{1: shop}
+	ok, bad := replica(1, deploy.BackendHealthy), replica(2, deploy.BackendUnhealthy)
+	asleep := replica(3, deploy.BackendUnhealthy)
+	asleep.Replica.Extra = true
+	plain := deploy.BackendState{Address: "192.0.2.1:80", State: deploy.BackendUnhealthy, Error: "refused"}
+	route := func(id int64, tr deploy.RouteTraffic, b ...deploy.BackendState) deploy.RouteState {
+		return deploy.RouteState{ID: id, Name: fmt.Sprintf("r%d", id), Kind: lb.KindHTTP, Backends: b, Traffic: tr}
+	}
+	short := func(sev string) []database.Alert {
+		return []database.Alert{{Kind: deploy.AlertReplicasShort, Subject: "shop/prod", Severity: sev}}
+	}
+	running := map[int64]*database.Deployment{1: {Status: database.DeploymentRunning}}
+	for name, c := range map[string]struct {
+		st     deploy.RouteState
+		latest map[int64]*database.Deployment
+		alerts []database.Alert
+		want   string
+	}{
+		"all well":              {st: route(1, traffic(1000, 49), ok, ok)},
+		"a few on a quiet one":  {st: route(1, traffic(4, 4), ok)},
+		"not measured":          {st: route(1, deploy.RouteTraffic{}, ok)},
+		"many errors":           {st: route(1, traffic(100, 5), ok), want: "warning errors r1 5% of requests fail"},
+		"most fail":             {st: route(1, traffic(10, 6), ok), want: "failed errors r1 60% of requests fail"},
+		"one of two":            {st: route(1, traffic(0, 0), ok, bad), want: "warning backend r1 1 of 2 backends failing"},
+		"all, and one item":     {st: route(2, traffic(10, 10), plain), want: "failed backend r2 its backend is failing"},
+		"an extra never counts": {st: route(1, traffic(0, 0), ok, asleep)},
+		"during a deploy":       {st: route(1, traffic(0, 0), ok, bad), latest: running},
+		"already an alert":      {st: route(1, traffic(0, 0), ok, bad), alerts: short(database.AlertWarning)},
+		"alert, but errors too": {st: route(1, traffic(10, 5), ok, bad), alerts: short(database.AlertWarning), want: "failed errors r1 50% of requests fail"},
+		"alert says it's down":  {st: route(1, traffic(10, 10), bad), alerts: short(database.AlertCritical)},
+		"another app's alert":   {st: route(2, traffic(0, 0), plain), alerts: short(database.AlertCritical), want: "failed backend r2 its backend is failing"},
+	} {
+		var got []string
+		for _, a := range routeAttention([]deploy.RouteState{c.st}, envs, c.latest, c.alerts) {
+			got = append(got, strings.Join([]string{a.Severity, a.Kind, a.Subject, a.Title}, " "))
+			if a.Link != fmt.Sprintf("#/routes/%d", c.st.ID) || a.Detail == "" {
+				t.Errorf("%s: %+v", name, a)
+			}
+		}
+		if strings.Join(got, "\n") != c.want {
+			t.Errorf("%s: got %q, want %q", name, got, c.want)
+		}
+	}
+}
+
+func TestBackendsAndShortRoutes(t *testing.T) {
+	envs := map[int64]*database.Environment{
+		1: {ID: 1, App: "shop", Name: "prod", Replicas: 3},
+		2: {ID: 2, App: "blog", Name: "prod", Replicas: 1},
+	}
+	lost := deploy.BackendState{State: deploy.BackendUnknown, Node: "n3", Replica: &deploy.BackendReplica{Ordinal: 3, State: database.ReplicaRunning, Lost: true}}
+	states := []deploy.RouteState{
+		{ID: 1, Backends: []deploy.BackendState{replica(1, deploy.BackendHealthy), replica(2, deploy.BackendUnhealthy), lost}},
+		{ID: 2, Backends: []deploy.BackendState{replica(1, deploy.BackendNotChecked)}},
+	}
+	if c := countBackends(states); *c != (DashboardBackends{Healthy: 1, Checked: 3, NotChecked: 1}) {
+		t.Errorf("%+v", c)
+	}
+	s := shortRoutes(states, envs)
+	if len(s) != 1 || s[0] != (DashboardShort{RouteID: 1, App: "shop", Env: "prod", Serving: 1, Wanted: 3}) {
+		t.Errorf("%+v", s)
+	}
+}
+
+func TestNextCertificate(t *testing.T) {
+	now := time.Date(2026, 12, 9, 12, 0, 0, 0, time.UTC)
+	day := 24 * time.Hour
+	next, missing := nextCertificate([]lb.ServedCertificate{
+		{Hostname: "a", NotBefore: now.Add(-10 * day), NotAfter: now.Add(80 * day)},
+		{Hostname: "b", NotBefore: now.Add(-80 * day), NotAfter: now.Add(10 * day)},
+		{Hostname: "c", Missing: true},
+	}, now)
+	if missing != 1 || next == nil || next.Hostname != "b" || !next.Expiring {
+		t.Errorf("%+v, %d missing", next, missing)
+	}
+	if next, _ := nextCertificate(nil, now); next != nil {
+		t.Errorf("%+v", next)
+	}
+}
+
+func TestDashboardTraffic(t *testing.T) {
+	t.Setenv("CONFIG_PATH", t.TempDir())
+	db, err := database.NewDatabaseConnection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	h := &Handler{db: db}
+	now := time.Now().UTC()
+	none, err := h.dashboardTraffic(nil, now)
+	if err != nil || len(none.Hours) != 24 || none.Total.Requests != nil || none.Hours[23].Requests != nil {
+		t.Fatalf("unmeasured: %+v %v", none, err)
+	}
+	routes := []lb.Route{}
+	counts := map[int64]lb.Traffic{}
+	var all lb.Traffic
+	for i := 1; i <= 7; i++ {
+		routes = append(routes, lb.Route{ID: int64(i), Name: fmt.Sprintf("r%d", i), Kind: lb.KindHTTP})
+		tr := lb.Traffic{Requests: uint64(i * 10), Err5xx: uint64(i)}
+		counts[int64(i)] = tr
+		all.Add(tr)
+	}
+	routes = append(routes, lb.Route{ID: 8, Name: "db", Kind: lb.KindTCP})
+	counts[8] = lb.Traffic{Connections: 9000}
+	counts[database.AllRoutes] = all
+	if err := db.AddRouteTraffic(now, counts); err != nil {
+		t.Fatal(err)
+	}
+	got, err := h.dashboardTraffic(routes, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if *got.Total.Requests != 280 || *got.Total.Err5xx != 28 || *got.Hours[23].Requests != 280 || got.Hours[22].Requests != nil {
+		t.Errorf("%+v", got)
+	}
+	if len(got.Busiest) != 5 || got.Busiest[0] != (DashboardRoute{ID: 7, Name: "r7", Requests: 70, Err5xx: 7}) {
+		t.Errorf("busiest %+v", got.Busiest)
+	}
+}
+
+// fakeGateway is a gateway whose second backend of route "nas" is down.
+type fakeGateway struct {
+	state  *lb.GatewayState
+	config []byte
+}
+
+func (g *fakeGateway) Load(_ context.Context, config []byte) error { g.config = config; return nil }
+func (g *fakeGateway) Config(context.Context) ([]byte, error)      { return g.config, nil }
+func (g *fakeGateway) State(context.Context) (*lb.GatewayState, error) {
+	if g.state == nil {
+		return nil, errors.New("connection refused")
+	}
+	return g.state, nil
+}
+func (g *fakeGateway) Ensure(context.Context) (bool, error) { return false, nil }
+func (g *fakeGateway) Inspect(context.Context) (string, string, error) {
+	return "lb:test", "running", nil
+}
+func (g *fakeGateway) Stop(context.Context) (bool, error) { return false, nil }
+
+func TestDashboardLoadBalancer(t *testing.T) {
+	t.Setenv("CONFIG_PATH", t.TempDir())
+	db, err := database.NewDatabaseConnection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+	g := &fakeGateway{}
+	h := &Handler{db: db, deployer: deploy.New(db, nil, deploy.Config{})}
+	h.SetLoadBalancer(gateway.New(db, gateway.Options{InstanceName: "gateway"}, g, g))
+	ctx := context.Background()
+
+	// Off: no card
+	d, err := h.dashboard(ctx, time.Now().UTC())
+	if err != nil || d.LoadBalancer != nil {
+		t.Fatalf("off: %+v %v", d, err)
+	}
+
+	s := lb.DefaultSettings()
+	s.Router = lb.RouterLB
+	if err := db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	r := &lb.Route{Name: "nas", Kind: lb.KindHTTP, Hostnames: []string{"nas.example.com"}, Source: lb.SourceCustom, Enabled: true, TLS: lb.TLSAuto,
+		Backends: []lb.Backend{{Address: "192.0.2.1:80"}, {Address: "192.0.2.2:80"}}}
+	r.Options.Health = &lb.Health{Path: "/up"}
+	if err := db.SaveLBRoute(r); err != nil {
+		t.Fatal(err)
+	}
+
+	// The gateway doesn't answer: its backends are unknown, not failing
+	d, err = h.dashboard(ctx, time.Now().UTC())
+	if err != nil || d.LoadBalancer == nil || d.LoadBalancer.Backends != nil || d.LoadBalancer.Short != nil || len(d.Attention) != 0 {
+		t.Fatalf("unreachable: %+v %v", d, err)
+	}
+
+	id := fmt.Sprint(r.ID)
+	g.state = &lb.GatewayState{
+		Traffic: map[string]lb.RouteCounters{id: {}},
+		Proxies: map[string][]lb.ProxyBackend{id: {{Address: "192.0.2.1:80", Healthy: true}, {Address: "192.0.2.2:80"}}},
+	}
+	// A manager of its own, since a reading is kept for a moment
+	h.SetLoadBalancer(gateway.New(db, gateway.Options{InstanceName: "gateway"}, g, g))
+	d, err = h.dashboard(ctx, time.Now().UTC())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if b := d.LoadBalancer.Backends; b == nil || *b != (DashboardBackends{Healthy: 1, Checked: 2}) || d.LoadBalancer.Mode != "live" || d.LoadBalancer.Routes != 1 {
+		t.Errorf("%+v", d.LoadBalancer)
+	}
+	if len(d.Attention) != 1 || d.Attention[0].Title != "1 of 2 backends failing" || !strings.Contains(d.Attention[0].Detail, "192.0.2.2:80") {
+		t.Errorf("%+v", d.Attention)
+	}
+}

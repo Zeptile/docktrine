@@ -223,24 +223,26 @@ type Dashboard struct {
 	Registry30  []database.Point `json:"registry_30d"`
 	RegUnused30 []database.Point `json:"registry_unused_30d"`
 	Access      DashboardAccess  `json:"access"`
+	// Left out while the load balancer is off
+	LoadBalancer *DashboardLB `json:"load_balancer,omitempty"`
 }
 
 // GetDashboard godoc
 // @Summary The admin dashboard
-// @Description Servers' usage now and over 30 days with disk projections, two weeks of deploys, backups, the audit log's last day, registry and backup storage over time, and what needs attention, worst first
+// @Description Servers' usage now and over 30 days with disk projections, two weeks of deploys, backups, the audit log's last day, registry and backup storage over time, the load balancer's state and traffic, and what needs attention, worst first
 // @Tags dashboard
 // @Produce json
 // @Success 200 {object} Dashboard
 // @Router /dashboard [get]
 func (h *Handler) GetDashboard(c *fiber.Ctx) error {
-	d, err := h.dashboard(time.Now().UTC())
+	d, err := h.dashboard(c.UserContext(), time.Now().UTC())
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.JSON(d)
 }
 
-func (h *Handler) dashboard(now time.Time) (*Dashboard, error) {
+func (h *Handler) dashboard(ctx context.Context, now time.Time) (*Dashboard, error) {
 	d := &Dashboard{At: now, Attention: []Attention{}, Servers: []DashboardServer{}, Deploys: []DashboardDeploy{}, Backups: []DashboardBackup{}}
 
 	servers, err := h.db.GetServers()
@@ -332,7 +334,12 @@ func (h *Handler) dashboard(now time.Time) (*Dashboard, error) {
 	}
 	d.Access = accessDay(events, now)
 
-	d.Attention = attention(d, envs, h.latestDeployments(envs), now)
+	latest := h.latestDeployments(envs)
+	var routes []Attention
+	if d.LoadBalancer, routes, err = h.dashboardLB(ctx, envs, latest, now); err != nil {
+		return nil, err
+	}
+	d.Attention = attention(d, envs, latest, routes, now)
 	return d, nil
 }
 
@@ -474,8 +481,9 @@ func contains(list []string, s string) bool {
 }
 
 // attention lists what needs a person, worst first: failed deploys and
-// servers out of reach or disk, then stale backups, memory and sign-ins.
-func attention(d *Dashboard, envs []database.Environment, latest map[int64]*database.Deployment, now time.Time) []Attention {
+// servers out of reach or disk, then routes (see routeAttention), then
+// stale backups, memory and sign-ins.
+func attention(d *Dashboard, envs []database.Environment, latest map[int64]*database.Deployment, routes []Attention, now time.Time) []Attention {
 	failed, warn := []Attention{}, []Attention{}
 	for _, e := range envs {
 		dep := latest[e.ID]
@@ -511,6 +519,13 @@ func attention(d *Dashboard, envs []database.Environment, latest map[int64]*data
 			}
 		case s.Usage.MemPercent() >= 95:
 			warn = append(warn, Attention{"warning", "memory", s.Name, fmt.Sprintf("memory %.0f%% used", s.Usage.MemPercent()), "", "#/nodes"})
+		}
+	}
+	for _, a := range routes {
+		if a.Severity == "failed" {
+			failed = append(failed, a)
+		} else {
+			warn = append(warn, a)
 		}
 	}
 	for _, b := range d.Backups {
