@@ -275,7 +275,6 @@ func TestValidatePolicy(t *testing.T) {
 		"with sticky client_ip":     l4(KindTCP, func(r *Route) { backup(r); r.Options.Sticky = StickyClientIP }),
 		"with backend weights":      http(func(r *Route) { backup(r); r.Backends[0].Weight = 2 }),
 		"a udp route has no backup": l4(KindUDP, backup),
-		"random_two on a tcp route": l4(KindTCP, func(r *Route) { backup(r); r.Options.Balance = BalanceRandomTwo }),
 	} {
 		bad[want] = r
 	}
@@ -288,6 +287,37 @@ func TestValidatePolicy(t *testing.T) {
 		err := Validate(&r)
 		if err == nil || !strings.Contains(err.Error(), want) {
 			t.Errorf("%s: got %v", want, err)
+		}
+	}
+}
+
+// random_two on TCP and UDP is Docktrine's own policy: caddy-l4's
+// random_choose can end the gateway. An image without it gets least_conn.
+func TestL4RandomTwo(t *testing.T) {
+	for _, kind := range []string{KindTCP, KindUDP} {
+		r := l4Route(1, "two", kind, 5432, "db1:5432")
+		r.Backends = []Backend{{Address: "db1:5432"}, {Address: "db2:5432"}}
+		r.Options.Balance = BalanceRandomTwo
+		if kind == KindTCP {
+			r.Backends = append(r.Backends, Backend{Address: "db3:5432", Backup: true})
+			r.Options.Health = &Health{}
+		}
+		if err := Validate(&r); err != nil {
+			t.Fatalf("%s: %v", kind, err)
+		}
+		for tiers, want := range map[bool]string{true: L4RandomChoosePolicy, false: "least_conn"} {
+			proxy := obj{}
+			l4Balancing(proxy, &r, false, tiers)
+			sel := proxy["load_balancing"].(obj)["selection"]
+			if sel.(obj)["policy"] == TiersPolicy {
+				sel = sel.(obj)["inner"]
+			}
+			if got := sel.(obj)["policy"]; got != want {
+				t.Errorf("%s, tiers %v: %v, want %s", kind, tiers, got, want)
+			}
+			if out, _ := json.Marshal(proxy); strings.Contains(string(out), `"random_choose"`) {
+				t.Errorf("%s, tiers %v: caddy-l4's random_choose in %s", kind, tiers, out)
+			}
 		}
 	}
 }

@@ -41,7 +41,6 @@ export function backupProblem(r: Pick<LBRoute, "kind" | "backends" | "options">)
   if (both) return `${both.address} is both a main backend and a backup: keep one.`;
   const { balance, sticky } = r.options;
   if (balance === "first") return `Backups don't go with the policy ${balanceLabel.first}, which already fails over in the order of the list. Use one or the other.`;
-  if (balance === "random_two" && r.kind === "tcp") return `On a TCP route, backups don't go with the policy ${balanceLabel.random_two}. Use ${balanceLabel.round_robin} or ${balanceLabel.least_conn}.`;
   if (sticky && sticky !== "off") return "Backups don't go with sticky sessions. Turn those off, or have no backups.";
   if (r.backends.some((b) => (b.weight ?? 1) > 1)) return "Backups don't go with weights. Set every weight to 1, or have no backups.";
   return "";
