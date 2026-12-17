@@ -79,6 +79,7 @@ Commands use `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` (or `--api-url`,
 | `routes rm <id\|name>` | Delete a custom or imported route. Asks first; `-y` doesn't. `--dry-run`. |
 | `routes test <url>` | Which route a URL would hit, and why. `-X` sets the method. |
 | `routes import` | What NPM's proxy hosts would become; `--apply` creates the imported routes, switched off. |
+| `routes balance <app/env>` | An app route's load balancing: what applies and what `docktrine.yaml` says. `--balance`, `--sticky`, `--max-requests`, `--retry-methods`, `--retry-duration`, `--health-interval`, `--health-timeout`, `--health-fall`, `--health-rise`, `--health-status`, `--drain` change it without a deploy, `--reset key` (or `all`) puts the file's back, `--dry-run`. Kept until the next deploy; prints the yaml that keeps it. Needs deploy on the environment. See [Routes](routes.md#changing-an-apps-balancing-without-a-deploy). |
 | `routes move <hostname> lb\|npm` | Move a hostname between NPM and the load balancer during the migration. `--dry-run`. |
 | `routes certs` | Which certificate each hostname gets (issuer, expiry, or none yet) and the uploaded ones; `--check` checks now. `routes certs add --name --cert --key` uploads one, `routes certs rm <id>` deletes it. See [Routes](routes.md#certificates). |
 | `alerts` | What's wrong right now (certificates near expiry or missing, the load balancer unreachable or refusing its config, routes waiting to load), most severe first; `--resolved` adds the ones resolved lately. |

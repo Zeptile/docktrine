@@ -287,6 +287,11 @@ func (d *Deployer) setEnabled(m *Move, r lb.Route, enabled bool) (func() error, 
 	}, nil
 }
 
+// EnvironmentByID is the environment with that ID.
+func (d *Deployer) EnvironmentByID(id int64) (*database.Environment, error) {
+	return d.environmentByID(id)
+}
+
 func (d *Deployer) environmentByID(id int64) (*database.Environment, error) {
 	envs, err := d.db.ListEnvironments()
 	if err != nil {

@@ -36,10 +36,22 @@ type Environment struct {
 	// The nodes whoever deployed last could deploy to: where Docktrine may
 	// replace a lost replica by itself
 	Candidates []string `json:"-"`
+	// Load balancing settings changed since its docktrine.yaml was last
+	// deployed, on top of what that says; nil when there are none
+	Balancing *BalancingChange `json:"balancing,omitempty"`
 	// Where they run, filled by WithReplicas
 	ReplicaList []Replica `json:"replica_list,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
 	UpdatedAt   time.Time `json:"updated_at"`
+}
+
+// BalancingChange is load balancing settings someone changed without a
+// deploy. The next deploy from docktrine.yaml drops it.
+type BalancingChange struct {
+	// Only what differs from the deployment
+	Settings manifest.Balancing `json:"settings"`
+	By       string             `json:"by,omitempty"`
+	At       time.Time          `json:"at"`
 }
 
 // Adoption records what an environment took over in place instead of
@@ -83,15 +95,15 @@ type Deployment struct {
 
 const environmentColumns = `e.id, a.name, e.name, e.server, e.is_preview, COALESCE(e.branch, ''),
 	e.expires_at, e.current_deployment_id, COALESCE(e.adoption, ''), e.replicas,
-	COALESCE(e.placement, ''), COALESCE(e.candidates, ''), e.created_at, e.updated_at`
+	COALESCE(e.placement, ''), COALESCE(e.candidates, ''), COALESCE(e.balancing, ''), e.created_at, e.updated_at`
 
 func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) {
 	var e Environment
 	var expires sql.NullTime
 	var current sql.NullInt64
-	var adoption, placement, candidates string
+	var adoption, placement, candidates, balancing string
 	err := row.Scan(&e.ID, &e.App, &e.Name, &e.Server, &e.IsPreview, &e.Branch,
-		&expires, &current, &adoption, &e.Replicas, &placement, &candidates, &e.CreatedAt, &e.UpdatedAt)
+		&expires, &current, &adoption, &e.Replicas, &placement, &candidates, &balancing, &e.CreatedAt, &e.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -108,6 +120,11 @@ func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) 
 	if candidates != "" {
 		if err := json.Unmarshal([]byte(candidates), &e.Candidates); err != nil {
 			return nil, fmt.Errorf("environment %s/%s: reading its candidates: %w", e.App, e.Name, err)
+		}
+	}
+	if balancing != "" {
+		if err := json.Unmarshal([]byte(balancing), &e.Balancing); err != nil {
+			return nil, fmt.Errorf("environment %s/%s: reading its load balancing: %w", e.App, e.Name, err)
 		}
 	}
 	if expires.Valid {
@@ -399,6 +416,32 @@ func (db *DB) SetDeploymentStatus(id int64, status, message string) error {
 // SetCurrentDeployment records what the environment runs, and that its
 // replica on the environment's node runs it.
 func (db *DB) SetCurrentDeployment(envID, deploymentID int64) error {
+	return db.setCurrentDeployment(envID, deploymentID, false)
+}
+
+// SetDeployedFile is SetCurrentDeployment for a deploy from docktrine.yaml:
+// load balancing changed since the last one goes back to what it says, in
+// the same transaction.
+func (db *DB) SetDeployedFile(envID, deploymentID int64) error {
+	return db.setCurrentDeployment(envID, deploymentID, true)
+}
+
+// SetBalancing saves an environment's changed load balancing settings; nil
+// drops them.
+func (db *DB) SetBalancing(envID int64, c *BalancingChange) error {
+	var v any
+	if c != nil {
+		data, err := json.Marshal(c)
+		if err != nil {
+			return err
+		}
+		v = string(data)
+	}
+	_, err := db.Exec(`UPDATE environments SET balancing = ? WHERE id = ?`, v, envID)
+	return err
+}
+
+func (db *DB) setCurrentDeployment(envID, deploymentID int64, file bool) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -414,6 +457,11 @@ func (db *DB) SetCurrentDeployment(envID, deploymentID int64) error {
 		WHERE environment_id = ? AND server = (SELECT server FROM environments WHERE id = ?)`,
 		deploymentID, ReplicaRunning, envID, envID); err != nil {
 		return err
+	}
+	if file {
+		if _, err := tx.Exec(`UPDATE environments SET balancing = NULL WHERE id = ?`, envID); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

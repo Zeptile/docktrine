@@ -26,6 +26,8 @@ type HTTPOptions struct {
 	// off (default), cookie or client_ip
 	Sticky  string   `yaml:"sticky,omitempty" json:"sticky,omitempty"`
 	Retries *Retries `yaml:"retries,omitempty" json:"retries,omitempty"`
+	// Most requests in flight to each replica; 0 is no limit
+	MaxRequests int `yaml:"max_requests,omitempty" json:"max_requests,omitempty"`
 }
 
 // RouteSpec is a TCP or UDP port on the gateway that goes to one of the

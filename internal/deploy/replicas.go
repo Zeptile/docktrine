@@ -350,7 +350,7 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 		restoreRows()
 		return "", err
 	}
-	routes, err := router.Routes(ctx, routing{env: env, spec: spec, server: nodes[0], deploymentID: dep.ID, log: log, l4: l4, servers: nodes})
+	routes, err := router.Routes(ctx, routing{env: env, spec: spec, server: nodes[0], deploymentID: dep.ID, log: log, l4: l4, servers: nodes, file: opts.fromFile})
 	if err != nil {
 		restoreRows()
 		return "", err
@@ -431,7 +431,7 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	if err := d.db.SetEnvironmentServer(env.ID); err != nil {
 		return "", err
 	}
-	if err := d.db.SetCurrentDeployment(env.ID, dep.ID); err != nil {
+	if err := d.setCurrent(env.ID, dep.ID, opts.fromFile); err != nil {
 		return "", err
 	}
 	run.sync(ctx)
@@ -682,7 +682,11 @@ func (r *replicaRun) drain(ctx context.Context, p Placed) {
 		return
 	}
 	wait := defaultDrain
-	if v := r.dep.Spec.Drain; v != "" {
+	spec := r.dep.Spec
+	if !r.opts.fromFile {
+		spec = r.d.balancedSpec(spec)
+	}
+	if v := spec.Drain; v != "" {
 		if d, err := time.ParseDuration(v); err == nil {
 			wait = d
 		}
