@@ -36,6 +36,26 @@ checked with a dry run before they're saved.
 People without `routes.manage` see their apps' routes only, without the
 tabs, and can change an app's balancing where they may deploy.
 
+### Where requests go
+
+A diagram on top of the list draws the gateway, the routes and the nodes
+behind them. It follows the search and the filters. Only 8 routes get a box
+of their own (6 on a phone): broken ones first, then the busiest; the rest
+share one. Point at a route or a node to see its path, click a route to open
+it, or a node to see what it serves. It can be folded away, and stays so in
+that browser.
+
+A route's own page draws its path from the visitor to each backend, by node:
+
+- **Thickness** is the share of the traffic, **moving dots** are measured
+  traffic. With none, or when it isn't measured, they stand still; with your
+  system's "reduce motion" they never move.
+- **Dashed** gets nothing new now: failing, lost, asleep, draining, or
+  standing by with `balance: first`. The icon and the word say which.
+- Shares cover the last 5 minutes, among the backends that take traffic now.
+  One that stops getting traffic drops to 0% at the next reading; one that
+  comes back climbs to its full share over 5 minutes.
+
 ## Kinds of route
 
 - **App routes** (`generated`) come from deploys: an environment's

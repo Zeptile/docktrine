@@ -56,12 +56,16 @@
   }
 
   // Health and traffic now, every 5 s while the tab is in view
+  let missed = 0;
   async function poll() {
     if (document.hidden) return;
     try {
       live = await api.routes.state();
+      missed = 0;
     } catch {
-      // The list still works without it; health reads "unknown"
+      // The list still works without it. One missed answer is nothing, but
+      // old health mustn't pass for live: after three it reads "unknown"
+      if (++missed >= 3) live = null;
     }
   }
 
