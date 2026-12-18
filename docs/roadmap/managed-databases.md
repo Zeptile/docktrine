@@ -1,4 +1,4 @@
-# Milestone 2: Managed databases
+# Milestone 3: Managed databases
 
 **Status:** planned · **Depends on:** [load balancer](load-balancer.md)
 
@@ -32,8 +32,9 @@ configuration, users and monitoring. Think AWS RDS, on your own hardware.
   safe.
 - **Snapshots.** Scheduled and on-demand, without stopping the database
   (`pg_basebackup`, `pg_dump`, WAL archiving for point-in-time restore).
-  Keep them on the node, on another node, or on S3-compatible storage
-  (milestone 3 later).
+  Keep them on the node, on another node, or on any S3-compatible
+  storage, Docktrine's own [blob storage](blob-storage.md) included once
+  it exists. Databases don't wait for it.
 - **Restores.** Into the same database, or into a new one to test or to
   clone production into a preview environment.
 - **Hostnames.** A stable name per database and one for its replicas

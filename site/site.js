@@ -33,7 +33,8 @@ const DOCS = [
   ]},
   { group: "Roadmap", items: [
     { slug: "roadmap", path: "docs/roadmap.md", title: "What's next", blurb: "The next milestones and why in that order" },
-    { slug: "load-balancer", path: "docs/roadmap/load-balancer.md", title: "Load balancer (built)", blurb: "Why it exists and the decisions behind it" },
+    { slug: "load-balancer", path: "docs/roadmap/load-balancer.md", title: "Load balancer (shipped)", blurb: "Why it exists and the decisions behind it" },
+    { slug: "waf", path: "docs/roadmap/waf.md", title: "Web application firewall", blurb: "Blocked attacks, CVE patches and an event log" },
     { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases", blurb: "Replicas, snapshots and hostnames, like RDS" },
     { slug: "blob-storage", path: "docs/roadmap/blob-storage.md", title: "Blob storage", blurb: "Object storage spread across your nodes" },
     { slug: "static-hosting", path: "docs/roadmap/static-hosting.md", title: "Static hosting and CDN", blurb: "Sites served from blob storage, like CloudFront" },
@@ -361,7 +362,7 @@ function renderHome() {
       <p>Docktrine runs on a gateway and reaches each node over SSH, optionally through its own WireGuard network. Its load balancer sends each hostname to the right node, where one ingress routes it to the app, so adding an app never needs a new tunnel or port. <a href="#/docs/operations/how-deploys-work">How deploys work</a></p>
     </div>
     <div class="arch">
-      <img class="theme-img-light" src="docs/assets/architecture.svg" alt="The CLI pushes images to a registry and calls the Docktrine server on the gateway. Docktrine deploys to each node over SSH, and its load balancer forwards visitors to the node's Traefik ingress.">
+      <img class="theme-img-light" src="docs/assets/architecture.svg" alt="The CLI deploys to the gateway, which runs Docktrine, its load balancer and a WireGuard hub. Nodes dial out to the hub from anywhere; Docktrine deploys to them over SSH through the tunnel, and the load balancer forwards visitors to their replicas.">
       <img class="theme-img-dark" src="docs/assets/architecture-dark.svg" alt="">
     </div>
   </section>
@@ -373,7 +374,7 @@ function renderHome() {
       <p>Traffic, data, files, sites and background work, each managed the way apps already are, from the UI, the CLI and the API. The <a href="#/docs/load-balancer">load balancer</a> is built. Next up: <a href="#/docs/managed-databases">managed databases</a>, <a href="#/docs/blob-storage">blob storage</a>, <a href="#/docs/static-hosting">static hosting</a> and a <a href="#/docs/compute-queue">compute queue</a>, each leaning on the ones before it.</p>
     </div>
     <div class="arch">
-      <img class="theme-img-light" src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a load balancer (built), then managed databases, blob storage, static hosting and a compute queue" loading="lazy">
+      <img class="theme-img-light" src="docs/assets/roadmap.svg" alt="Roadmap: shipped today and the load balancer, then a web application firewall (next), managed databases, blob storage, static hosting and a compute queue" loading="lazy">
       <img class="theme-img-dark" src="docs/assets/roadmap-dark.svg" alt="" loading="lazy">
     </div>
   </section>
