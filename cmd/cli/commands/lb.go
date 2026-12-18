@@ -239,7 +239,11 @@ func printLBPorts(st *gateway.Status) {
 		if p.HeldBy != "" {
 			note = "bound on " + p.HeldBy + "; " + note
 		}
-		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", p.Port, p.State, strings.Join(p.Routes, ", "), note)
+		port := p.Port
+		if p.Private {
+			port += " (private)"
+		}
+		fmt.Fprintf(w, "  %s\t%s\t%s\t%s\n", port, p.State, strings.Join(p.Routes, ", "), note)
 	}
 	w.Flush()
 }

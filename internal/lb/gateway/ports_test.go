@@ -14,7 +14,9 @@ import (
 // fakeFirewall is the gateway's agent: it records the ports it's asked to
 // open, and reports what's bound on the host.
 type fakeFirewall struct {
-	sets      [][]string
+	sets [][]string
+	// The private ones of each set
+	privates  [][]string
 	reports   int
 	open      []wgnet.Port
 	listening []wgnet.Listener
@@ -23,11 +25,15 @@ type fakeFirewall struct {
 }
 
 func (f *fakeFirewall) SetPorts(_ context.Context, ports []wgnet.Port) (*wgnet.PortsReport, error) {
-	var keys []string
+	var keys, private []string
 	for _, p := range ports {
 		keys = append(keys, p.String())
+		if p.Private {
+			private = append(private, p.String())
+		}
 	}
 	f.sets = append(f.sets, keys)
+	f.privates = append(f.privates, private)
 	f.open = ports
 	if len(ports) == 0 {
 		return nil, nil
@@ -260,5 +266,90 @@ func TestAddressInUseRetry(t *testing.T) {
 	// The next loop doesn't try the refused config again
 	if err := m.Reconcile(ctx, CauseReconcile); err != nil || len(history(t, m)) != 2 {
 		t.Errorf("reconcile: %v, %d versions", err, len(history(t, m)))
+	}
+}
+
+func TestPrivatePortsOnTheNetworkOnly(t *testing.T) {
+	m, db, admin, _ := setup(t)
+	fw := &fakeFirewall{}
+	m.SetFirewall(fw)
+	turnOn(t, db)
+	if err := db.CreateNetwork(&wgnet.Network{Endpoint: "wg.example.com", Enabled: true}, []byte("key")); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	r := &lb.Route{Name: "db", Kind: lb.KindTCP, ListenPort: 5432, Backends: []lb.Backend{{Address: "10.88.0.18:40000"}},
+		Source: lb.SourceCustom, Enabled: true, Options: lb.Options{Private: true}}
+	if err := lb.Validate(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SaveLBRoute(r); err != nil {
+		t.Fatal(err)
+	}
+	addL4(t, db, "web", lb.KindTCP, 7000)
+	lastPrivate := func() string { return strings.Join(fw.privates[len(fw.privates)-1], " ") }
+
+	if err := m.Reconcile(ctx, "route:1"); err != nil {
+		t.Fatal(err)
+	}
+	if fw.last() != "tcp/5432 tcp/7000" || lastPrivate() != "tcp/5432" {
+		t.Fatalf("sets %v, private %v", fw.sets, fw.privates)
+	}
+	if p, _ := lb.ConfigPrivatePorts(admin.running); strings.Join(p, " ") != "tcp/5432" {
+		t.Fatalf("running private ports %v", p)
+	}
+	st, err := m.Status(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(st.Ports) != 2 || st.Ports[0].Port != "tcp/5432" || !st.Ports[0].Private || st.Ports[0].State != PortOpen || st.Ports[1].Private {
+		t.Fatalf("status ports %+v", st.Ports)
+	}
+
+	// Going public: open to everyone before the config that wants it
+	// loads (nothing is cut), and it stays public
+	r.Options.Private = false
+	if err := db.SaveLBRoute(r); err != nil {
+		t.Fatal(err)
+	}
+	fw.sets, fw.privates = nil, nil
+	if err := m.Reconcile(ctx, "route:1"); err != nil {
+		t.Fatal(err)
+	}
+	for i, p := range fw.privates {
+		if len(p) != 0 {
+			t.Errorf("set %d kept %v private while going public", i, p)
+		}
+	}
+
+	// Going private again: public while the public config still runs,
+	// closed to the internet once the private one does
+	r.Options.Private = true
+	if err := db.SaveLBRoute(r); err != nil {
+		t.Fatal(err)
+	}
+	fw.sets, fw.privates = nil, nil
+	if err := m.Reconcile(ctx, "route:1"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fw.privates) != 2 || len(fw.privates[0]) != 0 || lastPrivate() != "tcp/5432" {
+		t.Errorf("going private: private %v", fw.privates)
+	}
+
+	// The network off: nothing could reach it, so it isn't loaded or open
+	n, _ := db.GetNetwork()
+	n.Enabled = false
+	if err := db.UpdateNetwork(n); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reconcile(ctx, CauseReconcile); err != nil {
+		t.Fatal(err)
+	}
+	if fw.last() != "tcp/7000" {
+		t.Errorf("network off: open %v", fw.last())
+	}
+	st, _ = m.Status(ctx)
+	if len(st.Ports) != 2 || st.Ports[0].State != PortNotLoaded || !st.Ports[0].Private {
+		t.Errorf("network off: status %+v", st.Ports)
 	}
 }

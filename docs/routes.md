@@ -258,7 +258,8 @@ the load balancer, and UDP 443 (HTTP/3) and the WireGuard port. TCP 443 is
 only for routes chosen by SNI (TLS below), next to the HTTP routes.
 
 **The gateway's firewall.** Docktrine opens a route's port in the gateway's
-own firewall when the route is loaded, and closes it when the route goes:
+own firewall when the route is loaded (a [private route](#private-routes)'s
+from the WireGuard network only), and closes it when the route goes:
 in its own iptables chain (`DOCKTRINE-LB-INPUT`, with ufw or no firewall),
 or as a runtime port in firewalld (never a permanent one). Rules Docktrine
 didn't add are left alone, and a rule removed by hand is back within 30
@@ -318,6 +319,39 @@ the firewall (it doesn't come from outside): try from another machine,
 port opens, no firewall rule is added, and the `docktrine-wg` agent doesn't
 start (unless the private network is on). Deleting the last route closes
 its port and stops the agent again.
+
+### Private routes
+
+A private TCP or UDP route listens only on the [private network](network.md):
+its gateway port stays closed to the internet, and nodes reach it at the
+gateway's address on the network (`10.88.0.1` by default). It's how an app
+on one node uses a database or another service on another, since nodes
+can't reach each other directly.
+
+```sh
+docktrine routes add --tcp 5432 --to 10.88.0.18:5432 --private
+```
+
+An app's own port takes `options: { private: true }` on its route in
+`docktrine.yaml` ([TCP and UDP routes](manifest.md#tcp-and-udp-routes)); its
+clients on other nodes then connect to `10.88.0.1:5432`.
+
+- **The network must be on.** While it's off, a private route isn't loaded.
+- **The gateway's firewall** lets the port in from `wg0` only and drops it
+  from everywhere else, IPv6 included, so it stays closed even on a gateway
+  with no firewall of its own. With firewalld it opens in `wg0`'s zone, so
+  put `wg0` in a zone of its own (`firewall-cmd --permanent --zone=trusted
+  --add-interface=wg0 && firewall-cmd --reload`; the network's own rules
+  still decide what nodes reach). In the default zone it isn't opened, and
+  `docktrine lb status` says why. A cloud provider's firewall needs nothing:
+  the traffic arrives through the WireGuard port.
+- **The load balancer** also answers only connections from the network's
+  range, or from the route's allow list, which must be inside it, and for
+  TCP only those to the gateway's address on it. So even a gateway agent
+  older than private routes, which opens the port to everyone, lets no one
+  else through.
+- **Not on 443**, and a private route can't share its port with a public one.
+- `docktrine lb status` and the Routes page mark the port private.
 
 ### Moving a published port to the gateway
 

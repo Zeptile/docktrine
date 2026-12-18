@@ -231,6 +231,9 @@ func portConflict(r, o Route) error {
 		return nil
 	}
 	port := fmt.Sprintf("port %d/%s", r.ListenPort, r.Kind)
+	if r.Options.Private != o.Options.Private {
+		return &ConflictError{Hostname: port, Other: o, Reason: "another route has the port, and a private route can't share one with a public route"}
+	}
 	if !r.UsesSNI() || !o.UsesSNI() {
 		return &ConflictError{Hostname: port, Other: o, Reason: "another route has the port; only tcp routes chosen by SNI can share one"}
 	}

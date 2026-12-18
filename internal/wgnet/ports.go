@@ -12,6 +12,9 @@ type Port struct {
 	// tcp or udp
 	Protocol string `json:"protocol"`
 	Port     int    `json:"port"`
+	// Only on the WireGuard network: let in from wg0 and dropped from
+	// everywhere else, so it never opens to the internet (private routes)
+	Private bool `json:"private,omitempty"`
 }
 
 func (p Port) String() string { return p.Protocol + "/" + strconv.Itoa(p.Port) }
@@ -44,9 +47,22 @@ func SortPorts(ports []Port) []Port {
 		if c := strings.Compare(a.Protocol, b.Protocol); c != 0 {
 			return c
 		}
-		return a.Port - b.Port
+		if a.Port != b.Port {
+			return a.Port - b.Port
+		}
+		// Public first, so it's the one kept below
+		return boolOrder(a.Private) - boolOrder(b.Private)
 	})
-	return slices.Compact(out)
+	// A port both public and private (a route changing, while the old
+	// config and the new one are both open) is public until it settles
+	return slices.CompactFunc(out, func(a, b Port) bool { return a.Protocol == b.Protocol && a.Port == b.Port })
+}
+
+func boolOrder(b bool) int {
+	if b {
+		return 1
+	}
+	return 0
 }
 
 // Firewall managers the agent reports on the gateway.

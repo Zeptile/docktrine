@@ -204,6 +204,7 @@ func routeOptions(o manifest.RouteOptions) (lb.Options, error) {
 		AllowIPs:      o.Allow,
 		DenyIPs:       o.Deny,
 		ProxyProtocol: o.ProxyProtocol,
+		Private:       o.Private,
 	}
 	if o.IdleTimeout != "" {
 		d, err := time.ParseDuration(o.IdleTimeout)
@@ -236,6 +237,9 @@ func (d *Deployer) checkAppRoutes(ctx context.Context, env *database.Environment
 		}
 		if err := reserved.CheckListenPort(*r, settings); err != nil {
 			return fmt.Errorf("routes: %w", err)
+		}
+		if err := d.checkPrivate(*r); err != nil {
+			return fmt.Errorf("%s: %w", where, err)
 		}
 		if err := lb.ValidateTLS(*r, certs, settings); err != nil {
 			return fmt.Errorf("%s: %w", where, err)

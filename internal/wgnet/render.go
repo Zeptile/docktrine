@@ -83,7 +83,7 @@ type Chain struct {
 }
 
 // gatewayPorts are the load balancer's http ports: HTTP, HTTPS and HTTP/3.
-var gatewayPorts = []Port{{"tcp", 80}, {"tcp", 443}, {"udp", 443}}
+var gatewayPorts = []Port{{Protocol: "tcp", Port: 80}, {Protocol: "tcp", Port: 443}, {Protocol: "udp", Port: 443}}
 
 // ServeToNodes gives the gateway's config its firewall towards the nodes:
 // what they can open on the gateway over the tunnel is the load balancer's

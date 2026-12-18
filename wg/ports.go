@@ -78,11 +78,24 @@ func (a *Agent) detectFirewall() string {
 	return wgnet.FirewallIPTables
 }
 
-// lbChain is ChainLBInput holding ports.
-func lbChain(ports []wgnet.Port) wgnet.Chain {
+// lbChain is ChainLBInput holding ports, for iptables or (v6) ip6tables.
+// A private port is let in from the WireGuard interface only and dropped
+// from everywhere else, so it stays closed to the internet even on a host
+// with no firewall of its own; the network is IPv4, so ip6tables drops it.
+func lbChain(ports []wgnet.Port, v6 bool) wgnet.Chain {
 	ch := wgnet.Chain{Name: wgnet.ChainLBInput, From: "INPUT", Jump: []string{}, Rules: [][]string{}}
 	for _, p := range ports {
-		ch.Rules = append(ch.Rules, []string{"-p", p.Protocol, "--dport", strconv.Itoa(p.Port), "-j", "ACCEPT"})
+		match := []string{"-p", p.Protocol, "--dport", strconv.Itoa(p.Port)}
+		switch {
+		case !p.Private:
+			ch.Rules = append(ch.Rules, append(match, "-j", "ACCEPT"))
+		case v6:
+			ch.Rules = append(ch.Rules, append(match, "-j", "DROP"))
+		default:
+			ch.Rules = append(ch.Rules,
+				append([]string{"-i", wgnet.Interface}, append(slices.Clone(match), "-j", "ACCEPT")...),
+				append(match, "-j", "DROP"))
+		}
 	}
 	return ch
 }
@@ -105,9 +118,8 @@ func (a *Agent) syncPorts(ports []wgnet.Port) (changed []string, err error) {
 		removed, e := a.removeLBChains()
 		return append(changed, removed...), errors.Join(err, e)
 	}
-	ch := lbChain(ports)
 	for _, bin := range []string{a.IPTables, a.ip6tables()} {
-		done, e := a.syncChain(bin, ch)
+		done, e := a.syncChain(bin, lbChain(ports, bin != a.IPTables))
 		if e != nil {
 			if bin != a.IPTables && !a.hasIPv6(bin) {
 				// A host without IPv6: Caddy listens on IPv4 alone
@@ -211,7 +223,9 @@ func (a *Agent) saveFirewalldEntries(entries []firewalldEntry) error {
 
 // syncFirewalld adds ports to firewalld's default zone (runtime only, never
 // --permanent) and removes the ones it added before that aren't wanted any
-// more. A port firewalld had open already is the user's: left alone.
+// more. A port firewalld had open already is the user's: left alone. A
+// private port goes in the WireGuard interface's zone instead (see
+// privateZone).
 func (a *Agent) syncFirewalld(ports []wgnet.Port) ([]string, error) {
 	entries, err := a.firewalldEntries()
 	if err != nil {
@@ -236,6 +250,19 @@ func (a *Agent) syncFirewalld(ports []wgnet.Port) ([]string, error) {
 	keep := []firewalldEntry{}
 	ours := func(e firewalldEntry) bool { return slices.Contains(entries, e) }
 	for _, p := range ports {
+		zone := zone
+		if p.Private {
+			z, err := a.privateZone(zone)
+			if err != nil {
+				errs = errors.Join(errs, fmt.Errorf("%s: %w", p, err))
+				continue
+			}
+			if z == "" {
+				// wg0 is trusted: it's open from there already
+				continue
+			}
+			zone = z
+		}
 		e := firewalldEntry{Zone: zone, Port: p}
 		out, err := a.dbus("zone.queryPort", "string:"+zone, "string:"+strconv.Itoa(p.Port), "string:"+p.Protocol)
 		if err != nil {
@@ -273,6 +300,26 @@ func (a *Agent) syncFirewalld(ports []wgnet.Port) ([]string, error) {
 		changed = append(changed, "firewalld: removed "+e.Zone+" "+e.Port.String())
 	}
 	return changed, errors.Join(errs, a.saveFirewalldEntries(keep))
+}
+
+// privateZone is the firewalld zone a private port opens in: the
+// WireGuard interface's, "" when that zone is trusted (everything from it
+// is let in already). An interface in no zone is in the default one, which
+// a private port can't open in: it would be open to the internet too.
+func (a *Agent) privateZone(defaultZone string) (string, error) {
+	out, err := a.dbus("zone.getZoneOfInterface", "string:"+wgnet.Interface)
+	if err != nil {
+		return "", err
+	}
+	zone := dbusValue(out)
+	switch zone {
+	case "trusted":
+		return "", nil
+	case "", defaultZone:
+		return "", fmt.Errorf("%s is in firewalld's default zone (%s), where opening a private port would open it to the internet too: put %s in a zone of its own, e.g. firewall-cmd --permanent --zone=trusted --add-interface=%s && firewall-cmd --reload",
+			wgnet.Interface, defaultZone, wgnet.Interface, wgnet.Interface)
+	}
+	return zone, nil
 }
 
 // recordPortsError keeps what the last apply said about the ports.
@@ -313,6 +360,20 @@ func (a *Agent) Ports() (*wgnet.PortsReport, error) {
 		}
 		for _, p := range ports {
 			st := wgnet.PortState{Port: p}
+			zone := zone
+			if p.Private && zone != "" {
+				z, err := a.privateZone(zone)
+				if err != nil {
+					r.Ports = append(r.Ports, st)
+					continue
+				}
+				if z == "" {
+					st.Open = true
+					r.Ports = append(r.Ports, st)
+					continue
+				}
+				zone = z
+			}
 			if zone != "" {
 				out, err := a.dbus("zone.queryPort", "string:"+zone, "string:"+strconv.Itoa(p.Port), "string:"+p.Protocol)
 				st.Open = err == nil && dbusValue(out) == "true"
@@ -322,7 +383,7 @@ func (a *Agent) Ports() (*wgnet.PortsReport, error) {
 		}
 	} else {
 		for _, p := range ports {
-			rule := lbChain([]wgnet.Port{p}).Rules[0]
+			rule := lbChain([]wgnet.Port{p}, false).Rules[0]
 			_, err := a.iptWith(a.IPTables, append([]string{"-C", wgnet.ChainLBInput}, rule...)...)
 			open := err == nil
 			if open {

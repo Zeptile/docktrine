@@ -3,6 +3,7 @@ package wgnet
 import (
 	"errors"
 	"net/netip"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -137,5 +138,19 @@ func TestHandshakeStatus(t *testing.T) {
 		if got := HandshakeStatus(tc.current, tc.last, tc.intermittent, now); got != tc.want {
 			t.Errorf("%+v: got %s, want %s", tc, got, tc.want)
 		}
+	}
+}
+
+func TestSortPortsPublicWins(t *testing.T) {
+	got := SortPorts([]Port{
+		{Protocol: "tcp", Port: 5432, Private: true},
+		{Protocol: "udp", Port: 53},
+		{Protocol: "tcp", Port: 5432},
+		{Protocol: "tcp", Port: 6379, Private: true},
+		{Protocol: "tcp", Port: 6379, Private: true},
+	})
+	want := []Port{{Protocol: "tcp", Port: 5432}, {Protocol: "tcp", Port: 6379, Private: true}, {Protocol: "udp", Port: 53}}
+	if !slices.Equal(got, want) {
+		t.Errorf("got %+v", got)
 	}
 }

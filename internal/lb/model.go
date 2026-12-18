@@ -144,6 +144,13 @@ type Options struct {
 
 	// The rest are for tcp and udp routes only.
 
+	// Listens only on the WireGuard network: the gateway's port isn't
+	// opened to the internet, and only members of the network (nodes'
+	// containers, at the gateway's private address) can connect, within
+	// AllowIPs if it's set. Needs the network on; a private route isn't
+	// loaded while it's off.
+	Private bool `json:"private,omitempty"`
+
 	// Sends the visitor's address to the backends: off (or empty), v1
 	// (tcp only) or v2
 	ProxyProtocol string `json:"proxy_protocol,omitempty"`
@@ -344,6 +351,9 @@ type Settings struct {
 	// Not stored: the gateway's image can use backup backends
 	// (TiersPolicy). Without it, routes render with their main ones only
 	Tiers bool `json:"-"`
+	// Not stored: the WireGuard network's CIDR while it's on, which
+	// private routes are limited to; empty leaves them out of the render
+	Network string `json:"-"`
 }
 
 // DefaultSettings are what a new install starts with: deploys stay on NPM
