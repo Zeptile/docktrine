@@ -58,3 +58,39 @@ func TestRecordAuditUnderConcurrentWrites(t *testing.T) {
 		t.Fatalf("chain ok=%v checked=%d, want ok with at least %d entries", v.OK, v.Checked, n)
 	}
 }
+
+// A struct in Detail is stored with its fields in declaration order. Reading
+// it back gives a map, whose keys encode sorted: the chain must still verify.
+func TestVerifyAuditWithStructDetail(t *testing.T) {
+	db, _ := openTestDB(t)
+
+	type settings struct {
+		Router string `json:"router"`
+		Email  string `json:"acme_email"`
+		Ports  string `json:"app_ports"`
+	}
+	s := settings{Router: "npm", Email: "a@example.com"}
+	for i := 0; i < 3; i++ {
+		e := &AuditEvent{Actor: "t", Action: "lb.settings", Outcome: AuditOK,
+			Detail: map[string]any{"before": s, "after": s, "n": i}}
+		if err := db.RecordAudit(e); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	v, err := db.VerifyAudit()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !v.OK || v.Checked != 3 {
+		t.Fatalf("chain ok=%v checked=%d reason=%q, want ok with 3 entries", v.OK, v.Checked, v.Reason)
+	}
+
+	// Editing the stored detail must still be caught
+	if _, err := db.Exec(`UPDATE audit_events SET detail = REPLACE(detail, 'npm', 'caddy') WHERE id = 2`); err != nil {
+		t.Fatal(err)
+	}
+	if v, _ := db.VerifyAudit(); v.OK || v.BrokenAt == nil || *v.BrokenAt != 2 {
+		t.Fatalf("edited detail not caught: %+v", v)
+	}
+}
