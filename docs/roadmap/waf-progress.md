@@ -164,9 +164,14 @@ Change one only with the reason in the notes.
 ### Known CVEs
 
 - [ ] **10. Virtual patches.**
-  - A patch set format: each patch has an ID, its CVE, affected software
-    and versions, an advisory link and its rules, with tests (a payload
-    caught, a harmless look-alike passed).
+  - A patch set format, in `lb/patches/`: each patch has an ID, its CVE,
+    affected software and versions, its rules, its sources (advisory,
+    request templates or rules it was drawn from, with their licences) and
+    tests: requests that must be caught, and look-alikes that must pass.
+  - A harness, `lb/patches/test`, that runs every patch against the
+    `docktrine_waf` handler: its own tests, plus a shared corpus of
+    ordinary traffic (forms, JSON APIs, uploads, common frameworks' assets)
+    that no patch may catch. CI runs it.
   - Bundled in the gateway's image with a first set of well-known,
     exploited CVEs whose requests have a clear shape (for example Next.js
     CVE-2025-29927's `x-middleware-subrequest` header). Each one checked
@@ -175,27 +180,72 @@ Change one only with the reason in the notes.
     off per route. Events name the patch and CVE.
 
 - [ ] **11. Patch updates without a release.**
-  - Docktrine fetches the newest patch set from the project's GitHub
-    releases, checks its signature against a key in the binary, and
-    applies it as a config change. Offline installs keep the bundled set.
+  - Merging a change to `lb/patches/` publishes a new set: a workflow
+    builds it, runs the harness, signs it and attaches it to a
+    `patches-<date>` GitHub release. The signing key is a repository
+    secret; only that workflow can use it.
+  - Docktrine fetches the newest set, checks its signature against a key
+    in the binary, and applies it as a config change. Offline installs
+    keep the bundled set.
   - The Firewall page shows the set's version and what changed. A bad set
     is refused, never half-applied.
-  - Document how to make and sign a set in `docs/releasing.md`.
+  - Document the flow in `docs/releasing.md`.
 
-- [ ] **12. Image scanning.**
+- [ ] **12. The patch feed: what to cover.** Deterministic, no model.
+  - `tools/patchfeed` builds a queue of candidate CVEs, daily, from open
+    sources:
+    - [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
+      (exploited in the wild; JSON feed),
+    - [EPSS](https://www.first.org/epss/) scores (how likely exploitation
+      is soon),
+    - [OSV](https://osv.dev/) / the GitHub Advisory Database for affected
+      packages and versions.
+  - Keeps the CVEs that are reachable over HTTP in software people
+    self-host (web frameworks, CMSs, catalog apps, admin panels), not
+    covered by a patch yet, and not already tried and skipped.
+  - For each, gathers the request shape from open rule sources:
+    [nuclei-templates](https://github.com/projectdiscovery/nuclei-templates)
+    (MIT: the exploit request for thousands of CVEs) and
+    [Emerging Threats Open](https://rules.emergingthreats.net/) HTTP rules
+    (check each rule's licence: only the BSD-licensed range is usable).
+    Pinned checkouts, refreshed by the job.
+  - Output: one JSON file per candidate with the advisory, versions,
+    scores, the templates and rules found, and their licences. Tests with
+    recorded feeds, no network.
+
+- [ ] **13. The patch agent.**
+  - A scheduled workflow (daily) runs the feed, then Claude Code headless
+    on the top candidates (start with 5 a day), with its instructions in
+    `lb/patches/AGENT.md`: write the rule and tests from the candidate's
+    sources, run the harness, and open one pull request per CVE.
+  - The pull request has everything needed to review it in a minute: the
+    CVE and why it was picked (KEV, EPSS), the rule, what it catches and
+    why ordinary traffic won't match, the harness output, sources and
+    licences, and how sure the agent is.
+  - When it can't write a precise rule (the exploit looks like normal
+    traffic, or the sources disagree), it records the CVE as skipped, with
+    the reason, instead of opening a pull request.
+  - Never merges. Merging is the review; step 11 publishes.
+  - Test it on three known CVEs before turning the schedule on, and write
+    the cost per run in the notes.
+
+- [ ] **14. Image scanning.**
   - Scan images in Docktrine's registry with Trivy (pinned, run as a
     container on the gateway) on push and daily, with its database
     updated daily. Findings stored per image digest.
   - Measure time, CPU and disk on a small gateway; write them in the notes.
 
-- [ ] **13. CVE findings per environment.**
+- [ ] **15. CVE findings per environment.**
   - Each environment's running images, their findings by severity, the
     fixed version when there is one, and whether a virtual patch covers it.
     On the environment's page, the Firewall page, the CLI and MCP.
-  - An alert for a critical finding with a fix available. Resolves when a
-    deploy no longer has it.
+  - Findings marked "exploited in the wild" from the CISA KEV feed, with
+    their EPSS score, and sorted by them. Docktrine fetches both daily;
+    offline installs go without.
+  - An alert for a critical or exploited finding with a fix available.
+    Resolves when a deploy no longer has it.
 
-- [ ] **14. Deploy holds.**
+- [ ] **16. Deploy holds.**
   - Per environment, off by default: refuse deploys of images with critical
     findings, unless the risk is accepted (who, why, until when: audit
     logged, expires).
@@ -204,9 +254,10 @@ Change one only with the reason in the notes.
 
 ### Done
 
-- [ ] **15. Wrap-up.**
+- [ ] **17. Wrap-up.**
   - Run the whole thing against the real gateway image: detect, block,
-    an exclusion, a patch update, a scan and a held deploy.
+    an exclusion, a patch from the agent through to a gateway, a scan and
+    a held deploy.
   - Mark the milestone shipped in `docs/roadmap.md`, `waf.md`, the README
     and the roadmap graphic (`docs/assets/graphics.py`).
   - New screenshots for `docs/firewall.md`.

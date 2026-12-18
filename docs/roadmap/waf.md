@@ -80,6 +80,14 @@ act on.
 - **Virtual patches.** A versioned rule set Docktrine fetches and checks
   the signature of. Each patch names its CVE, affected software and
   versions, and links to the advisory.
+- **Writing patches.** An agent does the work, a person approves it. A
+  daily job picks CVEs from open data (CISA's Known Exploited
+  Vulnerabilities, EPSS scores, OSV), finds their exploit requests in open
+  sources (nuclei-templates, Emerging Threats Open), and has Claude Code
+  write a rule and tests for each, checked against a corpus of ordinary
+  traffic. Each arrives as a pull request; merging it signs and publishes
+  a new patch set. CVEs without a clear request shape are skipped, with
+  the reason.
 
 ### Guarding against known CVEs
 
@@ -99,8 +107,10 @@ requests, and some don't come over HTTP. So the guard has two halves:
 1. Coraza in the load balancer, the Core Rule Set, detect mode, the event
    log page.
 2. Block mode, per-route settings, exclusions from an event, alerts.
-3. Virtual patches with signed updates.
-4. Image scanning, CVE findings per environment, deploy holds.
+3. Virtual patches with signed updates, written by a scheduled agent
+   from open vulnerability data.
+4. Image scanning, CVE findings per environment (with exploited-in-the-wild
+   flags), deploy holds.
 
 ## Open questions
 
@@ -108,7 +118,8 @@ requests, and some don't come over HTTP. So the guard has two halves:
   small gateway?
 - Where do events live once there are many: the database, or rolling files
   with an index?
-- Who writes and reviews virtual patches, and how fast can one ship?
+- How many patches a day can be reviewed well, and should patches with
+  high confidence ship in detect first and switch to block after a while?
 - Should rate limiting and blocking a client address come with this
   milestone, or with the load balancer's own settings?
 - Should image scanning run on the gateway, or as a job on the compute
