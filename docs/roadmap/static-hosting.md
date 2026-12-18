@@ -1,4 +1,4 @@
-# Milestone 4: Static hosting and CDN
+# Milestone 5: Static hosting and CDN
 
 **Status:** planned · **Depends on:** [load balancer](load-balancer.md),
 [blob storage](blob-storage.md)
@@ -61,7 +61,7 @@ and no Nginx to configure.
 
 | Piece | Comes from |
 | --- | --- |
-| Files, versions, replication | Blob storage (milestone 3) |
+| Files, versions, replication | Blob storage (milestone 4) |
 | Hostnames, TLS, routing | Load balancer routes (milestone 1) |
 | Edge caches on several nodes | Load balancer instances (milestone 1, a [future improvement](load-balancer.md#future-improvements)) |
 | Builds from Git, previews | Docktrine's existing Git builds and previews |

@@ -1,4 +1,4 @@
-# Milestone 3: Distributed blob storage
+# Milestone 4: Distributed blob storage
 
 **Status:** planned · **Depends on:** [load balancer](load-balancer.md),
 [managed databases](managed-databases.md) · **Used by:**
@@ -54,8 +54,8 @@ and MCP.
   keys, the load balancer for endpoints, and the dashboard's disk
   projections.
 - Backups of volumes and database snapshots can target a bucket.
-- [Static hosting](static-hosting.md) (milestone 4) serves sites from
-  buckets, and the [compute queue](compute-queue.md) (milestone 5) keeps
+- [Static hosting](static-hosting.md) (milestone 5) serves sites from
+  buckets, and the [compute queue](compute-queue.md) (milestone 6) keeps
   job inputs and outputs in them.
 
 ## Design sketch

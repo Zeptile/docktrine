@@ -3,15 +3,18 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/roadmap-dark.svg">
-    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, then a load balancer (built), managed databases, blob storage, static hosting and a compute queue" width="100%">
+    <img src="assets/roadmap.svg" alt="Roadmap: shipped today and the load balancer, then a web application firewall (next), managed databases, blob storage, static hosting and a compute queue" width="100%">
   </picture>
 </p>
 
-Docktrine today deploys apps and Compose stacks to Docker nodes. Five
-milestones turn it into a small platform: traffic, data, files, sites
-and background work, each managed the way apps already are. They come in
-this order because each one leans on the ones before it. Managed databases
-need the load balancer for stable TCP endpoints and failover. Blob storage
+Docktrine today deploys apps and Compose stacks to Docker nodes. Six
+milestones turn it into a small platform: traffic, security, data, files,
+sites and background work, each managed the way apps already are. They
+come in this order because each one leans on the ones before it. The
+firewall runs inside the load balancer, and comes first because every app
+with a hostname is exposed today. Managed databases need the load balancer
+for stable TCP endpoints and failover; their off-node snapshots go to any
+S3-compatible storage, so they don't wait for blob storage. Blob storage
 reuses the replication, placement and snapshot tooling built for databases.
 Static hosting serves files from blob storage through the load balancer.
 The compute queue runs jobs on the scheduler and private network from the
@@ -19,11 +22,12 @@ load balancer milestone, with inputs and outputs in blob storage.
 
 | # | Milestone | Status | In short |
 | --- | --- | --- | --- |
-| 1 | [Load balancer](roadmap/load-balancer.md) | Built | TCP, UDP and HTTP routing from rules, mapped from apps automatically, on Caddy, with replicas, failover and a WireGuard network between nodes. Replaces Nginx Proxy Manager: see [migrating](migrating.md). Several gateways and removing NPM support are [future improvements](roadmap/load-balancer.md#future-improvements). |
-| 2 | [Managed databases](roadmap/managed-databases.md) | Planned | Databases as a first-class resource, like RDS: replicas across nodes, snapshots, hostnames. |
-| 3 | [Blob storage](roadmap/blob-storage.md) | Planned | An object storage API spread across nodes, with sharding and protection against data loss. |
-| 4 | [Static hosting and CDN](roadmap/static-hosting.md) | Planned | Sites and assets served from blob storage and cached on the load balancer instances, like CloudFront. |
-| 5 | [Compute queue](roadmap/compute-queue.md) | Planned | Jobs placed on any node with room, spare machines included, and retried elsewhere when a node goes away. |
+| 1 | [Load balancer](roadmap/load-balancer.md) | Shipped | TCP, UDP and HTTP routing from rules, mapped from apps automatically, on Caddy, with replicas, failover and a WireGuard network between nodes. Replaces Nginx Proxy Manager: see [migrating](migrating.md). Several gateways and removing NPM support are [future improvements](roadmap/load-balancer.md#future-improvements). |
+| 2 | [Web application firewall](roadmap/waf.md) | Next | OWASP rules on every HTTP route, patches for known CVEs, image scanning, and an event log of what was blocked. |
+| 3 | [Managed databases](roadmap/managed-databases.md) | Planned | Databases as a first-class resource, like RDS: replicas across nodes, snapshots, hostnames. |
+| 4 | [Blob storage](roadmap/blob-storage.md) | Planned | An object storage API spread across nodes, with sharding and protection against data loss. |
+| 5 | [Static hosting and CDN](roadmap/static-hosting.md) | Planned | Sites and assets served from blob storage and cached on the load balancer instances, like CloudFront. |
+| 6 | [Compute queue](roadmap/compute-queue.md) | Planned | Jobs placed on any node with room, spare machines included, and retried elsewhere when a node goes away. |
 
 These pages are starting points, not specs. Each one says what the milestone
 is for, how it fits what exists, a first sketch of the design and the open
@@ -36,7 +40,7 @@ questions. Flesh them out into a design when the milestone starts.
   the API and MCP.
 - **One entry in the UI's navigation.** A new resource's page is one item
   in `web/src/lib/nav.ts`, in its group: Jobs under Compute, the private
-  Network under Infrastructure, Sites under Traffic, Databases and Storage
+  Network under Infrastructure, Sites and the Firewall under Traffic, Databases and Storage
   under Data. The header's icons, the phone menu and Go to (⌘K) all
   read that list.
 - **Automatic wiring.** Docktrine already knows the apps, nodes, ports and

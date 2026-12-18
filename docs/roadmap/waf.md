@@ -1,0 +1,111 @@
+# Milestone 2: Web application firewall
+
+**Status:** next · **Depends on:** [load balancer](load-balancer.md)
+
+Every request to an app already passes through Docktrine's load balancer.
+A web application firewall there inspects those requests before they reach
+the app: it blocks common attacks (SQL injection, path traversal, remote
+code execution probes), applies patches for known CVEs in the software
+your apps run, and keeps a log of what it caught that you can browse and
+act on.
+
+## Why
+
+- **Apps are exposed as soon as they get a hostname.** Most are not
+  written with hostile traffic in mind, and one unpatched framework is
+  enough to lose a server.
+- **Patching takes time.** Between a CVE's announcement and a new release
+  of every affected app, a rule at the edge can block the exploit for all
+  of them at once.
+- **You can't fix what you can't see.** Today nothing shows who is probing
+  your apps or what they try.
+- **It belongs on the load balancer.** It already terminates TLS, knows
+  every route, app and environment, and is where blocking costs least.
+
+## Goals
+
+- **On for every HTTP route, with one switch.** Per route: off, detect
+  (log only) or block. New installs start in detect, so nothing breaks
+  until you have seen what it would block.
+- **Known attacks.** The [OWASP Core Rule Set](https://coreruleset.org/),
+  with a paranoia level per route.
+- **Known CVEs.** Virtual patches: targeted rules for exploits seen in the
+  wild, such as a header that skips a framework's auth middleware, or a
+  payload for a specific deserialisation bug. They ship with Docktrine
+  releases and update without one.
+- **An event log.** Every match with its time, route, environment, client
+  address, rule, the part of the request that matched and what was done.
+  Filter, group by rule or client, and follow a request to the app's logs.
+- **Fixing false positives in place.** From an event: allow this rule on
+  this route, or on this path. Every exclusion is a config change, shown
+  before it applies, in the config history and audit log, and revertible.
+- **Alerts** for a spike of blocks, or a client hitting many routes.
+- **The same model as everything else:** UI, CLI (`docktrine waf ...`),
+  API and MCP, with permissions per route.
+
+## Not goals, at first
+
+- DDoS protection. A single gateway can't absorb a volumetric attack; that
+  takes an upstream provider.
+- Bot management, CAPTCHAs, or reputation feeds that need a paid service.
+- Inspecting TCP and UDP routes. The firewall covers HTTP, where TLS ends on
+  the load balancer.
+
+## How it fits
+
+| Piece | Comes from |
+| --- | --- |
+| Request inspection | A WAF module in the load balancer's Caddy build |
+| Routes, apps, environments | Load balancer routes (milestone 1) |
+| Config history, rollback, emergency access | The load balancer's config pipeline |
+| Event storage and alerts | Docktrine's database and existing alerts |
+| Which apps a CVE affects | The image metadata Docktrine's registry already holds |
+| Permissions, audit, MCP | The same roles and audit log as apps |
+
+## Design sketch
+
+- **Engine.** [Coraza](https://coraza.io/) through its Caddy module: it
+  runs ModSecurity-style rules, including the Core Rule Set, and is added
+  to the load balancer's xcaddy build like Docktrine's own modules.
+- **Rules as config.** Docktrine renders each route's mode, paranoia level,
+  exclusions and patch set into the config it already pushes to Caddy, so
+  the WAF gets the same preview, history and rollback.
+- **Events.** The module writes matches to a log Docktrine reads. They
+  are kept for a set time and shown on a
+  **Firewall** page under Traffic, and on each route.
+- **Virtual patches.** A versioned rule set Docktrine fetches and checks
+  the signature of. Each patch names its CVE, affected software and
+  versions, and links to the advisory.
+
+### Guarding against known CVEs
+
+A WAF can stop many exploits, but not all of them: some look like normal
+requests, and some don't come over HTTP. So the guard has two halves:
+
+1. **Block the exploit at the edge** with a virtual patch, when the
+   exploit has a recognisable shape. This buys time.
+2. **Know which apps are vulnerable**, by scanning images in Docktrine's
+   registry (an SBOM and a CVE database, as Trivy or Grype do) and
+   showing affected environments, with the fixed version when there is
+   one. An app with a critical CVE gets an alert, and can be held from
+   deploying until it is patched or the risk is accepted.
+
+## Phases
+
+1. Coraza in the load balancer, the Core Rule Set, detect mode, the event
+   log page.
+2. Block mode, per-route settings, exclusions from an event, alerts.
+3. Virtual patches with signed updates.
+4. Image scanning, CVE findings per environment, deploy holds.
+
+## Open questions
+
+- How much latency and memory does the Core Rule Set add per request on a
+  small gateway?
+- Where do events live once there are many: the database, or rolling files
+  with an index?
+- Who writes and reviews virtual patches, and how fast can one ship?
+- Should rate limiting and blocking a client address come with this
+  milestone, or with the load balancer's own settings?
+- Should image scanning run on the gateway, or as a job on the compute
+  queue once it exists?

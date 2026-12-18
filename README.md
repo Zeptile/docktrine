@@ -97,7 +97,7 @@ docktrine rollback prod
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
-    <img src="docs/assets/architecture.svg" alt="The CLI pushes images to a registry and calls the Docktrine server on the gateway. Docktrine deploys to each node over SSH, and Docktrine's load balancer forwards visitors to the node's Traefik ingress, which routes by hostname to app containers." width="860">
+    <img src="docs/assets/architecture.svg" alt="The CLI pushes images and deploys to the gateway, which runs Docktrine, its load balancer and a WireGuard hub. Nodes dial out to the hub from anywhere. Docktrine deploys to them over SSH through the tunnel, and the load balancer forwards visitors to each node's Traefik ingress or straight to a TCP or UDP app, across replicas on several nodes." width="860">
   </picture>
 </p>
 
@@ -189,11 +189,12 @@ reload, see [Development](docs/development.md).
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg">
-    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a built-in load balancer (built), then managed databases with replicas and snapshots, blob storage spread across nodes, static hosting with a CDN, and a compute queue" width="100%">
+    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today and a built-in load balancer, then a web application firewall with an event log (next), managed databases with replicas and snapshots, blob storage spread across nodes, static hosting with a CDN, and a compute queue" width="100%">
   </picture>
 </p>
 
-The [load balancer](docs/roadmap/load-balancer.md) is built. Next:
+The [load balancer](docs/roadmap/load-balancer.md) has shipped. Next: a
+[web application firewall](docs/roadmap/waf.md), then
 [managed databases](docs/roadmap/managed-databases.md),
 [blob storage](docs/roadmap/blob-storage.md),
 [static hosting](docs/roadmap/static-hosting.md) and a

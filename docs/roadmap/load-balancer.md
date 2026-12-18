@@ -19,7 +19,7 @@ This page keeps the reasons behind it and the decisions that shaped it.
   Docktrine drove it through its API (`internal/npm`). NPM only does HTTP
   well, keeps its state in its own database, and could drift from what
   Docktrine thinks is deployed.
-- **More than HTTP.** Databases (milestone 2), game servers, MQTT, SMTP,
+- **More than HTTP.** Databases (milestone 3), game servers, MQTT, SMTP,
   DNS and anything else on raw TCP or UDP can't go through NPM's proxy
   hosts. Apps published ports on nodes instead, with no failover.
 - **Nodes anywhere.** Each node needed an SSH tunnel or a reachable
