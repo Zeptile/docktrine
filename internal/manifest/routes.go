@@ -59,6 +59,10 @@ type RouteOptions struct {
 	IdleTimeout string `yaml:"idle_timeout,omitempty" json:"idle_timeout,omitempty"`
 	// off, v1 (tcp only) or v2
 	ProxyProtocol string `yaml:"proxy_protocol,omitempty" json:"proxy_protocol,omitempty"`
+	// Only on the WireGuard network: the gateway's port stays closed to
+	// the internet, and other nodes' containers reach it at the gateway's
+	// private address
+	Private bool `yaml:"private,omitempty" json:"private,omitempty"`
 }
 
 // Proto is the route's protocol, tcp when unset.

@@ -67,7 +67,9 @@ can open only what it already serves: the load balancer's ports (80, 443 and
 those of TCP and UDP routes) and Docktrine's own, where the gateway's
 firewall allows them. Its SSH and anything else listening there are
 blocked, as is going through it to another network. Docktrine, and replies
-to the gateway's own connections, aren't limited.
+to the gateway's own connections, aren't limited. For one node's apps to
+reach a service on another, give it a [private route](routes.md#private-routes):
+the gateway's load balancer takes it on the network alone.
 
 The gateway's kernel needs WireGuard (Linux 5.6 or later has it). Nodes
 without it fall back to wireguard-go, which needs `/dev/net/tun`.

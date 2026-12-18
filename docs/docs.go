@@ -5894,6 +5894,10 @@ const docTemplate = `{
                     "description": "tcp/5432",
                     "type": "string"
                 },
+                "private": {
+                    "description": "Only on the WireGuard network (private routes): open from wg0 alone",
+                    "type": "boolean"
+                },
                 "routes": {
                     "type": "array",
                     "items": {
@@ -7801,6 +7805,10 @@ const docTemplate = `{
                     "description": "http: most requests in flight to each backend; 0 is no limit",
                     "type": "integer"
                 },
+                "private": {
+                    "description": "Listens only on the WireGuard network: the gateway's port isn't\nopened to the internet, and only members of the network (nodes'\ncontainers, at the gateway's private address) can connect, within\nAllowIPs if it's set. Needs the network on; a private route isn't\nloaded while it's off.",
+                    "type": "boolean"
+                },
                 "proxy_protocol": {
                     "description": "Sends the visitor's address to the backends: off (or empty), v1\n(tcp only) or v2",
                     "type": "string"
@@ -8301,6 +8309,10 @@ const docTemplate = `{
                 "idle_timeout": {
                     "description": "udp: e.g. 2m",
                     "type": "string"
+                },
+                "private": {
+                    "description": "Only on the WireGuard network: the gateway's port stays closed to\nthe internet, and other nodes' containers reach it at the gateway's\nprivate address",
+                    "type": "boolean"
                 },
                 "proxy_protocol": {
                     "description": "off, v1 (tcp only) or v2",
