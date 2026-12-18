@@ -57,8 +57,8 @@ type tracker struct {
 	unsaved map[int64]lb.Traffic
 }
 
-// detectImage asks the running image whether it can count traffic and use
-// backup backends, before a config that tells it to is rendered: an older
+// detectImage asks the running image whether it can count traffic, use
+// backup backends and run the firewall, before a config that tells it to is rendered: an older
 // image would refuse all of it. Callers hold m.mu.
 func (m *Manager) detectImage(ctx context.Context) {
 	sa, ok := m.admin.(StateAdmin)
@@ -68,9 +68,9 @@ func (m *Manager) detectImage(ctx context.Context) {
 	ctx, cancel := context.WithTimeout(ctx, stateTimeout)
 	defer cancel()
 	if st, err := sa.State(ctx); err == nil {
-		m.countsTraffic, m.tiers = true, st.Tiers
+		m.countsTraffic, m.tiers, m.waf = true, st.Tiers, st.WAF
 	} else if lb.NoState(err) {
-		m.countsTraffic, m.tiers = false, false
+		m.countsTraffic, m.tiers, m.waf = false, false, false
 	}
 }
 
@@ -78,6 +78,11 @@ func (m *Manager) detectImage(ctx context.Context) {
 // backup backends, so routes run on their main ones only. It's false while
 // the gateway is off or doesn't answer.
 func (m *Manager) NoBackups(ctx context.Context) bool { return m.Live(ctx).NoBackups }
+
+// NoWAF reports whether the gateway's image is known to be too old for the
+// firewall, so routes run without it. It's false while the gateway is off
+// or doesn't answer.
+func (m *Manager) NoWAF(ctx context.Context) bool { return m.Live(ctx).NoWAF }
 
 // RunTraffic reads the gateway every few seconds while it's on, until ctx
 // is done.
@@ -279,9 +284,10 @@ func (t *tracker) live(now time.Time) lb.LiveState {
 	defer t.mu.Unlock()
 	l := lb.LiveState{State: t.last, Err: t.err, At: t.at, Routes: map[int64]lb.LiveTraffic{}}
 	if t.last != nil {
-		l.NoBackups = !t.last.Tiers
+		l.NoBackups, l.NoWAF = !t.last.Tiers, !t.last.WAF
 	} else {
 		l.NoBackups = errors.Is(t.err, ErrNoTraffic)
+		l.NoWAF = l.NoBackups
 	}
 	if !t.since.IsZero() {
 		l.Window = min(now.Sub(t.since), TrafficWindow)

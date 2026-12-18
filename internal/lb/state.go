@@ -34,6 +34,8 @@ type GatewayState struct {
 	Upstreams map[string]UpstreamStatus `json:"upstreams"`
 	// The image has TiersPolicy; older ones don't say
 	Tiers bool `json:"tiers"`
+	// The image has the firewall (docktrine_waf); older ones don't say
+	WAF bool `json:"waf"`
 }
 
 // RouteCounters are an HTTP route's, since Since.
@@ -208,6 +210,9 @@ type LiveState struct {
 	// The gateway answered, and its image is too old for backup backends:
 	// routes run on their main ones
 	NoBackups bool
+	// The gateway answered, and its image has no firewall: routes run
+	// without it
+	NoWAF bool
 	// How much of the window was measured: less just after a start
 	Window time.Duration
 	Routes map[int64]LiveTraffic

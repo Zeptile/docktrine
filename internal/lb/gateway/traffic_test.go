@@ -173,3 +173,45 @@ func TestSharedL4(t *testing.T) {
 		t.Errorf("%v", got)
 	}
 }
+
+// An image without docktrine_waf refuses a config that names it, so routes
+// run without the firewall until it's updated.
+func TestFirewallOnlyWhenTheImageCan(t *testing.T) {
+	m, db, admin, _ := setup(t)
+	// Reports its state, but says nothing about the firewall (v0.3.3)
+	c := &countingAdmin{fakeAdmin: admin, state: &lb.GatewayState{}}
+	m.admin = c
+	turnOn(t, db)
+	s, err := db.GetLBSettings()
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.Firewall = lb.Firewall{Mode: lb.FirewallDetect}
+	if err := db.SaveLBSettings(s); err != nil {
+		t.Fatal(err)
+	}
+	addRoute(t, db, "web.example.com")
+	ctx := context.Background()
+	check := func(when string, waf bool) {
+		t.Helper()
+		if err := m.Reconcile(ctx, CauseReconcile); err != nil {
+			t.Fatal(err)
+		}
+		if strings.Contains(string(admin.running), lb.WAFHandler) != waf {
+			t.Errorf("%s: want the firewall %v in\n%s", when, waf, admin.running)
+		}
+		m.traffic.at = time.Time{}
+		if m.NoWAF(ctx) == waf {
+			t.Errorf("%s: NoWAF is %v", when, waf)
+		}
+	}
+	check("old image", false)
+	c.state.WAF = true
+	check("updated", true)
+	c.old = true
+	check("an even older image", false)
+	c.down, m.traffic.at = true, time.Time{}
+	if m.NoWAF(ctx) {
+		t.Error("an unreachable gateway was called too old")
+	}
+}

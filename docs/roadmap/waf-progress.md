@@ -137,7 +137,7 @@ Change one only with the reason in the notes.
       Memory numbers in the image include uncollected garbage; the per-WAF
       figure is from an in-process test with `runtime.GC()`.
 
-- [ ] **2. Firewall settings on routes.**
+- [x] **2. Firewall settings on routes.**
   - Model, migration and validation: `firewall: {mode, paranoia,
     body_limit, over_limit, exclusions}` on a route, and the global
     defaults in the load balancer's settings. Refused on TCP and UDP
@@ -150,6 +150,57 @@ Change one only with the reason in the notes.
     the proxy. Golden files for each mode; unchanged for routes without it.
   - API: read and change it with the route, and the global default.
     `--dry-run` shows the config change.
+  - **Notes (step 2):**
+    - Built: `internal/lb/firewall.go` (`Firewall`, `ValidateFirewall`,
+      `EffectiveFirewall`, `renderWAF`, `SuggestBodyLimit`), `Route.Firewall`
+      (column `lb_routes.firewall`, NULL = follow the default) and
+      `Settings.Firewall` (`lb_settings.firewall`). API: the route's
+      `firewall` in POST/PUT `/routes`, `PUT /routes/{id}/firewall` (only the
+      firewall, `?dry_run`, audit `route.firewall`, routes.manage), and
+      `firewall` + `?dry_run` on `PATCH /lb/settings`;
+      `GET /lb/settings` adds `firewall_suggestion`. Route plans now carry
+      `firewall`: what the route runs after the change. Docs in
+      `docs/routes.md` ("The firewall"); `docs/firewall.md` is step 5's.
+    - Decisions: a route's fields override the default's one by one; `{}`
+      or `null` follows it. The default has no exclusions. Upgrades: the
+      migration's column default is `{"mode":"off"}`, `DefaultSettings()`
+      says detect, so only a new install (no `lb_settings` row) gets detect.
+      Docktrine's own routes are off unless they set a mode (in
+      `EffectiveFirewall`, not stored); their setting survives the restart
+      rewrite (`ReplaceLBSystemRoutes` keeps it by name). SaveRoute still
+      refuses system routes, so they go through `/routes/{id}/firewall`.
+      Generated routes are refused there: they follow the default until
+      step 9 (whose manifest key should write `Route.Firewall` on deploy).
+      A PUT of a route without `firewall` keeps the old one (as `enabled`).
+      Redirect routes can't turn it on and never render it.
+    - Rendering: inside the subroute, after IP refusals, basic auth,
+      `request_body` and response headers, just before `encode` and the
+      proxy, so refused requests aren't inspected. All values are rendered
+      explicitly. Only when `GET /docktrine/state` says `"waf": true`
+      (`Settings.WAF`, like `Tiers`); otherwise routes render without it and
+      saving one warns `FirewallUnused` (`NoWAF` on the gateway manager).
+      Every existing golden file is byte-identical; `TestRenderFirewallOff`
+      checks `full` with the default off, an old image, and `{}`.
+    - The suggestion differs from the checklist's example: 16 KiB a CPU
+      (about 50 ms of CPU for a text body at the limit), lowered by memory
+      (64 in flight at 5x within a tenth), a power of two from 8 KiB to
+      1 MiB. "2 GiB, 1 CPU: 16 KiB", not 256 KiB: step 1's numbers. Read
+      from the gateway's Docker (`Info`, cached 10 min). waf.md says so.
+      The default body limit stays the handler's 128 KiB.
+    - Tested: unit tests (validation, merge, suggestion, migration from a
+      DB without the columns, system routes keeping theirs, SetRouteFirewall,
+      the image capability check); `lb/test-render.sh` with the new
+      `TestAgainstCaddyFirewall` on the real image: SQLi logged in detect,
+      403 in block, nothing on off and system routes, exclusion of 942100
+      holds while other rules still fire, JSON over 1 KiB → 413 and an
+      upload passed. A throwaway API on 3999 for each endpoint and the
+      audit log. The `lb/docktrine` module tests were not run again this
+      step (the module is unchanged).
+    - For step 3: events carry `route` as the route ID string. Step 4/5: the
+      UI and CLI can show `firewall_suggestion.reason` as it is, and use the
+      plan's `firewall`. Step 6: `SecArgumentsLimit` (rule 200005 on big
+      JSON) is still not a setting. Trap: `lb_settings` rows made by
+      `SetLBDNSToken`'s bare insert get the column default (off).
 
 - [ ] **3. Storing events.**
   - Docktrine polls each gateway's events, stores them in a `waf_events`

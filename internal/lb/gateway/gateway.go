@@ -166,6 +166,10 @@ type Manager struct {
 	countsTraffic bool
 	// Whether it can use backup backends, as prepare last saw
 	tiers bool
+	// Whether it has the firewall, as prepare last saw
+	waf bool
+	// The gateway's CPUs and memory, for the firewall's suggestion
+	resources resources
 	// What the gateway counted (traffic.go)
 	traffic tracker
 
@@ -296,7 +300,7 @@ func (m *Manager) settings() (lb.Settings, error) {
 	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
 	s.TakenPorts = m.takenKeys()
 	s.StickyKey = m.stickyKey
-	s.Traffic, s.Tiers = m.countsTraffic, m.tiers
+	s.Traffic, s.Tiers, s.WAF = m.countsTraffic, m.tiers, m.waf
 	if s.DNSTokenSet && m.decrypt != nil {
 		token, err := m.db.LBDNSToken()
 		if err != nil {

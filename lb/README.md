@@ -220,5 +220,6 @@ requests through them to whoami backends (redirects, certificates,
 precedence, forwarded headers, basic auth, refused configs, failover, backup
 backends, and the docktrine module: backends added, drained, removed and
 weighed under load with a WebSocket and a TCP connection open on other
-routes, then a backend killed and the gateway restarted with no pushes). It
+routes, then a backend killed and the gateway restarted with no pushes; the
+firewall in detect, block and off, an exclusion and the body limit). It
 needs Go, uses only things named `lb-render-*`, and isn't in CI yet.

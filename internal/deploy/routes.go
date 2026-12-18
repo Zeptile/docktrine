@@ -30,6 +30,9 @@ type RoutePlan struct {
 	OpenPorts  []string `json:"open_ports,omitempty"`
 	ClosePorts []string `json:"close_ports,omitempty"`
 	DryRun     bool     `json:"dry_run"`
+	// http: the firewall the route runs with the change, its own settings
+	// over the global default's
+	Firewall *lb.Firewall `json:"firewall,omitempty"`
 	// The load balancer runs it; false while it's pending (off,
 	// unreachable, paused, reverted or in safe mode)
 	Loaded  bool   `json:"loaded"`
@@ -122,6 +125,7 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 			warnings = append(warnings, "without health checks, the backups only take over once requests to the main backends have failed: set health to notice sooner")
 		}
 	}
+	warnings = append(warnings, d.firewallPlan(ctx, p, r, settings)...)
 	p.Warning = strings.Join(warnings, "; ")
 	if before != nil && sameRoute(*before, *r) {
 		p.Action = "none"
@@ -137,6 +141,63 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 	if before != nil {
 		undo = func() error { b := *before; return d.db.SaveLBRoute(&b) }
 	}
+	return p, d.applyRoute(ctx, p, RouteCause(r.ID), undo)
+}
+
+// FirewallUnused is what a route with its firewall on says while the
+// gateway's image is too old for it.
+const FirewallUnused = "the load balancer's image has no firewall, so the route runs without it until it's updated to this version's"
+
+// firewallPlan puts what the route's firewall will be into the plan, and
+// says when it won't run.
+func (d *Deployer) firewallPlan(ctx context.Context, p *RoutePlan, r *lb.Route, s lb.Settings) []string {
+	if r.Kind != lb.KindHTTP {
+		return nil
+	}
+	f := lb.EffectiveFirewall(*r, s.Firewall)
+	p.Firewall = &f
+	if f.Mode != lb.FirewallOff && d.lb != nil && d.lb.NoWAF(ctx) {
+		return []string{FirewallUnused}
+	}
+	return nil
+}
+
+// SetRouteFirewall changes only a route's firewall settings (nil: follow
+// the global default) and loads the change. Unlike SaveRoute, it works on
+// Docktrine's own routes too, whose firewall starts off. Routes from
+// deploys follow the default.
+func (d *Deployer) SetRouteFirewall(ctx context.Context, id int64, f *lb.Firewall, dryRun bool) (*RoutePlan, error) {
+	before, err := d.db.GetLBRoute(id)
+	if err != nil {
+		return nil, err
+	}
+	if before == nil {
+		return nil, fmt.Errorf("route %d doesn't exist", id)
+	}
+	if before.Source == lb.SourceGenerated {
+		return nil, fmt.Errorf("route %q comes from deploys, which rewrite it: it follows the firewall's global default", before.Name)
+	}
+	r := *before
+	r.Firewall = f
+	if err := lb.Validate(&r); err != nil {
+		return nil, err
+	}
+	settings, err := d.db.GetLBSettings()
+	if err != nil {
+		return nil, err
+	}
+	p := &RoutePlan{Action: "update", Route: &r, Before: before, DryRun: dryRun}
+	p.Warning = strings.Join(d.firewallPlan(ctx, p, &r, settings), "; ")
+	if sameRoute(*before, r) {
+		p.Action = "none"
+	}
+	if dryRun || p.Action == "none" {
+		return p, nil
+	}
+	if err := d.db.SaveLBRoute(&r); err != nil {
+		return nil, err
+	}
+	undo := func() error { b := *before; return d.db.SaveLBRoute(&b) }
 	return p, d.applyRoute(ctx, p, RouteCause(r.ID), undo)
 }
 

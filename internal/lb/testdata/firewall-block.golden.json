@@ -1,0 +1,604 @@
+{
+  "admin": {
+    "listen": "unix//run/docktrine-lb/admin.sock|0600"
+  },
+  "apps": {
+    "http": {
+      "http_port": 80,
+      "https_port": 443,
+      "servers": {
+        "http": {
+          "idle_timeout": "5m0s",
+          "listen": [
+            ":80"
+          ],
+          "protocols": [
+            "h1"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "body": "No app here\n",
+                  "handler": "static_response",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  },
+                  "status_code": 404
+                }
+              ]
+            }
+          ]
+        },
+        "https": {
+          "idle_timeout": "5m0s",
+          "listen": [
+            ":443"
+          ],
+          "protocols": [
+            "h1",
+            "h2"
+          ],
+          "routes": [
+            {
+              "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "1"
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "deferred": true,
+                            "set": {
+                              "Strict-Transport-Security": [
+                                "max-age=15552000"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "handler": "encode",
+                          "match": {
+                            "headers": {
+                              "Content-Type": [
+                                "text/*",
+                                "application/json*",
+                                "application/javascript*",
+                                "application/xml*",
+                                "application/xhtml+xml*",
+                                "application/rss+xml*",
+                                "application/atom+xml*",
+                                "application/wasm*",
+                                "image/svg+xml*"
+                              ]
+                            }
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        },
+                        {
+                          "flush_interval": -1,
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Docktrine-Route": [
+                                  "1"
+                                ],
+                                "X-Real-Ip": [
+                                  "{http.request.remote.host}"
+                                ]
+                              }
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "response_header_timeout": "1m0s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "app:80"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "host": [
+                    "docktrine.example.com"
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "2"
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "deferred": true,
+                            "set": {
+                              "Strict-Transport-Security": [
+                                "max-age=15552000"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "body_limit": 32768,
+                          "handler": "docktrine_waf",
+                          "mode": "detect",
+                          "over_limit": {
+                            "others": "refuse",
+                            "uploads": "refuse"
+                          },
+                          "paranoia": 2,
+                          "route": "2"
+                        },
+                        {
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "handler": "encode",
+                          "match": {
+                            "headers": {
+                              "Content-Type": [
+                                "text/*",
+                                "application/json*",
+                                "application/javascript*",
+                                "application/xml*",
+                                "application/xhtml+xml*",
+                                "application/rss+xml*",
+                                "application/atom+xml*",
+                                "application/wasm*",
+                                "image/svg+xml*"
+                              ]
+                            }
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        },
+                        {
+                          "flush_interval": -1,
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Docktrine-Route": [
+                                  "2"
+                                ],
+                                "X-Real-Ip": [
+                                  "{http.request.remote.host}"
+                                ]
+                              }
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "response_header_timeout": "1m0s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "app:80"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "host": [
+                    "registry.example.com"
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "3"
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "deferred": true,
+                            "set": {
+                              "Strict-Transport-Security": [
+                                "max-age=15552000"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "body_limit": 32768,
+                          "handler": "docktrine_waf",
+                          "mode": "block",
+                          "over_limit": {
+                            "others": "refuse",
+                            "uploads": "refuse"
+                          },
+                          "paranoia": 2,
+                          "route": "3"
+                        },
+                        {
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "handler": "encode",
+                          "match": {
+                            "headers": {
+                              "Content-Type": [
+                                "text/*",
+                                "application/json*",
+                                "application/javascript*",
+                                "application/xml*",
+                                "application/xhtml+xml*",
+                                "application/rss+xml*",
+                                "application/atom+xml*",
+                                "application/wasm*",
+                                "image/svg+xml*"
+                              ]
+                            }
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        },
+                        {
+                          "flush_interval": -1,
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Docktrine-Route": [
+                                  "3"
+                                ],
+                                "X-Real-Ip": [
+                                  "{http.request.remote.host}"
+                                ]
+                              }
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "response_header_timeout": "1m0s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "app:80"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "host": [
+                    "follows.example.com"
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "4"
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "deferred": true,
+                            "set": {
+                              "Strict-Transport-Security": [
+                                "max-age=15552000"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "handler": "encode",
+                          "match": {
+                            "headers": {
+                              "Content-Type": [
+                                "text/*",
+                                "application/json*",
+                                "application/javascript*",
+                                "application/xml*",
+                                "application/xhtml+xml*",
+                                "application/rss+xml*",
+                                "application/atom+xml*",
+                                "application/wasm*",
+                                "image/svg+xml*"
+                              ]
+                            }
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        },
+                        {
+                          "flush_interval": -1,
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Docktrine-Route": [
+                                  "4"
+                                ],
+                                "X-Real-Ip": [
+                                  "{http.request.remote.host}"
+                                ]
+                              }
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "response_header_timeout": "1m0s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "app:80"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "host": [
+                    "off.example.com"
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "handler": "docktrine_traffic",
+                  "route": "5"
+                },
+                {
+                  "handler": "subroute",
+                  "routes": [
+                    {
+                      "handle": [
+                        {
+                          "handler": "headers",
+                          "response": {
+                            "deferred": true,
+                            "set": {
+                              "Strict-Transport-Security": [
+                                "max-age=15552000"
+                              ]
+                            }
+                          }
+                        },
+                        {
+                          "body_limit": 1048576,
+                          "exclusions": [
+                            {
+                              "rule": 942100
+                            },
+                            {
+                              "path": "/upload",
+                              "rule": 920420
+                            }
+                          ],
+                          "handler": "docktrine_waf",
+                          "mode": "detect",
+                          "over_limit": {
+                            "others": "pass",
+                            "upload_types": [
+                              "application/pdf",
+                              "image/png"
+                            ],
+                            "uploads": "refuse"
+                          },
+                          "paranoia": 1,
+                          "route": "5"
+                        },
+                        {
+                          "encodings": {
+                            "gzip": {},
+                            "zstd": {}
+                          },
+                          "handler": "encode",
+                          "match": {
+                            "headers": {
+                              "Content-Type": [
+                                "text/*",
+                                "application/json*",
+                                "application/javascript*",
+                                "application/xml*",
+                                "application/xhtml+xml*",
+                                "application/rss+xml*",
+                                "application/atom+xml*",
+                                "application/wasm*",
+                                "image/svg+xml*"
+                              ]
+                            }
+                          },
+                          "prefer": [
+                            "zstd",
+                            "gzip"
+                          ]
+                        },
+                        {
+                          "flush_interval": -1,
+                          "handler": "reverse_proxy",
+                          "headers": {
+                            "request": {
+                              "set": {
+                                "X-Docktrine-Route": [
+                                  "5"
+                                ],
+                                "X-Real-Ip": [
+                                  "{http.request.remote.host}"
+                                ]
+                              }
+                            }
+                          },
+                          "transport": {
+                            "protocol": "http",
+                            "response_header_timeout": "1m0s"
+                          },
+                          "upstreams": [
+                            {
+                              "dial": "app:80"
+                            }
+                          ]
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ],
+              "match": [
+                {
+                  "host": [
+                    "api.example.com"
+                  ]
+                }
+              ],
+              "terminal": true
+            },
+            {
+              "handle": [
+                {
+                  "body": "No app here\n",
+                  "handler": "static_response",
+                  "headers": {
+                    "Content-Type": [
+                      "text/plain; charset=utf-8"
+                    ]
+                  },
+                  "status_code": 404
+                }
+              ]
+            }
+          ],
+          "tls_connection_policies": [
+            {
+              "drop": true,
+              "match": {
+                "sni": [
+                  ""
+                ]
+              }
+            },
+            {
+              "fallback_sni": "unknown.docktrine.invalid"
+            }
+          ]
+        }
+      }
+    },
+    "pki": {
+      "certificate_authorities": {
+        "local": {
+          "install_trust": false
+        }
+      }
+    },
+    "tls": {
+      "automation": {
+        "policies": [
+          {
+            "issuers": [
+              {
+                "module": "internal"
+              }
+            ],
+            "subjects": [
+              "unknown.docktrine.invalid"
+            ]
+          },
+          {
+            "issuers": [
+              {
+                "ca": "https://acme-staging-v02.api.letsencrypt.org/directory",
+                "email": "ops@example.com",
+                "module": "acme"
+              }
+            ]
+          }
+        ]
+      },
+      "certificates": {
+        "automate": [
+          "unknown.docktrine.invalid"
+        ],
+        "load_pem": [
+          {
+            "certificate": "-----BEGIN CERTIFICATE-----\nMIIBizCCATKgAwIBAgIUSWErvycOGC06dOkGjssBcN+6MF4wCgYIKoZIzj0EAwIw\nHDEaMBgGA1UEAwwRKi5kZXYuZXhhbXBsZS5jb20wIBcNMjYxMjEyMDE0NTE2WhgP\nMjEyNjExMTgwMTQ1MTZaMBwxGjAYBgNVBAMMESouZGV2LmV4YW1wbGUuY29tMFkw\nEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEKZD/ofUyv3yq9wHHB+rpnBeE68STuNfu\nC/uZTsOtM12ABuI5gMv/+f8Ae1v1EgP7B24+n2D+kg/ULDYYRQY17aNQME4wHQYD\nVR0OBBYEFL+UJWQAxn3iTxorDJ9TQmKQzBUYMA8GA1UdEwEB/wQFMAMBAf8wHAYD\nVR0RBBUwE4IRKi5kZXYuZXhhbXBsZS5jb20wCgYIKoZIzj0EAwIDRwAwRAIgSr0Y\nRtoQ8psFu+iAgcdCtlbY5Aqx8iqF1ViZKozcS0ECIDIq7SRvrasUPwJGuV/+xHiI\nB0yoTnxWfdU1mmfxzIqv\n-----END CERTIFICATE-----\n",
+            "key": "{docktrine.secret.key.1}",
+            "tags": [
+              "docktrine-cert-1"
+            ]
+          }
+        ]
+      }
+    }
+  }
+}

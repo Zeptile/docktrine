@@ -81,7 +81,7 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	routes = withTiers(routes, s.Tiers)
 	for _, rule := range Rules(routes) {
 		r := rule.Route
-		cr, err := renderRule(rule, s.Traffic)
+		cr, err := renderRule(rule, s)
 		if err != nil {
 			return nil, err
 		}
@@ -254,8 +254,8 @@ func selfSigned(s Settings) bool {
 func duration(d time.Duration) string { return d.String() }
 
 // renderRule makes one Caddy route of one hostname and path of a route,
-// with traffic counted around everything it does.
-func renderRule(rule Rule, traffic bool) (obj, error) {
+// with traffic counted around everything it does (when s.Traffic).
+func renderRule(rule Rule, s Settings) (obj, error) {
 	r := rule.Route
 	match := obj{"host": []string{rule.Hostname}}
 	if p := rule.PathPrefix; p != "" {
@@ -276,12 +276,12 @@ func renderRule(rule Rule, traffic bool) (obj, error) {
 		match["header"] = headers
 	}
 
-	handlers, err := renderHandlers(r)
+	handlers, err := renderHandlers(r, s)
 	if err != nil {
 		return nil, fmt.Errorf("route %q: %w", r.Name, err)
 	}
 	handle := []any{obj{"handler": "subroute", "routes": handlers}}
-	if traffic {
+	if s.Traffic {
 		handle = slices.Insert(handle, 0, any(obj{"handler": TrafficHandler, "route": strconv.FormatInt(r.ID, 10)}))
 	}
 	return obj{
@@ -292,8 +292,9 @@ func renderRule(rule Rule, traffic bool) (obj, error) {
 }
 
 // renderHandlers is the inside of a route: refusals first, then what
-// changes the request and response, then the proxy or redirect.
-func renderHandlers(r *Route) ([]any, error) {
+// changes the request and response, then the firewall (when the gateway's
+// image has it) and the proxy, or the redirect.
+func renderHandlers(r *Route, s Settings) ([]any, error) {
 	o := r.Options
 	var out []any
 	refuse := func(m obj, status int) {
@@ -365,6 +366,13 @@ func renderHandlers(r *Route) ([]any, error) {
 		return append(out, obj{"handle": handle}), nil
 	}
 
+	// After basic auth and max_body_size: what they refuse isn't
+	// inspected, and the firewall reads no more than max_body_size allows
+	if s.WAF {
+		if waf := renderWAF(r, s.Firewall); waf != nil {
+			handle = append(handle, waf)
+		}
+	}
 	if o.Compression == nil || *o.Compression {
 		handle = append(handle, obj{
 			"handler":   "encode",

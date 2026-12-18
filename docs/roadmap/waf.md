@@ -75,7 +75,11 @@ act on.
   costs CPU in proportion to the text it reads (about 3 us a byte and
   170 us a field; [lb/README.md](../../lb/README.md#what-it-costs)), so
   the suggestion is bounded by the CPUs first: at 128 KiB a request of
-  text can cost 0.4 s.
+  text can cost 0.4 s. Docktrine suggests 16 KiB a CPU (about 50 ms of
+  each CPU for a body of text at the limit), lowered when 64 requests in
+  flight at five times the limit wouldn't fit in a tenth of the memory,
+  as a power of two from 8 KiB to 1 MiB (`lb.SuggestBodyLimit`). The
+  default stays the handler's 128 KiB: the suggestion is only shown.
 - **Rules as config.** Docktrine renders each route's mode, paranoia level,
   exclusions and patch set into the config it already pushes to Caddy, so
   the WAF gets the same preview, history and rollback.
