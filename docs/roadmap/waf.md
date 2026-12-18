@@ -67,6 +67,10 @@ act on.
 - **Engine.** [Coraza](https://coraza.io/) through its Caddy module: it
   runs ModSecurity-style rules, including the Core Rule Set, and is added
   to the load balancer's xcaddy build like Docktrine's own modules.
+- **Body limit.** How much of a request body is inspected is a setting,
+  with a value suggested from the gateway's memory and CPUs. Past it,
+  uploads pass on and other bodies (JSON, forms) are refused in block
+  mode, since an attacker can pad an exploit past the limit.
 - **Rules as config.** Docktrine renders each route's mode, paranoia level,
   exclusions and patch set into the config it already pushes to Caddy, so
   the WAF gets the same preview, history and rollback.
@@ -76,6 +80,17 @@ act on.
 - **Virtual patches.** A versioned rule set Docktrine fetches and checks
   the signature of. Each patch names its CVE, affected software and
   versions, and links to the advisory.
+- **Writing patches.** Docktrine never runs an agent itself. It lists
+  candidate CVEs from open data (CISA's Known Exploited Vulnerabilities,
+  EPSS scores, OSV), with their exploit requests from open sources
+  (nuclei-templates, Emerging Threats Open), and gives tools to test a
+  patch and add it. Claude Code on an admin's machine does the writing,
+  through the CLI or MCP, and the patch stays local to that install.
+- **The official set** is the maintainers' job, with tooling in the repo,
+  not in Docktrine. A patch that has run cleanly in detect on a
+  maintainer's install is promoted with its evidence, reviewed, signed and
+  published. Installs receive each new patch in detect, and it moves to
+  block by itself after a few days unless held.
 
 ### Guarding against known CVEs
 
@@ -95,8 +110,10 @@ requests, and some don't come over HTTP. So the guard has two halves:
 1. Coraza in the load balancer, the Core Rule Set, detect mode, the event
    log page.
 2. Block mode, per-route settings, exclusions from an event, alerts.
-3. Virtual patches with signed updates.
-4. Image scanning, CVE findings per environment, deploy holds.
+3. Virtual patches with signed updates; candidates from open
+   vulnerability data, written with Claude Code through the CLI or MCP.
+4. Image scanning, CVE findings per environment (with exploited-in-the-wild
+   flags), deploy holds.
 
 ## Open questions
 
@@ -104,7 +121,8 @@ requests, and some don't come over HTTP. So the guard has two halves:
   small gateway?
 - Where do events live once there are many: the database, or rolling files
   with an index?
-- Who writes and reviews virtual patches, and how fast can one ship?
+- How long should a patch run in detect before promotion, and before
+  installs switch it to block? The checklist starts at 7 and 3 days.
 - Should rate limiting and blocking a client address come with this
   milestone, or with the load balancer's own settings?
 - Should image scanning run on the gateway, or as a job on the compute

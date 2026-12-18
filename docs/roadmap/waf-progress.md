@@ -1,0 +1,289 @@
+# Web application firewall: progress
+
+<!-- claude-steps: milestone=waf -->
+
+Milestone 2. The design is in [waf.md](waf.md); this is the order to build
+it in. One pull request per step, in order. Each step is done by one
+session, which ticks its box in its own pull request and leaves short
+handoff notes under it.
+
+## Scope
+
+- **In:** HTTP routes on the load balancer, custom and apps' routes; the
+  API, CLI, MCP and UI; virtual patches; scanning images in Docktrine's
+  registry.
+- **Out:**
+  - TCP and UDP routes: nothing to inspect once TLS passes through.
+  - Inspecting response bodies: too slow for what it catches.
+  - DDoS protection, CAPTCHAs, paid reputation feeds.
+  - Rate limiting: a separate decision (open question in the design).
+
+## Decisions
+
+Change one only with the reason in the notes.
+
+- **Our own handler on the Coraza library**, not the coraza-caddy module:
+  `http.handlers.docktrine_waf` in `lb/docktrine`, on
+  `github.com/corazawaf/coraza/v3` and the Core Rule Set from
+  `github.com/corazawaf/coraza-coreruleset`. That gives us Coraza's error
+  callback for events, and one compiled WAF per distinct setting shared by
+  every route that uses it. If step 1 shows this can't work, fall back to
+  coraza-caddy and say why.
+- **Events like traffic:** the handler keeps recent events in a fixed-size
+  ring in memory, read through the admin API
+  (`GET /docktrine/waf/events?after=<seq>`); Docktrine polls it and stores
+  them. Nothing is written to disk on the gateway.
+- **Three modes per route:** `off`, `detect` (log only), `block`. A global
+  default applies to routes that don't set one.
+- **Upgrades change nothing:** the global default stays `off` on existing
+  installs, and a route with the firewall off renders exactly as before,
+  golden files included. New installs default to `detect`.
+- **Docktrine's own routes** (UI, API, registry) start `off`: registry
+  pushes and API bodies would trip the Core Rule Set. They can be turned on.
+- **Paranoia level 1** by default, 1 to 4 per route.
+- **The body limit is a setting,** global with a per-route override:
+  how much of a request body is inspected, and what happens past it.
+  Docktrine suggests a value from the gateway's memory and CPUs (it reads
+  them already, as for node usage), using the costs measured in step 1;
+  the suggestion is shown next to the setting, never applied by itself.
+  Past the limit: bodies of upload types (`multipart/form-data`,
+  `application/octet-stream`) are passed on, inspected up to the limit;
+  JSON, form and XML bodies are refused with a 413 in block mode, and
+  logged in detect. Each case can be changed. The event says which.
+- **Every firewall change is a load balancer config change:** preview,
+  config history, rollback and audit log, like any route change.
+- **Permissions:** `routes.view` to see events, `routes.manage` to change
+  settings and exclusions, per route as for routes today.
+
+## For every step
+
+- Before the pull request: `go vet ./... && go test ./...`, the module's
+  tests (`go test -mod=mod -race ./...` in `lb/docktrine`) and, when `web/`
+  changes, `npm test` and `npm run build`.
+- When the gateway's image changes: build it and run `lb/test-gateway.sh`.
+- Pin new Go modules, GitHub Actions and images as the others are. The
+  Security workflow has to pass.
+- Docs change in the step that changes the behaviour. If the step shows
+  the design is wrong or incomplete, update [waf.md](waf.md) in the same
+  pull request and say so in the notes.
+
+## Steps
+
+### Detect
+
+- [ ] **1. Coraza in the gateway's image.** Nothing renders it yet.
+  - The `docktrine_waf` handler in `lb/docktrine`: mode, paranoia level,
+    body limit and what to do past it (per content type), exclusions
+    (rule ID, optionally a path prefix). One WAF is built per distinct
+    setting and shared.
+  - The Core Rule Set embedded, at a pinned version. Response body
+    inspection off.
+  - Events through the error callback into a ring (start with 10,000):
+    time, route ID, client address, method, host, path, rule ID, message,
+    what matched (the variable and a truncated value), severity, and
+    whether it was blocked. Never the full body or any header values
+    beyond what matched. Read through `GET /docktrine/waf/events`.
+  - Tests: an SQL injection, a path traversal and a remote command probe
+    are seen; ordinary requests (forms, JSON, file uploads) are not.
+    Detect never changes the response.
+  - Measure with `lb/bench`: added latency per request, memory per
+    distinct WAF, and memory and CPU per in-flight request at body sizes
+    from 16 KiB to 8 MiB, on the gateway image. Write the numbers in
+    `lb/README.md`: step 2's suggestion is built from them.
+    If they are too high for a small gateway, stop and say so in the notes.
+  - Coraza in `lb/Dockerfile`'s version args, with a check that it matches
+    `lb/docktrine/go.mod`.
+
+- [ ] **2. Firewall settings on routes.**
+  - Model, migration and validation: `firewall: {mode, paranoia,
+    body_limit, over_limit, exclusions}` on a route, and the global
+    defaults in the load balancer's settings. Refused on TCP and UDP
+    routes, with a clear message.
+  - The suggested body limit for the gateway: from its memory, CPUs and
+    step 1's numbers, sized so that a burst of in-flight requests at the
+    limit stays within a small share of memory. Returned with the settings,
+    with the reason in words ("2 GB, 1 CPU: 256 KiB").
+  - Rendered into the route's handlers after `docktrine_traffic` and before
+    the proxy. Golden files for each mode; unchanged for routes without it.
+  - API: read and change it with the route, and the global default.
+    `--dry-run` shows the config change.
+
+- [ ] **3. Storing events.**
+  - Docktrine polls each gateway's events, stores them in a `waf_events`
+    table, and keeps 14 days or 100,000 rows, whichever is less (both
+    settings). A restarted gateway (sequence going back) is handled.
+  - API: list events with filters (route, environment, rule, client,
+    action, time) and counts grouped by rule, route or client.
+  - The event links to the route and to the environment's logs at that
+    time.
+
+- [ ] **4. The Firewall page.**
+  - One entry in `web/src/lib/nav.ts`, under Traffic.
+  - The global default, each HTTP route's mode, and the event log with the
+    filters and groupings from step 3. A route's page shows its own
+    events and its setting.
+  - Turning it on shows the config change first, as other route changes do.
+  - Drive it with Playwright: turn a route to detect, send an attack with
+    curl, see the event appear.
+
+- [ ] **5. CLI, MCP and docs.**
+  - `docktrine waf` (status, events, set), and `--firewall` on
+    `routes add` and `routes set`.
+  - MCP tools to read events and change a route's mode, with the same
+    permissions.
+  - `docs/firewall.md` (what it does, modes, reading events, false
+    positives), linked from `docs/routes.md` and in `site/site.js`'s nav.
+    Update `docs/cli.md` and `docs/mcp.md`.
+
+### Block
+
+- [ ] **6. Block mode.**
+  - A blocked request gets a 403 with a short page (or JSON for
+    `Accept: application/json`) that shows a request ID, matching the event.
+  - Before switching a route to block: how many of its requests in the
+    last 7 days would have been blocked, by rule, so you see what breaks.
+  - Tests through the real gateway image: blocked, logged, and other
+    routes unaffected.
+
+- [ ] **7. Exclusions from an event.**
+  - From an event: allow this rule on this route, or on this path prefix.
+    Shown as a config change before it applies, in the config history and
+    audit log, and revertible.
+  - Listed and removable on the route's page, the CLI and MCP.
+
+- [ ] **8. Alerts and the dashboard.**
+  - Alerts for a spike of blocks on a route, and for one client hitting
+    many routes. Both resolve by themselves.
+  - The dashboard's attention list and traffic panel show blocks.
+
+- [ ] **9. Apps' routes in `docktrine.yaml`.**
+  - A `firewall:` key per hostname (mode, paranoia, exclusions), applied on
+    deploy, and shown on the environment's page. Document it in
+    `docs/manifest.md`.
+
+### Known CVEs
+
+- [ ] **10. Virtual patches.**
+  - A patch set format, in `lb/patches/`: each patch has an ID, its CVE,
+    affected software and versions, its rules, its sources (advisory,
+    request templates or rules it was drawn from, with their licences) and
+    tests: requests that must be caught, and look-alikes that must pass.
+  - A harness, `lb/patches/test`, that runs every patch against the
+    `docktrine_waf` handler: its own tests, plus a shared corpus of
+    ordinary traffic (forms, JSON APIs, uploads, common frameworks' assets)
+    that no patch may catch. CI runs it.
+  - Bundled in the gateway's image with a first set of well-known,
+    exploited CVEs whose requests have a clear shape (for example Next.js
+    CVE-2025-29927's `x-middleware-subrequest` header). Each one checked
+    against its advisory, not written from memory.
+  - On for every route not `off`, following its mode. Each can be turned
+    off per route. Events name the patch and CVE.
+
+- [ ] **11. Patch updates without a release.**
+  - Merging a change to `lb/patches/` publishes a new set: a workflow
+    builds it, runs the harness, signs it and attaches it to a
+    `patches-<date>` GitHub release. The signing key is a repository
+    secret; only that workflow can use it.
+  - Docktrine fetches the newest set, checks its signature against a key
+    in the binary, and applies it as a config change. Offline installs
+    keep the bundled set.
+  - The Firewall page shows the set's version and what changed. A bad set
+    is refused, never half-applied.
+  - Document the flow in `docs/releasing.md`.
+
+- [ ] **12. Patch candidates.** Deterministic: no model anywhere in
+  Docktrine or its CI.
+  - Docktrine builds a list of candidate CVEs, daily, from open sources:
+    - [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
+      (exploited in the wild; JSON feed),
+    - [EPSS](https://www.first.org/epss/) scores (how likely exploitation
+      is soon),
+    - [OSV](https://osv.dev/) / the GitHub Advisory Database for affected
+      packages and versions.
+  - Keeps the CVEs reachable over HTTP in software people self-host (web
+    frameworks, CMSs, catalog apps, admin panels), not covered by a patch
+    yet, and not already skipped. CVEs found in this install's images
+    (step 16) come first once scanning exists.
+  - For each, links the request shape from open rule sources:
+    [nuclei-templates](https://github.com/projectdiscovery/nuclei-templates)
+    (MIT: the exploit request for thousands of CVEs) and
+    [Emerging Threats Open](https://rules.emergingthreats.net/) HTTP rules
+    (check each rule's licence: only the BSD-licensed range is usable).
+  - Read through the API, `docktrine waf candidates [--json]` and an MCP
+    tool: the advisory, versions, scores, the templates and rules found,
+    and their licences. Tests with recorded feeds, no network. Offline
+    installs show none.
+
+- [ ] **13. Writing patches with Claude Code.** The agent is Claude Code
+  on an admin's machine, using the CLI or MCP; Docktrine only gives it
+  tools, and checks what it hands back.
+  - `docktrine waf patch test FILE` and an MCP tool: run a patch against
+    the `docktrine_waf` handler with its own tests and the ordinary-traffic
+    corpus, through the gateway's admin API (nothing is applied), and
+    return the results.
+  - Local patches: `docktrine waf patch add FILE` and an MCP tool add a
+    patch to this install only. It must pass the test first, is shown as a
+    config change before it applies, starts in detect for a set time, and
+    is in the config history and audit log. Listed, switched off and
+    removed like other settings; needs `routes.manage`.
+  - A playbook in the Docktrine skill and in `docs/firewall.md`: take the
+    top candidate, read its sources, write the rule and tests, test until
+    clean, then add locally. Skip a CVE (with the reason, through
+    the same tools) when no precise rule is possible.
+  - Try the playbook with Claude Code on three known CVEs, through MCP,
+    and put what happened in the notes.
+
+- [ ] **14. The official set: maintainer tooling.** Lives in the repo
+  only: no CLI command, MCP tool or API in Docktrine for it. Installs just
+  receive signed sets (step 11).
+  - `lb/patches/README.md`: the maintainer's playbook for Claude Code in
+    the repo, from a candidate (or a local patch that proved itself on the
+    maintainer's own install) to a patch in `lb/patches/` with its tests
+    and sources.
+  - `lb/patches/promote`: takes a local patch's file (as `docktrine waf
+    patch list --json` shows it) and its record from the maintainer's
+    install: days in detect, requests seen, matches, false positives
+    cleared. Refuses a patch with less than a set time in detect (start at
+    7 days) or any open false positive, and writes the evidence into the
+    patch's metadata for the pull request.
+  - Staged rollout of each new official patch: installs receive it in
+    detect, and it switches to block by itself after a set time (start at
+    3 days) unless the install's admin holds it. The set can also withdraw
+    a patch, which removes it everywhere on the next fetch.
+  - CI: the harness on every change to `lb/patches/`, and the publish
+    workflow from step 11 on merge.
+
+- [ ] **15. Image scanning.**
+  - Scan images in Docktrine's registry with Trivy (pinned, run as a
+    container on the gateway) on push and daily, with its database
+    updated daily. Findings stored per image digest.
+  - Measure time, CPU and disk on a small gateway; write them in the notes.
+
+- [ ] **16. CVE findings per environment.**
+  - Each environment's running images, their findings by severity, the
+    fixed version when there is one, and whether a virtual patch covers it.
+    On the environment's page, the Firewall page, the CLI and MCP.
+  - Findings marked "exploited in the wild" from the CISA KEV feed, with
+    their EPSS score, and sorted by them. Docktrine fetches both daily;
+    offline installs go without.
+  - An alert for a critical or exploited finding with a fix available.
+    Resolves when a deploy no longer has it.
+
+- [ ] **17. Deploy holds.**
+  - Per environment, off by default: refuse deploys of images with critical
+    findings, unless the risk is accepted (who, why, until when: audit
+    logged, expires).
+  - The refusal says which CVEs and how to accept or fix them, in the UI,
+    CLI and MCP.
+
+### Done
+
+- [ ] **18. Wrap-up.**
+  - Run the whole thing against the real gateway image: detect, block,
+    an exclusion, a patch written with Claude Code through MCP and added,
+    promoted to the official set and received by a second install, a scan
+    and
+    a held deploy.
+  - Mark the milestone shipped in `docs/roadmap.md`, `waf.md`, the README
+    and the roadmap graphic (`docs/assets/graphics.py`).
+  - New screenshots for `docs/firewall.md`.
