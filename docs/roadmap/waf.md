@@ -85,9 +85,12 @@ act on.
   EPSS scores, OSV), with their exploit requests from open sources
   (nuclei-templates, Emerging Threats Open), and gives tools to test a
   patch and add it. Claude Code on an admin's machine does the writing,
-  through the CLI or MCP. A patch can stay local to one install, or be
-  exported and sent to the project as a pull request; merging it there
-  signs and publishes it for everyone.
+  through the CLI or MCP, and the patch stays local to that install.
+- **The official set** is the maintainers' job, with tooling in the repo,
+  not in Docktrine. A patch that has run cleanly in detect on a
+  maintainer's install is promoted with its evidence, reviewed, signed and
+  published. Installs receive each new patch in detect, and it moves to
+  block by itself after a few days unless held.
 
 ### Guarding against known CVEs
 
@@ -118,8 +121,8 @@ requests, and some don't come over HTTP. So the guard has two halves:
   small gateway?
 - Where do events live once there are many: the database, or rolling files
   with an index?
-- How many patches a day can be reviewed well, and should patches with
-  high confidence ship in detect first and switch to block after a while?
+- How long should a patch run in detect before promotion, and before
+  installs switch it to block? The checklist starts at 7 and 3 days.
 - Should rate limiting and blocking a client address come with this
   milestone, or with the load balancer's own settings?
 - Should image scanning run on the gateway, or as a job on the compute

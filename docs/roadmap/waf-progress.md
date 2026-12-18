@@ -203,7 +203,7 @@ Change one only with the reason in the notes.
   - Keeps the CVEs reachable over HTTP in software people self-host (web
     frameworks, CMSs, catalog apps, admin panels), not covered by a patch
     yet, and not already skipped. CVEs found in this install's images
-    (step 15) come first once scanning exists.
+    (step 16) come first once scanning exists.
   - For each, links the request shape from open rule sources:
     [nuclei-templates](https://github.com/projectdiscovery/nuclei-templates)
     (MIT: the exploit request for thousands of CVEs) and
@@ -226,23 +226,40 @@ Change one only with the reason in the notes.
     config change before it applies, starts in detect for a set time, and
     is in the config history and audit log. Listed, switched off and
     removed like other settings; needs `routes.manage`.
-  - Sharing upstream: `docktrine waf patch export ID` writes the patch in
-    `lb/patches/` form with its sources, ready for a pull request to the
-    project; merging it there publishes it for everyone (step 11).
   - A playbook in the Docktrine skill and in `docs/firewall.md`: take the
     top candidate, read its sources, write the rule and tests, test until
-    clean, then add locally or export. Skip a CVE (with the reason, through
+    clean, then add locally. Skip a CVE (with the reason, through
     the same tools) when no precise rule is possible.
   - Try the playbook with Claude Code on three known CVEs, through MCP,
     and put what happened in the notes.
 
-- [ ] **14. Image scanning.**
+- [ ] **14. The official set: maintainer tooling.** Lives in the repo
+  only: no CLI command, MCP tool or API in Docktrine for it. Installs just
+  receive signed sets (step 11).
+  - `lb/patches/README.md`: the maintainer's playbook for Claude Code in
+    the repo, from a candidate (or a local patch that proved itself on the
+    maintainer's own install) to a patch in `lb/patches/` with its tests
+    and sources.
+  - `lb/patches/promote`: takes a local patch's file (as `docktrine waf
+    patch list --json` shows it) and its record from the maintainer's
+    install: days in detect, requests seen, matches, false positives
+    cleared. Refuses a patch with less than a set time in detect (start at
+    7 days) or any open false positive, and writes the evidence into the
+    patch's metadata for the pull request.
+  - Staged rollout of each new official patch: installs receive it in
+    detect, and it switches to block by itself after a set time (start at
+    3 days) unless the install's admin holds it. The set can also withdraw
+    a patch, which removes it everywhere on the next fetch.
+  - CI: the harness on every change to `lb/patches/`, and the publish
+    workflow from step 11 on merge.
+
+- [ ] **15. Image scanning.**
   - Scan images in Docktrine's registry with Trivy (pinned, run as a
     container on the gateway) on push and daily, with its database
     updated daily. Findings stored per image digest.
   - Measure time, CPU and disk on a small gateway; write them in the notes.
 
-- [ ] **15. CVE findings per environment.**
+- [ ] **16. CVE findings per environment.**
   - Each environment's running images, their findings by severity, the
     fixed version when there is one, and whether a virtual patch covers it.
     On the environment's page, the Firewall page, the CLI and MCP.
@@ -252,7 +269,7 @@ Change one only with the reason in the notes.
   - An alert for a critical or exploited finding with a fix available.
     Resolves when a deploy no longer has it.
 
-- [ ] **16. Deploy holds.**
+- [ ] **17. Deploy holds.**
   - Per environment, off by default: refuse deploys of images with critical
     findings, unless the risk is accepted (who, why, until when: audit
     logged, expires).
@@ -261,10 +278,11 @@ Change one only with the reason in the notes.
 
 ### Done
 
-- [ ] **17. Wrap-up.**
+- [ ] **18. Wrap-up.**
   - Run the whole thing against the real gateway image: detect, block,
     an exclusion, a patch written with Claude Code through MCP and added,
-    a scan and
+    promoted to the official set and received by a second install, a scan
+    and
     a held deploy.
   - Mark the milestone shipped in `docs/roadmap.md`, `waf.md`, the README
     and the roadmap graphic (`docs/assets/graphics.py`).
