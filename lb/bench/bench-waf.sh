@@ -30,7 +30,7 @@ cleanup() {
 	docker rm -f $p-lb $p-backend $p-oha >/dev/null 2>&1 || true
 	docker volume rm $p-admin >/dev/null 2>&1 || true
 	docker network rm $p >/dev/null 2>&1 || true
-	rm -rf "$bin" "$bin.json" "$bodies"
+	rm -rf "$bin" "$bin.json" "$bin.peak" "$bin.stop" "$bodies"
 }
 trap cleanup EXIT
 cleanup
