@@ -1,6 +1,9 @@
 # Known vulnerabilities in what Docktrine is built from, every night: new
-# ones are published for code that hasn't changed. A nightly failure opens
-# (or comments on) an issue, and a clean night closes it.
+# ones are published for code that hasn't changed. Each scan keeps its
+# findings as JSON, and `report` makes them one table
+# (.github/scripts/security-report.sh), shown in the run's summary. At night
+# it is also the body of an issue, with a comment when the list changes; a
+# clean night closes the issue.
 name: Security
 
 on:
@@ -36,7 +39,22 @@ jobs:
       - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
         with:
           go-version-file: go.mod
-      - run: go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+      # JSON always exits 0: fail on what the code calls, as text mode does,
+      # and run text mode then for a readable log
+      - run: |
+          mkdir -p scan
+          go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 -format json ./... > scan/govulncheck.json
+          if ! jq -e -s 'map(select(.finding.trace[0].function?)) | length == 0' scan/govulncheck.json >/dev/null; then
+            go run golang.org/x/vuln/cmd/govulncheck@v1.11.0 ./...
+            exit 1
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: scan-go
+          path: scan/
+          if-no-files-found: ignore
+          retention-days: 14
 
   npm:
     runs-on: ubuntu-latest
@@ -45,8 +63,18 @@ jobs:
       - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 24
-      - run: npm audit --package-lock-only --audit-level=high
+      - run: |
+          mkdir -p ../scan
+          npm audit --package-lock-only --audit-level=high --json > ../scan/npm-audit.json ||
+            { npm audit --package-lock-only --audit-level=high; exit 1; }
         working-directory: web
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: scan-npm
+          path: scan/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The images as this branch builds them: Alpine's packages, and the Go
   # modules in each binary, Caddy's and its plugins' included
@@ -67,11 +95,22 @@ jobs:
           IMAGE: ${{ matrix.name }}:scan
           FILE: ${{ matrix.file }}
           CONTEXT: ${{ matrix.context }}
-      - run: >-
-          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock "$TRIVY"
-          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+      # JSON for the report; on findings, the same as a table in the log
+      - run: |
+          mkdir -p scan
+          docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v "$PWD/scan:/out" "$TRIVY" \
+            image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --format json --output /out/trivy.json "$IMAGE" ||
+            { docker run --rm -v "$PWD/scan:/out" "$TRIVY" convert --format table /out/trivy.json; exit 1; }
         env:
           IMAGE: ${{ matrix.name }}:scan
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: scan-images-${{ matrix.name }}
+          path: scan/
+          if-no-files-found: ignore
+          retention-days: 14
 
   # The latest release, which is what servers run. When this fails and
   # `images` doesn't, a new release is all it takes.
@@ -83,20 +122,47 @@ jobs:
       matrix:
         name: [docktrine, docktrine-lb, docktrine-wg]
     steps:
-      - run: >-
-          docker run --rm "$TRIVY"
-          image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 "$IMAGE"
+      - run: |
+          mkdir -p scan
+          docker run --rm -v "$PWD/scan:/out" "$TRIVY" \
+            image --scanners vuln --severity HIGH,CRITICAL --ignore-unfixed --exit-code 1 \
+            --format json --output /out/trivy.json "$IMAGE" ||
+            { docker run --rm -v "$PWD/scan:/out" "$TRIVY" convert --format table /out/trivy.json; exit 1; }
         env:
           IMAGE: ghcr.io/zeptile/${{ matrix.name }}:latest
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: scan-released-${{ matrix.name }}
+          path: scan/
+          if-no-files-found: ignore
+          retention-days: 14
 
   report:
-    if: always() && github.event_name == 'schedule'
+    if: always()
     needs: [go, npm, images, released]
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: write
     steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          sparse-checkout: .github/scripts
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: scan-*
+          path: scans
+      - name: Make the table
+        env:
+          RESULTS: ${{ toJSON(needs) }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          mkdir -p scans
+          bash .github/scripts/security-report.sh scans "$RESULTS" "$RUN_URL" > report.md
+          cat report.md >> "$GITHUB_STEP_SUMMARY"
       - name: Open, update or close the issue
+        if: github.event_name == 'schedule'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
@@ -108,14 +174,27 @@ jobs:
           # nobody else's issue is taken for it
           issue="$(gh issue list --state open --author "app/github-actions" --limit 100 --json number,title |
             jq -r --arg t "$title" 'map(select(.title == $t)) | .[0].number // empty')"
-          failed="$(jq -r 'to_entries | map(select(.value.result != "success") | "- `\(.key)`: \(.value.result)") | join("\n")' <<<"$RESULTS")"
-          if [ -z "$failed" ]; then
+          failed="$(jq -r 'to_entries | map(select(.value.result != "success" and .value.result != "skipped")) | length' <<<"$RESULTS")"
+          if [ "$failed" = 0 ]; then
             [ -z "$issue" ] || gh issue close "$issue" --comment "Clean again: $RUN_URL"
             exit 0
           fi
-          body="$(printf 'These jobs found known vulnerabilities, or could not run:\n\n%s\n\n%s\n' "$failed" "$RUN_URL")"
-          if [ -n "$issue" ]; then
-            gh issue comment "$issue" --body "$body"
-          else
-            gh issue create --title "$title" --body "$body"
+          ids() { tr -d '\r' | sed -n 's/^<!-- ids: \(.*\) -->$/\1/p' | tr ' ' '\n' | sed '/^$/d' | sort -u; }
+          if [ -z "$issue" ]; then
+            gh issue create --title "$title" --body-file report.md
+            exit 0
+          fi
+          # The body is always the latest table; a comment says what changed
+          gh issue view "$issue" --json body -q .body | ids > old-ids
+          ids < report.md > new-ids
+          gh issue edit "$issue" --body-file report.md
+          new="$(comm -13 old-ids new-ids | sed 's/^/- /')"
+          fixed="$(comm -23 old-ids new-ids | sed 's/^/- /')"
+          if [ -n "$new$fixed" ]; then
+            {
+              [ -z "$new" ] || printf 'New:\n\n%s\n\n' "$new"
+              [ -z "$fixed" ] || printf 'No longer found:\n\n%s\n\n' "$fixed"
+              echo "$RUN_URL"
+            } > comment.md
+            gh issue comment "$issue" --body-file comment.md
           fi
