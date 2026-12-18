@@ -40,9 +40,16 @@ Change one only with the reason in the notes.
   golden files included. New installs default to `detect`.
 - **Docktrine's own routes** (UI, API, registry) start `off`: registry
   pushes and API bodies would trip the Core Rule Set. They can be turned on.
-- **Paranoia level 1** by default, 1 to 4 per route. Request bodies are
-  inspected up to a limit (start at 128 KiB, measured in step 1); larger
-  ones are passed on, not refused, and the event says so.
+- **Paranoia level 1** by default, 1 to 4 per route.
+- **The body limit is a setting,** global with a per-route override:
+  how much of a request body is inspected, and what happens past it.
+  Docktrine suggests a value from the gateway's memory and CPUs (it reads
+  them already, as for node usage), using the costs measured in step 1;
+  the suggestion is shown next to the setting, never applied by itself.
+  Past the limit: bodies of upload types (`multipart/form-data`,
+  `application/octet-stream`) are passed on, inspected up to the limit;
+  JSON, form and XML bodies are refused with a 413 in block mode, and
+  logged in detect. Each case can be changed. The event says which.
 - **Every firewall change is a load balancer config change:** preview,
   config history, rollback and audit log, like any route change.
 - **Permissions:** `routes.view` to see events, `routes.manage` to change
@@ -66,8 +73,9 @@ Change one only with the reason in the notes.
 
 - [ ] **1. Coraza in the gateway's image.** Nothing renders it yet.
   - The `docktrine_waf` handler in `lb/docktrine`: mode, paranoia level,
-    body limit, exclusions (rule ID, optionally a path prefix). One WAF is
-    built per distinct setting and shared.
+    body limit and what to do past it (per content type), exclusions
+    (rule ID, optionally a path prefix). One WAF is built per distinct
+    setting and shared.
   - The Core Rule Set embedded, at a pinned version. Response body
     inspection off.
   - Events through the error callback into a ring (start with 10,000):
@@ -78,16 +86,23 @@ Change one only with the reason in the notes.
   - Tests: an SQL injection, a path traversal and a remote command probe
     are seen; ordinary requests (forms, JSON, file uploads) are not.
     Detect never changes the response.
-  - Measure with `lb/bench`: added latency per request and memory per
-    distinct WAF, on the gateway image. Write the numbers in `lb/README.md`.
+  - Measure with `lb/bench`: added latency per request, memory per
+    distinct WAF, and memory and CPU per in-flight request at body sizes
+    from 16 KiB to 8 MiB, on the gateway image. Write the numbers in
+    `lb/README.md`: step 2's suggestion is built from them.
     If they are too high for a small gateway, stop and say so in the notes.
   - Coraza in `lb/Dockerfile`'s version args, with a check that it matches
     `lb/docktrine/go.mod`.
 
 - [ ] **2. Firewall settings on routes.**
   - Model, migration and validation: `firewall: {mode, paranoia,
-    exclusions}` on a route, and the global default in the load balancer's
-    settings. Refused on TCP and UDP routes, with a clear message.
+    body_limit, over_limit, exclusions}` on a route, and the global
+    defaults in the load balancer's settings. Refused on TCP and UDP
+    routes, with a clear message.
+  - The suggested body limit for the gateway: from its memory, CPUs and
+    step 1's numbers, sized so that a burst of in-flight requests at the
+    limit stays within a small share of memory. Returned with the settings,
+    with the reason in words ("2 GB, 1 CPU: 256 KiB").
   - Rendered into the route's handlers after `docktrine_traffic` and before
     the proxy. Golden files for each mode; unchanged for routes without it.
   - API: read and change it with the route, and the global default.

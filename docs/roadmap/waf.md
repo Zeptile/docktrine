@@ -67,6 +67,10 @@ act on.
 - **Engine.** [Coraza](https://coraza.io/) through its Caddy module: it
   runs ModSecurity-style rules, including the Core Rule Set, and is added
   to the load balancer's xcaddy build like Docktrine's own modules.
+- **Body limit.** How much of a request body is inspected is a setting,
+  with a value suggested from the gateway's memory and CPUs. Past it,
+  uploads pass on and other bodies (JSON, forms) are refused in block
+  mode, since an attacker can pad an exploit past the limit.
 - **Rules as config.** Docktrine renders each route's mode, paranoia level,
   exclusions and patch set into the config it already pushes to Caddy, so
   the WAF gets the same preview, history and rollback.
