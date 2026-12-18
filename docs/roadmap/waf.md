@@ -80,14 +80,14 @@ act on.
 - **Virtual patches.** A versioned rule set Docktrine fetches and checks
   the signature of. Each patch names its CVE, affected software and
   versions, and links to the advisory.
-- **Writing patches.** An agent does the work, a person approves it. A
-  daily job picks CVEs from open data (CISA's Known Exploited
-  Vulnerabilities, EPSS scores, OSV), finds their exploit requests in open
-  sources (nuclei-templates, Emerging Threats Open), and has Claude Code
-  write a rule and tests for each, checked against a corpus of ordinary
-  traffic. Each arrives as a pull request; merging it signs and publishes
-  a new patch set. CVEs without a clear request shape are skipped, with
-  the reason.
+- **Writing patches.** Docktrine never runs an agent itself. It lists
+  candidate CVEs from open data (CISA's Known Exploited Vulnerabilities,
+  EPSS scores, OSV), with their exploit requests from open sources
+  (nuclei-templates, Emerging Threats Open), and gives tools to test a
+  patch and add it. Claude Code on an admin's machine does the writing,
+  through the CLI or MCP. A patch can stay local to one install, or be
+  exported and sent to the project as a pull request; merging it there
+  signs and publishes it for everyone.
 
 ### Guarding against known CVEs
 
@@ -107,8 +107,8 @@ requests, and some don't come over HTTP. So the guard has two halves:
 1. Coraza in the load balancer, the Core Rule Set, detect mode, the event
    log page.
 2. Block mode, per-route settings, exclusions from an event, alerts.
-3. Virtual patches with signed updates, written by a scheduled agent
-   from open vulnerability data.
+3. Virtual patches with signed updates; candidates from open
+   vulnerability data, written with Claude Code through the CLI or MCP.
 4. Image scanning, CVE findings per environment (with exploited-in-the-wild
    flags), deploy holds.
 

@@ -191,43 +191,50 @@ Change one only with the reason in the notes.
     is refused, never half-applied.
   - Document the flow in `docs/releasing.md`.
 
-- [ ] **12. The patch feed: what to cover.** Deterministic, no model.
-  - `tools/patchfeed` builds a queue of candidate CVEs, daily, from open
-    sources:
+- [ ] **12. Patch candidates.** Deterministic: no model anywhere in
+  Docktrine or its CI.
+  - Docktrine builds a list of candidate CVEs, daily, from open sources:
     - [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
       (exploited in the wild; JSON feed),
     - [EPSS](https://www.first.org/epss/) scores (how likely exploitation
       is soon),
     - [OSV](https://osv.dev/) / the GitHub Advisory Database for affected
       packages and versions.
-  - Keeps the CVEs that are reachable over HTTP in software people
-    self-host (web frameworks, CMSs, catalog apps, admin panels), not
-    covered by a patch yet, and not already tried and skipped.
-  - For each, gathers the request shape from open rule sources:
+  - Keeps the CVEs reachable over HTTP in software people self-host (web
+    frameworks, CMSs, catalog apps, admin panels), not covered by a patch
+    yet, and not already skipped. CVEs found in this install's images
+    (step 15) come first once scanning exists.
+  - For each, links the request shape from open rule sources:
     [nuclei-templates](https://github.com/projectdiscovery/nuclei-templates)
     (MIT: the exploit request for thousands of CVEs) and
     [Emerging Threats Open](https://rules.emergingthreats.net/) HTTP rules
     (check each rule's licence: only the BSD-licensed range is usable).
-    Pinned checkouts, refreshed by the job.
-  - Output: one JSON file per candidate with the advisory, versions,
-    scores, the templates and rules found, and their licences. Tests with
-    recorded feeds, no network.
+  - Read through the API, `docktrine waf candidates [--json]` and an MCP
+    tool: the advisory, versions, scores, the templates and rules found,
+    and their licences. Tests with recorded feeds, no network. Offline
+    installs show none.
 
-- [ ] **13. The patch agent.**
-  - A scheduled workflow (daily) runs the feed, then Claude Code headless
-    on the top candidates (start with 5 a day), with its instructions in
-    `lb/patches/AGENT.md`: write the rule and tests from the candidate's
-    sources, run the harness, and open one pull request per CVE.
-  - The pull request has everything needed to review it in a minute: the
-    CVE and why it was picked (KEV, EPSS), the rule, what it catches and
-    why ordinary traffic won't match, the harness output, sources and
-    licences, and how sure the agent is.
-  - When it can't write a precise rule (the exploit looks like normal
-    traffic, or the sources disagree), it records the CVE as skipped, with
-    the reason, instead of opening a pull request.
-  - Never merges. Merging is the review; step 11 publishes.
-  - Test it on three known CVEs before turning the schedule on, and write
-    the cost per run in the notes.
+- [ ] **13. Writing patches with Claude Code.** The agent is Claude Code
+  on an admin's machine, using the CLI or MCP; Docktrine only gives it
+  tools, and checks what it hands back.
+  - `docktrine waf patch test FILE` and an MCP tool: run a patch against
+    the `docktrine_waf` handler with its own tests and the ordinary-traffic
+    corpus, through the gateway's admin API (nothing is applied), and
+    return the results.
+  - Local patches: `docktrine waf patch add FILE` and an MCP tool add a
+    patch to this install only. It must pass the test first, is shown as a
+    config change before it applies, starts in detect for a set time, and
+    is in the config history and audit log. Listed, switched off and
+    removed like other settings; needs `routes.manage`.
+  - Sharing upstream: `docktrine waf patch export ID` writes the patch in
+    `lb/patches/` form with its sources, ready for a pull request to the
+    project; merging it there publishes it for everyone (step 11).
+  - A playbook in the Docktrine skill and in `docs/firewall.md`: take the
+    top candidate, read its sources, write the rule and tests, test until
+    clean, then add locally or export. Skip a CVE (with the reason, through
+    the same tools) when no precise rule is possible.
+  - Try the playbook with Claude Code on three known CVEs, through MCP,
+    and put what happened in the notes.
 
 - [ ] **14. Image scanning.**
   - Scan images in Docktrine's registry with Trivy (pinned, run as a
@@ -256,7 +263,8 @@ Change one only with the reason in the notes.
 
 - [ ] **17. Wrap-up.**
   - Run the whole thing against the real gateway image: detect, block,
-    an exclusion, a patch from the agent through to a gateway, a scan and
+    an exclusion, a patch written with Claude Code through MCP and added,
+    a scan and
     a held deploy.
   - Mark the milestone shipped in `docs/roadmap.md`, `waf.md`, the README
     and the roadmap graphic (`docs/assets/graphics.py`).
