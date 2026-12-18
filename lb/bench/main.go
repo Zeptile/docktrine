@@ -10,6 +10,8 @@
 //	bench l4                         load plain TCP routes to them
 //	bench tcp -addr A -mode M        connection setup, round trips or throughput
 //	bench load -url U                GETs until stdin closes, failures counted (failover.sh)
+//	bench heap                       the load balancer's heap and resident memory (bench-waf.sh)
+//	bench events                     the firewall's event count and rules (bench-waf.sh)
 package main
 
 import (
@@ -39,7 +41,7 @@ import (
 
 func main() {
 	if len(os.Args) < 2 {
-		fail("usage: bench apply|live|npm|serve|l4|tcp|load [flags]")
+		fail("usage: bench apply|live|npm|serve|l4|tcp|load|heap|events [flags]")
 	}
 	var err error
 	switch os.Args[1] {
@@ -57,6 +59,10 @@ func main() {
 		err = tcpBench(os.Args[2:])
 	case "load":
 		err = load(os.Args[2:])
+	case "heap":
+		err = heap(os.Args[2:])
+	case "events":
+		err = wafEvents(os.Args[2:])
 	default:
 		err = fmt.Errorf("unknown command %q", os.Args[1])
 	}
@@ -88,6 +94,59 @@ func routes(n int, backend string, extra ...string) []lb.Route {
 	return out
 }
 
+// addWAF puts a docktrine_waf handler after each route's
+// docktrine_traffic, when WAF is set (detect or block): Docktrine doesn't
+// render one yet. WAF_BODY_LIMIT sets its body limit; WAF_DISTINCT=1 gives
+// every route a setting of its own (and so a WAF of its own), by giving
+// each a body limit one byte apart.
+func addWAF(c map[string]any) error {
+	mode := os.Getenv("WAF")
+	if mode == "" {
+		return nil
+	}
+	limit := 128 << 10
+	if s := os.Getenv("WAF_BODY_LIMIT"); s != "" {
+		if _, err := fmt.Sscan(s, &limit); err != nil {
+			return fmt.Errorf("WAF_BODY_LIMIT: %w", err)
+		}
+	}
+	distinct := os.Getenv("WAF_DISTINCT") == "1"
+	var walk func(v any)
+	walk = func(v any) {
+		switch v := v.(type) {
+		case map[string]any:
+			for k, x := range v {
+				if hs, ok := x.([]any); ok && k == "handle" {
+					var out []any
+					for _, h := range hs {
+						out = append(out, h)
+						m, _ := h.(map[string]any)
+						if m == nil || m["handler"] != "docktrine_traffic" {
+							continue
+						}
+						route, _ := m["route"].(string)
+						l := limit
+						if distinct {
+							var n int
+							fmt.Sscan(route, &n)
+							l += n
+						}
+						out = append(out, map[string]any{"handler": "docktrine_waf", "route": route, "mode": mode, "body_limit": l})
+					}
+					v[k] = out
+				}
+				walk(v[k])
+			}
+		case []any:
+			for _, x := range v {
+				walk(x)
+			}
+		}
+	}
+	walk(c)
+	return nil
+}
+
 // render renders like Docktrine, with Caddy's own CA as the only issuer:
 // the hostnames aren't real, and issuing isn't what's measured
 // curves, when set, limits the key exchanges Caddy offers (e.g. x25519, to
@@ -116,6 +175,9 @@ func render(rs []lb.Route) ([]byte, error) {
 	tlsApp["automation"] = map[string]any{"policies": []any{
 		map[string]any{"issuers": []any{map[string]any{"module": "internal"}}},
 	}}
+	if err := addWAF(c); err != nil {
+		return nil, err
+	}
 	if len(curves) > 0 {
 		httpApp, _ := apps["http"].(map[string]any)
 		servers, _ := httpApp["servers"].(map[string]any)

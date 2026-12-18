@@ -64,18 +64,24 @@ act on.
 
 ## Design sketch
 
-- **Engine.** [Coraza](https://coraza.io/) through its Caddy module: it
-  runs ModSecurity-style rules, including the Core Rule Set, and is added
-  to the load balancer's xcaddy build like Docktrine's own modules.
+- **Engine.** [Coraza](https://coraza.io/) as a library, in Docktrine's
+  own Caddy handler (`docktrine_waf`, in the load balancer's module): it
+  runs ModSecurity-style rules, including the Core Rule Set, embedded in
+  the binary.
 - **Body limit.** How much of a request body is inspected is a setting,
   with a value suggested from the gateway's memory and CPUs. Past it,
   uploads pass on and other bodies (JSON, forms) are refused in block
-  mode, since an attacker can pad an exploit past the limit.
+  mode, since an attacker can pad an exploit past the limit. Inspecting
+  costs CPU in proportion to the text it reads (about 3 us a byte and
+  170 us a field; [lb/README.md](../../lb/README.md#what-it-costs)), so
+  the suggestion is bounded by the CPUs first: at 128 KiB a request of
+  text can cost 0.4 s.
 - **Rules as config.** Docktrine renders each route's mode, paranoia level,
   exclusions and patch set into the config it already pushes to Caddy, so
   the WAF gets the same preview, history and rollback.
-- **Events.** The module writes matches to a log Docktrine reads. They
-  are kept for a set time and shown on a
+- **Events.** The handler keeps recent matches in memory, and Docktrine
+  polls them from the admin API and stores them. They are kept for a set
+  time and shown on a
   **Firewall** page under Traffic, and on each route.
 - **Virtual patches.** A versioned rule set Docktrine fetches and checks
   the signature of. Each patch names its CVE, affected software and
@@ -118,7 +124,10 @@ requests, and some don't come over HTTP. So the guard has two halves:
 ## Open questions
 
 - How much latency and memory does the Core Rule Set add per request on a
-  small gateway?
+  small gateway? Answered in step 1: +0.4 ms a GET and about 30 MiB, but
+  text bodies cost about 3 us of CPU a byte
+  ([lb/README.md](../../lb/README.md#what-it-costs)). Should inspections
+  in flight be capped at the gateway's CPUs?
 - Where do events live once there are many: the database, or rolling files
   with an index?
 - How long should a patch run in detect before promotion, and before

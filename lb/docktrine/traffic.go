@@ -270,6 +270,8 @@ type State struct {
 	// This image has the docktrine_tiers policies: Docktrine only puts
 	// backup backends in a config for one that says so
 	Tiers bool `json:"tiers"`
+	// This image has the docktrine_waf handler and GET /docktrine/waf/events
+	WAF bool `json:"waf"`
 }
 
 func (a *Admin) state(w http.ResponseWriter, r *http.Request) error {
@@ -277,7 +279,7 @@ func (a *Admin) state(w http.ResponseWriter, r *http.Request) error {
 		return apiError(http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
 	}
 	st := State{LoadedAt: a.loadedAt, LatencyBounds: latencyBounds[:], Traffic: map[string]TrafficStatus{},
-		Proxies: map[string][]ProxyBackend{}, L4: a.l4(), Upstreams: thePool.status(inFlight()), Tiers: true}
+		Proxies: map[string][]ProxyBackend{}, L4: a.l4(), Upstreams: thePool.status(inFlight()), Tiers: true, WAF: true}
 	traffic.Range(func(key, value any) bool {
 		st.Traffic[key.(string)] = value.(*counters).status()
 		return true

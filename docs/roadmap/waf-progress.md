@@ -71,7 +71,7 @@ Change one only with the reason in the notes.
 
 ### Detect
 
-- [ ] **1. Coraza in the gateway's image.** Nothing renders it yet.
+- [x] **1. Coraza in the gateway's image.** Nothing renders it yet.
   - The `docktrine_waf` handler in `lb/docktrine`: mode, paranoia level,
     body limit and what to do past it (per content type), exclusions
     (rule ID, optionally a path prefix). One WAF is built per distinct
@@ -93,6 +93,49 @@ Change one only with the reason in the notes.
     If they are too high for a small gateway, stop and say so in the notes.
   - Coraza in `lb/Dockerfile`'s version args, with a check that it matches
     `lb/docktrine/go.mod`.
+  - **Notes (step 1):**
+    - Built: `lb/docktrine/waf.go` (handler), `events.go` (ring and
+      `GET /docktrine/waf/events`), tests in `waf_test.go`,
+      `lb/bench/bench-waf.sh` (+ `addWAF` in `lb/bench/main.go`: `WAF=detect`
+      injects the handler, since rendering doesn't yet). `GET
+      /docktrine/state` now says `"waf": true`: step 2 can gate rendering on
+      it, as `tiers`. Settings and events are documented in `lb/README.md`.
+    - Versions: Coraza v3.8.2, CRS from `github.com/corazawaf/coraza-coreruleset/crs/v4`
+      v4.31.0 (the newer module path; the old `/v4` stops at 4.25).
+      `CORAZA_VERSION`/`CRS_VERSION` in the Dockerfile are xcaddy `--replace`s,
+      checked by `TestVersionsMatchDockerfile`. Image +8 MB.
+    - Decisions: the error callback finds the request through the
+      transaction's context (`experimental.Options`). One event per matched
+      rule, sharing a `request_id`; the anomaly rules (949, 980) aren't
+      events, they set `would_block` on the others. A body `over_limit`
+      refuses is an event with rule 0 and `over_limit: "refuse"`. `mode` is
+      part of the WAF's key, so detect and block routes don't share a WAF.
+      `over_limit` is `{uploads, others, upload_types}`; upload types are
+      added to CRS's allowed content types and inspected with the RAW body
+      processor (CRS otherwise parses them as forms: false positives on any
+      binary). A truncated body skips the parse-error rules (200002/3/5).
+      `SecRxPreFilter On` (experimental in Coraza, safety-tested by them on
+      CRS's attack corpus): halves body inspection CPU.
+    - **Costs are high for text bodies** (lb/README.md "What it costs"):
+      +0.4 ms CPU a GET is fine, but ~3 us CPU per byte of argument text and
+      ~170 us per field. At the 128 KiB default a text body costs ~0.4 s of
+      CPU. Not a stop (it's bounded by the body limit), but step 2's
+      suggestion must come from CPUs first (e.g. 16-32 KiB on 1-2 CPUs), and
+      waf.md now says so. Consider capping inspections in flight at the CPU
+      count (an open question in waf.md).
+    - For step 2/6: `SecArgumentsLimit 1000` fires rule 200005 on JSON with
+      more than 1,000 fields (every JSON body of 16 KiB+ in the bench): a
+      false positive for bulk APIs in block mode. Make it part of the
+      settings, or treat it like the body limit.
+    - Traps: `httptest.NewRequest` (and HTTP/2) has no `Content-Length`
+      header, which trips CRS 920180; the handler adds it from
+      `r.ContentLength`. Events' `value` is after the rule's transformations
+      (e.g. `127.0.0.1 cat/etc/passwd`). Streaming request bodies (gRPC,
+      long uploads) are read up to the limit before the backend sees a
+      byte: a full-duplex stream would stall until then. Trailers aren't
+      inspected. The admin socket needs `--user 0` from a curl container.
+      Memory numbers in the image include uncollected garbage; the per-WAF
+      figure is from an in-process test with `runtime.GC()`.
 
 - [ ] **2. Firewall settings on routes.**
   - Model, migration and validation: `firewall: {mode, paranoia,
