@@ -46,7 +46,7 @@ jobs:
       - name: Syntax-check shell scripts
         run: |
           shopt -s nullglob
-          for f in scripts/*.sh build.sh docker-entrypoint.sh lb/*.sh wg/*.sh; do
+          for f in scripts/*.sh .github/scripts/*.sh build.sh docker-entrypoint.sh lb/*.sh wg/*.sh; do
             echo "bash -n $f"
             bash -n "$f"
           done
