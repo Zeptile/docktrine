@@ -243,3 +243,9 @@ lb/bench/failover.sh down
 It needs Docker, Go, jq, openssl and WireGuard in the kernel. Any tag will
 do (`TAG`), as long as no release has it. Everything is named `lb-drill-*`;
 `bench load` is its Go half.
+
+## The firewall
+
+What the firewall (`docktrine_waf`) costs is in
+[lb/README.md](../README.md#what-it-costs), measured with
+[`bench-waf.sh`](bench-waf.sh).

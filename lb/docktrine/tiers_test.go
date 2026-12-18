@@ -341,6 +341,8 @@ func TestVersionsMatchDockerfile(t *testing.T) {
 	for arg, module := range map[string]string{
 		"CADDY_VERSION":    "github.com/caddyserver/caddy/v2",
 		"CADDY_L4_VERSION": "github.com/mholt/caddy-l4",
+		"CORAZA_VERSION":   "github.com/corazawaf/coraza/v3",
+		"CRS_VERSION":      "github.com/corazawaf/coraza-coreruleset/crs/v4",
 	} {
 		image := regexp.MustCompile(fmt.Sprintf(`(?m)^ARG %s=(\S+)$`, arg)).FindSubmatch(dockerfile)
 		tests := regexp.MustCompile(fmt.Sprintf(`(?m)^\s*(?:require )?%s (\S+)`, regexp.QuoteMeta(module))).FindSubmatch(mod)
