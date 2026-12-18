@@ -203,9 +203,10 @@ lb/smoke-test.sh                  # builds docktrine-lb:smoke, then tests it
 lb/smoke-test.sh docktrine-lb     # tests an image you already built
 ```
 
-Caddy is pure Go, so the binary cross-compiles and the image builds for
-either architecture without emulation. Only the smoke test needs to run on
-the image's own architecture.
+Caddy is pure Go, so the binary cross-compiles. The final stage runs
+`apk upgrade` for Alpine's security fixes, so build each architecture on its
+own machine (the release workflows do) or with emulation, and run the smoke
+test on the image's own architecture.
 
 The smoke test checks the compiled-in modules, that the admin API is on the
 socket and never on TCP 2019, and that an HTTP route and a layer-4 route are
