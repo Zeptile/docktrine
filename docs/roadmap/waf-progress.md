@@ -211,7 +211,7 @@ Change one only with the reason in the notes.
   - The event links to the route and to the environment's logs at that
     time.
 
-- [ ] **4. The Firewall page.**
+- [ ] **4. The Firewall page.** <!-- step: parallel -->
   - One entry in `web/src/lib/nav.ts`, under Traffic.
   - The global default, each HTTP route's mode, and the event log with the
     filters and groupings from step 3. A route's page shows its own
@@ -220,7 +220,7 @@ Change one only with the reason in the notes.
   - Drive it with Playwright: turn a route to detect, send an attack with
     curl, see the event appear.
 
-- [ ] **5. CLI, MCP and docs.**
+- [ ] **5. CLI, MCP and docs.** <!-- step: parallel -->
   - `docktrine waf` (status, events, set), and `--firewall` on
     `routes add` and `routes set`.
   - MCP tools to read events and change a route's mode, with the same
@@ -239,18 +239,18 @@ Change one only with the reason in the notes.
   - Tests through the real gateway image: blocked, logged, and other
     routes unaffected.
 
-- [ ] **7. Exclusions from an event.**
+- [ ] **7. Exclusions from an event.** <!-- step: parallel -->
   - From an event: allow this rule on this route, or on this path prefix.
     Shown as a config change before it applies, in the config history and
     audit log, and revertible.
   - Listed and removable on the route's page, the CLI and MCP.
 
-- [ ] **8. Alerts and the dashboard.**
+- [ ] **8. Alerts and the dashboard.** <!-- step: parallel -->
   - Alerts for a spike of blocks on a route, and for one client hitting
     many routes. Both resolve by themselves.
   - The dashboard's attention list and traffic panel show blocks.
 
-- [ ] **9. Apps' routes in `docktrine.yaml`.**
+- [ ] **9. Apps' routes in `docktrine.yaml`.** <!-- step: parallel -->
   - A `firewall:` key per hostname (mode, paranoia, exclusions), applied on
     deploy, and shown on the environment's page. Document it in
     `docs/manifest.md`.
@@ -273,7 +273,7 @@ Change one only with the reason in the notes.
   - On for every route not `off`, following its mode. Each can be turned
     off per route. Events name the patch and CVE.
 
-- [ ] **11. Patch updates without a release.**
+- [ ] **11. Patch updates without a release.** <!-- step: parallel -->
   - Merging a change to `lb/patches/` publishes a new set: a workflow
     builds it, runs the harness, signs it and attaches it to a
     `patches-<date>` GitHub release. The signing key is a repository
@@ -285,7 +285,7 @@ Change one only with the reason in the notes.
     is refused, never half-applied.
   - Document the flow in `docs/releasing.md`.
 
-- [ ] **12. Patch candidates.** Deterministic: no model anywhere in
+- [ ] **12. Patch candidates.** <!-- step: parallel --> Deterministic: no model anywhere in
   Docktrine or its CI.
   - Docktrine builds a list of candidate CVEs, daily, from open sources:
     - [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
@@ -327,7 +327,7 @@ Change one only with the reason in the notes.
   - Try the playbook with Claude Code on three known CVEs, through MCP,
     and put what happened in the notes.
 
-- [ ] **14. The official set: maintainer tooling.** Lives in the repo
+- [ ] **14. The official set: maintainer tooling.** <!-- step: parallel --> Lives in the repo
   only: no CLI command, MCP tool or API in Docktrine for it. Installs just
   receive signed sets (step 11).
   - `lb/patches/README.md`: the maintainer's playbook for Claude Code in
@@ -347,7 +347,7 @@ Change one only with the reason in the notes.
   - CI: the harness on every change to `lb/patches/`, and the publish
     workflow from step 11 on merge.
 
-- [ ] **15. Image scanning.**
+- [ ] **15. Image scanning.** <!-- step: parallel -->
   - Scan images in Docktrine's registry with Trivy (pinned, run as a
     container on the gateway) on push and daily, with its database
     updated daily. Findings stored per image digest.
