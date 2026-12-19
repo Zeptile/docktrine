@@ -192,6 +192,8 @@ var endpoints = []endpoint{
 	{"GET /api/routes/traffic", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's"},
 	{"GET /api/routes/:id", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's"},
 	{"GET /api/routes/:id/traffic", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's"},
+	{"GET /api/firewall/events", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's route's"},
+	{"GET /api/firewall/events/counts", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's route's"},
 	{"POST /api/routes/test", access.RoutesView, inside, "own", "own", "own", "says that a hidden route matches, not which"},
 	{"GET /api/routes/:id/balancing", access.AppsView, inside, "yes", "yes", "own", ""},
 	{"PATCH /api/routes/:id/balancing", access.AppsDeploy, inside, "no", "yes", "own", ""},

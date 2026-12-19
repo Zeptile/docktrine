@@ -204,7 +204,7 @@ Change one only with the reason in the notes.
       A new audit action needs its wording in `web/src/lib/audit.ts`, or the
       web job's `audit.test.ts` fails (it did for `route.firewall`).
 
-- [ ] **3. Storing events.**
+- [x] **3. Storing events.**
   - Docktrine polls each gateway's events, stores them in a `waf_events`
     table, and keeps 14 days or 100,000 rows, whichever is less (both
     settings). A restarted gateway (sequence going back) is handled.
@@ -212,6 +212,23 @@ Change one only with the reason in the notes.
     action, time) and counts grouped by rule, route or client.
   - The event links to the route and to the environment's logs at that
     time.
+  - **Notes (step 3):**
+    - Built: `waf_events` + `waf_event_cursors` (`internal/database/waf_events.go`),
+      `pollEvents` in `RunTraffic`'s 10 s loop when the state says `waf`,
+      pruned every minute. API: `GET /firewall/events` (pages with `before`)
+      and `/firewall/events/counts?by=`; retention is `firewall_events:
+      {days, events}` on `/lb/settings`. Docs in `docs/routes.md`.
+    - Decisions: `action` is `blocked`, `would_block` or `logged`. Rows keep
+      `route_id` and its `environment_id` at storage time, no foreign key;
+      visibility is `visibleRoutes`'s, so deleted routes' events need
+      routes.view. Restart = new `started`: re-read from seq 0, deduped by
+      `UNIQUE(gateway, started, seq)`. Counts add distinct `requests`.
+    - Links are API paths; `GET /apps/:app/:env/logs` now takes
+      `since`/`until`. Step 4 maps them to pages; step 5 can add
+      `--since/--until` to `docktrine logs`. 100,000 rows ≈ 40 MB.
+    - Tested: unit tests, and `TestWAFEventsAgainstDocker` in
+      `lb/test-gateway.sh`. Trap: new installs default to detect, so test
+      routes are inspected unless set off.
 
 - [ ] **4. The Firewall page.** <!-- step: parallel -->
   - One entry in `web/src/lib/nav.ts`, under Traffic.

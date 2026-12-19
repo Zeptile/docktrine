@@ -618,6 +618,9 @@ func certCovers(domains []string, h string) bool {
 
 // ValidateSettings checks lb_settings before they're saved.
 func ValidateSettings(s Settings) error {
+	if err := s.FirewallEvents.Validate(); err != nil {
+		return err
+	}
 	switch s.Router {
 	case RouterNPM, RouterLB:
 	default:

@@ -549,7 +549,9 @@ func (h *Handler) suggestFirewall(c *fiber.Ctx, s *lb.Settings) {
 // @Description npm_https starts the migration; router lb sends new deploys
 // @Description through the load balancer. firewall is the default for HTTP
 // @Description routes that don't set their own (mode, paranoia, body_limit,
-// @Description over_limit); its fields left out keep their value too. With
+// @Description over_limit); its fields left out keep their value too.
+// @Description firewall_events is how long its events are kept: days and
+// @Description events, whichever is fewer (14 and 100,000 by default). With
 // @Description dry_run, nothing is saved: the reply is the settings as they
 // @Description would be.
 // @Tags routes
@@ -584,6 +586,9 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		HTTP3 *bool `json:"http3"`
 		// Merged into the current default, field by field
 		Firewall json.RawMessage `json:"firewall" swaggertype:"object"`
+		// How long the firewall's events are kept; fields left out keep
+		// their value
+		FirewallEvents *lb.EventRetention `json:"firewall_events"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid settings: " + err.Error()})
@@ -616,6 +621,14 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 		}
 		s.Firewall = fw
+	}
+	if r := body.FirewallEvents; r != nil {
+		if r.Days != 0 {
+			s.FirewallEvents.Days = r.Days
+		}
+		if r.Events != 0 {
+			s.FirewallEvents.Events = r.Events
+		}
 	}
 	if body.DNSWildcards != nil {
 		s.DNSWildcards = nil

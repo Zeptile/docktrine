@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/docker/docker/api/types/container"
@@ -57,9 +58,18 @@ func (d *Deployer) Containers(ctx context.Context, env *database.Environment) ([
 	return statuses, nil
 }
 
+// LogsOptions say which lines Logs streams.
+type LogsOptions struct {
+	// Lines from the end of each container's logs (of those in the window)
+	Tail   int
+	Follow bool
+	// Only lines in this window; zero values don't bound it
+	Since, Until time.Time
+}
+
 // Logs streams the logs of every container of an environment to w. With
 // several containers (compose), each line is prefixed by its service name.
-func (d *Deployer) Logs(ctx context.Context, env *database.Environment, tail int, follow bool, w io.Writer) error {
+func (d *Deployer) Logs(ctx context.Context, env *database.Environment, opts LogsOptions, w io.Writer) error {
 	server, err := d.db.ResolveServer(env.Server)
 	if err != nil {
 		return err
@@ -94,8 +104,10 @@ func (d *Deployer) Logs(ctx context.Context, env *database.Environment, tail int
 		reader, err := cli.ContainerLogs(ctx, c.ID, container.LogsOptions{
 			ShowStdout: true,
 			ShowStderr: true,
-			Follow:     follow,
-			Tail:       strconv.Itoa(tail),
+			Follow:     opts.Follow,
+			Tail:       strconv.Itoa(opts.Tail),
+			Since:      logTime(opts.Since),
+			Until:      logTime(opts.Until),
 		})
 		if err != nil {
 			return err
@@ -146,4 +158,12 @@ func (l *lockedWriter) WriteLine(line string) error {
 		return f.Flush()
 	}
 	return nil
+}
+
+// logTime is a time as Docker's logs options take it; "" for none.
+func logTime(t time.Time) string {
+	if t.IsZero() {
+		return ""
+	}
+	return strconv.FormatInt(t.Unix(), 10)
 }

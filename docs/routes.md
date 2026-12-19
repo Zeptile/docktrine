@@ -158,6 +158,17 @@ about 50 ms of each CPU (16 KiB on one). It's never applied by itself.
 A gateway on an older image runs routes without the firewall, and saving
 one says so.
 
+**Events.** What the firewall sees (the rule, what matched, the client,
+and whether it was blocked) is read from the gateway every 10 seconds and
+kept by Docktrine for 14 days or 100,000 events, whichever is fewer
+(`firewall_events: {"days", "events"}` in the load balancer's settings). For
+now, read them through the API: `GET /api/firewall/events`, filtered by
+`route`, `app` and `env`, `rule`, `client`, `action` (`blocked`,
+`would_block`, `logged`), `since` and `until`, and
+`GET /api/firewall/events/counts?by=rule` (or `route`, `client`). Each event
+links to its route and to its environment's logs around it. You see the
+events of the routes you can see.
+
 **Test a URL** (`docktrine routes test`, MCP `test_route`) says which route
 a URL hits and why: system routes first, then an exact hostname before a
 wildcard, a longer path prefix, more method and header rules, and then

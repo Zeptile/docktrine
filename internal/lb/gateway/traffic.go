@@ -84,8 +84,8 @@ func (m *Manager) NoBackups(ctx context.Context) bool { return m.Live(ctx).NoBac
 // or doesn't answer.
 func (m *Manager) NoWAF(ctx context.Context) bool { return m.Live(ctx).NoWAF }
 
-// RunTraffic reads the gateway every few seconds while it's on, until ctx
-// is done.
+// RunTraffic reads the gateway's traffic and firewall events every few
+// seconds while it's on, until ctx is done.
 func (m *Manager) RunTraffic(ctx context.Context) {
 	t := time.NewTicker(trafficEvery)
 	defer t.Stop()
@@ -96,11 +96,17 @@ func (m *Manager) RunTraffic(ctx context.Context) {
 			return
 		case <-t.C:
 		}
-		m.Live(ctx)
+		live := m.Live(ctx)
+		if _, err := m.pollEvents(ctx, live); err != nil && ctx.Err() == nil {
+			logger.Warn("Load balancer: reading firewall events: " + err.Error())
+		}
 		if time.Since(saved) >= trafficSave {
 			saved = time.Now()
 			if err := m.saveTraffic(saved); err != nil {
 				logger.Warn("Load balancer: recording traffic: " + err.Error())
+			}
+			if err := m.pruneEvents(saved); err != nil {
+				logger.Warn("Load balancer: pruning firewall events: " + err.Error())
 			}
 		}
 	}

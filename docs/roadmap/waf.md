@@ -84,8 +84,9 @@ act on.
   exclusions and patch set into the config it already pushes to Caddy, so
   the WAF gets the same preview, history and rollback.
 - **Events.** The handler keeps recent matches in memory, and Docktrine
-  polls them from the admin API and stores them. They are kept for a set
-  time and shown on a
+  polls them from the admin API every 10 seconds and stores them, with a
+  cursor per gateway (the ring's start time tells a restart). They are kept
+  for a set time, or a set number, and shown on a
   **Firewall** page under Traffic, and on each route.
 - **Virtual patches.** A versioned rule set Docktrine fetches and checks
   the signature of. Each patch names its CVE, affected software and
@@ -133,7 +134,10 @@ requests, and some don't come over HTTP. So the guard has two halves:
   ([lb/README.md](../../lb/README.md#what-it-costs)). Should inspections
   in flight be capped at the gateway's CPUs?
 - Where do events live once there are many: the database, or rolling files
-  with an index?
+  with an index? Answered in step 3: the database (`waf_events`), capped at
+  14 days or 100,000 rows by default (both settings), pruned every minute.
+  One indexed row per event; 100,000 is about 40 MB of SQLite, counted
+  by rule in 40 ms.
 - How long should a patch run in detect before promotion, and before
   installs switch it to block? The checklist starts at 7 and 3 days.
 - Should rate limiting and blocking a client address come with this
