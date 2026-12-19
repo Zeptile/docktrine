@@ -680,7 +680,7 @@ var tools = []tool{
 	},
 	{
 		Name: "firewall_events", Title: "Firewall events",
-		Description: "What the web application firewall (Coraza and the OWASP Core Rule Set, on HTTP routes) matched, newest first: time, route (route_id, route_name, app and env for an app's route), client, method, host, path, rule_id (0: a body over the body limit, with over_limit pass or refuse), message, the variable and value that matched, and action: blocked, would_block (the route is in detect; block would have refused it) or logged (scored, not enough to block). links.logs is the environment's logs a minute either side (get_logs takes since and until). Pages with before (the reply's before; null at the end). With by (rule, route or client), returns counts instead: events, blocked, requests (a request matching several rules counts once), first and last, and the rule's message. Only the events of routes the key can see. Times are RFC 3339. Events are kept 14 days or 100,000 by default. To quiet a false positive, see set_route_firewall's exclusions.",
+		Description: "What the web application firewall (Coraza and the OWASP Core Rule Set, on HTTP routes) matched, newest first: time, route (route_id, route_name, app and env for an app's route), client, method, host, path, rule_id (0: a body over the body limit, with over_limit pass or refuse), message, the variable and value that matched, and action: blocked, would_block (the route is in detect; block would have refused it) or logged (scored, not enough to block). links.logs is the environment's logs a minute either side (get_logs takes since and until). Pages with before (the reply's before; null at the end). With by (rule, route or client), returns counts instead: events, blocked, requests (a request matching several rules counts once), first and last, and the rule's message. Only the events of routes the key can see. Times are RFC 3339. Events are kept 14 days or 100,000 by default. To quiet a false positive, add_firewall_exclusion.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{
 			"route":  num("Only this route's events (ID from list_routes)"),
@@ -787,7 +787,7 @@ var tools = []tool{
 	},
 	{
 		Name: "set_route_firewall", Title: "Change a route's firewall",
-		Description: `Change the web application firewall of an HTTP route (id from list_routes; get_route shows its firewall now). firewall replaces the route's own settings: {mode: off|detect|block, paranoia: 1-4, body_limit: bytes inspected of a request body, over_limit: {uploads: pass|refuse, others: pass|refuse, upload_types: [media types]}, exclusions: [{rule: 942100, path: "/search"}]}; fields left out follow the global default (lb settings' firewall), and {} follows it entirely. To change only the mode, send the route's current firewall back with the new mode, or its exclusions are lost. detect logs what matches (firewall_events, action would_block) and changes nothing; block refuses with 403, and bodies past body_limit that aren't uploads with 413. Quiet a false positive with an exclusion of its rule, under the path it happens on, rather than lowering the mode. Works on custom, imported and Docktrine's own routes (off by default: registry pushes and API bodies trip the rules); apps' routes follow the default; not tcp and udp routes. A load balancer config change like any route change (lb_history, lb_revert). Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real.`,
+		Description: `Change the web application firewall of an HTTP route (id from list_routes; get_route shows its firewall now). firewall replaces the route's own settings: {mode: off|detect|block, paranoia: 1-4, body_limit: bytes inspected of a request body, over_limit: {uploads: pass|refuse, others: pass|refuse, upload_types: [media types]}, exclusions: [{rule: 942100, path: "/search"}]}; fields left out follow the global default (lb settings' firewall), and {} follows it entirely. To change only the mode, send the route's current firewall back with the new mode, or its exclusions are lost. detect logs what matches (firewall_events, action would_block) and changes nothing; block refuses with 403, and bodies past body_limit that aren't uploads with 413. Quiet a false positive with add_firewall_exclusion (its rule, under the path it happens on) rather than lowering the mode. Works on custom, imported and Docktrine's own routes (off by default: registry pushes and API bodies trip the rules); apps' routes follow the default; not tcp and udp routes. A load balancer config change like any route change (lb_history, lb_revert). Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real.`,
 		Permission:  access.RoutesManage, Idempotent: true,
 		Properties: map[string]any{
 			"id":       num("Route ID"),
@@ -803,6 +803,32 @@ var tools = []tool{
 			}
 			return request{method: "PUT", path: "/api/routes/" + a.id("id") + "/firewall", query: q, body: body}
 		},
+	},
+	{
+		Name: "add_firewall_exclusion", Title: "Turn a firewall rule off on a route",
+		Description: `Quiet a false positive: turn one firewall rule off on an HTTP route, everywhere on it or only under a path prefix, keeping the rest of the route's firewall. Take route_id, rule_id and path from the event in firewall_events (rule 0, a body over the limit, isn't a rule: change body_limit with set_route_firewall). Prefer a path, the narrowest prefix the legitimate requests share, over the whole route. get_route lists the route's exclusions (firewall.exclusions); remove_firewall_exclusion undoes one. Not on apps' routes, which follow the default. A load balancer config change (lb_history, lb_revert). Use dry_run first; ask the user before running it for real.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":      num("Route ID (the event's route_id)"),
+			"rule":    num("The rule ID (the event's rule_id)"),
+			"path":    str("Only under this path prefix, starting with /; leave out for the whole route"),
+			"dry_run": flag("Only say what would change"),
+		},
+		Required: []string{"id", "rule"},
+		Build:    exclusionRequest("POST"),
+	},
+	{
+		Name: "remove_firewall_exclusion", Title: "Turn a firewall rule back on on a route",
+		Description: "Remove one of an HTTP route's firewall exclusions (get_route: firewall.exclusions), given the same rule and path (none if it covers the whole route), so the rule inspects those requests again. A load balancer config change (lb_history, lb_revert). Use dry_run first; ask the user before running it for real.",
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":      num("Route ID"),
+			"rule":    num("The rule ID"),
+			"path":    str("The exclusion's path; leave out for one on the whole route"),
+			"dry_run": flag("Only say what would change"),
+		},
+		Required: []string{"id", "rule"},
+		Build:    exclusionRequest("DELETE"),
 	},
 	{
 		Name: "delete_route", Title: "Delete a route",
@@ -968,4 +994,24 @@ var tools = []tool{
 			return request{method: "POST", path: path, query: q}
 		},
 	},
+}
+
+// exclusionRequest adds (POST) or removes (DELETE) a route's firewall
+// exclusion.
+func exclusionRequest(method string) func(a *args) request {
+	return func(a *args) request {
+		rule, ok := a.integer("rule")
+		if !ok || rule < 1 {
+			a.fail("rule must be a rule ID")
+		}
+		body := map[string]any{"rule": rule}
+		if p := a.str("path"); p != "" {
+			body["path"] = p
+		}
+		q := url.Values{}
+		if a.boolean("dry_run") {
+			q.Set("dry_run", "true")
+		}
+		return request{method: method, path: "/api/routes/" + a.id("id") + "/firewall/exclusions", query: q, body: body}
+	}
 }

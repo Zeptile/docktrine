@@ -77,8 +77,8 @@ Besides the mode, each route can set, or take from the default:
   (`--uploads pass`); other bodies (JSON, forms, XML) are refused with 413
   in block mode and logged in detect (`--others refuse`), since an attacker
   could pad an exploit past the limit. Either can be changed.
-- **Exclusions** (`--exclude`, routes only): a rule turned off for the
-  route, or only under a path. See false positives.
+- **Exclusions** (`waf exclude`, routes only): a rule turned off for the
+  route, or only under a path prefix. See false positives.
 
 `docktrine waf set` changes only the flags you give. The API's
 `PUT /api/routes/{id}/firewall` and `PATCH /api/lb/settings` take the same
@@ -150,16 +150,25 @@ docktrine waf events cms.example.com --rule 942100
 
 If one rule matches requests you recognise as your own, on one path, turn
 that rule off there, rather than turning the route off or lowering it to
-detect:
+detect. On the Firewall page, or the route's page, an event has **Allow
+this rule**: choose a path prefix (the event's path, which you can
+shorten) or the whole route, check what changes, then apply it. From the
+CLI:
 
 ```sh
-docktrine waf set cms.example.com --exclude 942100:/search --dry-run
-docktrine waf set cms.example.com --exclude 942100:/search
-docktrine waf set cms.example.com --include 942100:/search   # put it back
+docktrine waf exclude cms.example.com 942100:/search --dry-run
+docktrine waf exclude cms.example.com 942100:/search
+docktrine waf exclusions cms.example.com                  # the rules it turned off
+docktrine waf exclude cms.example.com 942100:/search --remove   # put it back
 ```
 
-A rule without a path (`--exclude 942100`) is off for the whole route.
-Keep exclusions narrow: each one is a hole an attacker can use on that path.
+A rule without a path (`942100`) is off for the whole route; a path is a
+prefix, so `/search` covers `/search/files` too. The route's page lists
+its exclusions, each with **Remove**. Like any route change, each one is a
+load balancer config change: in its history (`docktrine lb history`), the
+audit log, and undone by removing it or reverting the config. Keep
+exclusions narrow: each one is a hole an attacker can use on that path.
+Apps' routes follow the default and can't have exclusions yet.
 
 Other ways out:
 

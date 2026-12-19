@@ -36,13 +36,13 @@ only sees the tools its key has permission for:
 | `apps.destroy` | `destroy_environment` |
 | `servers.manage` | `install_ingress`, `prune_node`, `label_node` |
 | `routes.view` | `lb_status`, `lb_history`, `list_certificates`; and `list_routes`, `routes_state` and the like show every route, not only those of the key's apps |
-| `routes.manage` | `set_route`, `set_route_firewall` (a route's [firewall](firewall.md): mode, paranoia, body limit, exclusions), `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_revert` (see [Routes](routes.md)) |
+| `routes.manage` | `set_route`, `set_route_firewall` (a route's [firewall](firewall.md): mode, paranoia, body limit, exclusions), `add_firewall_exclusion` and `remove_firewall_exclusion` (one rule off on a route, or under a path, from an event), `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_revert` (see [Routes](routes.md)) |
 | `network.view` | `list_network`: the private WireGuard network, its members and the gateway's agent (no keys) |
 | `network.manage` | `join_network` (move a node onto the network, its ingress and app routes with it), `remove_member` (move it back; `confirm` is the node's name), `set_member` (mark a node intermittent: asleep, not down, while it's away), `rotate_keys` (a new key for a node, falling back to the old one with no handshake; `confirm` is the node's name) |
 | `network.route` | on top of `routes.manage`, what sends visitors to the WireGuard network: `set_route`, `move_hostname`, `import_from_npm` and `lb_revert` ([details](access.md#routing-to-the-private-network)) |
 | any | `list_alerts`: what's wrong right now; the load balancer's alerts (certificates, the instance, pending routes, the firewall's `waf-blocks` and `waf-client`) only with `routes.view`, the network's (`network-member`, `network-hub`) only with `network.view`, replicas' (`replica-down`, `replicas-short`, `replica-replace-failed`) for environments the key can see, and any other kind only for admins |
 
-Tools that change routing (`set_route`, `set_route_firewall`, `delete_route`,
+Tools that change routing (`set_route`, `set_route_firewall`, the exclusion tools, `delete_route`,
 `move_hostname`, `import_from_npm`) take `dry_run`, which returns exactly what would change,
 and `delete_route` needs `confirm` set to the route's name.
 

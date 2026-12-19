@@ -9,16 +9,29 @@
   import Alert from "../ui/Alert.svelte";
   import Segments from "../ui/Segments.svelte";
   import { X } from "lucide-svelte";
-  import { ACTIONS, WINDOWS, apiFilter, pageLink, ruleLabel, type PageFilter } from "./util";
+  import ExclusionForm from "./ExclusionForm.svelte";
+  import { ACTIONS, WINDOWS, apiFilter, pageLink, ruleLabel, settable, type PageFilter } from "./util";
 
-  let { filter, onfilter, routes = [], fixedRoute }: {
+  let { filter, onfilter, routes = [], fixedRoute, manage = false, onchange }: {
     filter: PageFilter;
     onfilter: (f: PageFilter) => void;
     // For the route filter and names
     routes?: LBRoute[];
     // On a route's page: only its events
     fixedRoute?: number;
+    // routes.manage: an event's rule can be turned off on its route
+    manage?: boolean;
+    onchange?: () => void;
   } = $props();
+
+  // The event whose rule is being turned off
+  let allowing = $state<{ event: WAFEvent; route: LBRoute } | null>(null);
+  // Its route, when its firewall can be changed here (not apps' routes)
+  function allowable(e: WAFEvent): LBRoute | undefined {
+    if (!manage || e.rule_id < 1 || !e.route_id) return undefined;
+    const r = routes.find((r) => r.id === e.route_id);
+    return r && settable(r) ? r : undefined;
+  }
 
   const PAGE = 50;
   let events = $state<WAFEvent[] | null>(null);
@@ -213,6 +226,9 @@
               <button class="font-mono hover:underline" title="Only this rule" onclick={() => set({ rule: e.rule_id })}>{ruleLabel(e)}</button>
               <span class="block text-muted-foreground">{e.message}</span>
               {#if e.variable}<span class="block font-mono text-[12px] text-muted-foreground break-all">{e.variable}{e.value ? `: ${e.value}` : ""}</span>{/if}
+              {#if allowable(e)}
+                <button class="text-[12px] text-link hover:underline" data-testid="allow-rule" onclick={() => (allowing = { event: e, route: allowable(e)! })}>Allow this rule…</button>
+              {/if}
             </td>
             <td class="px-3 py-2 max-w-xs">
               <span class="font-mono break-all">{e.method} {e.host}{e.path}</span>
@@ -235,4 +251,8 @@
       <Button size="sm" variant="outline" onclick={loadMore} disabled={loadingMore}>Older events</Button>
     </div>
   {/if}
+{/if}
+
+{#if allowing}
+  <ExclusionForm open route={allowing.route} event={allowing.event} onclose={() => (allowing = null)} onsaved={() => { allowing = null; onchange?.(); }} />
 {/if}
