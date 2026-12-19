@@ -230,7 +230,7 @@ Change one only with the reason in the notes.
       `lb/test-gateway.sh`. Trap: new installs default to detect, so test
       routes are inspected unless set off.
 
-- [ ] **4. The Firewall page.** <!-- step: parallel -->
+- [x] **4. The Firewall page.** <!-- step: parallel -->
   - One entry in `web/src/lib/nav.ts`, under Traffic.
   - The global default, each HTTP route's mode, and the event log with the
     filters and groupings from step 3. A route's page shows its own
@@ -238,6 +238,16 @@ Change one only with the reason in the notes.
   - Turning it on shows the config change first, as other route changes do.
   - Drive it with Playwright: turn a route to detect, send an attack with
     curl, see the event appear.
+  - **Notes (step 4):**
+    - Built: `#/firewall` (nav entry under Traffic, `ShieldHalf`; visible with routes.view everywhere or apps.view) in `web/src/lib/components/Firewall.svelte`, pieces in `components/firewall/`: `FirewallForm` (default or one route; Check = dry run, then Apply), `EventLog` (list or counts by rule/route/client, filters), `RouteFirewall` (section on a route's page), `util.ts` (+ tests).
+    - `firewall/util.ts` `effective()` mirrors `lb.EffectiveFirewall` (system routes off unless they set a mode). Change one, change the other.
+    - The default's "config change" preview is client-side: `PATCH /lb/settings?dry_run` returns only settings, so the form diffs each route's effective firewall under the old and new default. Clearing a field on the default sends `paranoia: 0`, `body_limit: 0` and `over_limit: {uploads: "", others: ""}`: the PATCH merges into the stored default, so leaving a key out would keep the old value.
+    - Generated (apps') routes show "from deploys" and no Change button (API refuses them until step 9).
+    - Page filters live in the hash (`#/firewall?route=&rule=&client=&action=&window=1h|24h|7d|&by=rule|route|client`); 24h is the default window and isn't written.
+    - Event links: `/api/routes/N` → `#/routes/N`; logs → `#/apps/a/e/logs?since=&until=`. App.svelte now keeps the query on environment pages; LogsPanel takes `since`/`until` (no follow, tail 1000). That logs view was only unit-tested (the test routes were custom, with no environment).
+    - Testing trap: the API can't run natively with the gateway: the admin socket is `/run/docktrine-lb/admin.sock`. Run a static API build (`go build -tags netgo,osusergo -ldflags '-linkmode external -extldflags -static'`) in busybox with `--network host`, `-v docktrine-lb-admin:/run/docktrine-lb`, the Docker socket, and `DOCKTRINE_LB_NETWORK=<bridge>` so the gateway doesn't take host :80/:443; curl the gateway's container IP. Root-owned files under `dist/` then break `go ./...`: remove them with a container.
+    - Port 3999 was taken by a leftover API from another session (cwd /tmp/claude-1001/waf3, deleted). I used 3994 and Vite on 5179, and left it running.
+    - Auth: the header is `X-API-Key`, not Bearer. `create-key` prints log lines before the key on stdout.
 
 - [x] **5. CLI, MCP and docs.** <!-- step: parallel -->
   - `docktrine waf` (status, events, set), and `--firewall` on
