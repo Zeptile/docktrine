@@ -296,10 +296,20 @@ Change one only with the reason in the notes.
     - `TestWAFBlockAgainstDocker` now also turns off the rules that blocked a request under /search on the real image: 200 under /search, 403 elsewhere. A rule exclusion alone doesn't unblock a CRS attack: the other rules' anomaly score still blocks, so exclude every rule of that request.
     - Traps: `lb/test-gateway.sh` uses fixed `lb-gw-*` names, so two sessions running it collide (network exists / containers removed by the other's cleanup). I ran a copy with `p=lb-s7` and `docktrine-lb:s7-*` tags. Port 3999 was taken; API on 3994. The worktree's Playwright browsers matched `~/prod/trip-advisor/node_modules/playwright` (1.65), not a fresh install.
 
-- [ ] **8. Alerts and the dashboard.** <!-- step: parallel -->
+- [x] **8. Alerts and the dashboard.** <!-- step: parallel -->
   - Alerts for a spike of blocks on a route, and for one client hitting
     many routes. Both resolve by themselves.
   - The dashboard's attention list and traffic panel show blocks.
+  - **Notes (step 8):**
+    - Alerts: `gateway.wafAlerts` (internal/lb/gateway/waf_alerts.go) runs every minute in RunTraffic, next to pruneEvents, from the stored events only (no gateway call), so it works and resolves even while the gateway is down. Kinds `waf-blocks` (subject = route name) and `waf-client` (subject = client address) are in `gateway.AlertKinds`: resolved when the LB is off, and `/api/alerts` shows them only with routes.view everywhere (not per route; a later step could filter waf-blocks by route).
+    - Thresholds: window 10 min; spike = ≥20 blocked requests and ≥5× the route's average window over the previous 24h; an open spike holds until half that (no flapping). Client = events of any action on ≥5 distinct routes (events with no route don't count). Counts are distinct requests (gateway+request_id), not events.
+    - Dashboard: open waf alerts become "Needs attention" items (kinds `blocks`, `waf-client`, links to `#/firewall?...&window=1h`), and the dashboard's Alerts section filters out `waf-*` kinds so they aren't shown twice. Traffic: `blocked`/`blocked_total` per hour and `busiest[].blocked`; blocked requests are drawn inside each hour's bar (traffic is counted before the WAF handler, so they're part of requests, as 4xx).
+    - New DB helpers: `WAFBlockedSteps`, `WAFClientsOnRoutes` (internal/database/waf_events.go).
+    - Real test: `TestWAFBlockAgainstDocker` now also sends 20 more attacks and checks the waf-blocks alert opens and resolves.
+    - Trap: `lb/test-gateway.sh` uses fixed `lb-gw-*` names; a parallel session's run deleted `lb-gw-net` mid-run (exit 125). Rerun when nobody else is running it.
+    - Trap: `./api invite <user>` (not invite-admin; an unknown arg just starts the server on :3000). For a throwaway API with the LB on, set `DOCKTRINE_LB_DOCKER_HOST=unix:///nonexistent.sock` so it never touches the real `docktrine-lb` container; the dashboard still shows LB panels (Status says live).
+    - Trap: `go test -mod=mod` in lb/docktrine rewrites its go.mod (+155 lines): `git checkout` it after.
+    - Not done: the swagger docs (docs/docs.go) weren't regenerated (no `swag` here, as in earlier steps).
 
 - [x] **9. Apps' routes in `docktrine.yaml`.** <!-- step: parallel -->
   - A `firewall:` key per hostname (mode, paranoia, exclusions), applied on
