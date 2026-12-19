@@ -239,7 +239,7 @@ Change one only with the reason in the notes.
   - Drive it with Playwright: turn a route to detect, send an attack with
     curl, see the event appear.
 
-- [ ] **5. CLI, MCP and docs.** <!-- step: parallel -->
+- [x] **5. CLI, MCP and docs.** <!-- step: parallel -->
   - `docktrine waf` (status, events, set), and `--firewall` on
     `routes add` and `routes set`.
   - MCP tools to read events and change a route's mode, with the same
@@ -247,6 +247,13 @@ Change one only with the reason in the notes.
   - `docs/firewall.md` (what it does, modes, reading events, false
     positives), linked from `docs/routes.md` and in `site/site.js`'s nav.
     Update `docs/cli.md` and `docs/mcp.md`.
+  - **Notes (step 5):**
+    - Built: `docktrine waf` (status, events, set) in `cmd/cli/commands/waf.go`; `--firewall` on `routes add` and a new `routes set <id|name>` (firewall only for now). MCP `firewall_events` (with `by` for counts) and `set_route_firewall`; `get_logs` (MCP) and `docktrine logs` now take `since`/`until`. Docs: `docs/firewall.md`, linked from routes.md, cli.md, mcp.md, `site/site.js`, `web/src/lib/docs.ts` and `guides.go` (embed).
+    - `routes set` didn't exist before; it's a stub for settings changes, only `--firewall` (mode only, keeps the rest of the route's firewall). `waf set <route>` reads the route's firewall and merges flags, since `PUT /routes/{id}/firewall` replaces it whole. `--mode default` / `--firewall default` clears the mode; `--reset` sends null.
+    - MCP `set_route_firewall` takes the whole firewall object (the API replaces it): the description tells the model to send exclusions back. A new MCP tool needs a line in `cmd/api/permissions_test.go`'s `mcpTools` or `TestMCPToolsMatchTheirEndpoints` fails.
+    - `--since/--until` accept RFC 3339, local "2006-01-02 15:04", Go durations and `Nd` days (`parseTimeFlag`).
+    - Left for others: routes.md's firewall section still says "For now it's set through the API" and "read them through the API": left alone to avoid colliding with step 4; whoever merges last should point it at the Firewall page / `docktrine waf`.
+    - Traps: `go test -mod=mod` in lb/docktrine rewrites its go.mod (revert it). Port 3999 was taken by the parallel session; used 3997. Events were seeded into the DB for the CLI test (gateway → DB was step 3's `TestWAFEventsAgainstDocker`).
 
 ### Block
 
