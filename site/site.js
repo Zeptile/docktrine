@@ -25,6 +25,7 @@ const DOCS = [
   { group: "Teams & automation", items: [
     { slug: "access", path: "docs/access.md", title: "Access & audit log", blurb: "Roles, scoped grants, teams, API keys" },
     { slug: "routes", path: "docs/routes.md", title: "Routes & load balancer", blurb: "Custom routes, TCP and UDP, troubleshooting" },
+    { slug: "firewall", path: "docs/firewall.md", title: "Web application firewall", blurb: "Detect and block attacks, read events, false positives" },
     { slug: "network", path: "docs/network.md", title: "Private network", blurb: "WireGuard between nodes, key rotation" },
     { slug: "mcp", path: "docs/mcp.md", title: "AI assistants (MCP)", blurb: "Run Docktrine from Claude Code and others" },
   ]},
