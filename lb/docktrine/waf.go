@@ -32,7 +32,8 @@ func init() {
 //	{"handler": "docktrine_waf", "route": "12", "mode": "detect",
 //	 "paranoia": 1, "body_limit": 131072,
 //	 "over_limit": {"uploads": "pass", "others": "refuse"},
-//	 "exclusions": [{"rule": 942100, "path": "/search"}]}
+//	 "exclusions": [{"rule": 942100, "path": "/search"}],
+//	 "patches_off": ["VP-0001"]}
 //
 // Only requests are inspected: headers, then the body up to body_limit.
 // Responses never are. What matches goes to the event ring (GET
@@ -55,6 +56,9 @@ type WAF struct {
 	OverLimit OverLimit `json:"over_limit,omitzero"`
 	// Rules that don't apply, everywhere or under a path
 	Exclusions []Exclusion `json:"exclusions,omitempty"`
+	// Virtual patches (by ID, "VP-0001") the route doesn't run; an ID the
+	// image doesn't have is ignored
+	PatchesOff []string `json:"patches_off,omitempty"`
 
 	waf     *sharedWAF
 	key     string
@@ -161,6 +165,12 @@ func (w *WAF) Validate() error {
 			return fmt.Errorf("exclusion of rule %d: path %q must start with / and have no spaces, quotes or control characters", e.Rule, e.Path)
 		}
 	}
+	for _, id := range w.PatchesOff {
+		if !patchID.MatchString(id) {
+			return fmt.Errorf("patches_off: %q isn't a patch ID (VP-0001)", id)
+		}
+	}
+	w.PatchesOff = slices.Compact(slices.Sorted(slices.Values(w.PatchesOff)))
 	return nil
 }
 
@@ -194,6 +204,9 @@ func (w *WAF) Provision(caddy.Context) error {
 	if w.Mode == ModeOff {
 		return nil
 	}
+	if _, err := patches(); err != nil {
+		return fmt.Errorf("docktrine_waf: virtual patches: %w", err)
+	}
 	w.key = w.wafKey()
 	v, _, err := wafs.LoadOrNew(w.key, func() (caddy.Destructor, error) {
 		return buildWAF(w.Directives())
@@ -221,7 +234,7 @@ var wafs = caddy.NewUsagePool()
 
 // wafKey is what a WAF is built from: the rules' settings, not the route.
 func (w *WAF) wafKey() string {
-	b, _ := json.Marshal([]any{w.Mode, w.Paranoia, w.BodyLimit, w.uploads, w.Exclusions})
+	b, _ := json.Marshal([]any{w.Mode, w.Paranoia, w.BodyLimit, w.uploads, w.Exclusions, w.PatchesOff})
 	return string(b)
 }
 
@@ -282,6 +295,11 @@ SecAction "id:900000,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level
 			fmt.Fprintf(&b, "SecRule REQUEST_FILENAME \"@beginsWith %s\" \"id:%d,phase:1,pass,t:none,nolog,ctl:ruleRemoveById=%d\"\n",
 				e.Path, exclusionIDs+i, e.Rule)
 		}
+	}
+	// Virtual patches, before the rule set: a request one denies stops
+	// there, and its events say so first
+	if set, _ := patches(); set != nil {
+		b.WriteString(set.directives(w.PatchesOff))
 	}
 	b.WriteString("Include @owasp_crs/*.conf\n")
 	// Everywhere: removed from the WAF once it's loaded
@@ -354,6 +372,10 @@ func onMatch(mr types.MatchedRule) {
 	e := Event{RuleID: rule.ID(), Message: truncate(mr.Message(), maxMessage), Severity: rule.Severity().String()}
 	if e.Severity == "unset" {
 		e.Severity = ""
+	}
+	if p := loadedPatches.forRule(e.RuleID); p != nil {
+		e.Patch, e.CVE = p.ID, strings.Join(p.CVEs, ", ")
+		e.Message = truncate("Virtual patch "+p.ID+" ("+e.CVE+"): "+mr.Message(), maxMessage)
 	}
 	if anomalyRule(e.RuleID) {
 		// Marked on the request's events instead
@@ -430,6 +452,7 @@ func (w *WAF) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhttp.
 			}
 			e := base
 			e.RuleID, e.Message, e.Severity, e.Variable, e.Value = m.RuleID, m.Message, m.Severity, m.Variable, m.Value
+			e.Patch, e.CVE = m.Patch, m.CVE
 			events = append(events, e)
 		}
 		// Only the anomaly score matched: nothing else says why

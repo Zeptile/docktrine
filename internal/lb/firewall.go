@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Zeptile/docktrine/lb/patches"
 )
 
 // The firewall (docs/roadmap/waf.md): the docktrine_waf handler on HTTP
@@ -52,6 +54,9 @@ type Firewall struct {
 	// Rules turned off for the route, everywhere or under a path prefix;
 	// routes only
 	Exclusions []FirewallExclusion `json:"exclusions,omitempty"`
+	// Virtual patches (lb/patches, "VP-0001") the route doesn't run; every
+	// other one runs, following the mode. Routes only
+	PatchesOff []string `json:"patches_off,omitempty"`
 }
 
 // OverLimit says what happens to a body over the limit: uploads
@@ -77,7 +82,7 @@ type FirewallExclusion struct {
 // IsZero reports whether f sets nothing, so a route with it follows the
 // default.
 func (f *Firewall) IsZero() bool {
-	return f == nil || f.Mode == "" && f.Paranoia == 0 && f.BodyLimit == 0 && f.OverLimit == nil && len(f.Exclusions) == 0
+	return f == nil || f.Mode == "" && f.Paranoia == 0 && f.BodyLimit == 0 && f.OverLimit == nil && len(f.Exclusions) == 0 && len(f.PatchesOff) == 0
 }
 
 var firewallMediaType = regexp.MustCompile(`^[a-z0-9][a-z0-9!#$&^_.+-]*/[a-z0-9][a-z0-9!#$&^_.+-]*$`)
@@ -147,6 +152,21 @@ func ValidateFirewall(f *Firewall, global bool) error {
 		}
 	}
 	f.Exclusions = excl
+	if global && len(f.PatchesOff) > 0 {
+		return fmt.Errorf("firewall: patches are turned off on a route, not on the default")
+	}
+	var off []string
+	for _, id := range f.PatchesOff {
+		id = strings.ToUpper(strings.TrimSpace(id))
+		if !patches.Known(id) {
+			return fmt.Errorf("firewall: there's no virtual patch %q", id)
+		}
+		if !slices.Contains(off, id) {
+			off = append(off, id)
+		}
+	}
+	slices.Sort(off)
+	f.PatchesOff = off
 	return nil
 }
 
@@ -199,6 +219,7 @@ func EffectiveFirewall(r Route, def Firewall) Firewall {
 			}
 		}
 		f.Exclusions = rf.Exclusions
+		f.PatchesOff = rf.PatchesOff
 	}
 	if f.Mode == "" || r.Kind != KindHTTP || r.Options.Redirect != nil {
 		f.Mode = FirewallOff
@@ -248,6 +269,9 @@ func renderWAF(r *Route, def Firewall) obj {
 			excl = append(excl, x)
 		}
 		h["exclusions"] = excl
+	}
+	if len(f.PatchesOff) > 0 {
+		h["patches_off"] = f.PatchesOff
 	}
 	return h
 }

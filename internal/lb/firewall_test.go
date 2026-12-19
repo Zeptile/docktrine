@@ -1,6 +1,7 @@
 package lb
 
 import (
+	"slices"
 	"strings"
 	"testing"
 )
@@ -145,5 +146,30 @@ func TestSuggestBodyLimit(t *testing.T) {
 		if s.Bytes != c.want || !strings.Contains(s.Reason, c.reason) {
 			t.Errorf("%d CPUs, %d bytes: %d (%s), want %d (%s)", c.cpus, c.memory, s.Bytes, s.Reason, c.want, c.reason)
 		}
+	}
+}
+
+func TestPatchesOff(t *testing.T) {
+	f := &Firewall{PatchesOff: []string{"vp-0002", "VP-0001", "VP-0002"}}
+	if err := ValidateFirewall(f, false); err != nil || !slices.Equal(f.PatchesOff, []string{"VP-0001", "VP-0002"}) {
+		t.Errorf("%v %v", err, f.PatchesOff)
+	}
+	if err := ValidateFirewall(&Firewall{PatchesOff: []string{"VP-9999"}}, false); err == nil {
+		t.Error("unknown patch validated")
+	}
+	if err := ValidateFirewall(&Firewall{Mode: FirewallDetect, PatchesOff: []string{"VP-0001"}}, true); err == nil {
+		t.Error("patches_off on the default validated")
+	}
+	if (&Firewall{PatchesOff: []string{"VP-0001"}}).IsZero() {
+		t.Error("IsZero with a patch off")
+	}
+	r := Route{ID: 4, Kind: KindHTTP, Firewall: &Firewall{PatchesOff: []string{"VP-0001"}}}
+	h := renderWAF(&r, Firewall{Mode: FirewallDetect})
+	if got, _ := h["patches_off"].([]string); !slices.Equal(got, []string{"VP-0001"}) {
+		t.Errorf("rendered %v", h)
+	}
+	r.Firewall = nil
+	if _, ok := renderWAF(&r, Firewall{Mode: FirewallDetect})["patches_off"]; ok {
+		t.Error("patches_off rendered with none off")
 	}
 }

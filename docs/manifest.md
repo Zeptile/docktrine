@@ -109,6 +109,7 @@ default, and so does each field it leaves out.
         exclusions:                  # rules turned off for false positives
           - rule: 942100             # everywhere on the route
           - { rule: 932200, path: /api/search }   # only under this path
+        patches_off: [VP-0001]       # virtual patches the route doesn't run
 ```
 
 - It covers all the environment's hostnames: they share one route. Give a

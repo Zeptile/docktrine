@@ -786,8 +786,17 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "list_firewall_patches", Title: "List the firewall's virtual patches",
+		Description: `The virtual patches bundled in the gateway's image: targeted rules for known, exploited CVEs (id like VP-0001, cves, title, affected software and versions, fixed versions, advisory). Every HTTP route with the firewall on runs them, following its mode (detect logs, block refuses with 403); their events in firewall_events name the patch and CVE in the message. A route turns one off with set_route_firewall's patches_off, when the app isn't the affected software and the patch catches its legitimate requests.`,
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/firewall/patches"}
+		},
+	},
+	{
 		Name: "set_route_firewall", Title: "Change a route's firewall",
-		Description: `Change the web application firewall of an HTTP route (id from list_routes; get_route shows its firewall now). firewall replaces the route's own settings: {mode: off|detect|block, paranoia: 1-4, body_limit: bytes inspected of a request body, over_limit: {uploads: pass|refuse, others: pass|refuse, upload_types: [media types]}, exclusions: [{rule: 942100, path: "/search"}]}; fields left out follow the global default (lb settings' firewall), and {} follows it entirely. To change only the mode, send the route's current firewall back with the new mode, or its exclusions are lost. detect logs what matches (firewall_events, action would_block) and changes nothing; block refuses with 403, and bodies past body_limit that aren't uploads with 413. Quiet a false positive with add_firewall_exclusion (its rule, under the path it happens on) rather than lowering the mode. Works on custom, imported and Docktrine's own routes (off by default: registry pushes and API bodies trip the rules); not apps' routes (set http.firewall in their docktrine.yaml and deploy), nor tcp and udp routes. A load balancer config change like any route change (lb_history, lb_revert). Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real.`,
+		Description: `Change the web application firewall of an HTTP route (id from list_routes; get_route shows its firewall now). firewall replaces the route's own settings: {mode: off|detect|block, paranoia: 1-4, body_limit: bytes inspected of a request body, over_limit: {uploads: pass|refuse, others: pass|refuse, upload_types: [media types]}, exclusions: [{rule: 942100, path: "/search"}], patches_off: ["VP-0001"] (virtual patches the route doesn't run; list_firewall_patches)}; fields left out follow the global default (lb settings' firewall), and {} follows it entirely. To change only the mode, send the route's current firewall back with the new mode, or its exclusions are lost. detect logs what matches (firewall_events, action would_block) and changes nothing; block refuses with 403, and bodies past body_limit that aren't uploads with 413. Quiet a false positive with add_firewall_exclusion (its rule, under the path it happens on) rather than lowering the mode. Works on custom, imported and Docktrine's own routes (off by default: registry pushes and API bodies trip the rules); not apps' routes (set http.firewall in their docktrine.yaml and deploy), nor tcp and udp routes. A load balancer config change like any route change (lb_history, lb_revert). Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real.`,
 		Permission:  access.RoutesManage, Idempotent: true,
 		Properties: map[string]any{
 			"id":       num("Route ID"),

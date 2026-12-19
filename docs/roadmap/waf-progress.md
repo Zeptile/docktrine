@@ -326,7 +326,7 @@ Change one only with the reason in the notes.
 
 ### Known CVEs
 
-- [ ] **10. Virtual patches.**
+- [x] **10. Virtual patches.**
   - A patch set format, in `lb/patches/`: each patch has an ID, its CVE,
     affected software and versions, its rules, its sources (advisory,
     request templates or rules it was drawn from, with their licences) and
@@ -341,6 +341,15 @@ Change one only with the reason in the notes.
     against its advisory, not written from memory.
   - On for every route not `off`, following its mode. Each can be turned
     off per route. Events name the patch and CVE.
+  - **Notes (step 10):**
+    - Format: `lb/patches/VP-NNNN/{patch.json,rules.conf}` (README there). Rule IDs are 3000000+100N..+99 per patch, checked on load. First set: VP-0001 Next.js CVE-2025-29927, VP-0002 Log4Shell, VP-0003 Spring4Shell, VP-0004 Apache httpd CVE-2021-41773/42013, VP-0005 PHP-CGI CVE-2024-4577; checked against the advisories and nuclei templates (MIT). KEV status wasn't confirmed (NVD pages didn't render for the fetcher), so no patch claims it.
+    - Handler: reads the patches from disk (`/usr/share/docktrine-lb/patches`, `DOCKTRINE_LB_PATCHES` overrides) once, at the first WAF Provision; a bad patch fails provisioning. They go before the CRS include; `patches_off` is part of the WAF key. Events get `patch` and `cve`, and the message is prefixed `Virtual patch VP-N (CVE): `. Docktrine doesn't store `patch`/`cve` as columns yet: the message carries them (a later step could add columns/filters).
+    - Harness: `lb/docktrine/patches_test.go` (block, detect, turned off, corpus `lb/patches/corpus/ordinary.json`), so CI runs it with the module; `lb/patches/test` is a wrapper using `-modfile` on a copy, so it doesn't rewrite go.mod. Requests are parsed with `http.ReadRequest`, so a target Go refuses (CVE-2021-42013's `%%32%65`: 400 before any handler) can't be a test.
+    - Docktrine: `lb.Firewall.PatchesOff` (routes only, validated against `lb/patches` embedded in the root module: `patches.List/Known`), manifest `http.firewall.patches_off`, `GET /api/firewall/patches` (signed in), CLI `waf patches` and `waf set --patch-off/--patch-on`, MCP `list_firewall_patches`, checkboxes in the route's firewall form.
+    - Decision: bundled in the image as the checklist says; waf.md said "fetched and signed": updated it, signed updates stay for step 11 (they'd push patches in the config instead of reading the image's files).
+    - Found: CRS 4.31's 920450 (restricted headers) already refuses `x-middleware-subrequest`, so a route with VP-0001 off still gets 403 in block (see TestAgainstCaddyFirewall).
+    - Trap: `lb/.dockerignore` keeps the harness, corpus, README and the Go files out of the image; a new file type in lb/patches needs a line there.
+    - Trap: any change to lb/Dockerfile runs the Security workflow's image scan on the PR. milestone/waf lacked main's `apk upgrade` fix (b761289, busybox CVE-2026-124747), so it was cherry-picked here. Scanning locally can't confirm the fix: Alpine's aarch64 index still has busybox r9 (x86_64 has r13), so trust CI's amd64 scan.
 
 - [ ] **11. Patch updates without a release.** <!-- step: parallel -->
   - Merging a change to `lb/patches/` publishes a new set: a workflow

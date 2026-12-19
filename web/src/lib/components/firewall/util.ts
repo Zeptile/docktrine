@@ -25,7 +25,7 @@ export function settable(r: LBRoute): boolean {
 // Whether the route sets nothing of its own
 export function followsDefault(r: LBRoute): boolean {
   const f = r.firewall;
-  return !f || (!f.mode && !f.paranoia && !f.body_limit && !f.over_limit && !f.exclusions?.length);
+  return !f || (!f.mode && !f.paranoia && !f.body_limit && !f.over_limit && !f.exclusions?.length && !f.patches_off?.length);
 }
 
 // What the route runs: its fields over the default's. Docktrine's own
@@ -43,6 +43,7 @@ export function effective(r: LBRoute, def: Firewall): Required<Pick<Firewall, "m
       ...((own.over_limit?.upload_types ?? def.over_limit?.upload_types) ? { upload_types: own.over_limit?.upload_types ?? def.over_limit?.upload_types } : {}),
     },
     exclusions: own.exclusions ?? [],
+    patches_off: own.patches_off ?? [],
   };
 }
 
@@ -68,6 +69,7 @@ export function describe(f: Firewall): string {
   if (f.mode === "off") return "off";
   const parts = [f.mode ?? "off", `paranoia ${f.paranoia ?? HANDLER_DEFAULTS.paranoia}`, `${bytes(f.body_limit ?? HANDLER_DEFAULTS.body_limit)} of a body inspected`];
   if (f.exclusions?.length) parts.push(`${f.exclusions.length} rule${f.exclusions.length === 1 ? "" : "s"} excluded`);
+  if (f.patches_off?.length) parts.push(`${f.patches_off.length} virtual patch${f.patches_off.length === 1 ? "" : "es"} off`);
   return parts.join(", ");
 }
 

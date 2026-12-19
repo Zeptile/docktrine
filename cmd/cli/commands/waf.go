@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -81,6 +82,7 @@ var (
 		paranoia              int
 		bodyLimit             string
 		exclude, include      []string
+		patchOff, patchOn     []string
 		reset                 bool
 		keepDays, keepEvents  int
 	}
@@ -142,6 +144,8 @@ balancer config change: --dry-run first, and docktrine lb history to undo.`}
 	sf.StringVar(&wafSet.others, "others", "", "Other bodies (JSON, forms, XML) over the limit: refuse (logged in detect) or pass")
 	sf.StringSliceVar(&wafSet.exclude, "exclude", nil, "Turn a rule off for the route: 942100, or 942100:/search under a path; repeatable")
 	sf.StringSliceVar(&wafSet.include, "include", nil, "Remove an exclusion, as --exclude; repeatable")
+	sf.StringSliceVar(&wafSet.patchOff, "patch-off", nil, "Turn a virtual patch off for the route: VP-0001; repeatable (docktrine waf patches lists them)")
+	sf.StringSliceVar(&wafSet.patchOn, "patch-on", nil, "Turn a virtual patch back on, as --patch-off; repeatable")
 	sf.BoolVar(&wafSet.reset, "reset", false, "The route follows the default entirely (its exclusions go too)")
 	sf.IntVar(&wafSet.keepDays, "keep-days", 0, "Default only: keep events this many days, 1 to 365")
 	sf.IntVar(&wafSet.keepEvents, "keep-events", 0, "Default only: keep at most this many events, 1000 to 10000000")
@@ -161,7 +165,8 @@ A load balancer config change: --dry-run first, docktrine lb history to undo.
 	exclude.Flags().BoolVar(&wafRemove, "remove", false, "Remove the exclusion instead")
 	exclude.Flags().BoolVar(&wafDryRun, "dry-run", false, "Only say what would change")
 
-	wafCmd.AddCommand(status, events, set, exclusions, exclude)
+	patchList := &cobra.Command{Use: "patches", Short: "The virtual patches every route with the firewall on runs", Args: cobra.NoArgs, RunE: wafPatchesCmd}
+	wafCmd.AddCommand(status, events, set, exclusions, exclude, patchList)
 	rootCmd.AddCommand(wafCmd)
 }
 
@@ -257,6 +262,9 @@ func ownFirewall(f *lb.Firewall) string {
 			excl = append(excl, exclusionString(e))
 		}
 		parts = append(parts, "excluding "+strings.Join(excl, ", "))
+	}
+	if len(f.PatchesOff) > 0 {
+		parts = append(parts, "virtual patches off: "+strings.Join(f.PatchesOff, ", "))
 	}
 	if f.Mode == "" {
 		parts = append(parts, "the rest from the default")
@@ -493,7 +501,7 @@ func wafSetCmd(cmd *cobra.Command, args []string) error {
 	}
 	var fw *lb.Firewall
 	if wafSet.reset {
-		for _, name := range []string{"mode", "paranoia", "body-limit", "uploads", "others", "exclude", "include"} {
+		for _, name := range []string{"mode", "paranoia", "body-limit", "uploads", "others", "exclude", "include", "patch-off", "patch-on"} {
 			if f.Changed(name) {
 				return fmt.Errorf("--reset goes alone")
 			}
@@ -503,6 +511,7 @@ func wafSetCmd(cmd *cobra.Command, args []string) error {
 		if r.Firewall != nil {
 			c := *r.Firewall
 			c.Exclusions = append([]lb.FirewallExclusion(nil), c.Exclusions...)
+			c.PatchesOff = append([]string(nil), c.PatchesOff...)
 			if c.OverLimit != nil {
 				o := *c.OverLimit
 				c.OverLimit = &o
@@ -543,6 +552,16 @@ func wafSetCmd(cmd *cobra.Command, args []string) error {
 				return fmt.Errorf("--include %s: the route has no such exclusion", s)
 			}
 			fw.Exclusions = kept
+		}
+		for _, id := range wafSet.patchOff {
+			fw.PatchesOff = append(fw.PatchesOff, strings.ToUpper(id))
+		}
+		for _, id := range wafSet.patchOn {
+			id = strings.ToUpper(id)
+			if !slices.Contains(fw.PatchesOff, id) {
+				return fmt.Errorf("--patch-on %s: the route doesn't turn it off", id)
+			}
+			fw.PatchesOff = slices.DeleteFunc(fw.PatchesOff, func(x string) bool { return x == id })
 		}
 		if fw.IsZero() {
 			fw = nil
@@ -734,4 +753,30 @@ func wafExcludeCmd(cmd *cobra.Command, args []string) error {
 		routesJSON = true
 	}
 	return printRoutePlan(&plan)
+}
+
+// wafPatchesCmd lists the bundled virtual patches.
+func wafPatchesCmd(cmd *cobra.Command, args []string) error {
+	var list []struct {
+		ID       string   `json:"id"`
+		CVEs     []string `json:"cves"`
+		Title    string   `json:"title"`
+		Software string   `json:"software"`
+		Fixed    []string `json:"fixed"`
+		Advisory string   `json:"advisory"`
+	}
+	if err := apiJSON("GET", "/firewall/patches", nil, &list); err != nil {
+		return err
+	}
+	if wafJSON {
+		return printJSON(list)
+	}
+	for _, p := range list {
+		fmt.Printf("%s  %s  %s\n", p.ID, strings.Join(p.CVEs, ", "), p.Title)
+		if len(p.Fixed) > 0 {
+			fmt.Printf("         fixed in %s\n", strings.Join(p.Fixed, ", "))
+		}
+		fmt.Printf("         %s\n", p.Advisory)
+	}
+	return nil
 }

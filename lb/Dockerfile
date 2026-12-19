@@ -1,12 +1,14 @@
 # docktrine-lb: Caddy with caddy-l4, the Cloudflare DNS provider and our own
 # module (docktrine/: dynamic upstreams for replicated routes, traffic
-# counters and the Coraza firewall), built with
+# counters and the Coraza firewall) and its virtual patches (patches/), built with
 # xcaddy. See docs/roadmap/load-balancer.md and lb/README.md.
 #
 #   docker build --platform linux/amd64 -t docktrine-lb lb
 #
-# Caddy has no cgo, so the binary cross-compiles on the build platform and
-# the final stage has no RUN step: an arm64 image builds without emulation.
+# Caddy has no cgo, so the binary cross-compiles on the build platform. The
+# final stage runs apk on the target platform: build each architecture on its
+# own runner (release.yml for amd64, release-arm64.yml for arm64), or with
+# emulation.
 
 # Pinned versions. caddy-l4 sets the minimum Go version.
 ARG GO_VERSION=1.27.5
@@ -74,8 +76,15 @@ LABEL org.opencontainers.image.source="https://github.com/Zeptile/docktrine" \
       software.zeptile.docktrine.crs-version="${CRS_VERSION}"
 
 # alpine's base already carries ca-certificates-bundle, which ACME needs.
+# upgrade: the base image lags behind Alpine's own security fixes
+RUN apk upgrade --no-cache
+
 COPY --from=builder /build/caddy /usr/bin/caddy
 COPY --from=builder /out/ /
+# Virtual patches (lb/patches): the handler reads them from here when the
+# first route with the firewall on is loaded. Their harness and corpus
+# stay out of the image (.dockerignore).
+COPY patches /usr/share/docktrine-lb/patches
 
 # /data holds certificates, ACME accounts (XDG_DATA_HOME) and the autosaved
 # config (XDG_CONFIG_HOME), so `--resume` survives a container swap.

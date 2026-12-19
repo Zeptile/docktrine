@@ -5,7 +5,9 @@ your apps, with [Coraza](https://coraza.io/) and the
 [OWASP Core Rule Set](https://coreruleset.org/) built into the gateway's
 image. It catches the common attacks on web apps (SQL injection, cross-site
 scripting, path traversal, remote code and file inclusion, scanners) in the
-URL, headers and body of a request. Responses aren't inspected.
+URL, headers and body of a request. Responses aren't inspected. On top of
+the rule set, [virtual patches](#virtual-patches) catch the exploits of
+known CVEs.
 
 It runs on HTTP [routes](routes.md): apps', custom and imported ones. TCP
 and UDP routes have nothing to inspect (TLS goes through to the backend), and
@@ -82,9 +84,41 @@ Besides the mode, each route can set, or take from the default:
 - **Exclusions** (`waf exclude`, routes only): a rule turned off for the
   route, or only under a path prefix. See false positives.
 
+- **Virtual patches off** (`--patch-off VP-0001`, `--patch-on` to undo;
+  routes only): see below.
+
 `docktrine waf set` changes only the flags you give. The API's
 `PUT /api/routes/{id}/firewall` and `PATCH /api/lb/settings` take the same
 settings as JSON; [Routes](routes.md#the-firewall) has the fields.
+
+## Virtual patches
+
+Virtual patches are targeted rules for known, exploited CVEs whose requests
+have a clear shape: a header that skips a framework's auth middleware, a
+parameter that reaches a class loader. They come in the gateway's image
+(`docktrine waf patches` lists them, with the advisory and the versions
+that fix each one), and run on every route whose firewall isn't off,
+before the Core Rule Set, following its mode: logged in detect, refused
+with 403 in block. Their events name the patch and its CVE:
+`Virtual patch VP-0001 (CVE-2025-29927): ...`.
+
+A patch buys time; it doesn't fix the app. Update the affected software.
+
+A patch is only on for the software it names, but it runs on every route:
+if one catches an app's legitimate requests (and the app isn't the
+affected software), turn it off on that route with
+`docktrine waf set <route> --patch-off VP-0001`, the route's firewall form,
+or `patches_off` in [docktrine.yaml](manifest.md#the-firewall).
+
+| Patch | CVE | Software |
+|---|---|---|
+| VP-0001 | CVE-2025-29927 | Next.js middleware authorization bypass (`x-middleware-subrequest`) |
+| VP-0002 | CVE-2021-44228 | Log4Shell: Log4j JNDI lookups (`${jndi:...}`) |
+| VP-0003 | CVE-2022-22965 | Spring4Shell: Spring Framework data binding (`class.module.classLoader`) |
+| VP-0004 | CVE-2021-41773, CVE-2021-42013 | Apache httpd 2.4.49/2.4.50 path traversal (`.%2e/`) |
+| VP-0005 | CVE-2024-4577 | PHP-CGI on Windows argument injection (`?%ADd ...`) |
+
+How patches are written and tested: [lb/patches](../lb/patches/README.md).
 
 ## Reading events
 
