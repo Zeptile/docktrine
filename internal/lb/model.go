@@ -65,7 +65,10 @@ type Route struct {
 	// not the config, so they change without a load. Set when rendering a
 	// generated route whose environment has more than one replica; not
 	// stored. See "Dynamic upstreams" in the design.
-	Dynamic   bool      `json:"dynamic,omitempty"`
+	Dynamic bool `json:"dynamic,omitempty"`
+	// http only: the firewall's settings, over the global default's.
+	// None follows the default (Docktrine's own routes: off).
+	Firewall  *Firewall `json:"firewall,omitempty"`
 	Enabled   bool      `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -321,6 +324,12 @@ type Settings struct {
 	// Gateway ports apps may take for tcp and udp routes, as ports and
 	// ranges ("5432,6379,27000-27100"); only admins set it. Empty: none.
 	AppPorts string `json:"app_ports"`
+	// The firewall's default for HTTP routes that don't set their own
+	// (no exclusions). Off on installs from before it; detect on new ones.
+	Firewall Firewall `json:"firewall"`
+	// Not stored: the body limit suggested for the gateway, from its CPUs
+	// and memory; only in the API's answers, when they're known
+	FirewallSuggestion *BodyLimitSuggestion `json:"firewall_suggestion,omitempty"`
 
 	// Not stored: an ACME directory to use instead of ACMECA's, and a PEM
 	// file of roots to trust for it, as the docktrine-lb container sees it.
@@ -344,6 +353,9 @@ type Settings struct {
 	// Not stored: the gateway's image can use backup backends
 	// (TiersPolicy). Without it, routes render with their main ones only
 	Tiers bool `json:"-"`
+	// Not stored: the gateway's image has the firewall (docktrine_waf).
+	// Without it, routes render with the firewall off
+	WAF bool `json:"-"`
 }
 
 // DefaultSettings are what a new install starts with: deploys stay on NPM
@@ -354,6 +366,7 @@ func DefaultSettings() Settings {
 		ACMECA:       ACMEProduction,
 		UnknownHost:  UnknownHost404,
 		NoSNIDefault: NoSNIReject,
+		Firewall:     Firewall{Mode: FirewallDetect},
 	}
 }
 

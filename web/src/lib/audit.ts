@@ -64,6 +64,7 @@ const verbs: Record<string, string> = {
   "route.update": "changed the route",
   "route.delete": "deleted the route",
   "route.balancing": "changed the load balancing of",
+  "route.firewall": "changed the firewall of",
   "route.move": "moved the hostname",
   "lb.settings": "changed the load balancer's settings",
   "lb.revert": "reverted the load balancer to config",

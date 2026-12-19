@@ -119,6 +119,45 @@ docktrine routes rm nas.example.com
 users take a `password`, which is hashed when it's saved and never shown
 again; leave it out to keep the old one.
 
+### The firewall
+
+HTTP routes can inspect requests with a web application firewall (Coraza
+and the OWASP Core Rule Set, in the gateway's image) before they reach the
+backends. For now it's set through the API, or a route's `firewall` in
+`--file` (`--dry-run` shows what the route would run):
+
+```json
+"firewall": {"mode": "detect", "paranoia": 1, "body_limit": 16384,
+  "over_limit": {"uploads": "pass", "others": "refuse"},
+  "exclusions": [{"rule": 942100, "path": "/search"}]}
+```
+
+- `mode`: `off`, `detect` (log what matches, change nothing) or `block`.
+- `paranoia`: the Core Rule Set's level, 1 to 4. Higher catches more, and
+  trips on more ordinary traffic.
+- `body_limit`: how many bytes of a request body are inspected. Past it,
+  `uploads` (`multipart/form-data`, `application/octet-stream`, or
+  `upload_types`) pass on, inspected up to the limit; `others` (JSON,
+  forms, XML) are refused with 413 in block mode, and logged in detect.
+- `exclusions`: rule IDs turned off for the route, or only under a path.
+
+Fields a route leaves out follow the global default, in the load
+balancer's settings (`PATCH /api/lb/settings` with `{"firewall": {...}}`,
+`?dry_run=true` to check it first; no exclusions there). New installs start
+in `detect`; installs from before the firewall start `off`. Docktrine's own
+routes (its UI, API and registry) are `off` until you set theirs with
+`PUT /api/routes/{id}/firewall`, which takes only the firewall (`null` to
+follow the default) and works on any route but apps' routes, which follow
+the default. tcp and udp routes can't have one.
+
+`GET /api/lb/settings` also suggests a body limit for the gateway
+(`firewall_suggestion`), from its CPUs and memory: inspecting text costs
+about 3 us of CPU a byte, so the suggestion keeps a request at the limit to
+about 50 ms of each CPU (16 KiB on one). It's never applied by itself.
+
+A gateway on an older image runs routes without the firewall, and saving
+one says so.
+
 **Test a URL** (`docktrine routes test`, MCP `test_route`) says which route
 a URL hits and why: system routes first, then an exact hostname before a
 wildcard, a longer path prefix, more method and header rules, and then

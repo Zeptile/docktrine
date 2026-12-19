@@ -222,6 +222,8 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	routes.Patch("/:id/balancing", act("route.balancing", "route"), handler.SetRouteBalancing)
 	routes.Post("/", act("route.create", ""), manageRoutes, handler.SaveRoute)
 	routes.Put("/:id", act("route.update", "route"), manageRoutes, handler.SaveRoute)
+	// Docktrine's own routes too, which SaveRoute refuses
+	routes.Put("/:id/firewall", act("route.firewall", "route"), manageRoutes, handler.SetRouteFirewall)
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)
 	// Each kind of alert is filtered by the permission it needs
 	api.Get("/alerts", handler.ListAlerts)

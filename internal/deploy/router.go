@@ -67,6 +67,8 @@ type LoadBalancer interface {
 	SyncedAt() time.Time
 	// Whether the gateway's image is too old for backup backends
 	NoBackups(ctx context.Context) bool
+	// Whether it's too old for the firewall
+	NoWAF(ctx context.Context) bool
 }
 
 // SetLoadBalancer gives deploys the load balancer to route through when

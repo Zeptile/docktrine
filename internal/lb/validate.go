@@ -88,6 +88,15 @@ func Validate(r *Route) error {
 	if (r.Source == SourceGenerated) != (r.EnvironmentID != nil) {
 		return fmt.Errorf("a route has an environment if and only if it's generated")
 	}
+	if r.Firewall.IsZero() {
+		r.Firewall = nil
+	}
+	if r.Firewall != nil && (r.Kind == KindTCP || r.Kind == KindUDP) {
+		return fmt.Errorf("a %s route can't have a firewall: it carries connections, not HTTP requests, so there is nothing for it to inspect", r.Kind)
+	}
+	if err := ValidateFirewall(r.Firewall, false); err != nil {
+		return err
+	}
 	switch r.Kind {
 	case KindHTTP:
 	case KindTCP, KindUDP:
@@ -130,6 +139,9 @@ func Validate(r *Route) error {
 	}
 
 	if r.Options.Redirect != nil {
+		if f := r.Firewall; f != nil && (f.Mode == FirewallDetect || f.Mode == FirewallBlock) {
+			return fmt.Errorf("a route that redirects can't have its firewall on: it answers every request itself, with nothing behind it to protect")
+		}
 		if len(r.Backends) > 0 {
 			return fmt.Errorf("a route that redirects has no backends")
 		}
@@ -644,6 +656,14 @@ func ValidateSettings(s Settings) error {
 	case NoSNIReject, NoSNIDefault:
 	default:
 		return fmt.Errorf("nosni_default must be reject or default, not %q", s.NoSNIDefault)
+	}
+	fw := s.Firewall
+	if fw.OverLimit != nil {
+		o := *fw.OverLimit
+		fw.OverLimit = &o
+	}
+	if err := ValidateFirewall(&fw, true); err != nil {
+		return err
 	}
 	if _, err := ParsePorts(s.AppPorts); err != nil {
 		return err

@@ -198,6 +198,7 @@ var endpoints = []endpoint{
 	{"POST /api/routes/", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
 	{"PUT /api/routes/:id", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
 	{"DELETE /api/routes/:id", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"PUT /api/routes/:id/firewall", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/routes/move", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
 	// Each alert by its kind: apps.view, routes.view, network.view, else admins
 	{"GET /api/alerts", access.AppsView, inside, "own", "own", "own", "routes.view, network.view, or every permission, by kind"},
