@@ -3,9 +3,12 @@ package deploy
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
+	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/lb"
 )
 
@@ -95,5 +98,53 @@ func TestSetRouteFirewall(t *testing.T) {
 	tcp.Firewall = block
 	if _, err := d.SaveRoute(ctx, tcp, true); err == nil || !strings.Contains(err.Error(), "can't have a firewall") {
 		t.Errorf("tcp save: %v", err)
+	}
+}
+
+func TestBlockPreview(t *testing.T) {
+	d, _, _ := moveFixture(t)
+	ctx := context.Background()
+	r := customRoute("nas.example.com", "192.168.1.20:5000")
+	if _, err := d.SaveRoute(ctx, r, false); err != nil {
+		t.Fatal(err)
+	}
+	route := strconv.FormatInt(r.ID, 10)
+	now := time.Now()
+	ev := func(seq uint64, route, request string, rule int, wouldBlock bool, ago time.Duration) lb.WAFEvent {
+		return lb.WAFEvent{Seq: seq, Time: now.Add(-ago), RequestID: request, Route: route, Client: "203.0.113.1",
+			Method: "GET", Host: "nas.example.com", Path: "/", RuleID: rule, Message: "rule", WouldBlock: wouldBlock}
+	}
+	events := []lb.WAFEvent{
+		ev(1, route, "a", 942100, true, time.Hour),
+		ev(2, route, "a", 949110, true, time.Hour),
+		ev(3, route, "b", 942100, true, 2*time.Hour),
+		ev(4, route, "c", 920350, false, time.Hour),     // logged only
+		ev(5, route, "d", 930100, true, 8*24*time.Hour), // too old
+		ev(6, route+"0", "e", 930100, true, time.Hour),  // another route
+	}
+	if _, err := d.db.AddWAFEvents("gw", database.WAFEventCursor{Started: now, Seq: 6}, events, nil); err != nil {
+		t.Fatal(err)
+	}
+
+	// Detect (the fixture's default) to block: the preview
+	p, err := d.SetRouteFirewall(ctx, r.ID, &lb.Firewall{Mode: lb.FirewallBlock}, true)
+	if err != nil || p.BlockPreview == nil {
+		t.Fatalf("%+v %v", p, err)
+	}
+	bp := p.BlockPreview
+	if bp.Requests != 2 || len(bp.Rules) != 2 || bp.Rules[0].Key != "942100" || bp.Rules[0].Requests != 2 ||
+		bp.Rules[1].Key != "949110" {
+		t.Fatalf("preview %+v", bp)
+	}
+
+	// Detect again, or block already: none
+	if p, _ := d.SetRouteFirewall(ctx, r.ID, &lb.Firewall{Mode: lb.FirewallDetect}, true); p.BlockPreview != nil {
+		t.Fatalf("detect %+v", p.BlockPreview)
+	}
+	if _, err := d.SetRouteFirewall(ctx, r.ID, &lb.Firewall{Mode: lb.FirewallBlock}, false); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := d.SetRouteFirewall(ctx, r.ID, &lb.Firewall{Mode: lb.FirewallBlock, Paranoia: 2}, true); p.BlockPreview != nil {
+		t.Fatalf("already block %+v", p.BlockPreview)
 	}
 }

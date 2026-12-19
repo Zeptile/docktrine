@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"golang.org/x/crypto/bcrypt"
@@ -33,6 +35,8 @@ type RoutePlan struct {
 	// http: the firewall the route runs with the change, its own settings
 	// over the global default's
 	Firewall *lb.Firewall `json:"firewall,omitempty"`
+	// http, turning block mode on: what it would have refused lately
+	BlockPreview *BlockPreview `json:"block_preview,omitempty"`
 	// The load balancer runs it; false while it's pending (off,
 	// unreachable, paused, reverted or in safe mode)
 	Loaded  bool   `json:"loaded"`
@@ -156,10 +160,48 @@ func (d *Deployer) firewallPlan(ctx context.Context, p *RoutePlan, r *lb.Route, 
 	}
 	f := lb.EffectiveFirewall(*r, s.Firewall)
 	p.Firewall = &f
-	if f.Mode != lb.FirewallOff && d.lb != nil && d.lb.NoWAF(ctx) {
-		return []string{FirewallUnused}
+	var warnings []string
+	if f.Mode == lb.FirewallBlock && p.Before != nil &&
+		lb.EffectiveFirewall(*p.Before, s.Firewall).Mode != lb.FirewallBlock {
+		bp, err := d.blockPreview(p.Before.ID, time.Now())
+		if err != nil {
+			warnings = append(warnings, "couldn't read the route's firewall events: "+err.Error())
+		}
+		p.BlockPreview = bp
 	}
-	return nil
+	if f.Mode != lb.FirewallOff && d.lb != nil && d.lb.NoWAF(ctx) {
+		warnings = append(warnings, FirewallUnused)
+	}
+	return warnings
+}
+
+// BlockPreviewDays is how far back a block preview looks.
+const BlockPreviewDays = 7
+
+// BlockPreview is what block mode would have refused on a route, from
+// the events it logged in detect: requests, and the rules they matched.
+// Only what the firewall saw: nothing while it was off, nor beyond the
+// events kept.
+type BlockPreview struct {
+	Since time.Time `json:"since"`
+	// Requests it would have refused
+	Requests int `json:"requests"`
+	// The rules those requests matched, the most first: a request that
+	// matched several rules is in each (rule 0: a body over the limit)
+	Rules []database.WAFEventCount `json:"rules"`
+}
+
+func (d *Deployer) blockPreview(route int64, now time.Time) (*BlockPreview, error) {
+	since := now.AddDate(0, 0, -BlockPreviewDays).UTC()
+	f := database.WAFEventFilter{RouteID: &route, Action: lb.ActionWouldBlock, Since: since}
+	bp := &BlockPreview{Since: since, Rules: []database.WAFEventCount{}}
+	total, err := d.db.CountWAFEvents(f, database.WAFByRoute, 1)
+	if err != nil || len(total) == 0 {
+		return bp, err
+	}
+	bp.Requests = total[0].Requests
+	bp.Rules, err = d.db.CountWAFEvents(f, database.WAFByRule, 100)
+	return bp, err
 }
 
 // SetRouteFirewall changes only a route's firewall settings (nil: follow

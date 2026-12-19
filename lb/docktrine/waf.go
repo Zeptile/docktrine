@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"html"
 	"io"
 	"mime"
 	"net"
@@ -447,12 +448,51 @@ func (w *WAF) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhttp.
 			if status == 0 {
 				status = http.StatusForbidden
 			}
-			return caddyhttp.Error(status, fmt.Errorf("blocked by rule %d", interruption.RuleID))
+			return refuse(rw, r, status, tx.ID(), "The firewall blocked this request.")
 		}
-		return caddyhttp.Error(http.StatusRequestEntityTooLarge, fmt.Errorf("request body over the inspection limit"))
+		return refuse(rw, r, http.StatusRequestEntityTooLarge, tx.ID(),
+			"The request's body is larger than the firewall inspects.")
 	}
 	return next.ServeHTTP(rw, r)
 }
+
+// RequestIDHeader carries a refused request's ID, as its events have it.
+const RequestIDHeader = "X-Request-Id"
+
+// refuse answers a request the firewall refuses: a short page, or JSON
+// for a client that asks for it, with the request's ID so whoever sees it
+// can find the events.
+func refuse(rw http.ResponseWriter, r *http.Request, status int, id, why string) error {
+	h := rw.Header()
+	h.Set(RequestIDHeader, id)
+	h.Set("Cache-Control", "no-store")
+	h.Set("X-Content-Type-Options", "nosniff")
+	if wantsJSON(r.Header.Get("Accept")) {
+		h.Set("Content-Type", "application/json")
+		rw.WriteHeader(status)
+		return json.NewEncoder(rw).Encode(map[string]any{"error": why, "status": status, "request_id": id})
+	}
+	h.Set("Content-Type", "text/html; charset=utf-8")
+	h.Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+	rw.WriteHeader(status)
+	_, err := fmt.Fprintf(rw, refusedPage, status, http.StatusText(status), html.EscapeString(why), html.EscapeString(id))
+	return err
+}
+
+// wantsJSON: the client asks for JSON and not for a page.
+func wantsJSON(accept string) bool {
+	a := strings.ToLower(accept)
+	return strings.Contains(a, "json") && !strings.Contains(a, "text/html")
+}
+
+const refusedPage = `<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width">
+<title>%[1]d %[2]s</title>
+<style>body{font:16px/1.5 system-ui,sans-serif;max-width:36em;margin:15vh auto;padding:0 1em;color:#222}
+h1{font-size:1.4em}code{background:#f2f2f2;padding:.1em .3em;border-radius:3px}</style></head>
+<body><h1>%[1]d %[2]s</h1><p>%[3]s</p>
+<p>If you think this is a mistake, give the site's owner this request ID: <code>%[4]s</code></p></body></html>
+`
 
 // inspect runs the request phases. The body Coraza reads is put back in
 // front of the rest, so whoever comes next reads the whole of it.

@@ -200,6 +200,26 @@
           {#if plan.warning}<br />Note: {plan.warning}.{/if}
         </div>
       </Alert>
+      {#if plan.block_preview}
+        {@const bp = plan.block_preview}
+        <Alert kind={bp.requests ? "warning" : "success"}>
+          <div data-testid="block-preview">
+            {#if bp.requests}
+              In the last 7 days, block mode would have refused <strong>{bp.requests} request{bp.requests === 1 ? "" : "s"}</strong>:
+              <ul class="mt-1 list-disc pl-5">
+                {#each bp.rules.slice(0, 8) as r}
+                  <li><span class="font-mono">{r.key === "0" ? "body limit" : r.key}</span> {r.message} ({r.requests})</li>
+                {/each}
+                {#if bp.rules.length > 8}<li>and {bp.rules.length - 8} more rules</li>{/if}
+              </ul>
+              <a class="text-link hover:underline" href="#/firewall?route={route.id}&action=would_block&window=7d" onclick={onclose}>See the requests</a>;
+              if they are legitimate, turn their rules off for this route first.
+            {:else}
+              In the last 7 days, block mode would have refused none of this route's requests{effective(route, def).mode === "off" ? ", but its firewall was off: it saw nothing" : ""}.
+            {/if}
+          </div>
+        </Alert>
+      {/if}
     {/if}
     {#if next}
       <Alert kind="success">

@@ -47,7 +47,19 @@ and `lb revert` to go back), and in the audit log.
 **Moving to block.** Leave a route in `detect` for a few days of ordinary
 traffic, read its events, and quiet the false positives (below) until what's
 left is attacks. Events marked `would_block` are the requests `block` would
-refuse. Then set it to `block`.
+refuse. Then set it to `block`: the check before the change (the Firewall
+page's **Check**, `--dry-run`, or the plan's `block_preview` in the API)
+says how many of the route's requests in the last 7 days block mode would
+have refused, and which rules they matched. It only knows what the
+firewall saw: nothing while the route was `off`.
+
+**What a blocked client sees.** A `403` (or `413` for a body over the
+limit) with a short page that gives the request's ID, or JSON
+(`{"error", "status", "request_id"}`) for a client that sends
+`Accept: application/json`. The ID is also in the `X-Request-Id` header,
+and is the `request_id` of the request's events: someone who reports a
+block can give it to you, and `docktrine waf events` or the Firewall page
+finds what matched.
 
 ## Settings
 

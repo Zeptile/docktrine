@@ -391,6 +391,9 @@ export interface RoutePlan {
   dry_run: boolean;
   // http: the firewall the route runs with the change
   firewall?: Firewall;
+  // http, turning block mode on: what it would have refused in the last 7
+  // days, from the events it logged in detect
+  block_preview?: { since: string; requests: number; rules: WAFEventCount[] };
   loaded: boolean;
   warning?: string;
 }

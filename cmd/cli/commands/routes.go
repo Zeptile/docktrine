@@ -160,6 +160,14 @@ type routePlan struct {
 	DryRun       bool      `json:"dry_run"`
 	Loaded       bool      `json:"loaded"`
 	Warning      string    `json:"warning"`
+	BlockPreview *struct {
+		Requests int `json:"requests"`
+		Rules    []struct {
+			Key      string `json:"key"`
+			Requests int    `json:"requests"`
+			Message  string `json:"message"`
+		} `json:"rules"`
+	} `json:"block_preview"`
 }
 
 type routeMove struct {
@@ -480,6 +488,20 @@ func printRoutePlan(p *routePlan) error {
 	}
 	if !r.Firewall.IsZero() || (p.Before != nil && !p.Before.Firewall.IsZero()) {
 		fmt.Printf("  Firewall: %s\n", ownFirewall(r.Firewall))
+	}
+	if bp := p.BlockPreview; bp != nil {
+		fmt.Printf("  Block mode would have refused %d request(s) in the last 7 days\n", bp.Requests)
+		for i, rule := range bp.Rules {
+			if i == 10 {
+				fmt.Printf("    and %d more rules (docktrine waf events --route %d --action would_block --since 7d)\n", len(bp.Rules)-i, r.ID)
+				break
+			}
+			key := rule.Key
+			if key == "0" {
+				key = "body limit"
+			}
+			fmt.Printf("    %-10s %4d  %s\n", key, rule.Requests, rule.Message)
+		}
 	}
 	if len(p.Certificates) > 0 {
 		fmt.Printf("  Certificates to request: %s\n", strings.Join(p.Certificates, ", "))

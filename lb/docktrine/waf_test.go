@@ -2,7 +2,7 @@ package docktrine
 
 import (
 	"bytes"
-	"errors"
+	"encoding/json"
 	"fmt"
 	"io"
 	"mime/multipart"
@@ -13,7 +13,6 @@ import (
 	"testing"
 
 	"github.com/caddyserver/caddy/v2"
-	"github.com/caddyserver/caddy/v2/modules/caddyhttp"
 )
 
 func newWAF(t testing.TB, w *WAF) *WAF {
@@ -174,12 +173,41 @@ func TestDetectPassesTheBodyOn(t *testing.T) {
 func TestBlock(t *testing.T) {
 	w := newWAF(t, &WAF{Mode: ModeBlock})
 	s := serve(t, w, get("/products?id="+url.QueryEscape("1' UNION SELECT password FROM users--")))
-	var he caddyhttp.HandlerError
-	if !errors.As(s.err, &he) || he.StatusCode != http.StatusForbidden || s.backend.called {
-		t.Fatalf("not blocked: %v", s.err)
+	if s.err != nil || s.rec.Code != http.StatusForbidden || s.backend.called {
+		t.Fatalf("not blocked: %d %v", s.rec.Code, s.err)
 	}
 	if len(s.events) == 0 || !s.events[0].Blocked || !s.events[0].WouldBlock {
 		t.Fatalf("events %+v", s.events)
+	}
+	id := s.events[0].RequestID
+	if s.rec.Header().Get(RequestIDHeader) != id || !strings.Contains(s.rec.Body.String(), "<code>"+id+"</code>") ||
+		!strings.HasPrefix(s.rec.Header().Get("Content-Type"), "text/html") {
+		t.Fatalf("page %v %q", s.rec.Header(), s.rec.Body)
+	}
+
+	// An API client gets JSON
+	r := get("/products?id=" + url.QueryEscape("1' UNION SELECT password FROM users--"))
+	r.Header.Set("Accept", "application/json")
+	s = serve(t, w, r)
+	var body struct {
+		Status    int    `json:"status"`
+		RequestID string `json:"request_id"`
+	}
+	if err := json.Unmarshal(s.rec.Body.Bytes(), &body); err != nil || body.Status != 403 ||
+		body.RequestID != s.events[0].RequestID || s.rec.Header().Get("Content-Type") != "application/json" {
+		t.Fatalf("json %v %q", err, s.rec.Body)
+	}
+}
+
+func TestWantsJSON(t *testing.T) {
+	for accept, want := range map[string]bool{
+		"application/json": true, "application/problem+json, */*": true, "": false, "*/*": false,
+		"text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8": false,
+		"text/html, application/json":                                     false,
+	} {
+		if wantsJSON(accept) != want {
+			t.Errorf("%q: %v", accept, !want)
+		}
 	}
 }
 
@@ -215,9 +243,9 @@ func TestOverLimit(t *testing.T) {
 			if tc.passed && !bytes.Equal(s.backend.body, tc.body) {
 				t.Fatalf("got %d of %d bytes", len(s.backend.body), len(tc.body))
 			}
-			var he caddyhttp.HandlerError
-			if !tc.passed && (!errors.As(s.err, &he) || he.StatusCode != http.StatusRequestEntityTooLarge) {
-				t.Fatalf("refused with %v", s.err)
+			if !tc.passed && (s.err != nil || s.rec.Code != http.StatusRequestEntityTooLarge ||
+				s.rec.Header().Get(RequestIDHeader) != s.events[0].RequestID) {
+				t.Fatalf("refused with %d %v", s.rec.Code, s.err)
 			}
 			if len(s.events) != tc.events {
 				t.Fatalf("events %+v", s.events)
