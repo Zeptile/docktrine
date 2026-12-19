@@ -123,7 +123,9 @@ again; leave it out to keep the old one.
 
 HTTP routes can inspect requests with a web application firewall (Coraza
 and the OWASP Core Rule Set, in the gateway's image) before they reach the
-backends. For now it's set through the API, or a route's `firewall` in
+backends. Set it on the **Firewall** page (under Traffic: the default and
+each HTTP route's mode, checked before it's applied, as any route change),
+on a route's own page, through the API, or with a route's `firewall` in
 `--file` (`--dry-run` shows what the route would run):
 
 ```json
@@ -161,8 +163,11 @@ one says so.
 **Events.** What the firewall sees (the rule, what matched, the client,
 and whether it was blocked) is read from the gateway every 10 seconds and
 kept by Docktrine for 14 days or 100,000 events, whichever is fewer
-(`firewall_events: {"days", "events"}` in the load balancer's settings). For
-now, read them through the API: `GET /api/firewall/events`, filtered by
+(`firewall_events: {"days", "events"}` in the load balancer's settings). The
+Firewall page lists them, newest first or counted by rule, route or
+client, with filters; each links to its route and to its app's logs at
+that time, and a route's page shows its own. Through the API:
+`GET /api/firewall/events`, filtered by
 `route`, `app` and `env`, `rule`, `client`, `action` (`blocked`,
 `would_block`, `logged`), `since` and `until`, and
 `GET /api/firewall/events/counts?by=rule` (or `route`, `client`). Each event
