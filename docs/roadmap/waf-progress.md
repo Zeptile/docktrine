@@ -301,10 +301,18 @@ Change one only with the reason in the notes.
     many routes. Both resolve by themselves.
   - The dashboard's attention list and traffic panel show blocks.
 
-- [ ] **9. Apps' routes in `docktrine.yaml`.** <!-- step: parallel -->
+- [x] **9. Apps' routes in `docktrine.yaml`.** <!-- step: parallel -->
   - A `firewall:` key per hostname (mode, paranoia, exclusions), applied on
     deploy, and shown on the environment's page. Document it in
     `docs/manifest.md`.
+  - **Notes (step 9):**
+    - Built: `http.firewall` in docktrine.yaml (`manifest.FirewallOptions`: mode, paranoia, body_limit as a size, over_limit, exclusions; `.LB()` converts and runs `lb.ValidateFirewall`). The deploy's lbRouter writes it on the generated route's `Route.Firewall` (nil when unset: follows the default); a hostname moved from NPM brings it along (`move.go`, `currentHTTPOptions` now returns it too). Docs: `docs/manifest.md` "The firewall".
+    - Decision: under `http:`, not a key on each hostname. All an environment's hostnames share one generated route (`app/env`), so "per hostname" would have meant splitting routes; the doc tells users to use another environment for different settings. waf.md said nothing about the manifest, so it wasn't changed.
+    - Deploy log: `Firewall: <now> (docktrine.yaml|the load balancer's default); it was <before>` only when the effective firewall changes; turning block on also logs the 7-day block preview (`logFirewallChange` in `internal/deploy/appfirewall.go`).
+    - Environment page: `GET /apps/:app/:env` now has `firewall: {route_id, firewall (effective), from: docktrine.yaml|default, unused}`; shown under Hostnames (`data-testid="env-firewall"`) with an Events link to `#/firewall?route=N`.
+    - Apps' routes are still refused by `PUT /routes/{id}/firewall`, now with a message pointing at http.firewall. For step 7 (exclusions from an event): on a generated route an exclusion can't be saved through the API, since the next deploy rewrites it; the UI should show the YAML to add to docktrine.yaml instead (or step 7 must decide another store).
+    - Not done: `docktrine init`'s template doesn't mention firewall; swagger (`docs/docs.go`) not regenerated, as in earlier steps.
+    - Testing trap: a native API with `router=lb` needs the setting written with sqlite3 (`INSERT INTO lb_settings (id, router, firewall) VALUES (1,'lb','{"mode":"detect"}')` on a fresh DB: PATCH refuses without /run/docktrine-lb); deploys then succeed with routes pending, enough to test the route and page. The login page needs the key typed into the form (localStorage alone didn't sign in). Playwright lives in ~/prod/trip-advisor/node_modules. Port 3999 was taken again; used 3989.
 
 ### Known CVEs
 

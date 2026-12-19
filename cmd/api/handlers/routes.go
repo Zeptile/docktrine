@@ -210,8 +210,8 @@ func (h *Handler) SaveRoute(c *fiber.Ctx) error {
 // @Description exclusions. A field left out follows the global default
 // @Description (GET /lb/settings); null, or {}, follows it entirely.
 // @Description Works on Docktrine's own routes too, whose firewall is off
-// @Description unless set here; not on routes from deploys, nor tcp and udp
-// @Description routes. With dry_run, nothing changes: the reply is the plan,
+// @Description unless set here; not on routes from deploys (docktrine.yaml's
+// @Description http.firewall sets theirs), nor tcp and udp routes. With dry_run, nothing changes: the reply is the plan,
 // @Description with the firewall the route would run.
 // @Tags routes
 // @Accept json

@@ -16,7 +16,8 @@ export function inspectable(r: LBRoute): boolean {
   return r.kind === "http" && !r.options?.redirect;
 }
 
-// Apps' routes follow the default; they can't be set from here
+// Apps' routes take theirs from docktrine.yaml's http.firewall on deploy;
+// they can't be set from here
 export function settable(r: LBRoute): boolean {
   return inspectable(r) && r.source !== "generated";
 }

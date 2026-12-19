@@ -161,36 +161,41 @@ func (d *Deployer) moveToLB(ctx context.Context, m *Move, current *lb.Route, net
 	}
 	// NPM applies none of docktrine.yaml's http:, so its first hostname to
 	// move brings them, as a deploy through the load balancer would
-	options, err := d.currentHTTPOptions(env)
+	options, firewall, err := d.currentHTTPOptions(env)
 	if err != nil {
 		return nil, err
 	}
 	for _, r := range existing {
 		if r.Kind == lb.KindHTTP {
 			hosts = append(hosts, r.Hostnames...)
-			options = r.Options
+			options, firewall = r.Options, r.Firewall
 		}
 	}
 	route := lb.GeneratedRoute(env.App, env.Name, env.ID, hosts,
 		net.JoinHostPort(server.IngressHost, strconv.Itoa(server.IngressPort)))
-	route.Options = options
+	route.Options, route.Firewall = options, firewall
 	if err := d.denyList().CheckBackends(ctx, *route); err != nil {
 		return nil, fmt.Errorf("node %s's ingress: %w", server.Name, err)
 	}
 	return d.replaceEnvironmentRoutes(m, env, append([]lb.Route{*route}, l4Routes(existing)...))
 }
 
-// currentHTTPOptions are the route options env's current deployment asks for
-// in http:.
-func (d *Deployer) currentHTTPOptions(env *database.Environment) (lb.Options, error) {
+// currentHTTPOptions are the route options and firewall env's current
+// deployment asks for in http:.
+func (d *Deployer) currentHTTPOptions(env *database.Environment) (lb.Options, *lb.Firewall, error) {
 	if env.CurrentDeploymentID == nil {
-		return lb.Options{}, nil
+		return lb.Options{}, nil, nil
 	}
 	dep, err := d.db.GetDeployment(*env.CurrentDeploymentID)
 	if err != nil || dep == nil || dep.Spec == nil {
-		return lb.Options{}, err
+		return lb.Options{}, nil, err
 	}
-	return httpOptions(dep.Spec.HTTP)
+	o, err := httpOptions(dep.Spec.HTTP)
+	if err != nil || dep.Spec.HTTP == nil {
+		return o, nil, err
+	}
+	f, err := dep.Spec.HTTP.Firewall.LB()
+	return o, f, err
 }
 
 // moveToNPM takes host off the load balancer and returns how to undo it.
