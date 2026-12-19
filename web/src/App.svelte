@@ -17,6 +17,7 @@
   import Routes from "./lib/components/Routes.svelte";
   import Network from "./lib/components/Network.svelte";
   import Migrate from "./lib/components/Migrate.svelte";
+  import Firewall from "./lib/components/Firewall.svelte";
   import Header from "./lib/components/Header.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import Toaster from "./lib/components/ui/Toaster.svelte";
@@ -28,6 +29,7 @@
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import,
   // #/containers, #/nodes, #/network, #/registry[/<repository>],
   // #/routes[/migrate|certificates|history|settings|<id>][?search and filters],
+  // #/firewall[?filters], #/apps/<app>/<env>/logs?since=&until=,
   // #/access[/<tab>[/<item>]], #/account, #/shell/<node>/<container>,
   // #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
@@ -36,7 +38,8 @@
     | { page: "launch"; preset?: string; image?: string }
     | { page: "registry"; repo?: string }
     | { page: "routes"; tab?: string; id?: number; query?: string }
-    | { page: "environment"; app: string; env: string; tab?: string }
+    | { page: "firewall"; query?: string }
+    | { page: "environment"; app: string; env: string; tab?: string; query?: string }
     | { page: "configure"; app: string; env: string }
     | { page: "shell"; server: string; container: string }
     | { page: "invite"; token: string }
@@ -59,6 +62,7 @@
     network: "Network",
     registry: "Registry",
     routes: "Routes",
+    firewall: "Firewall",
     access: "Access",
     account: "Account",
     invite: "Welcome aboard",
@@ -95,12 +99,15 @@
       if (/^\d+$/.test(sub)) return { page: "routes", id: Number(sub) };
       return { page: "routes", tab: sub || undefined, query: query || undefined };
     }
-    const parts = hash.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
+    if (/^#\/?firewall(\?|$)/.test(hash)) return { page: "firewall", query: hash.split("?")[1] || undefined };
+    // An environment's logs can take a time (since, until)
+    const [path, query] = hash.split("?");
+    const parts = path.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
     if (parts[0] === "apps" && parts.length >= 4 && parts[3] === "configure") {
       return { page: "configure", app: parts[1], env: parts[2] };
     }
     if (parts[0] === "apps" && parts.length >= 3) {
-      return { page: "environment", app: parts[1], env: parts[2], tab: parts[3] };
+      return { page: "environment", app: parts[1], env: parts[2], tab: parts[3], query: query || undefined };
     }
     if (parts[0] === "invite" && parts[1]) return { page: "invite", token: parts[1] };
     // #/servers was the old address of the node list
@@ -189,7 +196,7 @@
       <AppList />
     {:else if route.page === "environment"}
       {#key `${route.app}/${route.env}`}
-        <EnvironmentDetail app={route.app} env={route.env} tab={route.tab} />
+        <EnvironmentDetail app={route.app} env={route.env} tab={route.tab} query={route.query} />
       {/key}
     {:else if route.page === "launch"}
       {#key `launch/${route.preset ?? ""}/${route.image ?? ""}`}<Launch preset={route.preset} initialImage={route.image} />{/key}
@@ -209,6 +216,8 @@
       <Registry repo={route.repo} />
     {:else if route.page === "routes"}
       {#if route.tab === "migrate"}<Migrate />{:else}<Routes tab={route.tab} id={route.id} query={route.query} />{/if}
+    {:else if route.page === "firewall"}
+      <Firewall query={route.query} />
     {:else if route.page === "access"}
       <Access tab={route.tab} item={route.item} />
     {:else if route.page === "account"}

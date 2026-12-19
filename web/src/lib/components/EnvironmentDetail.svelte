@@ -39,6 +39,9 @@
   export let env: string;
   // From the URL: #/apps/<app>/<env>/<tab>
   export let tab: string | undefined = undefined;
+  // From the URL's query: the Logs tab at a time (since, until)
+  export let query: string | undefined = undefined;
+  $: logsAt = new URLSearchParams(query ?? "");
 
   $: tabs = [
     { id: "history", label: "Deployments" },
@@ -482,7 +485,7 @@
       </div>
     </div>
   {:else if activeTab === "logs"}
-    <LogsPanel {app} {env} />
+    {#key query}<LogsPanel {app} {env} since={logsAt.get("since") ?? undefined} until={logsAt.get("until") ?? undefined} />{/key}
   {:else if activeTab === "secrets"}
     <SecretsPanel {app} {env} server={environment?.server} required={current?.spec?.secrets ?? []} />
   {:else if activeTab === "shell" && environment}

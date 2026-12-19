@@ -206,6 +206,75 @@ export interface LBRoute {
   // A generated route's environment
   app?: string;
   env?: string;
+  // http: its own firewall settings; what it leaves out follows the default
+  firewall?: Firewall;
+}
+
+// The web application firewall (docs/routes.md#the-firewall). On a route,
+// fields left out follow the default in the load balancer's settings.
+export type FirewallMode = "off" | "detect" | "block";
+export interface Firewall {
+  mode?: FirewallMode;
+  // The Core Rule Set's paranoia level, 1 to 4
+  paranoia?: number;
+  // Bytes of a request body inspected
+  body_limit?: number;
+  // Bodies over the limit: uploads and others (JSON, forms, XML)
+  over_limit?: { uploads?: "pass" | "refuse"; others?: "pass" | "refuse"; upload_types?: string[] };
+  // Routes only
+  exclusions?: { rule: number; path?: string }[];
+}
+
+// GET /firewall/events: newest first
+export interface WAFEvent {
+  id: number;
+  gateway: string;
+  time: string;
+  request_id: string;
+  route_id: number | null;
+  environment_id?: number;
+  client: string;
+  method: string;
+  host: string;
+  path: string;
+  // 0: a body over the limit
+  rule_id: number;
+  message: string;
+  severity?: string;
+  variable?: string;
+  value?: string;
+  action: "blocked" | "would_block" | "logged";
+  over_limit?: "pass" | "refuse";
+  route_name?: string;
+  app?: string;
+  env?: string;
+  // API paths
+  links: { route?: string; logs?: string };
+}
+
+export interface WAFEventFilter {
+  route?: number;
+  rule?: number;
+  client?: string;
+  action?: string;
+  app?: string;
+  env?: string;
+  since?: string;
+  until?: string;
+}
+
+export type WAFGroupBy = "rule" | "route" | "client";
+export interface WAFEventCount {
+  key: string;
+  events: number;
+  blocked: number;
+  requests: number;
+  first: string;
+  last: string;
+  message?: string;
+  route_name?: string;
+  app?: string;
+  env?: string;
 }
 
 // An app route's load balancing (GET/PATCH /routes/{id}/balancing)
@@ -320,6 +389,8 @@ export interface RoutePlan {
   open_ports?: string[];
   close_ports?: string[];
   dry_run: boolean;
+  // http: the firewall the route runs with the change
+  firewall?: Firewall;
   loaded: boolean;
   warning?: string;
 }
@@ -441,11 +512,16 @@ export interface LBSettings {
   dns_wildcards: string[] | null;
   // Ports apps may ask for TCP and UDP routes on, e.g. "5432,27015-27030"
   app_ports?: string;
+  // The firewall's default for HTTP routes that don't set their own
+  firewall: Firewall;
+  // A body limit for the gateway's CPUs and memory, never applied by itself
+  firewall_suggestion?: { bytes: number; cpus: number; memory_bytes: number; reason: string };
+  firewall_events: { days?: number; events?: number };
 }
 
 // PATCH /lb/settings: dns_token is write-only ("" removes it), and
 // default_certificate_id 0 means none
-export type LBSettingsChange = Partial<Omit<LBSettings, "default_certificate_id">> & {
+export type LBSettingsChange = Partial<Omit<LBSettings, "default_certificate_id" | "firewall_suggestion">> & {
   dns_token?: string;
   default_certificate_id?: number;
 };
@@ -1435,6 +1511,14 @@ const json = (method: string, body?: unknown): RequestInit => ({
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 
+// The firewall events' filters as a query, leaving out empty ones
+function wafQuery(f: WAFEventFilter, extra: Record<string, string>): URLSearchParams {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") q.set(k, String(v));
+  for (const [k, v] of Object.entries(extra)) q.set(k, v);
+  return q;
+}
+
 export const api = {
   // The server's version, and the oldest CLI that works with it
   version: (): Promise<{ version: string; commit: string; date?: string; min_cli: string }> => request("/version"),
@@ -1462,6 +1546,16 @@ export const api = {
     balancing: (id: number): Promise<BalancingPlan> => request(`/routes/${id}/balancing`),
     setBalancing: (id: number, patch: Record<string, unknown>, dryRun = false): Promise<BalancingPlan> =>
       request(`/routes/${id}/balancing${dryRun ? "?dry_run=true" : ""}`, json("PATCH", patch)),
+    // null follows the default entirely
+    setFirewall: (id: number, f: Firewall | null, dryRun = false): Promise<RoutePlan> =>
+      request(`/routes/${id}/firewall${dryRun ? "?dry_run=true" : ""}`, json("PUT", f)),
+  },
+
+  firewall: {
+    events: (f: WAFEventFilter, before?: number, limit = 50): Promise<{ events: WAFEvent[]; before: number | null }> =>
+      request(`/firewall/events?${wafQuery(f, { ...(before ? { before: String(before) } : {}), limit: String(limit) })}`),
+    counts: (by: WAFGroupBy, f: WAFEventFilter, limit = 50): Promise<{ by: WAFGroupBy; groups: WAFEventCount[] }> =>
+      request(`/firewall/events/counts?${wafQuery(f, { by, limit: String(limit) })}`),
   },
 
   network: {
@@ -1484,7 +1578,8 @@ export const api = {
     revert: (id: number): Promise<LBConfigVersion> => request(`/lb/revert/${id}`, json("POST")),
     resume: (): Promise<LBStatus> => request("/lb/resume", json("POST")),
     settings: (): Promise<LBSettings> => request("/lb/settings"),
-    updateSettings: (s: LBSettingsChange): Promise<LBSettings> => request("/lb/settings", json("PATCH", s)),
+    updateSettings: (s: LBSettingsChange, dryRun = false): Promise<LBSettings> =>
+      request(`/lb/settings${dryRun ? "?dry_run=true" : ""}`, json("PATCH", s)),
     certificates: (check = false): Promise<LBCertificates> => request(`/lb/certificates${check ? "?check=true" : ""}`),
     uploadCertificate: (c: { name: string; cert_pem: string; key_pem: string }): Promise<LBCertificate> =>
       request("/lb/certificates", json("POST", c)),
@@ -1790,11 +1885,13 @@ export const api = {
     logs: async (
       app: string,
       env: string,
-      opts: { tail?: number; follow?: boolean; signal?: AbortSignal },
+      opts: { tail?: number; follow?: boolean; since?: string; until?: string; signal?: AbortSignal },
       onChunk: (text: string) => void
     ): Promise<void> => {
       const params = new URLSearchParams({ tail: String(opts.tail ?? 200) });
       if (opts.follow) params.set("follow", "true");
+      if (opts.since) params.set("since", opts.since);
+      if (opts.until) params.set("until", opts.until);
       const response = await fetch(
         `${API_BASE}/apps/${enc(app)}/${enc(env)}/logs?${params}`,
         { headers: headers(), signal: opts.signal }

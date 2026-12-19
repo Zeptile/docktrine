@@ -6,6 +6,7 @@
 // Where the roadmap's milestones land (docs/roadmap.md):
 //   Load balancer      Traffic: Routes (phase 1); Infrastructure: Network
 //                      (phase 2, the WireGuard network between nodes)
+//   Firewall           Traffic: Firewall
 //   Managed databases  Data: Databases
 //   Blob storage       Data: Storage
 //   Static hosting     Traffic: Sites
@@ -13,7 +14,7 @@
 // Add an entry when its page exists, not before.
 import type { Component } from "svelte";
 import type { Permission } from "./api";
-import { LayoutDashboard, Boxes, Container, Server, Package, Waypoints, Users, Network } from "lucide-svelte";
+import { LayoutDashboard, Boxes, Container, Server, Package, Waypoints, Users, Network, ShieldHalf } from "lucide-svelte";
 
 // What the signed-in person holds: anywhere, or on every scope
 export interface Holds {
@@ -113,6 +114,16 @@ export const NAV: NavItem[] = [
       { href: "#/routes/settings", label: "Load balancer settings", visible: (h) => h.everywhere("routes.view") },
       { href: "#/routes/migrate", label: "Migrate from NPM", visible: (h) => h.everywhere("routes.manage") },
     ],
+  },
+  {
+    id: "firewall",
+    group: "traffic",
+    label: "Firewall",
+    href: "#/firewall",
+    blurb: "Attacks the load balancer saw and stopped",
+    icon: ShieldHalf,
+    // Without routes.view, the events of the apps they can see
+    visible: (h) => h.everywhere("routes.view") || h.can("apps.view"),
   },
   {
     id: "registry",
