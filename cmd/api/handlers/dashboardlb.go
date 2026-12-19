@@ -4,7 +4,9 @@ import (
 	"context"
 	"fmt"
 	"math"
+	"net/url"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -81,6 +83,9 @@ type DashboardTraffic struct {
 	Total TrafficPoint   `json:"total"`
 	// The http routes with the most requests, at most five
 	Busiest []DashboardRoute `json:"busiest"`
+	// Requests the firewall blocked, in the same 24 steps, and together
+	Blocked      []int `json:"blocked"`
+	BlockedTotal int   `json:"blocked_total"`
 }
 
 type DashboardRoute struct {
@@ -88,6 +93,8 @@ type DashboardRoute struct {
 	Name     string `json:"name"`
 	Requests uint64 `json:"requests"`
 	Err5xx   uint64 `json:"errors_5xx"`
+	// Requests the firewall blocked
+	Blocked int `json:"blocked"`
 }
 
 // dashboardLB is nil while the load balancer is off. The second value is
@@ -125,24 +132,56 @@ func (h *Handler) dashboardLB(ctx context.Context, envs []database.Environment, 
 		return nil, nil, err
 	}
 
+	alerts, err := h.db.ListAlerts(false, 0)
+	if err != nil {
+		return nil, nil, err
+	}
+	firewall := wafAttention(alerts, routes)
 	live := h.lb.Live(ctx)
 	if live.State == nil {
 		// Nothing is known about the backends; the load balancer's own
 		// alert says why
-		return out, nil, nil
+		return out, firewall, nil
 	}
 	states, err := h.deployer.RouteStates(live)
-	if err != nil {
-		return nil, nil, err
-	}
-	alerts, err := h.db.ListAlerts(false, 0)
 	if err != nil {
 		return nil, nil, err
 	}
 	byRoute := routeEnvironments(routes, envs)
 	out.Backends = countBackends(states)
 	out.Short = shortRoutes(states, byRoute)
-	return out, routeAttention(states, byRoute, latest, alerts), nil
+	return out, append(routeAttention(states, byRoute, latest, alerts), firewall...), nil
+}
+
+// Kinds of Attention for the firewall's alerts
+const (
+	attentionBlocks    = "blocks"
+	attentionWAFClient = "waf-client"
+)
+
+// wafAttention is an item for each open firewall alert, linked to its
+// events on the Firewall page. The dashboard shows them here rather than
+// with the other alerts.
+func wafAttention(alerts []database.Alert, routes []lb.Route) []Attention {
+	ids := map[string]int64{}
+	for _, r := range routes {
+		ids[r.Name] = r.ID
+	}
+	out := []Attention{}
+	for _, a := range alerts {
+		switch a.Kind {
+		case gateway.AlertWAFBlocks:
+			link := "#/firewall?action=blocked&window=1h"
+			if id, ok := ids[a.Subject]; ok {
+				link = fmt.Sprintf("#/firewall?route=%d&action=blocked&window=1h", id)
+			}
+			out = append(out, Attention{"warning", attentionBlocks, a.Subject, "is blocking many more requests than usual", a.Message, link})
+		case gateway.AlertWAFClient:
+			out = append(out, Attention{"warning", attentionWAFClient, a.Subject, "sets off the firewall on many routes", a.Message,
+				"#/firewall?client=" + url.QueryEscape(a.Subject) + "&window=1h&by=route"})
+		}
+	}
+	return out
 }
 
 func routeEnvironments(routes []lb.Route, envs []database.Environment) map[int64]*database.Environment {
@@ -181,6 +220,13 @@ func (h *Handler) dashboardTraffic(routes []lb.Route, now time.Time) (DashboardT
 		t.Hours[i].At = since.Add(time.Duration(i) * time.Hour)
 	}
 	t.Total.At = since
+	var err error
+	if t.Blocked, err = h.db.WAFBlockedSteps(since, time.Hour, len(t.Hours)); err != nil {
+		return t, err
+	}
+	for _, n := range t.Blocked {
+		t.BlockedTotal += n
+	}
 	points, err := h.db.RouteTraffic(database.AllRoutes, since, time.Hour)
 	if err != nil {
 		return t, err
@@ -209,12 +255,23 @@ func (h *Handler) dashboardTraffic(routes []lb.Route, now time.Time) (DashboardT
 		}
 		return n
 	}
+	blocked := map[string]int{}
+	if t.BlockedTotal > 0 {
+		byRoute, err := h.db.CountWAFEvents(database.WAFEventFilter{Action: lb.ActionBlocked, Since: since}, database.WAFByRoute, 1000)
+		if err != nil {
+			return t, err
+		}
+		for _, c := range byRoute {
+			blocked[c.Key] = c.Requests
+		}
+	}
 	for _, r := range routes {
 		if r.Kind != lb.KindHTTP {
 			continue
 		}
 		if n := sum(counts[r.ID]); n > 0 {
-			t.Busiest = append(t.Busiest, DashboardRoute{ID: r.ID, Name: r.Name, Requests: n, Err5xx: sum(errs[r.ID])})
+			t.Busiest = append(t.Busiest, DashboardRoute{ID: r.ID, Name: r.Name, Requests: n, Err5xx: sum(errs[r.ID]),
+				Blocked: blocked[strconv.FormatInt(r.ID, 10)]})
 		}
 	}
 	sort.SliceStable(t.Busiest, func(i, j int) bool { return t.Busiest[i].Requests > t.Busiest[j].Requests })

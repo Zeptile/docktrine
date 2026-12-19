@@ -3,6 +3,7 @@ package gateway
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"net/url"
@@ -151,4 +152,38 @@ func TestWAFBlockAgainstDocker(t *testing.T) {
 	}
 	t.Logf("events: block %d blocked (request %s among them), detect %d would_block, off none",
 		count(lb.FirewallBlock, lb.ActionBlocked, ""), id, count(lb.FirewallDetect, lb.ActionWouldBlock, ""))
+
+	// A spike of blocks raises an alert on the route; its would_block
+	// events don't raise one on detect
+	for range WAFSpikeMin {
+		send("block.example.com", sqli, page)
+		send("detect.example.com", sqli, page)
+	}
+	if _, err := m.pollEvents(ctx, m.Live(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.wafAlerts(time.Now()); err != nil {
+		t.Fatal(err)
+	}
+	wafOpen := func() map[string]database.Alert {
+		out := map[string]database.Alert{}
+		for k, a := range openAlerts(t, db) {
+			if strings.HasPrefix(k, "waf-") {
+				out[k] = a
+			}
+		}
+		return out
+	}
+	alerts := wafOpen()
+	spike, ok := alerts[AlertWAFBlocks+" "+routes[lb.FirewallBlock].Name]
+	if !ok || len(alerts) != 1 || !strings.Contains(spike.Message, fmt.Sprintf("blocked %d requests", WAFSpikeMin+2)) {
+		t.Fatalf("alerts %+v", alerts)
+	}
+	t.Logf("alert: %s", spike.Message)
+	if err := m.wafAlerts(time.Now().Add(WAFAlertWindow)); err != nil {
+		t.Fatal(err)
+	}
+	if alerts := wafOpen(); len(alerts) != 0 {
+		t.Fatalf("still open %+v", alerts)
+	}
 }
