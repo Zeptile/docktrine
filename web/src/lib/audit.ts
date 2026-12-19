@@ -65,6 +65,8 @@ const verbs: Record<string, string> = {
   "route.delete": "deleted the route",
   "route.balancing": "changed the load balancing of",
   "route.firewall": "changed the firewall of",
+  "route.firewall.exclude": "turned a firewall rule off on",
+  "route.firewall.include": "turned a firewall rule back on for",
   "route.move": "moved the hostname",
   "lb.settings": "changed the load balancer's settings",
   "lb.revert": "reverted the load balancer to config",
@@ -220,6 +222,7 @@ export function detailText(e: AuditEvent): string[] {
   } else if (isFields(d.after) && short(d.after.backends)) {
     out.push(`to ${short(d.after.backends)}`);
   }
+  if (e.action.startsWith("route.firewall.") && d.rule) out.push(`rule ${d.rule} ${d.path ? `under ${d.path}` : "on the whole route"}`);
   if (e.action === "route.move" && d.to) out.push(`to ${d.to === "lb" ? "the load balancer" : "NPM"}`);
   if (e.action === "lb.import" && typeof d.created === "number") out.push(`${d.created} ${d.created === 1 ? "route" : "routes"}`);
   if (Array.isArray(d.refused) && d.refused.length) out.push(`left out: ${d.refused.join(", ")}`);

@@ -224,6 +224,8 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	routes.Put("/:id", act("route.update", "route"), manageRoutes, handler.SaveRoute)
 	// Docktrine's own routes too, which SaveRoute refuses
 	routes.Put("/:id/firewall", act("route.firewall", "route"), manageRoutes, handler.SetRouteFirewall)
+	routes.Post("/:id/firewall/exclusions", act("route.firewall.exclude", "route"), manageRoutes, handler.AddFirewallExclusion)
+	routes.Delete("/:id/firewall/exclusions", act("route.firewall.include", "route"), manageRoutes, handler.RemoveFirewallExclusion)
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)
 	// The firewall's events: those of the routes the caller sees
 	firewall := api.Group("/firewall")

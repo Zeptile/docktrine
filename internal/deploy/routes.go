@@ -243,6 +243,50 @@ func (d *Deployer) SetRouteFirewall(ctx context.Context, id int64, f *lb.Firewal
 	return p, d.applyRoute(ctx, p, RouteCause(r.ID), undo)
 }
 
+// ExcludeFirewallRule turns a rule off on a route (everywhere, or only
+// under e.Path), or with remove back on, keeping the rest of the route's
+// firewall. Like SetRouteFirewall, it's a load balancer config change.
+// Adding an exclusion the route has already changes nothing; removing one
+// it doesn't have is an error.
+func (d *Deployer) ExcludeFirewallRule(ctx context.Context, id int64, e lb.FirewallExclusion, remove, dryRun bool) (*RoutePlan, error) {
+	r, err := d.db.GetLBRoute(id)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		return nil, fmt.Errorf("route %d doesn't exist", id)
+	}
+	if e.Rule < 1 {
+		return nil, fmt.Errorf("an exclusion needs a rule ID, not %d", e.Rule)
+	}
+	f := &lb.Firewall{}
+	if r.Firewall != nil {
+		c := *r.Firewall
+		c.Exclusions = slices.Clone(c.Exclusions)
+		f = &c
+	}
+	if remove {
+		i := slices.Index(f.Exclusions, e)
+		if i < 0 {
+			return nil, fmt.Errorf("route %q has no exclusion of rule %d%s", r.Name, e.Rule, underPath(e.Path))
+		}
+		f.Exclusions = slices.Delete(f.Exclusions, i, i+1)
+	} else if !slices.Contains(f.Exclusions, e) {
+		f.Exclusions = append(f.Exclusions, e)
+	}
+	if f.IsZero() {
+		f = nil
+	}
+	return d.SetRouteFirewall(ctx, id, f, dryRun)
+}
+
+func underPath(p string) string {
+	if p == "" {
+		return " on the whole route"
+	}
+	return " under " + p
+}
+
 // BackupsUnused is what a route with backups says while the gateway's image
 // is too old for them.
 const BackupsUnused = "the load balancer's image is too old for backup backends, so the route runs on its main ones only until it's updated to this version's"

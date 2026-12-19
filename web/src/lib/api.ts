@@ -222,7 +222,13 @@ export interface Firewall {
   // Bodies over the limit: uploads and others (JSON, forms, XML)
   over_limit?: { uploads?: "pass" | "refuse"; others?: "pass" | "refuse"; upload_types?: string[] };
   // Routes only
-  exclusions?: { rule: number; path?: string }[];
+  exclusions?: FirewallExclusion[];
+}
+
+// A rule turned off on a route, everywhere or under a path prefix
+export interface FirewallExclusion {
+  rule: number;
+  path?: string;
 }
 
 // GET /firewall/events: newest first
@@ -1552,6 +1558,9 @@ export const api = {
     // null follows the default entirely
     setFirewall: (id: number, f: Firewall | null, dryRun = false): Promise<RoutePlan> =>
       request(`/routes/${id}/firewall${dryRun ? "?dry_run=true" : ""}`, json("PUT", f)),
+    // Turns a rule off on the route, or under a path prefix; or back on
+    exclude: (id: number, e: FirewallExclusion, remove = false, dryRun = false): Promise<RoutePlan> =>
+      request(`/routes/${id}/firewall/exclusions${dryRun ? "?dry_run=true" : ""}`, json(remove ? "DELETE" : "POST", e)),
   },
 
   firewall: {
