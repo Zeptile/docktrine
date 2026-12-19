@@ -227,7 +227,35 @@ export interface Firewall {
   patches_off?: string[];
 }
 
-// GET /firewall/patches: the virtual patches bundled in the gateway's image
+// GET /firewall/patch-set: the virtual patch set the gateway gets
+export interface PatchSetChanges {
+  added: string[];
+  removed: string[];
+  changed: string[];
+}
+
+export interface PatchSetRow {
+  id: number;
+  version: string;
+  previous: string;
+  changes: PatchSetChanges;
+  status: "applied" | "refused";
+  error?: string;
+  fetched_at: string;
+}
+
+export interface PatchSetView {
+  // "bundled" for the image's own, or the published set's date
+  version: string;
+  current: PatchSetRow | null;
+  // What the gateway says it runs, when it has said
+  running?: string;
+  updates: boolean;
+  last_check: { at: string; result: string; newest?: string; error?: string } | null;
+  history: PatchSetRow[];
+}
+
+// GET /firewall/patches: the virtual patches the gateway runs
 export interface WAFPatch {
   id: string;
   cves: string[];
@@ -1594,6 +1622,9 @@ export const api = {
     counts: (by: WAFGroupBy, f: WAFEventFilter, limit = 50): Promise<{ by: WAFGroupBy; groups: WAFEventCount[] }> =>
       request(`/firewall/events/counts?${wafQuery(f, { by, limit: String(limit) })}`),
     patches: (): Promise<WAFPatch[]> => request("/firewall/patches"),
+    patchSet: (): Promise<PatchSetView> => request("/firewall/patch-set"),
+    // Looks for a newer set now, and applies it
+    checkPatchSet: (): Promise<PatchSetView> => request("/firewall/patch-set/check", { method: "POST" }),
   },
 
   network: {

@@ -1,6 +1,8 @@
 package docktrine
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -14,7 +16,9 @@ import (
 
 // Virtual patches (lb/patches/README.md): targeted rules for known CVEs,
 // bundled in the image. Every WAF runs them before the Core Rule Set,
-// following its mode, but those a route turns off (patches_off).
+// following its mode, but those a route turns off (patches_off). A config
+// with the docktrine_patches app (patchset.go) brings a newer set, which
+// replaces the bundled one.
 
 // PatchesDir is where the image keeps them; DOCKTRINE_LB_PATCHES overrides
 // it. No directory means no patches.
@@ -41,13 +45,36 @@ var (
 	patchID     = regexp.MustCompile(`^VP-(\d{4})$`)
 	patchRuleID = regexp.MustCompile(`\bid:(\d+)`)
 	cveID       = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
+	// A rule's first line; what follows a backslash continues it
+	patchRuleStart = regexp.MustCompile(`^(?:SecRule|SecAction|SecMarker)\s`)
 )
 
 // patchSet is the patches loaded once, by ID, and which patch each of
 // their rules belongs to.
 type patchSet struct {
-	list   []*Patch
-	byRule map[int]*Patch
+	// "bundled", or the version of the set the config brought
+	version string
+	list    []*Patch
+	byRule  map[int]*Patch
+	// Tells sets apart in a WAF's key: a hash of the rules
+	key string
+}
+
+// newPatchSet indexes the patches' rules, which no two may share.
+func newPatchSet(version string, list []*Patch) (*patchSet, error) {
+	set := &patchSet{version: version, list: list, byRule: map[int]*Patch{}}
+	h := sha256.New()
+	for _, p := range list {
+		for _, id := range p.ruleIDs {
+			if other, ok := set.byRule[id]; ok {
+				return nil, fmt.Errorf("patch %s: rule %d is %s's too", p.ID, id, other.ID)
+			}
+			set.byRule[id] = p
+		}
+		fmt.Fprintf(h, "%s\x00%q\x00%s\x00%s\x00", p.ID, p.CVEs, p.Title, p.rules)
+	}
+	set.key = version + ":" + hex.EncodeToString(h.Sum(nil))[:16]
+	return set, nil
 }
 
 var (
@@ -71,10 +98,10 @@ func patches() (*patchSet, error) {
 // LoadPatches reads every <ID>/patch.json and rules.conf under dir, and
 // checks that each rule's ID is in its patch's range.
 func LoadPatches(dir string) (*patchSet, error) {
-	set := &patchSet{byRule: map[int]*Patch{}}
+	var list []*Patch
 	entries, err := os.ReadDir(dir)
 	if os.IsNotExist(err) {
-		return set, nil
+		return newPatchSet(bundledVersion, nil)
 	}
 	if err != nil {
 		return nil, err
@@ -90,16 +117,13 @@ func LoadPatches(dir string) (*patchSet, error) {
 		if p.ID != e.Name() {
 			return nil, fmt.Errorf("patch %s: patch.json says id %q", e.Name(), p.ID)
 		}
-		for _, id := range p.ruleIDs {
-			if other, ok := set.byRule[id]; ok {
-				return nil, fmt.Errorf("patch %s: rule %d is %s's too", p.ID, id, other.ID)
-			}
-			set.byRule[id] = p
-		}
-		set.list = append(set.list, p)
+		list = append(list, p)
 	}
-	return set, nil
+	return newPatchSet(bundledVersion, list)
 }
+
+// bundledVersion is the version of the image's set.
+const bundledVersion = "bundled"
 
 func loadPatch(dir string) (*Patch, error) {
 	b, err := os.ReadFile(filepath.Join(dir, "patch.json"))
@@ -110,43 +134,67 @@ func loadPatch(dir string) (*Patch, error) {
 	if err := json.Unmarshal(b, &p); err != nil {
 		return nil, fmt.Errorf("patch.json: %w", err)
 	}
-	m := patchID.FindStringSubmatch(p.ID)
-	if m == nil {
-		return nil, fmt.Errorf("id %q isn't VP-<4 digits>", p.ID)
-	}
-	if len(p.CVEs) == 0 || p.Title == "" {
-		return nil, fmt.Errorf("cves and title are required")
-	}
-	for _, c := range p.CVEs {
-		if !cveID.MatchString(c) {
-			return nil, fmt.Errorf("%q isn't a CVE ID", c)
-		}
-	}
 	rules, err := os.ReadFile(filepath.Join(dir, "rules.conf"))
 	if err != nil {
 		return nil, err
 	}
 	p.rules = string(rules)
+	return &p, p.check()
+}
+
+// check checks the patch and finds its rules' IDs.
+func (p *Patch) check() error {
+	m := patchID.FindStringSubmatch(p.ID)
+	if m == nil {
+		return fmt.Errorf("id %q isn't VP-<4 digits>", p.ID)
+	}
+	if len(p.CVEs) == 0 || p.Title == "" {
+		return fmt.Errorf("cves and title are required")
+	}
+	for _, c := range p.CVEs {
+		if !cveID.MatchString(c) {
+			return fmt.Errorf("%q isn't a CVE ID", c)
+		}
+	}
+	// Rules and comments only: a patch can't include files, change the
+	// engine or remove other rules
+	cont := false
+	for i, line := range strings.Split(p.rules, "\n") {
+		t := strings.TrimSpace(line)
+		next := strings.HasSuffix(t, `\`)
+		switch {
+		case cont:
+		case t == "" || strings.HasPrefix(t, "#"):
+			next = false
+		case !patchRuleStart.MatchString(t):
+			return fmt.Errorf("rules.conf line %d: only SecRule, SecAction and SecMarker", i+1)
+		}
+		cont = next
+	}
+	p.ruleIDs = nil
 	n, _ := strconv.Atoi(m[1])
 	lo := patchRuleBase + n*patchRuleSpan
 	for _, m := range patchRuleID.FindAllStringSubmatch(p.rules, -1) {
 		id, _ := strconv.Atoi(m[1])
 		if id < lo || id >= lo+patchRuleSpan {
-			return nil, fmt.Errorf("rule %d: %s's rules are %d to %d", id, p.ID, lo, lo+patchRuleSpan-1)
+			return fmt.Errorf("rule %d: %s's rules are %d to %d", id, p.ID, lo, lo+patchRuleSpan-1)
 		}
 		if slices.Contains(p.ruleIDs, id) {
-			return nil, fmt.Errorf("rule %d is there twice", id)
+			return fmt.Errorf("rule %d is there twice", id)
 		}
 		p.ruleIDs = append(p.ruleIDs, id)
 	}
 	if len(p.ruleIDs) == 0 {
-		return nil, fmt.Errorf("rules.conf has no rules")
+		return fmt.Errorf("rules.conf has no rules")
 	}
-	return &p, nil
+	return nil
 }
 
 // directives are the rules of the patches not turned off.
 func (s *patchSet) directives(off []string) string {
+	if s == nil {
+		return ""
+	}
 	var b strings.Builder
 	for _, p := range s.list {
 		if slices.Contains(off, p.ID) {

@@ -63,6 +63,8 @@ type WAF struct {
 	waf     *sharedWAF
 	key     string
 	uploads []string
+	// The virtual patches it runs: the config's set, or the image's
+	set *patchSet
 }
 
 // Modes
@@ -194,7 +196,7 @@ func validPathPrefix(p string) bool {
 }
 
 // Provision finds or builds the WAF for these settings.
-func (w *WAF) Provision(caddy.Context) error {
+func (w *WAF) Provision(ctx caddy.Context) error {
 	if w.Route == "" {
 		return fmt.Errorf("docktrine_waf: route is required")
 	}
@@ -204,9 +206,11 @@ func (w *WAF) Provision(caddy.Context) error {
 	if w.Mode == ModeOff {
 		return nil
 	}
-	if _, err := patches(); err != nil {
+	set, err := patchesFor(ctx)
+	if err != nil {
 		return fmt.Errorf("docktrine_waf: virtual patches: %w", err)
 	}
+	w.set = set
 	w.key = w.wafKey()
 	v, _, err := wafs.LoadOrNew(w.key, func() (caddy.Destructor, error) {
 		return buildWAF(w.Directives())
@@ -234,7 +238,11 @@ var wafs = caddy.NewUsagePool()
 
 // wafKey is what a WAF is built from: the rules' settings, not the route.
 func (w *WAF) wafKey() string {
-	b, _ := json.Marshal([]any{w.Mode, w.Paranoia, w.BodyLimit, w.uploads, w.Exclusions, w.PatchesOff})
+	var set string
+	if w.set != nil {
+		set = w.set.key
+	}
+	b, _ := json.Marshal([]any{w.Mode, w.Paranoia, w.BodyLimit, w.uploads, w.Exclusions, w.PatchesOff, set})
 	return string(b)
 }
 
@@ -298,9 +306,7 @@ SecAction "id:900000,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level
 	}
 	// Virtual patches, before the rule set: a request one denies stops
 	// there, and its events say so first
-	if set, _ := patches(); set != nil {
-		b.WriteString(set.directives(w.PatchesOff))
-	}
+	b.WriteString(w.set.directives(w.PatchesOff))
 	b.WriteString("Include @owasp_crs/*.conf\n")
 	// Everywhere: removed from the WAF once it's loaded
 	for _, e := range w.Exclusions {
@@ -352,6 +358,8 @@ func (s *sharedWAF) Destruct() error {
 // inspection is one request's: what onMatch has found so far.
 type inspection struct {
 	matches []Event
+	// The WAF's virtual patches, which its rule IDs belong to
+	set *patchSet
 }
 
 type inspectionKey struct{}
@@ -373,7 +381,7 @@ func onMatch(mr types.MatchedRule) {
 	if e.Severity == "unset" {
 		e.Severity = ""
 	}
-	if p := loadedPatches.forRule(e.RuleID); p != nil {
+	if p := in.set.forRule(e.RuleID); p != nil {
 		e.Patch, e.CVE = p.ID, strings.Join(p.CVEs, ", ")
 		e.Message = truncate("Virtual patch "+p.ID+" ("+e.CVE+"): "+mr.Message(), maxMessage)
 	}
@@ -401,7 +409,7 @@ func (w *WAF) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhttp.
 	if w.waf == nil {
 		return next.ServeHTTP(rw, r)
 	}
-	in := &inspection{}
+	in := &inspection{set: w.set}
 	ctx := context.WithValue(context.Background(), inspectionKey{}, in)
 	tx := w.waf.WAF.(experimental.WAFWithOptions).NewTransactionWithOptions(experimental.Options{Context: ctx})
 	defer tx.Close()

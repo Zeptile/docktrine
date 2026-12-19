@@ -90,3 +90,58 @@ shape, a manifest field the server no longer understands). Adding endpoints
 or optional fields does not need a bump. Ship the change in a release whose
 version is at least the new `MinCLI`, so `docktrine` users can upgrade to a
 matching CLI from that release.
+
+## Virtual patch sets
+
+The firewall's virtual patches (`lb/patches`) ship in the gateway's image,
+and between releases as signed sets, so a new patch reaches installs
+without a Docktrine release.
+
+1. **Merge** a change to `lb/patches/` into `main`, after review and with
+   `lb/patches/test` passing ([lb/patches](../lb/patches/README.md)).
+2. **The Patches workflow** (`.github/workflows/patches.yml`) runs the
+   harness, then builds the set (`go run ./cmd/patchset build`): every
+   patch with its rules in one `patches.json`, versioned by the date
+   (`2026-12-19`, then `2026-12-19.2` for a second that day). It signs it
+   (`patches.json.sig`, ed25519) and attaches both to a release
+   `patches-<version>`, never marked latest: `install.sh` and self-updates
+   follow `releases/latest`, which stays Docktrine's own. It can also be
+   run by hand (**Run workflow**), for example after rotating the key.
+3. **Installs** look for the newest `patches-*` release every 6 hours,
+   check the signature against the public keys in their binary
+   (`lb/patches/keys.go`), check every patch as the gateway would (IDs,
+   CVEs, rule IDs in range, nothing but `SecRule`, `SecAction` and
+   `SecMarker`), and push the set in the gateway's config
+   (`docktrine_patches`), where it replaces the image's set. A set older
+   than the one applied, or refused before, is passed over. One the
+   gateway refuses is dropped whole and recorded, and the gateway keeps
+   the config it ran.
+
+### The signing key
+
+`PATCHES_SIGNING_KEY` is a secret of the repository's `patches`
+environment, never a repository-wide secret: only the publish job, which
+runs on `main`, sees it.
+
+Once, to set it up: in the repository's **Settings**, **Environments**,
+create `patches`, set **Deployment branches and tags** to `main` only (and
+add required reviewers if every publication should be approved), and add
+the secret:
+
+```bash
+gh secret set PATCHES_SIGNING_KEY --env patches < patches-signing-key.txt
+```
+
+The value is the base64 of the key's 32-byte ed25519 seed. Keep the
+private key nowhere else once it's set.
+
+To rotate it: `go run ./cmd/patchset keygen`, add the new public key to
+`lb/patches/keys.go` next to the old one, and release. Once installs run
+that release, set the new secret, run the Patches workflow by hand, and
+drop the old key in a later release. A leaked key: remove it from
+`keys.go` and release at once; sets signed with it are refused from then
+on.
+
+GitHub's release feed, which update notices read, lists the 10 newest
+releases: patch sets count. Publish a Docktrine release before ten sets
+pile up after the last one.

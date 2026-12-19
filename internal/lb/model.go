@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Zeptile/docktrine/lb/patches"
 )
 
 // Kinds of route. tcp and udp routes take a port on the gateway (phase 3).
@@ -358,6 +360,10 @@ type Settings struct {
 	// Not stored: the gateway's image has the firewall (docktrine_waf).
 	// Without it, routes render with the firewall off
 	WAF bool `json:"-"`
+	// Not stored: the virtual patch set to push, newer than the image's,
+	// when its image takes one (docktrine_patches); nil keeps the image's.
+	// Rendered only when a route has the firewall on.
+	PatchSet *patches.Set `json:"-"`
 }
 
 // DefaultSettings are what a new install starts with: deploys stay on NPM

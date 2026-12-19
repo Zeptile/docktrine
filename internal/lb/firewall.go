@@ -276,6 +276,42 @@ func renderWAF(r *Route, def Firewall) obj {
 	return h
 }
 
+// PatchSetApp is the gateway's app that takes a virtual patch set newer
+// than the image's (lb/docktrine/patchset.go).
+const PatchSetApp = "docktrine_patches"
+
+// renderPatchSet is the docktrine_patches app: each patch's identity and
+// rules, which is all the handler reads.
+func renderPatchSet(set *patches.Set) obj {
+	list := make([]any, len(set.Patches))
+	for i, p := range set.Patches {
+		list[i] = obj{"id": p.ID, "cves": p.CVEs, "title": p.Title, "rules": p.Rules}
+	}
+	return obj{"version": set.Version, "patches": list}
+}
+
+// hasHandler reports whether a handler of that name is anywhere in v.
+func hasHandler(v any, name string) bool {
+	switch v := v.(type) {
+	case obj:
+		if v["handler"] == name {
+			return true
+		}
+		for _, x := range v {
+			if hasHandler(x, name) {
+				return true
+			}
+		}
+	case []any:
+		for _, x := range v {
+			if hasHandler(x, name) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // BodyLimitSuggestion is the body limit Docktrine suggests for the
 // gateway, with why. It's shown next to the setting, never applied.
 type BodyLimitSuggestion struct {

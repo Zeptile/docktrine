@@ -36,6 +36,11 @@ type GatewayState struct {
 	Tiers bool `json:"tiers"`
 	// The image has the firewall (docktrine_waf); older ones don't say
 	WAF bool `json:"waf"`
+	// The image takes a virtual patch set in the config
+	// (docktrine_patches), and the version its WAFs run: "bundled" for
+	// the image's own
+	PatchSets bool   `json:"patch_sets"`
+	PatchSet  string `json:"patch_set"`
 }
 
 // RouteCounters are an HTTP route's, since Since.
