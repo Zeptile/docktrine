@@ -3,8 +3,10 @@
   // its own events.
   import type { LBRoute, LBSettings } from "$lib/api";
   import Button from "../ui/Button.svelte";
-  import { Pencil } from "lucide-svelte";
+  import { Pencil, X } from "lucide-svelte";
+  import type { FirewallExclusion } from "$lib/api";
   import EventLog from "./EventLog.svelte";
+  import ExclusionForm from "./ExclusionForm.svelte";
   import FirewallForm from "./FirewallForm.svelte";
   import { describe, effective, followsDefault, settable, type PageFilter } from "./util";
 
@@ -18,6 +20,9 @@
   } = $props();
 
   let editing = $state(false);
+  // The exclusion being removed
+  let removing = $state<FirewallExclusion | null>(null);
+  let exclusions = $derived(route.firewall?.exclusions ?? []);
   let filter = $state<PageFilter>({ window: "24h", by: "" });
   let fw = $derived(settings ? effective(route, settings.firewall ?? {}) : null);
 </script>
@@ -40,8 +45,31 @@
     {/if}
     <a href="#/firewall?route={route.id}" class="text-link hover:underline ml-1">All the firewall's events</a>
   </p>
-  <EventLog {filter} onfilter={(f) => (filter = f)} {routes} fixedRoute={route.id} />
+  {#if exclusions.length}
+    <div class="mb-4" data-testid="exclusions">
+      <h3 class="label">Rules turned off</h3>
+      <ul class="text-sm divide-y riveted">
+        {#each exclusions as x (`${x.rule} ${x.path ?? ""}`)}
+          <li class="flex items-center justify-between gap-3 px-4 py-1.5" data-testid="exclusion">
+            <span>
+              <a class="font-mono text-link hover:underline" href="#/firewall?route={route.id}&rule={x.rule}" title="This rule's events">{x.rule}</a>
+              <span class="text-muted-foreground">{x.path ? "under" : "on the whole route"}</span>
+              {#if x.path}<span class="font-mono">{x.path}</span>{/if}
+            </span>
+            {#if manage && settable(route)}
+              <Button size="sm" variant="ghost" onclick={() => (removing = x)} aria-label="Turn rule {x.rule} back on"><X /> Remove</Button>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+    </div>
+  {/if}
+  <EventLog {filter} onfilter={(f) => (filter = f)} {routes} fixedRoute={route.id} manage={manage && settable(route)} {onchange} />
 </section>
+
+{#if removing}
+  <ExclusionForm open {route} remove={removing} onclose={() => (removing = null)} onsaved={() => { removing = null; onchange(); }} />
+{/if}
 
 {#if manage && settings && settable(route)}
   <FirewallForm open={editing} {route} {settings} {routes} onclose={() => (editing = false)} onsaved={() => { editing = false; onchange(); }} />
