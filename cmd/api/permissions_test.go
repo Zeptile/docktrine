@@ -214,6 +214,7 @@ var endpoints = []endpoint{
 	{"GET /api/lb/history", access.RoutesView, guard, "no", "no", "no", ""},
 	{"GET /api/lb/settings", access.RoutesView, guard, "no", "no", "no", "the DNS token is never shown"},
 	{"GET /api/lb/certificates", access.RoutesView, guard, "no", "no", "no", "keys are never shown"},
+	{"GET /api/firewall/candidates", access.RoutesView, guard, "no", "no", "no", "open data, but which CVEs are skipped says what an install runs"},
 	// The whole config, with basic auth's password hashes
 	{"GET /api/lb/history/:id", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/lb/revert/:id", access.RoutesManage, guard, "no", "no", "no", "network.route for a route to the WireGuard network that's gone or changed"},
@@ -222,6 +223,8 @@ var endpoints = []endpoint{
 	{"POST /api/firewall/patch-set/check", access.RoutesManage, guard, "no", "no", "no", "applies a newer signed set: a config change"},
 	{"POST /api/lb/certificates", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/lb/certificates/:id", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"POST /api/firewall/candidates/skips", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/firewall/candidates/skips/:cve", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"GET /api/lb/import", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/lb/import", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
 
@@ -286,6 +289,9 @@ var mcpTools = []struct {
 	{"firewall_events", "GET /api/firewall/events", `{"route": 1, "since": "2026-12-18T10:00:00Z"}`},
 	{"firewall_events", "GET /api/firewall/events/counts", `{"by": "rule"}`},
 	{"list_firewall_patches", "GET /api/firewall/patches", `{}`},
+	{"list_patch_candidates", "GET /api/firewall/candidates", `{}`},
+	{"skip_patch_candidate", "POST /api/firewall/candidates/skips", `{"cve": "CVE-2025-3248", "reason": "no Langflow here"}`},
+	{"skip_patch_candidate", "DELETE /api/firewall/candidates/skips/:cve", `{"cve": "CVE-2025-3248", "unskip": true}`},
 	{"test_route", "POST /api/routes/test", `{"url": "https://shop.example.com"}`},
 	{"set_route", "POST /api/routes/", `{"route": {}}`},
 	{"set_route", "PUT /api/routes/:id", `{"id": 3, "route": {}}`},

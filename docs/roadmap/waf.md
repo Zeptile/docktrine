@@ -105,6 +105,16 @@ act on.
   (nuclei-templates, Emerging Threats Open), and gives tools to test a
   patch and add it. Claude Code on an admin's machine does the writing,
   through the CLI or MCP, and the patch stays local to that install.
+  The list is built daily and stored whole; patches and skips are taken
+  out when it is read. A CVE is a candidate when it is in KEV or has an
+  EPSS of 0.9 or more (about 150 more, mostly web apps), and a nuclei
+  HTTP template or an Emerging Threats rule on requests (`to_server`)
+  names it: rules on responses are client exploits (browsers, readers).
+  Appliance, OS and desktop vendors and products are left out by a fixed
+  list. Emerging Threats' LICENSE puts sids 2000000 to 2799999 under BSD,
+  but 2100000 to 2103999 are Snort's GPL rules renumbered, so those are
+  left out too. About 510 candidates on 2026-12-19, built in 15 s (OSV
+  answers are reused for a week, so later builds take 2 s).
 - **The official set** is the maintainers' job, with tooling in the repo,
   not in Docktrine. A patch that has run cleanly in detect on a
   maintainer's install is promoted with its evidence, reviewed, signed and

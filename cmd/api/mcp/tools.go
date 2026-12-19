@@ -795,6 +795,45 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "list_patch_candidates", Title: "List virtual patch candidates",
+		Description: `CVEs a virtual patch could be written for, built once a day from open data, ranked: exploited in the wild first (kev: CISA's catalog), then by epss (probability of exploitation in 30 days). Kept: reachable over HTTP in software people self-host (a nuclei HTTP template or an Emerging Threats HTTP rule names the CVE; network appliances and desktop software left out), not covered by a bundled patch (list_firewall_patches), not skipped. Each has title, vendor and product, description, advisories (GitHub's, then OSV's), packages (ecosystem, name, affected versions as ">= 1.0, < 1.2.5", fixed), cwes, templates (nuclei: url, raw (fetch it for the exploit request), licence MIT) and rules (Emerging Threats: the Suricata rule, sid, licence BSD-3-Clause), and why it was kept. To write a patch: read the advisory and the template or rule, write rules that catch the request's shape and pass look-alikes, in the format of lb/patches (README). Cite the sources with their licences. Empty when the install is offline (error says why) or before the first build. skipped lists what an admin left out, with the reason.`,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"cve":   str("Only this CVE, even if covered or skipped"),
+			"limit": num("At most this many candidates; 20 if left out, 0 for all"),
+		},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if cve := a.str("cve"); cve != "" {
+				q.Set("cve", cve)
+			}
+			limit, ok := a.integer("limit")
+			if !ok {
+				limit = 20
+			}
+			q.Set("limit", strconv.FormatInt(limit, 10))
+			return request{method: "GET", path: "/api/firewall/candidates", query: q}
+		},
+	},
+	{
+		Name: "skip_patch_candidate", Title: "Skip a virtual patch candidate",
+		Description: `Leave a CVE out of list_patch_candidates, with the reason (no such software here, its exploit looks like ordinary requests, ...), for everyone on this install; unskip: true puts it back. Not a load balancer change. Ask the user before skipping.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"cve":    str("The CVE, like CVE-2025-3248"),
+			"reason": str("Why it is skipped (required to skip)"),
+			"unskip": map[string]any{"type": "boolean", "description": "Put a skipped CVE back"},
+		},
+		Required: []string{"cve"},
+		Build: func(a *args) request {
+			if a.boolean("unskip") {
+				return request{method: "DELETE", path: "/api/firewall/candidates/skips/" + a.segment("cve", true)}
+			}
+			return request{method: "POST", path: "/api/firewall/candidates/skips",
+				body: map[string]string{"cve": a.str("cve"), "reason": a.str("reason")}}
+		},
+	},
+	{
 		Name: "set_route_firewall", Title: "Change a route's firewall",
 		Description: `Change the web application firewall of an HTTP route (id from list_routes; get_route shows its firewall now). firewall replaces the route's own settings: {mode: off|detect|block, paranoia: 1-4, body_limit: bytes inspected of a request body, over_limit: {uploads: pass|refuse, others: pass|refuse, upload_types: [media types]}, exclusions: [{rule: 942100, path: "/search"}], patches_off: ["VP-0001"] (virtual patches the route doesn't run; list_firewall_patches)}; fields left out follow the global default (lb settings' firewall), and {} follows it entirely. To change only the mode, send the route's current firewall back with the new mode, or its exclusions are lost. detect logs what matches (firewall_events, action would_block) and changes nothing; block refuses with 403, and bodies past body_limit that aren't uploads with 413. Quiet a false positive with add_firewall_exclusion (its rule, under the path it happens on) rather than lowering the mode. Works on custom, imported and Docktrine's own routes (off by default: registry pushes and API bodies trip the rules); not apps' routes (set http.firewall in their docktrine.yaml and deploy), nor tcp and udp routes. A load balancer config change like any route change (lb_history, lb_revert). Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real.`,
 		Permission:  access.RoutesManage, Idempotent: true,

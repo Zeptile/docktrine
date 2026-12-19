@@ -170,6 +170,7 @@ func (db *DB) createTables() error {
 		routeTrafficTable,
 		lbTables,
 		wafEventTables,
+		wafCandidateTables,
 		patchSetsTable,
 		networkTables,
 		replicasTable,

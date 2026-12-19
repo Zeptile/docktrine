@@ -171,7 +171,7 @@ A load balancer config change: --dry-run first, docktrine lb history to undo.
 		Long: "The virtual patches every route with the firewall on runs: the set bundled in the gateway's image, or a newer\n" +
 			"signed set Docktrine fetched (it looks every 6 hours). --check looks for a newer one now and applies it."}
 	patchList.Flags().BoolVar(&wafCheck, "check", false, "Look for a newer signed set now, and apply it")
-	wafCmd.AddCommand(status, events, set, exclusions, exclude, patchList)
+	wafCmd.AddCommand(status, events, set, exclusions, exclude, patchList, wafCandidatesCmd())
 	rootCmd.AddCommand(wafCmd)
 }
 
