@@ -1,0 +1,150 @@
+# Web application firewall
+
+The load balancer can inspect requests on HTTP routes before they reach
+your apps, with [Coraza](https://coraza.io/) and the
+[OWASP Core Rule Set](https://coreruleset.org/) built into the gateway's
+image. It catches the common attacks on web apps (SQL injection, cross-site
+scripting, path traversal, remote code and file inclusion, scanners) in the
+URL, headers and body of a request. Responses aren't inspected.
+
+It runs on HTTP [routes](routes.md): apps', custom and imported ones. TCP
+and UDP routes have nothing to inspect (TLS goes through to the backend), and
+neither do redirects.
+
+## Modes
+
+Each route runs in one of three modes:
+
+| Mode | What happens |
+| --- | --- |
+| `off` | Nothing is inspected; the route runs as it did before the firewall. |
+| `detect` | Requests are inspected and what matches is logged, but every request goes through. Start here. |
+| `block` | Requests the rules refuse get a `403`; bodies past the body limit that aren't uploads get a `413`. |
+
+A route that doesn't set a mode follows the **default**. New installs start
+with the default in `detect`; installs from before the firewall keep it
+`off`, so upgrading changes nothing until you turn it on. Docktrine's own
+routes (its UI, API and registry) are `off` whatever the default says:
+registry pushes and API bodies would trip the rules. You can turn them on
+like any other route.
+
+Apps' routes follow the default for now.
+
+```sh
+docktrine waf                                    # the default, and each route's mode
+docktrine waf set --mode detect                  # the default, for routes that don't set one
+docktrine waf set nas.example.com --mode block --dry-run
+docktrine routes set nas.example.com --firewall block   # the same, mode only
+docktrine routes add --host nas.example.com --backend 192.168.1.20:5000 --firewall detect
+docktrine waf set nas.example.com --reset        # follow the default again
+```
+
+Every change is a load balancer config change, like any route change:
+`--dry-run` shows the route before and after, it's in the
+[config history](routes.md#history-revert-and-resume) (`docktrine lb history`,
+and `lb revert` to go back), and in the audit log.
+
+**Moving to block.** Leave a route in `detect` for a few days of ordinary
+traffic, read its events, and quiet the false positives (below) until what's
+left is attacks. Events marked `would_block` are the requests `block` would
+refuse. Then set it to `block`.
+
+## Settings
+
+Besides the mode, each route can set, or take from the default:
+
+- **Paranoia** (`--paranoia`, 1 to 4, default 1): the Core Rule Set's level.
+  Higher levels add rules that catch more, and trip on more ordinary
+  traffic. Stay at 1 unless you have time to tune.
+- **Body limit** (`--body-limit`, default 128 KiB): how much of a request
+  body is inspected. Inspecting text costs CPU (about 3 microseconds a
+  byte), so `docktrine waf` suggests a limit from the gateway's CPUs and
+  memory; it's never applied by itself.
+- **Past the limit**: uploads (`multipart/form-data`,
+  `application/octet-stream`) pass on, inspected up to the limit
+  (`--uploads pass`); other bodies (JSON, forms, XML) are refused with 413
+  in block mode and logged in detect (`--others refuse`), since an attacker
+  could pad an exploit past the limit. Either can be changed.
+- **Exclusions** (`--exclude`, routes only): a rule turned off for the
+  route, or only under a path. See false positives.
+
+`docktrine waf set` changes only the flags you give. The API's
+`PUT /api/routes/{id}/firewall` and `PATCH /api/lb/settings` take the same
+settings as JSON; [Routes](routes.md#the-firewall) has the fields.
+
+## Reading events
+
+Docktrine reads what the firewall matched from the gateway every 10 seconds
+and keeps it for 14 days or 100,000 events, whichever is fewer
+(`docktrine waf set --keep-days 30 --keep-events 500000`). Each event has
+the time, the route, the client's address, the request's method, host and
+path, the rule and its message, what matched (the variable, like
+`ARGS:id`, and the start of its value), and the action:
+
+- `blocked`: the request was refused.
+- `would_block`: the route is in `detect`, and `block` would have refused it.
+- `logged`: a rule matched, but not enough to refuse the request (the Core
+  Rule Set adds up a score; one low-severity match isn't enough).
+
+Rule `0` is a body past the limit, with what happened to it (`pass` or
+`refuse`). Nothing else of a request (headers, cookies, the body) is kept.
+
+```sh
+docktrine waf events                             # the newest 50
+docktrine waf events nas.example.com --since 1h
+docktrine waf events --action would_block --client 203.0.113.7
+docktrine waf events --app shop --env production
+docktrine waf events --by rule --since 24h       # counted by rule, route or client
+docktrine waf events --before 1234               # the next page
+```
+
+For an app's route, the list ends with the `docktrine logs` command that
+shows the environment's logs around the newest event (`logs` takes
+`--since` and `--until`). You see the events of the routes you can see:
+`routes.view` for every route, or access to an app's environment for its
+route. Changing settings needs `routes.manage`.
+
+From an assistant, the [MCP](mcp.md) tools are `firewall_events` (with `by`
+for counts) and `set_route_firewall`.
+
+## False positives
+
+The Core Rule Set is generic, so some ordinary requests match: a search box
+that takes SQL-looking text, a CMS that posts HTML, an API whose JSON has
+words like `select` and `union`. To find them, count a route's events by
+rule in detect mode:
+
+```sh
+docktrine waf events cms.example.com --by rule --since 7d
+docktrine waf events cms.example.com --rule 942100
+```
+
+If one rule matches requests you recognise as your own, on one path, turn
+that rule off there, rather than turning the route off or lowering it to
+detect:
+
+```sh
+docktrine waf set cms.example.com --exclude 942100:/search --dry-run
+docktrine waf set cms.example.com --exclude 942100:/search
+docktrine waf set cms.example.com --include 942100:/search   # put it back
+```
+
+A rule without a path (`--exclude 942100`) is off for the whole route.
+Keep exclusions narrow: each one is a hole an attacker can use on that path.
+
+Other ways out:
+
+- A path that takes large uploads in an unusual type: give it more body
+  limit, or `--others pass` on that route.
+- Something only machines call (webhooks, a registry): leave that route off.
+- A route that's still noisy at paranoia 2 or more: go back to 1.
+
+## When the firewall gets in the way
+
+A route in `block` refusing what it shouldn't is fixed like any route change:
+`docktrine waf set <route> --mode detect`, or `docktrine lb revert` to the
+config before. If you can't reach Docktrine's UI, see
+[When the load balancer locks you out](routes.md#when-the-load-balancer-locks-you-out).
+
+A gateway on an image from before the firewall runs every route without it,
+and saving a firewall setting says so; update the gateway to get it.

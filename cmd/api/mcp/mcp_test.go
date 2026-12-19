@@ -78,6 +78,9 @@ func newFixture(t *testing.T) *fixture {
 	api.Put("/apps/:app/:env/secrets", middleware.NeedOn(access.SecretsWrite, onPath), record)
 	api.Post("/nodes/:name/prune", middleware.NeedOn(access.ServersManage, onPath), record)
 	api.Get("/users", middleware.Need(access.UsersManage), record)
+	api.Get("/firewall/events", record)
+	api.Get("/firewall/events/counts", record)
+	api.Put("/routes/:id/firewall", middleware.Need(access.RoutesManage), record)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -340,5 +343,36 @@ func TestResults(t *testing.T) {
 	// Errors from the REST API come back as tool errors, with their message
 	if text, isErr := f.callTool(t, f.viewer, "list_containers", nil); !isErr || !strings.Contains(text, "404") {
 		t.Errorf("missing route: %q", text)
+	}
+}
+
+// The firewall's tools reach the events, the counts with by, and a
+// route's firewall, which a viewer can't change.
+func TestFirewallTools(t *testing.T) {
+	f := newFixture(t)
+	if text, isErr := f.callTool(t, f.viewer, "firewall_events", map[string]any{"route": 3, "action": "blocked", "since": "2026-12-18T10:00:00Z"}); isErr {
+		t.Fatalf("events: %s", text)
+	}
+	if f.seen.path != "/api/firewall/events" || f.seen.query != "action=blocked&route=3&since=2026-12-18T10%3A00%3A00Z" {
+		t.Errorf("events reached %+v", f.seen)
+	}
+	if text, isErr := f.callTool(t, f.viewer, "firewall_events", map[string]any{"by": "rule", "limit": 10}); isErr {
+		t.Fatalf("counts: %s", text)
+	}
+	if f.seen.path != "/api/firewall/events/counts" || f.seen.query != "by=rule&limit=10" {
+		t.Errorf("counts reached %+v", f.seen)
+	}
+	f.seen.path = ""
+	if text, isErr := f.callTool(t, f.viewer, "set_route_firewall", map[string]any{"id": 3, "firewall": map[string]any{"mode": "block"}}); !isErr || !strings.Contains(text, "routes.manage") || f.seen.path != "" {
+		t.Errorf("viewer setting: %q, reached %q", text, f.seen.path)
+	}
+	if text, isErr := f.callTool(t, f.root, "set_route_firewall", map[string]any{"id": 3, "firewall": map[string]any{"mode": "block"}, "dry_run": true}); isErr {
+		t.Fatalf("setting: %s", text)
+	}
+	if f.seen.method != "PUT" || f.seen.path != "/api/routes/3/firewall" || f.seen.query != "dry_run=true" || f.seen.body != `{"mode":"block"}` {
+		t.Errorf("setting reached %+v", f.seen)
+	}
+	if text, isErr := f.callTool(t, f.root, "set_route_firewall", map[string]any{"id": 3}); !isErr {
+		t.Errorf("no firewall: %s", text)
 	}
 }

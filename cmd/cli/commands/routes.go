@@ -34,6 +34,7 @@ var (
 		balance, sticky string
 		retryMethods    []string
 		maxRequests     int
+		firewall        string
 	}
 	routeTestMethod  string
 	routeTestSNI     string
@@ -58,6 +59,8 @@ the routes.manage permission.
   docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 10.88.0.17:80 --health /healthz
   docktrine routes add --tcp 6379 --to 10.88.0.16:6379 --to 10.88.0.17:6379 --health tcp --balance first
   docktrine routes add --host app.example.com --backend 10.88.0.16:80 --backend 10.88.0.17:80 --backup 192.168.1.20:80 --health /healthz
+  docktrine routes add --host app.example.com --backend 10.88.0.16:80 --firewall detect
+  docktrine routes set app.example.com --firewall block --dry-run   # more with docktrine waf
   docktrine routes disable tcp-5432                   # or enable
   docktrine routes rm nas.example.com
   docktrine routes test https://nas.example.com/photos
@@ -100,8 +103,13 @@ func init() {
 	add.Flags().StringSliceVar(&routeAdd.retryMethods, "retry-methods", nil, "HTTP: methods tried again on another backend after they were sent (default GET,HEAD,OPTIONS)")
 	add.Flags().IntVar(&routeAdd.maxRequests, "max-requests", 0, "HTTP: most requests in flight to each backend; more go to another, or fail with 502")
 	add.Flags().BoolVar(&routeAdd.disabled, "disabled", false, "Create it disabled")
+	add.Flags().StringVar(&routeAdd.firewall, "firewall", "", "HTTP: the web application firewall's mode, off, detect or block (the default's if left out); more with docktrine waf set")
 	add.Flags().StringVarP(&routeAdd.file, "file", "f", "", "The route as JSON, for every option (see the API's /routes); with an id, replaces that route")
 	add.Flags().BoolVar(&routesDryRun, "dry-run", false, "Only say what would change")
+
+	set := &cobra.Command{Use: "set <id|name>", Short: "Change a route's settings (for now its firewall; the rest with add --file)", Args: cobra.ExactArgs(1), RunE: setRoute}
+	set.Flags().StringVar(&routeAdd.firewall, "firewall", "", "The web application firewall's mode: off, detect, block, or default to follow the default; more with docktrine waf set")
+	set.Flags().BoolVar(&routesDryRun, "dry-run", false, "Only say what would change")
 
 	rm := &cobra.Command{Use: "rm <id|name>", Short: "Delete a custom or imported route", Args: cobra.ExactArgs(1), RunE: removeRoute}
 	rm.Flags().BoolVarP(&routesYes, "yes", "y", false, "Don't ask")
@@ -130,7 +138,7 @@ func init() {
 	appPorts := &cobra.Command{Use: "app-ports [ports]", Short: "Show or set the gateway ports apps' routes: may take (admins), e.g. 5432,27000-27100; \"\" for none",
 		Args: cobra.MaximumNArgs(1), RunE: appPortsCmd}
 
-	routesCmd.AddCommand(list, status, add, rm, enable, disable, move, test, imp, appPorts)
+	routesCmd.AddCommand(list, status, add, set, rm, enable, disable, move, test, imp, appPorts)
 	rootCmd.AddCommand(routesCmd)
 }
 
@@ -355,6 +363,15 @@ func addRoute(cmd *cobra.Command, args []string) error {
 			return err
 		}
 	}
+	if routeAdd.firewall != "" {
+		if r.Kind != lb.KindHTTP && r.Kind != "" {
+			return fmt.Errorf("--firewall is for HTTP routes: tcp and udp routes have no requests to inspect")
+		}
+		if r.Firewall == nil {
+			r.Firewall = &lb.Firewall{}
+		}
+		r.Firewall.Mode = routeAdd.firewall
+	}
 	method, path := "POST", "/routes"
 	if r.ID != 0 {
 		method, path = "PUT", "/routes/"+strconv.FormatInt(r.ID, 10)
@@ -460,6 +477,9 @@ func printRoutePlan(p *routePlan) error {
 	fmt.Printf("%s route %q (%d): %s -> %s\n", verb, r.Name, r.ID, routeFrom(*r), routeTo(*r))
 	if pol := routePolicy(*r); pol != "" {
 		fmt.Printf("  Balancing: %s\n", pol)
+	}
+	if !r.Firewall.IsZero() || (p.Before != nil && !p.Before.Firewall.IsZero()) {
+		fmt.Printf("  Firewall: %s\n", ownFirewall(r.Firewall))
 	}
 	if len(p.Certificates) > 0 {
 		fmt.Printf("  Certificates to request: %s\n", strings.Join(p.Certificates, ", "))
@@ -695,4 +715,29 @@ func appPortsCmd(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Apps may take: %s\n", s.AppPorts)
 	}
 	return nil
+}
+
+// setRoute changes a route's firewall mode, keeping its other firewall
+// settings (docktrine waf set changes those).
+func setRoute(cmd *cobra.Command, args []string) error {
+	if !cmd.Flags().Changed("firewall") {
+		return fmt.Errorf("nothing to change: give --firewall off|detect|block|default")
+	}
+	r, err := findRoute(args[0])
+	if err != nil {
+		return err
+	}
+	fw := &lb.Firewall{}
+	if r.Firewall != nil {
+		c := *r.Firewall
+		fw = &c
+	}
+	fw.Mode = routeAdd.firewall
+	if fw.Mode == "default" {
+		fw.Mode = ""
+	}
+	if fw.IsZero() {
+		fw = nil
+	}
+	return putRouteFirewall(r.ID, fw)
 }

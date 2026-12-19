@@ -174,6 +174,9 @@ that time, and a route's page shows its own. Through the API:
 links to its route and to its environment's logs around it. You see the
 events of the routes you can see.
 
+[Web application firewall](firewall.md) covers the modes, reading events
+and quieting false positives, with `docktrine waf` and the MCP tools.
+
 **Test a URL** (`docktrine routes test`, MCP `test_route`) says which route
 a URL hits and why: system routes first, then an exact hostname before a
 wildcard, a longer path prefix, more method and header rules, and then

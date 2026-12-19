@@ -261,10 +261,11 @@ var tools = []tool{
 	},
 	{
 		Name: "get_logs", Title: "Get logs",
-		Description: "The latest log lines of an environment's containers.",
+		Description: "The latest log lines of an environment's containers, or those between since and until (RFC 3339, e.g. around a firewall event).",
 		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
-		Properties: envProps(map[string]any{"tail": num("Lines per container, 1 to 5000 (default 200)")}),
-		Required:   []string{"app", "env"},
+		Properties: envProps(map[string]any{"tail": num("Lines per container, 1 to 5000 (default 200)"),
+			"since": str("Only lines from this time on, RFC 3339 (2026-12-18T10:00:00Z)"), "until": str("Only lines before this time, RFC 3339")}),
+		Required: []string{"app", "env"},
 		Build: func(a *args) request {
 			path := a.env()
 			tail, ok := a.integer("tail")
@@ -274,7 +275,13 @@ var tools = []tool{
 			if tail < 1 || tail > 5000 {
 				a.fail("tail must be between 1 and 5000")
 			}
-			return request{method: "GET", path: path + "/logs", query: url.Values{"tail": {strconv.FormatInt(tail, 10)}}}
+			q := url.Values{"tail": {strconv.FormatInt(tail, 10)}}
+			for _, k := range []string{"since", "until"} {
+				if v := a.str(k); v != "" {
+					q.Set(k, v)
+				}
+			}
+			return request{method: "GET", path: path + "/logs", query: q}
 		},
 	},
 	{
@@ -672,6 +679,45 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "firewall_events", Title: "Firewall events",
+		Description: "What the web application firewall (Coraza and the OWASP Core Rule Set, on HTTP routes) matched, newest first: time, route (route_id, route_name, app and env for an app's route), client, method, host, path, rule_id (0: a body over the body limit, with over_limit pass or refuse), message, the variable and value that matched, and action: blocked, would_block (the route is in detect; block would have refused it) or logged (scored, not enough to block). links.logs is the environment's logs a minute either side (get_logs takes since and until). Pages with before (the reply's before; null at the end). With by (rule, route or client), returns counts instead: events, blocked, requests (a request matching several rules counts once), first and last, and the rule's message. Only the events of routes the key can see. Times are RFC 3339. Events are kept 14 days or 100,000 by default. To quiet a false positive, see set_route_firewall's exclusions.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"route":  num("Only this route's events (ID from list_routes)"),
+			"app":    str("Only this app's environment, with env"),
+			"env":    str("Only this environment, with app"),
+			"rule":   num("Only this rule ID (0: a body over the limit)"),
+			"client": str("Only this client address"),
+			"action": map[string]any{"type": "string", "enum": []string{"blocked", "would_block", "logged"}, "description": "Only this action"},
+			"since":  str("From this time on, RFC 3339 (2026-12-18T10:00:00Z)"),
+			"until":  str("Before this time, RFC 3339"),
+			"by":     map[string]any{"type": "string", "enum": []string{"rule", "route", "client"}, "description": "Count the events by rule, route or client instead of listing them"},
+			"before": num("Events older than this ID: the last page's before"),
+			"limit":  num("At most this many events or groups, 1 to 1000; 100 if left out"),
+		},
+		Build: func(a *args) request {
+			q := url.Values{}
+			for _, k := range []string{"route", "rule", "before", "limit"} {
+				if n, ok := a.integer(k); ok {
+					q.Set(k, strconv.FormatInt(n, 10))
+				}
+			}
+			for _, k := range []string{"app", "env", "client", "action", "since", "until"} {
+				if v := a.str(k); v != "" {
+					q.Set(k, v)
+				}
+			}
+			if by := a.str("by"); by != "" {
+				if q.Has("before") {
+					a.fail("before pages events, not counts")
+				}
+				q.Set("by", by)
+				return request{method: "GET", path: "/api/firewall/events/counts", query: q}
+			}
+			return request{method: "GET", path: "/api/firewall/events", query: q}
+		},
+	},
+	{
 		Name: "test_route", Title: "Test a URL",
 		Description: "Which route a URL would hit on the load balancer, and why (system routes first, exact hostname before wildcard, longer path prefix, more match rules, priority), or what happens when none matches (falls through to NPM, 404 page, or refused). For tcp and udp routes, give tcp://host:port or udp://:port: which route takes a connection to that gateway port (a route alone on its port takes every connection; routes sharing a port are chosen by SNI, exact before wildcard), or why none does (no route, unknown SNI, or the port taken by something else on the gateway). It reads the routes; with connect (tcp), Docktrine also dials each backend and does the TLS handshake through the gateway's port, returning the certificate a client gets (the load balancer's when it ends TLS, the backend's when passed through). It can't prove the gateway's firewall or a cloud firewall, since it doesn't come from outside.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
@@ -737,6 +783,25 @@ var tools = []tool{
 				q.Set("dry_run", "true")
 			}
 			return request{method: "PATCH", path: path, query: q, body: settings}
+		},
+	},
+	{
+		Name: "set_route_firewall", Title: "Change a route's firewall",
+		Description: `Change the web application firewall of an HTTP route (id from list_routes; get_route shows its firewall now). firewall replaces the route's own settings: {mode: off|detect|block, paranoia: 1-4, body_limit: bytes inspected of a request body, over_limit: {uploads: pass|refuse, others: pass|refuse, upload_types: [media types]}, exclusions: [{rule: 942100, path: "/search"}]}; fields left out follow the global default (lb settings' firewall), and {} follows it entirely. To change only the mode, send the route's current firewall back with the new mode, or its exclusions are lost. detect logs what matches (firewall_events, action would_block) and changes nothing; block refuses with 403, and bodies past body_limit that aren't uploads with 413. Quiet a false positive with an exclusion of its rule, under the path it happens on, rather than lowering the mode. Works on custom, imported and Docktrine's own routes (off by default: registry pushes and API bodies trip the rules); apps' routes follow the default; not tcp and udp routes. A load balancer config change like any route change (lb_history, lb_revert). Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":       num("Route ID"),
+			"firewall": obj("The route's firewall settings; {} follows the default"),
+			"dry_run":  flag("Only say what would change"),
+		},
+		Required: []string{"id", "firewall"},
+		Build: func(a *args) request {
+			body := a.object("firewall", true)
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			return request{method: "PUT", path: "/api/routes/" + a.id("id") + "/firewall", query: q, body: body}
 		},
 	},
 	{
