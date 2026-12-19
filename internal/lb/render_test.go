@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zeptile/docktrine/lb/patches"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
@@ -221,6 +223,36 @@ func firewallRoutes() []Route {
 	}
 }
 
+// A fetched patch set is pushed as the docktrine_patches app, once, when a
+// route runs the firewall.
+func TestRenderPatchSet(t *testing.T) {
+	s := withFirewall(DefaultSettings(), Firewall{Mode: FirewallDetect})
+	set := *patches.Bundled()
+	set.Version = "2026-12-19"
+	s.PatchSet = &set
+	got, err := Render([]Route{httpRoute(3, "shop", "shop.example.com")}, nil, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Apps map[string]struct {
+			Version string `json:"version"`
+			Patches []struct {
+				ID    string `json:"id"`
+				Rules string `json:"rules"`
+			} `json:"patches"`
+		} `json:"apps"`
+	}
+	if err := json.Unmarshal(got, &c); err != nil {
+		t.Fatal(err)
+	}
+	app, ok := c.Apps[PatchSetApp]
+	if !ok || app.Version != "2026-12-19" || len(app.Patches) != len(set.Patches) ||
+		app.Patches[0].ID != "VP-0001" || !strings.Contains(app.Patches[0].Rules, "id:3000100") {
+		t.Fatalf("%s", got)
+	}
+}
+
 // A route with the firewall off renders exactly as before, whatever the
 // image can do.
 func TestRenderFirewallOff(t *testing.T) {
@@ -248,6 +280,12 @@ func TestRenderFirewallOff(t *testing.T) {
 		"old image":      func() Settings { s.Firewall = Firewall{Mode: FirewallBlock}; return s }(),
 		"routes off":     withFirewall(s, Firewall{Mode: FirewallOff, Paranoia: 3, BodyLimit: 1 << 10}),
 		"upgrade (\"\")": withFirewall(s, Firewall{}),
+		// A fetched patch set goes only with a firewall that runs it
+		"patch set": func() Settings {
+			s := withFirewall(s, Firewall{Mode: FirewallOff})
+			s.PatchSet = patches.Bundled()
+			return s
+		}(),
 	} {
 		got, err := Render(routes, certs, s)
 		if err != nil {

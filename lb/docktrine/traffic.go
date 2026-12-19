@@ -272,6 +272,10 @@ type State struct {
 	Tiers bool `json:"tiers"`
 	// This image has the docktrine_waf handler and GET /docktrine/waf/events
 	WAF bool `json:"waf"`
+	// This image takes a virtual patch set in the config (docktrine_patches)
+	PatchSets bool `json:"patch_sets"`
+	// The version of the set the WAFs run: the config's, or "bundled"
+	PatchSet string `json:"patch_set"`
 }
 
 func (a *Admin) state(w http.ResponseWriter, r *http.Request) error {
@@ -279,7 +283,11 @@ func (a *Admin) state(w http.ResponseWriter, r *http.Request) error {
 		return apiError(http.StatusMethodNotAllowed, fmt.Errorf("method not allowed"))
 	}
 	st := State{LoadedAt: a.loadedAt, LatencyBounds: latencyBounds[:], Traffic: map[string]TrafficStatus{},
-		Proxies: map[string][]ProxyBackend{}, L4: a.l4(), Upstreams: thePool.status(inFlight()), Tiers: true, WAF: true}
+		Proxies: map[string][]ProxyBackend{}, L4: a.l4(), Upstreams: thePool.status(inFlight()), Tiers: true, WAF: true,
+		PatchSets: true, PatchSet: bundledVersion}
+	if app, err := caddy.ActiveContext().AppIfConfigured(PatchSetAppID); err == nil {
+		st.PatchSet = app.(*PatchSetApp).Version
+	}
 	traffic.Range(func(key, value any) bool {
 		st.Traffic[key.(string)] = value.(*counters).status()
 		return true

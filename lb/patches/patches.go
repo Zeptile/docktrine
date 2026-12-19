@@ -12,7 +12,7 @@ import (
 	"sync"
 )
 
-//go:embed VP-*/patch.json
+//go:embed VP-*/patch.json VP-*/rules.conf
 var files embed.FS
 
 // Patch is what Docktrine shows of one.
@@ -61,7 +61,14 @@ var list = sync.OnceValue(func() []Patch {
 // List is every bundled patch, by ID.
 func List() []Patch { return slices.Clone(list()) }
 
-// Known reports whether id is a bundled patch.
+// Known reports whether id is a bundled patch, or one of the set applied
+// since (SetCurrent).
 func Known(id string) bool {
-	return slices.ContainsFunc(list(), func(p Patch) bool { return p.ID == id })
+	if slices.ContainsFunc(list(), func(p Patch) bool { return p.ID == id }) {
+		return true
+	}
+	if s := Current(); s != nil {
+		return slices.ContainsFunc(s.Patches, func(p SetPatch) bool { return p.ID == id })
+	}
+	return false
 }

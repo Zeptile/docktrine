@@ -22,6 +22,8 @@ is a commented template. To install, see [Running Docktrine on the gateway](../d
 | `DOCKTRINE_STACKS_DIR` | Where nodes keep the files of compose stacks launched from Git. Defaults to `/var/lib/docktrine/stacks`. |
 | `DOCKTRINE_REPLACE_AFTER` | How long a node is lost before its [replicas](routes.md#when-a-node-goes-away) are replaced on other nodes, e.g. `10m` (at least `1m`). Defaults to `5m`; `off` never replaces them. |
 | `DOCKTRINE_UPDATE_INTERVAL` | How often to check environments for updates, e.g. `12h`. Defaults to `6h`; `off` leaves only the checks you ask for. |
+| `DOCKTRINE_PATCH_UPDATES` | `off` stops looking for newer virtual patch sets: the gateway keeps the set in its image. On by default. |
+| `DOCKTRINE_PATCH_RELEASES` | Where to look for virtual patch sets: a GitHub releases API URL (a mirror). Defaults to Docktrine's releases on GitHub. |
 | `DOCKTRINE_MCP` | Set to `false` to turn off the [MCP server](mcp.md) at `/mcp`. On by default; it only accepts API keys. |
 | `DOCKTRINE_BACKUPS_DIR` | Where nodes keep backups of volumes. Defaults to `/var/lib/docktrine/backups`. |
 | `DOCKTRINE_AUDIT_RETENTION_DAYS` | How long the [audit log](access.md#audit-log) keeps entries. Defaults to `365`; `0` keeps everything. |

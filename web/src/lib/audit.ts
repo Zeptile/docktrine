@@ -69,6 +69,8 @@ const verbs: Record<string, string> = {
   "route.firewall.include": "turned a firewall rule back on for",
   "route.move": "moved the hostname",
   "lb.settings": "changed the load balancer's settings",
+  "lb.patches.check": "looked for a newer virtual patch set",
+  "lb.patches.apply": "applied the virtual patch set",
   "lb.revert": "reverted the load balancer to config",
   "lb.resume": "put the load balancer back on its current routes",
   "lb.import": "imported routes from NPM",

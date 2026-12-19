@@ -192,6 +192,11 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	if len(l4.servers) > 0 {
 		apps["layer4"] = obj{"servers": l4.servers}
 	}
+	// A newer virtual patch set than the image's, for the routes with the
+	// firewall on: none, none, so the config stays as it was without it
+	if s.PatchSet != nil && hasHandler(apps["http"], WAFHandler) {
+		apps[PatchSetApp] = renderPatchSet(s.PatchSet)
+	}
 	if selfSigned(s) {
 		// Caddy's own CA signs the certificate for hostnames with no
 		// route; it stays inside the container
