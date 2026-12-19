@@ -373,7 +373,7 @@ Change one only with the reason in the notes.
     - **Trap:** the shell has `DOCKTRINE_API_URL`/`DOCKTRINE_API_KEY` set to the real server; they override a CLI login file. Run the test CLI with `env -u DOCKTRINE_API_URL -u DOCKTRINE_API_KEY`.
     - **Testing:** a native API can't reach a gateway (fixed admin socket path), so the UI was tested with rows written to `lb_patch_sets` (signed with the real key) and Check now showing "unsupported"; the real apply/refuse path is `TestPatchSetAgainstDocker` in lb/test-gateway.sh.
 
-- [ ] **12. Patch candidates.** <!-- step: parallel --> Deterministic: no model anywhere in
+- [x] **12. Patch candidates.** <!-- step: parallel --> Deterministic: no model anywhere in
   Docktrine or its CI.
   - Docktrine builds a list of candidate CVEs, daily, from open sources:
     - [CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
@@ -395,6 +395,17 @@ Change one only with the reason in the notes.
     tool: the advisory, versions, scores, the templates and rules found,
     and their licences. Tests with recorded feeds, no network. Offline
     installs show none.
+  - **Notes (step 12):**
+    - PR #124. New `internal/wafcandidates` (Build, Rank, Visible), tables `waf_candidates` (one row, list as JSON) and `waf_candidate_skips`; `GET /api/firewall/candidates` (routes.view, `?cve=&limit=`), skips POST/DELETE (routes.manage, audited `firewall.candidate.skip/unskip`); CLI `waf candidates [CVE]`, `skip --reason`, `unskip`; MCP `list_patch_candidates` (default limit 20), `skip_patch_candidate`.
+    - Feeds: KEV JSON, EPSS daily CSV.gz (epss.empiricalsecurity.com), nuclei `cves.json` (one line per template), ET `emerging.rules.tar.gz` (suricata-7.0.3), OSV `/v1/vulns/<CVE>`, then its GHSA aliases for packages (CVE records only carry NVD CPE ranges). KEV, EPSS and nuclei are required; ET and OSV are optional.
+    - Selection: in KEV, or EPSS >= 0.9 (`MinEPSS`), AND a nuclei `http/` template or an ET rule with `flow:...to_server` (`to_client` rules are client exploits). Vendor/product deny lists live in candidates.go. Covered and skipped are filtered at read time, not build time. Real run on 2026-12-19: about 510 candidates, first build 14 s; OSV answers are reused for 7 days (`OSVAt`), so rebuilds take 2 s.
+    - ET licence: LICENSE says 2000000–2799999 is BSD, but 2100000–2103999 is renumbered Snort GPL, so it's excluded (`etBSD`).
+    - Scheduler: `StartWAFCandidates` first runs 30 s after start, then checks hourly. Rebuilds every 24 h, or 3 h after a failure. `DOCKTRINE_WAF_CANDIDATES=off` disables it.
+    - Step 11 merged: "covered" in `ListWAFCandidates` now uses `patches.Current()` (the fetched set) when there is one, else the bundled list.
+    - For step 16: put image-scan hits first in `wafcandidates.Rank` (it's KEV first, then EPSS).
+    - Test fixtures are trimmed real feeds; ET rules in the fixture tar are lines grepped from emerging-all.rules plus 2 synthetic ones (a GPL sid, a tcp rule).
+    - No UI in this step (the checklist asks for API/CLI/MCP only). A Firewall-page tab could come later.
+    - Trap: every new audit action (act("...")) needs wording and a category in web/src/lib/audit.ts, or the web job's audit.test.ts fails; firewall.candidate.skip/unskip got a new "Firewall" category.
 
 - [ ] **13. Writing patches with Claude Code.** The agent is Claude Code
   on an admin's machine, using the CLI or MCP; Docktrine only gives it
