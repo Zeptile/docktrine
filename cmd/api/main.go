@@ -289,6 +289,7 @@ func main() {
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
 	go handler.RemoveNodeShells()
 	handler.StartAuditRetention(context.Background())
+	handler.StartWAFCandidates(context.Background())
 	handler.StartSampler(context.Background())
 
 	mountAPI(app, db, handler)

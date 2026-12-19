@@ -120,6 +120,39 @@ or `patches_off` in [docktrine.yaml](manifest.md#the-firewall).
 
 How patches are written and tested: [lb/patches](../lb/patches/README.md).
 
+## Patch candidates
+
+`docktrine waf candidates` lists the CVEs a virtual patch could be written
+for. Docktrine builds the list once a day from open data, with no model
+involved: the same feeds give the same list.
+
+- **Which CVEs:** exploited in the wild ([CISA KEV](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)),
+  or with an [EPSS](https://www.first.org/epss/) score of 0.9 or more
+  (likely to be exploited within 30 days), and reachable over HTTP: a
+  [nuclei](https://github.com/projectdiscovery/nuclei-templates) HTTP
+  template or an [Emerging Threats Open](https://rules.emergingthreats.net/)
+  rule on requests names the CVE. Network appliances, operating systems
+  and desktop software are left out: they don't sit behind the gateway.
+- **Left out:** CVEs a bundled patch covers, and those skipped
+  (`docktrine waf candidates skip CVE-... --reason "..."`, `unskip` to undo;
+  needs `routes.manage`).
+- **Ranked:** exploited first, then by EPSS.
+- **For each:** the advisories, affected packages and versions (from
+  [OSV](https://osv.dev/), which carries GitHub's advisories), the scores,
+  the nuclei templates (MIT) and Emerging Threats rules found, with their
+  licences. Only Emerging Threats' own BSD-licensed rules (sids 2000000 to
+  2799999, less the 2100000 range of renumbered GPL rules) are listed.
+
+```
+docktrine waf candidates                 # the top 20; --limit 0 for all
+docktrine waf candidates CVE-2025-3248   # everything about one
+```
+
+Writing a patch from a candidate is done with Claude Code on your machine,
+through the CLI or the MCP tools (`list_patch_candidates`); Docktrine
+doesn't run an agent. An install that can't reach the feeds shows none,
+with the reason; `DOCKTRINE_WAF_CANDIDATES=off` stops fetching them.
+
 ## Reading events
 
 Docktrine reads what the firewall matched from the gateway every 10 seconds

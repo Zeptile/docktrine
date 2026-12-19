@@ -166,7 +166,7 @@ A load balancer config change: --dry-run first, docktrine lb history to undo.
 	exclude.Flags().BoolVar(&wafDryRun, "dry-run", false, "Only say what would change")
 
 	patchList := &cobra.Command{Use: "patches", Short: "The virtual patches every route with the firewall on runs", Args: cobra.NoArgs, RunE: wafPatchesCmd}
-	wafCmd.AddCommand(status, events, set, exclusions, exclude, patchList)
+	wafCmd.AddCommand(status, events, set, exclusions, exclude, patchList, wafCandidatesCmd())
 	rootCmd.AddCommand(wafCmd)
 }
 
