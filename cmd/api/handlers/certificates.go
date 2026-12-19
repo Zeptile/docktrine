@@ -117,7 +117,7 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // ListAlerts godoc
 // @Summary Open alerts, and recently resolved ones with resolved=true
 // @Description The load balancer's alerts (certificates, the instance,
-// @Description pending routes) need routes.view, and the WireGuard
+// @Description pending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard
 // @Description network's (network-member, network-hub) network.view. Replicas'
 // @Description (replica-down, replicas-short, replica-replace-failed) are shown
 // @Description to whoever sees the environment. Any other kind is only shown

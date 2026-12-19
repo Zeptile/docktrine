@@ -12,7 +12,7 @@
   import BalancerCard from "./dashboard/BalancerCard.svelte";
   import { canEverywhere } from "$lib/session";
   import {
-    RefreshCw, ArrowRight, ArrowUpCircle, ExternalLink, Eraser, Archive, ScrollText, Server, KeyRound, RotateCcw, Waypoints,
+    RefreshCw, ArrowRight, ArrowUpCircle, ExternalLink, Eraser, Archive, ScrollText, Server, KeyRound, RotateCcw, Waypoints, ShieldHalf,
   } from "lucide-svelte";
 
   let dash = $state<Dashboard | null>(null);
@@ -31,7 +31,8 @@
       dash = d;
       apps = a;
       registry = r;
-      alerts = al;
+      // The firewall's alerts are items of "Needs attention", with a link to their events
+      alerts = al.filter((x) => !x.kind.startsWith("waf-"));
       error = null;
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't load the dashboard";
@@ -77,6 +78,8 @@
       case "on-backups": return `${a.subject} is running on its backups`;
       case "backup-backend": return `${a.subject} has a backup backend down`;
       case "errors": return `${a.subject} is answering with errors`;
+      case "blocks": return `${a.subject} is blocking many more requests than usual`;
+      case "waf-client": return `${a.subject} is setting off the firewall on many routes`;
       default: return `${a.title} from ${a.subject}`;
     }
   }
@@ -471,8 +474,8 @@
   }
 
   // Typed by kind, so that a new kind without its button fails svelte-check
-  const actionIcon: Record<Attention["kind"], typeof ArrowRight> = { deploy: ArrowRight, server: Server, disk: Eraser, memory: Server, backup: Archive, "sign-in": ScrollText, backend: Waypoints, errors: Waypoints, "on-backups": Waypoints, "backup-backend": Waypoints };
-  const actionLabel: Record<Attention["kind"], string> = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log", backend: "Open the route", errors: "Open the route", "on-backups": "Open the route", "backup-backend": "Open the route" };
+  const actionIcon: Record<Attention["kind"], typeof ArrowRight> = { deploy: ArrowRight, server: Server, disk: Eraser, memory: Server, backup: Archive, "sign-in": ScrollText, backend: Waypoints, errors: Waypoints, "on-backups": Waypoints, "backup-backend": Waypoints, blocks: ShieldHalf, "waf-client": ShieldHalf };
+  const actionLabel: Record<Attention["kind"], string> = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log", backend: "Open the route", errors: "Open the route", "on-backups": "Open the route", "backup-backend": "Open the route", blocks: "Its events", "waf-client": "Its events" };
 </script>
 
 <svelte:window onpointermove={move} onpointerup={up} onpointercancel={up} onclickcapture={swallowClick} />
@@ -692,7 +695,7 @@
         {/each}
       </ol>
     {:else}
-      <p class="riveted px-4 sm:px-6 py-4 text-sm text-muted-foreground">No failed deploys, full disks, failing backends, stale backups or suspicious sign-ins.</p>
+      <p class="riveted px-4 sm:px-6 py-4 text-sm text-muted-foreground">No failed deploys, full disks, failing backends, stale backups, spikes of blocked requests or suspicious sign-ins.</p>
     {/if}
   </section>
 {/snippet}

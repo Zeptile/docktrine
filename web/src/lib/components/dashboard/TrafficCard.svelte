@@ -11,6 +11,10 @@
   let max = $derived(Math.max(1, ...t.hours.map((h) => h.requests ?? 0)));
   let top = $derived(t.hours.reduce((a, b) => ((b.requests ?? 0) > (a.requests ?? 0) ? b : a), t.hours[0]));
   let busiestMax = $derived(Math.max(1, ...t.busiest.map((r) => r.requests)));
+  // Blocked requests are among the requests (answered 403 or 413); older
+  // APIs don't send them
+  let blocked = $derived(t.blocked_total ?? 0);
+  const blockedAt = (i: number) => t.blocked?.[i] ?? 0;
   const H = 110;
 
   const hour = (iso: string) => new Date(iso).toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit", hour12: false });
@@ -21,9 +25,10 @@
   }
   // The same rule as "Needs attention": 5 errors and 5%
   const many = (errs: number, requests: number) => errs >= 5 && errs >= requests * 0.05;
-  function title(h: (typeof t.hours)[0]) {
+  function title(h: (typeof t.hours)[0], i: number) {
     if (h.requests === null) return `${hour(h.at)} · not measured`;
-    return `${hour(h.at)} · ${h.requests} ${h.requests === 1 ? "request" : "requests"}${h.errors_5xx ? `, ${h.errors_5xx} answered 5xx` : ""}${h.errors_4xx ? `, ${h.errors_4xx} answered 4xx` : ""}`;
+    const b = blockedAt(i);
+    return `${hour(h.at)} · ${h.requests} ${h.requests === 1 ? "request" : "requests"}${h.errors_5xx ? `, ${h.errors_5xx} answered 5xx` : ""}${h.errors_4xx ? `, ${h.errors_4xx} answered 4xx` : ""}${b ? `, ${b} blocked by the firewall` : ""}`;
   }
 </script>
 
@@ -60,17 +65,21 @@
         <div class="grow-[3] basis-[17rem] min-w-0">
           <div
             class="flex items-end gap-0.5 border-b border-foreground/20" style="height:{H + 1}px" role="img"
-            aria-label="Requests per hour over the last 24 hours, {total} in all, busiest at {hour(top.at)} with {top.requests}. {errors} answered 5xx."
+            aria-label="Requests per hour over the last 24 hours, {total} in all, busiest at {hour(top.at)} with {top.requests}. {errors} answered 5xx.{blocked ? ` ${blocked} blocked by the firewall.` : ''}"
           >
-            {#each t.hours as h}
+            {#each t.hours as h, i}
               {@const bad = h.errors_5xx ?? 0}
               {@const n = h.requests ?? 0}
-              <!-- A few errors still show: at least 2px of them -->
+              <!-- Blocked requests are 4xx, never 5xx: the rest of the bar holds them -->
+              {@const blk = Math.min(blockedAt(i), Math.max(0, n - bad))}
+              <!-- A few errors or blocks still show: at least 2px of them -->
               {@const badH = bad ? Math.max(2, (bad / max) * H) : 0}
-              <div class="flex-1 h-full flex flex-col-reverse" title={title(h)}>
+              {@const blkH = blk ? Math.max(2, (blk / max) * H) : 0}
+              <div class="flex-1 h-full flex flex-col-reverse" title={title(h, i)}>
                 {#if h.requests === null}<div class="w-full h-1 border-t border-dashed border-foreground/30"></div>
                 {:else}
-                  {#if n > bad || !n}<div class="w-full bg-muted-foreground/60 {bad ? '' : 'rounded-t-[1.5px]'}" style="height:{Math.max(1, (n / max) * H - badH)}px"></div>{/if}
+                  {#if n > bad + blk || !n}<div class="w-full bg-muted-foreground/60 {bad || blk ? '' : 'rounded-t-[1.5px]'}" style="height:{Math.max(1, (n / max) * H - badH - blkH)}px"></div>{/if}
+                  {#if blk}<div class="w-full bg-amber {bad ? '' : 'rounded-t-[1.5px]'}" style="height:{blkH}px" data-blocked={blk}></div>{/if}
                   {#if bad}<div class="w-full rounded-t-[1.5px] bg-destructive" style="height:{badH}px"></div>{/if}
                 {/if}
               </div>
@@ -82,6 +91,11 @@
           <div class="flex flex-wrap items-center gap-x-4 text-[12px] text-muted-foreground mt-1">
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[2px] bg-muted-foreground/60"></span>requests</span>
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[2px] bg-destructive"></span>5xx</span>
+            {#if blocked}
+              <a href="#/firewall?action=blocked" class="inline-flex items-center gap-1.5 hover:text-foreground" data-testid="traffic-blocked">
+                <span class="w-2.5 h-2.5 rounded-[2px] bg-amber"></span>{count(blocked)} blocked
+              </a>
+            {/if}
             <span class="ml-auto tabular-nums">busiest hour {count(top.requests)}</span>
           </div>
         </div>
@@ -95,7 +109,7 @@
                     <span class="flex items-baseline justify-between gap-3">
                       <span class="font-medium truncate group-hover:text-brass">{r.name}</span>
                       <span class="tabular-nums whitespace-nowrap text-muted-foreground">
-                        {#if r.errors_5xx}<span class={many(r.errors_5xx, r.requests) ? "text-destructive font-medium" : ""}>{rate(r.errors_5xx, r.requests)} 5xx</span>{" · "}{/if}{count(r.requests)}
+                        {#if r.blocked}<span class="text-warning">{count(r.blocked)} blocked</span>{" · "}{/if}{#if r.errors_5xx}<span class={many(r.errors_5xx, r.requests) ? "text-destructive font-medium" : ""}>{rate(r.errors_5xx, r.requests)} 5xx</span>{" · "}{/if}{count(r.requests)}
                       </span>
                     </span>
                     <span class="block mt-1 h-1 rounded-full bg-foreground/10">

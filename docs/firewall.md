@@ -121,6 +121,23 @@ route. Changing settings needs `routes.manage`.
 From an assistant, the [MCP](mcp.md) tools are `firewall_events` (with `by`
 for counts) and `set_route_firewall`.
 
+## Alerts
+
+Every minute, Docktrine looks at the last 10 minutes of events and raises:
+
+- `waf-blocks`, one per route, when a route blocked at least 20 requests,
+  and 5 times what it usually blocks in 10 minutes (its average over the
+  day before). The message says which rule and which client blocked most.
+  It stays open until the blocks fall under half of that.
+- `waf-client`, one per address, when one client's events (blocked,
+  `would_block` or logged) name 5 routes or more: someone scanning.
+
+Both resolve by themselves once the 10 minutes are quiet. They are on the
+dashboard under "Needs attention", with a link to their events, in
+`docktrine alerts` and MCP's `list_alerts`, for whoever has `routes.view`
+everywhere. The dashboard's traffic panel shows the requests blocked in
+the last 24 hours, by hour and on the busiest routes.
+
 ## False positives
 
 The Core Rule Set is generic, so some ordinary requests match: a search box

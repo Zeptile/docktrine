@@ -108,6 +108,9 @@ func (m *Manager) RunTraffic(ctx context.Context) {
 			if err := m.pruneEvents(saved); err != nil {
 				logger.Warn("Load balancer: pruning firewall events: " + err.Error())
 			}
+			if err := m.wafAlerts(saved); err != nil {
+				logger.Warn("Load balancer: firewall alerts: " + err.Error())
+			}
 		}
 	}
 }

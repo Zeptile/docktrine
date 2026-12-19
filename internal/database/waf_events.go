@@ -306,3 +306,62 @@ func (db *DB) CountWAFEvents(f WAFEventFilter, by string, limit int) ([]WAFEvent
 	}
 	return out, rows.Err()
 }
+
+// A request, as events count it: one request can match several rules.
+const wafRequest = `gateway || ' ' || request_id`
+
+// WAFBlockedSteps counts the requests blocked in n steps of step from
+// since, oldest first.
+func (db *DB) WAFBlockedSteps(since time.Time, step time.Duration, n int) ([]int, error) {
+	out := make([]int, n)
+	ms := step.Milliseconds()
+	rows, err := db.Query(`SELECT (at - ?) / ? AS i, COUNT(DISTINCT `+wafRequest+`) FROM waf_events
+		WHERE at >= ? AND at < ? AND action = 'blocked' GROUP BY i`,
+		since.UnixMilli(), ms, since.UnixMilli(), since.UnixMilli()+ms*int64(n))
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var i, c int
+		if err := rows.Scan(&i, &c); err != nil {
+			return nil, err
+		}
+		if i >= 0 && i < n {
+			out[i] = c
+		}
+	}
+	return out, rows.Err()
+}
+
+// WAFClientSpread is a client whose events name several routes.
+type WAFClientSpread struct {
+	Client string
+	Routes int
+	// Requests with events, and of those the blocked ones
+	Requests int
+	Blocked  int
+}
+
+// WAFClientsOnRoutes lists the clients whose events since then name at
+// least minRoutes routes, the most routes first, up to limit.
+func (db *DB) WAFClientsOnRoutes(since time.Time, minRoutes, limit int) ([]WAFClientSpread, error) {
+	rows, err := db.Query(`SELECT client, COUNT(DISTINCT route_id), COUNT(DISTINCT `+wafRequest+`),
+			COUNT(DISTINCT CASE WHEN action = 'blocked' THEN `+wafRequest+` END)
+		FROM waf_events WHERE at >= ? AND route_id IS NOT NULL GROUP BY client
+		HAVING COUNT(DISTINCT route_id) >= ? ORDER BY 2 DESC, 3 DESC, client LIMIT ?`,
+		since.UnixMilli(), minRoutes, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := []WAFClientSpread{}
+	for rows.Next() {
+		var c WAFClientSpread
+		if err := rows.Scan(&c.Client, &c.Routes, &c.Requests, &c.Blocked); err != nil {
+			return nil, err
+		}
+		out = append(out, c)
+	}
+	return out, rows.Err()
+}

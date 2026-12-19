@@ -1132,7 +1132,7 @@ export interface DashboardServer {
 
 export interface Attention {
   severity: "failed" | "warning";
-  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors" | "on-backups" | "backup-backend";
+  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors" | "on-backups" | "backup-backend" | "blocks" | "waf-client";
   subject: string;
   title: string;
   detail: string;
@@ -1152,7 +1152,10 @@ export interface DashboardLB {
   traffic: {
     hours: TrafficPoint[];
     total: TrafficPoint;
-    busiest: { id: number; name: string; requests: number; errors_5xx: number }[];
+    busiest: { id: number; name: string; requests: number; errors_5xx: number; blocked: number }[];
+    // Requests the firewall blocked, per hour as hours, and together
+    blocked: number[];
+    blocked_total: number;
   };
 }
 
