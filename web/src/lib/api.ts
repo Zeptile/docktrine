@@ -223,6 +223,19 @@ export interface Firewall {
   over_limit?: { uploads?: "pass" | "refuse"; others?: "pass" | "refuse"; upload_types?: string[] };
   // Routes only
   exclusions?: FirewallExclusion[];
+  // Virtual patches the route doesn't run, by ID; routes only
+  patches_off?: string[];
+}
+
+// GET /firewall/patches: the virtual patches bundled in the gateway's image
+export interface WAFPatch {
+  id: string;
+  cves: string[];
+  title: string;
+  software: string;
+  versions: string[];
+  fixed?: string[];
+  advisory?: string;
 }
 
 // A rule turned off on a route, everywhere or under a path prefix
@@ -1580,6 +1593,7 @@ export const api = {
       request(`/firewall/events?${wafQuery(f, { ...(before ? { before: String(before) } : {}), limit: String(limit) })}`),
     counts: (by: WAFGroupBy, f: WAFEventFilter, limit = 50): Promise<{ by: WAFGroupBy; groups: WAFEventCount[] }> =>
       request(`/firewall/events/counts?${wafQuery(f, { by, limit: String(limit) })}`),
+    patches: (): Promise<WAFPatch[]> => request("/firewall/patches"),
   },
 
   network: {

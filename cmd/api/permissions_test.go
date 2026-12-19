@@ -85,6 +85,7 @@ var endpoints = []endpoint{
 	{"GET /api/permissions", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/roles", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/config", "", signedIn, "yes", "yes", "yes", ""},
+	{"GET /api/firewall/patches", "", signedIn, "yes", "yes", "yes", "the bundled virtual patches: public facts"},
 	// One's own keys; keys.manage for everyone's
 	{"GET /api/keys/", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
 	{"POST /api/keys/", "", signedIn, "yes", "yes", "yes", ""},
@@ -282,6 +283,7 @@ var mcpTools = []struct {
 	{"route_traffic", "GET /api/routes/:id/traffic", `{"id": 1}`},
 	{"firewall_events", "GET /api/firewall/events", `{"route": 1, "since": "2026-12-18T10:00:00Z"}`},
 	{"firewall_events", "GET /api/firewall/events/counts", `{"by": "rule"}`},
+	{"list_firewall_patches", "GET /api/firewall/patches", `{}`},
 	{"test_route", "POST /api/routes/test", `{"url": "https://shop.example.com"}`},
 	{"set_route", "POST /api/routes/", `{"route": {}}`},
 	{"set_route", "PUT /api/routes/:id", `{"id": 3, "route": {}}`},

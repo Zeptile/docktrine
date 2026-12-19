@@ -231,6 +231,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	firewall := api.Group("/firewall")
 	firewall.Get("/events", handler.ListWAFEvents)
 	firewall.Get("/events/counts", handler.CountWAFEvents)
+	firewall.Get("/patches", handler.ListWAFPatches)
 	// Each kind of alert is filtered by the permission it needs
 	api.Get("/alerts", handler.ListAlerts)
 	// The WireGuard network

@@ -1,0 +1,25 @@
+#!/bin/sh
+# Runs every virtual patch in lb/patches against the docktrine_waf handler:
+# each patch's own tests (requests it must catch, look-alikes it must pass)
+# and the corpus of ordinary traffic no patch may catch. CI runs the same
+# tests as part of the module's (go test ./... in lb/docktrine).
+#
+#   lb/patches/test            # all of them
+#   lb/patches/test VP-0001    # one patch's tests, and the corpus
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+run='TestPatchFormat|TestLoadPatchesChecks|TestPatches$'
+if [ $# -gt 0 ]; then
+	run="TestPatches/($1|corpus)/"
+fi
+# The module has no go.sum: -mod=mod fetches its dependencies, and would
+# rewrite go.mod, so it works on a copy.
+tmp=$(mktemp -d)
+cp "$here/../docktrine/go.mod" "$tmp/go.mod"
+cd "$here/../docktrine"
+# GOTESTFLAGS=-v lists every request checked
+status=0
+# shellcheck disable=SC2086
+DOCKTRINE_LB_PATCHES="$here" go test -mod=mod -modfile="$tmp/go.mod" -count=1 -run "$run" ${GOTESTFLAGS:-} . || status=$?
+rm -rf "$tmp"
+exit $status

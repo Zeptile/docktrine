@@ -1,0 +1,30 @@
+{
+  "about": "Ordinary traffic no virtual patch may catch: browsers, forms, JSON APIs, uploads and common frameworks' assets and endpoints. Add to it when a patch turns out to catch something ordinary.",
+  "requests": [
+    {"name": "browser page load", "method": "GET", "target": "/", "headers": {"User-Agent": "Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0 Safari/537.36", "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8", "Accept-Language": "fr-CA,fr;q=0.9,en;q=0.8", "Accept-Encoding": "gzip, deflate, br", "Cookie": "session=eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxMjMifQ.abc; theme=dark", "Referer": "https://www.example.com/blog/2024/10/hello-world"}},
+    {"name": "Next.js static chunk", "method": "GET", "target": "/_next/static/chunks/app/page-4f1c2a9e8b7d6c5a.js"},
+    {"name": "Next.js data request", "method": "GET", "target": "/_next/data/build-id/en/blog/hello.json?slug=hello", "headers": {"X-Nextjs-Data": "1"}},
+    {"name": "Next.js RSC navigation", "method": "GET", "target": "/dashboard?_rsc=1x2y3", "headers": {"RSC": "1", "Next-Router-State-Tree": "%5B%22%22%2C%7B%22children%22%3A%5B%22dashboard%22%5D%7D%5D", "Next-Url": "/dashboard"}},
+    {"name": "Next.js prefetch", "method": "GET", "target": "/pricing", "headers": {"X-Middleware-Prefetch": "1", "Purpose": "prefetch"}},
+    {"name": "Next.js image", "method": "GET", "target": "/_next/image?url=%2Fimages%2Fhero.png&w=1920&q=75"},
+    {"name": "Next.js server action", "method": "POST", "target": "/contact", "headers": {"Next-Action": "7f3a9c", "Content-Type": "text/plain;charset=UTF-8"}, "body": "[{\"name\":\"Ana\",\"message\":\"Bonjour ${prénom}!\"}]"},
+    {"name": "Rails asset", "method": "GET", "target": "/assets/application-3c1f8b2d9e.css"},
+    {"name": "Rails form", "method": "POST", "target": "/users/sign_in", "headers": {"Content-Type": "application/x-www-form-urlencoded"}, "body": "authenticity_token=AbC%2B%2F123%3D%3D&user%5Bemail%5D=ana%40example.com&user%5Bpassword%5D=s3cret%21&commit=Log+in"},
+    {"name": "Django admin change", "method": "POST", "target": "/admin/shop/product/12/change/", "headers": {"Content-Type": "application/x-www-form-urlencoded", "X-CSRFToken": "abcdef123456"}, "body": "name=Caf%C3%A9+cr%C3%A8me&price=4.50&category=2&_save=Save"},
+    {"name": "WordPress REST", "method": "GET", "target": "/wp-json/wp/v2/posts?_embed&per_page=10&orderby=date"},
+    {"name": "WordPress asset with version", "method": "GET", "target": "/wp-content/themes/twentytwentyfour/style.css?ver=1.2"},
+    {"name": "Laravel Livewire", "method": "POST", "target": "/livewire/update", "headers": {"Content-Type": "application/json", "X-Livewire": "true"}, "body": "{\"_token\":\"abc\",\"components\":[{\"snapshot\":\"{\\\"data\\\":{\\\"count\\\":1}}\",\"updates\":{},\"calls\":[{\"method\":\"increment\",\"params\":[]}]}]}"},
+    {"name": "Spring Boot actuator", "method": "GET", "target": "/actuator/health", "headers": {"Accept": "application/json"}},
+    {"name": "Spring form binding", "method": "POST", "target": "/orders", "headers": {"Content-Type": "application/x-www-form-urlencoded"}, "body": "customer.name=Ana&customer.address.city=Toronto&items%5B0%5D.sku=A-1&items%5B0%5D.qty=2"},
+    {"name": "PHP page with paging", "method": "GET", "target": "/index.php?page=2&sort=-date&q=caf%C3%A9+%C3%ADndice"},
+    {"name": "JSON API create", "method": "POST", "target": "/api/v1/projects", "headers": {"Content-Type": "application/json", "Authorization": "Bearer eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig"}, "body": "{\"name\":\"Docs\",\"description\":\"Uses ${VAR} placeholders and {{ mustache }}\",\"tags\":[\"a\",\"b\"],\"settings\":{\"public\":true}}"},
+    {"name": "GraphQL query", "method": "POST", "target": "/graphql", "headers": {"Content-Type": "application/json"}, "body": "{\"query\":\"query($id: ID!) { user(id: $id) { name posts(first: 10) { edges { node { title } } } } }\",\"variables\":{\"id\":\"42\"}}"},
+    {"name": "multipart upload", "method": "POST", "target": "/upload", "headers": {"Content-Type": "multipart/form-data; boundary=----b"}, "body": "------b\r\nContent-Disposition: form-data; name=\"title\"\r\n\r\nVacances\r\n------b\r\nContent-Disposition: form-data; name=\"file\"; filename=\"notes.txt\"\r\nContent-Type: text/plain\r\n\r\nclass.module is a Python term; ${HOME} and ../ appear in notes.\r\n------b--\r\n"},
+    {"name": "binary upload", "method": "PUT", "target": "/api/files/photo.jpg", "headers": {"Content-Type": "application/octet-stream"}, "body": "ÿØÿà JFIF"},
+    {"name": "relative asset path", "method": "GET", "target": "/static/fonts/../css/site.css"},
+    {"name": "encoded slash in an ID", "method": "GET", "target": "/api/packages/%40scope%2Fname/versions"},
+    {"name": "OAuth callback", "method": "GET", "target": "/auth/callback?code=4%2F0AX4&state=xyz&scope=email+profile+openid"},
+    {"name": "CORS preflight", "method": "OPTIONS", "target": "/api/v1/projects", "headers": {"Origin": "https://app.example.com", "Access-Control-Request-Method": "POST", "Access-Control-Request-Headers": "content-type,authorization"}},
+    {"name": "health check", "method": "HEAD", "target": "/healthz"}
+  ]
+}

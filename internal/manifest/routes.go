@@ -48,6 +48,8 @@ type FirewallOptions struct {
 	OverLimit *FirewallOverLimit `yaml:"over_limit,omitempty" json:"over_limit,omitempty"`
 	// Rules turned off, everywhere or under a path prefix
 	Exclusions []FirewallExclusion `yaml:"exclusions,omitempty" json:"exclusions,omitempty"`
+	// Virtual patches turned off, by ID (VP-0001)
+	PatchesOff []string `yaml:"patches_off,omitempty" json:"patches_off,omitempty"`
 }
 
 // FirewallOverLimit is what happens to bodies over the firewall's body
@@ -87,6 +89,7 @@ func (f *FirewallOptions) LB() (*lb.Firewall, error) {
 	for _, e := range f.Exclusions {
 		out.Exclusions = append(out.Exclusions, lb.FirewallExclusion{Rule: e.Rule, Path: e.Path})
 	}
+	out.PatchesOff = f.PatchesOff
 	if err := lb.ValidateFirewall(out, false); err != nil {
 		return nil, fmt.Errorf("http.%w", err)
 	}

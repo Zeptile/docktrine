@@ -51,7 +51,8 @@ func TestAgainstCaddyFirewall(t *testing.T) {
 	system.Source = SourceSystem
 	excluded := route(65, "excluded.example.com", &Firewall{Exclusions: []FirewallExclusion{{Rule: 942100}}})
 	small := route(66, "small.example.com", &Firewall{Mode: FirewallBlock, BodyLimit: 1024})
-	routes := []Route{detect, block, off, system, excluded, small}
+	unpatched := route(67, "unpatched.example.com", &Firewall{Mode: FirewallBlock, PatchesOff: []string{"VP-0001"}})
+	routes := []Route{detect, block, off, system, excluded, small, unpatched}
 	for i := range routes {
 		if err := Validate(&routes[i]); err != nil {
 			t.Fatal(err)
@@ -180,6 +181,41 @@ func TestAgainstCaddyFirewall(t *testing.T) {
 	got = byRoute(events())
 	if len(got["66"]) != 1 || got["66"][0]["over_limit"] != "refuse" || got["66"][0]["blocked"] != true {
 		t.Errorf("over the limit: %v", got["66"])
+	}
+
+	// Virtual patches, from the image: Next.js's internal header (VP-0001)
+	// refused in block, logged in detect, and not run where it's off. (The
+	// Core Rule Set's 920450, restricted headers, refuses this header too,
+	// so the route with it off still answers 403.)
+	nextjs := func(host string) int {
+		t.Helper()
+		req, _ := http.NewRequest("GET", "http://"+host+"/admin", nil)
+		req.Header.Set("User-Agent", "Mozilla/5.0 (X11; Linux x86_64) firewall test")
+		req.Header.Set("X-Middleware-Subrequest", "src/middleware:src/middleware:src/middleware:src/middleware:src/middleware")
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		resp.Body.Close()
+		return resp.StatusCode
+	}
+	for host, code := range map[string]int{"block.example.com": 403, "detect.example.com": 200, "unpatched.example.com": 403} {
+		if got := nextjs(host); got != code {
+			t.Errorf("x-middleware-subrequest to %s: %d, want %d", host, got, code)
+		}
+	}
+	got = byRoute(events())
+	for _, id := range []string{"61", "62"} {
+		if len(got[id]) == 0 || got[id][0]["patch"] != "VP-0001" || got[id][0]["cve"] != "CVE-2025-29927" ||
+			!strings.HasPrefix(got[id][0]["message"].(string), "Virtual patch VP-0001 (CVE-2025-29927): ") {
+			t.Errorf("patch event on route %s: %v", id, got[id])
+		}
+	}
+	t.Logf("patch event: %v", got["62"])
+	for _, e := range got["67"] {
+		if e["patch"] != nil {
+			t.Errorf("VP-0001 off, but: %v", e)
+		}
 	}
 }
 

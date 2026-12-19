@@ -88,9 +88,14 @@ act on.
   cursor per gateway (the ring's start time tells a restart). They are kept
   for a set time, or a set number, and shown on a
   **Firewall** page under Traffic, and on each route.
-- **Virtual patches.** A versioned rule set Docktrine fetches and checks
-  the signature of. Each patch names its CVE, affected software and
-  versions, and links to the advisory.
+- **Virtual patches.** A patch set in `lb/patches` (format and harness in
+  its README), bundled in the gateway's image: the handler reads it from
+  disk, runs it before the Core Rule Set on every route not off, following
+  the route's mode, and a route can turn a patch off (`patches_off`). Each
+  patch names its CVEs, affected software and versions, and its sources
+  (advisory, request templates, with licences); events name the patch and
+  CVE. Updates between releases (a versioned set Docktrine fetches and
+  checks the signature of, pushed in the config) are still to come.
 - **Writing patches.** Docktrine never runs an agent itself. It lists
   candidate CVEs from open data (CISA's Known Exploited Vulnerabilities,
   EPSS scores, OSV), with their exploit requests from open sources

@@ -24,7 +24,7 @@ only sees the tools its key has permission for:
 
 | Permission | Tools |
 | --- | --- |
-| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_routes`, `get_route`, `routes_state`, `route_traffic`, `test_route`, `firewall_events` (the [firewall](firewall.md)'s events, or counts by rule, route or client) (each lists only what the key can see) |
+| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_routes`, `get_route`, `routes_state`, `route_traffic`, `test_route`, `firewall_events` (the [firewall](firewall.md)'s events, or counts by rule, route or client), `list_firewall_patches` (its [virtual patches](firewall.md#virtual-patches)) (each lists only what the key can see) |
 | `servers.view` | `node_health` |
 | `containers.view` | `get_container` |
 | `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups` |
@@ -36,7 +36,7 @@ only sees the tools its key has permission for:
 | `apps.destroy` | `destroy_environment` |
 | `servers.manage` | `install_ingress`, `prune_node`, `label_node` |
 | `routes.view` | `lb_status`, `lb_history`, `list_certificates`; and `list_routes`, `routes_state` and the like show every route, not only those of the key's apps |
-| `routes.manage` | `set_route`, `set_route_firewall` (a route's [firewall](firewall.md): mode, paranoia, body limit, exclusions), `add_firewall_exclusion` and `remove_firewall_exclusion` (one rule off on a route, or under a path, from an event), `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_revert` (see [Routes](routes.md)) |
+| `routes.manage` | `set_route`, `set_route_firewall` (a route's [firewall](firewall.md): mode, paranoia, body limit, exclusions, virtual patches off), `add_firewall_exclusion` and `remove_firewall_exclusion` (one rule off on a route, or under a path, from an event), `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_revert` (see [Routes](routes.md)) |
 | `network.view` | `list_network`: the private WireGuard network, its members and the gateway's agent (no keys) |
 | `network.manage` | `join_network` (move a node onto the network, its ingress and app routes with it), `remove_member` (move it back; `confirm` is the node's name), `set_member` (mark a node intermittent: asleep, not down, while it's away), `rotate_keys` (a new key for a node, falling back to the old one with no handshake; `confirm` is the node's name) |
 | `network.route` | on top of `routes.manage`, what sends visitors to the WireGuard network: `set_route`, `move_hostname`, `import_from_npm` and `lb_revert` ([details](access.md#routing-to-the-private-network)) |

@@ -10,6 +10,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/lb/patches"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -268,4 +269,15 @@ func (h *Handler) CountWAFEvents(c *fiber.Ctx) error {
 		out.Groups = append(out.Groups, v)
 	}
 	return c.JSON(out)
+}
+
+// ListWAFPatches godoc
+// @Summary The virtual patches
+// @Description The virtual patches bundled in the gateway's image: every route with the firewall on runs them, following its mode, but those it turns off (firewall.patches_off). Not secret: anyone signed in may list them.
+// @Tags firewall
+// @Produce json
+// @Success 200 {array} patches.Patch
+// @Router /firewall/patches [get]
+func (h *Handler) ListWAFPatches(c *fiber.Ctx) error {
+	return c.JSON(patches.List())
 }

@@ -47,6 +47,7 @@ test("sizes", () => {
   assert.ok(Number.isNaN(parseBytes("lots")));
   assert.equal(describe({ mode: "off" }), "off");
   assert.equal(describe({ mode: "block", paranoia: 2, body_limit: 8192, exclusions: [{ rule: 1 }] }), "block, paranoia 2, 8 KiB of a body inspected, 1 rule excluded");
+  assert.equal(describe({ mode: "detect", patches_off: ["VP-0001"] }), "detect, paranoia 1, 128 KiB of a body inspected, 1 virtual patch off");
 });
 
 test("maps the events' API links to pages", () => {

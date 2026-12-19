@@ -1,0 +1,5 @@
+# Only the virtual patches go in the image, not their harness
+patches/test
+patches/corpus
+patches/*.md
+patches/*.go

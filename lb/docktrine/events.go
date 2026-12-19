@@ -33,6 +33,9 @@ type Event struct {
 	Blocked bool `json:"blocked"`
 	// Block mode would have refused it (the same as blocked in block mode)
 	WouldBlock bool `json:"would_block"`
+	// The virtual patch the rule is part of, and its CVEs
+	Patch string `json:"patch,omitempty"`
+	CVE   string `json:"cve,omitempty"`
 	// The body was over the limit: pass (inspected up to it) or refuse
 	OverLimit string `json:"over_limit,omitempty"`
 
