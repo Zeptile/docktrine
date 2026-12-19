@@ -207,7 +207,7 @@ func (d *Deployer) blockPreview(route int64, now time.Time) (*BlockPreview, erro
 // SetRouteFirewall changes only a route's firewall settings (nil: follow
 // the global default) and loads the change. Unlike SaveRoute, it works on
 // Docktrine's own routes too, whose firewall starts off. Routes from
-// deploys follow the default.
+// deploys take theirs from docktrine.yaml's http.firewall.
 func (d *Deployer) SetRouteFirewall(ctx context.Context, id int64, f *lb.Firewall, dryRun bool) (*RoutePlan, error) {
 	before, err := d.db.GetLBRoute(id)
 	if err != nil {
@@ -217,7 +217,7 @@ func (d *Deployer) SetRouteFirewall(ctx context.Context, id int64, f *lb.Firewal
 		return nil, fmt.Errorf("route %d doesn't exist", id)
 	}
 	if before.Source == lb.SourceGenerated {
-		return nil, fmt.Errorf("route %q comes from deploys, which rewrite it: it follows the firewall's global default", before.Name)
+		return nil, fmt.Errorf("route %q comes from deploys, which rewrite it: set its firewall in docktrine.yaml's http.firewall and deploy", before.Name)
 	}
 	r := *before
 	r.Firewall = f

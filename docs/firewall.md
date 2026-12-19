@@ -28,7 +28,9 @@ routes (its UI, API and registry) are `off` whatever the default says:
 registry pushes and API bodies would trip the rules. You can turn them on
 like any other route.
 
-Apps' routes follow the default for now.
+Apps' routes follow the default unless their `docktrine.yaml` sets
+`http.firewall`, which each deploy applies: see
+[The firewall](manifest.md#the-firewall).
 
 ```sh
 docktrine waf                                    # the default, and each route's mode
@@ -151,7 +153,9 @@ its exclusions, each with **Remove**. Like any route change, each one is a
 load balancer config change: in its history (`docktrine lb history`), the
 audit log, and undone by removing it or reverting the config. Keep
 exclusions narrow: each one is a hole an attacker can use on that path.
-Apps' routes follow the default and can't have exclusions yet.
+An app's route takes its exclusions from its `docktrine.yaml` instead
+(`http.firewall.exclusions`, see [The firewall](manifest.md#the-firewall)),
+applied on the next deploy.
 
 Other ways out:
 

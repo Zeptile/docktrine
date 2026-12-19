@@ -301,6 +301,11 @@ func (h *Handler) GetAppEnvironment(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	firewall, err := h.deployer.EnvironmentFirewall(c.Context(), env)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+
 	p := middleware.GetPrincipal(c)
 	for i := range deployments {
 		deployments[i] = forReader(p, envResource(env), deployments[i])
@@ -311,6 +316,10 @@ func (h *Handler) GetAppEnvironment(c *fiber.Ctx) error {
 		"hostnames":   domains,
 		// Its load balancer routes aren't loaded yet
 		"routes_pending": pending,
+	}
+	// Its HTTP route's firewall (docktrine.yaml's http.firewall)
+	if firewall != nil {
+		result["firewall"] = firewall
 	}
 
 	// Whether updates can be checked, and what the last check found

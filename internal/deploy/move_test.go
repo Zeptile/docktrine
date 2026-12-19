@@ -214,7 +214,8 @@ func (*downErr) Error() string { return "dial unix: connection refused" }
 func TestMoveHostnameKeepsHTTPOptions(t *testing.T) {
 	d, _, r := moveFixture(t)
 	spec := *r.spec
-	spec.HTTP = &manifest.HTTPOptions{Allow: []string{"203.0.113.0/24"}}
+	spec.HTTP = &manifest.HTTPOptions{Allow: []string{"203.0.113.0/24"},
+		Firewall: &manifest.FirewallOptions{Mode: "block", Exclusions: []manifest.FirewallExclusion{{Rule: 942100}}}}
 	dep, err := d.db.CreateDeployment(r.env, &spec, "test")
 	if err != nil {
 		t.Fatal(err)
@@ -225,7 +226,8 @@ func TestMoveHostnameKeepsHTTPOptions(t *testing.T) {
 	move(t, d, "notes.example.com", lb.RouterLB)
 	move(t, d, "www.notes.example.com", lb.RouterLB)
 	routes, _ := d.db.ListLBEnvironmentRoutes(r.env.ID)
-	if len(routes) != 1 || !slices.Equal(routes[0].Options.AllowIPs, []string{"203.0.113.0/24"}) {
+	if len(routes) != 1 || !slices.Equal(routes[0].Options.AllowIPs, []string{"203.0.113.0/24"}) ||
+		routes[0].Firewall == nil || routes[0].Firewall.Mode != "block" || len(routes[0].Firewall.Exclusions) != 1 {
 		t.Errorf("routes %+v", routes)
 	}
 }

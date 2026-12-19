@@ -36,7 +36,7 @@
     {#if fw}
       <span class="font-medium">{fw.mode === "off" ? "Off" : describe(fw).replace(/^./, (c) => c.toUpperCase())}</span>
       <span class="text-muted-foreground">
-        {#if route.source === "generated"}· follows the default, as apps' routes do.
+        {#if route.source === "generated"}· {followsDefault(route) ? "follows the default: the app's docktrine.yaml can set it (http.firewall)." : "set in the app's docktrine.yaml (http.firewall), applied on deploy."}
         {:else if followsDefault(route)}· {route.source === "system" ? "Docktrine's own routes start off." : "follows the default."}
         {/if}
       </span>
