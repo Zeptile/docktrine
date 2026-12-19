@@ -141,7 +141,10 @@ on a route's own page, through the API, or with a route's `firewall` in
   `uploads` (`multipart/form-data`, `application/octet-stream`, or
   `upload_types`) pass on, inspected up to the limit; `others` (JSON,
   forms, XML) are refused with 413 in block mode, and logged in detect.
-- `exclusions`: rule IDs turned off for the route, or only under a path.
+- `exclusions`: rule IDs turned off for the route, or only under a path
+  prefix. One at a time, from an event: `POST` or `DELETE
+  /api/routes/{id}/firewall/exclusions` with `{"rule": 942100, "path":
+  "/search"}` (see [false positives](firewall.md#false-positives)).
 
 Fields a route leaves out follow the global default, in the load
 balancer's settings (`PATCH /api/lb/settings` with `{"firewall": {...}}`,

@@ -151,3 +151,10 @@ export function apiFilter(f: PageFilter, now = new Date()): WAFEventFilter {
     since: w?.hours ? new Date(now.getTime() - w.hours * 3600_000).toISOString().replace(/\.\d+Z$/, "Z") : undefined,
   };
 }
+
+// The path prefix an exclusion from an event starts with: the request's
+// path, without its query
+export function exclusionPath(p: string): string {
+  const path = p.split(/[?#]/)[0];
+  return path.startsWith("/") ? path : "/";
+}

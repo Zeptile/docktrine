@@ -148,3 +148,77 @@ func TestBlockPreview(t *testing.T) {
 		t.Fatalf("already block %+v", p.BlockPreview)
 	}
 }
+
+func TestExcludeFirewallRule(t *testing.T) {
+	d, f, _ := moveFixture(t)
+	ctx := context.Background()
+
+	r := customRoute("nas.example.com", "192.168.1.20:5000")
+	r.Firewall = &lb.Firewall{Mode: lb.FirewallBlock, Paranoia: 2}
+	if _, err := d.SaveRoute(ctx, r, false); err != nil {
+		t.Fatal(err)
+	}
+	f.applied = nil
+	search := lb.FirewallExclusion{Rule: 942100, Path: "/search"}
+
+	// A dry run shows it, and changes nothing
+	p, err := d.ExcludeFirewallRule(ctx, r.ID, search, false, true)
+	if err != nil || p.Action != "update" || !p.DryRun || !slices.Equal(p.Route.Firewall.Exclusions, []lb.FirewallExclusion{search}) {
+		t.Fatalf("dry run %+v, %v", p, err)
+	}
+	if saved, _ := d.db.GetLBRoute(r.ID); len(saved.Firewall.Exclusions) != 0 || len(f.applied) != 0 {
+		t.Fatalf("dry run changed something: %+v %v", saved.Firewall, f.applied)
+	}
+
+	// Added, keeping the rest; twice changes nothing
+	whole := lb.FirewallExclusion{Rule: 920350}
+	for _, e := range []lb.FirewallExclusion{search, whole} {
+		if p, err := d.ExcludeFirewallRule(ctx, r.ID, e, false, false); err != nil || p.Action != "update" || !p.Loaded {
+			t.Fatalf("add %+v: %+v, %v", e, p, err)
+		}
+	}
+	if p, err := d.ExcludeFirewallRule(ctx, r.ID, search, false, false); err != nil || p.Action != "none" {
+		t.Fatalf("again %+v, %v", p, err)
+	}
+	saved, _ := d.db.GetLBRoute(r.ID)
+	if saved.Firewall.Mode != lb.FirewallBlock || saved.Firewall.Paranoia != 2 || !slices.Equal(saved.Firewall.Exclusions, []lb.FirewallExclusion{search, whole}) {
+		t.Fatalf("stored %+v", saved.Firewall)
+	}
+	if len(f.applied) != 2 {
+		t.Fatalf("applied %v", f.applied)
+	}
+
+	// Removed by rule and path: the same rule elsewhere isn't it
+	if _, err := d.ExcludeFirewallRule(ctx, r.ID, lb.FirewallExclusion{Rule: 942100}, true, false); err == nil || !strings.Contains(err.Error(), "no exclusion of rule 942100 on the whole route") {
+		t.Fatalf("remove a missing one: %v", err)
+	}
+	if _, err := d.ExcludeFirewallRule(ctx, r.ID, search, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := d.db.GetLBRoute(r.ID); !slices.Equal(saved.Firewall.Exclusions, []lb.FirewallExclusion{whole}) {
+		t.Fatalf("after removing %+v", saved.Firewall)
+	}
+
+	// A route with only an exclusion follows the default again without it
+	r2 := customRoute("cloud.example.com", "192.168.1.21:5000")
+	if _, err := d.SaveRoute(ctx, r2, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExcludeFirewallRule(ctx, r2.ID, whole, false, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.ExcludeFirewallRule(ctx, r2.ID, whole, true, false); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := d.db.GetLBRoute(r2.ID); saved.Firewall != nil {
+		t.Fatalf("stored %+v", saved.Firewall)
+	}
+
+	// Bad ones
+	if _, err := d.ExcludeFirewallRule(ctx, r.ID, lb.FirewallExclusion{Rule: 942100, Path: "search"}, false, true); err == nil {
+		t.Fatal("a path without / was taken")
+	}
+	if _, err := d.ExcludeFirewallRule(ctx, r.ID, lb.FirewallExclusion{}, false, true); err == nil {
+		t.Fatal("rule 0 was taken")
+	}
+}

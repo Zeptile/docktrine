@@ -7,6 +7,8 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -69,12 +71,17 @@ func TestWAFBlockAgainstDocker(t *testing.T) {
 		header http.Header
 		body   string
 	}
-	// send retries until the gateway has the route: anything but a 502
+	// send retries until the gateway has the route: anything but a 502.
+	// A query starting with / is a path and query.
 	send := func(host, query, accept string) answer {
 		t.Helper()
+		target := "/?" + query
+		if strings.HasPrefix(query, "/") {
+			target = query
+		}
 		var last answer
 		for range 30 {
-			req, _ := http.NewRequest(http.MethodGet, "http://"+lbHost+"/?"+query, nil)
+			req, _ := http.NewRequest(http.MethodGet, "http://"+lbHost+target, nil)
 			req.Host = host
 			req.Header.Set("Accept", accept)
 			res, err := http.DefaultClient.Do(req)
@@ -151,4 +158,34 @@ func TestWAFBlockAgainstDocker(t *testing.T) {
 	}
 	t.Logf("events: block %d blocked (request %s among them), detect %d would_block, off none",
 		count(lb.FirewallBlock, lb.ActionBlocked, ""), id, count(lb.FirewallDetect, lb.ActionWouldBlock, ""))
+
+	// Exclusions: the rules that blocked it, turned off under /search, let
+	// it through there and nowhere else on the route
+	events, err := db.ListWAFEvents(database.WAFEventFilter{RouteID: &routes[lb.FirewallBlock].ID}, 0, 1000)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r := routes[lb.FirewallBlock]
+	r.Firewall = &lb.Firewall{Mode: lb.FirewallBlock}
+	var rules []string
+	for _, e := range events {
+		x := lb.FirewallExclusion{Rule: e.RuleID, Path: "/search"}
+		if e.RequestID == id && !slices.Contains(r.Firewall.Exclusions, x) {
+			r.Firewall.Exclusions = append(r.Firewall.Exclusions, x)
+			rules = append(rules, strconv.Itoa(e.RuleID))
+		}
+	}
+	if err := db.SaveLBRoute(r); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reconcile(ctx, CauseReconcile); err != nil {
+		t.Fatal(err)
+	}
+	if a := send("block.example.com", "/search/x?"+sqli, page); a.status != http.StatusOK {
+		t.Fatalf("excluded under /search: %d %q", a.status, a.body)
+	}
+	if a := send("block.example.com", "/other?"+sqli, page); a.status != http.StatusForbidden {
+		t.Fatalf("outside /search: %d", a.status)
+	}
+	t.Logf("rules %s off under /search: 200 there, 403 under /other", strings.Join(rules, ", "))
 }

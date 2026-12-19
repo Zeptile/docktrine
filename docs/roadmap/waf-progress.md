@@ -282,11 +282,19 @@ Change one only with the reason in the notes.
     - Test: `TestWAFBlockAgainstDocker` (in `lb/test-gateway.sh`'s first phase) runs block, detect and off routes side by side on the real image. It restarts the gateway when done: the ring outlives each test's database, and `TestWAFEventsAgainstDocker` (cursor 0) failed on its leftover events.
     - Traps: a native API on 3993 with Vite 5178 was enough for the UI (dry runs don't need the gateway); seed `waf_events` with sqlite3. Port 3999 was taken by another session's API.
 
-- [ ] **7. Exclusions from an event.** <!-- step: parallel -->
+- [x] **7. Exclusions from an event.** <!-- step: parallel -->
   - From an event: allow this rule on this route, or on this path prefix.
     Shown as a config change before it applies, in the config history and
     audit log, and revertible.
   - Listed and removable on the route's page, the CLI and MCP.
+  - **Notes (step 7):**
+    - Built: `POST`/`DELETE /api/routes/{id}/firewall/exclusions` (`{rule, path}`, `?dry_run`) on `deploy.ExcludeFirewallRule`, which merges into the route's firewall and goes through `SetRouteFirewall` (same plan, config history, revert). Audit actions `route.firewall.exclude` / `route.firewall.include` with `rule`/`path` in the detail (labels in `web/src/lib/audit.ts`).
+    - Why endpoints rather than client-side PUT: no lost update of the rest of the firewall, a clear audit action, and simple MCP tools. Adding an existing exclusion is `action: none`; removing a missing one is a 400 (exact rule+path match).
+    - MCP: `add_firewall_exclusion`, `remove_firewall_exclusion` (listed via `get_route`). CLI: `docktrine waf exclude <route> <rule>[:/path] [--remove] [--dry-run]`, `docktrine waf exclusions <route>`; `waf set --exclude/--include` still works.
+    - UI: `firewall/ExclusionForm.svelte` (Check → Apply drawer). EventLog shows "Allow this rule…" when `manage` and the event's route is `settable` (not apps' routes, not rule 0); the prefix defaults to the event's path without its query (`exclusionPath`). RouteFirewall lists "Rules turned off" with Remove.
+    - Not done: apps' (generated) routes can't have exclusions (they follow the default); step 9 (routes in docktrine.yaml) is where they'd get them. No "exclude" from the `--by rule` grouped view.
+    - `TestWAFBlockAgainstDocker` now also turns off the rules that blocked a request under /search on the real image: 200 under /search, 403 elsewhere. A rule exclusion alone doesn't unblock a CRS attack: the other rules' anomaly score still blocks, so exclude every rule of that request.
+    - Traps: `lb/test-gateway.sh` uses fixed `lb-gw-*` names, so two sessions running it collide (network exists / containers removed by the other's cleanup). I ran a copy with `p=lb-s7` and `docktrine-lb:s7-*` tags. Port 3999 was taken; API on 3994. The worktree's Playwright browsers matched `~/prod/trip-advisor/node_modules/playwright` (1.65), not a fresh install.
 
 - [ ] **8. Alerts and the dashboard.** <!-- step: parallel -->
   - Alerts for a spike of blocks on a route, and for one client hitting

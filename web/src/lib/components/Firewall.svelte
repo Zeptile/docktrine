@@ -149,7 +149,7 @@
 
   <section aria-labelledby="fw-events-title">
     <h2 class="section-title mb-3" id="fw-events-title">Events</h2>
-    <EventLog {filter} {onfilter} {routes} />
+    <EventLog {filter} {onfilter} {routes} {manage} onchange={load} />
     {#if settings}
       <p class="text-[13px] text-muted-foreground mt-3">Kept {settings.firewall_events.days ?? 14} days, or the last {(settings.firewall_events.events ?? 100_000).toLocaleString()} events, whichever is fewer.</p>
     {/if}

@@ -243,6 +243,63 @@ func (h *Handler) SetRouteFirewall(c *fiber.Ctx) error {
 	return c.JSON(redactPlan(plan))
 }
 
+// AddFirewallExclusion godoc
+// @Summary Turn a firewall rule off on a route
+// @Description Turns a rule off on the route, everywhere or only under a
+// @Description path prefix, keeping the rest of its firewall: the fix for a
+// @Description false positive seen in an event (its rule_id and path). A
+// @Description load balancer config change, as PUT /routes/{id}/firewall.
+// @Tags routes
+// @Accept json
+// @Produce json
+// @Param id path int true "Route ID"
+// @Param dry_run query bool false "Only say what would change"
+// @Param exclusion body lb.FirewallExclusion true "The rule, and a path prefix or none"
+// @Success 200 {object} deploy.RoutePlan
+// @Router /routes/{id}/firewall/exclusions [post]
+func (h *Handler) AddFirewallExclusion(c *fiber.Ctx) error {
+	return h.changeExclusion(c, false)
+}
+
+// RemoveFirewallExclusion godoc
+// @Summary Turn a firewall rule back on on a route
+// @Description Removes one of the route's exclusions, the same rule and path
+// @Description (none for the whole route). A load balancer config change.
+// @Tags routes
+// @Accept json
+// @Produce json
+// @Param id path int true "Route ID"
+// @Param dry_run query bool false "Only say what would change"
+// @Param exclusion body lb.FirewallExclusion true "The exclusion to remove"
+// @Success 200 {object} deploy.RoutePlan
+// @Router /routes/{id}/firewall/exclusions [delete]
+func (h *Handler) RemoveFirewallExclusion(c *fiber.Ctx) error {
+	return h.changeExclusion(c, true)
+}
+
+func (h *Handler) changeExclusion(c *fiber.Ctx, remove bool) error {
+	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid route ID"})
+	}
+	var e lb.FirewallExclusion
+	dec := json.NewDecoder(strings.NewReader(string(c.Body())))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&e); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid exclusion: " + err.Error()})
+	}
+	middleware.AuditDetail(c, "rule", e.Rule)
+	if e.Path != "" {
+		middleware.AuditDetail(c, "path", e.Path)
+	}
+	plan, err := h.deployer.ExcludeFirewallRule(c.UserContext(), id, e, remove, c.QueryBool("dry_run"))
+	if err != nil {
+		return routeError(c, err)
+	}
+	h.auditRoute(c, plan)
+	return c.JSON(redactPlan(plan))
+}
+
 // DeleteRoute godoc
 // @Summary Delete a custom or imported route
 // @Tags routes

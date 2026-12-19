@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LBRoute } from "$lib/api";
-import { apiFilter, bytes, describe, effective, followsDefault, pageLink, parseBytes, readQuery, settable, writeQuery } from "./util.ts";
+import { apiFilter, bytes, describe, effective, exclusionPath, followsDefault, pageLink, parseBytes, readQuery, settable, writeQuery } from "./util.ts";
 
 const route = (o: Partial<LBRoute> = {}): LBRoute => ({
   id: 1, name: "r", kind: "http", hostnames: ["a.example.com"], match: {}, tls: "auto", options: {}, priority: 0, source: "custom", enabled: true, created_at: "", updated_at: "",
@@ -66,4 +66,10 @@ test("keeps the filters in the address", () => {
   assert.equal(writeQuery(readQuery("")), "");
   assert.equal(apiFilter({ window: "1h" }, new Date("2026-12-18T10:00:00Z")).since, "2026-12-18T09:00:00Z");
   assert.equal(apiFilter({ window: "" }).since, undefined);
+});
+
+test("an exclusion from an event starts at its path, without the query", () => {
+  assert.equal(exclusionPath("/search?q=1' or 1=1"), "/search");
+  assert.equal(exclusionPath("/a/b#x"), "/a/b");
+  assert.equal(exclusionPath("*"), "/");
 });

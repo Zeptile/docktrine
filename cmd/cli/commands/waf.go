@@ -67,6 +67,7 @@ type wafCounts struct {
 
 var (
 	wafJSON   bool
+	wafRemove bool
 	wafDryRun bool
 	wafEvents struct {
 		route, app, env, client, action string
@@ -100,7 +101,8 @@ docs/firewall.md.
   docktrine waf events --route shop/prod --since 1h
   docktrine waf events --by rule                  # counted by rule (or route, client)
   docktrine waf set nas.example.com --mode block --dry-run
-  docktrine waf set nas.example.com --exclude 942100:/search
+  docktrine waf exclude nas.example.com 942100:/search
+  docktrine waf exclusions nas.example.com        # the rules it turned off
   docktrine waf set nas.example.com --reset       # follow the default again
   docktrine waf set --mode detect --paranoia 2    # the default`,
 	Args: cobra.NoArgs,
@@ -145,7 +147,21 @@ balancer config change: --dry-run first, and docktrine lb history to undo.`}
 	sf.IntVar(&wafSet.keepEvents, "keep-events", 0, "Default only: keep at most this many events, 1000 to 10000000")
 	sf.BoolVar(&wafDryRun, "dry-run", false, "Only say what would change")
 
-	wafCmd.AddCommand(status, events, set)
+	exclusions := &cobra.Command{Use: "exclusions <route>", Short: "The rules a route has turned off", Args: cobra.ExactArgs(1), RunE: wafExclusionsCmd}
+
+	exclude := &cobra.Command{Use: "exclude <route> <rule>[:/path]", Short: "Turn a rule off on a route, or under a path prefix; --remove turns it back on", Args: cobra.ExactArgs(2), RunE: wafExcludeCmd,
+		Long: `Quiets a false positive: turns a rule off on the route (an ID or name),
+everywhere or only under a path prefix, keeping the rest of its firewall.
+Take the rule and path from the event (docktrine waf events). With
+--remove, the exclusion goes and the rule inspects those requests again.
+A load balancer config change: --dry-run first, docktrine lb history to undo.
+
+  docktrine waf exclude nas.example.com 942100:/search --dry-run
+  docktrine waf exclude nas.example.com 942100:/search --remove`}
+	exclude.Flags().BoolVar(&wafRemove, "remove", false, "Remove the exclusion instead")
+	exclude.Flags().BoolVar(&wafDryRun, "dry-run", false, "Only say what would change")
+
+	wafCmd.AddCommand(status, events, set, exclusions, exclude)
 	rootCmd.AddCommand(wafCmd)
 }
 
@@ -660,4 +676,62 @@ func wafSetDefault(cmd *cobra.Command) error {
 	}
 	fmt.Println("Routes that set their own keep it; docktrine waf shows each one's.")
 	return nil
+}
+
+func wafExclusionsCmd(cmd *cobra.Command, args []string) error {
+	r, err := findRoute(args[0])
+	if err != nil {
+		return err
+	}
+	var excl []lb.FirewallExclusion
+	if r.Firewall != nil {
+		excl = r.Firewall.Exclusions
+	}
+	if wafJSON {
+		if excl == nil {
+			excl = []lb.FirewallExclusion{}
+		}
+		return json.NewEncoder(os.Stdout).Encode(excl)
+	}
+	if len(excl) == 0 {
+		fmt.Printf("%s turns no rules off.\n", r.Name)
+		return nil
+	}
+	w := tabwriter.NewWriter(os.Stdout, 0, 4, 2, ' ', 0)
+	fmt.Fprintln(w, "RULE\tWHERE")
+	for _, e := range excl {
+		where := "the whole route"
+		if e.Path != "" {
+			where = "under " + e.Path
+		}
+		fmt.Fprintf(w, "%d\t%s\n", e.Rule, where)
+	}
+	return w.Flush()
+}
+
+func wafExcludeCmd(cmd *cobra.Command, args []string) error {
+	e, err := parseExclusion(args[1])
+	if err != nil {
+		return err
+	}
+	r, err := findRoute(args[0])
+	if err != nil {
+		return err
+	}
+	method := "POST"
+	if wafRemove {
+		method = "DELETE"
+	}
+	path := "/routes/" + strconv.FormatInt(r.ID, 10) + "/firewall/exclusions"
+	if wafDryRun {
+		path += "?dry_run=true"
+	}
+	var plan routePlan
+	if err := apiJSON(method, path, e, &plan); err != nil {
+		return err
+	}
+	if wafJSON {
+		routesJSON = true
+	}
+	return printRoutePlan(&plan)
 }
