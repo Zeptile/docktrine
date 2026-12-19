@@ -351,7 +351,7 @@ Change one only with the reason in the notes.
     - Trap: `lb/.dockerignore` keeps the harness, corpus, README and the Go files out of the image; a new file type in lb/patches needs a line there.
     - Trap: any change to lb/Dockerfile runs the Security workflow's image scan on the PR. milestone/waf lacked main's `apk upgrade` fix (b761289, busybox CVE-2026-124747), so it was cherry-picked here. Scanning locally can't confirm the fix: Alpine's aarch64 index still has busybox r9 (x86_64 has r13), so trust CI's amd64 scan.
 
-- [ ] **11. Patch updates without a release.** <!-- step: parallel -->
+- [x] **11. Patch updates without a release.** <!-- step: parallel -->
   - Merging a change to `lb/patches/` publishes a new set: a workflow
     builds it, runs the harness, signs it and attaches it to a
     `patches-<date>` GitHub release. The signing key is a repository
@@ -362,6 +362,16 @@ Change one only with the reason in the notes.
   - The Firewall page shows the set's version and what changed. A bad set
     is refused, never half-applied.
   - Document the flow in `docs/releasing.md`.
+  - **Notes (step 11):**
+    - **Signed sets:** `lb/patches/set.go` (format 1: `{format, version, patches:[{...Patch, rules}]}`; versions `YYYY-MM-DD[.N]`; ed25519 over the exact bytes of `patches.json`, `.sig` = base64), `keys.go` (trusted public keys), `cmd/patchset` (build/sign/verify/next-version/keygen). `.github/workflows/patches.yml` publishes `patches-<version>` releases with `--latest=false` (install.sh/self-update follow releases/latest).
+    - **Setup still needed (user):** the `patches` environment (main only) with secret `PATCHES_SIGNING_KEY`. The private key for the public key in `keys.go` is in this directory, `patches-signing-key.txt` (mode 600, base64 seed): `gh secret set PATCHES_SIGNING_KEY --env patches < patches-signing-key.txt`, then delete the file. Until then the workflow's publish job fails at "Sign it".
+    - **Gateway:** new Caddy app `docktrine_patches` (`lb/docktrine/patchset.go`) replaces the bundled set for every WAF in that config; the WAF key includes the set's hash; `inspection.set` replaced the global `loadedPatches` for event attribution. `/docktrine/state` now says `patch_sets: true` and `patch_set: <version|bundled>`. Patch rules are now limited to SecRule/SecAction/SecMarker (both in the handler and in `Set.Validate`).
+    - **Docktrine:** `lb_patch_sets` table (newest `applied` row = current; `refused` rows block retrying that version). `gateway.Manager.UpdatePatches` (patchsets.go): fetch newest via GitHub releases API → verify → `Apply(ctx, "patches:<v>")`; an `AdminError` marks it refused and re-pushes. Rendered (`lb.Settings.PatchSet`) only when the image reports `patch_sets` and some route renders a WAF, so firewall-off goldens are unchanged. Loop: 2 min after start, then every 6 h; `DOCKTRINE_PATCH_UPDATES=off`, `DOCKTRINE_PATCH_RELEASES=<url>`.
+    - **API/UI/CLI:** `GET /firewall/patch-set`, `POST /firewall/patch-set/check` (routes.manage, audit `lb.patches.check`; the background apply audits `lb.patches.apply` as system). Firewall page section `PatchSet.svelte`; `docktrine waf patches [--check]`. MCP: only list_firewall_patches' description changed; no MCP tool for the set or check.
+    - **Not done / for later:** installs get a new patch straight in the route's mode (waf.md's "detect first, block after a few days" promotion isn't built: step 14's). If Apply fails with an unreachable gateway the set stays `applied`; if the gateway later refuses it, nothing marks it refused (instance shows refused). A tampered DB row is ignored (bundled used, warning logged) but `GET /firewall/patch-set` still shows its version.
+    - **Trap:** GitHub's releases.atom (self-update notices) lists only the 10 newest releases, patch sets included: >10 sets after a Docktrine release would hide it (noted in docs/releasing.md).
+    - **Trap:** the shell has `DOCKTRINE_API_URL`/`DOCKTRINE_API_KEY` set to the real server; they override a CLI login file. Run the test CLI with `env -u DOCKTRINE_API_URL -u DOCKTRINE_API_KEY`.
+    - **Testing:** a native API can't reach a gateway (fixed admin socket path), so the UI was tested with rows written to `lb_patch_sets` (signed with the real key) and Check now showing "unsupported"; the real apply/refuse path is `TestPatchSetAgainstDocker` in lb/test-gateway.sh.
 
 - [ ] **12. Patch candidates.** <!-- step: parallel --> Deterministic: no model anywhere in
   Docktrine or its CI.
