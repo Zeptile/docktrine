@@ -349,6 +349,7 @@ Change one only with the reason in the notes.
     - Decision: bundled in the image as the checklist says; waf.md said "fetched and signed": updated it, signed updates stay for step 11 (they'd push patches in the config instead of reading the image's files).
     - Found: CRS 4.31's 920450 (restricted headers) already refuses `x-middleware-subrequest`, so a route with VP-0001 off still gets 403 in block (see TestAgainstCaddyFirewall).
     - Trap: `lb/.dockerignore` keeps the harness, corpus, README and the Go files out of the image; a new file type in lb/patches needs a line there.
+    - Trap: any change to lb/Dockerfile runs the Security workflow's image scan on the PR. milestone/waf lacked main's `apk upgrade` fix (b761289, busybox CVE-2026-124747), so it was cherry-picked here. Scanning locally can't confirm the fix: Alpine's aarch64 index still has busybox r9 (x86_64 has r13), so trust CI's amd64 scan.
 
 - [ ] **11. Patch updates without a release.** <!-- step: parallel -->
   - Merging a change to `lb/patches/` publishes a new set: a workflow
