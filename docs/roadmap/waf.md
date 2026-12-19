@@ -94,8 +94,11 @@ act on.
   the route's mode, and a route can turn a patch off (`patches_off`). Each
   patch names its CVEs, affected software and versions, and its sources
   (advisory, request templates, with licences); events name the patch and
-  CVE. Updates between releases (a versioned set Docktrine fetches and
-  checks the signature of, pushed in the config) are still to come.
+  CVE. Between releases, a merged change publishes a signed set (a
+  `patches-<date>` GitHub release); Docktrine fetches the newest, checks
+  its ed25519 signature against keys in its binary, and pushes it in the
+  config (the `docktrine_patches` app), where it replaces the image's set.
+  Flow and key handling in [releasing.md](../releasing.md#virtual-patch-sets).
 - **Writing patches.** Docktrine never runs an agent itself. It lists
   candidate CVEs from open data (CISA's Known Exploited Vulnerabilities,
   EPSS scores, OSV), with their exploit requests from open sources

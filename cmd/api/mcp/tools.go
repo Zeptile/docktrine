@@ -787,7 +787,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_firewall_patches", Title: "List the firewall's virtual patches",
-		Description: `The virtual patches bundled in the gateway's image: targeted rules for known, exploited CVEs (id like VP-0001, cves, title, affected software and versions, fixed versions, advisory). Every HTTP route with the firewall on runs them, following its mode (detect logs, block refuses with 403); their events in firewall_events name the patch and CVE in the message. A route turns one off with set_route_firewall's patches_off, when the app isn't the affected software and the patch catches its legitimate requests.`,
+		Description: `The virtual patches the gateway runs (bundled in its image, or a newer signed set Docktrine fetched between releases): targeted rules for known, exploited CVEs (id like VP-0001, cves, title, affected software and versions, fixed versions, advisory). Every HTTP route with the firewall on runs them, following its mode (detect logs, block refuses with 403); their events in firewall_events name the patch and CVE in the message. A route turns one off with set_route_firewall's patches_off, when the app isn't the affected software and the patch catches its legitimate requests.`,
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{},
 		Build: func(a *args) request {

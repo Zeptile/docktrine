@@ -35,7 +35,7 @@
   // What a field left blank on a route falls back to
   let inherited = $derived(route ? effective({ ...route, firewall: undefined }, def) : null);
 
-  // The bundled virtual patches, for a route to turn some off
+  // The virtual patches the gateway runs, for a route to turn some off
   let patches = $state<WAFPatch[]>([]);
   $effect(() => {
     if (open && route && !patches.length) api.firewall.patches().then((l) => (patches = l)).catch(() => {});

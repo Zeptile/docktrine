@@ -164,8 +164,13 @@ func (h *Handler) ListWAFCandidates(c *fiber.Ctx) error {
 		return c.JSON(out)
 	}
 
+	// The patches the gateway runs: a fetched set, or the bundled one
+	running := patches.List()
+	if s := patches.Current(); s != nil {
+		running = s.List()
+	}
 	covered := map[string]string{}
-	for _, p := range patches.List() {
+	for _, p := range running {
 		for _, cve := range p.CVEs {
 			covered[cve] = p.ID
 		}

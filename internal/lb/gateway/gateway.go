@@ -168,6 +168,11 @@ type Manager struct {
 	tiers bool
 	// Whether it has the firewall, as prepare last saw
 	waf bool
+	// Whether it takes a virtual patch set in the config, as prepare
+	// last saw
+	patchSets bool
+	// Virtual patch updates (patchsets.go)
+	patchUpdates patchUpdates
 	// The gateway's CPUs and memory, for the firewall's suggestion
 	resources resources
 	// What the gateway counted (traffic.go)
@@ -301,6 +306,12 @@ func (m *Manager) settings() (lb.Settings, error) {
 	s.TakenPorts = m.takenKeys()
 	s.StickyKey = m.stickyKey
 	s.Traffic, s.Tiers, s.WAF = m.countsTraffic, m.tiers, m.waf
+	if set, err := m.currentPatchSet(); err != nil {
+		// The image's set rather than one that isn't what was fetched
+		logger.Warn("Virtual patches: " + err.Error())
+	} else if m.patchSets {
+		s.PatchSet = set
+	}
 	if s.DNSTokenSet && m.decrypt != nil {
 		token, err := m.db.LBDNSToken()
 		if err != nil {

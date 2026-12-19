@@ -67,7 +67,9 @@ type wafCounts struct {
 }
 
 var (
-	wafJSON   bool
+	wafJSON bool
+	// waf patches: look for a newer set first
+	wafCheck  bool
 	wafRemove bool
 	wafDryRun bool
 	wafEvents struct {
@@ -165,7 +167,10 @@ A load balancer config change: --dry-run first, docktrine lb history to undo.
 	exclude.Flags().BoolVar(&wafRemove, "remove", false, "Remove the exclusion instead")
 	exclude.Flags().BoolVar(&wafDryRun, "dry-run", false, "Only say what would change")
 
-	patchList := &cobra.Command{Use: "patches", Short: "The virtual patches every route with the firewall on runs", Args: cobra.NoArgs, RunE: wafPatchesCmd}
+	patchList := &cobra.Command{Use: "patches", Short: "The virtual patches every route with the firewall on runs", Args: cobra.NoArgs, RunE: wafPatchesCmd,
+		Long: "The virtual patches every route with the firewall on runs: the set bundled in the gateway's image, or a newer\n" +
+			"signed set Docktrine fetched (it looks every 6 hours). --check looks for a newer one now and applies it."}
+	patchList.Flags().BoolVar(&wafCheck, "check", false, "Look for a newer signed set now, and apply it")
 	wafCmd.AddCommand(status, events, set, exclusions, exclude, patchList, wafCandidatesCmd())
 	rootCmd.AddCommand(wafCmd)
 }
@@ -755,8 +760,38 @@ func wafExcludeCmd(cmd *cobra.Command, args []string) error {
 	return printRoutePlan(&plan)
 }
 
-// wafPatchesCmd lists the bundled virtual patches.
+// wafPatchSet is GET /firewall/patch-set, as the CLI shows it.
+type wafPatchSet struct {
+	Version string `json:"version"`
+	Current *struct {
+		Previous  string    `json:"previous"`
+		FetchedAt time.Time `json:"fetched_at"`
+		Changes   struct {
+			Added   []string `json:"added"`
+			Removed []string `json:"removed"`
+			Changed []string `json:"changed"`
+		} `json:"changes"`
+	} `json:"current"`
+	Running   string `json:"running"`
+	Updates   bool   `json:"updates"`
+	LastCheck *struct {
+		Result string `json:"result"`
+		Newest string `json:"newest"`
+		Error  string `json:"error"`
+	} `json:"last_check"`
+}
+
+// wafPatchesCmd lists the virtual patches the gateway runs, under the set
+// they're from.
 func wafPatchesCmd(cmd *cobra.Command, args []string) error {
+	var set wafPatchSet
+	if wafCheck {
+		if err := apiJSON("POST", "/firewall/patch-set/check", nil, &set); err != nil {
+			return err
+		}
+	} else if err := apiJSON("GET", "/firewall/patch-set", nil, &set); err != nil {
+		return err
+	}
 	var list []struct {
 		ID       string   `json:"id"`
 		CVEs     []string `json:"cves"`
@@ -771,6 +806,7 @@ func wafPatchesCmd(cmd *cobra.Command, args []string) error {
 	if wafJSON {
 		return printJSON(list)
 	}
+	printPatchSet(&set, wafCheck)
 	for _, p := range list {
 		fmt.Printf("%s  %s  %s\n", p.ID, strings.Join(p.CVEs, ", "), p.Title)
 		if len(p.Fixed) > 0 {
@@ -779,4 +815,36 @@ func wafPatchesCmd(cmd *cobra.Command, args []string) error {
 		fmt.Printf("         %s\n", p.Advisory)
 	}
 	return nil
+}
+
+func printPatchSet(set *wafPatchSet, checked bool) {
+	if c := set.Current; c != nil {
+		fmt.Printf("Set %s, fetched %s (replaced %s)\n", set.Version, c.FetchedAt.Local().Format("2006-01-02 15:04"), c.Previous)
+		for _, x := range []struct {
+			what string
+			ids  []string
+		}{{"Added", c.Changes.Added}, {"Changed", c.Changes.Changed}, {"Removed", c.Changes.Removed}} {
+			if len(x.ids) > 0 {
+				fmt.Printf("  %s: %s\n", x.what, strings.Join(x.ids, ", "))
+			}
+		}
+	} else {
+		fmt.Println("Set bundled with the gateway's image")
+	}
+	if set.Running != "" && set.Running != set.Version {
+		fmt.Printf("The gateway still runs %s\n", set.Running)
+	}
+	if !set.Updates {
+		fmt.Println("Docktrine doesn't look for newer sets (DOCKTRINE_PATCH_UPDATES is off)")
+	} else if checked && set.LastCheck != nil {
+		line := "Checked: " + set.LastCheck.Result
+		if set.LastCheck.Newest != "" {
+			line += " (newest published: " + set.LastCheck.Newest + ")"
+		}
+		if set.LastCheck.Error != "" {
+			line += ": " + set.LastCheck.Error
+		}
+		fmt.Println(line)
+	}
+	fmt.Println()
 }

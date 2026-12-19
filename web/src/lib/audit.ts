@@ -71,6 +71,8 @@ const verbs: Record<string, string> = {
   "firewall.candidate.skip": "skipped the patch candidate",
   "firewall.candidate.unskip": "put back the patch candidate",
   "lb.settings": "changed the load balancer's settings",
+  "lb.patches.check": "looked for a newer virtual patch set",
+  "lb.patches.apply": "applied the virtual patch set",
   "lb.revert": "reverted the load balancer to config",
   "lb.resume": "put the load balancer back on its current routes",
   "lb.import": "imported routes from NPM",

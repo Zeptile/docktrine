@@ -85,7 +85,8 @@ var endpoints = []endpoint{
 	{"GET /api/permissions", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/roles", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/config", "", signedIn, "yes", "yes", "yes", ""},
-	{"GET /api/firewall/patches", "", signedIn, "yes", "yes", "yes", "the bundled virtual patches: public facts"},
+	{"GET /api/firewall/patches", "", signedIn, "yes", "yes", "yes", "the virtual patches the gateway runs: public facts"},
+	{"GET /api/firewall/patch-set", "", signedIn, "yes", "yes", "yes", "which public patch set runs, and what it changed"},
 	// One's own keys; keys.manage for everyone's
 	{"GET /api/keys/", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
 	{"POST /api/keys/", "", signedIn, "yes", "yes", "yes", ""},
@@ -219,6 +220,7 @@ var endpoints = []endpoint{
 	{"POST /api/lb/revert/:id", access.RoutesManage, guard, "no", "no", "no", "network.route for a route to the WireGuard network that's gone or changed"},
 	{"POST /api/lb/resume", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"PATCH /api/lb/settings", access.RoutesManage, guard, "no", "no", "no", "network.route for NPM's address there"},
+	{"POST /api/firewall/patch-set/check", access.RoutesManage, guard, "no", "no", "no", "applies a newer signed set: a config change"},
 	{"POST /api/lb/certificates", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/lb/certificates/:id", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/firewall/candidates/skips", access.RoutesManage, guard, "no", "no", "no", ""},

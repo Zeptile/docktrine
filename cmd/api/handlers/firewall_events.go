@@ -10,6 +10,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/lb/patches"
 	"github.com/gofiber/fiber/v2"
 )
@@ -273,11 +274,83 @@ func (h *Handler) CountWAFEvents(c *fiber.Ctx) error {
 
 // ListWAFPatches godoc
 // @Summary The virtual patches
-// @Description The virtual patches bundled in the gateway's image: every route with the firewall on runs them, following its mode, but those it turns off (firewall.patches_off). Not secret: anyone signed in may list them.
+// @Description The virtual patches the gateway runs: the newest set Docktrine fetched, or the one bundled in its image. Every route with the firewall on runs them, following its mode, but those it turns off (firewall.patches_off). Not secret: anyone signed in may list them.
 // @Tags firewall
 // @Produce json
 // @Success 200 {array} patches.Patch
 // @Router /firewall/patches [get]
 func (h *Handler) ListWAFPatches(c *fiber.Ctx) error {
+	if s := patches.Current(); s != nil {
+		return c.JSON(s.List())
+	}
 	return c.JSON(patches.List())
+}
+
+// PatchSetView is the virtual patch set Docktrine gives the gateway, and
+// the sets it fetched before.
+type PatchSetView struct {
+	// "bundled" for the image's own, or the published set's date
+	Version string `json:"version"`
+	// What it changed from the one before; null for the image's
+	Current *database.PatchSet `json:"current"`
+	// The version the gateway says it runs, when it has said
+	Running string `json:"running,omitempty"`
+	// Whether Docktrine looks for newer sets (DOCKTRINE_PATCH_UPDATES)
+	Updates bool `json:"updates"`
+	// The last look, since Docktrine started
+	LastCheck *gateway.PatchCheck `json:"last_check"`
+	// The sets fetched, newest first, refused ones too
+	History []database.PatchSet `json:"history"`
+}
+
+// GetPatchSet godoc
+// @Summary The virtual patch set
+// @Description Which set of virtual patches the gateway gets (the image's, or a newer one published between releases and checked against the key in Docktrine's binary), what it changed, and the sets fetched before. Anyone signed in may see it.
+// @Tags firewall
+// @Produce json
+// @Success 200 {object} PatchSetView
+// @Router /firewall/patch-set [get]
+func (h *Handler) GetPatchSet(c *fiber.Ctx) error {
+	v, err := h.patchSetView(c)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(v)
+}
+
+// CheckPatchSet godoc
+// @Summary Look for a newer virtual patch set
+// @Description Looks for the newest published set now, and applies it as a load balancer config change when it's newer and its signature is good. A set the gateway refuses is dropped whole. Docktrine also looks every 6 hours.
+// @Tags firewall
+// @Produce json
+// @Success 200 {object} PatchSetView
+// @Router /firewall/patch-set/check [post]
+func (h *Handler) CheckPatchSet(c *fiber.Ctx) error {
+	if h.lb == nil {
+		return c.Status(503).JSON(fiber.Map{"error": "no load balancer"})
+	}
+	h.lb.UpdatePatches(c.UserContext())
+	return h.GetPatchSet(c)
+}
+
+func (h *Handler) patchSetView(c *fiber.Ctx) (*PatchSetView, error) {
+	cur, err := h.db.CurrentPatchSet()
+	if err != nil {
+		return nil, err
+	}
+	history, err := h.db.ListPatchSets(20)
+	if err != nil {
+		return nil, err
+	}
+	v := &PatchSetView{Version: patches.BundledVersion, Current: cur, History: history}
+	if cur != nil {
+		v.Version = cur.Version
+		cur.SetJSON, cur.Signature = "", ""
+	}
+	if h.lb != nil {
+		v.Running = h.lb.PatchSetRunning(c.UserContext())
+		v.Updates = h.lb.PatchUpdatesOn()
+		v.LastCheck = h.lb.LastPatchCheck()
+	}
+	return v, nil
 }

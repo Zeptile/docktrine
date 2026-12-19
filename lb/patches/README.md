@@ -64,3 +64,11 @@ refuses as malformed can't be a test.
 The image picks up every `VP-*` directory; Docktrine's binary embeds the
 `patch.json` files to list them and check `patches_off`
 (`patches.go`).
+
+Merged into `main`, a change here is also published as a signed set
+between releases (`cmd/patchset`, the Patches workflow), which installs
+fetch and push in the gateway's config; see
+[releasing](../../docs/releasing.md#virtual-patch-sets). The handler
+refuses a set whose rules are anything but `SecRule`, `SecAction` and
+`SecMarker` (and comments), so a patch can't include files or change the
+engine.

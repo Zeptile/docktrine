@@ -237,6 +237,8 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	firewall.Get("/candidates", viewRoutes, handler.ListWAFCandidates)
 	firewall.Post("/candidates/skips", act("firewall.candidate.skip", ""), manageRoutes, handler.SkipWAFCandidate)
 	firewall.Delete("/candidates/skips/:cve", act("firewall.candidate.unskip", ""), manageRoutes, handler.UnskipWAFCandidate)
+	firewall.Get("/patch-set", handler.GetPatchSet)
+	firewall.Post("/patch-set/check", act("lb.patches.check", ""), manageRoutes, handler.CheckPatchSet)
 	// Each kind of alert is filtered by the permission it needs
 	api.Get("/alerts", handler.ListAlerts)
 	// The WireGuard network

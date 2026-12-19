@@ -118,7 +118,23 @@ or `patches_off` in [docktrine.yaml](manifest.md#the-firewall).
 | VP-0004 | CVE-2021-41773, CVE-2021-42013 | Apache httpd 2.4.49/2.4.50 path traversal (`.%2e/`) |
 | VP-0005 | CVE-2024-4577 | PHP-CGI on Windows argument injection (`?%ADd ...`) |
 
-How patches are written and tested: [lb/patches](../lb/patches/README.md).
+These are the patches the image was built with. New ones are published
+between releases: when a change to the patches is merged, a signed set is
+attached to a `patches-<date>` release on GitHub. Docktrine looks for the
+newest set every 6 hours, checks its signature against the key in its
+binary, and pushes it to the gateway as a load balancer config change
+(cause `patches:<date>` in `docktrine lb history`, and in the audit log).
+The **Virtual patches** section of the Firewall page shows the set the
+gateway gets, the patches it added, changed or removed, and when Docktrine
+last looked; **Check now**, or `docktrine waf patches --check`, looks right
+away. A set whose signature doesn't match is never used, and one the
+gateway refuses is dropped whole: the gateway keeps the set it ran. Without
+access to GitHub (or with `DOCKTRINE_PATCH_UPDATES=off`), the image's set
+stays until the next release. A set needs the gateway's image from the same
+release or newer.
+
+How patches are written and tested: [lb/patches](../lb/patches/README.md);
+how they're published: [releasing](releasing.md#virtual-patch-sets).
 
 ## Patch candidates
 
