@@ -201,6 +201,8 @@ Change one only with the reason in the notes.
       plan's `firewall`. Step 6: `SecArgumentsLimit` (rule 200005 on big
       JSON) is still not a setting. Trap: `lb_settings` rows made by
       `SetLBDNSToken`'s bare insert get the column default (off).
+      A new audit action needs its wording in `web/src/lib/audit.ts`, or the
+      web job's `audit.test.ts` fails (it did for `route.firewall`).
 
 - [ ] **3. Storing events.**
   - Docktrine polls each gateway's events, stores them in a `waf_events`
