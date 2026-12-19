@@ -23,7 +23,8 @@ func TestFirewallMigration(t *testing.T) {
 		t.Fatal(err)
 	}
 	// As a database from before it
-	for _, q := range []string{`ALTER TABLE lb_settings DROP COLUMN firewall`, `ALTER TABLE lb_routes DROP COLUMN firewall`} {
+	for _, q := range []string{`ALTER TABLE lb_settings DROP COLUMN firewall`, `ALTER TABLE lb_routes DROP COLUMN firewall`,
+		`ALTER TABLE lb_settings DROP COLUMN firewall_events`} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}
@@ -34,6 +35,9 @@ func TestFirewallMigration(t *testing.T) {
 	s, err := db.GetLBSettings()
 	if err != nil || !reflect.DeepEqual(s.Firewall, lb.Firewall{Mode: lb.FirewallOff}) {
 		t.Fatalf("upgraded install: %+v, %v", s.Firewall, err)
+	}
+	if s.FirewallEvents != (lb.EventRetention{Days: 14, Events: 100000}) {
+		t.Fatalf("upgraded retention: %+v", s.FirewallEvents)
 	}
 	got, err := db.GetLBRoute(r.ID)
 	if err != nil || got.Firewall != nil {

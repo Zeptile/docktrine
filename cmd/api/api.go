@@ -225,6 +225,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// Docktrine's own routes too, which SaveRoute refuses
 	routes.Put("/:id/firewall", act("route.firewall", "route"), manageRoutes, handler.SetRouteFirewall)
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)
+	// The firewall's events: those of the routes the caller sees
+	firewall := api.Group("/firewall")
+	firewall.Get("/events", handler.ListWAFEvents)
+	firewall.Get("/events/counts", handler.CountWAFEvents)
 	// Each kind of alert is filtered by the permission it needs
 	api.Get("/alerts", handler.ListAlerts)
 	// The WireGuard network

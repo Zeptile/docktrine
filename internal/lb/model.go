@@ -330,6 +330,8 @@ type Settings struct {
 	// Not stored: the body limit suggested for the gateway, from its CPUs
 	// and memory; only in the API's answers, when they're known
 	FirewallSuggestion *BodyLimitSuggestion `json:"firewall_suggestion,omitempty"`
+	// How long the firewall's events are kept in Docktrine's database
+	FirewallEvents EventRetention `json:"firewall_events"`
 
 	// Not stored: an ACME directory to use instead of ACMECA's, and a PEM
 	// file of roots to trust for it, as the docktrine-lb container sees it.
@@ -362,11 +364,12 @@ type Settings struct {
 // until the migration starts.
 func DefaultSettings() Settings {
 	return Settings{
-		Router:       RouterNPM,
-		ACMECA:       ACMEProduction,
-		UnknownHost:  UnknownHost404,
-		NoSNIDefault: NoSNIReject,
-		Firewall:     Firewall{Mode: FirewallDetect},
+		Router:         RouterNPM,
+		ACMECA:         ACMEProduction,
+		UnknownHost:    UnknownHost404,
+		NoSNIDefault:   NoSNIReject,
+		Firewall:       Firewall{Mode: FirewallDetect},
+		FirewallEvents: EventRetention{}.WithDefaults(),
 	}
 }
 
