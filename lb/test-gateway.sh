@@ -84,7 +84,7 @@ docker run --rm --network $net --user 0 \
 	-v "$bin":/bin-test:ro \
 	-e DOCKTRINE_LB_TEST_IMAGE="$image" -e DOCKTRINE_LB_TEST_IMAGE2="$image2" \
 	-e DOCKTRINE_LB_TEST_NETWORK=$net -e DOCKTRINE_LB_TEST_PREFIX=$p \
-	"$busybox" /bin-test/gateway.test -test.run 'TestAgainstDocker|TestSideBySideAgainstDocker|TestCertificatesAgainstDocker|TestWAFEventsAgainstDocker' -test.v ||
+	"$busybox" /bin-test/gateway.test -test.run 'TestAgainstDocker|TestSideBySideAgainstDocker|TestCertificatesAgainstDocker|TestWAFEventsAgainstDocker|TestWAFBlockAgainstDocker' -test.v ||
 	{ docker logs --tail 40 $p-lb >&2; exit 1; }
 fi
 

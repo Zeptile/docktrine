@@ -150,7 +150,10 @@ in `detect`; installs from before the firewall start `off`. Docktrine's own
 routes (its UI, API and registry) are `off` until you set theirs with
 `PUT /api/routes/{id}/firewall`, which takes only the firewall (`null` to
 follow the default) and works on any route but apps' routes, which follow
-the default. tcp and udp routes can't have one.
+the default. tcp and udp routes can't have one. When a change turns a
+route's mode to `block`, its plan has `block_preview`: the requests of the
+last 7 days block would have refused, and their rules (see
+[Moving to block](firewall.md#modes)).
 
 `GET /api/lb/settings` also suggests a body limit for the gateway
 (`firewall_suggestion`), from its CPUs and memory: inspecting text costs

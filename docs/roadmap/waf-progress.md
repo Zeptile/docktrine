@@ -267,13 +267,20 @@ Change one only with the reason in the notes.
 
 ### Block
 
-- [ ] **6. Block mode.**
+- [x] **6. Block mode.**
   - A blocked request gets a 403 with a short page (or JSON for
     `Accept: application/json`) that shows a request ID, matching the event.
   - Before switching a route to block: how many of its requests in the
     last 7 days would have been blocked, by rule, so you see what breaks.
   - Tests through the real gateway image: blocked, logged, and other
     routes unaffected.
+  - **Notes (step 6):**
+    - Gateway: `refuse()` in `lb/docktrine/waf.go` writes the 403/413 itself (no more `caddyhttp.Error`, so no Caddy error routes involved): HTML page, or JSON when Accept mentions json and not text/html; `X-Request-Id` header = Coraza's `tx.ID()` = the events' `request_id`.
+    - Preview: `RoutePlan.block_preview` (`deploy.BlockPreview`), filled in `firewallPlan` when a change turns a route's *effective* mode to block from something else, for SetRouteFirewall and SaveRoute alike. It counts stored `would_block` events of the last 7 days (`BlockPreviewDays`): total distinct requests, and by rule (a request is in each rule it matched). It can't see time spent `off`.
+    - Shown in the UI's Check (FirewallForm, `data-testid="block-preview"`, links to `#/firewall?route=N&action=would_block&window=7d`), in `routes`/`waf set --dry-run` (printRoutePlan) and described in MCP `set_route_firewall`.
+    - Not done: the global default switching to block has no preview (its preview is client-side; it could call `/firewall/events/counts?by=route&action=would_block` per route). `docs/docs.go` (swagger) wasn't regenerated: no `swag` here, and earlier WAF steps didn't either.
+    - Test: `TestWAFBlockAgainstDocker` (in `lb/test-gateway.sh`'s first phase) runs block, detect and off routes side by side on the real image. It restarts the gateway when done: the ring outlives each test's database, and `TestWAFEventsAgainstDocker` (cursor 0) failed on its leftover events.
+    - Traps: a native API on 3993 with Vite 5178 was enough for the UI (dry runs don't need the gateway); seed `waf_events` with sqlite3. Port 3999 was taken by another session's API.
 
 - [ ] **7. Exclusions from an event.** <!-- step: parallel -->
   - From an event: allow this rule on this route, or on this path prefix.
