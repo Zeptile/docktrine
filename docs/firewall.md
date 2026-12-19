@@ -28,7 +28,9 @@ routes (its UI, API and registry) are `off` whatever the default says:
 registry pushes and API bodies would trip the rules. You can turn them on
 like any other route.
 
-Apps' routes follow the default for now.
+Apps' routes follow the default unless their `docktrine.yaml` sets
+`http.firewall`, which each deploy applies: see
+[The firewall](manifest.md#the-firewall).
 
 ```sh
 docktrine waf                                    # the default, and each route's mode

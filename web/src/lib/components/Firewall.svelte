@@ -135,7 +135,7 @@
                     {#if manage && settable(r)}
                       <Button size="sm" variant="ghost" onclick={() => (editing = { route: r })} aria-label="Change the firewall of {r.name}"><Pencil /> Change</Button>
                     {:else if r.source === "generated"}
-                      <span class="text-[12px] text-muted-foreground" title="Apps' routes follow the default">from deploys</span>
+                      <span class="text-[12px] text-muted-foreground" title="Set in the app's docktrine.yaml (http.firewall), applied on deploy">from deploys</span>
                     {/if}
                   </td>
                 </tr>

@@ -901,6 +901,15 @@ export interface EnvironmentDetail {
   hostnames: string[];
   // Its load balancer routes are written but not loaded yet
   routes_pending?: boolean;
+  // Its HTTP route's firewall, when it has a route on the load balancer
+  firewall?: {
+    route_id: number;
+    // What the route runs: docktrine.yaml's http.firewall over the default
+    firewall: Firewall;
+    from: "docktrine.yaml" | "default";
+    // The gateway's image has no firewall yet
+    unused?: boolean;
+  };
   containers?: ContainerStatus[];
   containers_error?: string;
   // Whether it runs anything updates can be checked for

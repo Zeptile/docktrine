@@ -49,7 +49,7 @@ environments:
 | `hostnames` | Public hostnames. Requires `port`, or `expose` for compose apps. |
 | `port` | The port the app listens on inside the container. |
 | `publish` | Ports to open on the node, as `[address:]hostPort:containerPort[/udp]`, to reach the app without a hostname. See [Publishing ports](#publishing-ports). Not available for previews. |
-| `http` | Options of the hostnames' route on Docktrine's load balancer: `max_body`, `headers`, `allow`/`deny`, and with replicas `balance`, `sticky`, `retries`, `max_requests`. See [HTTP options](#http-options). |
+| `http` | Options of the hostnames' route on Docktrine's load balancer: `max_body`, `headers`, `allow`/`deny`, the [`firewall`](#the-firewall), and with replicas `balance`, `sticky`, `retries`, `max_requests`. See [HTTP options](#http-options). |
 | `routes` | TCP and UDP ports on the gateway that reach the app through the load balancer. See [TCP and UDP routes](#tcp-and-udp-routes). Not available for previews. |
 | `env` | Plain environment variables, committed with the repository. |
 | `secrets` | Names of secrets to inject as environment variables. Values live in Docktrine, never in the repository. |
@@ -89,6 +89,40 @@ hostnames:
 
 There are no path rules: the node's ingress routes by hostname only.
 `balance`, `sticky`, `retries` and `max_requests` are for [replicas](#replicas).
+
+## The firewall
+
+`http.firewall` sets the [web application firewall](firewall.md) on the
+route of the environment's hostnames. Each deploy applies it, as a load
+balancer config change (in `docktrine lb history`, and reverted with the
+deploy on a rollback). Without it the route follows the load balancer's
+default, and so does each field it leaves out.
+
+```yaml
+    hostnames: [shop.example.com, www.shop.example.com]
+    http:
+      firewall:
+        mode: block                  # off, detect (log only) or block
+        paranoia: 2                  # 1 (default) to 4: more rules, more false positives
+        body_limit: 256KB            # how much of a request body is inspected
+        over_limit: { uploads: pass, others: refuse }   # bodies past it
+        exclusions:                  # rules turned off for false positives
+          - rule: 942100             # everywhere on the route
+          - { rule: 932200, path: /api/search }   # only under this path
+```
+
+- It covers all the environment's hostnames: they share one route. Give a
+  hostname other settings by putting it in an environment of its own.
+- The environment's page shows what the route runs and where it comes
+  from; the [Firewall page](firewall.md#reading-events) shows its events.
+  Exclusions come from an event's rule ID there.
+- A deploy that turns `block` on writes to its log how many requests of
+  the last 7 days block mode would have refused, by rule. Try `detect`
+  first, then `block` once the log is quiet.
+- Apps' routes can't be changed with `docktrine waf set` or the Firewall
+  page: the next deploy would undo it. Change `docktrine.yaml` and deploy.
+- Preview environments take theirs from the `preview` environment, like
+  every other key.
 
 ## Replicas
 

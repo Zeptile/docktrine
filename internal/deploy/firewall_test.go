@@ -84,7 +84,7 @@ func TestSetRouteFirewall(t *testing.T) {
 	if err := d.db.SaveLBRoute(gen); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := d.SetRouteFirewall(ctx, gen.ID, block, true); err == nil || !strings.Contains(err.Error(), "global default") {
+	if _, err := d.SetRouteFirewall(ctx, gen.ID, block, true); err == nil || !strings.Contains(err.Error(), "docktrine.yaml") {
 		t.Errorf("generated: %v", err)
 	}
 	tcp := &lb.Route{Name: "pg", Kind: lb.KindTCP, ListenPort: 15432, Enabled: true,

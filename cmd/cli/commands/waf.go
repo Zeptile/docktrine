@@ -130,7 +130,7 @@ func init() {
 	set := &cobra.Command{Use: "set [route]", Short: "Change a route's firewall, or the default without a route", Args: cobra.MaximumNArgs(1), RunE: wafSetCmd,
 		Long: `Changes a route's firewall (an ID or name), or the default for routes that
 don't set their own when no route is given. Flags left out stay as they
-are. Apps' routes follow the default. Like any route change, it's a load
+are. Apps' routes take theirs from docktrine.yaml's http.firewall. Like any route change, it's a load
 balancer config change: --dry-run first, and docktrine lb history to undo.`}
 	sf := set.Flags()
 	sf.StringVar(&wafSet.mode, "mode", "", "off, detect or block; default follows the default (routes only)")
