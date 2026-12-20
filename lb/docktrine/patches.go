@@ -33,16 +33,22 @@ type Patch struct {
 
 	rules   string
 	ruleIDs []int
+	// A local patch in its first days: logged, never refused, whatever
+	// the route's mode
+	detect bool
 }
 
-// Rule IDs: patch VP-N has 3000000+100N to 3000000+100N+99.
+// Rule IDs: patch VP-N has 3000000+100N to 3000000+100N+99, and a local
+// patch LP-N (added on one install) 4000000+100N to +99.
 const (
-	patchRuleBase = 3000000
-	patchRuleSpan = 100
+	patchRuleBase      = 3000000
+	localPatchRuleBase = 4000000
+	patchRuleSpan      = 100
 )
 
 var (
 	patchID     = regexp.MustCompile(`^VP-(\d{4})$`)
+	localID     = regexp.MustCompile(`^LP-(\d{4})$`)
 	patchRuleID = regexp.MustCompile(`\bid:(\d+)`)
 	cveID       = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
 	// A rule's first line; what follows a backslash continues it
@@ -71,7 +77,7 @@ func newPatchSet(version string, list []*Patch) (*patchSet, error) {
 			}
 			set.byRule[id] = p
 		}
-		fmt.Fprintf(h, "%s\x00%q\x00%s\x00%s\x00", p.ID, p.CVEs, p.Title, p.rules)
+		fmt.Fprintf(h, "%s\x00%q\x00%s\x00%s\x00%v\x00", p.ID, p.CVEs, p.Title, p.rules, p.detect)
 	}
 	set.key = version + ":" + hex.EncodeToString(h.Sum(nil))[:16]
 	return set, nil
@@ -144,9 +150,13 @@ func loadPatch(dir string) (*Patch, error) {
 
 // check checks the patch and finds its rules' IDs.
 func (p *Patch) check() error {
+	base := patchRuleBase
 	m := patchID.FindStringSubmatch(p.ID)
 	if m == nil {
-		return fmt.Errorf("id %q isn't VP-<4 digits>", p.ID)
+		if m = localID.FindStringSubmatch(p.ID); m == nil {
+			return fmt.Errorf("id %q isn't VP-<4 digits> or LP-<4 digits>", p.ID)
+		}
+		base = localPatchRuleBase
 	}
 	if len(p.CVEs) == 0 || p.Title == "" {
 		return fmt.Errorf("cves and title are required")
@@ -173,7 +183,7 @@ func (p *Patch) check() error {
 	}
 	p.ruleIDs = nil
 	n, _ := strconv.Atoi(m[1])
-	lo := patchRuleBase + n*patchRuleSpan
+	lo := base + n*patchRuleSpan
 	for _, m := range patchRuleID.FindAllStringSubmatch(p.rules, -1) {
 		id, _ := strconv.Atoi(m[1])
 		if id < lo || id >= lo+patchRuleSpan {
@@ -201,6 +211,11 @@ func (s *patchSet) directives(off []string) string {
 			continue
 		}
 		fmt.Fprintf(&b, "# %s (%s): %s\n%s\n", p.ID, strings.Join(p.CVEs, ", "), p.Title, strings.TrimSpace(p.rules))
+		if p.detect {
+			// Its rules log, and pass: in block mode too
+			lo := p.ruleIDs[0] / patchRuleSpan * patchRuleSpan
+			fmt.Fprintf(&b, "SecRuleUpdateActionById %d-%d \"pass\"\n", lo, lo+patchRuleSpan-1)
+		}
 	}
 	return b.String()
 }

@@ -38,7 +38,9 @@ refuses as malformed can't be a test.
 
 - Rule IDs: patch `VP-N` has `3000000 + 100N` to `+99` (VP-0001: 3000100
   to 3000199). The handler refuses to load a patch with an ID outside its
-  range.
+  range. Local patches, added to one install with `docktrine waf patch
+  add` ([firewall.md](../../docs/firewall.md#local-patches)), are `LP-N`,
+  with `4000000 + 100N` to `+99`; they never go in this directory.
 - Each rule `deny,status:403,log`, with a `msg` saying what it caught
   (the handler adds `Virtual patch VP-N (CVE): ` in front) and
   `tag:'virtual-patch'`. In detect mode the deny is only logged.

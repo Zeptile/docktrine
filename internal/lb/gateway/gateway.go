@@ -171,6 +171,8 @@ type Manager struct {
 	// Whether it takes a virtual patch set in the config, as prepare
 	// last saw
 	patchSets bool
+	// Whether it takes local patches and tests patches
+	localPatches bool
 	// Virtual patch updates (patchsets.go)
 	patchUpdates patchUpdates
 	// The gateway's CPUs and memory, for the firewall's suggestion
@@ -311,6 +313,9 @@ func (m *Manager) settings() (lb.Settings, error) {
 		logger.Warn("Virtual patches: " + err.Error())
 	} else if m.patchSets {
 		s.PatchSet = set
+	}
+	if s.LocalPatches, err = m.renderedLocalPatches(); err != nil {
+		return s, err
 	}
 	if s.DNSTokenSet && m.decrypt != nil {
 		token, err := m.db.LBDNSToken()

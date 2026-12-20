@@ -364,6 +364,16 @@ type Settings struct {
 	// when its image takes one (docktrine_patches); nil keeps the image's.
 	// Rendered only when a route has the firewall on.
 	PatchSet *patches.Set `json:"-"`
+	// Not stored: this install's local patches that are on, when its image
+	// takes them. Rendered only when a route has the firewall on.
+	LocalPatches []LocalPatch `json:"-"`
+}
+
+// LocalPatch is a local patch as the gateway gets it.
+type LocalPatch struct {
+	patches.SetPatch
+	// In its first days: logged, never refused
+	Detect bool
 }
 
 // DefaultSettings are what a new install starts with: deploys stay on NPM

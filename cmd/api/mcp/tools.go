@@ -834,6 +834,76 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "list_local_patches", Title: "List this install's local patches",
+		Description: `Virtual patches added to this install only (LP-0001...), each with its whole file (patch.json's fields and rules), enabled, detect (still only logging) and detect_until, and the test it passed. next_id and next_rules are the ID and rule IDs to give a new one. The bundled and fetched patches are list_firewall_patches.`,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{},
+		Build: func(*args) request {
+			return request{method: "GET", path: "/api/firewall/local-patches"}
+		},
+	},
+	{
+		Name: "test_firewall_patch", Title: "Test a virtual patch on the gateway",
+		Description: `Run a virtual patch you wrote against the gateway's firewall handler, in block mode, nothing applied: its tests.caught must be refused (403, an event naming the patch), its tests.pass and the corpus of ordinary traffic (about 40 requests: browsers, forms, JSON APIs, uploads, frameworks' assets) let through. Checks the file first (fields, sources, rule IDs and directives). Returns counts and each failure with the problem and the events. Fix and test again until passed is true, then add_firewall_patch. ` + "`docktrine waf patch test FILE`" + ` is the same from the CLI.`,
+		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"patch": obj(`The patch file as one JSON object: {id: "LP-0001" (next_id from list_local_patches), cves: ["CVE-..."], title, software, versions: [affected ranges], fixed: [versions], sources: [{kind: advisory|request-template|rule, url: https://..., licence (templates and rules), note: what was taken from it}], tests: {caught: [requests the patch must refuse], pass: [look-alike ordinary requests it must let through]}, rules: SecLang text}. A request is {name, method, target (raw request target, encodings and all), headers: {}, body}. Rules: SecRule/SecAction/SecMarker only, IDs in the patch's range (LP-N: 4000000+100N to +99, next_rules in list_local_patches), each "phase:1 (URI, headers) or 2 (body),deny,status:403,log,msg:'...',tag:'virtual-patch'". Match the exploit's shape, not a word: it runs on every route.`),
+		},
+		Required: []string{"patch"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/firewall/local-patches/test",
+				body: map[string]any{"patch": a.object("patch", true)}}
+		},
+	},
+	{
+		Name: "add_firewall_patch", Title: "Add a local virtual patch",
+		Description: `Add a virtual patch to this install only. It is tested first (as test_firewall_patch) and refused unless the test passes (422 with the test). Every HTTP route with the firewall on runs it (unless in its patches_off); it only logs for detect_for (default 72h, 1h to 720h), then follows each route's mode. A load balancer config change (lb_history, lb_revert), audited. Use dry_run first: it tests the patch and lists the routes that will run it; then ask the user before running it for real. set_local_patch switches it off or removes it.`,
+		Permission:  access.RoutesManage,
+		Properties: map[string]any{
+			"patch":      obj(`The patch file as one JSON object: {id: "LP-0001" (next_id from list_local_patches), cves: ["CVE-..."], title, software, versions: [affected ranges], fixed: [versions], sources: [{kind: advisory|request-template|rule, url: https://..., licence (templates and rules), note: what was taken from it}], tests: {caught: [requests the patch must refuse], pass: [look-alike ordinary requests it must let through]}, rules: SecLang text}. A request is {name, method, target (raw request target, encodings and all), headers: {}, body}. Rules: SecRule/SecAction/SecMarker only, IDs in the patch's range (LP-N: 4000000+100N to +99, next_rules in list_local_patches), each "phase:1 (URI, headers) or 2 (body),deny,status:403,log,msg:'...',tag:'virtual-patch'". Match the exploit's shape, not a word: it runs on every route.`),
+			"detect_for": str("How long it only logs, as a Go duration: 72h (default), 1h to 720h"),
+			"dry_run":    flag("Only test it and say what would change"),
+		},
+		Required: []string{"patch"},
+		Build: func(a *args) request {
+			body := map[string]any{"patch": a.object("patch", true)}
+			if d := a.str("detect_for"); d != "" {
+				body["detect_for"] = d
+			}
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			return request{method: "POST", path: "/api/firewall/local-patches", query: q, body: body}
+		},
+	},
+	{
+		Name: "set_local_patch", Title: "Switch a local patch on or off, or remove it",
+		Description: `Switch one of this install's local patches (id from list_local_patches) on or off, or remove it. A load balancer config change (lb_history, lb_revert), audited. Use dry_run first; ask the user before running it for real.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":      str("The local patch, like LP-0001"),
+			"action":  map[string]any{"type": "string", "enum": []string{"on", "off", "remove"}, "description": "on, off or remove"},
+			"dry_run": flag("Only say what would change"),
+		},
+		Required: []string{"id", "action"},
+		Build: func(a *args) request {
+			path := "/api/firewall/local-patches/" + a.segment("id", true)
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			switch a.str("action") {
+			case "remove":
+				return request{method: "DELETE", path: path, query: q}
+			case "on", "off":
+				return request{method: "PATCH", path: path, query: q, body: map[string]bool{"enabled": a.str("action") == "on"}}
+			}
+			a.fail("action must be on, off or remove")
+			return request{}
+		},
+	},
+	{
 		Name: "set_route_firewall", Title: "Change a route's firewall",
 		Description: `Change the web application firewall of an HTTP route (id from list_routes; get_route shows its firewall now). firewall replaces the route's own settings: {mode: off|detect|block, paranoia: 1-4, body_limit: bytes inspected of a request body, over_limit: {uploads: pass|refuse, others: pass|refuse, upload_types: [media types]}, exclusions: [{rule: 942100, path: "/search"}], patches_off: ["VP-0001"] (virtual patches the route doesn't run; list_firewall_patches)}; fields left out follow the global default (lb settings' firewall), and {} follows it entirely. To change only the mode, send the route's current firewall back with the new mode, or its exclusions are lost. detect logs what matches (firewall_events, action would_block) and changes nothing; block refuses with 403, and bodies past body_limit that aren't uploads with 413. Quiet a false positive with add_firewall_exclusion (its rule, under the path it happens on) rather than lowering the mode. Works on custom, imported and Docktrine's own routes (off by default: registry pushes and API bodies trip the rules); not apps' routes (set http.firewall in their docktrine.yaml and deploy), nor tcp and udp routes. A load balancer config change like any route change (lb_history, lb_revert). Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real.`,
 		Permission:  access.RoutesManage, Idempotent: true,

@@ -166,6 +166,7 @@ func (a *Admin) Routes() []caddy.AdminRoute {
 		{Pattern: "/docktrine/upstreams/", Handler: caddy.AdminHandlerFunc(a.route)},
 		{Pattern: "/docktrine/state", Handler: caddy.AdminHandlerFunc(a.state)},
 		{Pattern: "/docktrine/waf/events", Handler: caddy.AdminHandlerFunc(a.wafEvents)},
+		{Pattern: "/docktrine/waf/patch-test", Handler: caddy.AdminHandlerFunc(a.patchTest)},
 	}
 }
 

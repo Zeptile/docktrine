@@ -41,6 +41,10 @@ type GatewayState struct {
 	// the image's own
 	PatchSets bool   `json:"patch_sets"`
 	PatchSet  string `json:"patch_set"`
+	// The image takes local patches and tests patches
+	// (POST /docktrine/waf/patch-test), and the config's local patches
+	LocalPatches  bool     `json:"local_patches"`
+	LocalPatchIDs []string `json:"local_patch_ids,omitempty"`
 }
 
 // RouteCounters are an HTTP route's, since Since.

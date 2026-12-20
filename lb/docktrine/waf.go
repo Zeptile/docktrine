@@ -65,6 +65,15 @@ type WAF struct {
 	uploads []string
 	// The virtual patches it runs: the config's set, or the image's
 	set *patchSet
+	// Where its events go: theEvents, but for a patch test's
+	sink *events
+}
+
+func (w *WAF) events() *events {
+	if w.sink != nil {
+		return w.sink
+	}
+	return theEvents
 }
 
 // Modes
@@ -382,7 +391,7 @@ func onMatch(mr types.MatchedRule) {
 		e.Severity = ""
 	}
 	if p := in.set.forRule(e.RuleID); p != nil {
-		e.Patch, e.CVE = p.ID, strings.Join(p.CVEs, ", ")
+		e.Patch, e.CVE, e.patchDetect = p.ID, strings.Join(p.CVEs, ", "), p.detect
 		e.Message = truncate("Virtual patch "+p.ID+" ("+e.CVE+"): "+mr.Message(), maxMessage)
 	}
 	if anomalyRule(e.RuleID) {
@@ -461,6 +470,10 @@ func (w *WAF) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhttp.
 			e := base
 			e.RuleID, e.Message, e.Severity, e.Variable, e.Value = m.RuleID, m.Message, m.Severity, m.Variable, m.Value
 			e.Patch, e.CVE = m.Patch, m.CVE
+			if m.patchDetect {
+				// A local patch in detect: what it would do in block
+				e.WouldBlock = true
+			}
 			events = append(events, e)
 		}
 		// Only the anomaly score matched: nothing else says why
@@ -470,7 +483,7 @@ func (w *WAF) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhttp.
 			e.RuleID, e.Message, e.Severity = m.RuleID, m.Message, m.Severity
 			events = append(events, e)
 		}
-		theEvents.add(events)
+		w.events().add(events)
 	}
 
 	if blocked {

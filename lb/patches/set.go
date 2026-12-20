@@ -53,7 +53,7 @@ type SetPatch struct {
 }
 
 var (
-	patchID    = regexp.MustCompile(`^VP-(\d{4})$`)
+	patchID    = regexp.MustCompile(`^(VP|LP)-(\d{4})$`)
 	cveID      = regexp.MustCompile(`^CVE-\d{4}-\d{4,}$`)
 	ruleID     = regexp.MustCompile(`\bid:(\d+)`)
 	setVersion = regexp.MustCompile(`^(\d{4}-\d{2}-\d{2})(?:\.([1-9]\d{0,3}))?$`)
@@ -61,12 +61,33 @@ var (
 	ruleStart = regexp.MustCompile(`^(?:SecRule|SecAction|SecMarker)\s`)
 )
 
-// Rule IDs: patch VP-N has 3000000+100N to 3000000+100N+99, as the
-// gateway's handler checks.
+// Rule IDs: patch VP-N has 3000000+100N to 3000000+100N+99, and a local
+// patch LP-N (local.go) 4000000+100N to +99, as the gateway's handler
+// checks.
 const (
-	ruleBase = 3000000
-	ruleSpan = 100
+	ruleBase      = 3000000
+	localRuleBase = 4000000
+	ruleSpan      = 100
 )
+
+// RuleRange is the first and last rule ID patch id may use; ok is false
+// when id isn't VP-<4 digits> or LP-<4 digits>.
+func RuleRange(id string) (first, last int, ok bool) {
+	m := patchID.FindStringSubmatch(id)
+	if m == nil {
+		return 0, 0, false
+	}
+	n, _ := strconv.Atoi(m[2])
+	base := ruleBase
+	if m[1] == "LP" {
+		base = localRuleBase
+	}
+	first = base + n*ruleSpan
+	return first, first + ruleSpan - 1, true
+}
+
+// IsLocal reports whether id is a local patch's (LP-0001).
+func IsLocal(id string) bool { return strings.HasPrefix(id, "LP-") }
 
 // Build reads every VP-* directory in fsys into a set of that version.
 func Build(fsys fs.FS, version string) (*Set, error) {
@@ -132,35 +153,17 @@ func (s *Set) Validate() error {
 	}
 	seen := map[int]string{}
 	for i, p := range s.Patches {
-		m := patchID.FindStringSubmatch(p.ID)
-		if m == nil {
+		if !patchID.MatchString(p.ID) || IsLocal(p.ID) {
 			return fmt.Errorf("patch %d: id %q isn't VP-<4 digits>", i, p.ID)
 		}
 		if i > 0 && s.Patches[i-1].ID >= p.ID {
 			return fmt.Errorf("%s: patches must be in order, each once", p.ID)
 		}
-		if len(p.CVEs) == 0 || p.Title == "" {
-			return fmt.Errorf("%s: cves and title are required", p.ID)
+		ids, err := checkPatch(p)
+		if err != nil {
+			return err
 		}
-		for _, c := range p.CVEs {
-			if !cveID.MatchString(c) {
-				return fmt.Errorf("%s: %q isn't a CVE ID", p.ID, c)
-			}
-		}
-		if err := checkRules(p.Rules); err != nil {
-			return fmt.Errorf("%s: %w", p.ID, err)
-		}
-		n, _ := strconv.Atoi(m[1])
-		lo := ruleBase + n*ruleSpan
-		ids := ruleID.FindAllStringSubmatch(p.Rules, -1)
-		if len(ids) == 0 {
-			return fmt.Errorf("%s: no rules", p.ID)
-		}
-		for _, m := range ids {
-			id, _ := strconv.Atoi(m[1])
-			if id < lo || id >= lo+ruleSpan {
-				return fmt.Errorf("%s: rule %d: its rules are %d to %d", p.ID, id, lo, lo+ruleSpan-1)
-			}
+		for _, id := range ids {
 			if other, ok := seen[id]; ok {
 				return fmt.Errorf("%s: rule %d is %s's too", p.ID, id, other)
 			}
@@ -168,6 +171,41 @@ func (s *Set) Validate() error {
 		}
 	}
 	return nil
+}
+
+// checkPatch checks one patch's identity and rules, and returns its rule IDs.
+func checkPatch(p SetPatch) ([]int, error) {
+	lo, hi, ok := RuleRange(p.ID)
+	if !ok {
+		return nil, fmt.Errorf("id %q isn't VP-<4 digits> or LP-<4 digits>", p.ID)
+	}
+	if len(p.CVEs) == 0 || p.Title == "" {
+		return nil, fmt.Errorf("%s: cves and title are required", p.ID)
+	}
+	for _, c := range p.CVEs {
+		if !cveID.MatchString(c) {
+			return nil, fmt.Errorf("%s: %q isn't a CVE ID", p.ID, c)
+		}
+	}
+	if err := checkRules(p.Rules); err != nil {
+		return nil, fmt.Errorf("%s: %w", p.ID, err)
+	}
+	m := ruleID.FindAllStringSubmatch(p.Rules, -1)
+	if len(m) == 0 {
+		return nil, fmt.Errorf("%s: no rules", p.ID)
+	}
+	var ids []int
+	for _, m := range m {
+		id, _ := strconv.Atoi(m[1])
+		if id < lo || id > hi {
+			return nil, fmt.Errorf("%s: rule %d: its rules are %d to %d", p.ID, id, lo, hi)
+		}
+		if slices.Contains(ids, id) {
+			return nil, fmt.Errorf("%s: rule %d is there twice", p.ID, id)
+		}
+		ids = append(ids, id)
+	}
+	return ids, nil
 }
 
 // checkRules lets through rules and comments only: a patch can't include
