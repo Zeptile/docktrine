@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/url"
 	"os"
@@ -192,8 +193,11 @@ type localPatchList struct {
 		Enabled     bool         `json:"enabled"`
 		Detect      bool         `json:"detect"`
 		DetectUntil time.Time    `json:"detect_until"`
-		AddedBy     string       `json:"added_by"`
-		AddedAt     time.Time    `json:"added_at"`
+		// promoted_at and test: lb/patches/promote reads them from --json
+		PromotedAt *time.Time      `json:"promoted_at,omitempty"`
+		Test       json.RawMessage `json:"test,omitempty"`
+		AddedBy    string          `json:"added_by"`
+		AddedAt    time.Time       `json:"added_at"`
 	} `json:"patches"`
 	NextID    string `json:"next_id"`
 	NextRules string `json:"next_rules"`

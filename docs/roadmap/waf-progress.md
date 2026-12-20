@@ -514,7 +514,7 @@ Change one only with the reason in the notes.
 
 ### Done
 
-- [ ] **18. Wrap-up.**
+- [x] **18. Wrap-up.**
   - Run the whole thing against the real gateway image: detect, block,
     an exclusion, a patch written with Claude Code through MCP and added,
     promoted to the official set and received by a second install, a scan
@@ -523,3 +523,10 @@ Change one only with the reason in the notes.
   - Mark the milestone shipped in `docs/roadmap.md`, `waf.md`, the README
     and the roadmap graphic (`docs/assets/graphics.py`).
   - New screenshots for `docs/firewall.md`.
+  - **Notes (step 18):**
+    - How it ran: the real images (`docktrine` built from the Dockerfile, `docktrine-lb` from lb/), Docktrine in a container as the installer's compose runs it, `DOCKTRINE_LB_NETWORK=<bridge>` so the gateway doesn't take ports 80/443, requests sent to the gateway's IP with `--tls none` routes. Install A, then install B on the same Docker after removing A's `docktrine-lb` container and volumes (fixed names: two installs can't share one Docker). Sets from a busybox mirror of GitHub's releases JSON (`DOCKTRINE_PATCH_RELEASES`), signed with a throwaway key added to keys.go only for that image build (reverted). MCP called as JSON-RPC over `/mcp` with curl.
+    - Bug fixed: `waf patch list --json` (promote's documented input) dropped `test` and `promoted_at`, so `lb/patches/promote` always said "no passed test". Test in cmd/cli/commands/waf_patch_test.go.
+    - Faked for time: LP-0001's `added_at`/`detect_until` backdated in A's SQLite (8 days) so promotion and `promote`'s 7-day check could run; VP-0006 wasn't committed.
+    - Playbook result: CVE-2023-32315 (Openfire) skipped: Go's HTTP server answers 400 to `%u002e`, and VP-0004 already blocks every `%2e` dot segment. `waf patch test` builds a WAF with CRS + the patch only, so it can't tell a patch is redundant with the running set: a later check could. CVE-2023-27350 (PaperCut, `ARGS:service` SetupCompleted) passed first time.
+    - Traps: a removed local patch's ID is given again (`next_id` went back to LP-0001). `DOCKTRINE_REGISTRY_HOST` makes the registry's token realm https, so a plain-http test install must leave it empty (pre-existing). The images loop and promotions tick every 5 min: findings show a deploy's images only after that.
+    - Screenshots: Playwright signed in as a real user (no API-key banner), 1280×860 at 2×: `firewall`, `firewall-events`, `vulnerabilities` in docs/assets/screenshots.

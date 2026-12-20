@@ -9,6 +9,11 @@ URL, headers and body of a request. Responses aren't inspected. On top of
 the rule set, [virtual patches](#virtual-patches) catch the exploits of
 known CVEs.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-dark.png">
+  <img src="assets/screenshots/firewall-light.png" alt="The Firewall page: the default mode, each route with its mode, settings and events of the last day, and the signed set of virtual patches the install fetched">
+</picture>
+
 It runs on HTTP [routes](routes.md): apps', custom and imported ones. TCP
 and UDP routes have nothing to inspect (TLS goes through to the backend), and
 neither do redirects.
@@ -275,6 +280,11 @@ back. The playbook (it's in the Docktrine skill too):
 
 ## Reading events
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-events-dark.png">
+  <img src="assets/screenshots/firewall-events-light.png" alt="Events on the Firewall page: a request a local patch and the official patch promoted from it would both block, and requests the Core Rule Set and a virtual patch blocked, each with what matched and a link to allow the rule">
+</picture>
+
 Docktrine reads what the firewall matched from the gateway every 10 seconds
 and keeps it for 14 days or 100,000 events, whichever is fewer
 (`docktrine waf set --keep-days 30 --keep-events 500000`). Each event has
@@ -359,6 +369,11 @@ docktrine waf findings shop production --exploited --json
 ```
 
 MCP's `list_findings` is the same.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/vulnerabilities-dark.png">
+  <img src="assets/screenshots/vulnerabilities-light.png" alt="An environment's Vulnerabilities tab: its deploy hold on, the critical zlib CVE it would refuse with its fix and a link to accept the risk, and the scanned image's findings">
+</picture>
 
 ### Deploy holds
 
