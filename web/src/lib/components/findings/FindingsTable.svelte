@@ -26,6 +26,7 @@
             <span class="font-semibold text-[11px] tracking-wide {sevClass[f.severity] ?? ''}">{f.severity}</span>
             {#if f.url}<a href={f.url} target="_blank" rel="noopener noreferrer" class="text-link hover:underline font-mono ml-1">{f.vuln_id}</a>{:else}<span class="font-mono ml-1">{f.vuln_id}</span>{/if}
             {#if f.title}<span class="block text-[12px] text-muted-foreground max-w-xs truncate" title={f.title}>{f.title}</span>{/if}
+            {#if f.accepted}<span class="block text-[12px] text-warning" title="Accepted by {f.accepted.accepted_by}: {f.accepted.reason}" data-testid="finding-accepted">Risk accepted until {new Date(f.accepted.expires_at).toLocaleDateString()}</span>{/if}
           </td>
           {#if showEnv}
             <td class="px-3 py-2 whitespace-nowrap"><a class="text-link hover:underline" href="#/apps/{encodeURIComponent(f.app ?? '')}/{encodeURIComponent(f.env ?? '')}/vulnerabilities">{f.app}/{f.env}</a></td>

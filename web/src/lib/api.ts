@@ -285,6 +285,30 @@ export interface Finding {
   services?: string[];
   images: string[];
   patch?: string;
+  // The environment's acceptance of its risk, while active
+  accepted?: RiskAcceptance;
+}
+
+// Deploy holds: an environment that refuses images with a critical or
+// exploited vulnerability with a fix, unless its risk is accepted
+export interface RiskAcceptance {
+  id: number;
+  vuln_id: string;
+  reason: string;
+  accepted_by: string;
+  accepted_at: string;
+  expires_at: string;
+  revoked_by?: string;
+  revoked_at?: string;
+}
+
+export interface DeployHold {
+  enabled: boolean;
+  changed_by?: string;
+  changed_at?: string;
+  scanning: boolean;
+  acceptances: RiskAcceptance[];
+  history?: RiskAcceptance[];
 }
 
 export interface FindingsHead {
@@ -309,6 +333,7 @@ export interface EnvFindings extends FindingsHead {
   counts: FindingCounts;
   findings: Finding[];
   more: number;
+  hold: DeployHold;
 }
 
 export interface FindingsOverview extends FindingsHead {
@@ -1943,6 +1968,14 @@ export const api = {
 
     findings: (app: string, env: string, f: FindingFilter = {}): Promise<EnvFindings> =>
       request(`/apps/${enc(app)}/${enc(env)}/findings?${findingQuery(f)}`),
+    hold: (app: string, env: string, history = false): Promise<DeployHold> =>
+      request(`/apps/${enc(app)}/${enc(env)}/hold${history ? "?history=true" : ""}`),
+    setHold: (app: string, env: string, enabled: boolean): Promise<DeployHold> =>
+      request(`/apps/${enc(app)}/${enc(env)}/hold`, { method: "PUT", body: JSON.stringify({ enabled }) }),
+    acceptRisk: (app: string, env: string, body: { vuln_ids: string[]; reason: string; until?: string; for?: string }): Promise<RiskAcceptance[]> =>
+      request(`/apps/${enc(app)}/${enc(env)}/hold/accept`, { method: "POST", body: JSON.stringify(body) }),
+    revokeRisk: (app: string, env: string, vuln: string): Promise<void> =>
+      request(`/apps/${enc(app)}/${enc(env)}/hold/accept/${enc(vuln)}`, { method: "DELETE" }),
 
     rollback: (
       app: string,

@@ -140,7 +140,11 @@ requests, and some don't come over HTTP. So the guard has two halves:
    registry (an SBOM and a CVE database, as Trivy or Grype do) and
    showing affected environments, with the fixed version when there is
    one. An app with a critical CVE gets an alert, and can be held from
-   deploying until it is patched or the risk is accepted.
+   deploying until it is patched or the risk is accepted. Step 17 settled
+   what a hold refuses: the alert's findings (critical or exploited, with
+   a fix), checked on the node after the pull. Criticals with no fix
+   aren't held, since only accepting would get past them; and a virtual
+   patch doesn't lift a hold by itself, since it may run in detect.
 
 ## Phases
 

@@ -282,6 +282,12 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	apps.Delete("/:app/:env", act("env.destroy", "env"), onEnv(access.AppsDestroy), handler.DestroyEnvironment)
 	apps.Get("/:app/:env/logs", onEnv(access.AppsView), handler.GetAppLogs)
 	apps.Get("/:app/:env/findings", onEnv(access.AppsView), handler.GetEnvironmentFindings)
+	// Deploy holds: accepting a risk takes the same permission as the
+	// deploy it lets through; who, why and until when are audited
+	apps.Get("/:app/:env/hold", onEnv(access.AppsView), handler.GetDeployHold)
+	apps.Put("/:app/:env/hold", act("env.hold", "env"), onEnv(access.AppsDeploy), handler.SetDeployHold)
+	apps.Post("/:app/:env/hold/accept", act("env.risk_accept", "env"), onEnv(access.AppsDeploy), handler.AcceptRisk)
+	apps.Delete("/:app/:env/hold/accept/:vuln", act("env.risk_revoke", "env"), onEnv(access.AppsDeploy), handler.RevokeRisk)
 	apps.Post("/:app/:env/rollback", act("env.rollback", "env"), onEnv(access.AppsDeploy), handler.RollbackEnvironment)
 	apps.Post("/:app/:env/scale", act("env.scale", "env"), onEnv(access.AppsDeploy), handler.ScaleEnvironment)
 	// Checking reaches registries and forges, so it takes the same

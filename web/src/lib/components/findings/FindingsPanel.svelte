@@ -7,11 +7,14 @@
   import Alert from "../ui/Alert.svelte";
   import Loading from "../ui/Loading.svelte";
   import FindingsTable from "./FindingsTable.svelte";
+  import HoldPanel from "./HoldPanel.svelte";
   import { countsLine, feedsLine } from "./util";
 
-  let { app, env }: { app: string; env: string } = $props();
+  let { app, env, server }: { app: string; env: string; server?: string } = $props();
 
   let data = $state<EnvFindings | null>(null);
+  // What the deploy hold is about, whatever the filter shows
+  let alerting = $state<EnvFindings | null>(null);
   let error = $state<string | null>(null);
   let show = $state<"all" | "exploited" | "fixable" | "high">("all");
   let limit = $state(50);
@@ -22,7 +25,10 @@
     if (show === "fixable") f.fixable = true;
     if (show === "high") f.severity = "HIGH";
     try {
-      data = await api.apps.findings(app, env, f);
+      [data, alerting] = await Promise.all([
+        api.apps.findings(app, env, f),
+        api.apps.findings(app, env, { alerting: true, limit: 0 }),
+      ]);
       error = null;
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't load the findings";
@@ -44,6 +50,8 @@
 {:else if !data.scanning}
   <p class="text-sm text-muted-foreground">Image scanning is off on this install, so there are no findings.</p>
 {:else}
+  <HoldPanel {app} {env} {server} hold={data.hold} alerting={alerting?.findings ?? []} onchange={load} />
+
   <section class="mb-8" aria-labelledby="vuln-images-title">
     <h2 class="section-title mb-3" id="vuln-images-title">Images</h2>
     {#if !data.images.length}

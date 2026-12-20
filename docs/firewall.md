@@ -360,6 +360,44 @@ docktrine waf findings shop production --exploited --json
 
 MCP's `list_findings` is the same.
 
+### Deploy holds
+
+An environment can refuse to deploy what the alert is about. With its
+**deploy hold** on (off by default), a deploy, rollback or update whose
+images have a critical or exploited vulnerability with a fix fails once
+the images are pulled, before any container changes: what ran keeps
+running. The failed deployment says which CVEs, in which services, their
+fixed versions, and how to go on:
+
+- **fix it**: deploy images updated to the fixed versions;
+- or **accept the risk** of each CVE in that environment, with a reason and
+  an end (a year at most). The hold lets it through until then, and the
+  deploy's log names who accepted it and why. Accepting, withdrawing, and
+  turning the hold on or off are in the audit log, with the reason and the
+  date.
+
+A virtual patch that covers a CVE doesn't lift the hold by itself: say so
+in the reason. Images that aren't in Docktrine's registry aren't scanned,
+so they pass, as do images whose scan failed; the deploy's log says so. A
+deploy waits up to 5 minutes for the scan of an image pushed just before
+it. Replacing a lost replica and rolling back a failed rolling deploy
+aren't held. The hold is set on an environment that exists: turn it on
+after its first deploy.
+
+Turn it on and accept risks on the environment's **Vulnerabilities** tab,
+or:
+
+```sh
+docktrine waf hold shop production on
+docktrine waf accept shop production CVE-2022-37434 --reason "inflate not reachable; fix in 2.3" --for 14d
+docktrine waf hold shop production --history   # accepted risks, also expired and withdrawn ones
+docktrine waf accept shop production CVE-2022-37434 --revoke
+```
+
+Seeing the hold takes `apps.view`; changing it or accepting a risk takes
+`apps.deploy` on the environment, as the deploy it lets through. MCP:
+`deploy_hold`, `set_deploy_hold`, `accept_risk`.
+
 ## False positives
 
 The Core Rule Set is generic, so some ordinary requests match: a search box

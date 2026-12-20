@@ -850,6 +850,70 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "deploy_hold", Title: "See an environment's deploy hold",
+		Description: `An environment's deploy hold, off by default: when on, a deploy (or rollback) whose images have a critical or exploited vulnerability with a fix (what list_findings calls alerting) fails before any container changes, unless the risk of each such CVE is accepted (accept_risk). The failed deployment's error lists the CVEs, their fixed versions and how to accept them. Images not in Docktrine's registry aren't scanned, so they pass; a deploy waits up to 5 minutes for the scan of an image pushed just before. Returns enabled, changed_by, changed_at, scanning (false: nothing can be checked) and the active acceptances (vuln_id, reason, accepted_by, expires_at); history adds the expired and revoked ones of the last 90 days. set_deploy_hold turns it on or off.`,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"app":     str("The app"),
+			"env":     str("The environment"),
+			"history": flag("Also expired and revoked acceptances of the last 90 days"),
+		},
+		Required: []string{"app", "env"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("history") {
+				q.Set("history", "true")
+			}
+			return request{method: "GET", path: a.env() + "/hold", query: q}
+		},
+	},
+	{
+		Name: "set_deploy_hold", Title: "Turn an environment's deploy hold on or off",
+		Description: `Turn an environment's deploy hold (deploy_hold) on or off. On: deploys of images with a critical or exploited vulnerability with a fix fail until fixed or accepted (accept_risk). Audited. Ask the user before turning it off.`,
+		Permission:  access.AppsDeploy, Idempotent: true,
+		Properties: map[string]any{
+			"app":     str("The app"),
+			"env":     str("The environment"),
+			"enabled": flag("true to turn it on, false to turn it off"),
+		},
+		Required: []string{"app", "env", "enabled"},
+		Build: func(a *args) request {
+			return request{method: "PUT", path: a.env() + "/hold", body: map[string]any{"enabled": a.boolean("enabled")}}
+		},
+	},
+	{
+		Name: "accept_risk", Title: "Accept a CVE's risk for a deploy hold, or withdraw it",
+		Description: `Lets an environment's deploy hold (deploy_hold) through images with these vulnerabilities until the acceptance expires; then the hold refuses them again. Needs a reason (why it is safe enough: not reachable, covered by a virtual patch, fix on the way...) and until (a date, YYYY-MM-DD, or RFC 3339) or for (such as 30d), a year at most. Who, why and until when go in the audit log. Accepting a CVE again replaces its active acceptance. With revoke: withdraw the acceptance of the one CVE in vuln_ids. This is the user's decision about risk: never accept on your own, ask the user and use their reason. Fixing is better: deploy with images updated to the fixed versions.`,
+		Permission:  access.AppsDeploy,
+		Properties: map[string]any{
+			"app":      str("The app"),
+			"env":      str("The environment"),
+			"vuln_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "CVE IDs, like CVE-2021-44228"},
+			"reason":   str("Why the risk is accepted"),
+			"until":    str("Until this date (YYYY-MM-DD, the end of that day in UTC) or RFC 3339 time"),
+			"for":      str("Or for this long, such as 30d or 12h"),
+			"revoke":   flag("Withdraw the acceptance of the CVE instead"),
+		},
+		Required: []string{"app", "env", "vuln_ids"},
+		Build: func(a *args) request {
+			ids, _ := a.m["vuln_ids"].([]any)
+			if len(ids) == 0 {
+				a.fail("vuln_ids must list at least one CVE")
+				return request{}
+			}
+			if a.boolean("revoke") {
+				id, _ := ids[0].(string)
+				if len(ids) != 1 || id == "" {
+					a.fail("revoke takes exactly one CVE in vuln_ids")
+					return request{}
+				}
+				return request{method: "DELETE", path: a.env() + "/hold/accept/" + url.PathEscape(id)}
+			}
+			return request{method: "POST", path: a.env() + "/hold/accept", body: map[string]any{
+				"vuln_ids": ids, "reason": a.str("reason"), "until": a.str("until"), "for": a.str("for")}}
+		},
+	},
+	{
 		Name: "skip_patch_candidate", Title: "Skip a virtual patch candidate",
 		Description: `Leave a CVE out of list_patch_candidates, with the reason (no such software here, its exploit looks like ordinary requests, ...), for everyone on this install; unskip: true puts it back. Not a load balancer change. Ask the user before skipping.`,
 		Permission:  access.RoutesManage, Idempotent: true,

@@ -49,6 +49,9 @@ type Config struct {
 	DNS *dnscheck.Checker `json:"-"`
 	// The built-in registry; nil when it's turned off
 	Builtin *registry.Builtin `json:"-"`
+	// Images pushed to the built-in registry are scanned (internal/imagescan):
+	// deploy holds wait for a pushed image's scan
+	ImageScanning bool `json:"-"`
 }
 
 // ConfigFromEnv reads the deployer settings from DOCKTRINE_* variables.
@@ -353,7 +356,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess}
+	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, holdEnv: env.ID}
 	log.Printf("Deploying %s/%s to %s", spec.App, spec.Environment, server.Name)
 
 	// Hostnames first: a route the load balancer refuses fails the deploy
@@ -431,6 +434,9 @@ type target struct {
 	hostAccess bool
 	// Ports published for tcp and udp routes, on the node's private address
 	appPorts []appPort
+	// The environment whose deploy hold applies (holds.go); 0 for none, as
+	// for replacing a lost replica or rolling back a failed deploy
+	holdEnv int64
 }
 
 // backupPolicy is when this deploy backs up first.

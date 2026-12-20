@@ -176,6 +176,7 @@ func (db *DB) createTables() error {
 		patchRolloutsTable,
 		imageScanTables,
 		envFindingTables,
+		deployHoldTables,
 		networkTables,
 		replicasTable,
 	}

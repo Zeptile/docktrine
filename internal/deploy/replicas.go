@@ -375,7 +375,7 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	var done []Placed
 	for _, p := range order {
 		t := target{server: run.servers[p.Server], spec: spec, deploymentID: dep.ID, env: vars,
-			skipBackup: true, adoption: env.Adoption, hostAccess: opts.hostAccess, appPorts: run.ports[p.Server]}
+			skipBackup: true, adoption: env.Adoption, hostAccess: opts.hostAccess, appPorts: run.ports[p.Server], holdEnv: env.ID}
 		err := run.replica(ctx, p, t)
 		if err != nil && p.Extra {
 			// Extra capacity: the keeper tries it again
