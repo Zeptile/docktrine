@@ -60,6 +60,10 @@ type Store struct {
 	UploadExpiry time.Duration
 
 	now func() time.Time
+
+	// Called after a manifest is stored, with its repository and digest;
+	// the image scanner sets it to scan pushes at once. It must not block.
+	OnPush func(repo, digest string)
 }
 
 type upload struct {
@@ -517,6 +521,9 @@ func (s *Store) PutManifest(repo, reference, contentType string, body []byte, by
 	}
 	if err := s.db.PutRegistryManifest(m, refs, tag); err != nil {
 		return "", err
+	}
+	if s.OnPush != nil {
+		s.OnPush(repo, d.String())
 	}
 	return d.String(), nil
 }

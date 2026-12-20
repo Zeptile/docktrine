@@ -456,11 +456,20 @@ Change one only with the reason in the notes.
   - CI: the harness on every change to `lb/patches/`, and the publish
     workflow from step 11 on merge.
 
-- [ ] **15. Image scanning.** <!-- step: parallel -->
+- [x] **15. Image scanning.** <!-- step: parallel -->
   - Scan images in Docktrine's registry with Trivy (pinned, run as a
     container on the gateway) on push and daily, with its database
     updated daily. Findings stored per image digest.
   - Measure time, CPU and disk on a small gateway; write them in the notes.
+  - **Notes (step 15):**
+    - New `internal/imagescan` (Scanner, dockerRunner) + `internal/database/image_scans.go` (tables `image_scans` per digest with gzipped CycloneDX SBOM and severity counts, `image_findings` rows, `image_scanner` one row for Trivy's DB state). `registry.Store.WriteOCILayout` and `Store.OnPush` hook; wired in cmd/api/main.go only when the built-in registry is on. No API/CLI/MCP/UI yet: step 16 reads `db.GetImageScan` / `db.ListImageFindings` and joins `image_findings.vuln_id` to KEV/EPSS.
+    - How it runs: container `docktrine-trivy` (pinned `aquasec/trivy:0.77.0@sha256:6c905f…`, same as security.yml) on the gateway's Docker (`DOCKTRINE_LB_DOCKER_HOST`), 1 CPU, CPU shares 256, cache volume `docktrine-trivy-cache` at /cache. The image goes in by CopyToContainer as an OCI layout, so no registry login and no network for scans; outputs are read back with CopyFromContainer (not logs).
+    - Decision: SBOM once per push (`trivy image --format cyclonedx --input`), then `trivy sbom` for vulns. Daily: `--download-db-only`; when metadata.json's UpdatedAt changes, every stored SBOM is re-matched (no image read). Checked identical findings to a direct image scan (409 + 66 on a Debian image).
+    - Targets = non-index manifests with a real platform (attestations `unknown/*` and indexes skipped), each digest once across repos. Failures retry after 3 h (DB and per-image). Scans pruned when the digest leaves every repo. `DOCKTRINE_IMAGE_SCANNING=off`, `DOCKTRINE_TRIVY_IMAGE`.
+    - Measured (arm64 laptop, Trivy at --cpus 1; the SBOM step also run under --memory 512m, fine): DB update 9–10 s, ~4 s CPU, 150 MB download → 1.9 GB on disk. SBOM: 87 MB image 1.9 s; postgres:17 (1.4 GB) 4.2 s wall / 2.6 s CPU; nginx-proxy-manager (1.56 GB) 5.6 s CPU. Match from SBOM: 0.5–1.2 s wall, 0.8 s CPU for NPM's 11,126 findings (61 MB JSON report). Trivy image 261 MB. SQLite: 5 images, 12,160 finding rows, 5.6 MB total; SBOMs 17–106 KB gzipped.
+    - Trap: Trivy fetches its Java DB (1.5 GB, ~30 s) by itself the first time an image has JARs (SBOM step doesn't skip it; the match step does). The page cache of the 2 GB DB write shows as ~2.2 GB memory.peak in the cgroup; it's reclaimable, not Trivy's heap. No memory limit is set on the container.
+    - Trap: `docker save` of a partly pulled multi-platform image gives an index with missing blobs; use `--platform`. Real-Docker test: `DOCKTRINE_TRIVY_TEST=1 go test -run TestDockerTrivy ./internal/imagescan` (synthetic Alpine 3.11 layer, finds CVE-2021-36159).
+    - Not run: `go test -race` in lb/docktrine and lb/test-gateway.sh (module and gateway image unchanged); no web/ changes.
 
 - [ ] **16. CVE findings per environment.**
   - Each environment's running images, their findings by severity, the

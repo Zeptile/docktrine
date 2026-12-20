@@ -174,6 +174,7 @@ func (db *DB) createTables() error {
 		patchSetsTable,
 		localPatchesTable,
 		patchRolloutsTable,
+		imageScanTables,
 		networkTables,
 		replicasTable,
 	}
