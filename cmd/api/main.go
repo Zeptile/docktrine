@@ -20,6 +20,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/imagescan"
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
@@ -171,6 +172,14 @@ func main() {
 		builtin = registry.NewBuiltin(store, hosts)
 		deployCfg.Builtin = builtin
 		startRegistryJanitor(context.Background(), store)
+		// Trivy on the gateway, on every push and daily
+		if imagescan.Enabled() {
+			scanner := imagescan.New(db, store, imagescan.OptionsFromEnv(), nil)
+			store.OnPush = scanner.Notify
+			go scanner.Run(context.Background())
+		} else {
+			logger.Info("Image scanning: off (DOCKTRINE_IMAGE_SCANNING)")
+		}
 	}
 
 	deployer := deploy.New(db, box, deployCfg)

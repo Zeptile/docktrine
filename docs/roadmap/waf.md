@@ -169,4 +169,7 @@ requests, and some don't come over HTTP. So the guard has two halves:
 - Should rate limiting and blocking a client address come with this
   milestone, or with the load balancer's own settings?
 - Should image scanning run on the gateway, or as a job on the compute
-  queue once it exists?
+  queue once it exists? On the gateway, for now (step 15): Trivy builds an
+  SBOM once per pushed image (2 to 6 s of one CPU, under 512 MB) and the
+  daily rescan only matches stored SBOMs (under a second each). The cost
+  is disk: 2 GB for Trivy's database, 1.5 GB more with Java images.

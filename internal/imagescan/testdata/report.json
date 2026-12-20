@@ -1,0 +1,29 @@
+{
+  "SchemaVersion": 2,
+  "ArtifactName": "/scan/sbom.json",
+  "ArtifactType": "cyclonedx",
+  "Metadata": {"OS": {"Family": "alpine", "Name": "3.11.6", "EOSL": true}},
+  "Results": [
+    {
+      "Target": "/scan/sbom.json (alpine 3.11.6)",
+      "Class": "os-pkgs",
+      "Type": "alpine",
+      "Vulnerabilities": [
+        {"VulnerabilityID": "CVE-2021-36159", "PkgName": "apk-tools", "InstalledVersion": "2.10.4-r3", "FixedVersion": "2.10.7-r0",
+         "Status": "fixed", "Severity": "CRITICAL", "Title": "libfetch: an out-of-bounds read", "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2021-36159"},
+        {"VulnerabilityID": "CVE-2021-36159", "PkgName": "apk-tools", "InstalledVersion": "2.10.4-r3", "FixedVersion": "2.10.7-r0",
+         "Status": "fixed", "Severity": "CRITICAL", "Title": "libfetch: an out-of-bounds read", "PrimaryURL": "https://avd.aquasec.com/nvd/cve-2021-36159"}
+      ]
+    },
+    {
+      "Target": "usr/local/bin/app",
+      "Class": "lang-pkgs",
+      "Type": "gobinary",
+      "Vulnerabilities": [
+        {"VulnerabilityID": "CVE-2024-0001", "PkgName": "stdlib", "InstalledVersion": "v1.21.0", "FixedVersion": "1.21.1", "Status": "fixed", "Severity": "HIGH"},
+        {"VulnerabilityID": "GHSA-xxxx", "PkgName": "example.com/x", "InstalledVersion": "v0.1.0", "Status": "affected", "Severity": "weird"}
+      ]
+    },
+    {"Target": "usr/local/bin/clean", "Class": "lang-pkgs", "Type": "gobinary"}
+  ]
+}
