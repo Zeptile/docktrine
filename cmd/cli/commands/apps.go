@@ -583,6 +583,10 @@ func followDeployment(id int64) error {
 			}
 			return nil
 		case database.DeploymentFailed:
+			// A long reason, such as a deploy hold's, was just printed
+			if strings.Contains(dep.Message, "\n") && strings.Contains(dep.Log, dep.Message) {
+				return fmt.Errorf("deployment #%d failed (above)", id)
+			}
 			return fmt.Errorf("deployment #%d failed: %s", id, dep.Message)
 		}
 		time.Sleep(time.Second)

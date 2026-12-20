@@ -497,12 +497,20 @@ Change one only with the reason in the notes.
     - Tested live (API on 3998: step 15's leftover API still held 3999): compose app with whoami v1.10.1 + alpine 3.11 with log4j-core 2.14.1 → Log4Shell first, Exploited + ransomware, patched by VP-0002; alert critical; redeploys → warning → resolved one tick later. Playwright on both pages.
     - Trap: the first alert pass can run before a just-pushed image's scan finishes; it corrects on the next 5-min tick. Trap: buildkit once failed a push with "upload not found" after trying a cross-repo mount from a repo of an older test registry on the same port; a retry worked (registry, pre-existing).
 
-- [ ] **17. Deploy holds.**
+- [x] **17. Deploy holds.**
   - Per environment, off by default: refuse deploys of images with critical
     findings, unless the risk is accepted (who, why, until when: audit
     logged, expires).
   - The refusal says which CVEs and how to accept or fix them, in the UI,
     CLI and MCP.
+  - **Notes (step 17):**
+    - Tables `deploy_holds` (one row per env) and `risk_acceptances` (per env + CVE, expires_at, revoked_*; accepting again revokes the active one) in internal/database/deploy_holds.go. `EnvironmentFindings` now shares `queryFindings` with `ImagesFindings` (findings of a set of digests, same grouping).
+    - Check: `Deployer.checkHold` (internal/deploy/holds.go), after the pull and before any container change, in `deployImage` and `deployCompose` (images from `compose config`). Only when `target.holdEnv` is set: the main deploy path and `runReplicas`' new replicas; keeper replacements and the rollback of a failed rolling deploy aren't held. Refusal = `*HoldError`, a multi-line deployment message (CVEs, fix, `waf accept` command); CLI prints it once ("failed (above)").
+    - Decision: held = `EnvFinding.Alerting()` (critical or KEV, with a fix) minus active acceptances. Unfixed criticals aren't held, and a covering virtual patch doesn't lift a hold (it may be in detect). Written in waf.md.
+    - Waits up to 5 min for the scan of a just-pushed image (`Config.ImageScanning`, set in main.go); images not in the registry, failed scans and timeouts pass with a log line.
+    - API: `GET/PUT /apps/:a/:e/hold`, `POST .../hold/accept` (vuln_ids, reason, until or for, ≤ 1 year), `DELETE .../hold/accept/:vuln`; apps.view to read, apps.deploy to change. Audit actions `env.hold`, `env.risk_accept`, `env.risk_revoke` (marked sensitive in web/src/lib/audit.ts). Findings view gains `hold` and per-finding `accepted`. CLI `waf hold`, `waf accept [--revoke]`; MCP `deploy_hold`, `set_deploy_hold`, `accept_risk`. UI: HoldPanel on the Vulnerabilities tab; the failed-deploy banner links there.
+    - Trap: the hold can only be set on an existing environment (first deploy goes through). A `docktrine.yaml` key for it would be a follow-up.
+    - Tested live (API on 3997, Vite 5177: step 15/16's leftovers still hold 3998/3999/5178): alpine 3.11 (CVE-2022-37434 critical, fix r4) held, image and compose (named service, waited for the scan of a fresh push), accepted → deploys, revoked → held, rollback held; MCP and Playwright on the tab.
 
 ### Done
 

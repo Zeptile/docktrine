@@ -49,6 +49,9 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	if err := pullImage(ctx, cli, t.spec.Image, d.registryAuth(t.spec.Image)); err != nil {
 		return fmt.Errorf("pulling %s: %w", t.spec.Image, err)
 	}
+	if err := d.checkHold(ctx, cli, t, []heldImage{{ref: t.spec.Image}}, log); err != nil {
+		return err
+	}
 
 	if err := d.backupBeforeImage(ctx, cli, t, log); err != nil {
 		return err

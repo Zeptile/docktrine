@@ -84,6 +84,8 @@ type EnvFindingsView struct {
 	Findings []database.EnvFinding `json:"findings"`
 	// Matched, but past the limit
 	More int `json:"more"`
+	// The environment's deploy hold and its accepted risks
+	Hold *HoldView `json:"hold"`
 }
 
 // coveringPatches maps each CVE to the virtual patch that covers it: the
@@ -170,10 +172,20 @@ func (h *Handler) GetEnvironmentFindings(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
+	if out.Hold, err = h.holdView(env.ID, false); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	accepted := map[string]*database.RiskAcceptance{}
+	for i := range out.Hold.Acceptances {
+		if a := &out.Hold.Acceptances[i]; accepted[a.VulnID] == nil {
+			accepted[a.VulnID] = a
+		}
+	}
 	covered := h.coveringPatches()
 	filter := readFindingFilter(c)
 	for i := range all {
 		all[i].Patch = covered[all[i].VulnID]
+		all[i].Accepted = accepted[all[i].VulnID]
 		if filter.match(all[i]) {
 			out.Findings = append(out.Findings, all[i])
 		}

@@ -303,7 +303,10 @@
   {#if failedSinceCurrent}
     <Alert kind="warning" class="mt-8">
       <span class="font-medium">Deploy #{failedSinceCurrent.id} failed {timeAgo(failedSinceCurrent.finished_at ?? failedSinceCurrent.created_at)}{failedSinceCurrent.message ? ":" : "."}</span>
-      {#if failedSinceCurrent.message}{failedSinceCurrent.message}.{/if}
+      {#if failedSinceCurrent.message}<span class="whitespace-pre-line">{failedSinceCurrent.message}{failedSinceCurrent.message.endsWith(".") ? "" : "."}</span>{/if}
+      {#if failedSinceCurrent.message?.startsWith("held:") && activeTab !== "vulnerabilities"}
+        <a class="underline underline-offset-2 font-medium" href="#/apps/{encodeURIComponent(app)}/{encodeURIComponent(env)}/vulnerabilities">Review the vulnerabilities</a>
+      {/if}
       {current ? `#${current.id} is still serving.` : "Nothing is running."}
       {#if selectedId !== failedSinceCurrent.id || activeTab !== "history"}
         <button class="underline underline-offset-2 font-medium" onclick={() => failedSinceCurrent && select(failedSinceCurrent.id)}>
@@ -488,7 +491,7 @@
             {/if}
           </div>
           {#if selected.message}
-            <div class="px-5 py-2.5 text-[13px] font-sans border-b border-white/10 {selected.status === 'failed' ? 'text-[rgb(240_114_122)]' : 'opacity-70'}">
+            <div class="px-5 py-2.5 text-[13px] font-sans border-b border-white/10 whitespace-pre-line {selected.status === 'failed' ? 'text-[rgb(240_114_122)]' : 'opacity-70'}">
               {selected.message}
             </div>
           {/if}
@@ -503,7 +506,7 @@
   {:else if activeTab === "logs"}
     {#key query}<LogsPanel {app} {env} since={logsAt.get("since") ?? undefined} until={logsAt.get("until") ?? undefined} />{/key}
   {:else if activeTab === "vulnerabilities"}
-    <FindingsPanel {app} {env} />
+    <FindingsPanel {app} {env} server={environment?.server} />
   {:else if activeTab === "secrets"}
     <SecretsPanel {app} {env} server={environment?.server} required={current?.spec?.secrets ?? []} />
   {:else if activeTab === "shell" && environment}

@@ -35,6 +35,9 @@ const verbs: Record<string, string> = {
   "env.rollback": "rolled back",
   "env.update": "updated",
   "env.update_check": "checked for updates to",
+  "env.hold": "changed the deploy hold of",
+  "env.risk_accept": "accepted a vulnerability's risk in",
+  "env.risk_revoke": "withdrew an accepted risk in",
   "env.destroy": "destroyed",
   "env.scale": "changed the replicas of",
   "secret.set": "set secrets of",
@@ -174,7 +177,7 @@ export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
 // Changes to who may do what, where visitors are sent, and the network
 // between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network."];
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {

@@ -180,6 +180,7 @@ func main() {
 			store.OnPush = scanner.Notify
 			go scanner.Run(context.Background())
 			scanning = true
+			deployCfg.ImageScanning = true
 		} else {
 			logger.Info("Image scanning: off (DOCKTRINE_IMAGE_SCANNING)")
 		}

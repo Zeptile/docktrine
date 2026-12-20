@@ -300,6 +300,9 @@ type EnvFinding struct {
 	Images   []string `json:"images"`
 	// The virtual patch that covers it, when one does (filled by the API)
 	Patch string `json:"patch,omitempty"`
+	// The environment's acceptance of its risk, while one is active
+	// (filled by the API): its deploy hold lets it through
+	Accepted *RiskAcceptance `json:"accepted,omitempty"`
 }
 
 // Alerting is whether the finding raises an alert: a fix is out, and it is
@@ -327,12 +330,22 @@ func SeverityRank(s string) int {
 // runs, each package once: exploited ones first, then by EPSS, then by
 // severity.
 func (db *DB) EnvironmentFindings(envID int64) ([]EnvFinding, error) {
-	rows, err := db.Query(`SELECT f.vuln_id, f.severity, f.pkg_name, f.pkg_type, f.installed_version, f.fixed_version,
-			f.status, f.title, f.url, ei.service, ei.image,
-			COALESCE(v.kev_added, ''), COALESCE(v.ransomware, 0), COALESCE(v.epss, 0), COALESCE(v.percentile, 0)
+	return db.queryFindings(`SELECT `+findingColumns+`, ei.service, ei.image
 		FROM environment_images ei JOIN image_findings f ON f.digest = ei.digest
 		LEFT JOIN vuln_intel v ON v.cve = f.vuln_id
 		WHERE ei.environment_id = ? AND ei.digest != ''`, envID)
+}
+
+// findingColumns are what queryFindings reads of image_findings (f) and
+// vuln_intel (v), before the service and the image.
+const findingColumns = `f.vuln_id, f.severity, f.pkg_name, f.pkg_type, f.installed_version, f.fixed_version,
+	f.status, f.title, f.url,
+	COALESCE(v.kev_added, ''), COALESCE(v.ransomware, 0), COALESCE(v.epss, 0), COALESCE(v.percentile, 0)`
+
+// queryFindings groups the rows of a query of findingColumns, service and
+// image by (CVE, package, version), and sorts them.
+func (db *DB) queryFindings(query string, args ...any) ([]EnvFinding, error) {
+	rows, err := db.Query(query, args...)
 	if err != nil {
 		return nil, err
 	}
@@ -344,7 +357,7 @@ func (db *DB) EnvironmentFindings(envID int64) ([]EnvFinding, error) {
 		var service, image, kevAdded string
 		var ransomware bool
 		if err := rows.Scan(&f.VulnID, &f.Severity, &f.PkgName, &f.PkgType, &f.InstalledVersion, &f.FixedVersion,
-			&f.Status, &f.Title, &f.URL, &service, &image, &kevAdded, &ransomware, &f.EPSS, &f.Percentile); err != nil {
+			&f.Status, &f.Title, &f.URL, &kevAdded, &ransomware, &f.EPSS, &f.Percentile, &service, &image); err != nil {
 			return nil, err
 		}
 		key := f.VulnID + "\x00" + f.PkgName + "\x00" + f.InstalledVersion

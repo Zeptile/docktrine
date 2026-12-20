@@ -272,6 +272,15 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	if err := runLogged(ctx, log, environ, append(base, "pull", "--ignore-buildable")...); err != nil {
 		return fmt.Errorf("docker compose pull: %w", err)
 	}
+	if t.holdEnv != 0 {
+		refs, err := composeImages(ctx, environ, base)
+		if err != nil {
+			return err
+		}
+		if err := d.checkHold(ctx, cli, t, refs, log); err != nil {
+			return err
+		}
+	}
 	// A tag such as latest may have moved on, which only pulling tells
 	if t.backupPolicy() == manifest.BackupBeforeUpgrade && !backedUp {
 		containers, err := environmentContainers(ctx, cli, t.workload())
@@ -531,4 +540,35 @@ func runLogged(ctx context.Context, log *deployLog, environ []string, args ...st
 		return fmt.Errorf("the docker CLI (with the compose plugin) must be installed on the Docktrine server")
 	}
 	return err
+}
+
+// composeImages lists the images a stack runs, with the services that run
+// each, as `docker compose config` resolves them.
+func composeImages(ctx context.Context, environ, base []string) ([]heldImage, error) {
+	doc, err := composeConfig(ctx, environ, base)
+	if err != nil {
+		return nil, err
+	}
+	services, _ := doc["services"].(map[string]any)
+	names := make([]string, 0, len(services))
+	for name := range services {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	var out []heldImage
+	byRef := map[string]int{}
+	for _, name := range names {
+		svc, _ := services[name].(map[string]any)
+		ref, _ := svc["image"].(string)
+		if ref == "" {
+			continue
+		}
+		if i, ok := byRef[ref]; ok {
+			out[i].services = append(out[i].services, name)
+			continue
+		}
+		byRef[ref] = len(out)
+		out = append(out, heldImage{ref: ref, services: []string{name}})
+	}
+	return out, nil
 }
