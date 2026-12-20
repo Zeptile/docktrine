@@ -14,7 +14,7 @@ import (
 // change the secret; drop the old key a release later.
 var trustedKeys = []string{
 	// 2026-12
-	"CYqn9EzfsA3RoA0beTiVyTGJS0PbkNvyiYVnfSjo0zw=",
+	"C9ekUfqbYz+omXGC47guQ4CIZWfsW+xA5j/1jtUHBV8=",
 }
 
 // TrustedKeys are the keys Docktrine checks a set's signature against.
