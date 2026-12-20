@@ -480,7 +480,7 @@ Change one only with the reason in the notes.
     - Trap: `docker save` of a partly pulled multi-platform image gives an index with missing blobs; use `--platform`. Real-Docker test: `DOCKTRINE_TRIVY_TEST=1 go test -run TestDockerTrivy ./internal/imagescan` (synthetic Alpine 3.11 layer, finds CVE-2021-36159).
     - Not run: `go test -race` in lb/docktrine and lb/test-gateway.sh (module and gateway image unchanged); no web/ changes.
 
-- [ ] **16. CVE findings per environment.**
+- [x] **16. CVE findings per environment.**
   - Each environment's running images, their findings by severity, the
     fixed version when there is one, and whether a virtual patch covers it.
     On the environment's page, the Firewall page, the CLI and MCP.
@@ -489,6 +489,13 @@ Change one only with the reason in the notes.
     offline installs go without.
   - An alert for a critical or exploited finding with a fix available.
     Resolves when a deploy no longer has it.
+  - **Notes (step 16):**
+    - Which images run: `environment_images` (internal/database/env_findings.go), written by `Deployer.RecordImages` (internal/deploy/findings.go) from the containers (same `runningImages` as update checks), in a 5-min loop for envs whose current deployment isn't recorded yet (so backfill is free). Digest = a RepoDigest/image ID found in `registry_manifests`; an index is resolved to its child by the node's os/arch[/variant] (`ScanDigest`). A deployment with no images stores one row with image '' so it isn't re-read. Loop only runs when scanning is on (`scanning` in cmd/api/main.go).
+    - KEV + EPSS: `wafcandidates.Feeds.FetchExploitation` (reuses the candidates' parsers), stored whole in `vuln_intel` (WITHOUT ROWID) + `vuln_feeds` state; daily, 3 h retry, `DOCKTRINE_VULN_FEEDS=off`. Measured: 1,861 KEV + 430,779 EPSS in 3 s fetch+write, 18.7 MB of SQLite. Not shared with the candidates' list (that one can be off and fails on nuclei).
+    - Findings are grouped per (CVE, package, version) across images, sorted KEV → EPSS → severity (`database.CompareFindings`). Patch coverage (`coveringPatches` in handlers/findings.go) is the running set + local patches, same as candidates. API `GET /apps/:app/:env/findings` (apps.view) and `GET /firewall/findings` (each env filtered by apps.view; default filter = alerting). CLI `waf findings [app env]`, MCP `list_findings`, UI tab `#/apps/<a>/<e>/vulnerabilities` + "Vulnerable images" on the Firewall page.
+    - Alert `image-cve` (subject `<app>/<env>`, kind in deploy, shown by apps.view in ListAlerts): fixed_version set AND (CRITICAL or KEV); critical when any is exploited, else warning; previews skipped. Not in `deploy.AlertKinds` on purpose (that list suppresses route attention items). Step 17 (deploy holds) can reuse `EnvFinding.Alerting()`.
+    - Tested live (API on 3998: step 15's leftover API still held 3999): compose app with whoami v1.10.1 + alpine 3.11 with log4j-core 2.14.1 → Log4Shell first, Exploited + ransomware, patched by VP-0002; alert critical; redeploys → warning → resolved one tick later. Playwright on both pages.
+    - Trap: the first alert pass can run before a just-pushed image's scan finishes; it corrects on the next 5-min tick. Trap: buildkit once failed a push with "upload not found" after trying a cross-repo mount from a repo of an older test registry on the same port; a retry worked (registry, pre-existing).
 
 - [ ] **17. Deploy holds.**
   - Per environment, off by default: refuse deploys of images with critical

@@ -29,6 +29,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/selfupdate"
 	"github.com/Zeptile/docktrine/internal/version"
+	"github.com/Zeptile/docktrine/internal/wafcandidates"
 	"github.com/Zeptile/docktrine/internal/wgnet/hub"
 	"github.com/Zeptile/docktrine/internal/wgnet/userspace"
 	"github.com/gofiber/fiber/v2"
@@ -153,6 +154,7 @@ func main() {
 	deployCfg := deploy.ConfigFromEnv()
 	// The built-in registry, at Docktrine's own address
 	var builtin *registry.Builtin
+	scanning := false
 	registryURL := handlers.PublicURL()
 	if os.Getenv("DOCKTRINE_BUILTIN_REGISTRY") != "false" {
 		signer, err := registry.LoadSigner(database.DataPath())
@@ -177,6 +179,7 @@ func main() {
 			scanner := imagescan.New(db, store, imagescan.OptionsFromEnv(), nil)
 			store.OnPush = scanner.Notify
 			go scanner.Run(context.Background())
+			scanning = true
 		} else {
 			logger.Info("Image scanning: off (DOCKTRINE_IMAGE_SCANNING)")
 		}
@@ -185,6 +188,15 @@ func main() {
 	deployer := deploy.New(db, box, deployCfg)
 	deployer.StartJanitor(context.Background(), 10*time.Minute)
 	deployer.StartUpdateChecks(context.Background(), deploy.UpdateIntervalFromEnv())
+	// CVE findings per environment: the images each runs, KEV and EPSS
+	// daily, and the alert
+	if scanning {
+		var feeds *wafcandidates.Feeds
+		if !strings.EqualFold(os.Getenv("DOCKTRINE_VULN_FEEDS"), "off") {
+			feeds = wafcandidates.Public()
+		}
+		deployer.StartFindings(context.Background(), feeds)
+	}
 
 	// The load balancer on the gateway: idle until the router setting is
 	// lb. Its local admin socket is the way back in when a config locks

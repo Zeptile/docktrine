@@ -816,6 +816,40 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "list_findings", Title: "List CVE findings",
+		Description: `Vulnerabilities in the images environments run, from scans of Docktrine's registry (Trivy). With app and env: that environment's images (service, image, digest, scan with severity counts; no digest means the image isn't in Docktrine's registry, so it isn't scanned) and its findings. Without: each environment one may see with counts (critical, high, medium, low, exploited, fixable, alerting, patched), then the findings across them. Each finding: vuln_id, severity, pkg_name, installed_version, fixed_version (empty: no fix yet), kev (in CISA's catalog: exploited in the wild, with the date added), epss (probability of exploitation in 30 days) and percentile, patch (the virtual patch that covers it, when one does), services and images. Sorted exploited first, then by epss, then severity. alerting is what the image-cve alert is about: critical or exploited, with a fix; redeploying with updated images clears it. KEV and EPSS are fetched daily (feeds); offline installs have no kev or epss. Without filters, the overview lists only alerting findings.`,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"app":       str("The app; with env, only that environment"),
+			"env":       str("The environment"),
+			"severity":  str("At least this severity: CRITICAL, HIGH, MEDIUM or LOW"),
+			"exploited": map[string]any{"type": "boolean", "description": "Only those exploited in the wild (CISA KEV)"},
+			"fixable":   map[string]any{"type": "boolean", "description": "Only those with a fixed version"},
+			"alerting":  map[string]any{"type": "boolean", "description": "Only critical or exploited ones with a fix"},
+			"limit":     num("At most this many findings; 50 if left out, 0 for all"),
+		},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if s := a.str("severity"); s != "" {
+				q.Set("severity", s)
+			}
+			for _, k := range []string{"exploited", "fixable", "alerting"} {
+				if a.boolean(k) {
+					q.Set(k, "true")
+				}
+			}
+			limit, ok := a.integer("limit")
+			if !ok {
+				limit = 50
+			}
+			q.Set("limit", strconv.FormatInt(limit, 10))
+			if a.str("app") != "" || a.str("env") != "" {
+				return request{method: "GET", path: a.env() + "/findings", query: q}
+			}
+			return request{method: "GET", path: "/api/firewall/findings", query: q}
+		},
+	},
+	{
 		Name: "skip_patch_candidate", Title: "Skip a virtual patch candidate",
 		Description: `Leave a CVE out of list_patch_candidates, with the reason (no such software here, its exploit looks like ordinary requests, ...), for everyone on this install; unskip: true puts it back. Not a load balancer change. Ask the user before skipping.`,
 		Permission:  access.RoutesManage, Idempotent: true,

@@ -267,3 +267,37 @@ func (f *Feeds) et(ctx context.Context) (map[string][]Rule, error) {
 	}
 	return out, nil
 }
+
+// Exploitation is what KEV and EPSS say of every CVE they know, for image
+// scan findings (step 16 of the firewall's roadmap): fetched once a day.
+type Exploitation struct {
+	// CVE to the date CISA added it, and whether ransomware uses it
+	KEV        map[string]KEV
+	KEVVersion string
+	// CVE to its score and percentile
+	EPSS     map[string][2]float64
+	EPSSDate string
+}
+
+// FetchExploitation reads KEV and EPSS. Both are needed: a list ranked on
+// one of them alone would be misleading.
+func (f *Feeds) FetchExploitation(ctx context.Context) (*Exploitation, error) {
+	out := &Exploitation{}
+	kev, ver, err := f.kev(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("CISA KEV: %w", err)
+	}
+	out.KEV, out.KEVVersion = make(map[string]KEV, len(kev)), ver
+	for id, k := range kev {
+		out.KEV[id] = KEV{Added: k.Added, Ransomware: k.ransomware()}
+	}
+	epss, date, err := f.epss(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("EPSS: %w", err)
+	}
+	out.EPSS, out.EPSSDate = make(map[string][2]float64, len(epss)), date
+	for id, s := range epss {
+		out.EPSS[id] = [2]float64{s.Score, s.Percentile}
+	}
+	return out, nil
+}

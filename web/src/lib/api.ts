@@ -256,6 +256,83 @@ export interface PatchSetView {
 }
 
 // GET /firewall/patches: the virtual patches the gateway runs
+// CVE findings: the scans of the images environments run
+export interface FindingCounts {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unknown: number;
+  exploited: number;
+  fixable: number;
+  alerting: number;
+  patched: number;
+}
+
+export interface Finding {
+  vuln_id: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+  pkg_name: string;
+  pkg_type?: string;
+  installed_version: string;
+  fixed_version?: string;
+  status?: string;
+  title?: string;
+  url?: string;
+  kev?: { added: string; ransomware?: boolean };
+  epss?: number;
+  percentile?: number;
+  services?: string[];
+  images: string[];
+  patch?: string;
+}
+
+export interface FindingsHead {
+  scanning: boolean;
+  feeds?: { kev_version?: string; epss_date?: string; fetched_at?: string; attempted_at: string; error?: string };
+}
+
+export interface RunningImage {
+  deployment_id: number;
+  service?: string;
+  image: string;
+  platform?: string;
+  digest?: string;
+  recorded_at: string;
+  scan?: { scanned_at?: string; attempted_at?: string; error?: string; os?: string; critical: number; high: number; medium: number; low: number; unknown: number };
+}
+
+export interface EnvFindings extends FindingsHead {
+  app: string;
+  env: string;
+  images: RunningImage[];
+  counts: FindingCounts;
+  findings: Finding[];
+  more: number;
+}
+
+export interface FindingsOverview extends FindingsHead {
+  environments: { app: string; env: string; images: number; scanned: number; counts: FindingCounts }[];
+  findings: (Finding & { app: string; env: string })[];
+  more: number;
+}
+
+export interface FindingFilter {
+  severity?: string;
+  exploited?: boolean;
+  fixable?: boolean;
+  alerting?: boolean;
+  limit?: number;
+}
+
+function findingQuery(f: FindingFilter): string {
+  const q = new URLSearchParams();
+  if (f.severity) q.set("severity", f.severity);
+  for (const k of ["exploited", "fixable", "alerting"] as const) if (f[k]) q.set(k, "true");
+  if (f.limit !== undefined) q.set("limit", String(f.limit));
+  return q.toString();
+}
+
 export interface WAFPatch {
   id: string;
   cves: string[];
@@ -1625,6 +1702,7 @@ export const api = {
     patchSet: (): Promise<PatchSetView> => request("/firewall/patch-set"),
     // Looks for a newer set now, and applies it
     checkPatchSet: (): Promise<PatchSetView> => request("/firewall/patch-set/check", { method: "POST" }),
+    findings: (f: FindingFilter = {}): Promise<FindingsOverview> => request(`/firewall/findings?${findingQuery(f)}`),
   },
 
   network: {
@@ -1862,6 +1940,9 @@ export const api = {
 
     get: (app: string, env: string): Promise<EnvironmentDetail> =>
       request(`/apps/${enc(app)}/${enc(env)}`),
+
+    findings: (app: string, env: string, f: FindingFilter = {}): Promise<EnvFindings> =>
+      request(`/apps/${enc(app)}/${enc(env)}/findings?${findingQuery(f)}`),
 
     rollback: (
       app: string,
