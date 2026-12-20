@@ -436,7 +436,7 @@ Change one only with the reason in the notes.
     - Trap: a native API can't reach the gateway; run the static API binary in busybox on the gateway's network with `docktrine-lb-admin` mounted at `/run/docktrine-lb`, and mount the real CA bundle (`readlink -f /etc/ssl/certs/ca-certificates.crt`): Arch's `/etc/ssl/certs` is symlinks. A failed candidates build waits 3 h before retrying.
     - Trap: `swag init` (the image job) can't resolve `json.RawMessage` in an API type and fails the build while `go test` passes: tag such fields `swaggertype:"object"`. Check with `swag init -g cmd/api/main.go -o $(mktemp -d)` (swag v1.16.6).
 
-- [ ] **14. The official set: maintainer tooling.** <!-- step: parallel --> Lives in the repo
+- [x] **14. The official set: maintainer tooling.** <!-- step: parallel --> Lives in the repo
   only: no CLI command, MCP tool or API in Docktrine for it. Installs just
   receive signed sets (step 11).
   - `lb/patches/README.md`: the maintainer's playbook for Claude Code in
@@ -455,6 +455,15 @@ Change one only with the reason in the notes.
     a patch, which removes it everywhere on the next fetch.
   - CI: the harness on every change to `lb/patches/`, and the publish
     workflow from step 11 on merge.
+  - **Notes (step 14):**
+    - Staged rollout: table `waf_patch_rollouts` (internal/database/patch_rollouts.go), logic in `internal/lb/gateway/rollouts.go`. Rows are started in `updatePatches` for `Changes.Added` only (patches the install didn't have); image patches and changed patches are never staged. Detect `PatchRollout` = 72h; `PromotePatches` runs in the same 5-min loop as local promotions (cause `patch:VP-N`, audit `firewall.patch.promote`). A refused set deletes its rollouts.
+    - Gateway: `docktrine_patches` takes `detect: ["VP-0006"]` (the set's or image's patches kept logging only; unknown IDs ignored, image patches copied not mutated); state says `staged_patches: true`. An older image gets no list, so new patches block at once (documented).
+    - Hold: `PUT/DELETE /api/firewall/patches/:id/hold` (routes.manage, audit `firewall.patch.hold/release`), CLI `waf patch hold|release`, MCP `hold_firewall_patch`. Only during the rollout; after, patches_off. Release past due promotes at once (config change). `GET /firewall/patches` now returns `rollout` per patch (held_by stripped: the endpoint is open to any signed-in user). No UI for it yet.
+    - Maintainer: `lb/patches/promote LIST RECORD [LP-N]` → `go run ./cmd/patchset promote`. Docktrine doesn't count requests or false positives per patch, so `record.json` is written by hand (install, requests, matches, false_positives[{event,note,cleared}]); days in detect come from the list (added_at → promoted_at or now). Writes `VP-<next>/` with rules renumbered and `evidence` in patch.json (`patches.File.Evidence`; Build ignores it, so it's not in the set and old installs still parse sets).
+    - Withdrawal: `lb/patches/withdrawn.json` (embedded; checked by `patches.Build`; IDs skipped by promote's next ID; `patches.Known` accepts them for patches_off). Not in the set on purpose: `Verify` uses DisallowUnknownFields, so a new set field would break every older install's fetch.
+    - CI: patches.yml now runs the harness + `go test ./lb/patches/ ./cmd/patchset/` + a set build on PRs touching lb/patches or cmd/patchset; publish is push-to-main only.
+    - Trap: `TestPatchSetAgainstDocker` now expects VP-0099 to log (200, would_block) first and 403 only after `PromotePatches`; any later test pushing a new set to a real image must account for staging.
+    - Not done: a live API/CLI run of `waf patch hold` (covered by unit + real-image tests only).
 
 - [x] **15. Image scanning.** <!-- step: parallel -->
   - Scan images in Docktrine's registry with Trivy (pinned, run as a
