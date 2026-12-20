@@ -42,7 +42,11 @@ Its ID is LP-<4 digits> (` + "`docktrine waf patch list`" + ` gives the next one
 	for _, c := range []*cobra.Command{on, off, remove} {
 		c.Flags().BoolVar(&wafDryRun, "dry-run", false, "Only say what would change")
 	}
-	patch.AddCommand(test, add, list, on, off, remove)
+	hold := &cobra.Command{Use: "hold ID", Short: "Keep an official patch in its staged rollout in detect, until released", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error { return wafPatchHold(args[0], true) }}
+	release := &cobra.Command{Use: "release ID", Short: "Release a held official patch: past its rollout, it follows each route's mode at once", Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error { return wafPatchHold(args[0], false) }}
+	patch.AddCommand(test, add, list, on, off, remove, hold, release)
 	return patch
 }
 
@@ -240,4 +244,55 @@ func wafPatchChange(id, action string) error {
 	}
 	printLocalPlan(&plan)
 	return nil
+}
+
+// wafPatchHold holds an official patch in detect, or releases it.
+func wafPatchHold(id string, hold bool) error {
+	method := "PUT"
+	if !hold {
+		method = "DELETE"
+	}
+	var res struct {
+		Rollout  patchRollout `json:"rollout"`
+		Promoted bool         `json:"promoted"`
+		Loaded   bool         `json:"loaded"`
+	}
+	if err := apiJSON(method, "/firewall/patches/"+url.PathEscape(strings.ToUpper(id))+"/hold", nil, &res); err != nil {
+		return err
+	}
+	if wafJSON {
+		return printJSON(res)
+	}
+	r := res.Rollout
+	switch {
+	case r.Held:
+		fmt.Printf("%s is held in detect: it only logs until released (docktrine waf patch release %s)\n", r.ID, r.ID)
+	case res.Promoted && !res.Loaded:
+		fmt.Printf("%s now follows each route's mode; the load balancer loads it once it answers\n", r.ID)
+	case r.PromotedAt != nil:
+		fmt.Printf("%s follows each route's mode\n", r.ID)
+	default:
+		fmt.Printf("%s is released: it only logs until %s, then follows each route's mode\n", r.ID, r.DetectUntil.Local().Format("2006-01-02 15:04"))
+	}
+	return nil
+}
+
+// patchRollout is an official patch's staged rollout.
+type patchRollout struct {
+	ID          string     `json:"id"`
+	DetectUntil time.Time  `json:"detect_until"`
+	PromotedAt  *time.Time `json:"promoted_at"`
+	Held        bool       `json:"held"`
+}
+
+// rolloutLine says where a patch is in its rollout, "" once it's over.
+func rolloutLine(r *patchRollout) string {
+	switch {
+	case r == nil || (r.PromotedAt != nil && !r.Held):
+		return ""
+	case r.Held:
+		return "held in detect: only logs until released"
+	default:
+		return "new: only logs until " + r.DetectUntil.Local().Format("2006-01-02 15:04") + ", then follows each route's mode"
+	}
 }

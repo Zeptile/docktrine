@@ -16,6 +16,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"time"
 )
 
 // File is a patch with everything it says about itself.
@@ -28,6 +29,9 @@ type File struct {
 	Fixed    []string `json:"fixed,omitempty"`
 	Sources  []Source `json:"sources"`
 	Tests    Tests    `json:"tests"`
+	// How it proved itself as a local patch, when it was promoted from
+	// one (lb/patches/promote)
+	Evidence *Evidence `json:"evidence,omitempty"`
 	// rules.conf
 	Rules string `json:"rules"`
 }
@@ -192,3 +196,31 @@ func Corpus() []Request {
 
 // ErrNotLocal is a patch added locally with an ID that isn't LP-.
 var ErrNotLocal = errors.New("a local patch's ID is LP-<4 digits> (LP-0001), with rules 4000000+100N to +99")
+
+// Evidence is what a local patch did on the maintainer's install before it
+// was promoted to the official set (lb/patches/promote): written into its
+// patch.json, for the pull request and later readers.
+type Evidence struct {
+	// The local patch it was, and when it was added there
+	From    string    `json:"from"`
+	AddedAt time.Time `json:"added_at"`
+	// Days it only logged, before it was promoted or before now
+	DetectDays float64 `json:"detect_days"`
+	// Requests the routes that ran it saw over those days, and its events
+	Requests int64 `json:"requests"`
+	Matches  int   `json:"matches"`
+	// Its events that were ordinary requests, each cleared (the patch
+	// fixed and tested again, or the event shown to be an attack)
+	FalsePositives []FalsePositive `json:"false_positives"`
+	// The install, in words: what it runs, so a reviewer can weigh it
+	Install    string `json:"install"`
+	PromotedAt string `json:"promoted_at"`
+}
+
+// FalsePositive is one of a patch's events on ordinary traffic.
+type FalsePositive struct {
+	// The event's ID (docktrine waf events --json)
+	Event   int64  `json:"event"`
+	Note    string `json:"note"`
+	Cleared bool   `json:"cleared"`
+}

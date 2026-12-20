@@ -13,7 +13,7 @@ import (
 	"sync/atomic"
 )
 
-//go:embed VP-*/patch.json VP-*/rules.conf
+//go:embed VP-*/patch.json VP-*/rules.conf withdrawn.json
 var files embed.FS
 
 // Patch is what Docktrine shows of one.
@@ -63,9 +63,10 @@ var list = sync.OnceValue(func() []Patch {
 func List() []Patch { return slices.Clone(list()) }
 
 // Known reports whether id is a bundled patch, one of the set applied
-// since (SetCurrent), or a local one (SetLocal).
+// since (SetCurrent), a local one (SetLocal), or a withdrawn one (a route
+// may still name it in patches_off).
 func Known(id string) bool {
-	if slices.ContainsFunc(list(), func(p Patch) bool { return p.ID == id }) {
+	if slices.ContainsFunc(list(), func(p Patch) bool { return p.ID == id }) || IsWithdrawn(id) {
 		return true
 	}
 	if l := local.Load(); l != nil && slices.Contains(*l, id) {

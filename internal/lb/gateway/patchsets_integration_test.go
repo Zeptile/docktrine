@@ -97,8 +97,9 @@ func TestPatchSetAgainstDocker(t *testing.T) {
 	if c := m.UpdatePatches(ctx); c.Result != PatchApplied {
 		t.Fatalf("%+v", c)
 	}
-	if got := send("X-Test"); got != http.StatusForbidden {
-		t.Fatalf("with VP-0099: %d", got)
+	// New to this install: staged, it only logs (rollouts.go)
+	if got := send("X-Test"); got != http.StatusOK {
+		t.Fatalf("with VP-0099 staged: %d", got)
 	}
 	m.traffic.at = time.Time{}
 	if v := m.PatchSetRunning(ctx); v != "2026-12-19" {
@@ -107,7 +108,26 @@ func TestPatchSetAgainstDocker(t *testing.T) {
 	if _, err := m.pollEvents(ctx, m.Live(ctx)); err != nil {
 		t.Fatal(err)
 	}
-	events, err := db.ListWAFEvents(database.WAFEventFilter{RouteID: &r.ID, Action: lb.ActionBlocked}, 0, 100)
+	events, err := db.ListWAFEvents(database.WAFEventFilter{RouteID: &r.ID, Action: lb.ActionWouldBlock}, 0, 100)
+	if err != nil || len(events) == 0 || !strings.HasPrefix(events[0].Message, "Virtual patch VP-0099 (CVE-2099-0001): ") {
+		t.Fatalf("staged events %v %+v", err, events)
+	}
+	t.Logf("set 2026-12-19, VP-0099 staged: 200, event %q (%s)", events[0].Message, events[0].Action)
+
+	// Its rollout over: it follows the route's mode
+	if err := m.PromotePatches(ctx, time.Now().Add(PatchRollout+time.Minute)); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.Reconcile(ctx, "patch:VP-0099"); err != nil {
+		t.Fatal(err)
+	}
+	if got := send("X-Test"); got != http.StatusForbidden {
+		t.Fatalf("with VP-0099 promoted: %d", got)
+	}
+	if _, err := m.pollEvents(ctx, m.Live(ctx)); err != nil {
+		t.Fatal(err)
+	}
+	events, err = db.ListWAFEvents(database.WAFEventFilter{RouteID: &r.ID, Action: lb.ActionBlocked}, 0, 100)
 	if err != nil || len(events) == 0 || !strings.HasPrefix(events[0].Message, "Virtual patch VP-0099 (CVE-2099-0001): ") {
 		t.Fatalf("events %v %+v", err, events)
 	}

@@ -116,6 +116,15 @@ without a Docktrine release.
    than the one applied, or refused before, is passed over. One the
    gateway refuses is dropped whole and recorded, and the gateway keeps
    the config it ran.
+4. **Staged rollout:** a patch new to an install only logs there for 3
+   days, then follows each route's mode, unless its admin holds it
+   ([firewall](firewall.md#staged-rollout)). So a patch that catches too
+   much shows in events before it blocks anything.
+
+To **withdraw** a patch, remove its directory and list it in
+`lb/patches/withdrawn.json` with the date and why, in one pull request:
+the set published on merge doesn't have it, and installs drop it on their
+next fetch ([lb/patches](../lb/patches/README.md#withdrawing-a-patch)).
 
 ### The signing key
 

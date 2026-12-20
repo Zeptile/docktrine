@@ -133,8 +133,36 @@ access to GitHub (or with `DOCKTRINE_PATCH_UPDATES=off`), the image's set
 stays until the next release. A set needs the gateway's image from the same
 release or newer.
 
-How patches are written and tested: [lb/patches](../lb/patches/README.md);
-how they're published: [releasing](releasing.md#virtual-patch-sets).
+### Staged rollout
+
+A patch that a fetched set brings, and that this install didn't have, only
+logs for its first 3 days, whatever the routes' modes: its events are
+`would_block`, and `docktrine waf patches` says until when. Then Docktrine
+lets it follow each route's mode by itself, as a load balancer config
+change (cause `patch:VP-0006`, audit `firewall.patch.promote`). Patches the
+image came with, and changes to a patch the install already runs, aren't
+staged.
+
+If its events show it catching your apps' ordinary requests, hold it while
+you look (needs `routes.manage`, audited):
+
+```bash
+docktrine waf patch hold VP-0006      # keeps it logging only
+docktrine waf patch release VP-0006   # lets it go on; past its 3 days, at once
+```
+
+The MCP tool is `hold_firewall_patch`. A patch can only be held during its
+rollout; after, turn it off on a route with `--patch-off`. A gateway image
+older than this Docktrine can't keep a patch in detect: it runs new
+patches as the routes say straight away.
+
+A patch can also be withdrawn from the set (it caught too much, or a
+better one replaced it): the next set doesn't have it, so every install
+drops it on its next fetch. Routes may still name it in `patches_off`.
+
+How patches are written, promoted and tested:
+[lb/patches](../lb/patches/README.md); how they're published:
+[releasing](releasing.md#virtual-patch-sets).
 
 ## Patch candidates
 

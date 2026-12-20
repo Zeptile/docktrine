@@ -173,6 +173,7 @@ func (db *DB) createTables() error {
 		wafCandidateTables,
 		patchSetsTable,
 		localPatchesTable,
+		patchRolloutsTable,
 		networkTables,
 		replicasTable,
 	}

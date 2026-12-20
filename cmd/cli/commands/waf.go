@@ -793,12 +793,13 @@ func wafPatchesCmd(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	var list []struct {
-		ID       string   `json:"id"`
-		CVEs     []string `json:"cves"`
-		Title    string   `json:"title"`
-		Software string   `json:"software"`
-		Fixed    []string `json:"fixed"`
-		Advisory string   `json:"advisory"`
+		ID       string        `json:"id"`
+		CVEs     []string      `json:"cves"`
+		Title    string        `json:"title"`
+		Software string        `json:"software"`
+		Fixed    []string      `json:"fixed"`
+		Advisory string        `json:"advisory"`
+		Rollout  *patchRollout `json:"rollout"`
 	}
 	if err := apiJSON("GET", "/firewall/patches", nil, &list); err != nil {
 		return err
@@ -813,6 +814,9 @@ func wafPatchesCmd(cmd *cobra.Command, args []string) error {
 			fmt.Printf("         fixed in %s\n", strings.Join(p.Fixed, ", "))
 		}
 		fmt.Printf("         %s\n", p.Advisory)
+		if l := rolloutLine(p.Rollout); l != "" {
+			fmt.Printf("         %s\n", l)
+		}
 	}
 	return nil
 }

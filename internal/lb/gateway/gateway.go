@@ -173,6 +173,8 @@ type Manager struct {
 	patchSets bool
 	// Whether it takes local patches and tests patches
 	localPatches bool
+	// Whether it keeps official patches in detect (staged rollouts)
+	stagedPatches bool
 	// Virtual patch updates (patchsets.go)
 	patchUpdates patchUpdates
 	// The gateway's CPUs and memory, for the firewall's suggestion
@@ -308,11 +310,16 @@ func (m *Manager) settings() (lb.Settings, error) {
 	s.TakenPorts = m.takenKeys()
 	s.StickyKey = m.stickyKey
 	s.Traffic, s.Tiers, s.WAF = m.countsTraffic, m.tiers, m.waf
-	if set, err := m.currentPatchSet(); err != nil {
+	set, err := m.currentPatchSet()
+	if err != nil {
 		// The image's set rather than one that isn't what was fetched
 		logger.Warn("Virtual patches: " + err.Error())
+		set = nil
 	} else if m.patchSets {
 		s.PatchSet = set
+	}
+	if s.StagedPatches, err = m.renderedStagedPatches(set); err != nil {
+		return s, err
 	}
 	if s.LocalPatches, err = m.renderedLocalPatches(); err != nil {
 		return s, err

@@ -787,7 +787,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_firewall_patches", Title: "List the firewall's virtual patches",
-		Description: `The virtual patches the gateway runs (bundled in its image, or a newer signed set Docktrine fetched between releases): targeted rules for known, exploited CVEs (id like VP-0001, cves, title, affected software and versions, fixed versions, advisory). Every HTTP route with the firewall on runs them, following its mode (detect logs, block refuses with 403); their events in firewall_events name the patch and CVE in the message. A route turns one off with set_route_firewall's patches_off, when the app isn't the affected software and the patch catches its legitimate requests.`,
+		Description: `The virtual patches the gateway runs (bundled in its image, or a newer signed set Docktrine fetched between releases): targeted rules for known, exploited CVEs (id like VP-0001, cves, title, affected software and versions, fixed versions, advisory). Every HTTP route with the firewall on runs them, following its mode (detect logs, block refuses with 403); their events in firewall_events name the patch and CVE in the message. A route turns one off with set_route_firewall's patches_off, when the app isn't the affected software and the patch catches its legitimate requests. A patch a fetched set brought has a rollout: it only logs (would_block) until detect_until, then follows each route's mode by itself, unless held (hold_firewall_patch).`,
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{},
 		Build: func(a *args) request {
@@ -875,6 +875,23 @@ var tools = []tool{
 				q.Set("dry_run", "true")
 			}
 			return request{method: "POST", path: "/api/firewall/local-patches", query: q, body: body}
+		},
+	},
+	{
+		Name: "hold_firewall_patch", Title: "Hold an official patch in detect, or release it",
+		Description: `An official patch a fetched set brought (rollout in list_firewall_patches) only logs for 3 days, then follows each route's mode by itself. hold keeps it logging only until released, while its would_block events are looked at; release lets it go on (past its 3 days: at once, a load balancer config change). Only while in its rollout: once it follows the routes' modes, turn it off on a route with set_route_firewall's patches_off. Audited. Ask the user before running it.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":      str("The patch, like VP-0006"),
+			"release": flag("Release it instead of holding it"),
+		},
+		Required: []string{"id"},
+		Build: func(a *args) request {
+			method := "PUT"
+			if a.boolean("release") {
+				method = "DELETE"
+			}
+			return request{method: method, path: "/api/firewall/patches/" + a.segment("id", true) + "/hold"}
 		},
 	},
 	{

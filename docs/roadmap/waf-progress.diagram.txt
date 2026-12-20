@@ -12,8 +12,8 @@
 │ │ mode · paranoia · body limit           [2] │  │ signed sets: fetch · verify · apply   [11] │ │
 │ │ block-mode preview                     [6] │  │ candidates from the feeds             [12] │ │
 │ │ exclusions from an event               [7] │  │ local patches: test · add             [13] │ │
-│ │ firewall: in docktrine.yaml            [9] │  └────────────────────────────────────────────┘ │
-│ └────────────────────────────────────────────┘                                                 │
+│ │ firewall: in docktrine.yaml            [9] │  │ staged rollout · hold                 [14] │ │
+│ └────────────────────────────────────────────┘  └────────────────────────────────────────────┘ │
 │                                                 ┌─ 󱉶 Images ─────────────────────────────────┐ │
 │ ┌─ 󰐰 Events ─────────────────────────────────┐  │ Trivy scans in the registry           [15] │ │
 │ │ poll gateways → waf_events             [3] │  │ CVE findings per environment          [16] │ │

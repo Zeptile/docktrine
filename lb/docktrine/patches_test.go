@@ -37,6 +37,8 @@ type patchFile struct {
 		Caught []testRequest `json:"caught"`
 		Pass   []testRequest `json:"pass"`
 	} `json:"tests"`
+	// Written by lb/patches/promote; the handler doesn't read it
+	Evidence json.RawMessage `json:"evidence"`
 }
 
 type patchSource struct {

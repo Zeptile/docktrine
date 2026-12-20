@@ -282,8 +282,9 @@ const PatchSetApp = "docktrine_patches"
 
 // renderPatchSet is the docktrine_patches app: each patch's identity and
 // rules, which is all the handler reads. With no set, the local patches
-// are added to the image's.
-func renderPatchSet(set *patches.Set, local []LocalPatch) obj {
+// are added to the image's. staged are the set's (or image's) patches in
+// their staged rollout: logged only.
+func renderPatchSet(set *patches.Set, local []LocalPatch, staged []string) obj {
 	app := obj{}
 	if set != nil {
 		list := make([]any, len(set.Patches))
@@ -302,6 +303,9 @@ func renderPatchSet(set *patches.Set, local []LocalPatch) obj {
 			list[i] = o
 		}
 		app["local"] = list
+	}
+	if len(staged) > 0 {
+		app["detect"] = staged
 	}
 	return app
 }

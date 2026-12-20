@@ -380,6 +380,9 @@ func (m *Manager) RunLocalPatchPromotions(ctx context.Context) {
 		if err := m.PromoteLocalPatches(ctx, time.Now()); err != nil {
 			logger.Warn("Local patches: " + err.Error())
 		}
+		if err := m.PromotePatches(ctx, time.Now()); err != nil {
+			logger.Warn("Virtual patches: " + err.Error())
+		}
 	}
 }
 
