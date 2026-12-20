@@ -94,3 +94,56 @@ func TestLocalPatchDetect(t *testing.T) {
 		}
 	}
 }
+
+// A set's patch in its staged rollout (detect) logs in block mode, and
+// never refuses; the image's patches are shared, so the change is a copy.
+func TestStagedPatchDetect(t *testing.T) {
+	vp := PatchSetEntry{ID: "VP-0001", CVEs: []string{"CVE-2024-1234"}, Title: "t", Rules: strings.Replace(localRule, "4000100", "3000100", 1)}
+	for _, detect := range []bool{true, false} {
+		app := &PatchSetApp{Version: "2026-12-19", Patches: []PatchSetEntry{vp}, Detect: []string{"VP-0009"}}
+		if detect {
+			app.Detect = append(app.Detect, "VP-0001")
+		}
+		if err := app.Provision(caddy.Context{}); err != nil {
+			t.Fatal(err)
+		}
+		w := &WAF{Route: "7", Mode: ModeBlock, set: app.set}
+		w.Validate()
+		built, err := buildWAF(w.Directives())
+		if err != nil {
+			t.Fatal(err)
+		}
+		w.waf = built
+		s := serve(t, w, get("/x?cmd=exploit-2"))
+		built.Destruct()
+		if !slices.Contains(patchesIn(s.events), "VP-0001") {
+			t.Fatalf("detect %v: no event: %+v", detect, s.events)
+		}
+		if detect && (s.rec.Code == http.StatusForbidden || !s.backend.called || !s.events[0].WouldBlock || s.events[0].Blocked) {
+			t.Errorf("detect: %d %+v", s.rec.Code, s.events)
+		}
+		if !detect && s.rec.Code != http.StatusForbidden {
+			t.Errorf("block: %d", s.rec.Code)
+		}
+	}
+	// The image's set, with one in detect
+	app := &PatchSetApp{Detect: []string{"VP-0001"}}
+	if err := app.Provision(caddy.Context{}); err != nil {
+		t.Fatal(err)
+	}
+	base, err := patches()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if app.set.version != bundledVersion || len(app.set.list) != len(base.list) || !app.set.list[0].detect || app.set.key == base.key {
+		t.Errorf("set: %+v", app.set)
+	}
+	for _, p := range base.list {
+		if p.detect {
+			t.Errorf("the image's %s was changed", p.ID)
+		}
+	}
+	if err := (&PatchSetApp{Detect: []string{"LP-0001"}}).Provision(caddy.Context{}); err == nil {
+		t.Error("a local patch in detect: provisioned")
+	}
+}

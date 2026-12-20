@@ -1,0 +1,23 @@
+#!/bin/sh
+# Promotes a local patch that proved itself on your install to an official
+# one here: checks its record (at least 7 days in detect, no false positive
+# still open), writes VP-<next>/ with its rules renumbered and the evidence
+# in patch.json, and prints the pull request's summary. README.md,
+# "Promoting a local patch", has the whole flow.
+#
+#   docktrine waf patch list --json > list.json
+#   lb/patches/promote list.json record.json [LP-0003]
+set -eu
+here=$(cd "$(dirname "$0")" && pwd)
+root=$(cd "$here/../.." && pwd)
+case "${1:-}" in
+-h | --help | "")
+	sed -n '2,9p' "$0" | sed 's/^# \{0,1\}//'
+	exit 2
+	;;
+esac
+list=$(cd "$(dirname "$1")" && pwd)/$(basename "$1")
+record=$(cd "$(dirname "$2")" && pwd)/$(basename "$2")
+shift 2
+cd "$root"
+exec go run ./cmd/patchset promote -dir "$here" "$list" "$record" "$@"

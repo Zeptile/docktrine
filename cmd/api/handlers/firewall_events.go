@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"strconv"
@@ -277,13 +278,77 @@ func (h *Handler) CountWAFEvents(c *fiber.Ctx) error {
 // @Description The virtual patches the gateway runs: the newest set Docktrine fetched, or the one bundled in its image. Every route with the firewall on runs them, following its mode, but those it turns off (firewall.patches_off). Not secret: anyone signed in may list them.
 // @Tags firewall
 // @Produce json
-// @Success 200 {array} patches.Patch
+// @Success 200 {array} WAFPatchView
 // @Router /firewall/patches [get]
 func (h *Handler) ListWAFPatches(c *fiber.Ctx) error {
+	list := patches.List()
 	if s := patches.Current(); s != nil {
-		return c.JSON(s.List())
+		list = s.List()
 	}
-	return c.JSON(patches.List())
+	var rollouts map[string]database.PatchRollout
+	if h.lb != nil {
+		var err error
+		if rollouts, err = h.lb.PatchRollouts(); err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
+	out := make([]WAFPatchView, len(list))
+	for i, p := range list {
+		out[i].Patch = p
+		if r, ok := rollouts[p.ID]; ok {
+			// Who held it isn't a public fact
+			r.HeldBy = ""
+			out[i].Rollout = &r
+		}
+	}
+	return c.JSON(out)
+}
+
+// WAFPatchView is an official patch, with its staged rollout when a set
+// brought it: in detect until detect_until (or while held), then it
+// follows each route's mode.
+type WAFPatchView struct {
+	patches.Patch
+	Rollout *database.PatchRollout `json:"rollout,omitempty"`
+}
+
+// HoldWAFPatch godoc
+// @Summary Hold an official patch in detect
+// @Description A patch a fetched set brought only logs for 3 days, then follows each route's mode by itself. Held, it stays in detect until released. Only while it's in its rollout: after, turn it off on a route with firewall.patches_off.
+// @Tags firewall
+// @Produce json
+// @Param id path string true "Its ID, VP-0006"
+// @Success 200 {object} gateway.PatchHold
+// @Router /firewall/patches/{id}/hold [put]
+func (h *Handler) HoldWAFPatch(c *fiber.Ctx) error { return h.holdWAFPatch(c, true) }
+
+// ReleaseWAFPatch godoc
+// @Summary Release a held patch
+// @Description Lets a held patch go on: past its 3 days in detect, it follows each route's mode at once (a load balancer config change); before, when they're over.
+// @Tags firewall
+// @Produce json
+// @Param id path string true "Its ID, VP-0006"
+// @Success 200 {object} gateway.PatchHold
+// @Router /firewall/patches/{id}/hold [delete]
+func (h *Handler) ReleaseWAFPatch(c *fiber.Ctx) error { return h.holdWAFPatch(c, false) }
+
+func (h *Handler) holdWAFPatch(c *fiber.Ctx, hold bool) error {
+	if h.lb == nil {
+		return c.Status(503).JSON(fiber.Map{"error": "no load balancer"})
+	}
+	id := c.Params("id")
+	middleware.AuditTarget(c, "patch:"+id)
+	res, err := h.lb.HoldPatch(c.UserContext(), id, hold, middleware.GetPrincipal(c).Name())
+	if errors.Is(err, gateway.ErrNoRollout) {
+		return c.Status(404).JSON(fiber.Map{"error": err.Error()})
+	}
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	if res.Promoted {
+		middleware.AuditDetail(c, "promoted", true)
+	}
+	return c.JSON(res)
 }
 
 // PatchSetView is the virtual patch set Docktrine gives the gateway, and

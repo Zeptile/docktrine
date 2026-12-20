@@ -367,6 +367,10 @@ type Settings struct {
 	// Not stored: this install's local patches that are on, when its image
 	// takes them. Rendered only when a route has the firewall on.
 	LocalPatches []LocalPatch `json:"-"`
+	// Not stored: official patches in their staged rollout, logged only,
+	// when its image takes them. Rendered only when a route has the
+	// firewall on.
+	StagedPatches []string `json:"-"`
 }
 
 // LocalPatch is a local patch as the gateway gets it.

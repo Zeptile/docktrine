@@ -253,11 +253,19 @@ func (m *Manager) updatePatches(ctx context.Context) PatchCheck {
 	if err := m.db.AddPatchSet(row); err != nil {
 		return fail(err)
 	}
+	// What this install didn't have starts in detect (rollouts.go)
+	now := time.Now().UTC().Truncate(time.Second)
+	if err := m.db.StartPatchRollouts(row.Changes.Added, set.Version, now, now.Add(PatchRollout)); err != nil {
+		return fail(err)
+	}
 	live, err := m.Apply(ctx, CausePatches+":"+set.Version)
 	var refused *lb.AdminError
 	switch {
 	case errors.As(err, &refused):
 		if e := m.db.RefusePatchSet(row.ID, refused.Message); e != nil {
+			return fail(e)
+		}
+		if e := m.db.DeletePatchRollouts(set.Version); e != nil {
 			return fail(e)
 		}
 		// Back to the set it ran

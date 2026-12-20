@@ -19,10 +19,11 @@ import (
 type stateAdmin struct {
 	*fakeAdmin
 	patchSets bool
+	staged    bool
 }
 
 func (a *stateAdmin) State(context.Context) (*lb.GatewayState, error) {
-	return &lb.GatewayState{Tiers: true, WAF: true, PatchSets: a.patchSets, PatchSet: "bundled"}, nil
+	return &lb.GatewayState{Tiers: true, WAF: true, PatchSets: a.patchSets, PatchSet: "bundled", StagedPatches: a.staged}, nil
 }
 
 // releases is GitHub's releases API, with what a test publishes.

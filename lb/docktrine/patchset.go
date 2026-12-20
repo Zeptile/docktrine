@@ -26,10 +26,15 @@ func init() {
 // local are the install's own patches (LP-0001), added after the set's;
 // detect keeps one logging only. With no version and no patches, they're
 // added to the image's set.
+//
+// detect names the set's (or the image's) patches still in their staged
+// rollout: logged, never refused, like a local patch in detect. An ID the
+// set doesn't have is ignored.
 type PatchSetApp struct {
 	Version string          `json:"version,omitempty"`
 	Patches []PatchSetEntry `json:"patches,omitempty"`
 	Local   []PatchSetEntry `json:"local,omitempty"`
+	Detect  []string        `json:"detect,omitempty"`
 
 	set *patchSet
 }
@@ -60,7 +65,7 @@ func (a *PatchSetApp) Provision(caddy.Context) error {
 	var list []*Patch
 	version := a.Version
 	if a.Version == "" && len(a.Patches) == 0 {
-		if len(a.Local) == 0 {
+		if len(a.Local) == 0 && len(a.Detect) == 0 {
 			return fmt.Errorf("%s: no patches", PatchSetAppID)
 		}
 		base, err := patches()
@@ -84,6 +89,19 @@ func (a *PatchSetApp) Provision(caddy.Context) error {
 				return fmt.Errorf("%s %s: %w", PatchSetAppID, a.Version, err)
 			}
 			list = append(list, p)
+		}
+	}
+	for _, id := range a.Detect {
+		if !patchID.MatchString(id) {
+			return fmt.Errorf("%s: detect: %q isn't VP-<4 digits>", PatchSetAppID, id)
+		}
+	}
+	for i, p := range list {
+		if slices.Contains(a.Detect, p.ID) {
+			// The image's patches are shared by every config: a copy
+			c := *p
+			c.detect = true
+			list[i] = &c
 		}
 	}
 	for i, e := range a.Local {

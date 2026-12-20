@@ -1,8 +1,9 @@
 name: Patches
 
-# Publishes the virtual patch set when a change to lb/patches is merged:
-# runs the harness, builds the set, signs it and attaches both files to a
-# patches-<date> release. Installs fetch the newest one and check its
+# Runs the harness on every pull request that changes lb/patches (or the
+# tools that build and promote patches), and publishes the virtual patch
+# set when such a change is merged: runs the harness, builds the set, signs
+# it and attaches both files to a patches-<date> release. Installs fetch the newest one and check its
 # signature against the keys in their binary (docs/releasing.md).
 #
 # The signing key is PATCHES_SIGNING_KEY, a secret of the "patches"
@@ -10,6 +11,8 @@ name: Patches
 # sees it.
 
 on:
+  pull_request:
+    paths: ["lb/patches/**", "cmd/patchset/**", ".github/workflows/patches.yml"]
   push:
     branches: [main]
     paths: ["lb/patches/**"]
@@ -19,7 +22,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: patches
+  # Pull requests apart: only publishing is one at a time
+  group: patches-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
   cancel-in-progress: false
 
 jobs:
@@ -32,10 +36,16 @@ jobs:
           go-version-file: lb/docktrine/go.mod
       - name: Every patch against the handler, and the corpus
         run: lb/patches/test
+      # The set builds (IDs, ranges, withdrawn.json), and promote's checks
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./lb/patches/ ./cmd/patchset/
+      - run: go run ./cmd/patchset build -dir lb/patches -version "$(date -u +%F)" -o "$RUNNER_TEMP/patches.json"
 
   publish:
     needs: harness
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     environment: patches
     permissions:

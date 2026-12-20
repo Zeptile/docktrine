@@ -45,6 +45,9 @@ type GatewayState struct {
 	// (POST /docktrine/waf/patch-test), and the config's local patches
 	LocalPatches  bool     `json:"local_patches"`
 	LocalPatchIDs []string `json:"local_patch_ids,omitempty"`
+	// The image takes docktrine_patches' detect: official patches in
+	// their staged rollout, logged only
+	StagedPatches bool `json:"staged_patches"`
 }
 
 // RouteCounters are an HTTP route's, since Since.

@@ -95,6 +95,9 @@ func Build(fsys fs.FS, version string) (*Set, error) {
 	if err != nil {
 		return nil, err
 	}
+	if _, err := ReadWithdrawn(fsys); err != nil {
+		return nil, err
+	}
 	s := &Set{Format: Format, Version: version}
 	for _, d := range dirs {
 		b, err := fs.ReadFile(fsys, path.Join(d, "patch.json"))

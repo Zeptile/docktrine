@@ -194,8 +194,8 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	}
 	// A newer virtual patch set than the image's, for the routes with the
 	// firewall on: none, none, so the config stays as it was without it
-	if (s.PatchSet != nil || len(s.LocalPatches) > 0) && hasHandler(apps["http"], WAFHandler) {
-		apps[PatchSetApp] = renderPatchSet(s.PatchSet, s.LocalPatches)
+	if (s.PatchSet != nil || len(s.LocalPatches) > 0 || len(s.StagedPatches) > 0) && hasHandler(apps["http"], WAFHandler) {
+		apps[PatchSetApp] = renderPatchSet(s.PatchSet, s.LocalPatches, s.StagedPatches)
 	}
 	if selfSigned(s) {
 		// Caddy's own CA signs the certificate for hostnames with no

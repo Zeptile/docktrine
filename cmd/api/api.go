@@ -232,6 +232,9 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	firewall.Get("/events", handler.ListWAFEvents)
 	firewall.Get("/events/counts", handler.CountWAFEvents)
 	firewall.Get("/patches", handler.ListWAFPatches)
+	// Holding an official patch in its staged rollout
+	firewall.Put("/patches/:id/hold", act("firewall.patch.hold", ""), manageRoutes, handler.HoldWAFPatch)
+	firewall.Delete("/patches/:id/hold", act("firewall.patch.release", ""), manageRoutes, handler.ReleaseWAFPatch)
 	// Patch candidates: global, like the patches; skipping changes what
 	// everyone sees
 	firewall.Get("/candidates", viewRoutes, handler.ListWAFCandidates)

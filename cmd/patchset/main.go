@@ -6,6 +6,7 @@
 //	patchset verify dist/patches.json dist/patches.json.sig
 //	patchset next-version 2026-12-19 [existing tags...]
 //	patchset keygen                                           # a new key
+//	patchset promote LIST.json RECORD.json [LP-0001]          # promote.go
 package main
 
 import (
@@ -37,6 +38,8 @@ func main() {
 		err = nextVersion(os.Args[2:])
 	case "keygen":
 		err = keygen()
+	case "promote":
+		err = promote(os.Args[2:])
 	default:
 		usage()
 	}
@@ -47,7 +50,7 @@ func main() {
 }
 
 func usage() {
-	fmt.Fprintln(os.Stderr, "usage: patchset build|sign|verify|next-version|keygen")
+	fmt.Fprintln(os.Stderr, "usage: patchset build|sign|verify|next-version|keygen|promote")
 	os.Exit(2)
 }
 
