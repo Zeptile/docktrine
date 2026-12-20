@@ -6,13 +6,16 @@
 
   export let app: string;
   export let env: string;
+  // A time to show, as a firewall event links to; otherwise the latest
+  export let since: string | undefined = undefined;
+  export let until: string | undefined = undefined;
 
   // Keep the browser responsive on chatty apps
   const MAX_CHARS = 500_000;
 
   let text = "";
-  let tail = 200;
-  let follow = true;
+  let tail = since || until ? 1000 : 200;
+  let follow = !(since || until);
   let streaming = false;
   let error: string | null = null;
   let box: HTMLPreElement;
@@ -34,7 +37,7 @@
     streaming = true;
     pinned = true;
     try {
-      await api.apps.logs(app, env, { tail, follow, signal: ctrl.signal }, append);
+      await api.apps.logs(app, env, { tail, follow, signal: ctrl.signal, ...(follow ? {} : { since, until }) }, append);
     } catch (e) {
       if (!ctrl.signal.aborted) {
         error = e instanceof ApiError ? e.message : "The log stream ended unexpectedly";
@@ -71,6 +74,12 @@
   }
 </script>
 
+{#if since || until}
+  <p class="text-sm text-muted-foreground mb-3" data-testid="logs-window">
+    {follow ? "Following the latest output." : `From ${since ? new Date(since).toLocaleString() : "the start"} to ${until ? new Date(until).toLocaleString() : "now"}.`}
+    <a href="#/apps/{encodeURIComponent(app)}/{encodeURIComponent(env)}/logs" class="text-link hover:underline">Latest logs</a>
+  </p>
+{/if}
 <div class="rounded-lg overflow-hidden flex flex-col terminal">
   <div class="font-sans px-4 py-2.5 border-b border-white/10 flex flex-wrap items-center justify-between gap-3">
     <div class="flex flex-wrap items-center gap-x-5 gap-y-2 text-sm">

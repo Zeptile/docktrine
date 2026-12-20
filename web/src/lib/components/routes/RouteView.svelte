@@ -1,7 +1,8 @@
 <script lang="ts">
   // One route (#/routes/<id>): where it listens, its backends and their
-  // health, its traffic over time, TLS, load balancing and other settings.
-  import { api, ApiError, type LBRoute, type LBStatus, type LBCertificates, type RouteState } from "$lib/api";
+  // health, its traffic over time, TLS, load balancing, its firewall and
+  // other settings.
+  import { api, ApiError, type LBRoute, type LBStatus, type LBCertificates, type LBSettings, type RouteState } from "$lib/api";
   import { timeAgo } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
@@ -12,11 +13,15 @@
   import RouteDiagram from "./RouteDiagram.svelte";
   import TrafficChart from "./TrafficChart.svelte";
   import BalancingSection from "./BalancingSection.svelte";
+  import RouteFirewall from "../firewall/RouteFirewall.svelte";
+  import { inspectable } from "../firewall/util";
   import RouteForm from "./RouteForm.svelte";
   import { sourceLabel, targets, isL4, portState, portLabel, health, levelClass, count, ms, daysLeft, expiring, manyErrors, errorRate, inNetwork } from "./util";
 
-  let { route, status, certs, manage, closed, live, stateError, onchange }: {
+  let { route, routes, settings: lbSettings, status, certs, manage, closed, live, stateError, onchange }: {
     route: LBRoute;
+    routes: LBRoute[];
+    settings: LBSettings | null;
     status: LBStatus | null;
     certs: LBCertificates | null;
     manage: boolean;
@@ -239,6 +244,8 @@
 {#if route.enabled}<TrafficChart {route} />{/if}
 
 <BalancingSection {route} {manage} refused={!!refused} {onchange} />
+
+{#if inspectable(route)}<RouteFirewall {route} {routes} settings={lbSettings} {manage} {onchange} />{/if}
 
 <section class="mt-8" aria-labelledby="settings-title">
   <div class="flex items-baseline justify-between gap-3 mb-3">

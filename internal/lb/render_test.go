@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zeptile/docktrine/lb/patches"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
@@ -149,6 +151,10 @@ func TestRender(t *testing.T) {
 		{"default-dns", []Route{covered}, defaultDNS},
 		{"l4", l4Routes(), staging},
 		{"l4-side-by-side", l4Routes(), sideBySide},
+		// Every proxied HTTP route but Docktrine's own (and the redirect)
+		{"firewall-detect", fullRoutes(), withFirewall(staging, Firewall{Mode: FirewallDetect})},
+		{"firewall-block", firewallRoutes(), withFirewall(staging, Firewall{Mode: FirewallBlock, Paranoia: 2,
+			BodyLimit: 32 << 10, OverLimit: &OverLimit{Uploads: OverLimitRefuse}})},
 	} {
 		t.Run(c.name, func(t *testing.T) {
 			for i := range c.routes {
@@ -186,6 +192,108 @@ func TestRender(t *testing.T) {
 				t.Errorf("config differs from %s; if the change is meant, run with -update and review the diff", golden)
 			}
 		})
+	}
+}
+
+func withFirewall(s Settings, f Firewall) Settings {
+	s.WAF, s.Firewall = true, f
+	return s
+}
+
+// firewallRoutes set their own firewall over a block default.
+func firewallRoutes() []Route {
+	route := func(id int64, name, host string, f *Firewall) Route {
+		r := httpRoute(id, name, host)
+		r.Backends = []Backend{{Address: "app:80"}}
+		r.Firewall = f
+		return r
+	}
+	system := route(1, "docktrine", "docktrine.example.com", nil)
+	system.Source = SourceSystem
+	registry := route(2, "docktrine-registry", "registry.example.com", &Firewall{Mode: FirewallDetect})
+	registry.Source = SourceSystem
+	return []Route{
+		system,
+		registry,
+		route(3, "follows", "follows.example.com", nil),
+		route(4, "off", "off.example.com", &Firewall{Mode: FirewallOff}),
+		route(5, "api", "api.example.com", &Firewall{Mode: FirewallDetect, Paranoia: 1, BodyLimit: 1 << 20,
+			OverLimit:  &OverLimit{Others: OverLimitPass, UploadTypes: []string{"Application/PDF", "image/png"}},
+			Exclusions: []FirewallExclusion{{Rule: 942100}, {Rule: 920420, Path: "/upload"}}}),
+	}
+}
+
+// A fetched patch set is pushed as the docktrine_patches app, once, when a
+// route runs the firewall.
+func TestRenderPatchSet(t *testing.T) {
+	s := withFirewall(DefaultSettings(), Firewall{Mode: FirewallDetect})
+	set := *patches.Bundled()
+	set.Version = "2026-12-19"
+	s.PatchSet = &set
+	got, err := Render([]Route{httpRoute(3, "shop", "shop.example.com")}, nil, s)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var c struct {
+		Apps map[string]struct {
+			Version string `json:"version"`
+			Patches []struct {
+				ID    string `json:"id"`
+				Rules string `json:"rules"`
+			} `json:"patches"`
+		} `json:"apps"`
+	}
+	if err := json.Unmarshal(got, &c); err != nil {
+		t.Fatal(err)
+	}
+	app, ok := c.Apps[PatchSetApp]
+	if !ok || app.Version != "2026-12-19" || len(app.Patches) != len(set.Patches) ||
+		app.Patches[0].ID != "VP-0001" || !strings.Contains(app.Patches[0].Rules, "id:3000100") {
+		t.Fatalf("%s", got)
+	}
+}
+
+// A route with the firewall off renders exactly as before, whatever the
+// image can do.
+func TestRenderFirewallOff(t *testing.T) {
+	certs := testCerts(t)
+	s := DefaultSettings()
+	s.ACMECA = ACMEStaging
+	s.ACMEEmail = "ops@example.com"
+	s.DefaultCertificateID = ptr(int64(1))
+	s.Traffic = true
+	routes := fullRoutes()
+	for i := range routes {
+		if routes[i].Enabled {
+			if err := Validate(&routes[i]); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	want, err := os.ReadFile(filepath.Join("testdata", "full.golden.json"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The global default off, and on with an image without the firewall
+	for name, s := range map[string]Settings{
+		"default off":    withFirewall(s, Firewall{Mode: FirewallOff}),
+		"old image":      func() Settings { s.Firewall = Firewall{Mode: FirewallBlock}; return s }(),
+		"routes off":     withFirewall(s, Firewall{Mode: FirewallOff, Paranoia: 3, BodyLimit: 1 << 10}),
+		"upgrade (\"\")": withFirewall(s, Firewall{}),
+		// A fetched patch set goes only with a firewall that runs it
+		"patch set": func() Settings {
+			s := withFirewall(s, Firewall{Mode: FirewallOff})
+			s.PatchSet = patches.Bundled()
+			return s
+		}(),
+	} {
+		got, err := Render(routes, certs, s)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s: config differs from full.golden.json", name)
+		}
 	}
 }
 

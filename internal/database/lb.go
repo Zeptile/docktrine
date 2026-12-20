@@ -28,7 +28,9 @@ CREATE TABLE IF NOT EXISTS lb_routes (
 	environment_id INTEGER REFERENCES environments(id) ON DELETE CASCADE,
 	enabled BOOLEAN NOT NULL DEFAULT 1,
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+	-- JSON; NULL follows lb_settings.firewall
+	firewall TEXT
 );
 CREATE INDEX IF NOT EXISTS lb_routes_environment ON lb_routes (environment_id);
 
@@ -86,7 +88,12 @@ CREATE TABLE IF NOT EXISTS lb_settings (
 	-- JSON list of wildcards Caddy gets by DNS-01
 	dns_wildcards TEXT NOT NULL DEFAULT '[]',
 	-- Gateway ports apps may take for tcp and udp routes: "5432,27000-27100"
-	app_ports TEXT NOT NULL DEFAULT ''
+	app_ports TEXT NOT NULL DEFAULT '',
+	-- JSON: the firewall's default for HTTP routes. Off on a row saved
+	-- before it existed; DefaultSettings (detect) on a new install.
+	firewall TEXT NOT NULL DEFAULT '{"mode":"off"}',
+	-- JSON: how long the firewall's events are kept; {} is the defaults
+	firewall_events TEXT NOT NULL DEFAULT '{}'
 );
 
 -- An alert opens once per kind and subject, updates while it lasts, and
@@ -105,16 +112,22 @@ CREATE UNIQUE INDEX IF NOT EXISTS alerts_open ON alerts (kind, subject) WHERE re
 `
 
 const lbRouteColumns = `id, name, kind, hostnames, listen_port, match, backends, tls, options,
-	priority, source, environment_id, enabled, created_at, updated_at`
+	priority, source, environment_id, enabled, created_at, updated_at, firewall`
 
 func scanLBRoute(row interface{ Scan(...any) error }) (*lb.Route, error) {
 	var r lb.Route
 	var hostnames, match, backends, options string
 	var listenPort sql.NullInt64
+	var firewall sql.NullString
 	err := row.Scan(&r.ID, &r.Name, &r.Kind, &hostnames, &listenPort, &match, &backends, &r.TLS,
-		&options, &r.Priority, &r.Source, &r.EnvironmentID, &r.Enabled, &r.CreatedAt, &r.UpdatedAt)
+		&options, &r.Priority, &r.Source, &r.EnvironmentID, &r.Enabled, &r.CreatedAt, &r.UpdatedAt, &firewall)
 	if err != nil {
 		return nil, err
+	}
+	if firewall.Valid && firewall.String != "" {
+		if err := json.Unmarshal([]byte(firewall.String), &r.Firewall); err != nil {
+			return nil, fmt.Errorf("route %d: firewall: %w", r.ID, err)
+		}
 	}
 	r.ListenPort = int(listenPort.Int64)
 	for _, f := range []struct {
@@ -128,7 +141,11 @@ func scanLBRoute(row interface{ Scan(...any) error }) (*lb.Route, error) {
 	return &r, nil
 }
 
-type lbRouteJSON struct{ hostnames, match, backends, options []byte }
+type lbRouteJSON struct {
+	hostnames, match, backends, options []byte
+	// NULL when the route follows the default
+	firewall *string
+}
 
 func encodeLBRoute(r *lb.Route) (*lbRouteJSON, error) {
 	var j lbRouteJSON
@@ -146,6 +163,14 @@ func encodeLBRoute(r *lb.Route) (*lbRouteJSON, error) {
 		if *f.into, err = json.Marshal(f.v); err != nil {
 			return nil, err
 		}
+	}
+	if !r.Firewall.IsZero() {
+		data, err := json.Marshal(r.Firewall)
+		if err != nil {
+			return nil, err
+		}
+		s := string(data)
+		j.firewall = &s
 	}
 	return &j, nil
 }
@@ -214,10 +239,10 @@ func (db *DB) SaveLBRoute(r *lb.Route) error {
 	now := time.Now().UTC()
 	if r.ID == 0 {
 		res, err := tx.Exec(`INSERT INTO lb_routes (name, kind, hostnames, listen_port, match, backends,
-			tls, options, priority, source, environment_id, enabled, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			tls, options, priority, source, environment_id, enabled, created_at, updated_at, firewall)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			r.Name, r.Kind, j.hostnames, listenPort, j.match, j.backends, r.TLS, j.options,
-			r.Priority, r.Source, r.EnvironmentID, r.Enabled, now, now)
+			r.Priority, r.Source, r.EnvironmentID, r.Enabled, now, now, j.firewall)
 		if err != nil {
 			return err
 		}
@@ -228,9 +253,9 @@ func (db *DB) SaveLBRoute(r *lb.Route) error {
 	} else {
 		res, err := tx.Exec(`UPDATE lb_routes SET name = ?, kind = ?, hostnames = ?, listen_port = ?,
 			match = ?, backends = ?, tls = ?, options = ?, priority = ?, source = ?,
-			environment_id = ?, enabled = ?, updated_at = ? WHERE id = ?`,
+			environment_id = ?, enabled = ?, updated_at = ?, firewall = ? WHERE id = ?`,
 			r.Name, r.Kind, j.hostnames, listenPort, j.match, j.backends, r.TLS, j.options,
-			r.Priority, r.Source, r.EnvironmentID, r.Enabled, now, r.ID)
+			r.Priority, r.Source, r.EnvironmentID, r.Enabled, now, j.firewall, r.ID)
 		if err != nil {
 			return err
 		}
@@ -266,12 +291,13 @@ func (db *DB) DeleteLBRoute(id int64) error {
 // read here (LBDNSToken); DNSTokenSet says whether there's one.
 func (db *DB) GetLBSettings() (lb.Settings, error) {
 	s := lb.DefaultSettings()
-	var wildcards string
+	var wildcards, firewall, events string
 	err := db.QueryRow(`SELECT router, default_certificate_id, acme_email, acme_ca, dns_provider,
-		dns_token IS NOT NULL, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards, app_ports
-		FROM lb_settings WHERE id = 1`).Scan(
+		dns_token IS NOT NULL, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards, app_ports,
+		firewall, firewall_events FROM lb_settings WHERE id = 1`).Scan(
 		&s.Router, &s.DefaultCertificateID, &s.ACMEEmail, &s.ACMECA, &s.DNSProvider,
-		&s.DNSTokenSet, &s.UnknownHost, &s.HTTP3, &s.NoSNIDefault, &s.NPMHTTP, &s.NPMHTTPS, &wildcards, &s.AppPorts)
+		&s.DNSTokenSet, &s.UnknownHost, &s.HTTP3, &s.NoSNIDefault, &s.NPMHTTP, &s.NPMHTTPS, &wildcards, &s.AppPorts,
+		&firewall, &events)
 	if err == sql.ErrNoRows {
 		return lb.DefaultSettings(), nil
 	}
@@ -280,6 +306,17 @@ func (db *DB) GetLBSettings() (lb.Settings, error) {
 		if len(s.DNSWildcards) == 0 {
 			s.DNSWildcards = nil
 		}
+	}
+	if err == nil {
+		s.Firewall = lb.Firewall{}
+		if err = json.Unmarshal([]byte(firewall), &s.Firewall); err == nil && s.Firewall.Mode == "" {
+			s.Firewall.Mode = lb.FirewallOff
+		}
+	}
+	if err == nil {
+		s.FirewallEvents = lb.EventRetention{}
+		err = json.Unmarshal([]byte(events), &s.FirewallEvents)
+		s.FirewallEvents = s.FirewallEvents.WithDefaults()
 	}
 	return s, err
 }
@@ -300,9 +337,21 @@ func (db *DB) SaveLBSettings(s lb.Settings) error {
 	if err != nil {
 		return err
 	}
+	if s.Firewall.Mode == "" {
+		s.Firewall.Mode = lb.FirewallOff
+	}
+	firewall, err := json.Marshal(s.Firewall)
+	if err != nil {
+		return err
+	}
+	events, err := json.Marshal(s.FirewallEvents)
+	if err != nil {
+		return err
+	}
 	_, err = db.Exec(`INSERT INTO lb_settings (id, router, default_certificate_id, acme_email,
-		acme_ca, dns_provider, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards, app_ports)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		acme_ca, dns_provider, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards, app_ports,
+		firewall, firewall_events)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			router = excluded.router,
 			default_certificate_id = excluded.default_certificate_id,
@@ -315,9 +364,12 @@ func (db *DB) SaveLBSettings(s lb.Settings) error {
 			npm_http = excluded.npm_http,
 			npm_https = excluded.npm_https,
 			dns_wildcards = excluded.dns_wildcards,
-			app_ports = excluded.app_ports`,
+			app_ports = excluded.app_ports,
+			firewall = excluded.firewall,
+			firewall_events = excluded.firewall_events`,
 		s.Router, s.DefaultCertificateID, s.ACMEEmail, s.ACMECA, s.DNSProvider,
-		s.UnknownHost, s.HTTP3, s.NoSNIDefault, s.NPMHTTP, s.NPMHTTPS, string(wildcards), s.AppPorts)
+		s.UnknownHost, s.HTTP3, s.NoSNIDefault, s.NPMHTTP, s.NPMHTTPS, string(wildcards), s.AppPorts,
+		string(firewall), string(events))
 	return err
 }
 
@@ -404,7 +456,7 @@ func (db *DB) SetBalancingRoutes(environmentID int64, routes []lb.Route, c *Bala
 }
 
 // ReplaceLBSystemRoutes makes the system routes exactly routes, as
-// Docktrine does at startup.
+// Docktrine does at startup, keeping the firewall settings each had.
 func (db *DB) ReplaceLBSystemRoutes(routes []lb.Route) error {
 	for i := range routes {
 		if routes[i].Source != lb.SourceSystem {
@@ -414,6 +466,15 @@ func (db *DB) ReplaceLBSystemRoutes(routes []lb.Route) error {
 	current, err := db.ListLBSystemRoutes()
 	if err != nil {
 		return err
+	}
+	// Their firewall is the admin's to set (SetLBRouteFirewall); it stays
+	// with the route's name
+	for i := range routes {
+		for _, c := range current {
+			if c.Name == routes[i].Name && routes[i].Firewall == nil {
+				routes[i].Firewall = c.Firewall
+			}
+		}
 	}
 	if sameRoutes(current, routes) {
 		// Left as they are, so updated_at keeps meaning something
@@ -509,10 +570,10 @@ func (db *DB) replaceLBRoutes(old func(lb.Route) bool, routes []lb.Route, also f
 			id = &r.ID
 		}
 		res, err := tx.Exec(`INSERT INTO lb_routes (id, name, kind, hostnames, listen_port, match, backends,
-			tls, options, priority, source, environment_id, enabled, created_at, updated_at)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			tls, options, priority, source, environment_id, enabled, created_at, updated_at, firewall)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, r.Name, r.Kind, j.hostnames, listenPort, j.match, j.backends, r.TLS, j.options,
-			r.Priority, r.Source, r.EnvironmentID, r.Enabled, r.CreatedAt, r.UpdatedAt)
+			r.Priority, r.Source, r.EnvironmentID, r.Enabled, r.CreatedAt, r.UpdatedAt, j.firewall)
 		if err != nil {
 			return nil, err
 		}

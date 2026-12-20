@@ -165,6 +165,17 @@ if the manifest defines one.`,
 			tail, _ := cmd.Flags().GetInt("tail")
 
 			path := fmt.Sprintf("%s%s/logs?tail=%d&follow=%t", apiURL, envPath(app, env), tail, follow)
+			for _, name := range []string{"since", "until"} {
+				v, _ := cmd.Flags().GetString(name)
+				if v == "" {
+					continue
+				}
+				t, err := parseTimeFlag(name, v)
+				if err != nil {
+					return err
+				}
+				path += "&" + name + "=" + url.QueryEscape(t.UTC().Format(time.RFC3339))
+			}
 			resp, err := makeRequest("GET", path, nil)
 			if err != nil {
 				return err
@@ -180,6 +191,8 @@ if the manifest defines one.`,
 	addAppFlags(logsCmd)
 	logsCmd.Flags().BoolP("follow", "f", false, "Keep streaming new log lines")
 	logsCmd.Flags().Int("tail", 200, "Number of lines to show from the end of the logs")
+	logsCmd.Flags().String("since", "", "Only lines from this time on: 2026-12-18T10:00:00Z, \"2026-12-18 10:00\" (local) or a duration ago, like 1h or 7d")
+	logsCmd.Flags().String("until", "", "Only lines before this time, as --since")
 
 	rollbackCmd := &cobra.Command{
 		Use:   "rollback <environment>",
@@ -570,6 +583,10 @@ func followDeployment(id int64) error {
 			}
 			return nil
 		case database.DeploymentFailed:
+			// A long reason, such as a deploy hold's, was just printed
+			if strings.Contains(dep.Message, "\n") && strings.Contains(dep.Log, dep.Message) {
+				return fmt.Errorf("deployment #%d failed (above)", id)
+			}
 			return fmt.Errorf("deployment #%d failed: %s", id, dep.Message)
 		}
 		time.Sleep(time.Second)

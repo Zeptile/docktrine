@@ -1,0 +1,27 @@
+{
+  "id": "VP-0004",
+  "cves": ["CVE-2021-41773", "CVE-2021-42013"],
+  "title": "Apache httpd path traversal and remote code execution through encoded dot segments",
+  "software": "Apache HTTP Server",
+  "versions": ["2.4.49 (CVE-2021-41773)", "2.4.49, 2.4.50 (CVE-2021-42013)"],
+  "fixed": ["2.4.51"],
+  "sources": [
+    {"kind": "advisory", "url": "https://httpd.apache.org/security/vulnerabilities_24.html", "note": "CVE-2021-41773: 2.4.49 only, fixed in 2.4.50; CVE-2021-42013: incomplete fix, 2.4.49 and 2.4.50, fixed in 2.4.51"},
+    {"kind": "request-template", "url": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2021/CVE-2021-41773.yaml", "licence": "MIT", "note": "/icons/.%2e/%2e%2e/... and /cgi-bin/.%2e/.%2e/... paths"},
+    {"kind": "request-template", "url": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2021/CVE-2021-42013.yaml", "licence": "MIT", "note": "%%32%65 double encoding: not a valid request target, refused by the gateway's HTTP server with a 400"}
+  ],
+  "tests": {
+    "caught": [
+      {"name": "41773: file read through /icons", "method": "GET", "target": "/icons/.%2e/%2e%2e/%2e%2e/%2e%2e/%2e%2e/%2e%2e/etc/passwd"},
+      {"name": "41773: file read through /cgi-bin", "method": "GET", "target": "/cgi-bin/.%2e/.%2e/.%2e/.%2e/etc/passwd"},
+      {"name": "41773: command execution", "method": "POST", "target": "/cgi-bin/.%2e/%2e%2e/%2e%2e/%2e%2e/%2e%2e/%2e%2e/bin/sh", "headers": {"Content-Type": "text/plain"}, "body": "echo Content-Type: text/plain; echo; id"},
+      {"name": "upper case, dot second", "method": "GET", "target": "/cgi-bin/%2E./%2E./etc/passwd"}
+    ],
+    "pass": [
+      {"name": "an encoded dot in a file name", "method": "GET", "target": "/files/report.%2epdf"},
+      {"name": "a single encoded dot segment", "method": "GET", "target": "/a/%2e/b"},
+      {"name": "dots in a query value", "method": "GET", "target": "/search?q=..%2e+ellipsis"},
+      {"name": "version string", "method": "GET", "target": "/download/v2.4.51/httpd.tar.gz"}
+    ]
+  }
+}

@@ -166,6 +166,19 @@ type Manager struct {
 	countsTraffic bool
 	// Whether it can use backup backends, as prepare last saw
 	tiers bool
+	// Whether it has the firewall, as prepare last saw
+	waf bool
+	// Whether it takes a virtual patch set in the config, as prepare
+	// last saw
+	patchSets bool
+	// Whether it takes local patches and tests patches
+	localPatches bool
+	// Whether it keeps official patches in detect (staged rollouts)
+	stagedPatches bool
+	// Virtual patch updates (patchsets.go)
+	patchUpdates patchUpdates
+	// The gateway's CPUs and memory, for the firewall's suggestion
+	resources resources
 	// What the gateway counted (traffic.go)
 	traffic tracker
 
@@ -296,7 +309,21 @@ func (m *Manager) settings() (lb.Settings, error) {
 	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
 	s.TakenPorts = m.takenKeys()
 	s.StickyKey = m.stickyKey
-	s.Traffic, s.Tiers = m.countsTraffic, m.tiers
+	s.Traffic, s.Tiers, s.WAF = m.countsTraffic, m.tiers, m.waf
+	set, err := m.currentPatchSet()
+	if err != nil {
+		// The image's set rather than one that isn't what was fetched
+		logger.Warn("Virtual patches: " + err.Error())
+		set = nil
+	} else if m.patchSets {
+		s.PatchSet = set
+	}
+	if s.StagedPatches, err = m.renderedStagedPatches(set); err != nil {
+		return s, err
+	}
+	if s.LocalPatches, err = m.renderedLocalPatches(); err != nil {
+		return s, err
+	}
 	if n, err := m.db.GetNetwork(); err != nil {
 		return s, err
 	} else if n != nil && n.Enabled {

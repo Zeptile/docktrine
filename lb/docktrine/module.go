@@ -136,6 +136,7 @@ func weight(b Backend) int {
 //	PUT    /docktrine/upstreams/<route>  sets a route's list (a List)
 //	DELETE /docktrine/upstreams/<route>  drops it
 //	GET    /docktrine/state              health and traffic of every route (State)
+//	GET    /docktrine/waf/events         the firewall's latest events (EventPage)
 type Admin struct {
 	// The running config's metrics, and when it was loaded
 	registry *prometheus.Registry
@@ -164,6 +165,8 @@ func (a *Admin) Routes() []caddy.AdminRoute {
 		{Pattern: "/docktrine/upstreams", Handler: caddy.AdminHandlerFunc(a.list)},
 		{Pattern: "/docktrine/upstreams/", Handler: caddy.AdminHandlerFunc(a.route)},
 		{Pattern: "/docktrine/state", Handler: caddy.AdminHandlerFunc(a.state)},
+		{Pattern: "/docktrine/waf/events", Handler: caddy.AdminHandlerFunc(a.wafEvents)},
+		{Pattern: "/docktrine/waf/patch-test", Handler: caddy.AdminHandlerFunc(a.patchTest)},
 	}
 }
 

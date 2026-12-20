@@ -1,0 +1,87 @@
+name: Patches
+
+# Runs the harness on every pull request that changes lb/patches (or the
+# tools that build and promote patches), and publishes the virtual patch
+# set when such a change is merged: runs the harness, builds the set, signs
+# it and attaches both files to a patches-<date> release. Installs fetch the newest one and check its
+# signature against the keys in their binary (docs/releasing.md).
+#
+# The signing key is PATCHES_SIGNING_KEY, a secret of the "patches"
+# environment, which only main may deploy to: only the publish job below
+# sees it.
+
+on:
+  pull_request:
+    paths: ["lb/patches/**", "cmd/patchset/**", ".github/workflows/patches.yml"]
+  push:
+    branches: [main]
+    paths: ["lb/patches/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  # Pull requests apart: only publishing is one at a time
+  group: patches-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
+  cancel-in-progress: false
+
+jobs:
+  harness:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: lb/docktrine/go.mod
+      - name: Every patch against the handler, and the corpus
+        run: lb/patches/test
+      # The set builds (IDs, ranges, withdrawn.json), and promote's checks
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./lb/patches/ ./cmd/patchset/
+      - run: go run ./cmd/patchset build -dir lb/patches -version "$(date -u +%F)" -o "$RUNNER_TEMP/patches.json"
+
+  publish:
+    needs: harness
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: patches
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - run: go test ./lb/patches/ ./cmd/patchset/
+      - name: Build the set
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          go build -o patchset ./cmd/patchset
+          tags=$(gh release list --limit 200 --json tagName --jq '.[].tagName | select(startswith("patches-"))')
+          # shellcheck disable=SC2086
+          version=$(./patchset next-version "$(date -u +%F)" $tags)
+          mkdir dist
+          ./patchset build -dir lb/patches -version "$version" -o dist/patches.json
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - name: Sign it
+        env:
+          PATCHES_SIGNING_KEY: ${{ secrets.PATCHES_SIGNING_KEY }}
+        run: |
+          ./patchset sign dist/patches.json
+          ./patchset verify dist/patches.json dist/patches.json.sig
+      - name: Publish it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.build.outputs.version }}
+        run: |
+          # Never the latest release: install.sh and self-updates follow
+          # releases/latest, which must stay Docktrine's own
+          gh release create "patches-$VERSION" dist/patches.json dist/patches.json.sig \
+            --target "$GITHUB_SHA" --latest=false \
+            --title "Virtual patches $VERSION" \
+            --notes "Virtual patch set $VERSION, built from lb/patches at $GITHUB_SHA. Docktrine fetches it, checks its signature and applies it; see docs/releasing.md."

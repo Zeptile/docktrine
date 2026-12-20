@@ -5,7 +5,7 @@ The load balancer image, `ghcr.io/zeptile/docktrine-lb`: Caddy built with
 [caddy-l4](https://github.com/mholt/caddy-l4) for TCP/UDP and SNI routing,
 the [Cloudflare DNS provider](https://github.com/caddy-dns/cloudflare)
 for DNS-01, and our own module in [`docktrine/`](docktrine) for replicated
-routes' backends (below). The design is in
+routes' backends, traffic counters and the firewall (below). The design is in
 [docs/roadmap/load-balancer.md](../docs/roadmap/load-balancer.md).
 
 ## Versions
@@ -21,6 +21,13 @@ match.
 
 The Caddy version is also in the image label
 `software.zeptile.docktrine.caddy-version`, and `caddy version` prints it.
+
+The firewall's [Coraza](https://github.com/corazawaf/coraza) and
+[Core Rule Set](https://github.com/corazawaf/coraza-coreruleset) (the
+`crs/v4` module, tagged with the rule set's version) are pinned the same way:
+`CORAZA_VERSION` and `CRS_VERSION`, also in `docktrine/go.mod`, checked by
+the same test. The rule set's version is in the label
+`software.zeptile.docktrine.crs-version`.
 
 ## How it runs
 
@@ -59,7 +66,10 @@ context. It adds:
   config when `GET /docktrine/state` says `"tiers": true`.
 - `GET /docktrine/state`: those counters, every backend's health and requests
   in flight, and what caddy-l4 counts. Docktrine only puts the handler in a
-  config when the image answers this.
+  config when the image answers this. `"waf": true` says the image has the
+  firewall.
+- `http.handlers.docktrine_waf`, the firewall (below), and
+  `GET /docktrine/waf/events?after=<seq>&limit=<n>` on the admin socket.
 - Its own active health checks (Caddy runs none for dynamic upstreams), and
   a state file, `/data/docktrine/upstreams.json`, so a gateway restarted
   while Docktrine is down routes with its last lists.
@@ -73,6 +83,53 @@ cd lb/docktrine && GOFLAGS=-mod=mod go test -race ./...
 
 That writes a `go.sum` and fills in `go.mod`; don't commit either (or run
 them in a copy of `lb/`: one test compares `go.mod` with the Dockerfile).
+
+## The firewall
+
+`docktrine_waf` inspects a route's requests with Coraza and the OWASP Core
+Rule Set, embedded in the binary. The design is in
+[docs/roadmap/waf.md](../docs/roadmap/waf.md).
+
+```json
+{"handler": "docktrine_waf", "route": "12", "mode": "detect",
+ "paranoia": 1, "body_limit": 131072,
+ "over_limit": {"uploads": "pass", "others": "refuse"},
+ "exclusions": [{"rule": 942100, "path": "/search"}]}
+```
+
+- `mode`: `off`, `detect` (log, never change the request or response) or
+  `block` (the rules' status, 403; 413 for a body `over_limit` refuses).
+- `paranoia`: 1 (default) to 4.
+- `body_limit`: bytes of a body inspected (default 128 KiB, at most 1 GiB),
+  in memory. Past it, `over_limit` says what happens: `uploads`
+  (`multipart/form-data` and `application/octet-stream`, or
+  `upload_types`) `pass` by default, inspected up to the limit; `others`
+  (JSON, forms, XML, anything else) are `refuse`d: 413 in block mode,
+  logged in detect. Either way the whole body goes on to the backend.
+- `exclusions`: a rule ID turned off for the route, or only under a path
+  prefix.
+- Upload types are allowed content types and inspected raw: the Core Rule
+  Set would read any unknown body as a form, and a file's bytes look like
+  attacks.
+- Responses are never inspected.
+
+Every route with the same settings (all but `route`) shares one compiled
+WAF, kept through config loads while a route uses it.
+
+**Events.** A request makes an event for each rule it matched (the anomaly
+score rules, 949 and 980, only mark the others `would_block`), or one with
+rule 0 for a body `over_limit` refuses. Each has a sequence number, the
+time, a request ID shared by one request's events, the route, client
+address (Caddy's, so trusted proxies count), method, host, path, rule ID,
+message, severity, what matched (the variable and up to 128 bytes of its
+value, after the rule's transformations), `blocked`, `would_block` and
+`over_limit`. Nothing else of a request is kept. The last 10,000 are kept
+in memory; `GET /docktrine/waf/events?after=<seq>` returns up to 1,000 at a
+time (`limit`), with `more`, `lost` (events after `after` already pushed
+out of the ring) and `started`: a new value means the gateway restarted and
+`seq` started again from 1.
+
+What it costs (CPU and memory, by request and body): [bench/README.md](bench/README.md#the-firewall).
 
 ## Build and test
 
@@ -101,5 +158,6 @@ requests through them to whoami backends (redirects, certificates,
 precedence, forwarded headers, basic auth, refused configs, failover, backup
 backends, and the docktrine module: backends added, drained, removed and
 weighed under load with a WebSocket and a TCP connection open on other
-routes, then a backend killed and the gateway restarted with no pushes). It
+routes, then a backend killed and the gateway restarted with no pushes; the
+firewall in detect, block and off, an exclusion and the body limit). It
 needs Go, uses only things named `lb-render-*`, and isn't in CI yet.

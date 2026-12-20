@@ -10,7 +10,9 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
+	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"golang.org/x/crypto/bcrypt"
@@ -30,6 +32,11 @@ type RoutePlan struct {
 	OpenPorts  []string `json:"open_ports,omitempty"`
 	ClosePorts []string `json:"close_ports,omitempty"`
 	DryRun     bool     `json:"dry_run"`
+	// http: the firewall the route runs with the change, its own settings
+	// over the global default's
+	Firewall *lb.Firewall `json:"firewall,omitempty"`
+	// http, turning block mode on: what it would have refused lately
+	BlockPreview *BlockPreview `json:"block_preview,omitempty"`
 	// The load balancer runs it; false while it's pending (off,
 	// unreachable, paused, reverted or in safe mode)
 	Loaded  bool   `json:"loaded"`
@@ -128,6 +135,7 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 			warnings = append(warnings, "without health checks, the backups only take over once requests to the main backends have failed: set health to notice sooner")
 		}
 	}
+	warnings = append(warnings, d.firewallPlan(ctx, p, r, settings)...)
 	p.Warning = strings.Join(warnings, "; ")
 	if before != nil && sameRoute(*before, *r) {
 		p.Action = "none"
@@ -144,6 +152,145 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 		undo = func() error { b := *before; return d.db.SaveLBRoute(&b) }
 	}
 	return p, d.applyRoute(ctx, p, RouteCause(r.ID), undo)
+}
+
+// FirewallUnused is what a route with its firewall on says while the
+// gateway's image is too old for it.
+const FirewallUnused = "the load balancer's image has no firewall, so the route runs without it until it's updated to this version's"
+
+// firewallPlan puts what the route's firewall will be into the plan, and
+// says when it won't run.
+func (d *Deployer) firewallPlan(ctx context.Context, p *RoutePlan, r *lb.Route, s lb.Settings) []string {
+	if r.Kind != lb.KindHTTP {
+		return nil
+	}
+	f := lb.EffectiveFirewall(*r, s.Firewall)
+	p.Firewall = &f
+	var warnings []string
+	if f.Mode == lb.FirewallBlock && p.Before != nil &&
+		lb.EffectiveFirewall(*p.Before, s.Firewall).Mode != lb.FirewallBlock {
+		bp, err := d.blockPreview(p.Before.ID, time.Now())
+		if err != nil {
+			warnings = append(warnings, "couldn't read the route's firewall events: "+err.Error())
+		}
+		p.BlockPreview = bp
+	}
+	if f.Mode != lb.FirewallOff && d.lb != nil && d.lb.NoWAF(ctx) {
+		warnings = append(warnings, FirewallUnused)
+	}
+	return warnings
+}
+
+// BlockPreviewDays is how far back a block preview looks.
+const BlockPreviewDays = 7
+
+// BlockPreview is what block mode would have refused on a route, from
+// the events it logged in detect: requests, and the rules they matched.
+// Only what the firewall saw: nothing while it was off, nor beyond the
+// events kept.
+type BlockPreview struct {
+	Since time.Time `json:"since"`
+	// Requests it would have refused
+	Requests int `json:"requests"`
+	// The rules those requests matched, the most first: a request that
+	// matched several rules is in each (rule 0: a body over the limit)
+	Rules []database.WAFEventCount `json:"rules"`
+}
+
+func (d *Deployer) blockPreview(route int64, now time.Time) (*BlockPreview, error) {
+	since := now.AddDate(0, 0, -BlockPreviewDays).UTC()
+	f := database.WAFEventFilter{RouteID: &route, Action: lb.ActionWouldBlock, Since: since}
+	bp := &BlockPreview{Since: since, Rules: []database.WAFEventCount{}}
+	total, err := d.db.CountWAFEvents(f, database.WAFByRoute, 1)
+	if err != nil || len(total) == 0 {
+		return bp, err
+	}
+	bp.Requests = total[0].Requests
+	bp.Rules, err = d.db.CountWAFEvents(f, database.WAFByRule, 100)
+	return bp, err
+}
+
+// SetRouteFirewall changes only a route's firewall settings (nil: follow
+// the global default) and loads the change. Unlike SaveRoute, it works on
+// Docktrine's own routes too, whose firewall starts off. Routes from
+// deploys take theirs from docktrine.yaml's http.firewall.
+func (d *Deployer) SetRouteFirewall(ctx context.Context, id int64, f *lb.Firewall, dryRun bool) (*RoutePlan, error) {
+	before, err := d.db.GetLBRoute(id)
+	if err != nil {
+		return nil, err
+	}
+	if before == nil {
+		return nil, fmt.Errorf("route %d doesn't exist", id)
+	}
+	if before.Source == lb.SourceGenerated {
+		return nil, fmt.Errorf("route %q comes from deploys, which rewrite it: set its firewall in docktrine.yaml's http.firewall and deploy", before.Name)
+	}
+	r := *before
+	r.Firewall = f
+	if err := lb.Validate(&r); err != nil {
+		return nil, err
+	}
+	settings, err := d.db.GetLBSettings()
+	if err != nil {
+		return nil, err
+	}
+	p := &RoutePlan{Action: "update", Route: &r, Before: before, DryRun: dryRun}
+	p.Warning = strings.Join(d.firewallPlan(ctx, p, &r, settings), "; ")
+	if sameRoute(*before, r) {
+		p.Action = "none"
+	}
+	if dryRun || p.Action == "none" {
+		return p, nil
+	}
+	if err := d.db.SaveLBRoute(&r); err != nil {
+		return nil, err
+	}
+	undo := func() error { b := *before; return d.db.SaveLBRoute(&b) }
+	return p, d.applyRoute(ctx, p, RouteCause(r.ID), undo)
+}
+
+// ExcludeFirewallRule turns a rule off on a route (everywhere, or only
+// under e.Path), or with remove back on, keeping the rest of the route's
+// firewall. Like SetRouteFirewall, it's a load balancer config change.
+// Adding an exclusion the route has already changes nothing; removing one
+// it doesn't have is an error.
+func (d *Deployer) ExcludeFirewallRule(ctx context.Context, id int64, e lb.FirewallExclusion, remove, dryRun bool) (*RoutePlan, error) {
+	r, err := d.db.GetLBRoute(id)
+	if err != nil {
+		return nil, err
+	}
+	if r == nil {
+		return nil, fmt.Errorf("route %d doesn't exist", id)
+	}
+	if e.Rule < 1 {
+		return nil, fmt.Errorf("an exclusion needs a rule ID, not %d", e.Rule)
+	}
+	f := &lb.Firewall{}
+	if r.Firewall != nil {
+		c := *r.Firewall
+		c.Exclusions = slices.Clone(c.Exclusions)
+		f = &c
+	}
+	if remove {
+		i := slices.Index(f.Exclusions, e)
+		if i < 0 {
+			return nil, fmt.Errorf("route %q has no exclusion of rule %d%s", r.Name, e.Rule, underPath(e.Path))
+		}
+		f.Exclusions = slices.Delete(f.Exclusions, i, i+1)
+	} else if !slices.Contains(f.Exclusions, e) {
+		f.Exclusions = append(f.Exclusions, e)
+	}
+	if f.IsZero() {
+		f = nil
+	}
+	return d.SetRouteFirewall(ctx, id, f, dryRun)
+}
+
+func underPath(p string) string {
+	if p == "" {
+		return " on the whole route"
+	}
+	return " under " + p
 }
 
 // BackupsUnused is what a route with backups says while the gateway's image

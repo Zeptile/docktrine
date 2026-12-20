@@ -261,10 +261,11 @@ var tools = []tool{
 	},
 	{
 		Name: "get_logs", Title: "Get logs",
-		Description: "The latest log lines of an environment's containers.",
+		Description: "The latest log lines of an environment's containers, or those between since and until (RFC 3339, e.g. around a firewall event).",
 		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
-		Properties: envProps(map[string]any{"tail": num("Lines per container, 1 to 5000 (default 200)")}),
-		Required:   []string{"app", "env"},
+		Properties: envProps(map[string]any{"tail": num("Lines per container, 1 to 5000 (default 200)"),
+			"since": str("Only lines from this time on, RFC 3339 (2026-12-18T10:00:00Z)"), "until": str("Only lines before this time, RFC 3339")}),
+		Required: []string{"app", "env"},
 		Build: func(a *args) request {
 			path := a.env()
 			tail, ok := a.integer("tail")
@@ -274,7 +275,13 @@ var tools = []tool{
 			if tail < 1 || tail > 5000 {
 				a.fail("tail must be between 1 and 5000")
 			}
-			return request{method: "GET", path: path + "/logs", query: url.Values{"tail": {strconv.FormatInt(tail, 10)}}}
+			q := url.Values{"tail": {strconv.FormatInt(tail, 10)}}
+			for _, k := range []string{"since", "until"} {
+				if v := a.str(k); v != "" {
+					q.Set(k, v)
+				}
+			}
+			return request{method: "GET", path: path + "/logs", query: q}
 		},
 	},
 	{
@@ -400,7 +407,7 @@ var tools = []tool{
 	},
 	{
 		Name: "deploy", Title: "Deploy",
-		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
+		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny, firewall: {mode: off|detect|block, paranoia: 1-4, body_limit: \"256KB\", over_limit: {uploads, others: pass|refuse}, exclusions: [{rule, path}]}} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
 		Permission:  access.AppsDeploy, OpenWorld: true,
 		Properties: map[string]any{"spec": obj("The environment spec")}, Required: []string{"spec"},
 		Build: func(a *args) request {
@@ -672,6 +679,45 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "firewall_events", Title: "Firewall events",
+		Description: "What the web application firewall (Coraza and the OWASP Core Rule Set, on HTTP routes) matched, newest first: time, route (route_id, route_name, app and env for an app's route), client, method, host, path, rule_id (0: a body over the body limit, with over_limit pass or refuse), message, the variable and value that matched, and action: blocked, would_block (the route is in detect; block would have refused it) or logged (scored, not enough to block). links.logs is the environment's logs a minute either side (get_logs takes since and until). Pages with before (the reply's before; null at the end). With by (rule, route or client), returns counts instead: events, blocked, requests (a request matching several rules counts once), first and last, and the rule's message. Only the events of routes the key can see. Times are RFC 3339. Events are kept 14 days or 100,000 by default. To quiet a false positive, add_firewall_exclusion.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"route":  num("Only this route's events (ID from list_routes)"),
+			"app":    str("Only this app's environment, with env"),
+			"env":    str("Only this environment, with app"),
+			"rule":   num("Only this rule ID (0: a body over the limit)"),
+			"client": str("Only this client address"),
+			"action": map[string]any{"type": "string", "enum": []string{"blocked", "would_block", "logged"}, "description": "Only this action"},
+			"since":  str("From this time on, RFC 3339 (2026-12-18T10:00:00Z)"),
+			"until":  str("Before this time, RFC 3339"),
+			"by":     map[string]any{"type": "string", "enum": []string{"rule", "route", "client"}, "description": "Count the events by rule, route or client instead of listing them"},
+			"before": num("Events older than this ID: the last page's before"),
+			"limit":  num("At most this many events or groups, 1 to 1000; 100 if left out"),
+		},
+		Build: func(a *args) request {
+			q := url.Values{}
+			for _, k := range []string{"route", "rule", "before", "limit"} {
+				if n, ok := a.integer(k); ok {
+					q.Set(k, strconv.FormatInt(n, 10))
+				}
+			}
+			for _, k := range []string{"app", "env", "client", "action", "since", "until"} {
+				if v := a.str(k); v != "" {
+					q.Set(k, v)
+				}
+			}
+			if by := a.str("by"); by != "" {
+				if q.Has("before") {
+					a.fail("before pages events, not counts")
+				}
+				q.Set("by", by)
+				return request{method: "GET", path: "/api/firewall/events/counts", query: q}
+			}
+			return request{method: "GET", path: "/api/firewall/events", query: q}
+		},
+	},
+	{
 		Name: "test_route", Title: "Test a URL",
 		Description: "Which route a URL would hit on the load balancer, and why (system routes first, exact hostname before wildcard, longer path prefix, more match rules, priority), or what happens when none matches (falls through to NPM, 404 page, or refused). For tcp and udp routes, give tcp://host:port or udp://:port: which route takes a connection to that gateway port (a route alone on its port takes every connection; routes sharing a port are chosen by SNI, exact before wildcard), or why none does (no route, unknown SNI, or the port taken by something else on the gateway). It reads the routes; with connect (tcp), Docktrine also dials each backend and does the TLS handshake through the gateway's port, returning the certificate a client gets (the load balancer's when it ends TLS, the backend's when passed through). It can't prove the gateway's firewall or a cloud firewall, since it doesn't come from outside.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
@@ -718,7 +764,7 @@ var tools = []tool{
 	},
 	{
 		Name: "set_route_balancing", Title: "Change an app route's load balancing",
-		Description: `An app's HTTP route (source generated, from list_routes): read or change its load balancing without a deploy. Without settings, returns what applies now (settings), what the deployed docktrine.yaml says (file), what differs (changed, keys) and the yaml that keeps it. settings is a patch: {balance: round_robin|least_conn|random_two|first, sticky: off|cookie|client_ip, max_requests: in flight per replica (0 no limit), retries: {methods: [GET, HEAD, OPTIONS], duration: "5s"}, health: {interval: "2s", timeout: "2s", fall: 2, rise: 2, status: "2xx"}, drain: "10s"}; keys left out stay, null puts back the file's value. The health path is the app's healthcheck: (a deploy). Replicas and nodes change with scale, not here. Checked as a deploy would; kept through rollbacks, scaling and replaced replicas; the next deploy of docktrine.yaml goes back to the file, so offer the user the returned yaml. An environment with one replica keeps them for when it has more. Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real. Custom routes' balancing is set_route's options.`,
+		Description: `An app's HTTP route (source generated, from list_routes): read or change its load balancing without a deploy. Without settings, returns what applies now (settings), what the deployed docktrine.yaml says (file), what differs (changed, keys) and the yaml that keeps it. settings is a patch: {balance: round_robin|least_conn|random_two|first, sticky: off|cookie|client_ip, max_requests: in flight per replica (0 no limit), retries: {methods: [GET, HEAD, OPTIONS], duration: "5s"}, health: {interval: "2s", timeout: "2s", fall: 2, rise: 2, status: "2xx"}, drain: "10s"}; keys left out stay, null puts back the file's value. The health path is the app's healthcheck: (a deploy). Replicas and nodes change with scale, not here. Checked as a deploy would; kept through rollbacks, scaling and replaced replicas; the next deploy of docktrine.yaml goes back to the file, so offer the user the returned yaml. An environment with one replica keeps them for when it has more. Use dry_run first: it returns the route before and after, and when block mode comes on, block_preview: how many requests it would have refused in the last 7 days (from the detect events), and the rules they matched. Blocked requests get a 403 page (JSON for Accept: application/json) with a request ID that matches their events. Changes public traffic: ask the user before running it for real. Custom routes' balancing is set_route's options.`,
 		Permission:  access.AppsDeploy,
 		Properties: map[string]any{
 			"id":       num("The app's route ID"),
@@ -738,6 +784,284 @@ var tools = []tool{
 			}
 			return request{method: "PATCH", path: path, query: q, body: settings}
 		},
+	},
+	{
+		Name: "list_firewall_patches", Title: "List the firewall's virtual patches",
+		Description: `The virtual patches the gateway runs (bundled in its image, or a newer signed set Docktrine fetched between releases): targeted rules for known, exploited CVEs (id like VP-0001, cves, title, affected software and versions, fixed versions, advisory). Every HTTP route with the firewall on runs them, following its mode (detect logs, block refuses with 403); their events in firewall_events name the patch and CVE in the message. A route turns one off with set_route_firewall's patches_off, when the app isn't the affected software and the patch catches its legitimate requests. A patch a fetched set brought has a rollout: it only logs (would_block) until detect_until, then follows each route's mode by itself, unless held (hold_firewall_patch).`,
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/firewall/patches"}
+		},
+	},
+	{
+		Name: "list_patch_candidates", Title: "List virtual patch candidates",
+		Description: `CVEs a virtual patch could be written for, built once a day from open data, ranked: exploited in the wild first (kev: CISA's catalog), then by epss (probability of exploitation in 30 days). Kept: reachable over HTTP in software people self-host (a nuclei HTTP template or an Emerging Threats HTTP rule names the CVE; network appliances and desktop software left out), not covered by a bundled patch (list_firewall_patches), not skipped. Each has title, vendor and product, description, advisories (GitHub's, then OSV's), packages (ecosystem, name, affected versions as ">= 1.0, < 1.2.5", fixed), cwes, templates (nuclei: url, raw (fetch it for the exploit request), licence MIT) and rules (Emerging Threats: the Suricata rule, sid, licence BSD-3-Clause), and why it was kept. To write a patch: read the advisory and the template or rule, write rules that catch the request's shape and pass look-alikes, in the format of lb/patches (README). Cite the sources with their licences. Empty when the install is offline (error says why) or before the first build. skipped lists what an admin left out, with the reason.`,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"cve":   str("Only this CVE, even if covered or skipped"),
+			"limit": num("At most this many candidates; 20 if left out, 0 for all"),
+		},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if cve := a.str("cve"); cve != "" {
+				q.Set("cve", cve)
+			}
+			limit, ok := a.integer("limit")
+			if !ok {
+				limit = 20
+			}
+			q.Set("limit", strconv.FormatInt(limit, 10))
+			return request{method: "GET", path: "/api/firewall/candidates", query: q}
+		},
+	},
+	{
+		Name: "list_findings", Title: "List CVE findings",
+		Description: `Vulnerabilities in the images environments run, from scans of Docktrine's registry (Trivy). With app and env: that environment's images (service, image, digest, scan with severity counts; no digest means the image isn't in Docktrine's registry, so it isn't scanned) and its findings. Without: each environment one may see with counts (critical, high, medium, low, exploited, fixable, alerting, patched), then the findings across them. Each finding: vuln_id, severity, pkg_name, installed_version, fixed_version (empty: no fix yet), kev (in CISA's catalog: exploited in the wild, with the date added), epss (probability of exploitation in 30 days) and percentile, patch (the virtual patch that covers it, when one does), services and images. Sorted exploited first, then by epss, then severity. alerting is what the image-cve alert is about: critical or exploited, with a fix; redeploying with updated images clears it. KEV and EPSS are fetched daily (feeds); offline installs have no kev or epss. Without filters, the overview lists only alerting findings.`,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"app":       str("The app; with env, only that environment"),
+			"env":       str("The environment"),
+			"severity":  str("At least this severity: CRITICAL, HIGH, MEDIUM or LOW"),
+			"exploited": map[string]any{"type": "boolean", "description": "Only those exploited in the wild (CISA KEV)"},
+			"fixable":   map[string]any{"type": "boolean", "description": "Only those with a fixed version"},
+			"alerting":  map[string]any{"type": "boolean", "description": "Only critical or exploited ones with a fix"},
+			"limit":     num("At most this many findings; 50 if left out, 0 for all"),
+		},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if s := a.str("severity"); s != "" {
+				q.Set("severity", s)
+			}
+			for _, k := range []string{"exploited", "fixable", "alerting"} {
+				if a.boolean(k) {
+					q.Set(k, "true")
+				}
+			}
+			limit, ok := a.integer("limit")
+			if !ok {
+				limit = 50
+			}
+			q.Set("limit", strconv.FormatInt(limit, 10))
+			if a.str("app") != "" || a.str("env") != "" {
+				return request{method: "GET", path: a.env() + "/findings", query: q}
+			}
+			return request{method: "GET", path: "/api/firewall/findings", query: q}
+		},
+	},
+	{
+		Name: "deploy_hold", Title: "See an environment's deploy hold",
+		Description: `An environment's deploy hold, off by default: when on, a deploy (or rollback) whose images have a critical or exploited vulnerability with a fix (what list_findings calls alerting) fails before any container changes, unless the risk of each such CVE is accepted (accept_risk). The failed deployment's error lists the CVEs, their fixed versions and how to accept them. Images not in Docktrine's registry aren't scanned, so they pass; a deploy waits up to 5 minutes for the scan of an image pushed just before. Returns enabled, changed_by, changed_at, scanning (false: nothing can be checked) and the active acceptances (vuln_id, reason, accepted_by, expires_at); history adds the expired and revoked ones of the last 90 days. set_deploy_hold turns it on or off.`,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"app":     str("The app"),
+			"env":     str("The environment"),
+			"history": flag("Also expired and revoked acceptances of the last 90 days"),
+		},
+		Required: []string{"app", "env"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("history") {
+				q.Set("history", "true")
+			}
+			return request{method: "GET", path: a.env() + "/hold", query: q}
+		},
+	},
+	{
+		Name: "set_deploy_hold", Title: "Turn an environment's deploy hold on or off",
+		Description: `Turn an environment's deploy hold (deploy_hold) on or off. On: deploys of images with a critical or exploited vulnerability with a fix fail until fixed or accepted (accept_risk). Audited. Ask the user before turning it off.`,
+		Permission:  access.AppsDeploy, Idempotent: true,
+		Properties: map[string]any{
+			"app":     str("The app"),
+			"env":     str("The environment"),
+			"enabled": flag("true to turn it on, false to turn it off"),
+		},
+		Required: []string{"app", "env", "enabled"},
+		Build: func(a *args) request {
+			return request{method: "PUT", path: a.env() + "/hold", body: map[string]any{"enabled": a.boolean("enabled")}}
+		},
+	},
+	{
+		Name: "accept_risk", Title: "Accept a CVE's risk for a deploy hold, or withdraw it",
+		Description: `Lets an environment's deploy hold (deploy_hold) through images with these vulnerabilities until the acceptance expires; then the hold refuses them again. Needs a reason (why it is safe enough: not reachable, covered by a virtual patch, fix on the way...) and until (a date, YYYY-MM-DD, or RFC 3339) or for (such as 30d), a year at most. Who, why and until when go in the audit log. Accepting a CVE again replaces its active acceptance. With revoke: withdraw the acceptance of the one CVE in vuln_ids. This is the user's decision about risk: never accept on your own, ask the user and use their reason. Fixing is better: deploy with images updated to the fixed versions.`,
+		Permission:  access.AppsDeploy,
+		Properties: map[string]any{
+			"app":      str("The app"),
+			"env":      str("The environment"),
+			"vuln_ids": map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": "CVE IDs, like CVE-2021-44228"},
+			"reason":   str("Why the risk is accepted"),
+			"until":    str("Until this date (YYYY-MM-DD, the end of that day in UTC) or RFC 3339 time"),
+			"for":      str("Or for this long, such as 30d or 12h"),
+			"revoke":   flag("Withdraw the acceptance of the CVE instead"),
+		},
+		Required: []string{"app", "env", "vuln_ids"},
+		Build: func(a *args) request {
+			ids, _ := a.m["vuln_ids"].([]any)
+			if len(ids) == 0 {
+				a.fail("vuln_ids must list at least one CVE")
+				return request{}
+			}
+			if a.boolean("revoke") {
+				id, _ := ids[0].(string)
+				if len(ids) != 1 || id == "" {
+					a.fail("revoke takes exactly one CVE in vuln_ids")
+					return request{}
+				}
+				return request{method: "DELETE", path: a.env() + "/hold/accept/" + url.PathEscape(id)}
+			}
+			return request{method: "POST", path: a.env() + "/hold/accept", body: map[string]any{
+				"vuln_ids": ids, "reason": a.str("reason"), "until": a.str("until"), "for": a.str("for")}}
+		},
+	},
+	{
+		Name: "skip_patch_candidate", Title: "Skip a virtual patch candidate",
+		Description: `Leave a CVE out of list_patch_candidates, with the reason (no such software here, its exploit looks like ordinary requests, ...), for everyone on this install; unskip: true puts it back. Not a load balancer change. Ask the user before skipping.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"cve":    str("The CVE, like CVE-2025-3248"),
+			"reason": str("Why it is skipped (required to skip)"),
+			"unskip": map[string]any{"type": "boolean", "description": "Put a skipped CVE back"},
+		},
+		Required: []string{"cve"},
+		Build: func(a *args) request {
+			if a.boolean("unskip") {
+				return request{method: "DELETE", path: "/api/firewall/candidates/skips/" + a.segment("cve", true)}
+			}
+			return request{method: "POST", path: "/api/firewall/candidates/skips",
+				body: map[string]string{"cve": a.str("cve"), "reason": a.str("reason")}}
+		},
+	},
+	{
+		Name: "list_local_patches", Title: "List this install's local patches",
+		Description: `Virtual patches added to this install only (LP-0001...), each with its whole file (patch.json's fields and rules), enabled, detect (still only logging) and detect_until, and the test it passed. next_id and next_rules are the ID and rule IDs to give a new one. The bundled and fetched patches are list_firewall_patches.`,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{},
+		Build: func(*args) request {
+			return request{method: "GET", path: "/api/firewall/local-patches"}
+		},
+	},
+	{
+		Name: "test_firewall_patch", Title: "Test a virtual patch on the gateway",
+		Description: `Run a virtual patch you wrote against the gateway's firewall handler, in block mode, nothing applied: its tests.caught must be refused (403, an event naming the patch), its tests.pass and the corpus of ordinary traffic (about 40 requests: browsers, forms, JSON APIs, uploads, frameworks' assets) let through. Checks the file first (fields, sources, rule IDs and directives). Returns counts and each failure with the problem and the events. Fix and test again until passed is true, then add_firewall_patch. ` + "`docktrine waf patch test FILE`" + ` is the same from the CLI.`,
+		Permission:  access.RoutesManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"patch": obj(`The patch file as one JSON object: {id: "LP-0001" (next_id from list_local_patches), cves: ["CVE-..."], title, software, versions: [affected ranges], fixed: [versions], sources: [{kind: advisory|request-template|rule, url: https://..., licence (templates and rules), note: what was taken from it}], tests: {caught: [requests the patch must refuse], pass: [look-alike ordinary requests it must let through]}, rules: SecLang text}. A request is {name, method, target (raw request target, encodings and all), headers: {}, body}. Rules: SecRule/SecAction/SecMarker only, IDs in the patch's range (LP-N: 4000000+100N to +99, next_rules in list_local_patches), each "phase:1 (URI, headers) or 2 (body),deny,status:403,log,msg:'...',tag:'virtual-patch'". Match the exploit's shape, not a word: it runs on every route.`),
+		},
+		Required: []string{"patch"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/firewall/local-patches/test",
+				body: map[string]any{"patch": a.object("patch", true)}}
+		},
+	},
+	{
+		Name: "add_firewall_patch", Title: "Add a local virtual patch",
+		Description: `Add a virtual patch to this install only. It is tested first (as test_firewall_patch) and refused unless the test passes (422 with the test). Every HTTP route with the firewall on runs it (unless in its patches_off); it only logs for detect_for (default 72h, 1h to 720h), then follows each route's mode. A load balancer config change (lb_history, lb_revert), audited. Use dry_run first: it tests the patch and lists the routes that will run it; then ask the user before running it for real. set_local_patch switches it off or removes it.`,
+		Permission:  access.RoutesManage,
+		Properties: map[string]any{
+			"patch":      obj(`The patch file as one JSON object: {id: "LP-0001" (next_id from list_local_patches), cves: ["CVE-..."], title, software, versions: [affected ranges], fixed: [versions], sources: [{kind: advisory|request-template|rule, url: https://..., licence (templates and rules), note: what was taken from it}], tests: {caught: [requests the patch must refuse], pass: [look-alike ordinary requests it must let through]}, rules: SecLang text}. A request is {name, method, target (raw request target, encodings and all), headers: {}, body}. Rules: SecRule/SecAction/SecMarker only, IDs in the patch's range (LP-N: 4000000+100N to +99, next_rules in list_local_patches), each "phase:1 (URI, headers) or 2 (body),deny,status:403,log,msg:'...',tag:'virtual-patch'". Match the exploit's shape, not a word: it runs on every route.`),
+			"detect_for": str("How long it only logs, as a Go duration: 72h (default), 1h to 720h"),
+			"dry_run":    flag("Only test it and say what would change"),
+		},
+		Required: []string{"patch"},
+		Build: func(a *args) request {
+			body := map[string]any{"patch": a.object("patch", true)}
+			if d := a.str("detect_for"); d != "" {
+				body["detect_for"] = d
+			}
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			return request{method: "POST", path: "/api/firewall/local-patches", query: q, body: body}
+		},
+	},
+	{
+		Name: "hold_firewall_patch", Title: "Hold an official patch in detect, or release it",
+		Description: `An official patch a fetched set brought (rollout in list_firewall_patches) only logs for 3 days, then follows each route's mode by itself. hold keeps it logging only until released, while its would_block events are looked at; release lets it go on (past its 3 days: at once, a load balancer config change). Only while in its rollout: once it follows the routes' modes, turn it off on a route with set_route_firewall's patches_off. Audited. Ask the user before running it.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":      str("The patch, like VP-0006"),
+			"release": flag("Release it instead of holding it"),
+		},
+		Required: []string{"id"},
+		Build: func(a *args) request {
+			method := "PUT"
+			if a.boolean("release") {
+				method = "DELETE"
+			}
+			return request{method: method, path: "/api/firewall/patches/" + a.segment("id", true) + "/hold"}
+		},
+	},
+	{
+		Name: "set_local_patch", Title: "Switch a local patch on or off, or remove it",
+		Description: `Switch one of this install's local patches (id from list_local_patches) on or off, or remove it. A load balancer config change (lb_history, lb_revert), audited. Use dry_run first; ask the user before running it for real.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":      str("The local patch, like LP-0001"),
+			"action":  map[string]any{"type": "string", "enum": []string{"on", "off", "remove"}, "description": "on, off or remove"},
+			"dry_run": flag("Only say what would change"),
+		},
+		Required: []string{"id", "action"},
+		Build: func(a *args) request {
+			path := "/api/firewall/local-patches/" + a.segment("id", true)
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			switch a.str("action") {
+			case "remove":
+				return request{method: "DELETE", path: path, query: q}
+			case "on", "off":
+				return request{method: "PATCH", path: path, query: q, body: map[string]bool{"enabled": a.str("action") == "on"}}
+			}
+			a.fail("action must be on, off or remove")
+			return request{}
+		},
+	},
+	{
+		Name: "set_route_firewall", Title: "Change a route's firewall",
+		Description: `Change the web application firewall of an HTTP route (id from list_routes; get_route shows its firewall now). firewall replaces the route's own settings: {mode: off|detect|block, paranoia: 1-4, body_limit: bytes inspected of a request body, over_limit: {uploads: pass|refuse, others: pass|refuse, upload_types: [media types]}, exclusions: [{rule: 942100, path: "/search"}], patches_off: ["VP-0001"] (virtual patches the route doesn't run; list_firewall_patches)}; fields left out follow the global default (lb settings' firewall), and {} follows it entirely. To change only the mode, send the route's current firewall back with the new mode, or its exclusions are lost. detect logs what matches (firewall_events, action would_block) and changes nothing; block refuses with 403, and bodies past body_limit that aren't uploads with 413. Quiet a false positive with add_firewall_exclusion (its rule, under the path it happens on) rather than lowering the mode. Works on custom, imported and Docktrine's own routes (off by default: registry pushes and API bodies trip the rules); not apps' routes (set http.firewall in their docktrine.yaml and deploy), nor tcp and udp routes. A load balancer config change like any route change (lb_history, lb_revert). Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":       num("Route ID"),
+			"firewall": obj("The route's firewall settings; {} follows the default"),
+			"dry_run":  flag("Only say what would change"),
+		},
+		Required: []string{"id", "firewall"},
+		Build: func(a *args) request {
+			body := a.object("firewall", true)
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			return request{method: "PUT", path: "/api/routes/" + a.id("id") + "/firewall", query: q, body: body}
+		},
+	},
+	{
+		Name: "add_firewall_exclusion", Title: "Turn a firewall rule off on a route",
+		Description: `Quiet a false positive: turn one firewall rule off on an HTTP route, everywhere on it or only under a path prefix, keeping the rest of the route's firewall. Take route_id, rule_id and path from the event in firewall_events (rule 0, a body over the limit, isn't a rule: change body_limit with set_route_firewall). Prefer a path, the narrowest prefix the legitimate requests share, over the whole route. get_route lists the route's exclusions (firewall.exclusions); remove_firewall_exclusion undoes one. Not on apps' routes, which follow the default. A load balancer config change (lb_history, lb_revert). Use dry_run first; ask the user before running it for real.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":      num("Route ID (the event's route_id)"),
+			"rule":    num("The rule ID (the event's rule_id)"),
+			"path":    str("Only under this path prefix, starting with /; leave out for the whole route"),
+			"dry_run": flag("Only say what would change"),
+		},
+		Required: []string{"id", "rule"},
+		Build:    exclusionRequest("POST"),
+	},
+	{
+		Name: "remove_firewall_exclusion", Title: "Turn a firewall rule back on on a route",
+		Description: "Remove one of an HTTP route's firewall exclusions (get_route: firewall.exclusions), given the same rule and path (none if it covers the whole route), so the rule inspects those requests again. A load balancer config change (lb_history, lb_revert). Use dry_run first; ask the user before running it for real.",
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":      num("Route ID"),
+			"rule":    num("The rule ID"),
+			"path":    str("The exclusion's path; leave out for one on the whole route"),
+			"dry_run": flag("Only say what would change"),
+		},
+		Required: []string{"id", "rule"},
+		Build:    exclusionRequest("DELETE"),
 	},
 	{
 		Name: "delete_route", Title: "Delete a route",
@@ -903,4 +1227,24 @@ var tools = []tool{
 			return request{method: "POST", path: path, query: q}
 		},
 	},
+}
+
+// exclusionRequest adds (POST) or removes (DELETE) a route's firewall
+// exclusion.
+func exclusionRequest(method string) func(a *args) request {
+	return func(a *args) request {
+		rule, ok := a.integer("rule")
+		if !ok || rule < 1 {
+			a.fail("rule must be a rule ID")
+		}
+		body := map[string]any{"rule": rule}
+		if p := a.str("path"); p != "" {
+			body["path"] = p
+		}
+		q := url.Values{}
+		if a.boolean("dry_run") {
+			q.Set("dry_run", "true")
+		}
+		return request{method: method, path: "/api/routes/" + a.id("id") + "/firewall/exclusions", query: q, body: body}
+	}
 }

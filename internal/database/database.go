@@ -169,6 +169,14 @@ func (db *DB) createTables() error {
 		samplesIndex,
 		routeTrafficTable,
 		lbTables,
+		wafEventTables,
+		wafCandidateTables,
+		patchSetsTable,
+		localPatchesTable,
+		patchRolloutsTable,
+		imageScanTables,
+		envFindingTables,
+		deployHoldTables,
 		networkTables,
 		replicasTable,
 	}
@@ -210,6 +218,12 @@ func (db *DB) migrate() error {
 		// The permissions that existed when a custom role was last saved,
 		// separated by spaces; empty when an older release saved it
 		{"roles", "known_permissions", "TEXT NOT NULL DEFAULT ''"},
+		// The firewall: routes follow the default, which stays
+		// off on an install that had the load balancer before it
+		{"lb_routes", "firewall", "TEXT"},
+		{"lb_settings", "firewall", `TEXT NOT NULL DEFAULT '{"mode":"off"}'`},
+		// How long its events are kept
+		{"lb_settings", "firewall_events", `TEXT NOT NULL DEFAULT '{}'`},
 	}
 
 	for _, col := range columns {

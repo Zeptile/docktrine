@@ -1,0 +1,24 @@
+{
+  "id": "VP-0005",
+  "cves": ["CVE-2024-4577"],
+  "title": "PHP-CGI argument injection on Windows",
+  "software": "PHP built for Windows, run as CGI (php-cgi, as XAMPP does), under code pages 932, 936 or 950",
+  "versions": ["< 8.1.29", ">= 8.2.0, < 8.2.20", ">= 8.3.0, < 8.3.8"],
+  "fixed": ["8.1.29", "8.2.20", "8.3.8"],
+  "sources": [
+    {"kind": "advisory", "url": "https://github.com/php/php-src/security/advisories/GHSA-3qgc-jrrr-25jv", "note": "The soft hyphen (0xAD) best-fit to '-'; examples ?%ads and /php-cgi/php-cgi.exe?%add+allow_url_include%3don+-d+auto_prepend_file%3dphp%3a//input"},
+    {"kind": "request-template", "url": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2024/CVE-2024-4577.yaml", "licence": "MIT", "note": "POST /index.php?%ADd+cgi.force_redirect%3d0+%ADd+cgi.redirect_status_env+%ADd+allow_url_include%3d1+%ADd+auto_prepend_file%3dphp://input"}
+  ],
+  "tests": {
+    "caught": [
+      {"name": "the template's request", "method": "POST", "target": "/index.php?%ADd+cgi.force_redirect%3d0+%ADd+cgi.redirect_status_env+%ADd+allow_url_include%3d1+%ADd+auto_prepend_file%3dphp://input", "headers": {"Content-Type": "text/plain"}, "body": "<?php echo md5(\"CVE-2024-4577\"); ?>"},
+      {"name": "the advisory's check", "method": "GET", "target": "/index.php?%ads"},
+      {"name": "the advisory's XAMPP case", "method": "POST", "target": "/php-cgi/php-cgi.exe?%add+allow_url_include%3don+-d+auto_prepend_file%3dphp%3a//input", "headers": {"Content-Type": "text/plain"}, "body": "<?php phpinfo(); ?>"}
+    ],
+    "pass": [
+      {"name": "í in a search", "method": "GET", "target": "/index.php?q=caf%C3%AD"},
+      {"name": "í starting a word after +", "method": "GET", "target": "/index.php?q=a+%C3%ADndice"},
+      {"name": "a value starting with %AD", "method": "GET", "target": "/index.php?code=%ADd"}
+    ]
+  }
+}

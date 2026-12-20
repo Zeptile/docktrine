@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Zeptile/docktrine/internal/lb"
 )
 
 // HTTPOptions are options of an environment's HTTP route on Docktrine's
@@ -28,6 +30,73 @@ type HTTPOptions struct {
 	Retries *Retries `yaml:"retries,omitempty" json:"retries,omitempty"`
 	// Most requests in flight to each replica; 0 is no limit
 	MaxRequests int `yaml:"max_requests,omitempty" json:"max_requests,omitempty"`
+	// The web application firewall on the route; the load balancer's
+	// default when unset
+	Firewall *FirewallOptions `yaml:"firewall,omitempty" json:"firewall,omitempty"`
+}
+
+// FirewallOptions are the route's firewall settings (docs/firewall.md).
+// Each one left out follows the load balancer's default.
+type FirewallOptions struct {
+	// off, detect or block
+	Mode string `yaml:"mode,omitempty" json:"mode,omitempty"`
+	// The Core Rule Set's paranoia level, 1 to 4
+	Paranoia int `yaml:"paranoia,omitempty" json:"paranoia,omitempty"`
+	// How much of a request body is inspected, e.g. 256KB
+	BodyLimit string `yaml:"body_limit,omitempty" json:"body_limit,omitempty"`
+	// What happens to bodies over body_limit: pass or refuse
+	OverLimit *FirewallOverLimit `yaml:"over_limit,omitempty" json:"over_limit,omitempty"`
+	// Rules turned off, everywhere or under a path prefix
+	Exclusions []FirewallExclusion `yaml:"exclusions,omitempty" json:"exclusions,omitempty"`
+	// Virtual patches turned off, by ID (VP-0001)
+	PatchesOff []string `yaml:"patches_off,omitempty" json:"patches_off,omitempty"`
+}
+
+// FirewallOverLimit is what happens to bodies over the firewall's body
+// limit.
+type FirewallOverLimit struct {
+	Uploads     string   `yaml:"uploads,omitempty" json:"uploads,omitempty"`
+	Others      string   `yaml:"others,omitempty" json:"others,omitempty"`
+	UploadTypes []string `yaml:"upload_types,omitempty" json:"upload_types,omitempty"`
+}
+
+// FirewallExclusion turns a rule off, or only under a path prefix.
+type FirewallExclusion struct {
+	Rule int    `yaml:"rule" json:"rule"`
+	Path string `yaml:"path,omitempty" json:"path,omitempty"`
+}
+
+// LB is the firewall as the load balancer takes it, checked as a route's
+// would be.
+func (f *FirewallOptions) LB() (*lb.Firewall, error) {
+	if f == nil {
+		return nil, nil
+	}
+	out := &lb.Firewall{Mode: f.Mode, Paranoia: f.Paranoia}
+	if f.BodyLimit != "" {
+		n, err := ParseSize(f.BodyLimit)
+		if err != nil {
+			return nil, fmt.Errorf("http.firewall.body_limit: %w", err)
+		}
+		if n < 1 {
+			return nil, fmt.Errorf("http.firewall.body_limit: must be at least 1 byte")
+		}
+		out.BodyLimit = n
+	}
+	if o := f.OverLimit; o != nil {
+		out.OverLimit = &lb.OverLimit{Uploads: o.Uploads, Others: o.Others, UploadTypes: o.UploadTypes}
+	}
+	for _, e := range f.Exclusions {
+		out.Exclusions = append(out.Exclusions, lb.FirewallExclusion{Rule: e.Rule, Path: e.Path})
+	}
+	out.PatchesOff = f.PatchesOff
+	if err := lb.ValidateFirewall(out, false); err != nil {
+		return nil, fmt.Errorf("http.%w", err)
+	}
+	if out.IsZero() {
+		return nil, nil
+	}
+	return out, nil
 }
 
 // RouteSpec is a TCP or UDP port on the gateway that goes to one of the
@@ -113,6 +182,9 @@ func (h *HTTPOptions) Validate() error {
 		return err
 	}
 	if err := validateAddresses("http.deny", h.Deny); err != nil {
+		return err
+	}
+	if _, err := h.Firewall.LB(); err != nil {
 		return err
 	}
 	return h.validatePolicy()

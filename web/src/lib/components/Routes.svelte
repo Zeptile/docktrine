@@ -115,7 +115,7 @@
     <Alert class="mt-4">Route {id} doesn't exist, or you can't see it.</Alert>
   {:else}
     {#key id}
-      <RouteView {route} {status} {certs} {manage} {closed} live={live?.routes.find((s) => s.id === id)} stateError={live?.error ?? null} onchange={async () => { await load(); poll(); }} />
+      <RouteView {route} {routes} {settings} {status} {certs} {manage} {closed} live={live?.routes.find((s) => s.id === id)} stateError={live?.error ?? null} onchange={async () => { await load(); poll(); }} />
     {/key}
   {/if}
 {:else}

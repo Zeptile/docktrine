@@ -20,6 +20,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/imagescan"
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
@@ -28,6 +29,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/selfupdate"
 	"github.com/Zeptile/docktrine/internal/version"
+	"github.com/Zeptile/docktrine/internal/wafcandidates"
 	"github.com/Zeptile/docktrine/internal/wgnet/hub"
 	"github.com/Zeptile/docktrine/internal/wgnet/userspace"
 	"github.com/gofiber/fiber/v2"
@@ -152,6 +154,7 @@ func main() {
 	deployCfg := deploy.ConfigFromEnv()
 	// The built-in registry, at Docktrine's own address
 	var builtin *registry.Builtin
+	scanning := false
 	registryURL := handlers.PublicURL()
 	if os.Getenv("DOCKTRINE_BUILTIN_REGISTRY") != "false" {
 		signer, err := registry.LoadSigner(database.DataPath())
@@ -171,11 +174,30 @@ func main() {
 		builtin = registry.NewBuiltin(store, hosts)
 		deployCfg.Builtin = builtin
 		startRegistryJanitor(context.Background(), store)
+		// Trivy on the gateway, on every push and daily
+		if imagescan.Enabled() {
+			scanner := imagescan.New(db, store, imagescan.OptionsFromEnv(), nil)
+			store.OnPush = scanner.Notify
+			go scanner.Run(context.Background())
+			scanning = true
+			deployCfg.ImageScanning = true
+		} else {
+			logger.Info("Image scanning: off (DOCKTRINE_IMAGE_SCANNING)")
+		}
 	}
 
 	deployer := deploy.New(db, box, deployCfg)
 	deployer.StartJanitor(context.Background(), 10*time.Minute)
 	deployer.StartUpdateChecks(context.Background(), deploy.UpdateIntervalFromEnv())
+	// CVE findings per environment: the images each runs, KEV and EPSS
+	// daily, and the alert
+	if scanning {
+		var feeds *wafcandidates.Feeds
+		if !strings.EqualFold(os.Getenv("DOCKTRINE_VULN_FEEDS"), "off") {
+			feeds = wafcandidates.Public()
+		}
+		deployer.StartFindings(context.Background(), feeds)
+	}
 
 	// The load balancer on the gateway: idle until the router setting is
 	// lb. Its local admin socket is the way back in when a config locks
@@ -221,6 +243,10 @@ func main() {
 	lbGateway.SetFirewall(wgHub)
 	go lbGateway.Run(context.Background())
 	go lbGateway.RunTraffic(context.Background())
+	// Virtual patch sets published between releases
+	lbGateway.SetPatchReleases(gateway.PatchReleasesFromEnv())
+	go lbGateway.RunPatchUpdates(context.Background())
+	go lbGateway.RunLocalPatchPromotions(context.Background())
 	// Replaces the replicas of nodes that are lost, and puts them back in
 	// order when the nodes return
 	deployer.StartKeeper(context.Background(), deploy.KeeperOptionsFromEnv())
@@ -289,6 +315,7 @@ func main() {
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
 	go handler.RemoveNodeShells()
 	handler.StartAuditRetention(context.Background())
+	handler.StartWAFCandidates(context.Background())
 	handler.StartSampler(context.Background())
 
 	mountAPI(app, db, handler)

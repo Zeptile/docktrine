@@ -208,6 +208,224 @@ export interface LBRoute {
   // A generated route's environment
   app?: string;
   env?: string;
+  // http: its own firewall settings; what it leaves out follows the default
+  firewall?: Firewall;
+}
+
+// The web application firewall (docs/firewall.md#settings). On a route,
+// fields left out follow the default in the load balancer's settings.
+export type FirewallMode = "off" | "detect" | "block";
+export interface Firewall {
+  mode?: FirewallMode;
+  // The Core Rule Set's paranoia level, 1 to 4
+  paranoia?: number;
+  // Bytes of a request body inspected
+  body_limit?: number;
+  // Bodies over the limit: uploads and others (JSON, forms, XML)
+  over_limit?: { uploads?: "pass" | "refuse"; others?: "pass" | "refuse"; upload_types?: string[] };
+  // Routes only
+  exclusions?: FirewallExclusion[];
+  // Virtual patches the route doesn't run, by ID; routes only
+  patches_off?: string[];
+}
+
+// GET /firewall/patch-set: the virtual patch set the gateway gets
+export interface PatchSetChanges {
+  added: string[];
+  removed: string[];
+  changed: string[];
+}
+
+export interface PatchSetRow {
+  id: number;
+  version: string;
+  previous: string;
+  changes: PatchSetChanges;
+  status: "applied" | "refused";
+  error?: string;
+  fetched_at: string;
+}
+
+export interface PatchSetView {
+  // "bundled" for the image's own, or the published set's date
+  version: string;
+  current: PatchSetRow | null;
+  // What the gateway says it runs, when it has said
+  running?: string;
+  updates: boolean;
+  last_check: { at: string; result: string; newest?: string; error?: string } | null;
+  history: PatchSetRow[];
+}
+
+// GET /firewall/patches: the virtual patches the gateway runs
+// CVE findings: the scans of the images environments run
+export interface FindingCounts {
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unknown: number;
+  exploited: number;
+  fixable: number;
+  alerting: number;
+  patched: number;
+}
+
+export interface Finding {
+  vuln_id: string;
+  severity: "CRITICAL" | "HIGH" | "MEDIUM" | "LOW" | "UNKNOWN";
+  pkg_name: string;
+  pkg_type?: string;
+  installed_version: string;
+  fixed_version?: string;
+  status?: string;
+  title?: string;
+  url?: string;
+  kev?: { added: string; ransomware?: boolean };
+  epss?: number;
+  percentile?: number;
+  services?: string[];
+  images: string[];
+  patch?: string;
+  // The environment's acceptance of its risk, while active
+  accepted?: RiskAcceptance;
+}
+
+// Deploy holds: an environment that refuses images with a critical or
+// exploited vulnerability with a fix, unless its risk is accepted
+export interface RiskAcceptance {
+  id: number;
+  vuln_id: string;
+  reason: string;
+  accepted_by: string;
+  accepted_at: string;
+  expires_at: string;
+  revoked_by?: string;
+  revoked_at?: string;
+}
+
+export interface DeployHold {
+  enabled: boolean;
+  changed_by?: string;
+  changed_at?: string;
+  scanning: boolean;
+  acceptances: RiskAcceptance[];
+  history?: RiskAcceptance[];
+}
+
+export interface FindingsHead {
+  scanning: boolean;
+  feeds?: { kev_version?: string; epss_date?: string; fetched_at?: string; attempted_at: string; error?: string };
+}
+
+export interface RunningImage {
+  deployment_id: number;
+  service?: string;
+  image: string;
+  platform?: string;
+  digest?: string;
+  recorded_at: string;
+  scan?: { scanned_at?: string; attempted_at?: string; error?: string; os?: string; critical: number; high: number; medium: number; low: number; unknown: number };
+}
+
+export interface EnvFindings extends FindingsHead {
+  app: string;
+  env: string;
+  images: RunningImage[];
+  counts: FindingCounts;
+  findings: Finding[];
+  more: number;
+  hold: DeployHold;
+}
+
+export interface FindingsOverview extends FindingsHead {
+  environments: { app: string; env: string; images: number; scanned: number; counts: FindingCounts }[];
+  findings: (Finding & { app: string; env: string })[];
+  more: number;
+}
+
+export interface FindingFilter {
+  severity?: string;
+  exploited?: boolean;
+  fixable?: boolean;
+  alerting?: boolean;
+  limit?: number;
+}
+
+function findingQuery(f: FindingFilter): string {
+  const q = new URLSearchParams();
+  if (f.severity) q.set("severity", f.severity);
+  for (const k of ["exploited", "fixable", "alerting"] as const) if (f[k]) q.set(k, "true");
+  if (f.limit !== undefined) q.set("limit", String(f.limit));
+  return q.toString();
+}
+
+export interface WAFPatch {
+  id: string;
+  cves: string[];
+  title: string;
+  software: string;
+  versions: string[];
+  fixed?: string[];
+  advisory?: string;
+}
+
+// A rule turned off on a route, everywhere or under a path prefix
+export interface FirewallExclusion {
+  rule: number;
+  path?: string;
+}
+
+// GET /firewall/events: newest first
+export interface WAFEvent {
+  id: number;
+  gateway: string;
+  time: string;
+  request_id: string;
+  route_id: number | null;
+  environment_id?: number;
+  client: string;
+  method: string;
+  host: string;
+  path: string;
+  // 0: a body over the limit
+  rule_id: number;
+  message: string;
+  severity?: string;
+  variable?: string;
+  value?: string;
+  action: "blocked" | "would_block" | "logged";
+  over_limit?: "pass" | "refuse";
+  route_name?: string;
+  app?: string;
+  env?: string;
+  // API paths
+  links: { route?: string; logs?: string };
+}
+
+export interface WAFEventFilter {
+  route?: number;
+  rule?: number;
+  client?: string;
+  action?: string;
+  app?: string;
+  env?: string;
+  since?: string;
+  until?: string;
+}
+
+export type WAFGroupBy = "rule" | "route" | "client";
+export interface WAFEventCount {
+  key: string;
+  events: number;
+  blocked: number;
+  requests: number;
+  first: string;
+  last: string;
+  message?: string;
+  route_name?: string;
+  app?: string;
+  env?: string;
 }
 
 // An app route's load balancing (GET/PATCH /routes/{id}/balancing)
@@ -322,6 +540,11 @@ export interface RoutePlan {
   open_ports?: string[];
   close_ports?: string[];
   dry_run: boolean;
+  // http: the firewall the route runs with the change
+  firewall?: Firewall;
+  // http, turning block mode on: what it would have refused in the last 7
+  // days, from the events it logged in detect
+  block_preview?: { since: string; requests: number; rules: WAFEventCount[] };
   loaded: boolean;
   warning?: string;
 }
@@ -445,11 +668,16 @@ export interface LBSettings {
   dns_wildcards: string[] | null;
   // Ports apps may ask for TCP and UDP routes on, e.g. "5432,27015-27030"
   app_ports?: string;
+  // The firewall's default for HTTP routes that don't set their own
+  firewall: Firewall;
+  // A body limit for the gateway's CPUs and memory, never applied by itself
+  firewall_suggestion?: { bytes: number; cpus: number; memory_bytes: number; reason: string };
+  firewall_events: { days?: number; events?: number };
 }
 
 // PATCH /lb/settings: dns_token is write-only ("" removes it), and
 // default_certificate_id 0 means none
-export type LBSettingsChange = Partial<Omit<LBSettings, "default_certificate_id">> & {
+export type LBSettingsChange = Partial<Omit<LBSettings, "default_certificate_id" | "firewall_suggestion">> & {
   dns_token?: string;
   default_certificate_id?: number;
 };
@@ -826,6 +1054,15 @@ export interface EnvironmentDetail {
   hostnames: string[];
   // Its load balancer routes are written but not loaded yet
   routes_pending?: boolean;
+  // Its HTTP route's firewall, when it has a route on the load balancer
+  firewall?: {
+    route_id: number;
+    // What the route runs: docktrine.yaml's http.firewall over the default
+    firewall: Firewall;
+    from: "docktrine.yaml" | "default";
+    // The gateway's image has no firewall yet
+    unused?: boolean;
+  };
   containers?: ContainerStatus[];
   containers_error?: string;
   // Whether it runs anything updates can be checked for
@@ -1042,7 +1279,7 @@ export interface DashboardServer {
 
 export interface Attention {
   severity: "failed" | "warning";
-  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors" | "on-backups" | "backup-backend";
+  kind: "deploy" | "server" | "disk" | "memory" | "backup" | "sign-in" | "backend" | "errors" | "on-backups" | "backup-backend" | "blocks" | "waf-client";
   subject: string;
   title: string;
   detail: string;
@@ -1062,7 +1299,10 @@ export interface DashboardLB {
   traffic: {
     hours: TrafficPoint[];
     total: TrafficPoint;
-    busiest: { id: number; name: string; requests: number; errors_5xx: number }[];
+    busiest: { id: number; name: string; requests: number; errors_5xx: number; blocked: number }[];
+    // Requests the firewall blocked, per hour as hours, and together
+    blocked: number[];
+    blocked_total: number;
   };
 }
 
@@ -1439,6 +1679,14 @@ const json = (method: string, body?: unknown): RequestInit => ({
   body: body === undefined ? undefined : JSON.stringify(body),
 });
 
+// The firewall events' filters as a query, leaving out empty ones
+function wafQuery(f: WAFEventFilter, extra: Record<string, string>): URLSearchParams {
+  const q = new URLSearchParams();
+  for (const [k, v] of Object.entries(f)) if (v !== undefined && v !== "") q.set(k, String(v));
+  for (const [k, v] of Object.entries(extra)) q.set(k, v);
+  return q;
+}
+
 export const api = {
   // The server's version, and the oldest CLI that works with it
   version: (): Promise<{ version: string; commit: string; date?: string; min_cli: string }> => request("/version"),
@@ -1466,6 +1714,24 @@ export const api = {
     balancing: (id: number): Promise<BalancingPlan> => request(`/routes/${id}/balancing`),
     setBalancing: (id: number, patch: Record<string, unknown>, dryRun = false): Promise<BalancingPlan> =>
       request(`/routes/${id}/balancing${dryRun ? "?dry_run=true" : ""}`, json("PATCH", patch)),
+    // null follows the default entirely
+    setFirewall: (id: number, f: Firewall | null, dryRun = false): Promise<RoutePlan> =>
+      request(`/routes/${id}/firewall${dryRun ? "?dry_run=true" : ""}`, json("PUT", f)),
+    // Turns a rule off on the route, or under a path prefix; or back on
+    exclude: (id: number, e: FirewallExclusion, remove = false, dryRun = false): Promise<RoutePlan> =>
+      request(`/routes/${id}/firewall/exclusions${dryRun ? "?dry_run=true" : ""}`, json(remove ? "DELETE" : "POST", e)),
+  },
+
+  firewall: {
+    events: (f: WAFEventFilter, before?: number, limit = 50): Promise<{ events: WAFEvent[]; before: number | null }> =>
+      request(`/firewall/events?${wafQuery(f, { ...(before ? { before: String(before) } : {}), limit: String(limit) })}`),
+    counts: (by: WAFGroupBy, f: WAFEventFilter, limit = 50): Promise<{ by: WAFGroupBy; groups: WAFEventCount[] }> =>
+      request(`/firewall/events/counts?${wafQuery(f, { by, limit: String(limit) })}`),
+    patches: (): Promise<WAFPatch[]> => request("/firewall/patches"),
+    patchSet: (): Promise<PatchSetView> => request("/firewall/patch-set"),
+    // Looks for a newer set now, and applies it
+    checkPatchSet: (): Promise<PatchSetView> => request("/firewall/patch-set/check", { method: "POST" }),
+    findings: (f: FindingFilter = {}): Promise<FindingsOverview> => request(`/firewall/findings?${findingQuery(f)}`),
   },
 
   network: {
@@ -1488,7 +1754,8 @@ export const api = {
     revert: (id: number): Promise<LBConfigVersion> => request(`/lb/revert/${id}`, json("POST")),
     resume: (): Promise<LBStatus> => request("/lb/resume", json("POST")),
     settings: (): Promise<LBSettings> => request("/lb/settings"),
-    updateSettings: (s: LBSettingsChange): Promise<LBSettings> => request("/lb/settings", json("PATCH", s)),
+    updateSettings: (s: LBSettingsChange, dryRun = false): Promise<LBSettings> =>
+      request(`/lb/settings${dryRun ? "?dry_run=true" : ""}`, json("PATCH", s)),
     certificates: (check = false): Promise<LBCertificates> => request(`/lb/certificates${check ? "?check=true" : ""}`),
     uploadCertificate: (c: { name: string; cert_pem: string; key_pem: string }): Promise<LBCertificate> =>
       request("/lb/certificates", json("POST", c)),
@@ -1703,6 +1970,17 @@ export const api = {
     get: (app: string, env: string): Promise<EnvironmentDetail> =>
       request(`/apps/${enc(app)}/${enc(env)}`),
 
+    findings: (app: string, env: string, f: FindingFilter = {}): Promise<EnvFindings> =>
+      request(`/apps/${enc(app)}/${enc(env)}/findings?${findingQuery(f)}`),
+    hold: (app: string, env: string, history = false): Promise<DeployHold> =>
+      request(`/apps/${enc(app)}/${enc(env)}/hold${history ? "?history=true" : ""}`),
+    setHold: (app: string, env: string, enabled: boolean): Promise<DeployHold> =>
+      request(`/apps/${enc(app)}/${enc(env)}/hold`, { method: "PUT", body: JSON.stringify({ enabled }) }),
+    acceptRisk: (app: string, env: string, body: { vuln_ids: string[]; reason: string; until?: string; for?: string }): Promise<RiskAcceptance[]> =>
+      request(`/apps/${enc(app)}/${enc(env)}/hold/accept`, { method: "POST", body: JSON.stringify(body) }),
+    revokeRisk: (app: string, env: string, vuln: string): Promise<void> =>
+      request(`/apps/${enc(app)}/${enc(env)}/hold/accept/${enc(vuln)}`, { method: "DELETE" }),
+
     rollback: (
       app: string,
       env: string,
@@ -1794,11 +2072,13 @@ export const api = {
     logs: async (
       app: string,
       env: string,
-      opts: { tail?: number; follow?: boolean; signal?: AbortSignal },
+      opts: { tail?: number; follow?: boolean; since?: string; until?: string; signal?: AbortSignal },
       onChunk: (text: string) => void
     ): Promise<void> => {
       const params = new URLSearchParams({ tail: String(opts.tail ?? 200) });
       if (opts.follow) params.set("follow", "true");
+      if (opts.since) params.set("since", opts.since);
+      if (opts.until) params.set("until", opts.until);
       const response = await fetch(
         `${API_BASE}/apps/${enc(app)}/${enc(env)}/logs?${params}`,
         { headers: headers(), signal: opts.signal }

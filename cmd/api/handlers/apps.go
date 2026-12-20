@@ -301,6 +301,11 @@ func (h *Handler) GetAppEnvironment(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 
+	firewall, err := h.deployer.EnvironmentFirewall(c.Context(), env)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+
 	p := middleware.GetPrincipal(c)
 	for i := range deployments {
 		deployments[i] = forReader(p, envResource(env), deployments[i])
@@ -311,6 +316,10 @@ func (h *Handler) GetAppEnvironment(c *fiber.Ctx) error {
 		"hostnames":   domains,
 		// Its load balancer routes aren't loaded yet
 		"routes_pending": pending,
+	}
+	// Its HTTP route's firewall (docktrine.yaml's http.firewall)
+	if firewall != nil {
+		result["firewall"] = firewall
 	}
 
 	// Whether updates can be checked, and what the last check found
@@ -343,14 +352,27 @@ func (h *Handler) GetAppEnvironment(c *fiber.Ctx) error {
 // @Param env path string true "Environment name"
 // @Param tail query int false "Lines of history (default 200)"
 // @Param follow query bool false "Keep streaming new lines"
+// @Param since query string false "Only lines from this time on (RFC 3339)"
+// @Param until query string false "Only lines before this time (RFC 3339)"
 // @Router /apps/{app}/{env}/logs [get]
 func (h *Handler) GetAppLogs(c *fiber.Ctx) error {
 	env, err := h.environmentParam(c)
 	if env == nil {
 		return err
 	}
-	tail := c.QueryInt("tail", 200)
-	follow := c.QueryBool("follow", false)
+	opts := deploy.LogsOptions{Tail: c.QueryInt("tail", 200), Follow: c.QueryBool("follow", false)}
+	for _, q := range []struct {
+		name string
+		to   *time.Time
+	}{{"since", &opts.Since}, {"until", &opts.Until}} {
+		if v := c.Query(q.name); v != "" {
+			t, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				return c.Status(400).JSON(fiber.Map{"error": q.name + " must be a time like 2026-12-18T10:00:00Z"})
+			}
+			*q.to = t
+		}
+	}
 
 	c.Set("Content-Type", "text/plain; charset=utf-8")
 	c.Set("Cache-Control", "no-cache")
@@ -359,7 +381,7 @@ func (h *Handler) GetAppLogs(c *fiber.Ctx) error {
 		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		out := &cancelOnError{w: w, cancel: cancel}
-		if err := h.deployer.Logs(ctx, env, tail, follow, out); err != nil && ctx.Err() == nil {
+		if err := h.deployer.Logs(ctx, env, opts, out); err != nil && ctx.Err() == nil {
 			fmt.Fprintf(w, "error: %v\n", err)
 			w.Flush()
 		}

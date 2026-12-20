@@ -22,9 +22,15 @@ is a commented template. To install, see [Running Docktrine on the gateway](../d
 | `DOCKTRINE_STACKS_DIR` | Where nodes keep the files of compose stacks launched from Git. Defaults to `/var/lib/docktrine/stacks`. |
 | `DOCKTRINE_REPLACE_AFTER` | How long a node is lost before its [replicas](routes.md#when-a-node-goes-away) are replaced on other nodes, e.g. `10m` (at least `1m`). Defaults to `5m`; `off` never replaces them. |
 | `DOCKTRINE_UPDATE_INTERVAL` | How often to check environments for updates, e.g. `12h`. Defaults to `6h`; `off` leaves only the checks you ask for. |
+| `DOCKTRINE_PATCH_UPDATES` | `off` stops looking for newer virtual patch sets: the gateway keeps the set in its image. On by default. |
+| `DOCKTRINE_PATCH_RELEASES` | Where to look for virtual patch sets: a GitHub releases API URL (a mirror). Defaults to Docktrine's releases on GitHub. |
 | `DOCKTRINE_MCP` | Set to `false` to turn off the [MCP server](mcp.md) at `/mcp`. On by default; it only accepts API keys. |
 | `DOCKTRINE_BACKUPS_DIR` | Where nodes keep backups of volumes. Defaults to `/var/lib/docktrine/backups`. |
 | `DOCKTRINE_AUDIT_RETENTION_DAYS` | How long the [audit log](access.md#audit-log) keeps entries. Defaults to `365`; `0` keeps everything. |
+| `DOCKTRINE_WAF_CANDIDATES` | `off` stops fetching the open vulnerability data behind [patch candidates](firewall.md#patch-candidates) (about 15 MB a day from CISA, FIRST, GitHub, Emerging Threats and OSV). |
+| `DOCKTRINE_IMAGE_SCANNING` | `off` stops [scanning images](#scanning-images) in the built-in registry with Trivy. On by default. |
+| `DOCKTRINE_VULN_FEEDS` | `off` stops fetching CISA KEV and EPSS once a day, which flag [findings](firewall.md#vulnerable-images) exploited in the wild. On with image scanning. |
+| `DOCKTRINE_TRIVY_IMAGE` | Optional. The Trivy image to scan with, instead of the pinned one; for a mirror on an offline network. |
 | `DOCKTRINE_BACKUPS_KEEP` | How many backups each environment keeps, unless it sets its own. Defaults to `5`. |
 | `PORT` | Port the API and UI listen on. Defaults to `3000`. |
 
@@ -75,6 +81,25 @@ Deleting a tag doesn't free space at once, since layers can be shared.
 **Clean up** on the Registry page removes layers and images nothing refers
 to, and unfinished uploads. It never touches what an environment runs or
 anything pushed in the last hour. Unreferenced layers are also cleaned daily.
+
+### Scanning images
+
+Docktrine scans every image pushed to the built-in registry for known
+vulnerabilities with [Trivy](https://trivy.dev), which it runs as a short-lived
+container (`docktrine-trivy`) on the gateway's Docker, one scan at a time and
+on one CPU. On a push, Trivy lists what is in the image (an SBOM, kept in
+Docktrine's database), then matches that list against its vulnerability
+database. Once a day Docktrine updates the database and matches every stored
+SBOM again, which takes about a second an image. Findings are kept per image
+digest, and dropped when the image is deleted.
+
+The database is about 150 MB to download each day (from `mirror.gcr.io`) and
+2 GB on disk, in the `docktrine-trivy-cache` volume; images with Java
+archives add Trivy's Java database (1.5 GB, fetched the first time one is
+scanned). Trivy's own image is 260 MB. An install that can't reach the
+mirror still builds SBOMs, and matches them once a database arrives.
+`DOCKTRINE_IMAGE_SCANNING=off` turns scanning off. What each environment
+runs and what was found in it: [Vulnerable images](firewall.md#vulnerable-images).
 
 ### Reverse proxy settings
 

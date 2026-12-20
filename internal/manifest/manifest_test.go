@@ -206,6 +206,13 @@ environments:
 		"bad allow":     "routes: [{port: 53, options: {allow: [nope]}}]",
 		"http no hosts": "http: {max_body: 1GB}",
 		"bad size":      "http: {max_body: lots}",
+		"firewall mode": "hostnames: [a.example.com]\n    http: {firewall: {mode: on}}",
+		"paranoia":      "hostnames: [a.example.com]\n    http: {firewall: {paranoia: 5}}",
+		"body limit":    "hostnames: [a.example.com]\n    http: {firewall: {body_limit: 2GB}}",
+		"over limit":    "hostnames: [a.example.com]\n    http: {firewall: {over_limit: {others: drop}}}",
+		"no rule":       "hostnames: [a.example.com]\n    http: {firewall: {exclusions: [{path: /x}]}}",
+		"bad path":      "hostnames: [a.example.com]\n    http: {firewall: {exclusions: [{rule: 1, path: x}]}}",
+		"unknown key":   "hostnames: [a.example.com]\n    http: {firewall: {mod: block}}",
 	}
 	for name, extra := range bad {
 		doc := "app: a\nimage: a:1\nenvironments:\n  prod:\n    node: n1\n    port: 80\n    " + extra + "\n"
@@ -216,6 +223,42 @@ environments:
 	preview := "app: a\nimage: a:1\nenvironments:\n  preview:\n    node: n1\n    port: 80\n    routes: [{port: 53}]\n"
 	if _, err := Parse([]byte(preview)); err == nil || !strings.Contains(err.Error(), "previews") {
 		t.Errorf("preview: %v", err)
+	}
+}
+
+func TestHTTPFirewall(t *testing.T) {
+	const yml = `app: shop
+image: shop:1
+environments:
+  production:
+    node: n1
+    port: 80
+    hostnames: [shop.example.com]
+    http:
+      firewall:
+        mode: block
+        paranoia: 2
+        body_limit: 256KB
+        over_limit: {uploads: refuse, upload_types: [Application/PDF]}
+        exclusions:
+          - rule: 942100
+          - {rule: 932200, path: /api/search}
+`
+	m, err := Parse([]byte(yml))
+	if err != nil {
+		t.Fatal(err)
+	}
+	f, err := m.Environments["production"].HTTP.Firewall.LB()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f.Mode != "block" || f.Paranoia != 2 || f.BodyLimit != 256<<10 || f.OverLimit.Uploads != "refuse" ||
+		f.OverLimit.UploadTypes[0] != "application/pdf" || len(f.Exclusions) != 2 || f.Exclusions[1].Path != "/api/search" {
+		t.Errorf("firewall %+v %+v", f, f.OverLimit)
+	}
+	// Nothing set: the default
+	if f, err := (&FirewallOptions{}).LB(); f != nil || err != nil {
+		t.Errorf("empty: %+v %v", f, err)
 	}
 }
 

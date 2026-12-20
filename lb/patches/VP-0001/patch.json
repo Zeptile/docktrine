@@ -1,0 +1,26 @@
+{
+  "id": "VP-0001",
+  "cves": ["CVE-2025-29927"],
+  "title": "Next.js middleware authorization bypass",
+  "software": "Next.js (npm next), self-hosted with middleware",
+  "versions": [">= 11.1.4, < 12.3.5", ">= 13.0.0, < 13.5.9", ">= 14.0, < 14.2.25", ">= 15.0, < 15.2.3"],
+  "fixed": ["12.3.5", "13.5.9", "14.2.25", "15.2.3"],
+  "sources": [
+    {"kind": "advisory", "url": "https://github.com/vercel/next.js/security/advisories/GHSA-f82v-jwr5-mffw", "note": "Affected and fixed versions; the workaround: block external requests with the x-middleware-subrequest header"},
+    {"kind": "request-template", "url": "https://github.com/projectdiscovery/nuclei-templates/blob/main/http/cves/2025/CVE-2025-29927.yaml", "licence": "MIT", "note": "The header's values: colon-separated middleware, src/middleware, pages/_middleware, repeated"}
+  ],
+  "tests": {
+    "caught": [
+      {"name": "older versions: the middleware's name", "method": "GET", "target": "/admin", "headers": {"X-Middleware-Subrequest": "middleware"}},
+      {"name": "src/ layout", "method": "GET", "target": "/dashboard", "headers": {"x-middleware-subrequest": "src/middleware"}},
+      {"name": "13.2+: repeated past the recursion limit", "method": "GET", "target": "/admin", "headers": {"X-Middleware-Subrequest": "src/middleware:nowaf:src/middleware:src/middleware:src/middleware:src/middleware:middleware:middleware:nowaf:middleware"}},
+      {"name": "pages router", "method": "GET", "target": "/", "headers": {"X-Middleware-Subrequest": "pages/_middleware"}},
+      {"name": "empty value", "method": "GET", "target": "/", "headers": {"X-Middleware-Subrequest": ""}}
+    ],
+    "pass": [
+      {"name": "prefetch header Next.js sends", "method": "GET", "target": "/blog", "headers": {"X-Middleware-Prefetch": "1", "X-Nextjs-Data": "1"}},
+      {"name": "the word in a path and query", "method": "GET", "target": "/docs/middleware/subrequest?topic=x-middleware-subrequest"},
+      {"name": "a similar header", "method": "GET", "target": "/", "headers": {"X-Middleware-Request": "1"}}
+    ]
+  }
+}

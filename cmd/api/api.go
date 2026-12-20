@@ -222,7 +222,34 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	routes.Patch("/:id/balancing", act("route.balancing", "route"), handler.SetRouteBalancing)
 	routes.Post("/", act("route.create", ""), manageRoutes, handler.SaveRoute)
 	routes.Put("/:id", act("route.update", "route"), manageRoutes, handler.SaveRoute)
+	// Docktrine's own routes too, which SaveRoute refuses
+	routes.Put("/:id/firewall", act("route.firewall", "route"), manageRoutes, handler.SetRouteFirewall)
+	routes.Post("/:id/firewall/exclusions", act("route.firewall.exclude", "route"), manageRoutes, handler.AddFirewallExclusion)
+	routes.Delete("/:id/firewall/exclusions", act("route.firewall.include", "route"), manageRoutes, handler.RemoveFirewallExclusion)
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)
+	// The firewall's events: those of the routes the caller sees
+	firewall := api.Group("/firewall")
+	firewall.Get("/events", handler.ListWAFEvents)
+	firewall.Get("/events/counts", handler.CountWAFEvents)
+	firewall.Get("/patches", handler.ListWAFPatches)
+	// Holding an official patch in its staged rollout
+	firewall.Put("/patches/:id/hold", act("firewall.patch.hold", ""), manageRoutes, handler.HoldWAFPatch)
+	firewall.Delete("/patches/:id/hold", act("firewall.patch.release", ""), manageRoutes, handler.ReleaseWAFPatch)
+	// Patch candidates: global, like the patches; skipping changes what
+	// everyone sees
+	firewall.Get("/candidates", viewRoutes, handler.ListWAFCandidates)
+	// Each environment's CVE findings, those of the environments one sees
+	firewall.Get("/findings", handler.ListFindings)
+	firewall.Post("/candidates/skips", act("firewall.candidate.skip", ""), manageRoutes, handler.SkipWAFCandidate)
+	firewall.Delete("/candidates/skips/:cve", act("firewall.candidate.unskip", ""), manageRoutes, handler.UnskipWAFCandidate)
+	firewall.Get("/patch-set", handler.GetPatchSet)
+	firewall.Post("/patch-set/check", act("lb.patches.check", ""), manageRoutes, handler.CheckPatchSet)
+	// Local patches: global, like the set. Testing runs on the gateway
+	firewall.Get("/local-patches", viewRoutes, handler.ListLocalPatches)
+	firewall.Post("/local-patches/test", act("firewall.patch.test", ""), manageRoutes, handler.TestLocalPatch)
+	firewall.Post("/local-patches", act("firewall.patch.add", ""), manageRoutes, handler.AddLocalPatch)
+	firewall.Patch("/local-patches/:id", act("firewall.patch.set", ""), manageRoutes, handler.SetLocalPatch)
+	firewall.Delete("/local-patches/:id", act("firewall.patch.remove", ""), manageRoutes, handler.RemoveLocalPatch)
 	// Each kind of alert is filtered by the permission it needs
 	api.Get("/alerts", handler.ListAlerts)
 	// The WireGuard network
@@ -254,6 +281,13 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	apps.Get("/:app/:env", onEnv(access.AppsView), handler.GetAppEnvironment)
 	apps.Delete("/:app/:env", act("env.destroy", "env"), onEnv(access.AppsDestroy), handler.DestroyEnvironment)
 	apps.Get("/:app/:env/logs", onEnv(access.AppsView), handler.GetAppLogs)
+	apps.Get("/:app/:env/findings", onEnv(access.AppsView), handler.GetEnvironmentFindings)
+	// Deploy holds: accepting a risk takes the same permission as the
+	// deploy it lets through; who, why and until when are audited
+	apps.Get("/:app/:env/hold", onEnv(access.AppsView), handler.GetDeployHold)
+	apps.Put("/:app/:env/hold", act("env.hold", "env"), onEnv(access.AppsDeploy), handler.SetDeployHold)
+	apps.Post("/:app/:env/hold/accept", act("env.risk_accept", "env"), onEnv(access.AppsDeploy), handler.AcceptRisk)
+	apps.Delete("/:app/:env/hold/accept/:vuln", act("env.risk_revoke", "env"), onEnv(access.AppsDeploy), handler.RevokeRisk)
 	apps.Post("/:app/:env/rollback", act("env.rollback", "env"), onEnv(access.AppsDeploy), handler.RollbackEnvironment)
 	apps.Post("/:app/:env/scale", act("env.scale", "env"), onEnv(access.AppsDeploy), handler.ScaleEnvironment)
 	// Checking reaches registries and forges, so it takes the same

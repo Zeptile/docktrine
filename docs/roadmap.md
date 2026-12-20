@@ -3,7 +3,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/roadmap-dark.svg">
-    <img src="assets/roadmap.svg" alt="Roadmap: shipped today and the load balancer, then a web application firewall (next), managed databases, blob storage, static hosting and a compute queue" width="100%">
+    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, the load balancer and a web application firewall, then managed databases (next), blob storage, static hosting and a compute queue" width="100%">
   </picture>
 </p>
 
@@ -23,8 +23,8 @@ load balancer milestone, with inputs and outputs in blob storage.
 | # | Milestone | Status | In short |
 | --- | --- | --- | --- |
 | 1 | [Load balancer](roadmap/load-balancer.md) | Shipped | TCP, UDP and HTTP routing from rules, mapped from apps automatically, on Caddy, with replicas, failover and a WireGuard network between nodes. Replaces Nginx Proxy Manager: see [migrating](migrating.md). Several gateways and removing NPM support are [future improvements](roadmap/load-balancer.md#future-improvements). |
-| 2 | [Web application firewall](roadmap/waf.md) | Next | OWASP rules on every HTTP route, patches for known CVEs, image scanning, and an event log of what was blocked. |
-| 3 | [Managed databases](roadmap/managed-databases.md) | Planned | Databases as a first-class resource, like RDS: replicas across nodes, snapshots, hostnames. |
+| 2 | [Web application firewall](roadmap/waf.md) | Shipped | OWASP rules on every HTTP route, patches for known CVEs, image scanning, and an event log of what was blocked: see [the firewall](firewall.md). |
+| 3 | [Managed databases](roadmap/managed-databases.md) | Next | Databases as a first-class resource, like RDS: replicas across nodes, snapshots, hostnames. |
 | 4 | [Blob storage](roadmap/blob-storage.md) | Planned | An object storage API spread across nodes, with sharding and protection against data loss. |
 | 5 | [Static hosting and CDN](roadmap/static-hosting.md) | Planned | Sites and assets served from blob storage and cached on the load balancer instances, like CloudFront. |
 | 6 | [Compute queue](roadmap/compute-queue.md) | Planned | Jobs placed on any node with room, spare machines included, and retried elsewhere when a node goes away. |

@@ -35,6 +35,9 @@ const verbs: Record<string, string> = {
   "env.rollback": "rolled back",
   "env.update": "updated",
   "env.update_check": "checked for updates to",
+  "env.hold": "changed the deploy hold of",
+  "env.risk_accept": "accepted a vulnerability's risk in",
+  "env.risk_revoke": "withdrew an accepted risk in",
   "env.destroy": "destroyed",
   "env.scale": "changed the replicas of",
   "secret.set": "set secrets of",
@@ -64,8 +67,22 @@ const verbs: Record<string, string> = {
   "route.update": "changed the route",
   "route.delete": "deleted the route",
   "route.balancing": "changed the load balancing of",
+  "route.firewall": "changed the firewall of",
+  "route.firewall.exclude": "turned a firewall rule off on",
+  "route.firewall.include": "turned a firewall rule back on for",
   "route.move": "moved the hostname",
+  "firewall.candidate.skip": "skipped the patch candidate",
+  "firewall.candidate.unskip": "put back the patch candidate",
+  "firewall.patch.test": "tested the virtual patch",
+  "firewall.patch.add": "added the local patch",
+  "firewall.patch.set": "switched on or off the local patch",
+  "firewall.patch.remove": "removed the local patch",
+  "firewall.patch.promote": "took out of detect the virtual patch",
+  "firewall.patch.hold": "held in detect the virtual patch",
+  "firewall.patch.release": "released from detect the virtual patch",
   "lb.settings": "changed the load balancer's settings",
+  "lb.patches.check": "looked for a newer virtual patch set",
+  "lb.patches.apply": "applied the virtual patch set",
   "lb.revert": "reverted the load balancer to config",
   "lb.resume": "put the load balancer back on its current routes",
   "lb.import": "imported routes from NPM",
@@ -127,6 +144,7 @@ export const categoryGroups = [
       { id: "server.", label: "Nodes" },
       { id: "route.", label: "Routes" },
       { id: "lb.", label: "Load balancer" },
+      { id: "firewall.", label: "Firewall" },
       { id: "network.", label: "Private network" },
     ],
   },
@@ -159,7 +177,7 @@ export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
 // Changes to who may do what, where visitors are sent, and the network
 // between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network."];
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {
@@ -219,6 +237,7 @@ export function detailText(e: AuditEvent): string[] {
   } else if (isFields(d.after) && short(d.after.backends)) {
     out.push(`to ${short(d.after.backends)}`);
   }
+  if (e.action.startsWith("route.firewall.") && d.rule) out.push(`rule ${d.rule} ${d.path ? `under ${d.path}` : "on the whole route"}`);
   if (e.action === "route.move" && d.to) out.push(`to ${d.to === "lb" ? "the load balancer" : "NPM"}`);
   if (e.action === "lb.import" && typeof d.created === "number") out.push(`${d.created} ${d.created === 1 ? "route" : "routes"}`);
   if (Array.isArray(d.refused) && d.refused.length) out.push(`left out: ${d.refused.join(", ")}`);

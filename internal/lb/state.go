@@ -34,6 +34,20 @@ type GatewayState struct {
 	Upstreams map[string]UpstreamStatus `json:"upstreams"`
 	// The image has TiersPolicy; older ones don't say
 	Tiers bool `json:"tiers"`
+	// The image has the firewall (docktrine_waf); older ones don't say
+	WAF bool `json:"waf"`
+	// The image takes a virtual patch set in the config
+	// (docktrine_patches), and the version its WAFs run: "bundled" for
+	// the image's own
+	PatchSets bool   `json:"patch_sets"`
+	PatchSet  string `json:"patch_set"`
+	// The image takes local patches and tests patches
+	// (POST /docktrine/waf/patch-test), and the config's local patches
+	LocalPatches  bool     `json:"local_patches"`
+	LocalPatchIDs []string `json:"local_patch_ids,omitempty"`
+	// The image takes docktrine_patches' detect: official patches in
+	// their staged rollout, logged only
+	StagedPatches bool `json:"staged_patches"`
 }
 
 // RouteCounters are an HTTP route's, since Since.
@@ -208,6 +222,9 @@ type LiveState struct {
 	// The gateway answered, and its image is too old for backup backends:
 	// routes run on their main ones
 	NoBackups bool
+	// The gateway answered, and its image has no firewall: routes run
+	// without it
+	NoWAF bool
 	// How much of the window was measured: less just after a start
 	Window time.Duration
 	Routes map[int64]LiveTraffic

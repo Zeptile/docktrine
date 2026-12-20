@@ -207,6 +207,46 @@ func TestDashboardTraffic(t *testing.T) {
 	if len(got.Busiest) != 5 || got.Busiest[0] != (DashboardRoute{ID: 7, Name: "r7", Requests: 70, Err5xx: 7}) {
 		t.Errorf("busiest %+v", got.Busiest)
 	}
+	if len(got.Blocked) != 24 || got.BlockedTotal != 0 {
+		t.Errorf("blocked %v %d", got.Blocked, got.BlockedTotal)
+	}
+
+	// Blocked requests by hour and route: one that matched two rules
+	// counts once; logged ones don't count
+	ev := func(seq uint64, id string, at time.Time, blocked bool) lb.WAFEvent {
+		return lb.WAFEvent{Seq: seq, Time: at, RequestID: id, Route: "7", Client: "203.0.113.9", Method: "GET",
+			Host: "r7", Path: "/", RuleID: 942100 + int(seq), Message: "SQL Injection", Blocked: blocked}
+	}
+	events := []lb.WAFEvent{ev(1, "a", now.Add(-time.Hour), true), ev(2, "b", now, true), ev(3, "b", now, true), ev(4, "c", now, false)}
+	if _, err := db.AddWAFEvents("gateway", database.WAFEventCursor{Started: now, Seq: 4}, events, nil); err != nil {
+		t.Fatal(err)
+	}
+	got, err = h.dashboardTraffic(routes, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.BlockedTotal != 2 || got.Blocked[23] != 1 || got.Blocked[22] != 1 || got.Busiest[0].Blocked != 2 || got.Busiest[1].Blocked != 0 {
+		t.Errorf("blocked %v %d, busiest %+v", got.Blocked, got.BlockedTotal, got.Busiest)
+	}
+}
+
+// The firewall's open alerts are items, linked to their events.
+func TestWAFAttention(t *testing.T) {
+	alerts := []database.Alert{
+		{Kind: gateway.AlertWAFBlocks, Subject: "web", Message: "The firewall blocked 40 requests"},
+		{Kind: gateway.AlertWAFBlocks, Subject: "gone", Message: "m"},
+		{Kind: gateway.AlertWAFClient, Subject: "2001:db8::1", Message: "on 6 routes"},
+		{Kind: gateway.AlertCertMissing, Subject: "web.example.com"},
+	}
+	got := wafAttention(alerts, []lb.Route{{ID: 3, Name: "web"}})
+	want := []Attention{
+		{"warning", "blocks", "web", "is blocking many more requests than usual", "The firewall blocked 40 requests", "#/firewall?route=3&action=blocked&window=1h"},
+		{"warning", "blocks", "gone", "is blocking many more requests than usual", "m", "#/firewall?action=blocked&window=1h"},
+		{"warning", "waf-client", "2001:db8::1", "sets off the firewall on many routes", "on 6 routes", "#/firewall?client=2001%3Adb8%3A%3A1&window=1h&by=route"},
+	}
+	if fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("%+v", got)
+	}
 }
 
 // fakeGateway is a gateway whose second backend of route "nas" is down.

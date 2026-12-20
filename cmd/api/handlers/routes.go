@@ -164,12 +164,18 @@ func (h *Handler) SaveRoute(c *fiber.Ctx) error {
 	var fields map[string]json.RawMessage
 	_ = json.Unmarshal(c.Body(), &fields)
 	_, hasEnabled := fields["enabled"]
+	// Without "firewall", a replaced route keeps its own: forms that don't
+	// show it don't turn it back to the default
+	_, hasFirewall := fields["firewall"]
 	r.ID = 0
 	if c.Method() == fiber.MethodPut {
 		r.ID, _ = strconv.ParseInt(c.Params("id"), 10, 64)
-		if !hasEnabled {
-			if before, err := h.db.GetLBRoute(r.ID); err == nil && before != nil {
+		if before, err := h.db.GetLBRoute(r.ID); err == nil && before != nil {
+			if !hasEnabled {
 				r.Enabled = before.Enabled
+			}
+			if !hasFirewall {
+				r.Firewall = before.Firewall
 			}
 		}
 	} else {
@@ -190,6 +196,103 @@ func (h *Handler) SaveRoute(c *fiber.Ctx) error {
 		return routeError(c, &deploy.NetworkError{Address: backend})
 	}
 	plan, err := h.deployer.SaveRoute(c.UserContext(), &r, c.QueryBool("dry_run"))
+	if err != nil {
+		return routeError(c, err)
+	}
+	h.auditRoute(c, plan)
+	return c.JSON(redactPlan(plan))
+}
+
+// SetRouteFirewall godoc
+// @Summary Change a route's firewall
+// @Description Only the route's firewall settings: mode (off, detect or
+// @Description block), paranoia (1-4), body_limit (bytes), over_limit and
+// @Description exclusions. A field left out follows the global default
+// @Description (GET /lb/settings); null, or {}, follows it entirely.
+// @Description Works on Docktrine's own routes too, whose firewall is off
+// @Description unless set here; not on routes from deploys (docktrine.yaml's
+// @Description http.firewall sets theirs), nor tcp and udp routes. With dry_run, nothing changes: the reply is the plan,
+// @Description with the firewall the route would run.
+// @Tags routes
+// @Accept json
+// @Produce json
+// @Param id path int true "Route ID"
+// @Param dry_run query bool false "Only say what would change"
+// @Param firewall body lb.Firewall true "The route's firewall settings"
+// @Success 200 {object} deploy.RoutePlan
+// @Router /routes/{id}/firewall [put]
+func (h *Handler) SetRouteFirewall(c *fiber.Ctx) error {
+	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid route ID"})
+	}
+	var f *lb.Firewall
+	if body := strings.TrimSpace(string(c.Body())); body != "" && body != "null" {
+		f = &lb.Firewall{}
+		dec := json.NewDecoder(strings.NewReader(body))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(f); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": "invalid firewall: " + err.Error()})
+		}
+	}
+	plan, err := h.deployer.SetRouteFirewall(c.UserContext(), id, f, c.QueryBool("dry_run"))
+	if err != nil {
+		return routeError(c, err)
+	}
+	h.auditRoute(c, plan)
+	return c.JSON(redactPlan(plan))
+}
+
+// AddFirewallExclusion godoc
+// @Summary Turn a firewall rule off on a route
+// @Description Turns a rule off on the route, everywhere or only under a
+// @Description path prefix, keeping the rest of its firewall: the fix for a
+// @Description false positive seen in an event (its rule_id and path). A
+// @Description load balancer config change, as PUT /routes/{id}/firewall.
+// @Tags routes
+// @Accept json
+// @Produce json
+// @Param id path int true "Route ID"
+// @Param dry_run query bool false "Only say what would change"
+// @Param exclusion body lb.FirewallExclusion true "The rule, and a path prefix or none"
+// @Success 200 {object} deploy.RoutePlan
+// @Router /routes/{id}/firewall/exclusions [post]
+func (h *Handler) AddFirewallExclusion(c *fiber.Ctx) error {
+	return h.changeExclusion(c, false)
+}
+
+// RemoveFirewallExclusion godoc
+// @Summary Turn a firewall rule back on on a route
+// @Description Removes one of the route's exclusions, the same rule and path
+// @Description (none for the whole route). A load balancer config change.
+// @Tags routes
+// @Accept json
+// @Produce json
+// @Param id path int true "Route ID"
+// @Param dry_run query bool false "Only say what would change"
+// @Param exclusion body lb.FirewallExclusion true "The exclusion to remove"
+// @Success 200 {object} deploy.RoutePlan
+// @Router /routes/{id}/firewall/exclusions [delete]
+func (h *Handler) RemoveFirewallExclusion(c *fiber.Ctx) error {
+	return h.changeExclusion(c, true)
+}
+
+func (h *Handler) changeExclusion(c *fiber.Ctx, remove bool) error {
+	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid route ID"})
+	}
+	var e lb.FirewallExclusion
+	dec := json.NewDecoder(strings.NewReader(string(c.Body())))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&e); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid exclusion: " + err.Error()})
+	}
+	middleware.AuditDetail(c, "rule", e.Rule)
+	if e.Path != "" {
+		middleware.AuditDetail(c, "path", e.Path)
+	}
+	plan, err := h.deployer.ExcludeFirewallRule(c.UserContext(), id, e, remove, c.QueryBool("dry_run"))
 	if err != nil {
 		return routeError(c, err)
 	}
@@ -485,17 +588,33 @@ func (h *Handler) GetLBSettings(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
+	h.suggestFirewall(c, &s)
 	return c.JSON(s)
+}
+
+// suggestFirewall adds the body limit suggested for the gateway, when its
+// Docker says how big it is.
+func (h *Handler) suggestFirewall(c *fiber.Ctx, s *lb.Settings) {
+	if h.lb != nil {
+		s.FirewallSuggestion = h.lb.FirewallSuggestion(c.UserContext())
+	}
 }
 
 // UpdateLBSettings godoc
 // @Summary Change the load balancer's settings
 // @Description Fields left out keep their value. Setting npm_http and
 // @Description npm_https starts the migration; router lb sends new deploys
-// @Description through the load balancer.
+// @Description through the load balancer. firewall is the default for HTTP
+// @Description routes that don't set their own (mode, paranoia, body_limit,
+// @Description over_limit); its fields left out keep their value too.
+// @Description firewall_events is how long its events are kept: days and
+// @Description events, whichever is fewer (14 and 100,000 by default). With
+// @Description dry_run, nothing is saved: the reply is the settings as they
+// @Description would be.
 // @Tags routes
 // @Accept json
 // @Produce json
+// @Param dry_run query bool false "Only say what would change"
 // @Success 200 {object} lb.Settings
 // @Router /lb/settings [patch]
 func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
@@ -522,6 +641,11 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		AppPorts *string `json:"app_ports"`
 		// Off while NPM is behind the load balancer, whatever this says
 		HTTP3 *bool `json:"http3"`
+		// Merged into the current default, field by field
+		Firewall json.RawMessage `json:"firewall" swaggertype:"object"`
+		// How long the firewall's events are kept; fields left out keep
+		// their value
+		FirewallEvents *lb.EventRetention `json:"firewall_events"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid settings: " + err.Error()})
@@ -538,6 +662,30 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 	}
 	if body.HTTP3 != nil {
 		s.HTTP3 = *body.HTTP3
+	}
+	if len(body.Firewall) > 0 && string(body.Firewall) != "null" {
+		fw := s.Firewall
+		if fw.OverLimit != nil {
+			o := *fw.OverLimit
+			fw.OverLimit = &o
+		}
+		dec := json.NewDecoder(strings.NewReader(string(body.Firewall)))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&fw); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": "invalid firewall: " + err.Error()})
+		}
+		if err := lb.ValidateFirewall(&fw, true); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+		s.Firewall = fw
+	}
+	if r := body.FirewallEvents; r != nil {
+		if r.Days != 0 {
+			s.FirewallEvents.Days = r.Days
+		}
+		if r.Events != 0 {
+			s.FirewallEvents.Events = r.Events
+		}
 	}
 	if body.DNSWildcards != nil {
 		s.DNSWildcards = nil
@@ -587,6 +735,13 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 			return c.Status(409).JSON(fiber.Map{"error": err.Error()})
 		}
 	}
+	if c.QueryBool("dry_run") {
+		middleware.AuditDetail(c, "dry_run", true)
+		middleware.AuditDetail(c, "before", before)
+		s.DNSToken = ""
+		h.suggestFirewall(c, &s)
+		return c.JSON(s)
+	}
 	if setToken && s.DNSToken != "" {
 		if token, err = h.box.Encrypt(s.DNSToken); err != nil {
 			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
@@ -605,5 +760,6 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 	middleware.AuditDetail(c, "after", s)
 	// Starts, reconfigures or stops the instance
 	h.lb.Push(gateway.CauseSettings)
+	h.suggestFirewall(c, &s)
 	return c.JSON(s)
 }

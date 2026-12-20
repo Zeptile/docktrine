@@ -11,6 +11,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Zeptile/docktrine/lb/patches"
 )
 
 // Kinds of route. tcp and udp routes take a port on the gateway (phase 3).
@@ -65,7 +67,10 @@ type Route struct {
 	// not the config, so they change without a load. Set when rendering a
 	// generated route whose environment has more than one replica; not
 	// stored. See "Dynamic upstreams" in the design.
-	Dynamic   bool      `json:"dynamic,omitempty"`
+	Dynamic bool `json:"dynamic,omitempty"`
+	// http only: the firewall's settings, over the global default's.
+	// None follows the default (Docktrine's own routes: off).
+	Firewall  *Firewall `json:"firewall,omitempty"`
 	Enabled   bool      `json:"enabled"`
 	CreatedAt time.Time `json:"created_at"`
 	UpdatedAt time.Time `json:"updated_at"`
@@ -328,6 +333,14 @@ type Settings struct {
 	// Gateway ports apps may take for tcp and udp routes, as ports and
 	// ranges ("5432,6379,27000-27100"); only admins set it. Empty: none.
 	AppPorts string `json:"app_ports"`
+	// The firewall's default for HTTP routes that don't set their own
+	// (no exclusions). Off on installs from before it; detect on new ones.
+	Firewall Firewall `json:"firewall"`
+	// Not stored: the body limit suggested for the gateway, from its CPUs
+	// and memory; only in the API's answers, when they're known
+	FirewallSuggestion *BodyLimitSuggestion `json:"firewall_suggestion,omitempty"`
+	// How long the firewall's events are kept in Docktrine's database
+	FirewallEvents EventRetention `json:"firewall_events"`
 
 	// Not stored: an ACME directory to use instead of ACMECA's, and a PEM
 	// file of roots to trust for it, as the docktrine-lb container sees it.
@@ -351,19 +364,42 @@ type Settings struct {
 	// Not stored: the gateway's image can use backup backends
 	// (TiersPolicy). Without it, routes render with their main ones only
 	Tiers bool `json:"-"`
+	// Not stored: the gateway's image has the firewall (docktrine_waf).
+	// Without it, routes render with the firewall off
+	WAF bool `json:"-"`
+	// Not stored: the virtual patch set to push, newer than the image's,
+	// when its image takes one (docktrine_patches); nil keeps the image's.
+	// Rendered only when a route has the firewall on.
+	PatchSet *patches.Set `json:"-"`
+	// Not stored: this install's local patches that are on, when its image
+	// takes them. Rendered only when a route has the firewall on.
+	LocalPatches []LocalPatch `json:"-"`
+	// Not stored: official patches in their staged rollout, logged only,
+	// when its image takes them. Rendered only when a route has the
+	// firewall on.
+	StagedPatches []string `json:"-"`
 	// Not stored: the WireGuard network's CIDR while it's on, which
 	// private routes are limited to; empty leaves them out of the render
 	Network string `json:"-"`
+}
+
+// LocalPatch is a local patch as the gateway gets it.
+type LocalPatch struct {
+	patches.SetPatch
+	// In its first days: logged, never refused
+	Detect bool
 }
 
 // DefaultSettings are what a new install starts with: deploys stay on NPM
 // until the migration starts.
 func DefaultSettings() Settings {
 	return Settings{
-		Router:       RouterNPM,
-		ACMECA:       ACMEProduction,
-		UnknownHost:  UnknownHost404,
-		NoSNIDefault: NoSNIReject,
+		Router:         RouterNPM,
+		ACMECA:         ACMEProduction,
+		UnknownHost:    UnknownHost404,
+		NoSNIDefault:   NoSNIReject,
+		Firewall:       Firewall{Mode: FirewallDetect},
+		FirewallEvents: EventRetention{}.WithDefaults(),
 	}
 }
 

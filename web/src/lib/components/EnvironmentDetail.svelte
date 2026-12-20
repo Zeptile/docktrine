@@ -23,6 +23,7 @@
   import UpdatePanel from "./UpdatePanel.svelte";
   import { updateSummary } from "$lib/updates";
   import BackupsPanel from "./BackupsPanel.svelte";
+  import FindingsPanel from "./findings/FindingsPanel.svelte";
   import ReplicasPanel from "./ReplicasPanel.svelte";
   import {
     ExternalLink,
@@ -33,18 +34,24 @@
     Clock,
     SlidersHorizontal,
     SquareTerminal,
+    ShieldHalf,
   } from "lucide-svelte";
+  import { describe as describeFirewall } from "./firewall/util";
 
   export let app: string;
   export let env: string;
   // From the URL: #/apps/<app>/<env>/<tab>
   export let tab: string | undefined = undefined;
+  // From the URL's query: the Logs tab at a time (since, until)
+  export let query: string | undefined = undefined;
+  $: logsAt = new URLSearchParams(query ?? "");
 
   $: tabs = [
     { id: "history", label: "Deployments" },
     { id: "logs", label: "Logs" },
     { id: "secrets", label: "Secrets" },
     { id: "backups", label: "Backups" },
+    { id: "vulnerabilities", label: "Vulnerabilities" },
     ...($can("containers.shell", res) ? [{ id: "shell", label: "Shell" }] : []),
   ];
   // What grants are checked against: this environment, on its server
@@ -296,7 +303,10 @@
   {#if failedSinceCurrent}
     <Alert kind="warning" class="mt-8">
       <span class="font-medium">Deploy #{failedSinceCurrent.id} failed {timeAgo(failedSinceCurrent.finished_at ?? failedSinceCurrent.created_at)}{failedSinceCurrent.message ? ":" : "."}</span>
-      {#if failedSinceCurrent.message}{failedSinceCurrent.message}.{/if}
+      {#if failedSinceCurrent.message}<span class="whitespace-pre-line">{failedSinceCurrent.message}{failedSinceCurrent.message.endsWith(".") ? "" : "."}</span>{/if}
+      {#if failedSinceCurrent.message?.startsWith("held:") && activeTab !== "vulnerabilities"}
+        <a class="underline underline-offset-2 font-medium" href="#/apps/{encodeURIComponent(app)}/{encodeURIComponent(env)}/vulnerabilities">Review the vulnerabilities</a>
+      {/if}
       {current ? `#${current.id} is still serving.` : "Nothing is running."}
       {#if selectedId !== failedSinceCurrent.id || activeTab !== "history"}
         <button class="underline underline-offset-2 font-medium" onclick={() => failedSinceCurrent && select(failedSinceCurrent.id)}>
@@ -345,6 +355,18 @@
         {#if detail.routes_pending}
           <p class="text-[13px] text-muted-foreground mt-2 flex items-center gap-1.5" title="Saved, but the load balancer hasn't loaded them yet: it's unreachable, paused, reverted or in safe mode. They load when it's back.">
             <Clock class="w-3.5 h-3.5 shrink-0 text-warning" /> Routes pending
+          </p>
+        {/if}
+        {#if detail.firewall}
+          {@const fw = detail.firewall}
+          <p class="text-[13px] mt-2 flex items-start gap-1.5" data-testid="env-firewall"
+            title={fw.from === "docktrine.yaml" ? "Set by docktrine.yaml's http.firewall, applied on each deploy" : "docktrine.yaml sets no http.firewall, so the route follows the load balancer's default"}>
+            <ShieldHalf class="w-3.5 h-3.5 shrink-0 mt-0.5 {fw.firewall.mode === 'block' ? 'text-success' : 'text-muted-foreground'}" />
+            <span>
+              Firewall: <span class="font-medium" data-testid="env-firewall-mode">{describeFirewall(fw.firewall).replace(/^./, (c) => c.toUpperCase())}</span>
+              <span class="text-muted-foreground">· {fw.from === "docktrine.yaml" ? "from docktrine.yaml" : "the default"}{fw.unused ? "; the gateway's image has none yet" : ""}</span>
+              {#if fw.firewall.mode !== "off"}<a href="#/firewall?route={fw.route_id}" class="text-link hover:underline ml-1">Events</a>{/if}
+            </span>
           </p>
         {/if}
         {#if current?.spec?.publish?.length}
@@ -469,7 +491,7 @@
             {/if}
           </div>
           {#if selected.message}
-            <div class="px-5 py-2.5 text-[13px] font-sans border-b border-white/10 {selected.status === 'failed' ? 'text-[rgb(240_114_122)]' : 'opacity-70'}">
+            <div class="px-5 py-2.5 text-[13px] font-sans border-b border-white/10 whitespace-pre-line {selected.status === 'failed' ? 'text-[rgb(240_114_122)]' : 'opacity-70'}">
               {selected.message}
             </div>
           {/if}
@@ -482,7 +504,9 @@
       </div>
     </div>
   {:else if activeTab === "logs"}
-    <LogsPanel {app} {env} />
+    {#key query}<LogsPanel {app} {env} since={logsAt.get("since") ?? undefined} until={logsAt.get("until") ?? undefined} />{/key}
+  {:else if activeTab === "vulnerabilities"}
+    <FindingsPanel {app} {env} server={environment?.server} />
   {:else if activeTab === "secrets"}
     <SecretsPanel {app} {env} server={environment?.server} required={current?.spec?.secrets ?? []} />
   {:else if activeTab === "shell" && environment}

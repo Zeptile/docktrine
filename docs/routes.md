@@ -119,10 +119,15 @@ docktrine routes rm nas.example.com
 users take a `password`, which is hashed when it's saved and never shown
 again; leave it out to keep the old one.
 
-**Test a URL** (`docktrine routes test`, MCP `test_route`) says which route
-a URL hits and why: system routes first, then an exact hostname before a
-wildcard, a longer path prefix, more method and header rules, and then
-`priority`.
+### The firewall
+
+HTTP routes can inspect requests with a web application firewall (Coraza
+and the OWASP Core Rule Set, in the gateway's image) before they reach the
+backends: off, detect (log only) or block, per route or from the default in
+the load balancer's settings. tcp and udp routes can't have one; apps'
+routes take theirs from `docktrine.yaml` (`http.firewall`, see
+[The firewall](manifest.md#the-firewall)). The modes, settings, events and
+false positives are in [Web application firewall](firewall.md).
 
 ### Several backends: health checks and balancing
 

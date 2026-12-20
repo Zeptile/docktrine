@@ -67,6 +67,8 @@ type LoadBalancer interface {
 	SyncedAt() time.Time
 	// Whether the gateway's image is too old for backup backends
 	NoBackups(ctx context.Context) bool
+	// Whether it's too old for the firewall
+	NoWAF(ctx context.Context) bool
 }
 
 // SetLoadBalancer gives deploys the load balancer to route through when
@@ -281,6 +283,11 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 			}
 		}
 		route.Options = opts
+		if r.spec.HTTP != nil {
+			if route.Firewall, err = r.spec.HTTP.Firewall.LB(); err != nil {
+				return nil, err
+			}
+		}
 		if err := l.d.denyList().CheckBackends(ctx, *route); err != nil {
 			return nil, fmt.Errorf("the nodes' ingress: %w", err)
 		}
@@ -297,6 +304,7 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 	var added []string
 	if len(routes) > 0 {
 		added = lb.AddedHostnames(existing, &routes[0])
+		l.d.logFirewallChange(ctx, r.log, existing, &routes[0])
 	}
 	routes = append(routes, r.l4...)
 	nodes := changedNodePorts(existing, routes)
