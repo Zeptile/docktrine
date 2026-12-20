@@ -134,8 +134,8 @@ func Validate(r *Route) error {
 	if err := validateOptions(&r.Options); err != nil {
 		return err
 	}
-	if o := r.Options; o.ProxyProtocol != "" || o.IdleTimeout != 0 || o.StartTLS != "" || len(o.ALPN) > 0 {
-		return fmt.Errorf("proxy_protocol, idle_timeout, starttls and alpn are for tcp and udp routes")
+	if o := r.Options; o.ProxyProtocol != "" || o.IdleTimeout != 0 || o.StartTLS != "" || len(o.ALPN) > 0 || o.Private {
+		return fmt.Errorf("proxy_protocol, idle_timeout, starttls, alpn and private are for tcp and udp routes")
 	}
 
 	if r.Options.Redirect != nil {
@@ -239,7 +239,10 @@ func validateL4(r *Route) error {
 	if o.WebSockets != nil || o.MaxBodySize != 0 || o.ResponseTimeout != 0 || o.H2C || o.HSTS != nil ||
 		o.Compression != nil || len(o.RequestHeaders) > 0 || len(o.ResponseHeaders) > 0 || o.Redirect != nil ||
 		len(o.BasicAuth) > 0 || o.RateLimit != nil {
-		return fmt.Errorf("a %s route takes only proxy_protocol, idle_timeout, starttls, alpn, allow_ips, deny_ips and the balancing options", k)
+		return fmt.Errorf("a %s route takes only proxy_protocol, idle_timeout, starttls, alpn, allow_ips, deny_ips, private and the balancing options", k)
+	}
+	if o.Private && r.ListenPort == 443 {
+		return fmt.Errorf("a private route can't use 443: it's HTTPS's, open to the internet")
 	}
 	for _, list := range [][]string{o.AllowIPs, o.DenyIPs} {
 		for _, s := range list {
@@ -294,6 +297,32 @@ func validateL4(r *Route) error {
 		return err
 	}
 	return validatePolicy(k, o, r.Backends)
+}
+
+// CheckPrivate checks a private route against the WireGuard network
+// (network is its CIDR, empty while it's off): the network must be on,
+// and an allow list must be inside it, since no one else can connect.
+func CheckPrivate(r Route, network string) error {
+	if !r.Options.Private {
+		return nil
+	}
+	if network == "" {
+		return fmt.Errorf("a private route listens on the WireGuard network, which is off: turn it on first (docktrine network enable)")
+	}
+	cidr, err := netip.ParsePrefix(network)
+	if err != nil {
+		return fmt.Errorf("the WireGuard network's CIDR %q: %w", network, err)
+	}
+	for _, a := range r.Options.AllowIPs {
+		p, err := parsePrefix(a)
+		if err != nil {
+			return err
+		}
+		if p.Bits() < cidr.Bits() || !cidr.Contains(p.Addr()) {
+			return fmt.Errorf("allow_ips: %s isn't on the WireGuard network (%s), the only place a private route can be reached from", a, network)
+		}
+	}
+	return nil
 }
 
 // Reserved is what the gateway's ports are already used for, besides what

@@ -53,16 +53,19 @@ type PortStatus struct {
 	Port   string   `json:"port"`
 	Routes []string `json:"routes"`
 	State  string   `json:"state"`
+	// Only on the WireGuard network (private routes): open from wg0 alone
+	Private bool `json:"private,omitempty"`
 	// What holds a taken port: the addresses it's bound on
 	HeldBy string `json:"held_by,omitempty"`
 	// A firewall error, or what to do
 	Message string `json:"message,omitempty"`
 }
 
-func toWG(keys []string) []wgnet.Port {
+func toWG(keys, private []string) []wgnet.Port {
 	var ports []wgnet.Port
 	for _, k := range keys {
 		if p, err := wgnet.ParsePort(k); err == nil {
+			p.Private = slices.Contains(private, k)
 			ports = append(ports, p)
 		}
 	}
@@ -75,17 +78,18 @@ func union(a, b []string) []string {
 	return slices.Compact(out)
 }
 
-// setPorts asks the agent to open exactly keys, and keeps its report. An
+// setPorts asks the agent to open exactly keys, those in private on the
+// WireGuard network only, and keeps its report. An
 // install with no tcp or udp route never gets here with anything to open,
 // and asks the agent nothing once it knows there's nothing to close.
-func (m *Manager) setPorts(ctx context.Context, keys []string) {
+func (m *Manager) setPorts(ctx context.Context, keys, private []string) {
 	if m.firewall == nil {
 		return
 	}
 	if len(keys) == 0 && m.portsKnown && len(m.portsOpen) == 0 && m.portsErr == "" {
 		return
 	}
-	report, err := m.firewall.SetPorts(ctx, toWG(keys))
+	report, err := m.firewall.SetPorts(ctx, toWG(keys, private))
 	m.portsKnown = true
 	if err != nil {
 		m.portsErr = err.Error()
@@ -113,13 +117,27 @@ func (m *Manager) openFor(ctx context.Context, config []byte) {
 	if m.firewall == nil {
 		return
 	}
+	runningConfig := m.runningConfig(ctx)
 	want, _ := lb.ConfigPorts(config)
-	running, _ := lb.ConfigPorts(m.runningConfig(ctx))
+	running, _ := lb.ConfigPorts(runningConfig)
 	if len(want) == 0 && len(running) == 0 {
-		m.setPorts(ctx, nil)
+		m.setPorts(ctx, nil, nil)
 		return
 	}
-	m.setPorts(ctx, union(want, running))
+	wantPrivate, _ := lb.ConfigPrivatePorts(config)
+	runningPrivate, _ := lb.ConfigPrivatePorts(runningConfig)
+	keys := union(want, running)
+	// Private only if every config that listens on it has it private: a
+	// route going public opens before the config loads, and one going
+	// private closes to the internet once it has
+	var private []string
+	for _, k := range keys {
+		if (!slices.Contains(want, k) || slices.Contains(wantPrivate, k)) &&
+			(!slices.Contains(running, k) || slices.Contains(runningPrivate, k)) {
+			private = append(private, k)
+		}
+	}
+	m.setPorts(ctx, keys, private)
 }
 
 // settlePorts leaves open only the ports of what Caddy runs now.
@@ -132,7 +150,8 @@ func (m *Manager) settlePorts(ctx context.Context) {
 		return
 	}
 	ports, _ := lb.ConfigPorts(config)
-	m.setPorts(ctx, ports)
+	private, _ := lb.ConfigPrivatePorts(config)
+	m.setPorts(ctx, ports, private)
 }
 
 // detectTaken finds which of the routes' ports something else holds: bound
@@ -235,9 +254,11 @@ func (m *Manager) takenKeys() map[string]bool {
 // Called with m.mu held.
 func (m *Manager) portStatuses(ctx context.Context, routes []lb.Route, running []byte) ([]PortStatus, string) {
 	var keys []string
+	private := map[string]bool{}
 	for _, r := range routes {
 		if r.Enabled && (r.Kind == lb.KindTCP || r.Kind == lb.KindUDP) && !(r.Kind == lb.KindTCP && r.ListenPort == 443) {
 			keys = append(keys, lb.PortKey(r.Kind, r.ListenPort))
+			private[lb.PortKey(r.Kind, r.ListenPort)] = r.Options.Private
 		}
 	}
 	slices.Sort(keys)
@@ -258,7 +279,7 @@ func (m *Manager) portStatuses(ctx context.Context, routes []lb.Route, running [
 	}
 	var out []PortStatus
 	for _, key := range keys {
-		ps := PortStatus{Port: key, Routes: lb.RoutesOnPort(routes, key)}
+		ps := PortStatus{Port: key, Routes: lb.RoutesOnPort(routes, key), Private: private[key]}
 		switch {
 		case m.taken[key] != "":
 			ps.State, ps.HeldBy = PortTaken, m.taken[key]
@@ -268,6 +289,9 @@ func (m *Manager) portStatuses(ctx context.Context, routes []lb.Route, running [
 		case firewall == wgnet.FirewallUnknown:
 			ps.State = PortUnmanaged
 			ps.Message = "the gateway's nftables ruleset isn't ufw's or firewalld's: open " + key + " in it"
+			if ps.Private {
+				ps.Message += ", from wg0 only"
+			}
 		case m.portsErr != "":
 			ps.State, ps.Message = PortFailed, m.portsErr
 		case report == nil:

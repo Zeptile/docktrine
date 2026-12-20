@@ -90,7 +90,7 @@ func TestRenderGolden(t *testing.T) {
 		// Its own MTU, SSH on another port and no ingress
 		{"node-no-ingress", 4, NodeAccess{SSHPort: 2222}},
 		// Routes' node ports from the gateway, tcp and udp, sorted
-		{"node-routes", 3, NodeAccess{IngressPort: 8443, Routes: []Port{{"udp", 40001}, {"tcp", 40000}}}},
+		{"node-routes", 3, NodeAccess{IngressPort: 8443, Routes: []Port{{Protocol: "udp", Port: 40001}, {Protocol: "tcp", Port: 40000}}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -202,7 +202,7 @@ func TestServeToNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 443 twice: a tcp route on the load balancer's own port
-	if err := c.ServeToNodes([]Port{{"udp", 19132}, {"tcp", 443}, {"tcp", 5432}, {"tcp", 3000}}); err != nil {
+	if err := c.ServeToNodes([]Port{{Protocol: "udp", Port: 19132}, {Protocol: "tcp", Port: 443}, {Protocol: "tcp", Port: 5432}, {Protocol: "tcp", Port: 3000}}); err != nil {
 		t.Fatal(err)
 	}
 	checkGolden(t, "gateway-serving", c)

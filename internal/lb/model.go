@@ -149,6 +149,13 @@ type Options struct {
 
 	// The rest are for tcp and udp routes only.
 
+	// Listens only on the WireGuard network: the gateway's port isn't
+	// opened to the internet, and only members of the network (nodes'
+	// containers, at the gateway's private address) can connect, within
+	// AllowIPs if it's set. Needs the network on; a private route isn't
+	// loaded while it's off.
+	Private bool `json:"private,omitempty"`
+
 	// Sends the visitor's address to the backends: off (or empty), v1
 	// (tcp only) or v2
 	ProxyProtocol string `json:"proxy_protocol,omitempty"`
@@ -371,6 +378,9 @@ type Settings struct {
 	// when its image takes them. Rendered only when a route has the
 	// firewall on.
 	StagedPatches []string `json:"-"`
+	// Not stored: the WireGuard network's CIDR while it's on, which
+	// private routes are limited to; empty leaves them out of the render
+	Network string `json:"-"`
 }
 
 // LocalPatch is a local patch as the gateway gets it.

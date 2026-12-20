@@ -337,6 +337,23 @@ func (d *Deployer) denyList() lb.DenyList {
 	return deny
 }
 
+// checkPrivate checks a private route against the WireGuard network as
+// it is now (lb.CheckPrivate).
+func (d *Deployer) checkPrivate(r lb.Route) error {
+	if !r.Options.Private {
+		return nil
+	}
+	n, err := d.db.GetNetwork()
+	if err != nil {
+		return err
+	}
+	cidr := ""
+	if n != nil && n.Enabled {
+		cidr = n.CIDR
+	}
+	return lb.CheckPrivate(r, cidr)
+}
+
 // NetworkError refuses to send visitors to a machine on the WireGuard
 // network without the network.route permission: those aren't public.
 type NetworkError struct{ Address string }

@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Zeptile/docktrine/internal/wgnet"
 )
 
 // l4Rendered is what tcp and udp routes add to a config.
@@ -39,6 +41,11 @@ type l4Entry struct {
 
 // ServerName is the layer4 server a tcp or udp route goes in.
 func ServerName(kind string, port int) string { return kind + "-" + strconv.Itoa(port) }
+
+// privateServer ends the name of a layer4 server whose routes are private,
+// so the ports of a rendered config say which only open on the WireGuard
+// network (ConfigPrivatePorts), whatever config Caddy runs.
+const privateServer = "-private"
 
 // PortKey names a gateway port the way the firewall and status do:
 // "tcp/5432".
@@ -82,6 +89,39 @@ func ConfigPorts(config []byte) ([]string, error) {
 			if kind == KindTCP || kind == KindUDP {
 				ports = append(ports, PortKey(kind, n))
 			}
+		}
+	}
+	slices.Sort(ports)
+	return slices.Compact(ports), nil
+}
+
+// ConfigPrivatePorts lists the PortKeys of ConfigPorts that only private
+// routes listen on: the gateway's firewall opens them on the WireGuard
+// network alone.
+func ConfigPrivatePorts(config []byte) ([]string, error) {
+	var c struct {
+		Apps struct {
+			Layer4 struct {
+				Servers map[string]json.RawMessage `json:"servers"`
+			} `json:"layer4"`
+		} `json:"apps"`
+	}
+	if len(config) == 0 {
+		return nil, nil
+	}
+	if err := json.Unmarshal(config, &c); err != nil {
+		return nil, err
+	}
+	var ports []string
+	for name := range c.Apps.Layer4.Servers {
+		base, ok := strings.CutSuffix(name, privateServer)
+		if !ok {
+			continue
+		}
+		kind, port, ok := strings.Cut(base, "-")
+		n, err := strconv.Atoi(port)
+		if ok && err == nil && (kind == KindTCP || kind == KindUDP) {
+			ports = append(ports, PortKey(kind, n))
 		}
 	}
 	slices.Sort(ports)
@@ -133,6 +173,13 @@ func renderL4(routes []Route, certs []Certificate, s Settings) (*l4Rendered, err
 			continue
 		}
 		name := ServerName(r.Kind, r.ListenPort)
+		if r.Options.Private {
+			if s.Network == "" {
+				// The network is off: nothing could reach it
+				continue
+			}
+			name += privateServer
+		}
 		if groups[name] == nil {
 			names = append(names, name)
 		}
@@ -214,6 +261,22 @@ func renderL4Entry(e l4Entry, alone bool, certs []Certificate, s Settings, out *
 	match := obj{}
 	if len(o.AllowIPs) > 0 {
 		match["remote_ip"] = obj{"ranges": o.AllowIPs}
+	}
+	if o.Private {
+		// The firewall already keeps everyone else out; this holds even
+		// where it doesn't (an agent too old to know private ports)
+		if len(o.AllowIPs) == 0 {
+			match["remote_ip"] = obj{"ranges": []string{s.Network}}
+		}
+		if r.Kind == KindTCP {
+			// Connections to the gateway's address on the network. A udp
+			// listener's local address is its own, so it can't be matched.
+			gateway, err := privateAddress(s.Network)
+			if err != nil {
+				return nil, err
+			}
+			match["local_ip"] = obj{"ranges": []string{gateway}}
+		}
 	}
 	if len(o.DenyIPs) > 0 {
 		match["not"] = []any{obj{"remote_ip": obj{"ranges": o.DenyIPs}}}
@@ -333,4 +396,18 @@ func renderL4Proxy(r *Route, tiers bool) obj {
 		proxy["proxy_protocol"] = p
 	}
 	return proxy
+}
+
+// privateAddress is the gateway's address on the WireGuard network, as a
+// /32: what private tcp routes are reached at.
+func privateAddress(network string) (string, error) {
+	p, err := wgnet.ParseCIDR(network)
+	if err != nil {
+		return "", err
+	}
+	a, err := wgnet.ReservedAddress(p, wgnet.KindGateway)
+	if err != nil {
+		return "", err
+	}
+	return a.String() + "/32", nil
 }

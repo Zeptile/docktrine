@@ -185,6 +185,8 @@ export interface LBRoute {
     deny_ips?: string[];
     // tcp and udp
     proxy_protocol?: "off" | "v1" | "v2";
+    // tcp and udp: only on the WireGuard network, at the gateway's private address
+    private?: boolean;
     idle_timeout?: string;
     starttls?: string;
     alpn?: string[];
@@ -569,6 +571,8 @@ export interface LBPortStatus {
   port: string;
   routes: string[];
   state: "open" | "failed" | "unmanaged" | "taken" | "not loaded";
+  // Open on the WireGuard network only
+  private?: boolean;
   held_by?: string;
   message?: string;
 }

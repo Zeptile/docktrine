@@ -324,6 +324,11 @@ func (m *Manager) settings() (lb.Settings, error) {
 	if s.LocalPatches, err = m.renderedLocalPatches(); err != nil {
 		return s, err
 	}
+	if n, err := m.db.GetNetwork(); err != nil {
+		return s, err
+	} else if n != nil && n.Enabled {
+		s.Network = n.CIDR
+	}
 	if s.DNSTokenSet && m.decrypt != nil {
 		token, err := m.db.LBDNSToken()
 		if err != nil {
@@ -635,7 +640,7 @@ func (m *Manager) stop(ctx context.Context) error {
 		logger.Info("Load balancer: turned off, " + m.opts.Container + " stopped")
 	}
 	// Nothing listens on the routes' ports any more
-	m.setPorts(ctx, nil)
+	m.setPorts(ctx, nil, nil)
 	m.taken, m.inUse = nil, nil
 	m.lastErr = ""
 	m.syncedAt = time.Time{}

@@ -29,6 +29,7 @@
     idleTimeout: string;
     proxyProtocol: string;
     postgres: boolean;
+    private: boolean;
     hostnames: string;
     backends: string;
     backups: string;
@@ -82,6 +83,7 @@
       idleTimeout: r?.options.idle_timeout ?? "",
       proxyProtocol: r?.options.proxy_protocol ?? "off",
       postgres: r?.options.starttls === "postgres",
+      private: r?.options.private === true,
       hostnames: r?.hostnames?.join("\n") ?? "",
       backends: mains(r),
       backups: spares(r),
@@ -108,6 +110,7 @@
       for (const k of ["websockets", "hsts", "basic_auth", "max_body_size", "response_timeout", "compression", "redirect"]) delete options[k];
       options.idle_timeout = f.kind === "udp" && f.idleTimeout.trim() ? f.idleTimeout.trim() : undefined;
       options.proxy_protocol = f.proxyProtocol === "off" ? undefined : (f.proxyProtocol as "v1" | "v2");
+      options.private = f.private || undefined;
       // Only a route that ends TLS takes these
       const ends = f.kind === "tcp" && terminates(f.tls);
       options.starttls = ends && f.postgres ? "postgres" : undefined;
@@ -116,7 +119,7 @@
       options.websockets = f.websockets ? undefined : false;
       options.hsts = f.hsts ? undefined : false;
       options.basic_auth = f.authUser ? [{ username: f.authUser, password: f.authPassword || undefined }] : undefined;
-      for (const k of ["proxy_protocol", "idle_timeout", "starttls", "alpn"]) delete options[k];
+      for (const k of ["proxy_protocol", "idle_timeout", "starttls", "alpn", "private"]) delete options[k];
     }
     // Balancing that the new kind can't take
     if (f.kind !== "http") {
@@ -282,6 +285,7 @@
           </select>
           {#if form.proxyProtocol !== "off"}<p class="text-[13px] text-muted-foreground mt-1">Only for backends that expect it (nginx, HAProxy, Traefik, many mail and game servers): others read the header as garbage. Postgres, MySQL and Redis don't take it.</p>{/if}
         </div>
+        <label class="flex items-center gap-2 text-sm"><input type="checkbox" bind:checked={form.private} class="accent-[rgb(var(--brass))]" /> Private: only on the WireGuard network, at the gateway's private address; the port stays closed to the internet</label>
       {/if}
       {#if form.kind === "http"}
       <div>

@@ -107,6 +107,9 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 	if err := d.reservedPorts().CheckListenPort(*r, settings); err != nil {
 		return nil, err
 	}
+	if err := d.checkPrivate(*r); err != nil {
+		return nil, err
+	}
 	routes, err := d.db.ListLBRoutes()
 	if err != nil {
 		return nil, err
@@ -118,7 +121,10 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 	p.Certificates = newCertificates(before, r)
 	p.OpenPorts, p.ClosePorts = portChanges(routes, before, r)
 	var warnings []string
-	if len(p.OpenPorts) > 0 {
+	switch {
+	case len(p.OpenPorts) > 0 && r.Options.Private:
+		warnings = append(warnings, "the gateway opens "+strings.Join(p.OpenPorts, ", ")+" on the WireGuard network only, at its private address; it stays closed to the internet")
+	case len(p.OpenPorts) > 0:
 		warnings = append(warnings, "the gateway opens "+strings.Join(p.OpenPorts, ", ")+" in its own firewall; a cloud provider's firewall in front of it is yours to open")
 	}
 	if r.HasBackups() {

@@ -246,6 +246,11 @@ environments:
 - The gateway's own machine, added as an SSH node, can't use `routes:` yet
   (it isn't on the private network): see [moving a published
   port](routes.md#moving-a-published-port-to-the-gateway).
+- **`options: { private: true }`** keeps the port on the WireGuard
+  network: closed to the internet, and reached by the containers of other
+  nodes at the gateway's private address (`10.88.0.1` by default), e.g. a
+  database for an app whose replicas run elsewhere. See [private
+  routes](routes.md#private-routes).
 - `tls` and `options` are as in [custom TCP routes](routes.md#tcp-and-udp-routes):
   `starttls: postgres` for Postgres behind `tls: auto`, `alpn`,
   `allow`/`deny`, `idle_timeout` (UDP) and `proxy_protocol` (`v1` for TCP,

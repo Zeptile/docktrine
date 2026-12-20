@@ -148,6 +148,7 @@
   <div class="col-span-2 lg:col-span-1 min-w-0">
     <p class="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Listens on</p>
     {#each targets(route) as x}<p class="font-mono text-[13px] break-all">{x}</p>{/each}
+    {#if route.options.private}<p class="text-[12.5px] text-muted-foreground" data-testid="route-private">Private: only on the WireGuard network</p>{/if}
     {#if ps}<p class="text-[12.5px] {ps.state === 'open' ? 'text-muted-foreground' : ps.state === 'not loaded' || ps.state === 'unmanaged' ? 'text-warning' : 'text-destructive'}" title={[ps.held_by ? `held by ${ps.held_by}` : "", ps.message ?? ""].filter(Boolean).join(": ")}>{portLabel[ps.state] ?? ps.state}{ps.message ? `: ${ps.message}` : ""}</p>{/if}
   </div>
   <div>

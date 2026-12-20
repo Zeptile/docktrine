@@ -19,8 +19,10 @@ type fakeHost struct {
 	order     map[string][]string
 	firewalld bool
 	zone      string
-	ports     map[string]bool // "public 5432/tcp"
-	calls     []string
+	// The zone wg0 is in; empty for none (firewalld then uses the default)
+	wgZone string
+	ports  map[string]bool // "public 5432/tcp"
+	calls  []string
 }
 
 func newFakeHost(bins ...string) *fakeHost {
@@ -55,6 +57,8 @@ func (h *fakeHost) Run(stdin []byte, name string, args ...string) (string, error
 		switch method {
 		case "getDefaultZone":
 			return "method return\n   string \"" + h.zone + "\"\n", nil
+		case "getZoneOfInterface":
+			return "method return\n   string \"" + h.wgZone + "\"\n", nil
 		case "queryPort":
 			return fmt.Sprintf("method return\n   boolean %v\n", h.ports[vals[0]+" "+vals[1]+"/"+vals[2]]), nil
 		case "addPort":
@@ -315,5 +319,104 @@ func TestListening(t *testing.T) {
 	}
 	if !slices.Equal(got, want) {
 		t.Errorf("got %+v", got)
+	}
+}
+
+func TestPrivatePortsWithIPTables(t *testing.T) {
+	h := newFakeHost("iptables-nft", "ip6tables-nft")
+	a := &Agent{Dir: t.TempDir(), Run: h, IPTables: "iptables-nft", ProcNet: t.TempDir(), DBusSocket: "/nonexistent"}
+	web := wgnet.Port{Protocol: "tcp", Port: 8080}
+	db := wgnet.Port{Protocol: "tcp", Port: 5432, Private: true}
+	game := wgnet.Port{Protocol: "udp", Port: 27015, Private: true}
+
+	res, err := a.Apply(portsOnly(web, db, game))
+	if err != nil || len(res.Warnings) > 0 {
+		t.Fatalf("%v %v", res, err)
+	}
+	// IPv4: in from wg0 only, dropped from anywhere else (so it holds on a
+	// host with no firewall too); IPv6 isn't on the network: dropped
+	want := map[string][]string{
+		"iptables-nft": {
+			"-p tcp --dport 8080 -j ACCEPT",
+			"-i wg0 -p tcp --dport 5432 -j ACCEPT", "-p tcp --dport 5432 -j DROP",
+			"-i wg0 -p udp --dport 27015 -j ACCEPT", "-p udp --dport 27015 -j DROP",
+		},
+		"ip6tables-nft": {
+			"-p tcp --dport 8080 -j ACCEPT",
+			"-p tcp --dport 5432 -j DROP",
+			"-p udp --dport 27015 -j DROP",
+		},
+	}
+	for bin, rules := range want {
+		if got := h.tables[bin][wgnet.ChainLBInput]; !slices.Equal(got, rules) {
+			t.Errorf("%s: chain %q", bin, got)
+		}
+	}
+	r, err := a.Ports()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, p := range r.Ports {
+		if !p.Open {
+			t.Errorf("%s not reported open: %+v", p.Port, r.Ports)
+		}
+	}
+
+	// Going public replaces both rules with an ACCEPT
+	if _, err := a.Apply(portsOnly(wgnet.Port{Protocol: "tcp", Port: 5432})); err != nil {
+		t.Fatal(err)
+	}
+	if got := h.tables["iptables-nft"][wgnet.ChainLBInput]; !slices.Equal(got, []string{"-p tcp --dport 5432 -j ACCEPT"}) {
+		t.Errorf("public again: %q", got)
+	}
+}
+
+func TestPrivatePortsWithFirewalld(t *testing.T) {
+	h := newFakeHost("iptables-nft", "ip6tables-nft")
+	h.firewalld = true
+	sock := filepath.Join(t.TempDir(), "bus")
+	os.WriteFile(sock, nil, 0o600)
+	a := &Agent{Dir: t.TempDir(), Run: h, IPTables: "iptables-nft", ProcNet: t.TempDir(), DBusSocket: sock}
+	db := wgnet.Port{Protocol: "tcp", Port: 5432, Private: true}
+
+	// wg0 in the default zone (or in none): opening it there would open it
+	// to the internet, so it isn't, and the warning says what to do
+	res, err := a.Apply(portsOnly(db))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Warnings) != 1 || !strings.Contains(res.Warnings[0], "default zone") || !strings.Contains(res.Warnings[0], "--zone=trusted") {
+		t.Fatalf("warnings: %v", res.Warnings)
+	}
+	if len(h.ports) != 0 {
+		t.Fatalf("opened %v", h.ports)
+	}
+	if r, _ := a.Ports(); r.Ports[0].Open {
+		t.Errorf("reported open: %+v", r.Ports)
+	}
+
+	// wg0 in a zone of its own: opened there, never in the default zone
+	h.wgZone = "internal"
+	if res, err = a.Apply(portsOnly(db)); err != nil || len(res.Warnings) > 0 {
+		t.Fatalf("%v %v", res, err)
+	}
+	if !h.ports["internal 5432/tcp"] || h.ports["public 5432/tcp"] {
+		t.Fatalf("ports: %v", h.ports)
+	}
+	if r, _ := a.Ports(); !r.Ports[0].Open || r.Ports[0].User {
+		t.Errorf("report: %+v", r.Ports)
+	}
+
+	// wg0 trusted: everything from it is let in, nothing to open, and what
+	// the agent opened before is taken back
+	h.wgZone = "trusted"
+	if res, err = a.Apply(portsOnly(db)); err != nil || len(res.Warnings) > 0 {
+		t.Fatalf("%v %v", res, err)
+	}
+	if len(h.ports) != 0 {
+		t.Fatalf("ports: %v", h.ports)
+	}
+	if r, _ := a.Ports(); !r.Ports[0].Open {
+		t.Errorf("report: %+v", r.Ports)
 	}
 }

@@ -28,6 +28,7 @@ var (
 		idleTimeout     time.Duration
 		proxyProtocol   string
 		postgres        bool
+		private         bool
 		alpn            []string
 		health          string
 		healthPort      int
@@ -54,6 +55,7 @@ the routes.manage permission.
   docktrine routes add --file route.json --dry-run    # see what would change
   docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --allow 203.0.113.0/24
   docktrine routes add --tcp 5432 --to 10.88.0.16:5432 --tls auto --host db.example.com --postgres
+  docktrine routes add --tcp 5433 --to 10.88.0.16:5432 --private   # nodes reach it at the gateway's private address
   docktrine routes add --tcp 443 --to 10.88.0.17:443 --tls passthrough --host git.example.com
   docktrine routes add --udp 27015 --to 10.88.0.16:27015 --idle-timeout 2m
   docktrine routes add --host app.example.com --backend 10.88.0.16:80=3 --backend 10.88.0.17:80 --health /healthz
@@ -95,6 +97,7 @@ func init() {
 	add.Flags().DurationVar(&routeAdd.idleTimeout, "idle-timeout", 0, "--udp: how long a client's session lasts with no packets (default 60s)")
 	add.Flags().StringVar(&routeAdd.proxyProtocol, "proxy-protocol", "", "--tcp/--udp: send the visitor's address to the backend: v1 (tcp) or v2; only for backends that expect it")
 	add.Flags().BoolVar(&routeAdd.postgres, "postgres", false, "--tcp with --tls auto|certificate:<id>: the backend is Postgres (clients ask for TLS in plain text first)")
+	add.Flags().BoolVar(&routeAdd.private, "private", false, "--tcp/--udp: only on the WireGuard network; the port stays closed to the internet, and nodes reach it at the gateway's private address")
 	add.Flags().StringSliceVar(&routeAdd.alpn, "alpn", nil, "--tcp ending TLS: protocols to offer (ALPN), repeatable")
 	add.Flags().StringVar(&routeAdd.health, "health", "", "Check each backend: a path to GET (HTTP, e.g. /healthz), or \"tcp\" to dial it (--tcp); interval, timeout, fall, rise and status with --file")
 	add.Flags().IntVar(&routeAdd.healthPort, "health-port", 0, "--tcp --health tcp: dial this port instead of the backend's")
@@ -274,6 +277,9 @@ func routeFrom(r lb.Route) string {
 		return strings.Join(routeTargets(r), " ")
 	}
 	s := lb.PortKey(r.Kind, r.ListenPort)
+	if r.Options.Private {
+		s += " private"
+	}
 	if len(r.Hostnames) > 0 {
 		s += " (SNI " + strings.Join(r.Hostnames, " ") + ")"
 	}
@@ -347,6 +353,10 @@ func addRoute(cmd *cobra.Command, args []string) error {
 		if (routeAdd.proxyProtocol != "" || routeAdd.postgres || len(routeAdd.alpn) > 0) && r.Kind == lb.KindHTTP {
 			return fmt.Errorf("--proxy-protocol, --postgres and --alpn are for --tcp (and --udp for --proxy-protocol v2)")
 		}
+		if routeAdd.private && r.Kind == lb.KindHTTP {
+			return fmt.Errorf("--private is for --tcp and --udp")
+		}
+		r.Options.Private = routeAdd.private
 		r.Options.ProxyProtocol, r.Options.ALPN = routeAdd.proxyProtocol, routeAdd.alpn
 		if routeAdd.postgres {
 			r.Options.StartTLS = lb.StartTLSPostgres
