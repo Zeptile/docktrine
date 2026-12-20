@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"net/http"
 	"time"
+
+	"github.com/Zeptile/docktrine/lb/patches"
 )
 
 // The firewall's events, read from the docktrine module's ring
@@ -120,4 +122,51 @@ func (r EventRetention) Validate() error {
 		return fmt.Errorf("firewall_events.events must be 1000 to 10000000")
 	}
 	return nil
+}
+
+// PatchTest is a patch and requests for POST /docktrine/waf/patch-test,
+// as lb/docktrine.PatchTest.
+type PatchTest struct {
+	Patch    PatchTestPatch    `json:"patch"`
+	Requests []patches.Request `json:"requests"`
+}
+
+// PatchTestPatch is the patch's identity and rules.
+type PatchTestPatch struct {
+	ID    string   `json:"id"`
+	CVEs  []string `json:"cves"`
+	Title string   `json:"title"`
+	Rules string   `json:"rules"`
+}
+
+// PatchTestAnswer is the gateway's: one result per request, in order.
+type PatchTestAnswer struct {
+	Results []PatchTestResult `json:"results"`
+	Millis  int64             `json:"duration_ms"`
+}
+
+// PatchTestResult is what one request got in block mode.
+type PatchTestResult struct {
+	Name   string     `json:"name"`
+	Error  string     `json:"error,omitempty"`
+	Status int        `json:"status"`
+	Passed bool       `json:"passed"`
+	Events []WAFEvent `json:"events"`
+}
+
+// PatchTest runs a patch's test on the gateway: nothing is applied.
+func (c *AdminClient) PatchTest(ctx context.Context, t PatchTest) (*PatchTestAnswer, error) {
+	body, err := json.Marshal(t)
+	if err != nil {
+		return nil, err
+	}
+	data, err := c.do(ctx, http.MethodPost, "/docktrine/waf/patch-test", body)
+	if err != nil {
+		return nil, err
+	}
+	var a PatchTestAnswer
+	if err := json.Unmarshal(data, &a); err != nil {
+		return nil, err
+	}
+	return &a, nil
 }

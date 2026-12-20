@@ -169,6 +169,12 @@ func (h *Handler) ListWAFCandidates(c *fiber.Ctx) error {
 	if s := patches.Current(); s != nil {
 		running = s.List()
 	}
+	// and this install's local patches, on or off
+	if local, err := h.db.ListLocalPatches(); err == nil {
+		for _, p := range local {
+			running = append(running, p.File.SetPatch().Patch)
+		}
+	}
 	covered := map[string]string{}
 	for _, p := range running {
 		for _, cve := range p.CVEs {

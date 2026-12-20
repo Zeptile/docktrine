@@ -105,6 +105,14 @@ act on.
   (nuclei-templates, Emerging Threats Open), and gives tools to test a
   patch and add it. Claude Code on an admin's machine does the writing,
   through the CLI or MCP, and the patch stays local to that install.
+  A local patch is `LP-N` (rules 4000000+100N to +99), tested on the
+  gateway first (`POST /docktrine/waf/patch-test`: a throwaway WAF in block
+  mode with only that patch and the Core Rule Set, its own tests and the
+  corpus, events kept out of the ring), and pushed in `docktrine_patches`'
+  `local` list, on top of the fetched or bundled set. It runs in detect for
+  a set time (72 h by default) whatever the route's mode: the handler
+  appends `SecRuleUpdateActionById <range> "pass"` after its rules, and its
+  events say would-block. Docktrine pushes the config that ends it.
   The list is built daily and stored whole; patches and skips are taken
   out when it is read. A CVE is a candidate when it is in KEV or has an
   EPSS of 0.9 or more (about 150 more, mostly web apps), and a nuclei

@@ -281,13 +281,29 @@ func renderWAF(r *Route, def Firewall) obj {
 const PatchSetApp = "docktrine_patches"
 
 // renderPatchSet is the docktrine_patches app: each patch's identity and
-// rules, which is all the handler reads.
-func renderPatchSet(set *patches.Set) obj {
-	list := make([]any, len(set.Patches))
-	for i, p := range set.Patches {
-		list[i] = obj{"id": p.ID, "cves": p.CVEs, "title": p.Title, "rules": p.Rules}
+// rules, which is all the handler reads. With no set, the local patches
+// are added to the image's.
+func renderPatchSet(set *patches.Set, local []LocalPatch) obj {
+	app := obj{}
+	if set != nil {
+		list := make([]any, len(set.Patches))
+		for i, p := range set.Patches {
+			list[i] = obj{"id": p.ID, "cves": p.CVEs, "title": p.Title, "rules": p.Rules}
+		}
+		app["version"], app["patches"] = set.Version, list
 	}
-	return obj{"version": set.Version, "patches": list}
+	if len(local) > 0 {
+		list := make([]any, len(local))
+		for i, p := range local {
+			o := obj{"id": p.ID, "cves": p.CVEs, "title": p.Title, "rules": p.Rules}
+			if p.Detect {
+				o["detect"] = true
+			}
+			list[i] = o
+		}
+		app["local"] = list
+	}
+	return app
 }
 
 // hasHandler reports whether a handler of that name is anywhere in v.

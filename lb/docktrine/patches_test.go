@@ -1,9 +1,7 @@
 package docktrine
 
 import (
-	"bufio"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -48,35 +46,8 @@ type patchSource struct {
 	Note    string `json:"note"`
 }
 
-// testRequest is a request as a client sends it: target is the raw
-// request target, encodings and all.
-type testRequest struct {
-	Name    string            `json:"name"`
-	Method  string            `json:"method"`
-	Target  string            `json:"target"`
-	Headers map[string]string `json:"headers"`
-	Body    string            `json:"body"`
-}
-
-// request parses it as Go's HTTP server would: a target the server
-// refuses fails here too.
-func (tr testRequest) request() (*http.Request, error) {
-	var b strings.Builder
-	fmt.Fprintf(&b, "%s %s HTTP/1.1\r\nHost: shop.example.com\r\n", tr.Method, tr.Target)
-	for k, v := range tr.Headers {
-		fmt.Fprintf(&b, "%s: %s\r\n", k, v)
-	}
-	if tr.Body != "" {
-		fmt.Fprintf(&b, "Content-Length: %d\r\n", len(tr.Body))
-	}
-	b.WriteString("\r\n" + tr.Body)
-	r, err := http.ReadRequest(bufio.NewReader(strings.NewReader(b.String())))
-	if err != nil {
-		return nil, err
-	}
-	r.RemoteAddr = "203.0.113.9:40000"
-	return r, nil
-}
+// testRequest is TestRequest, as the harness reads it.
+type testRequest = TestRequest
 
 func readPatchFiles(t *testing.T) []patchFile {
 	t.Helper()
@@ -174,7 +145,7 @@ func TestPatches(t *testing.T) {
 		off := newWAF(t, &WAF{Mode: ModeBlock, PatchesOff: []string{p.ID}})
 		for _, tr := range p.Tests.Caught {
 			t.Run(p.ID+"/caught/"+tr.Name, func(t *testing.T) {
-				r, err := tr.request()
+				r, err := tr.Request()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -190,7 +161,7 @@ func TestPatches(t *testing.T) {
 						t.Errorf("event: %+v", e)
 					}
 				}
-				r, _ = tr.request()
+				r, _ = tr.Request()
 				s = serve(t, detect, r)
 				if !s.backend.called || !slices.Contains(patchesIn(s.events), p.ID) {
 					t.Errorf("detect: backend called %v, events %+v", s.backend.called, s.events)
@@ -200,7 +171,7 @@ func TestPatches(t *testing.T) {
 						t.Errorf("detect event: %+v", e)
 					}
 				}
-				r, _ = tr.request()
+				r, _ = tr.Request()
 				s = serve(t, off, r)
 				if slices.Contains(patchesIn(s.events), p.ID) {
 					t.Errorf("turned off, but still: %+v", s.events)
@@ -209,7 +180,7 @@ func TestPatches(t *testing.T) {
 		}
 		for _, tr := range p.Tests.Pass {
 			t.Run(p.ID+"/pass/"+tr.Name, func(t *testing.T) {
-				r, err := tr.request()
+				r, err := tr.Request()
 				if err != nil {
 					t.Fatal(err)
 				}
@@ -221,7 +192,7 @@ func TestPatches(t *testing.T) {
 	}
 	for _, tr := range readCorpus(t) {
 		t.Run("corpus/"+tr.Name, func(t *testing.T) {
-			r, err := tr.request()
+			r, err := tr.Request()
 			if err != nil {
 				t.Fatal(err)
 			}

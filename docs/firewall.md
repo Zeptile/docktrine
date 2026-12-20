@@ -149,7 +149,7 @@ involved: the same feeds give the same list.
   template or an [Emerging Threats Open](https://rules.emergingthreats.net/)
   rule on requests names the CVE. Network appliances, operating systems
   and desktop software are left out: they don't sit behind the gateway.
-- **Left out:** CVEs a bundled patch covers, and those skipped
+- **Left out:** CVEs a published or [local](#local-patches) patch covers, and those skipped
   (`docktrine waf candidates skip CVE-... --reason "..."`, `unskip` to undo;
   needs `routes.manage`).
 - **Ranked:** exploited first, then by EPSS.
@@ -165,9 +165,85 @@ docktrine waf candidates CVE-2025-3248   # everything about one
 ```
 
 Writing a patch from a candidate is done with Claude Code on your machine,
-through the CLI or the MCP tools (`list_patch_candidates`); Docktrine
-doesn't run an agent. An install that can't reach the feeds shows none,
+through the CLI or the MCP tools: [the playbook](#writing-a-patch-with-claude-code). An install that can't reach the feeds shows none,
 with the reason; `DOCKTRINE_WAF_CANDIDATES=off` stops fetching them.
+
+## Local patches
+
+A local patch is a virtual patch you add to this install only: for a CVE
+in software you run that no published patch covers yet. Its ID is
+`LP-` and four digits (`LP-0001`), and its rules are numbered 4000000 +
+100 × N to + 99 (LP-0001: 4000100 to 4000199). It's written like the
+published ones ([lb/patches](../lb/patches/README.md#a-patch)): patch.json's
+fields (what it patches, its sources, its tests both ways) and its rules,
+as a directory (`patch.json`, `rules.conf`) or one JSON file with the rules
+in `"rules"`.
+
+```
+docktrine waf patch list                 # local patches, and the next free ID
+docktrine waf patch test LP-0001.json    # run it on the gateway; nothing is applied
+docktrine waf patch add LP-0001.json     # test, show the change, ask, apply
+docktrine waf patch off LP-0001          # on, off, remove: config changes too
+```
+
+- **Tested before it's added.** `test` runs the patch on the gateway,
+  against the firewall handler in block mode with the Core Rule Set, in a
+  WAF built for the test and thrown away: its `tests.caught` must be
+  refused with 403 and an event naming the patch, its `tests.pass` and the
+  corpus of ordinary traffic (browsers, forms, JSON APIs, uploads,
+  frameworks' assets) let through. Its events never reach the event log.
+  `add` refuses a patch whose test fails.
+- **A config change.** Adding, switching off and removing one shows what
+  changes first (the test, and the routes that will run it), then goes
+  into the load balancer's config history (cause `patch:LP-0001`, so
+  `docktrine lb revert` undoes it) and the audit log. Every route with the
+  firewall on runs it, unless it's in the route's `patches_off`.
+- **Detect first.** A new patch only logs for 72 hours (`--detect-for`,
+  1h to 720h), whatever the routes' modes: its events show as "would
+  block". Then Docktrine switches it to follow each route's mode, as a
+  config change of its own (audited as `firewall.patch.promote`).
+- **Who:** listing needs `routes.view`; testing, adding and changing need
+  `routes.manage`. A local patch's CVE no longer shows among the candidates.
+- **Needs** the gateway's image from this release or newer.
+
+## Writing a patch with Claude Code
+
+Docktrine doesn't run an agent: Claude Code on your machine writes the
+patch, through the CLI or the MCP tools, and Docktrine checks what it hands
+back. The playbook (it's in the Docktrine skill too):
+
+1. **Pick a CVE.** `docktrine waf candidates` (MCP `list_patch_candidates`)
+   lists them, exploited first. Take the top one that matches software you
+   run, and read everything about it: `docktrine waf candidates CVE-...`.
+2. **Read its sources**, not memory: the advisory (affected and fixed
+   versions, the vulnerable parameter or path), the nuclei template (the
+   exploit request, MIT) and any BSD-licensed Emerging Threats rule. List
+   each in `sources`, with what was taken from it.
+3. **Decide whether a precise rule is possible.** It runs on every route,
+   so it must match the exploit's shape (a parameter name, a path with a
+   traversal, a header no browser sends), not a word. If the exploit looks
+   like an ordinary request (a valid login, a plain upload, an auth flaw
+   with no special input), skip the CVE with the reason:
+   `docktrine waf candidates skip CVE-... --reason "..."` (MCP
+   `skip_patch_candidate`).
+4. **Write the rule and the tests.** The next ID and rule range are in
+   `docktrine waf patch list` (MCP `list_local_patches`). Each rule
+   `phase:1` (URI, headers) or `phase:2` (body),
+   `deny,status:403,log,msg:'...',tag:'virtual-patch'`, with
+   transformations (`t:urlDecodeUni,t:lowercase`) for the encodings the
+   exploit can use. Regular expressions are Go's (RE2): no lookarounds or
+   backreferences, and no repeat count over 1000 (`{0,2000}` is refused). `tests.caught`: the template's requests and their
+   variants (other encodings, cases, methods). `tests.pass`: ordinary
+   requests that share a word or a parameter with the exploit.
+5. **Test until clean.** `docktrine waf patch test FILE` (MCP
+   `test_firewall_patch`). A failure names the request and why: not caught,
+   caught but not refused, or a look-alike or ordinary request caught (with
+   the rule and what matched). Fix the rule, never the test, unless the
+   test was wrong.
+6. **Add it.** `docktrine waf patch add FILE` (MCP `add_firewall_patch`
+   with `dry_run` first): it's tested again, the change is shown, and once
+   you agree it runs in detect. Watch its events (`docktrine waf events
+   --rule 4000100`) before it starts refusing.
 
 ## Reading events
 

@@ -407,7 +407,7 @@ Change one only with the reason in the notes.
     - No UI in this step (the checklist asks for API/CLI/MCP only). A Firewall-page tab could come later.
     - Trap: every new audit action (act("...")) needs wording and a category in web/src/lib/audit.ts, or the web job's audit.test.ts fails; firewall.candidate.skip/unskip got a new "Firewall" category.
 
-- [ ] **13. Writing patches with Claude Code.** The agent is Claude Code
+- [x] **13. Writing patches with Claude Code.** The agent is Claude Code
   on an admin's machine, using the CLI or MCP; Docktrine only gives it
   tools, and checks what it hands back.
   - `docktrine waf patch test FILE` and an MCP tool: run a patch against
@@ -425,6 +425,16 @@ Change one only with the reason in the notes.
     the same tools) when no precise rule is possible.
   - Try the playbook with Claude Code on three known CVEs, through MCP,
     and put what happened in the notes.
+  - **Notes (step 13):**
+    - Local patches are `LP-NNNN`, rules 4000000+100N (`patches.RuleRange`); the file format is `patches.File` (patch.json + `rules`, or a VP-style dir), checked by `File.Check` (what TestPatchFormat checked). Table `waf_local_patches`; logic in `internal/lb/gateway/localpatches.go`; API `/api/firewall/local-patches` (+`/test`), CLI `waf patch test|add|list|on|off|remove`, MCP `list_local_patches`, `test_firewall_patch`, `add_firewall_patch`, `set_local_patch`. No UI.
+    - Gateway: `POST /docktrine/waf/patch-test` builds a throwaway block-mode WAF (CRS + only that patch, own event sink, one test at a time) and returns raw results; Docktrine judges them (`judgePatchTest`) with the corpus embedded from `lb/patches/corpus`. State says `local_patches: true`. `docktrine_patches` takes `local: [{..., detect}]`, with no version/patches meaning "on top of the image's set".
+    - Detect per patch: the handler appends `SecRuleUpdateActionById <range> "pass"` after a detect patch's rules; its events get `would_block`. Rendering follows `promoted_at` (not the clock), and `PromoteLocalPatches` (every 5 min) sets it once `detect_until` passes and pushes a config of its own (cause `patch:LP-N`, audit `firewall.patch.promote`). Step 14's staged rollout of official patches can reuse the `detect` flag.
+    - Trial (sonnet, `claude -p` through MCP on a scratch install in Docker, ~5 min each): CVE-2022-26134 → LP-0001 after 3 test runs (a regex `{0,2000}` Coraza refuses; a test with its own Host header, now honoured); CVE-2023-22527 → LP-0002 first run (chained `.vm` + `.KEY_velocity.struts2` body rule); CVE-2024-23897 → LP-0003 first run (POST `/cli` body with NUL then `@`). All 25 corpus requests passed; a real OGNL request through the gateway logged LP-0001 as would_block.
+    - For step 12: the candidate's nuclei link for CVE-2024-23897 was a 404: the template moved to `javascript/cves/`, so it isn't an `http/` template any more. The cves.json paths may be stale; worth a check.
+    - The Docktrine skill isn't in this repo (`~/.claude/skills/docktrine/SKILL.md` on the admin's machine); its "Writing a virtual patch" section was added there by hand.
+    - Not run: `go test -race` on `lb/docktrine` (declined in this session); the module's targeted tests, `lb/patches/test` and the full `lb/test-gateway.sh` passed.
+    - Trap: a native API can't reach the gateway; run the static API binary in busybox on the gateway's network with `docktrine-lb-admin` mounted at `/run/docktrine-lb`, and mount the real CA bundle (`readlink -f /etc/ssl/certs/ca-certificates.crt`): Arch's `/etc/ssl/certs` is symlinks. A failed candidates build waits 3 h before retrying.
+    - Trap: `swag init` (the image job) can't resolve `json.RawMessage` in an API type and fails the build while `go test` passes: tag such fields `swaggertype:"object"`. Check with `swag init -g cmd/api/main.go -o $(mktemp -d)` (swag v1.16.6).
 
 - [ ] **14. The official set: maintainer tooling.** <!-- step: parallel --> Lives in the repo
   only: no CLI command, MCP tool or API in Docktrine for it. Installs just

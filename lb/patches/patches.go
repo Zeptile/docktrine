@@ -10,6 +10,7 @@ import (
 	"path"
 	"slices"
 	"sync"
+	"sync/atomic"
 )
 
 //go:embed VP-*/patch.json VP-*/rules.conf
@@ -61,10 +62,13 @@ var list = sync.OnceValue(func() []Patch {
 // List is every bundled patch, by ID.
 func List() []Patch { return slices.Clone(list()) }
 
-// Known reports whether id is a bundled patch, or one of the set applied
-// since (SetCurrent).
+// Known reports whether id is a bundled patch, one of the set applied
+// since (SetCurrent), or a local one (SetLocal).
 func Known(id string) bool {
 	if slices.ContainsFunc(list(), func(p Patch) bool { return p.ID == id }) {
+		return true
+	}
+	if l := local.Load(); l != nil && slices.Contains(*l, id) {
 		return true
 	}
 	if s := Current(); s != nil {
@@ -72,3 +76,9 @@ func Known(id string) bool {
 	}
 	return false
 }
+
+var local atomic.Pointer[[]string]
+
+// SetLocal records this install's local patches' IDs, so Known accepts
+// them.
+func SetLocal(ids []string) { c := slices.Clone(ids); local.Store(&c) }

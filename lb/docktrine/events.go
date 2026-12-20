@@ -40,6 +40,8 @@ type Event struct {
 	OverLimit string `json:"over_limit,omitempty"`
 
 	anomaly bool
+	// The rule is a local patch's in detect
+	patchDetect bool
 }
 
 // EventRingSize is how many events the gateway keeps.

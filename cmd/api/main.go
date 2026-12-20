@@ -224,6 +224,7 @@ func main() {
 	// Virtual patch sets published between releases
 	lbGateway.SetPatchReleases(gateway.PatchReleasesFromEnv())
 	go lbGateway.RunPatchUpdates(context.Background())
+	go lbGateway.RunLocalPatchPromotions(context.Background())
 	// Replaces the replicas of nodes that are lost, and puts them back in
 	// order when the nodes return
 	deployer.StartKeeper(context.Background(), deploy.KeeperOptionsFromEnv())

@@ -276,6 +276,10 @@ type State struct {
 	PatchSets bool `json:"patch_sets"`
 	// The version of the set the WAFs run: the config's, or "bundled"
 	PatchSet string `json:"patch_set"`
+	// This image takes local patches in docktrine_patches and tests
+	// patches (POST /docktrine/waf/patch-test); the config's local ones
+	LocalPatches  bool     `json:"local_patches"`
+	LocalPatchIDs []string `json:"local_patch_ids,omitempty"`
 }
 
 func (a *Admin) state(w http.ResponseWriter, r *http.Request) error {
@@ -284,9 +288,15 @@ func (a *Admin) state(w http.ResponseWriter, r *http.Request) error {
 	}
 	st := State{LoadedAt: a.loadedAt, LatencyBounds: latencyBounds[:], Traffic: map[string]TrafficStatus{},
 		Proxies: map[string][]ProxyBackend{}, L4: a.l4(), Upstreams: thePool.status(inFlight()), Tiers: true, WAF: true,
-		PatchSets: true, PatchSet: bundledVersion}
+		PatchSets: true, PatchSet: bundledVersion, LocalPatches: true}
 	if app, err := caddy.ActiveContext().AppIfConfigured(PatchSetAppID); err == nil {
-		st.PatchSet = app.(*PatchSetApp).Version
+		a := app.(*PatchSetApp)
+		if a.set != nil {
+			st.PatchSet = a.set.version
+		}
+		for _, e := range a.Local {
+			st.LocalPatchIDs = append(st.LocalPatchIDs, e.ID)
+		}
 	}
 	traffic.Range(func(key, value any) bool {
 		st.Traffic[key.(string)] = value.(*counters).status()

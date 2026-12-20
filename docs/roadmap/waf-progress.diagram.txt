@@ -30,6 +30,7 @@
 │ firewall settings per route                  [2] │    │ maintainer playbook · promote     [14] │
 │ 403 page with a request ID                   [6] │    ╰────────────────────────────────────────╯
 │ virtual patches                             [10] │
+│ patch tests · local patches in detect       [13] │
 └──────────────────────────────────────────────────┘    ╭─ 󰈼 Wrap-up ────────────────────────────╮
                                                         │ end to end on the real image      [18] │
                                                         ╰────────────────────────────────────────╯
