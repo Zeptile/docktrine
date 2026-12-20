@@ -1,6 +1,6 @@
 # Milestone 2: Web application firewall
 
-**Status:** next · **Depends on:** [load balancer](load-balancer.md)
+**Status:** built · **Depends on:** [load balancer](load-balancer.md)
 
 Every request to an app already passes through Docktrine's load balancer.
 A web application firewall there inspects those requests before they reach
