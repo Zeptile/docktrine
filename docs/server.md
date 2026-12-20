@@ -28,6 +28,8 @@ is a commented template. To install, see [Running Docktrine on the gateway](../d
 | `DOCKTRINE_BACKUPS_DIR` | Where nodes keep backups of volumes. Defaults to `/var/lib/docktrine/backups`. |
 | `DOCKTRINE_AUDIT_RETENTION_DAYS` | How long the [audit log](access.md#audit-log) keeps entries. Defaults to `365`; `0` keeps everything. |
 | `DOCKTRINE_WAF_CANDIDATES` | `off` stops fetching the open vulnerability data behind [patch candidates](firewall.md#patch-candidates) (about 15 MB a day from CISA, FIRST, GitHub, Emerging Threats and OSV). |
+| `DOCKTRINE_IMAGE_SCANNING` | `off` stops [scanning images](#scanning-images) in the built-in registry with Trivy. On by default. |
+| `DOCKTRINE_TRIVY_IMAGE` | Optional. The Trivy image to scan with, instead of the pinned one; for a mirror on an offline network. |
 | `DOCKTRINE_BACKUPS_KEEP` | How many backups each environment keeps, unless it sets its own. Defaults to `5`. |
 | `PORT` | Port the API and UI listen on. Defaults to `3000`. |
 
@@ -78,6 +80,24 @@ Deleting a tag doesn't free space at once, since layers can be shared.
 **Clean up** on the Registry page removes layers and images nothing refers
 to, and unfinished uploads. It never touches what an environment runs or
 anything pushed in the last hour. Unreferenced layers are also cleaned daily.
+
+### Scanning images
+
+Docktrine scans every image pushed to the built-in registry for known
+vulnerabilities with [Trivy](https://trivy.dev), which it runs as a short-lived
+container (`docktrine-trivy`) on the gateway's Docker, one scan at a time and
+on one CPU. On a push, Trivy lists what is in the image (an SBOM, kept in
+Docktrine's database), then matches that list against its vulnerability
+database. Once a day Docktrine updates the database and matches every stored
+SBOM again, which takes about a second an image. Findings are kept per image
+digest, and dropped when the image is deleted.
+
+The database is about 150 MB to download each day (from `mirror.gcr.io`) and
+2 GB on disk, in the `docktrine-trivy-cache` volume; images with Java
+archives add Trivy's Java database (1.5 GB, fetched the first time one is
+scanned). Trivy's own image is 260 MB. An install that can't reach the
+mirror still builds SBOMs, and matches them once a database arrives.
+`DOCKTRINE_IMAGE_SCANNING=off` turns scanning off.
 
 ### Reverse proxy settings
 
