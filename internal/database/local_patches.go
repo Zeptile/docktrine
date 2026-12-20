@@ -35,7 +35,7 @@ type LocalPatch struct {
 	Enabled     bool            `json:"enabled"`
 	DetectUntil time.Time       `json:"detect_until"`
 	PromotedAt  *time.Time      `json:"promoted_at,omitempty"`
-	Test        json.RawMessage `json:"test,omitempty"`
+	Test        json.RawMessage `json:"test,omitempty" swaggertype:"object"`
 	AddedBy     string          `json:"added_by"`
 	AddedAt     time.Time       `json:"added_at"`
 	UpdatedAt   time.Time       `json:"updated_at"`

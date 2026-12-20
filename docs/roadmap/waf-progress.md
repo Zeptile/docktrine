@@ -434,6 +434,7 @@ Change one only with the reason in the notes.
     - The Docktrine skill isn't in this repo (`~/.claude/skills/docktrine/SKILL.md` on the admin's machine); its "Writing a virtual patch" section was added there by hand.
     - Not run: `go test -race` on `lb/docktrine` (declined in this session); the module's targeted tests, `lb/patches/test` and the full `lb/test-gateway.sh` passed.
     - Trap: a native API can't reach the gateway; run the static API binary in busybox on the gateway's network with `docktrine-lb-admin` mounted at `/run/docktrine-lb`, and mount the real CA bundle (`readlink -f /etc/ssl/certs/ca-certificates.crt`): Arch's `/etc/ssl/certs` is symlinks. A failed candidates build waits 3 h before retrying.
+    - Trap: `swag init` (the image job) can't resolve `json.RawMessage` in an API type and fails the build while `go test` passes: tag such fields `swaggertype:"object"`. Check with `swag init -g cmd/api/main.go -o $(mktemp -d)` (swag v1.16.6).
 
 - [ ] **14. The official set: maintainer tooling.** <!-- step: parallel --> Lives in the repo
   only: no CLI command, MCP tool or API in Docktrine for it. Installs just

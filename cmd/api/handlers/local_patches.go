@@ -59,7 +59,7 @@ func (h *Handler) ListLocalPatches(c *fiber.Ctx) error {
 // LocalPatchBody is a patch to test or add.
 type LocalPatchBody struct {
 	// patch.json's fields with the rules in "rules" (lb/patches/README.md)
-	Patch json.RawMessage `json:"patch"`
+	Patch json.RawMessage `json:"patch" swaggertype:"object"`
 	// Add only: how long it only logs, as a Go duration (1h to 720h;
 	// default 72h)
 	DetectFor string `json:"detect_for,omitempty"`
