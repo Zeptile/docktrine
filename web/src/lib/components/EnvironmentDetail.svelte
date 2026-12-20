@@ -23,6 +23,7 @@
   import UpdatePanel from "./UpdatePanel.svelte";
   import { updateSummary } from "$lib/updates";
   import BackupsPanel from "./BackupsPanel.svelte";
+  import FindingsPanel from "./findings/FindingsPanel.svelte";
   import ReplicasPanel from "./ReplicasPanel.svelte";
   import {
     ExternalLink,
@@ -50,6 +51,7 @@
     { id: "logs", label: "Logs" },
     { id: "secrets", label: "Secrets" },
     { id: "backups", label: "Backups" },
+    { id: "vulnerabilities", label: "Vulnerabilities" },
     ...($can("containers.shell", res) ? [{ id: "shell", label: "Shell" }] : []),
   ];
   // What grants are checked against: this environment, on its server
@@ -500,6 +502,8 @@
     </div>
   {:else if activeTab === "logs"}
     {#key query}<LogsPanel {app} {env} since={logsAt.get("since") ?? undefined} until={logsAt.get("until") ?? undefined} />{/key}
+  {:else if activeTab === "vulnerabilities"}
+    <FindingsPanel {app} {env} />
   {:else if activeTab === "secrets"}
     <SecretsPanel {app} {env} server={environment?.server} required={current?.spec?.secrets ?? []} />
   {:else if activeTab === "shell" && environment}

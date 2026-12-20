@@ -238,6 +238,8 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// Patch candidates: global, like the patches; skipping changes what
 	// everyone sees
 	firewall.Get("/candidates", viewRoutes, handler.ListWAFCandidates)
+	// Each environment's CVE findings, those of the environments one sees
+	firewall.Get("/findings", handler.ListFindings)
 	firewall.Post("/candidates/skips", act("firewall.candidate.skip", ""), manageRoutes, handler.SkipWAFCandidate)
 	firewall.Delete("/candidates/skips/:cve", act("firewall.candidate.unskip", ""), manageRoutes, handler.UnskipWAFCandidate)
 	firewall.Get("/patch-set", handler.GetPatchSet)
@@ -279,6 +281,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	apps.Get("/:app/:env", onEnv(access.AppsView), handler.GetAppEnvironment)
 	apps.Delete("/:app/:env", act("env.destroy", "env"), onEnv(access.AppsDestroy), handler.DestroyEnvironment)
 	apps.Get("/:app/:env/logs", onEnv(access.AppsView), handler.GetAppLogs)
+	apps.Get("/:app/:env/findings", onEnv(access.AppsView), handler.GetEnvironmentFindings)
 	apps.Post("/:app/:env/rollback", act("env.rollback", "env"), onEnv(access.AppsDeploy), handler.RollbackEnvironment)
 	apps.Post("/:app/:env/scale", act("env.scale", "env"), onEnv(access.AppsDeploy), handler.ScaleEnvironment)
 	// Checking reaches registries and forges, so it takes the same

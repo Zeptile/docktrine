@@ -325,6 +325,41 @@ dashboard under "Needs attention", with a link to their events, in
 everywhere. The dashboard's traffic panel shows the requests blocked in
 the last 24 hours, by hour and on the busiest routes.
 
+## Vulnerable images
+
+A virtual patch blocks some exploits at the edge; the fix is an updated
+image. The **Vulnerabilities** tab of each environment, and **Vulnerable
+images** on the Firewall page, show what the [image scans](server.md#scanning-images)
+found in the images environments run:
+
+- each image with its scan. Docktrine reads which images an environment runs
+  from its containers a few minutes after a deploy, and finds each in the
+  built-in registry by digest and the node's platform. Images pulled from
+  elsewhere (Docker Hub...) aren't scanned, and say so.
+- each vulnerable package once, with its severity, the fixed version when
+  there is one, and the virtual patch that covers it.
+- **Exploited**: in CISA's [Known Exploited Vulnerabilities](https://www.cisa.gov/known-exploited-vulnerabilities-catalog)
+  catalog (and whether ransomware uses it), and its
+  [EPSS](https://www.first.org/epss/) score, the probability of an
+  exploit in the next 30 days. Exploited ones come first, then by EPSS,
+  then by severity. Docktrine fetches both once a day (about 2 MB; 20 MB
+  in its database). An install that can't reach them shows findings
+  without them; `DOCKTRINE_VULN_FEEDS=off` stops trying.
+
+An environment that runs a critical or exploited vulnerability with a fix
+raises the `image-cve` alert: a warning, or critical when one is
+exploited. It resolves once a deploy no longer runs it. Previews raise
+none. Whoever sees the environment sees its findings and its alert
+(`apps.view`).
+
+```sh
+docktrine waf findings                        # every environment, and what to fix now
+docktrine waf findings shop production        # one environment's images and findings
+docktrine waf findings shop production --exploited --json
+```
+
+MCP's `list_findings` is the same.
+
 ## False positives
 
 The Core Rule Set is generic, so some ordinary requests match: a search box

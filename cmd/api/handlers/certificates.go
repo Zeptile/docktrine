@@ -2,6 +2,7 @@ package handlers
 
 import (
 	"strconv"
+	"strings"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
@@ -119,7 +120,8 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // @Description The load balancer's alerts (certificates, the instance,
 // @Description pending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard
 // @Description network's (network-member, network-hub) network.view. Replicas'
-// @Description (replica-down, replicas-short, replica-replace-failed) are shown
+// @Description (replica-down, replicas-short, replica-replace-failed)
+// @Description and image-cve (an image with a critical or exploited CVE that has a fix) are shown
 // @Description to whoever sees the environment. Any other kind is only shown
 // @Description to admins.
 // @Tags alerts
@@ -143,7 +145,11 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 		}
 	}
 	for _, a := range alerts {
-		if app, env, ok := deploy.AlertEnvironment(a.Kind, a.Subject); ok {
+		app, env, ok := deploy.AlertEnvironment(a.Kind, a.Subject)
+		if a.Kind == deploy.AlertImageCVE {
+			app, env, ok = strings.Cut(a.Subject, "/")
+		}
+		if ok {
 			if p.Can(access.AppsView, access.Resource{App: app, Env: env, Server: servers[app+"/"+env]}) {
 				out = append(out, a)
 			}

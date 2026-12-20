@@ -12,6 +12,7 @@
   import EventLog from "./firewall/EventLog.svelte";
   import FirewallForm from "./firewall/FirewallForm.svelte";
   import PatchSet from "./firewall/PatchSet.svelte";
+  import FindingsOverview from "./findings/Overview.svelte";
   import { describe, effective, followsDefault, inspectable, settable, readQuery, writeQuery, bytes, type PageFilter } from "./firewall/util";
   import { sourceLabel } from "./routes/util";
 
@@ -149,6 +150,8 @@
   {/if}
 
   <PatchSet {manage} />
+
+  <FindingsOverview />
 
   <section aria-labelledby="fw-events-title">
     <h2 class="section-title mb-3" id="fw-events-title">Events</h2>

@@ -29,6 +29,7 @@ is a commented template. To install, see [Running Docktrine on the gateway](../d
 | `DOCKTRINE_AUDIT_RETENTION_DAYS` | How long the [audit log](access.md#audit-log) keeps entries. Defaults to `365`; `0` keeps everything. |
 | `DOCKTRINE_WAF_CANDIDATES` | `off` stops fetching the open vulnerability data behind [patch candidates](firewall.md#patch-candidates) (about 15 MB a day from CISA, FIRST, GitHub, Emerging Threats and OSV). |
 | `DOCKTRINE_IMAGE_SCANNING` | `off` stops [scanning images](#scanning-images) in the built-in registry with Trivy. On by default. |
+| `DOCKTRINE_VULN_FEEDS` | `off` stops fetching CISA KEV and EPSS once a day, which flag [findings](firewall.md#vulnerable-images) exploited in the wild. On with image scanning. |
 | `DOCKTRINE_TRIVY_IMAGE` | Optional. The Trivy image to scan with, instead of the pinned one; for a mirror on an offline network. |
 | `DOCKTRINE_BACKUPS_KEEP` | How many backups each environment keeps, unless it sets its own. Defaults to `5`. |
 | `PORT` | Port the API and UI listen on. Defaults to `3000`. |
@@ -97,7 +98,8 @@ The database is about 150 MB to download each day (from `mirror.gcr.io`) and
 archives add Trivy's Java database (1.5 GB, fetched the first time one is
 scanned). Trivy's own image is 260 MB. An install that can't reach the
 mirror still builds SBOMs, and matches them once a database arrives.
-`DOCKTRINE_IMAGE_SCANNING=off` turns scanning off.
+`DOCKTRINE_IMAGE_SCANNING=off` turns scanning off. What each environment
+runs and what was found in it: [Vulnerable images](firewall.md#vulnerable-images).
 
 ### Reverse proxy settings
 
