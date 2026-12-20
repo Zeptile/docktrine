@@ -252,7 +252,7 @@ func Build(ctx context.Context, f *Feeds, prev *List) (*List, error) {
 }
 
 // Rank sorts candidates: exploited in the wild first, then by EPSS, then
-// the newest CVE. Step 16's image scan will put this install's own first.
+// the newest CVE.
 func Rank(cs []Candidate) {
 	slices.SortStableFunc(cs, func(a, b Candidate) int {
 		if (a.KEV != nil) != (b.KEV != nil) {

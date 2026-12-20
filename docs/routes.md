@@ -123,71 +123,11 @@ again; leave it out to keep the old one.
 
 HTTP routes can inspect requests with a web application firewall (Coraza
 and the OWASP Core Rule Set, in the gateway's image) before they reach the
-backends. Set it on the **Firewall** page (under Traffic: the default and
-each HTTP route's mode, checked before it's applied, as any route change),
-on a route's own page, through the API, or with a route's `firewall` in
-`--file` (`--dry-run` shows what the route would run):
-
-```json
-"firewall": {"mode": "detect", "paranoia": 1, "body_limit": 16384,
-  "over_limit": {"uploads": "pass", "others": "refuse"},
-  "exclusions": [{"rule": 942100, "path": "/search"}]}
-```
-
-- `mode`: `off`, `detect` (log what matches, change nothing) or `block`.
-- `paranoia`: the Core Rule Set's level, 1 to 4. Higher catches more, and
-  trips on more ordinary traffic.
-- `body_limit`: how many bytes of a request body are inspected. Past it,
-  `uploads` (`multipart/form-data`, `application/octet-stream`, or
-  `upload_types`) pass on, inspected up to the limit; `others` (JSON,
-  forms, XML) are refused with 413 in block mode, and logged in detect.
-- `exclusions`: rule IDs turned off for the route, or only under a path
-  prefix. One at a time, from an event: `POST` or `DELETE
-  /api/routes/{id}/firewall/exclusions` with `{"rule": 942100, "path":
-  "/search"}` (see [false positives](firewall.md#false-positives)).
-
-Fields a route leaves out follow the global default, in the load
-balancer's settings (`PATCH /api/lb/settings` with `{"firewall": {...}}`,
-`?dry_run=true` to check it first; no exclusions there). New installs start
-in `detect`; installs from before the firewall start `off`. Docktrine's own
-routes (its UI, API and registry) are `off` until you set theirs with
-`PUT /api/routes/{id}/firewall`, which takes only the firewall (`null` to
-follow the default) and works on any route but apps' routes, whose
-firewall comes from `docktrine.yaml` (`http.firewall`, see
-[The firewall](manifest.md#the-firewall)). tcp and udp routes can't have one. When a change turns a
-route's mode to `block`, its plan has `block_preview`: the requests of the
-last 7 days block would have refused, and their rules (see
-[Moving to block](firewall.md#modes)).
-
-`GET /api/lb/settings` also suggests a body limit for the gateway
-(`firewall_suggestion`), from its CPUs and memory: inspecting text costs
-about 3 us of CPU a byte, so the suggestion keeps a request at the limit to
-about 50 ms of each CPU (16 KiB on one). It's never applied by itself.
-
-A gateway on an older image runs routes without the firewall, and saving
-one says so.
-
-**Events.** What the firewall sees (the rule, what matched, the client,
-and whether it was blocked) is read from the gateway every 10 seconds and
-kept by Docktrine for 14 days or 100,000 events, whichever is fewer
-(`firewall_events: {"days", "events"}` in the load balancer's settings). The
-Firewall page lists them, newest first or counted by rule, route or
-client, with filters; each links to its route and to its app's logs at
-that time, and a route's page shows its own. Through the API:
-`GET /api/firewall/events`, filtered by
-`route`, `app` and `env`, `rule`, `client`, `action` (`blocked`,
-`would_block`, `logged`), `since` and `until`, and
-`GET /api/firewall/events/counts?by=rule` (or `route`, `client`). Each event
-links to its route and to its environment's logs around it. You see the
-events of the routes you can see.
-
-[Web application firewall](firewall.md) covers the modes, reading events
-and quieting false positives, with `docktrine waf` and the MCP tools.
-
-**Test a URL** (`docktrine routes test`, MCP `test_route`) says which route
-a URL hits and why: system routes first, then an exact hostname before a
-wildcard, a longer path prefix, more method and header rules, and then
-`priority`.
+backends: off, detect (log only) or block, per route or from the default in
+the load balancer's settings. tcp and udp routes can't have one; apps'
+routes take theirs from `docktrine.yaml` (`http.firewall`, see
+[The firewall](manifest.md#the-firewall)). The modes, settings, events and
+false positives are in [Web application firewall](firewall.md).
 
 ### Several backends: health checks and balancing
 

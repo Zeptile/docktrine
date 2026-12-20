@@ -50,6 +50,7 @@ const GROUPS: { group: string; items: Omit<Guide, "group">[] }[] = [
     items: [
       { slug: "roadmap", path: "docs/roadmap.md", title: "What's next", blurb: "The next milestones and why in that order" },
       { slug: "load-balancer", path: "docs/roadmap/load-balancer.md", title: "Load balancer (built)", blurb: "Why it exists and the decisions behind it" },
+      { slug: "waf", path: "docs/roadmap/waf.md", title: "Web application firewall (built)", blurb: "Why it exists and the decisions behind it" },
       { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases", blurb: "Replicas, snapshots and hostnames, like RDS" },
       { slug: "blob-storage", path: "docs/roadmap/blob-storage.md", title: "Blob storage", blurb: "Object storage spread across your nodes" },
       { slug: "static-hosting", path: "docs/roadmap/static-hosting.md", title: "Static hosting and CDN", blurb: "Sites served from blob storage, like CloudFront" },

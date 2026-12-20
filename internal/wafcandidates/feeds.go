@@ -269,7 +269,7 @@ func (f *Feeds) et(ctx context.Context) (map[string][]Rule, error) {
 }
 
 // Exploitation is what KEV and EPSS say of every CVE they know, for image
-// scan findings (step 16 of the firewall's roadmap): fetched once a day.
+// scan findings: fetched once a day.
 type Exploitation struct {
 	// CVE to the date CISA added it, and whether ransomware uses it
 	KEV        map[string]KEV

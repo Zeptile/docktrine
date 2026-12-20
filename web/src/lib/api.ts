@@ -212,7 +212,7 @@ export interface LBRoute {
   firewall?: Firewall;
 }
 
-// The web application firewall (docs/routes.md#the-firewall). On a route,
+// The web application firewall (docs/firewall.md#settings). On a route,
 // fields left out follow the default in the load balancer's settings.
 export type FirewallMode = "off" | "detect" | "block";
 export interface Firewall {

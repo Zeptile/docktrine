@@ -341,8 +341,7 @@ type BodyLimitSuggestion struct {
 	Reason string `json:"reason"`
 }
 
-// What the suggestion is built from: lb/README.md, "What it costs" (step 1
-// of the firewall's checklist).
+// What the suggestion is built from: lb/bench/README.md, "The firewall".
 const (
 	// CPU a byte of text in a body costs to inspect, worst case
 	suggestCPUPerByte = 3e-6 // seconds

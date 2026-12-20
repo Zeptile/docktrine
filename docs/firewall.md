@@ -92,9 +92,21 @@ Besides the mode, each route can set, or take from the default:
 - **Virtual patches off** (`--patch-off VP-0001`, `--patch-on` to undo;
   routes only): see below.
 
-`docktrine waf set` changes only the flags you give. The API's
-`PUT /api/routes/{id}/firewall` and `PATCH /api/lb/settings` take the same
-settings as JSON; [Routes](routes.md#the-firewall) has the fields.
+`docktrine waf set` changes only the flags you give. The API takes the
+same settings as JSON, on a route (`PUT /api/routes/{id}/firewall`, `null`
+to follow the default) or as the default (`PATCH /api/lb/settings` with
+`{"firewall": {...}}`, no exclusions there), each with `?dry_run=true`:
+
+```json
+"firewall": {"mode": "detect", "paranoia": 1, "body_limit": 16384,
+  "over_limit": {"uploads": "pass", "others": "refuse"},
+  "exclusions": [{"rule": 942100, "path": "/search"}]}
+```
+
+Docktrine's own routes (its UI, API and registry) stay `off` until you set
+theirs. Apps' routes take their firewall from `docktrine.yaml` instead
+([The firewall](manifest.md#the-firewall)). A gateway on an older image
+runs routes without the firewall, and saving one says so.
 
 ## Virtual patches
 
