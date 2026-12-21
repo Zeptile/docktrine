@@ -94,9 +94,13 @@ test("nothing overlaps or leaves the drawing, at any width", () => {
   for (let w = 260; w <= 1800; w += 20) {
     for (const sizes of [[], [1], [1, 1, 1], [4, 1, 2]]) {
       for (const app of [true, false]) {
-        const l = layoutRoute(w, sizes, app);
-        tidy([l.visitor, l.gateway, l.route, ...l.groups, ...(l.app ? [l.app] : [])], w, l.height);
-        tidy(l.spots.flat(), w, l.height);
+        for (const waf of [false, true]) {
+          const l = layoutRoute(w, sizes, app, waf);
+          tidy([l.visitor, l.gateway, l.route, ...l.groups, ...(l.app ? [l.app] : []), ...(l.waf && l.stopped ? [l.waf, l.stopped] : [])], w, l.height);
+          tidy(l.spots.flat(), w, l.height);
+          assert.equal(!!l.waf, waf);
+          if (waf) assert.ok(l.lines.guard && l.lines.stop && !/NaN|undefined/.test(l.lines.guard + l.lines.stop), `firewall lines at ${w}`);
+        }
       }
     }
     for (const [r, n] of [[0, 0], [1, 1], [9, 3], [2, 9]]) {

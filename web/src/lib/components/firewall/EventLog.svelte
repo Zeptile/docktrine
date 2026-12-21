@@ -8,7 +8,7 @@
   import Button from "../ui/Button.svelte";
   import Alert from "../ui/Alert.svelte";
   import Segments from "../ui/Segments.svelte";
-  import { X } from "lucide-svelte";
+  import { X, ChevronDown } from "lucide-svelte";
   import ExclusionForm from "./ExclusionForm.svelte";
   import { ACTIONS, WINDOWS, apiFilter, pageLink, ruleLabel, settable, type PageFilter } from "./util";
 
@@ -82,6 +82,7 @@
   // A new filter starts again from the newest
   $effect(() => {
     void key;
+    expanded = null;
     events = null;
     groups = null;
     before = null;
@@ -115,7 +116,20 @@
   let routeName = (id: number | null) => (id ? routes.find((r) => r.id === id)?.name : undefined);
   let httpRoutes = $derived(routes.filter((r) => r.kind === "http"));
   let active = $derived(!!(f.rule !== undefined || f.client || f.action || (!fixedRoute && f.route !== undefined)));
-  const actionClass: Record<string, string> = { blocked: "text-destructive", would_block: "text-warning", logged: "text-muted-foreground" };
+  const actionClass: Record<string, string> = {
+    blocked: "text-destructive border-destructive/40 bg-destructive/[0.07]",
+    would_block: "text-warning border-warning/50 bg-warning/[0.08]",
+    logged: "text-muted-foreground border-border",
+  };
+  // The event whose details are open
+  let expanded = $state<number | null>(null);
+  // The filters in use, each one a chip that takes it away
+  let chips = $derived([
+    ...(!fixedRoute && f.route !== undefined ? [{ key: "route", label: `Route ${routeName(f.route) ?? f.route}`, clear: { route: undefined } }] : []),
+    ...(f.action ? [{ key: "action", label: ACTIONS[f.action as keyof typeof ACTIONS] ?? f.action, clear: { action: undefined } }] : []),
+    ...(f.rule !== undefined ? [{ key: "rule", label: `Rule ${f.rule}`, clear: { rule: undefined } }] : []),
+    ...(f.client ? [{ key: "client", label: `Client ${f.client}`, clear: { client: undefined } }] : []),
+  ]);
   let byOptions = $derived([
     { id: "" as const, label: "Events" },
     { id: "rule" as const, label: "By rule" },
@@ -129,30 +143,38 @@
   });
 </script>
 
-<div class="flex flex-wrap items-end gap-3 mb-4" data-testid="event-filters">
+<div class="flex flex-wrap items-center gap-2 mb-3" data-testid="event-filters">
   <Segments options={byOptions} bind:value={() => filter.by ?? "", (v) => set({ by: v })} label="Show" />
-  {#if !fixedRoute}
-    <label class="text-[13px]">
-      <span class="sr-only">Route</span>
-      <select class="input h-9 w-48" value={f.route ?? ""} onchange={(e) => set({ route: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} aria-label="Route">
-        <option value="">Every route</option>
-        {#each httpRoutes as r}<option value={r.id}>{r.name}</option>{/each}
-      </select>
-    </label>
-  {/if}
-  <select class="input h-9 w-40 text-[13px]" value={f.action ?? ""} onchange={(e) => set({ action: e.currentTarget.value || undefined })} aria-label="Action">
-    <option value="">Any action</option>
-    {#each Object.entries(ACTIONS) as [id, label]}<option value={id}>{label}</option>{/each}
-  </select>
-  <input class="input h-9 w-28 font-mono text-[13px]" placeholder="Rule ID" aria-label="Rule" bind:value={rule} onchange={applyText} onkeydown={(e) => e.key === "Enter" && applyText()} />
-  <input class="input h-9 w-40 font-mono text-[13px]" placeholder="Client address" aria-label="Client" bind:value={client} onchange={applyText} onkeydown={(e) => e.key === "Enter" && applyText()} />
   <select class="input h-9 w-40 text-[13px]" value={f.window ?? "24h"} onchange={(e) => set({ window: e.currentTarget.value })} aria-label="Time">
     {#each WINDOWS as w}<option value={w.id}>{w.label}</option>{/each}
   </select>
-  {#if active}
-    <Button size="sm" variant="ghost" onclick={() => onfilter({ window: filter.window, by: filter.by })}><X /> Clear filters</Button>
+  <span class="hidden sm:block w-px h-6 bg-border mx-1" aria-hidden="true"></span>
+  {#if !fixedRoute}
+    <select class="input h-9 w-44 text-[13px]" value={f.route ?? ""} onchange={(e) => set({ route: e.currentTarget.value ? Number(e.currentTarget.value) : undefined })} aria-label="Route">
+      <option value="">Every route</option>
+      {#each httpRoutes as r}<option value={r.id}>{r.name}</option>{/each}
+    </select>
   {/if}
+  <select class="input h-9 w-36 text-[13px]" value={f.action ?? ""} onchange={(e) => set({ action: e.currentTarget.value || undefined })} aria-label="Action">
+    <option value="">Any action</option>
+    {#each Object.entries(ACTIONS) as [id, label]}<option value={id}>{label}</option>{/each}
+  </select>
+  <input class="input h-9 w-28 font-mono text-[13px]" placeholder="Rule ID" aria-label="Rule" inputmode="numeric" bind:value={rule} onchange={applyText} onkeydown={(e) => e.key === "Enter" && applyText()} />
+  <input class="input h-9 w-40 font-mono text-[13px]" placeholder="Client address" aria-label="Client" bind:value={client} onchange={applyText} onkeydown={(e) => e.key === "Enter" && applyText()} />
 </div>
+
+{#if chips.length}
+  <div class="flex flex-wrap items-center gap-1.5 mb-4" data-testid="filter-chips">
+    {#each chips as c (c.key)}
+      <button class="inline-flex items-center gap-1 rounded-full border bg-background pl-2.5 pr-1.5 py-0.5 text-[12px] hover:border-brass" onclick={() => set(c.clear)} aria-label="Stop filtering by {c.label}">
+        {c.label}<X class="size-3.5 text-muted-foreground" />
+      </button>
+    {/each}
+    {#if chips.length > 1}<button class="text-[12px] text-link hover:underline ml-1" onclick={() => onfilter({ window: filter.window, by: filter.by })}>Clear all</button>{/if}
+  </div>
+{:else}
+  <div class="mb-4"></div>
+{/if}
 
 {#if error}
   <Alert>{error}</Alert>
@@ -162,7 +184,7 @@
   {:else if !groups.length}
     <p class="text-sm text-muted-foreground" data-testid="no-events">No events{active ? " match these filters" : ""} in this time.</p>
   {:else}
-    <div class="riveted overflow-x-auto">
+    <div class="riveted overflow-x-auto relative">
       <table class="w-full text-[13px]" data-testid="event-groups">
         <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
           <tr class="border-b">
@@ -202,46 +224,62 @@
 {:else if !events.length}
   <p class="text-sm text-muted-foreground" data-testid="no-events">No events{active ? " match these filters" : ""} in this time.</p>
 {:else}
-  <div class="riveted overflow-x-auto">
+  <div class="riveted overflow-x-auto relative">
     <table class="w-full text-[13px]" data-testid="events">
       <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
         <tr class="border-b">
-          <th class="font-medium px-4 py-2.5">When</th>
-          <th class="font-medium px-3 py-2.5">Action</th>
+          <th class="font-medium px-4 py-2.5 w-24">When</th>
+          <th class="font-medium px-3 py-2.5 w-28">Action</th>
           <th class="font-medium px-3 py-2.5">Rule</th>
           <th class="font-medium px-3 py-2.5">Request</th>
           <th class="font-medium px-3 py-2.5">Client</th>
           {#if !fixedRoute}<th class="font-medium px-3 py-2.5">Route</th>{/if}
+          <th class="w-8"><span class="sr-only">Details</span></th>
         </tr>
       </thead>
       <tbody>
         {#each events as e (e.id)}
-          <tr class="border-b last:border-0 align-top" data-testid="event">
-            <td class="px-4 py-2 whitespace-nowrap" title={e.time}>
-              {timeAgo(e.time)}
-              {#if pageLink(e.links.logs)}<a class="block text-[12px] text-link hover:underline" href={pageLink(e.links.logs)}>Logs then</a>{/if}
+          {@const open = expanded === e.id}
+          <tr class="border-b last:border-0 cursor-pointer hover:bg-muted/40 {open ? 'bg-muted/40' : ''}" data-testid="event" onclick={() => (expanded = open ? null : e.id)}>
+            <td class="px-4 py-2 whitespace-nowrap text-muted-foreground" title={e.time}>{timeAgo(e.time)}</td>
+            <td class="px-3 py-2 whitespace-nowrap"><span class="inline-block rounded-full border px-2 py-px text-[12px] font-medium {actionClass[e.action]}">{ACTIONS[e.action]}</span></td>
+            <td class="px-3 py-2 max-w-[22rem]">
+              <span class="flex items-baseline gap-2 min-w-0"><span class="font-mono shrink-0">{e.rule_id === 0 ? "body" : e.rule_id}</span><span class="truncate text-muted-foreground" title={e.message}>{e.message}</span></span>
             </td>
-            <td class="px-3 py-2 whitespace-nowrap font-medium {actionClass[e.action]}">{ACTIONS[e.action]}</td>
-            <td class="px-3 py-2 max-w-sm">
-              <button class="font-mono hover:underline" title="Only this rule" onclick={() => set({ rule: e.rule_id })}>{ruleLabel(e)}</button>
-              <span class="block text-muted-foreground">{e.message}</span>
-              {#if e.variable}<span class="block font-mono text-[12px] text-muted-foreground break-all">{e.variable}{e.value ? `: ${e.value}` : ""}</span>{/if}
-              {#if allowable(e)}
-                <button class="text-[12px] text-link hover:underline" data-testid="allow-rule" onclick={() => (allowing = { event: e, route: allowable(e)! })}>Allow this rule…</button>
-              {/if}
-            </td>
-            <td class="px-3 py-2 max-w-xs">
-              <span class="font-mono break-all">{e.method} {e.host}{e.path}</span>
-            </td>
-            <td class="px-3 py-2 whitespace-nowrap"><button class="font-mono hover:underline" title="Only this client" onclick={() => set({ client: e.client })}>{e.client}</button></td>
+            <td class="px-3 py-2 max-w-[18rem]"><span class="block truncate font-mono" title="{e.method} {e.host}{e.path}"><span class="text-muted-foreground">{e.method}</span> {e.path}</span></td>
+            <td class="px-3 py-2 whitespace-nowrap font-mono">{e.client}</td>
             {#if !fixedRoute}
-              <td class="px-3 py-2 whitespace-nowrap">
-                {#if pageLink(e.links.route)}<a class="text-link hover:underline" href={pageLink(e.links.route)}>{e.route_name ?? routeName(e.route_id) ?? `Route ${e.route_id}`}</a>
-                {:else}<span class="text-muted-foreground">{e.route_id ? `Route ${e.route_id}` : "-"}</span>{/if}
-                {#if e.app}<span class="block text-[12px] text-muted-foreground">{e.app}/{e.env}</span>{/if}
-              </td>
+              <td class="px-3 py-2 whitespace-nowrap">{e.route_name ?? routeName(e.route_id) ?? (e.route_id ? `Route ${e.route_id}` : "-")}</td>
             {/if}
+            <td class="pr-3 py-2 text-muted-foreground"><button class="grid place-items-center size-6 rounded hover:bg-muted" aria-expanded={open} aria-label="Details of this event" onclick={(ev) => { ev.stopPropagation(); expanded = open ? null : e.id; }}><ChevronDown class="size-4 transition-transform {open ? 'rotate-180' : ''}" /></button></td>
           </tr>
+          {#if open}
+            <tr class="border-b last:border-0 bg-muted/40" data-testid="event-detail">
+              <td colspan={fixedRoute ? 6 : 7} class="px-4 pb-4 pt-1">
+                <div class="grid md:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] gap-x-8 gap-y-3">
+                  <div class="min-w-0 space-y-2">
+                    <p><span class="font-mono font-medium">{ruleLabel(e)}</span> <span>{e.message}</span></p>
+                    {#if e.variable}
+                      <pre class="rounded-md border bg-background px-3 py-2 font-mono text-[12px] whitespace-pre-wrap break-all"><span class="text-muted-foreground">{e.variable}</span>{e.value ? `\n${e.value}` : ""}</pre>
+                    {/if}
+                    <p class="font-mono text-[12px] break-all">{e.method} {e.host}{e.path}</p>
+                  </div>
+                  <div class="min-w-0 text-[12px] space-y-1">
+                    <p class="text-muted-foreground">{new Date(e.time).toLocaleString()} · request <span class="font-mono">{e.request_id}</span></p>
+                    {#if !fixedRoute && pageLink(e.links.route)}<p>Route <a class="text-link hover:underline" href={pageLink(e.links.route)}>{e.route_name ?? routeName(e.route_id)}</a>{#if e.app}<span class="text-muted-foreground"> · {e.app}/{e.env}</span>{/if}</p>{/if}
+                    <div class="flex flex-wrap gap-1.5 pt-1">
+                      {#if e.rule_id && f.rule !== e.rule_id}<Button size="sm" variant="outline" onclick={() => set({ rule: e.rule_id })}>Only rule {e.rule_id}</Button>{/if}
+                      {#if f.client !== e.client}<Button size="sm" variant="outline" onclick={() => set({ client: e.client })}>Only this client</Button>{/if}
+                      {#if pageLink(e.links.logs)}<a class="inline-flex items-center h-8 px-2.5 rounded-md border border-input bg-card text-[13px] hover:bg-muted hover:border-foreground/30" href={pageLink(e.links.logs)}>Logs then</a>{/if}
+                      {#if allowable(e)}
+                        <Button size="sm" variant="outline" data-testid="allow-rule" onclick={() => (allowing = { event: e, route: allowable(e)! })}>Allow this rule…</Button>
+                      {/if}
+                    </div>
+                  </div>
+                </div>
+              </td>
+            </tr>
+          {/if}
         {/each}
       </tbody>
     </table>

@@ -26,7 +26,7 @@
     {#if !data.environments.length}
       <p class="text-sm text-muted-foreground">No environment's images are read yet.</p>
     {:else}
-      <div class="riveted overflow-x-auto mb-4">
+      <div class="riveted overflow-x-auto relative mb-4">
         <table class="w-full text-[13px]" data-testid="findings-envs">
           <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
             <tr class="border-b">

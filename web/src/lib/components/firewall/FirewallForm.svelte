@@ -235,7 +235,7 @@
                 {/each}
                 {#if bp.rules.length > 8}<li>and {bp.rules.length - 8} more rules</li>{/if}
               </ul>
-              <a class="text-link hover:underline" href="#/firewall?route={route.id}&action=would_block&window=7d" onclick={onclose}>See the requests</a>;
+              <a class="text-link hover:underline" href="#/firewall/events?route={route.id}&action=would_block&window=7d" onclick={onclose}>See the requests</a>;
               if they are legitimate, turn their rules off for this route first.
             {:else}
               In the last 7 days, block mode would have refused none of this route's requests{effective(route, def).mode === "off" ? ", but its firewall was off: it saw nothing" : ""}.

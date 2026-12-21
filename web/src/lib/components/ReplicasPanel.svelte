@@ -6,6 +6,7 @@
   import { confirmAction } from "$lib/confirm";
   import Button from "./ui/Button.svelte";
   import StatusBadge from "./ui/StatusBadge.svelte";
+  import { Minus, Plus } from "lucide-svelte";
 
   export let environment: Environment;
   export let canScale = false;
@@ -18,6 +19,11 @@
   $: serving = replicas.filter((r) => r.state === "running" && !away(r));
   $: runningCount = serving.filter((r) => !r.extra).length;
   $: extraCount = serving.filter((r) => r.extra).length;
+  $: scalable = canScale && !!environment.current_deployment_id && !environment.is_preview;
+  function step(by: number) {
+    count = Math.min(32, Math.max(1, count + by));
+    plan = null;
+  }
   $: replicated = wanted > 1 || replicas.length > 1 || replicas.some((r) => r.extra);
 
   let count = 0;
@@ -91,12 +97,26 @@
   }
 </script>
 
-<section class="mt-8 riveted px-6 sm:px-8 py-5" aria-label="Replicas">
-  <div class="flex flex-wrap items-baseline gap-x-4 gap-y-1">
+<section class="mt-8 riveted px-6 sm:px-8 {replicated || plan || planError ? 'py-5' : 'py-3.5'}" aria-label="Replicas">
+  <div class="flex flex-wrap items-center gap-x-4 gap-y-2">
     <h2 class="section-title">Replicas</h2>
     <span class="text-sm text-muted-foreground" data-testid="replica-count">
       {#if replicated}{runningCount}/{wanted} running{#if extraCount}, {extraCount} extra{/if}{:else}One, on {environment.server}{/if}
     </span>
+    {#if scalable}
+      <div class="ml-auto flex items-center gap-2">
+        {#if plan}
+          <Button size="sm" onclick={scale} disabled={busy}>Scale to {count}</Button>
+        {:else if count !== wanted}
+          <Button size="sm" variant="secondary" onclick={preview} disabled={planning || busy || count < 1}>Preview</Button>
+        {/if}
+        <div class="flex items-center rounded-md border border-input bg-card h-8" role="group" aria-label="Replicas">
+          <button class="grid place-items-center w-8 h-full text-muted-foreground hover:text-foreground disabled:opacity-40" aria-label="One fewer replica" disabled={count <= 1} on:click={() => step(-1)}><Minus class="size-3.5" /></button>
+          <input id="replica-count" type="number" min="1" max="32" bind:value={count} on:input={() => (plan = null)} aria-label="Replicas" class="w-9 h-full bg-transparent text-center font-mono text-sm tabular-nums outline-none [appearance:textfield] [&::-webkit-inner-spin-button]:appearance-none [&::-webkit-outer-spin-button]:appearance-none" />
+          <button class="grid place-items-center w-8 h-full text-muted-foreground hover:text-foreground disabled:opacity-40" aria-label="One more replica" disabled={count >= 32} on:click={() => step(1)}><Plus class="size-3.5" /></button>
+        </div>
+      </div>
+    {/if}
   </div>
 
   {#if replicated}
@@ -134,15 +154,7 @@
     </div>
   {/if}
 
-  {#if canScale && environment.current_deployment_id && !environment.is_preview}
-    <div class="mt-4 flex flex-wrap items-center gap-2">
-      <label for="replica-count" class="text-sm text-muted-foreground">Replicas</label>
-      <input id="replica-count" type="number" min="1" max="32" bind:value={count} on:input={() => (plan = null)} class="input font-mono w-20" />
-      <Button size="sm" variant="secondary" onclick={preview} disabled={planning || busy || count < 1}>Preview</Button>
-      {#if plan}
-        <Button size="sm" onclick={scale} disabled={busy}>Scale to {count}</Button>
-      {/if}
-    </div>
+  {#if scalable}
     {#if planError}
       <p class="text-sm text-destructive mt-2 break-words" data-testid="scale-error">{planError}</p>
     {/if}

@@ -160,3 +160,18 @@ export function exclusionPath(p: string): string {
   const path = p.split(/[?#]/)[0];
   return path.startsWith("/") ? path : "/";
 }
+
+// The firewall stage of a route's diagram (RouteDiagram's waf)
+export function diagramWaf(r: LBRoute, fw: Firewall & { mode: FirewallMode; paranoia: number }, stopped: number | null, from?: string): {
+  mode: FirewallMode; paranoia: number; excluded: number; from: string; stopped: number | null; href?: string;
+} {
+  return {
+    mode: fw.mode,
+    paranoia: fw.paranoia,
+    excluded: fw.exclusions?.length ?? 0,
+    from: from ?? (r.source === "generated" ? (followsDefault(r) ? "Follows the default; docktrine.yaml can set it (http.firewall)" : "Set in docktrine.yaml (http.firewall)")
+      : followsDefault(r) ? (r.source === "system" ? "Docktrine's own routes start off" : "Follows the default") : "Set on the route"),
+    stopped: fw.mode === "off" ? null : stopped,
+    href: `#/firewall/events?route=${r.id}${fw.mode === "block" ? "&action=blocked" : fw.mode === "detect" ? "&action=would_block" : ""}`,
+  };
+}
