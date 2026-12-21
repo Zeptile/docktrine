@@ -20,7 +20,7 @@
   import { groups, layoutRoute, speed, thickness, volume, NARROW_ROUTE, NARROW_ROUTE_WAF, type Box, type Group, type Level } from "./diagram";
   import FlowLines, { type Line } from "./FlowLines.svelte";
   import SpotIcon from "./SpotIcon.svelte";
-  import { Users, Shield, Split, Server, Box as AppIcon, CornerUpRight, ShieldCheck, ShieldAlert, ShieldOff } from "lucide-svelte";
+  import { Users, DoorOpen, Split, Server, Box as AppIcon, CornerUpRight, ShieldCheck, ShieldAlert, ShieldOff } from "lucide-svelte";
   import { targets, isL4, policy, balanceLabel, count, levelClass, health, manyErrors } from "./util";
 
   // href: a link to the route's page, where the diagram isn't on it
@@ -110,7 +110,7 @@
           <FlowLines {lines} height={l.height} />
           <div class="{card} items-center" style={at(l.visitor)}><span class="flex items-center gap-2 font-medium {l.narrow ? '' : 'flex-col !gap-1'}"><Users class="size-4 text-muted-foreground" /> Visitors</span></div>
           <div class={card} style={at(l.gateway)}>
-            <span class="flex items-center gap-2 font-semibold"><Shield class="size-4 shrink-0 text-brass" /> Gateway</span>
+            <span class="flex items-center gap-2 font-semibold"><DoorOpen class="size-4 shrink-0 text-brass" /> Gateway</span>
             <span class="text-[12px] mt-1 truncate">{port}</span>
             <span class="text-[12px] text-muted-foreground truncate" title={tlsText}>{tlsText}</span>
           </div>

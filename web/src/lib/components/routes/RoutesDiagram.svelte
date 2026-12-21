@@ -5,7 +5,7 @@
   import type { LBRoute, RouteState, RoutesState } from "$lib/api";
   import { groups, layoutAll, pick, speed, thickness, volume, NARROW_ALL, type Box, type Level } from "./diagram";
   import FlowLines, { type Line } from "./FlowLines.svelte";
-  import { Shield, Server, ChevronDown, Layers, CircleCheck, CircleX, CircleAlert, CircleDashed } from "lucide-svelte";
+  import { DoorOpen, Server, ChevronDown, Layers, CircleCheck, CircleX, CircleAlert, CircleDashed } from "lucide-svelte";
   import { health, isL4, count, levelClass } from "./util";
 
   type Row = { r: LBRoute; st?: RouteState; problems: string[] };
@@ -151,7 +151,7 @@
           <div class="relative text-[13px] leading-tight" style="height:{l.height}px">
             <FlowLines lines={drawing.lines} height={l.height} />
             <div class="{card} {l.narrow ? 'items-center justify-between gap-3' : 'flex-col justify-center'}" style={at(l.gateway)}>
-              <span class="flex items-center gap-2 font-semibold"><Shield class="size-4 shrink-0 text-brass" aria-hidden="true" /> Gateway</span>
+              <span class="flex items-center gap-2 font-semibold"><DoorOpen class="size-4 shrink-0 text-brass" aria-hidden="true" /> Gateway</span>
               <span class="text-[12px] text-muted-foreground {l.narrow ? '' : 'mt-1'}">{live && !live.error ? `${count(drawing.total)} /5m` : "state unknown"}</span>
             </div>
             {#each boxes as b, i (b.key)}
