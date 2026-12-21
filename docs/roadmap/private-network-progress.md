@@ -105,7 +105,24 @@ Change one only with the reason in the notes.
   - **Step 19:** `docs/manifest.md` doesn't mention either key yet.
   - `docs/docs.go` was already stale, and image builds regenerate it; its
     3,000-line refresh was left out.
-- [ ] **3. Addresses, services and links in the database.** The tables of the design's "Storage" for services and links, addresses given out from the top of the range, and the pure function that turns both files, grants and revocations into allowed, pending or revoked links. Tests cover wildcards, previews, small ranges, and a destroyed provider or consumer.
+- [x] **3. Addresses, services and links in the database.** The tables of the design's "Storage" for services and links, addresses given out from the top of the range, and the pure function that turns both files, grants and revocations into allowed, pending or revoked links. Tests cover wildcards, previews, small ranges, and a destroyed provider or consumer.
+  - `internal/links` (pure: `Resolve`), `internal/database/private.go`
+    (`SetPrivateService`, `SetLink`, `ClearLink`, `ListLinks`). Nothing calls
+    them yet.
+  - **Changed:** `app_links` holds live decisions only; files are read from
+    current deployments. Node ports stay in `replicas.node_ports`.
+  - **Decided:** a revocation beats any grant, and outlives its consumer; a
+    grant doesn't. Files allow by port, a grant opens all.
+  - **Step 6:** the address outlives `private:`, until destroy. The 20000s
+    skip public routes' ports, but nothing stops a new public route from
+    taking one: refuse it. Freed ports are reused at once, so update the
+    firewall before Caddy. Turning the network off drops the addresses, and
+    consumers keep the old ones until redeployed: warn or refuse.
+  - **Step 7:** `ListLinks` sees a deploy only once it's current. While one
+    runs, put its spec in `ListLinkEnvironments`' list and call `Resolve`.
+  - **Step 8:** approving under a wider revocation does nothing; the link's
+    `Decision` is the one to lift. **Step 12:** devices use `TopAddress`, and
+    their members already count as held.
 - [ ] **4. The agent's service rules.** `internal/wgnet` and the agent learn to redirect a service's address to its port on the gateway, "this bridge may open this service" on nodes, "this member may open this service" on the gateway, and cutting a revoked link's connections. Golden configs, unchanged when unused; smoke test with allowed and refused traffic.
 
 ## Private services and app rules

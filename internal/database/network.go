@@ -99,7 +99,7 @@ func (db *DB) CreateNetwork(n *wgnet.Network, encryptedKey []byte) error {
 }
 
 // UpdateNetwork saves the network's settings, validated. The CIDR can't
-// change once a member has an address in it.
+// change once a member or a private service has an address in it.
 func (db *DB) UpdateNetwork(n *wgnet.Network) error {
 	if _, err := n.Validate(); err != nil {
 		return err
@@ -116,12 +116,12 @@ func (db *DB) UpdateNetwork(n *wgnet.Network) error {
 		return err
 	}
 	if cidr != n.CIDR {
-		var members int
-		if err := tx.QueryRow(`SELECT COUNT(*) FROM network_members`).Scan(&members); err != nil {
+		var held int
+		if err := tx.QueryRow(`SELECT (SELECT COUNT(*) FROM network_members) + (SELECT COUNT(*) FROM private_services)`).Scan(&held); err != nil {
 			return err
 		}
-		if members > 0 {
-			return fmt.Errorf("the network's CIDR can't change while it has members: it would re-address all of them")
+		if held > 0 {
+			return fmt.Errorf("the network's CIDR can't change while it has members or private services: it would re-address all of them")
 		}
 	}
 	n.UpdatedAt = time.Now().UTC()
@@ -255,39 +255,10 @@ func (db *DB) AddNetworkMember(m *wgnet.Member) error {
 
 	var addr netip.Addr
 	if m.Kind == wgnet.KindNode {
-		given := map[netip.Addr]time.Time{}
-		rows, err := tx.Query(`SELECT address, last_used_at FROM network_addresses`)
+		given, held, err := networkAddresses(tx)
 		if err != nil {
 			return err
 		}
-		for rows.Next() {
-			var a string
-			var at time.Time
-			if err := rows.Scan(&a, &at); err != nil {
-				rows.Close()
-				return err
-			}
-			if p, err := netip.ParseAddr(a); err == nil {
-				given[p] = at
-			}
-		}
-		rows.Close()
-		held := map[netip.Addr]bool{}
-		rows, err = tx.Query(`SELECT address FROM network_members`)
-		if err != nil {
-			return err
-		}
-		for rows.Next() {
-			var a string
-			if err := rows.Scan(&a); err != nil {
-				rows.Close()
-				return err
-			}
-			if p, err := netip.ParseAddr(a); err == nil {
-				held[p] = true
-			}
-		}
-		rows.Close()
 		if addr, err = wgnet.NodeAddress(prefix, given, held); err != nil {
 			return err
 		}
@@ -306,8 +277,7 @@ func (db *DB) AddNetworkMember(m *wgnet.Member) error {
 	if err != nil {
 		return memberConflict(err, m, addr)
 	}
-	if _, err := tx.Exec(`INSERT INTO network_addresses (address, last_used_at) VALUES (?, ?)
-		ON CONFLICT(address) DO UPDATE SET last_used_at = excluded.last_used_at`, addr.String(), now); err != nil {
+	if err := recordAddress(tx, addr, now); err != nil {
 		return err
 	}
 	id, err := res.LastInsertId()
@@ -319,6 +289,51 @@ func (db *DB) AddNetworkMember(m *wgnet.Member) error {
 	}
 	m.ID, m.Address, m.Status, m.CreatedAt, m.UpdatedAt = id, addr.String(), wgnet.StatusJoining, now, now
 	return nil
+}
+
+// networkAddresses reads what allocating an address needs: every one ever
+// given out with when it was last used, and the ones held now.
+func networkAddresses(tx *sql.Tx) (given map[netip.Addr]time.Time, held map[netip.Addr]bool, err error) {
+	given, held = map[netip.Addr]time.Time{}, map[netip.Addr]bool{}
+	rows, err := tx.Query(`SELECT address, last_used_at FROM network_addresses`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var a string
+		var at time.Time
+		if err := rows.Scan(&a, &at); err != nil {
+			return nil, nil, err
+		}
+		if p, err := netip.ParseAddr(a); err == nil {
+			given[p] = at
+		}
+	}
+	if err := rows.Err(); err != nil {
+		return nil, nil, err
+	}
+	inUse, err := tx.Query(`SELECT address FROM network_members UNION SELECT address FROM private_services`)
+	if err != nil {
+		return nil, nil, err
+	}
+	defer inUse.Close()
+	for inUse.Next() {
+		var a string
+		if err := inUse.Scan(&a); err != nil {
+			return nil, nil, err
+		}
+		if p, err := netip.ParseAddr(a); err == nil {
+			held[p] = true
+		}
+	}
+	return given, held, inUse.Err()
+}
+
+func recordAddress(tx *sql.Tx, addr netip.Addr, now time.Time) error {
+	_, err := tx.Exec(`INSERT INTO network_addresses (address, last_used_at) VALUES (?, ?)
+		ON CONFLICT(address) DO UPDATE SET last_used_at = excluded.last_used_at`, addr.String(), now)
+	return err
 }
 
 // memberConflict turns a unique constraint failure into a message.
@@ -468,15 +483,15 @@ func (db *DB) FailNetworkMemberRotation(id int64, reason string) error {
 	return err
 }
 
-// DeleteNetwork turns the network off: the network, its members and the
-// record of addresses given out (a new network may have another CIDR).
+// DeleteNetwork turns the network off: the network, its members, the
+// addresses of private services (links stay) and the record of addresses given out (a new network may have another CIDR).
 func (db *DB) DeleteNetwork() error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	for _, q := range []string{`DELETE FROM network_members`, `DELETE FROM network_addresses`, `DELETE FROM network`} {
+	for _, q := range []string{`DELETE FROM network_members`, `DELETE FROM private_services`, `DELETE FROM network_addresses`, `DELETE FROM network`} {
 		if _, err := tx.Exec(q); err != nil {
 			return err
 		}

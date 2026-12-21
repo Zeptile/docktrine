@@ -178,6 +178,7 @@ func (db *DB) createTables() error {
 		envFindingTables,
 		deployHoldTables,
 		networkTables,
+		privateTables,
 		replicasTable,
 	}
 
