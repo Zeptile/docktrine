@@ -20,13 +20,15 @@ import (
 
 // SetPorts makes the gateway's agent open exactly ports, starting it when
 // the network is off, or removing it once neither the network nor a port
-// needs it. It returns what the agent then reports (nil once it's gone).
+// needs it. It keeps the rules of the services on services, the ports
+// Caddy runs or is about to (gatewayServices). It returns what the agent then reports (nil once it's gone).
 // The load balancer calls it before loading a config that listens on a
 // new port, and after a load, with the ports of what Caddy runs.
-func (m *Manager) SetPorts(ctx context.Context, ports []wgnet.Port) (*wgnet.PortsReport, error) {
+func (m *Manager) SetPorts(ctx context.Context, ports, services []wgnet.Port) (*wgnet.PortsReport, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.ports, m.portsSet = wgnet.SortPorts(ports), true
+	m.servicePorts = wgnet.SortPorts(services)
 	n, err := m.db.GetNetwork()
 	if err != nil {
 		return nil, err
@@ -196,8 +198,12 @@ func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgne
 	if len(m.ports) > 0 {
 		c.Ports = slices.Clone(m.ports)
 	}
+	services, err := m.gatewayServices(c)
+	if err != nil {
+		return nil, err
+	}
 	docktrine := wgnet.Port{Protocol: "tcp", Port: deploy.DocktrineHostPort()}
-	if err := c.ServeToNodes(append(slices.Clone(m.ports), docktrine), nil); err != nil {
+	if err := c.ServeToNodes(append(slices.Clone(m.ports), docktrine), services); err != nil {
 		return nil, err
 	}
 	return c, nil

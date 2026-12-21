@@ -33,6 +33,8 @@ type appPort struct {
 	NodePort int
 	// The gateway's port, for the log
 	ListenPort int
+	// For a private service (private:), not a route
+	Private bool
 }
 
 // Mapping is the port as docker publishes it.
@@ -79,7 +81,13 @@ func isLocalNode(s *database.Server) bool {
 // routes, so redeploys publish the same ones.
 func (d *Deployer) planAppRoutes(ctx context.Context, env *database.Environment, spec *manifest.Spec, server *database.Server) (*appRoutes, error) {
 	plan := &appRoutes{}
-	if len(spec.Routes) == 0 {
+	// Its address and gateway ports, kept or given out (ports it no longer
+	// lists are let go); nil when it has none
+	service, err := d.planPrivateService(env, spec)
+	if err != nil {
+		return nil, err
+	}
+	if len(spec.Routes) == 0 && service == nil {
 		return plan, nil
 	}
 	settings, err := d.db.GetLBSettings()
@@ -87,6 +95,9 @@ func (d *Deployer) planAppRoutes(ctx context.Context, env *database.Environment,
 		return nil, err
 	}
 	if d.lb == nil || !settings.Active() {
+		if len(spec.Routes) == 0 {
+			return nil, fmt.Errorf("private: private services need Docktrine's load balancer, which isn't on")
+		}
 		return nil, fmt.Errorf("routes: tcp and udp routes need Docktrine's load balancer, which isn't on")
 	}
 	var refused []string
@@ -111,6 +122,10 @@ func (d *Deployer) planAppRoutes(ctx context.Context, env *database.Environment,
 			return nil, err
 		}
 		if member == nil {
+			if len(spec.Routes) == 0 {
+				return nil, fmt.Errorf("private: node %s isn't on the WireGuard network, so the gateway can't reach the service there: move it over with `docktrine network join %s`",
+					server.Name, server.Name)
+			}
 			return nil, fmt.Errorf("routes: node %s isn't on the WireGuard network, so the gateway can't reach its ports privately: move it over with `docktrine network join %s`, or use publish: on the node instead",
 				server.Name, server.Name)
 		}
@@ -156,9 +171,9 @@ func (d *Deployer) planAppRoutes(ctx context.Context, env *database.Environment,
 		return 0, fmt.Errorf("routes: node %s has no free port left in %d-%d for routes (DOCKTRINE_ROUTE_NODE_PORTS)", server.Name, lo, hi)
 	}
 
-	service := ""
+	exposed := ""
 	if spec.Expose != nil {
-		service = spec.Expose.Service
+		exposed = spec.Expose.Service
 	}
 	for _, rs := range spec.Routes {
 		kind := rs.Proto()
@@ -183,16 +198,67 @@ func (d *Deployer) planAppRoutes(ctx context.Context, env *database.Environment,
 		if spec.Image == "" {
 			p.Service = rs.Service
 			if p.Service == "" {
-				p.Service = service
+				p.Service = exposed
 			}
 		}
 		plan.ports = append(plan.ports, p)
+	}
+	if service != nil {
+		for _, ps := range spec.Private {
+			kind := ps.Proto()
+			name := lb.GeneratedServiceName(env.App, env.Name, kind, ps.Port)
+			nodePort, ok := mine[name]
+			if !ok {
+				if nodePort, err = next(); err != nil {
+					return nil, err
+				}
+			}
+			gatewayPort := service.GatewayPort(ps.Port, kind)
+			if gatewayPort == 0 {
+				return nil, fmt.Errorf("private: port %d/%s has no port on the gateway", ps.Port, kind)
+			}
+			plan.routes = append(plan.routes, lb.GeneratedServiceRoute(env.App, env.Name, env.ID, kind, ps.Port,
+				net.JoinHostPort(service.Address, strconv.Itoa(ps.Port)), gatewayPort,
+				net.JoinHostPort(address, strconv.Itoa(nodePort))))
+			p := appPort{Target: ps.ContainerPort(), Protocol: kind, Address: address, NodePort: nodePort, ListenPort: gatewayPort, Private: true}
+			if spec.Image == "" {
+				p.Service = ps.Service
+				if p.Service == "" {
+					p.Service = exposed
+				}
+			}
+			plan.ports = append(plan.ports, p)
+		}
 	}
 
 	if err := d.checkAppRoutes(ctx, env, plan.routes, all, settings); err != nil {
 		return nil, err
 	}
 	return plan, nil
+}
+
+// planPrivateService gives an environment with private: its address, once,
+// and a port on the gateway to each of its ports, keeping those it had.
+// One that no longer has any keeps its address (consumers have it in their
+// host entries) and gives its ports up. nil: it has no private services.
+func (d *Deployer) planPrivateService(env *database.Environment, spec *manifest.Spec) (*database.PrivateService, error) {
+	if len(spec.Private) > 0 {
+		n, err := d.db.GetNetwork()
+		if err != nil {
+			return nil, err
+		}
+		if n == nil || !n.Enabled {
+			return nil, fmt.Errorf("private: private services are on the WireGuard network, which is off: turn it on first (docktrine network enable)")
+		}
+	}
+	s, err := d.db.SetPrivateService(env.ID, spec.Private)
+	if err != nil {
+		return nil, fmt.Errorf("private: %w", err)
+	}
+	if s == nil || len(s.Ports) == 0 {
+		return nil, nil
+	}
+	return s, nil
 }
 
 // routeOptions are docktrine.yaml's route options as the load balancer

@@ -157,6 +157,10 @@ type Manager struct {
 	ports        []wgnet.Port
 	portsSet     bool
 	portsAdopted bool
+	// Private services' ports the load balancer runs or is about to load
+	// (services.go), and the services last served, by port
+	servicePorts []wgnet.Port
+	served       map[string]wgnet.GatewayService
 	// The agent needs the system D-Bus socket: the gateway runs firewalld
 	dbus bool
 }

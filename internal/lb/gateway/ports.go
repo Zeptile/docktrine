@@ -24,8 +24,10 @@ import (
 // Firewall is the gateway's agent (hub.Manager).
 type Firewall interface {
 	// SetPorts opens exactly ports (starting the agent when the network is
-	// off), and reports on them; nil once the agent isn't needed.
-	SetPorts(ctx context.Context, ports []wgnet.Port) (*wgnet.PortsReport, error)
+	// off), and reports on them; nil once the agent isn't needed. services
+	// are the private services' ports that Caddy runs or is about to: the
+	// agent keeps its rules for them, which it doesn't open.
+	SetPorts(ctx context.Context, ports, services []wgnet.Port) (*wgnet.PortsReport, error)
 	// Report says what's bound on the host, starting the agent if needed.
 	Report(ctx context.Context) (*wgnet.PortsReport, error)
 }
@@ -79,17 +81,18 @@ func union(a, b []string) []string {
 }
 
 // setPorts asks the agent to open exactly keys, those in private on the
-// WireGuard network only, and keeps its report. An
-// install with no tcp or udp route never gets here with anything to open,
-// and asks the agent nothing once it knows there's nothing to close.
-func (m *Manager) setPorts(ctx context.Context, keys, private []string) {
+// WireGuard network only, to keep the rules of services, and keeps its
+// report. An install with no tcp or udp route never gets here with
+// anything to open, and asks the agent nothing once it knows there's
+// nothing to close.
+func (m *Manager) setPorts(ctx context.Context, keys, private, services []string) {
 	if m.firewall == nil {
 		return
 	}
-	if len(keys) == 0 && m.portsKnown && len(m.portsOpen) == 0 && m.portsErr == "" {
+	if len(keys) == 0 && len(services) == 0 && m.portsKnown && len(m.portsOpen) == 0 && len(m.servicesKept) == 0 && m.portsErr == "" {
 		return
 	}
-	report, err := m.firewall.SetPorts(ctx, toWG(keys, private))
+	report, err := m.firewall.SetPorts(ctx, toWG(keys, private), toWG(services, nil))
 	m.portsKnown = true
 	if err != nil {
 		m.portsErr = err.Error()
@@ -99,7 +102,7 @@ func (m *Manager) setPorts(ctx context.Context, keys, private []string) {
 	if !slices.Equal(m.portsOpen, keys) {
 		logger.Info(fmt.Sprintf("Load balancer: gateway ports open: [%s]", strings.Join(keys, " ")))
 	}
-	m.portsOpen, m.portsReport, m.portsErr = slices.Clone(keys), report, ""
+	m.portsOpen, m.servicesKept, m.portsReport, m.portsErr = slices.Clone(keys), slices.Clone(services), report, ""
 }
 
 // runningConfig is what Caddy runs now, nil when it can't be read.
@@ -120,8 +123,13 @@ func (m *Manager) openFor(ctx context.Context, config []byte) {
 	runningConfig := m.runningConfig(ctx)
 	want, _ := lb.ConfigPorts(config)
 	running, _ := lb.ConfigPorts(runningConfig)
+	wantServices, _ := lb.ConfigServicePorts(config)
+	runningServices, _ := lb.ConfigServicePorts(runningConfig)
+	// A service's rules stay until no config listens on its port: rules
+	// first, then Caddy; Caddy first, then no rules
+	services := union(wantServices, runningServices)
 	if len(want) == 0 && len(running) == 0 {
-		m.setPorts(ctx, nil, nil)
+		m.setPorts(ctx, nil, nil, services)
 		return
 	}
 	wantPrivate, _ := lb.ConfigPrivatePorts(config)
@@ -137,7 +145,7 @@ func (m *Manager) openFor(ctx context.Context, config []byte) {
 			private = append(private, k)
 		}
 	}
-	m.setPorts(ctx, keys, private)
+	m.setPorts(ctx, keys, private, services)
 }
 
 // settlePorts leaves open only the ports of what Caddy runs now.
@@ -151,7 +159,8 @@ func (m *Manager) settlePorts(ctx context.Context) {
 	}
 	ports, _ := lb.ConfigPorts(config)
 	private, _ := lb.ConfigPrivatePorts(config)
-	m.setPorts(ctx, ports, private)
+	services, _ := lb.ConfigServicePorts(config)
+	m.setPorts(ctx, ports, private, services)
 }
 
 // detectTaken finds which of the routes' ports something else holds: bound
@@ -256,7 +265,9 @@ func (m *Manager) portStatuses(ctx context.Context, routes []lb.Route, running [
 	var keys []string
 	private := map[string]bool{}
 	for _, r := range routes {
-		if r.Enabled && (r.Kind == lb.KindTCP || r.Kind == lb.KindUDP) && !(r.Kind == lb.KindTCP && r.ListenPort == 443) {
+		// Not a private service's: the agent's rules let clients in, not
+		// the firewall
+		if r.Enabled && (r.Kind == lb.KindTCP || r.Kind == lb.KindUDP) && !(r.Kind == lb.KindTCP && r.ListenPort == 443) && r.Options.Service == "" {
 			keys = append(keys, lb.PortKey(r.Kind, r.ListenPort))
 			private[lb.PortKey(r.Kind, r.ListenPort)] = r.Options.Private
 		}

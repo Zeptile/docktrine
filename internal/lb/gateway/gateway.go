@@ -199,10 +199,12 @@ type Manager struct {
 	firewall Firewall
 	// The ports last opened (portsKnown once asked), what the agent said,
 	// and why opening them failed
-	portsKnown  bool
-	portsOpen   []string
-	portsReport *wgnet.PortsReport
-	portsErr    string
+	portsKnown bool
+	portsOpen  []string
+	// Private services' ports, whose rules the agent keeps
+	servicesKept []string
+	portsReport  *wgnet.PortsReport
+	portsErr     string
 	// Ports something else holds, and what (addresses); inUse are those
 	// Caddy itself couldn't bind
 	taken map[string]string
@@ -640,7 +642,7 @@ func (m *Manager) stop(ctx context.Context) error {
 		logger.Info("Load balancer: turned off, " + m.opts.Container + " stopped")
 	}
 	// Nothing listens on the routes' ports any more
-	m.setPorts(ctx, nil, nil)
+	m.setPorts(ctx, nil, nil, nil)
 	m.taken, m.inUse = nil, nil
 	m.lastErr = ""
 	m.syncedAt = time.Time{}
