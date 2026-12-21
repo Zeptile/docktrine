@@ -2,27 +2,38 @@
   // The Firewall page's Vulnerable images: each environment one sees with
   // its counts, and the findings to fix now across them.
   import { onMount } from "svelte";
-  import { api, type FindingsOverview } from "$lib/api";
+  import { api, ApiError, type FindingsOverview } from "$lib/api";
+  import Alert from "../ui/Alert.svelte";
+  import Loading from "../ui/Loading.svelte";
+  import ScannerPanel from "./ScannerPanel.svelte";
   import FindingsTable from "./FindingsTable.svelte";
   import { feedsLine } from "./util";
 
   let data = $state<FindingsOverview | null>(null);
-  onMount(async () => {
+  let error = $state<string | null>(null);
+  async function load() {
     try {
       data = await api.firewall.findings({ alerting: true, limit: 50 });
-    } catch {
-      data = null;
+      error = null;
+    } catch (e) {
+      error = e instanceof ApiError ? e.message : "Couldn't load the findings";
     }
-  });
+  }
+  onMount(load);
 </script>
 
-{#if data?.scanning}
+{#if !data}
+  {#if error}<Alert>{error}</Alert>{:else}<Loading label="Loading findings" />{/if}
+{:else if !data.scanning}
+  <p class="text-sm text-muted-foreground">Image scanning is off on this install (DOCKTRINE_IMAGE_SCANNING, or no built-in registry), so there are no findings.</p>
+{:else}
   <section class="mb-8" aria-labelledby="fw-findings-title">
     <h2 class="section-title mb-1" id="fw-findings-title">Vulnerable images</h2>
     <p class="text-sm text-muted-foreground mb-3">
       CVEs in the images environments run, from the scans of Docktrine's registry. A virtual patch blocks some exploits at the edge;
       the fix is an updated image.
     </p>
+    {#if data.scanner}<ScannerPanel scanner={data.scanner} onchange={load} />{/if}
     {#if !data.environments.length}
       <p class="text-sm text-muted-foreground">No environment's images are read yet.</p>
     {:else}

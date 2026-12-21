@@ -8,6 +8,7 @@
   import Loading from "../ui/Loading.svelte";
   import FindingsTable from "./FindingsTable.svelte";
   import HoldPanel from "./HoldPanel.svelte";
+  import ScannerPanel from "./ScannerPanel.svelte";
   import { countsLine, feedsLine } from "./util";
 
   let { app, env, server }: { app: string; env: string; server?: string } = $props();
@@ -54,6 +55,7 @@
 
   <section class="mb-8" aria-labelledby="vuln-images-title">
     <h2 class="section-title mb-3" id="vuln-images-title">Images</h2>
+    {#if data.scanner}<ScannerPanel scanner={data.scanner} onchange={load} />{/if}
     {#if !data.images.length}
       <p class="text-sm text-muted-foreground">Not read yet: Docktrine reads which images an environment runs a few minutes after a deploy.</p>
     {:else}

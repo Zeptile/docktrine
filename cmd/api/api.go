@@ -240,6 +240,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	firewall.Get("/candidates", viewRoutes, handler.ListWAFCandidates)
 	// Each environment's CVE findings, those of the environments one sees
 	firewall.Get("/findings", handler.ListFindings)
+	firewall.Post("/scan", act("firewall.scan", ""), manageRoutes, handler.ScanImages)
 	firewall.Post("/candidates/skips", act("firewall.candidate.skip", ""), manageRoutes, handler.SkipWAFCandidate)
 	firewall.Delete("/candidates/skips/:cve", act("firewall.candidate.unskip", ""), manageRoutes, handler.UnskipWAFCandidate)
 	firewall.Get("/patch-set", handler.GetPatchSet)

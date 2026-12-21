@@ -98,6 +98,12 @@ The database is about 150 MB to download each day (from `mirror.gcr.io`) and
 archives add Trivy's Java database (1.5 GB, fetched the first time one is
 scanned). Trivy's own image is 260 MB. An install that can't reach the
 mirror still builds SBOMs, and matches them once a database arrives.
+
+What fails, on a full disk for example, is tried again after 3 hours. The
+Firewall page's **Vulnerable images** tab says what failed and when it's
+tried again; **Scan now** there (or `docktrine waf scan`, both with
+`routes.manage`) doesn't wait.
+
 `DOCKTRINE_IMAGE_SCANNING=off` turns scanning off. What each environment
 runs and what was found in it: [Vulnerable images](firewall.md#vulnerable-images).
 

@@ -1,4 +1,4 @@
-import type { FindingCounts, FindingsHead } from "../../api";
+import type { FindingCounts, FindingsHead, ScannerStatus } from "../../api";
 
 export const sevClass: Record<string, string> = {
   CRITICAL: "text-destructive",
@@ -30,4 +30,16 @@ export function feedsLine(h: FindingsHead): string {
   let s = `Exploitation data from CISA KEV ${f.kev_version ?? ""} and EPSS of ${(f.epss_date ?? "").slice(0, 10)}.`;
   if (f.error) s += ` The last fetch failed: ${f.error}.`;
   return s;
+}
+
+// The scanner's state in a few words, and how it's doing
+export function scannerLine(s: ScannerStatus): { text: string; tone: "ok" | "run" | "bad" | "idle" } {
+  const n = (k: number) => `${k} image${k === 1 ? "" : "s"}`;
+  if (s.running) return { text: s.db_updated_at ? `Scanning: ${s.scanned} of ${n(s.images)} done` : "Fetching the vulnerability database", tone: "run" };
+  if (s.db_error && !s.db_updated_at) return { text: "Nothing is scanned: the vulnerability database couldn't be fetched", tone: "bad" };
+  if (s.db_error) return { text: "The vulnerability database couldn't be updated, so scans use an older one", tone: "bad" };
+  if (s.failed) return { text: `${n(s.failed)} couldn't be scanned`, tone: "bad" };
+  if (!s.images) return { text: "No images in the registry yet", tone: "idle" };
+  if (s.scanned < s.images) return { text: `${s.scanned} of ${n(s.images)} scanned`, tone: "idle" };
+  return { text: s.images === 1 ? "The registry's image is scanned" : `All ${n(s.images)} in the registry are scanned`, tone: "ok" };
 }

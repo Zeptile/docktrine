@@ -990,6 +990,7 @@ show_plan() {
 		fi
 		printf '  • pull %s\n' "$TARGET_IMAGE"
 		printf '  • stop Docktrine briefly and back up data/ and .env to %s/backups\n' "$INSTALL_DIR"
+		printf '    (the last %s are kept, fewer when the disk is short)\n' "$KEEP_BACKUPS"
 		if [ -n "${RESTORE:-}" ]; then
 			printf '  • restore data/ from %s\n' "$RESTORE"
 		fi
@@ -1671,6 +1672,57 @@ keep() {
 	ok "Docktrine ${CURRENT_VERSION:-($CURRENT_IMAGE)} is running"
 }
 
+# How many backups of data/ upgrades leave, the new one included
+KEEP_BACKUPS=3
+
+# human KB: as people read it
+human() { awk -v k="$1" 'BEGIN { if (k >= 1048576) printf "%.1f GB", k / 1048576; else printf "%d MB", (k + 1023) / 1024 }'; }
+
+# free_kb DIR: what's free there
+free_kb() { df -Pk "$1" | awk 'NR == 2 { print $4 }'; }
+
+# spare_backups: the upgrade backups that may go, oldest first. Never the
+# newest, the one being restored, or the one a migration goes back to.
+spare_backups() {
+	local f held=""
+	[ -z "$MDIR" ] || held="$(mget backup)"
+	{ ls -1t "$INSTALL_DIR/backups/"data-*.tar.gz 2>/dev/null || true; } | tail -n +2 | tac | while IFS= read -r f; do
+		[ "$f" = "${RESTORE:-}" ] || [ "$f" = "$held" ] || printf '%s\n' "$f"
+	done
+}
+
+# room_for_backup: before Docktrine stops, removes old upgrade backups:
+# those past KEEP_BACKUPS, and more of them when the disk needs it. Without
+# enough room even so, removes none and dies.
+room_for_backup() {
+	local need free sum=0 count f size
+	# data/ hardly compresses: the registry's layers already are. Restoring
+	# puts another copy beside it first. And some room for what's running.
+	need="$({ du -skc "$INSTALL_DIR/data" "$INSTALL_DIR/.env" 2>>"$LOG_FILE" || true; } | awk 'END { print $1 }')"
+	[ -z "${RESTORE:-}" ] || need=$((need * 2))
+	need=$((need + 204800))
+	free="$(free_kb "$INSTALL_DIR/backups")"
+	while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		sum=$((sum + $(du -k "$f" | awk '{ print $1 }')))
+	done <<<"$(spare_backups)"
+	if [ $((free + sum)) -lt "$need" ]; then
+		die "Not enough disk space to back up $INSTALL_DIR/data, so Docktrine wasn't upgraded." \
+			"It needs $(human "$need") and $(human "$free") is free. Nothing was changed." \
+			"Often the most to win: docker image prune -a (removes images nothing runs)."
+	fi
+	count="$({ ls -1 "$INSTALL_DIR/backups/"data-*.tar.gz 2>/dev/null || true; } | wc -l)"
+	while IFS= read -r f; do
+		[ -n "$f" ] || continue
+		[ "$count" -ge "$KEEP_BACKUPS" ] || [ "$free" -lt "$need" ] || break
+		size="$(du -k "$f" | awk '{ print $1 }')"
+		rm -f "$f"
+		info "Removed an old upgrade backup, $(basename "$f") ($(human "$size"))"
+		count=$((count - 1))
+		free=$((free + size))
+	done <<<"$(spare_backups)"
+}
+
 upgrade() {
 	[ -f "$INSTALL_DIR/docker-compose.yml" ] || write_files
 	# Pull first: if that fails, nothing has changed
@@ -1681,6 +1733,7 @@ upgrade() {
 	BACKUP="$INSTALL_DIR/backups/data-$old-$(date +%Y%m%d-%H%M%S).tar.gz"
 	mkdir -p "$INSTALL_DIR/backups"
 	chmod 700 "$INSTALL_DIR/backups"
+	room_for_backup
 
 	# Stopped, so the SQLite database is copied in a consistent state
 	run_logged "Stopping Docktrine for the backup" compose stop ||

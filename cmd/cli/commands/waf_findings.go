@@ -81,6 +81,55 @@ type findingsHead struct {
 		FetchedAt  *time.Time `json:"fetched_at"`
 		Error      string     `json:"error"`
 	} `json:"feeds"`
+	Scanner *scannerView `json:"scanner"`
+}
+
+type scannerView struct {
+	Running     bool       `json:"running"`
+	DBUpdatedAt *time.Time `json:"db_updated_at"`
+	DBError     string     `json:"db_error"`
+	Images      int        `json:"images"`
+	Scanned     int        `json:"scanned"`
+	Failed      int        `json:"failed"`
+	RetryAt     *time.Time `json:"retry_at"`
+}
+
+// describeScanner is what's wrong with the scanner, "" when nothing is.
+func describeScanner(s *scannerView) string {
+	if s == nil {
+		return ""
+	}
+	var out string
+	switch {
+	case s.DBError != "":
+		out = "Trivy's vulnerability database couldn't be updated: " + s.DBError
+	case s.Failed > 0:
+		out = fmt.Sprintf("The last scan of %d of %d images failed", s.Failed, s.Images)
+	default:
+		return ""
+	}
+	if s.Running {
+		return out + ". Trying again now."
+	}
+	if s.RetryAt != nil {
+		out += ". Tried again at " + s.RetryAt.Local().Format("15:04") + ", or now with: docktrine waf scan"
+	}
+	return out
+}
+
+func wafScanCmd() *cobra.Command {
+	return &cobra.Command{Use: "scan", Short: "Scan the registry's images now", Args: cobra.NoArgs,
+		Long: `Updates Trivy's vulnerability database and scans the images in Docktrine's
+registry that aren't scanned yet or failed, without the wait after a
+failure. It runs in the background; docktrine waf findings shows the results.`,
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var s scannerView
+			if err := apiJSON("POST", "/firewall/scan", nil, &s); err != nil {
+				return err
+			}
+			fmt.Printf("Scanning: %d of %d images scanned so far. See docktrine waf findings.\n", s.Scanned, s.Images)
+			return nil
+		}}
 }
 
 func wafFindingsRun(cmd *cobra.Command, args []string) error {
@@ -132,6 +181,9 @@ func wafFindingsRun(cmd *cobra.Command, args []string) error {
 	if !r.Scanning {
 		fmt.Println("Image scanning is off on this install (DOCKTRINE_IMAGE_SCANNING=off, or no built-in registry).")
 		return nil
+	}
+	if s := describeScanner(r.Scanner); s != "" {
+		fmt.Println(s)
 	}
 	switch f := r.Feeds; {
 	case f == nil || f.FetchedAt == nil:

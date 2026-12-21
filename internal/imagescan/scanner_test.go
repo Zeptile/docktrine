@@ -345,3 +345,57 @@ func TestDockerTrivy(t *testing.T) {
 	}
 	t.Logf("%s: %+v", scan.OS, findings)
 }
+
+func TestScanNow(t *testing.T) {
+	db, store := newRegistry(t)
+	trivy := &fakeTrivy{t: t, dbAt: time.Date(2026, 12, 19, 1, 0, 0, 0, time.UTC),
+		dbFail: fmt.Errorf("no space left on device"), sbomErr: fmt.Errorf("no space left on device")}
+	s := New(db, store, OptionsFromEnv(), trivy)
+	now := time.Date(2026, 12, 19, 12, 0, 0, 0, time.UTC)
+	s.now = func() time.Time { return now }
+	status := func() *Status {
+		t.Helper()
+		st, err := s.Status()
+		if err != nil {
+			t.Fatal(err)
+		}
+		return st
+	}
+	if st := status(); st.Running || st.Images != 0 || st.DBAttemptedAt != nil || st.RetryAt != nil {
+		t.Errorf("before anything: %+v", st)
+	}
+	pushImage(t, store, "shop/web", "1", "linux/amd64", layerTar(t, map[string]string{"a": "b"}))
+
+	// A full disk: nothing works, and the status says so
+	s.Pass(context.Background())
+	st := status()
+	if st.DBUpdatedAt != nil || st.DBError != "no space left on device" || st.Images != 1 || st.Scanned != 0 || st.Failed != 1 ||
+		st.RetryAt == nil || !st.RetryAt.Equal(now.Add(3*time.Hour)) {
+		t.Errorf("after a failure: %+v", st)
+	}
+
+	// Space again: a pass still waits, unless it's asked for
+	trivy.dbFail, trivy.sbomErr, trivy.calls = nil, nil, nil
+	now = now.Add(time.Minute)
+	s.Pass(context.Background())
+	if len(trivy.calls) != 0 {
+		t.Fatalf("a pass within the wait ran %v", trivy.calls)
+	}
+	s.ScanNow()
+	if !status().Running {
+		t.Error("asked for, but not running")
+	}
+	s.Pass(context.Background())
+	if got := strings.Join(trivy.calls, ","); got != "db,sbom,scan" {
+		t.Fatalf("asked for: %s", got)
+	}
+	if st := status(); st.Running || st.DBError != "" || st.DBUpdatedAt == nil || st.Scanned != 1 || st.Failed != 0 || st.RetryAt != nil {
+		t.Errorf("after ScanNow: %+v", st)
+	}
+	// Asked once, not for good
+	trivy.calls = nil
+	s.Pass(context.Background())
+	if len(trivy.calls) != 0 {
+		t.Errorf("the pass after ran %v", trivy.calls)
+	}
+}
