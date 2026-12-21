@@ -61,9 +61,14 @@ as it exists, and the name `<environment>.<app>.internal`. Dotted, because
 
 - Nodes take addresses from the bottom of the range, services and devices
   from the top down. The same table remembers released ones.
-- The gateway holds the service addresses on `wg0`. The load balancer
-  listens there, so each service has its natural port, replicas and
-  failover work, and the gateway's app ports aren't involved.
+- No interface holds a service's address. The gateway's agent redirects it
+  (NAT) to a port of the service's own, 20000 to 24999, that the load
+  balancer listens on. Each service has its natural port, even one
+  something else on the gateway uses; replicas and failover work, and the
+  gateway's app ports aren't involved.
+- The load balancer doesn't bind the addresses: after a reboot, before
+  `wg0` is up, it would refuse its whole config, public sites included
+  ([results](#what-the-test-bed-showed)).
 - Containers get the names of what they use as host entries
   (`ExtraHosts`). The address never changes, so nothing needs updating.
 - Devices resolve them through the [network's DNS](#names-on-devices).
@@ -75,30 +80,55 @@ gateway can't tell two apps on one node apart. Two layers:
 
 1. **On the consumer's node**, the agent matches the bridge a packet comes
    from (`-i <bridge>`: a container can't fake that) with the service's
-   address and port. Only the bridges of allowed environments pass; every
-   other forwarded packet to a service address is dropped.
+   address and port. Only the bridges of allowed environments pass. Every
+   other packet a container sends to the network's range is dropped, except
+   to the gateway's own address (private routes): a service made later is
+   closed on a node that hasn't heard of it.
 2. **On the gateway**, the agent lets a service's port in only from nodes
    running an allowed consumer, and from allowed devices. WireGuard ties
-   each source address to a key.
+   each source address to a key. Containers on the gateway itself are
+   matched by bridge, in `INPUT`.
+3. **Around the back**: the port a service publishes on its node's private
+   address is open to the gateway alone. The provider's node refuses its
+   own containers there, and the gateway refuses its containers, which
+   leave with the gateway's address and would pass for the load balancer.
+
+The [exact rules](#the-rules) are below.
 
 This needs a network per environment, instead of the one all apps on a
 node share: `docktrine-<app>-<environment>`, made by Docktrine from a pool
 of small subnets (Docker's default pool runs out at about 30 networks). The
 node's ingress joins each one, to route its hostnames.
 
-Revoking a link also cuts its open connections (conntrack). A node that's
-offline keeps its last rules; the gateway's side applies at once.
+- **Subnets** are /26 (61 containers) from `10.89.0.0/16`. Docker refuses
+  one that overlaps another of its networks, but makes one over a route of
+  the host's without a word: Docktrine checks the node's routes and skips
+  what's taken.
+- **A container on two networks** leaves by one of them, by default the
+  first by name: `docktrine`, the shared one, where no rule can tell it
+  apart. Its own network needs a higher `GwPriority` (Docker 28 or later;
+  an older node can't be a consumer with isolation off).
+
+Revoking a link also cuts its open connections: the rules come before any
+that accepts established connections, so no conntrack tool is needed. A
+node that's offline keeps its last rules; the gateway's side applies at
+once.
 
 **On the same node**, the agent sends a service's address straight to the
 container instead of through the gateway: no detour, and it keeps working
-with the gateway down.
+with the gateway down. The rule names the container's address, so it
+follows deploys and restarts.
 
 **Not covered:** containers with the host's network, or deployed with host
-access. They count as the node itself, which may not open services.
+access. They count as the node itself, which may not open services. And
+while isolation is off, apps on the provider's own node: they share the
+network `docktrine` with it and reach its container directly, where no rule
+applies.
 
 ### Turning isolation on
 
-Private services enforce their rules from the first day. Closing what apps
+Private services enforce their rules from the first day, except between
+apps that share a node's `docktrine` network. Closing that, and what apps
 could already do is a switch per node, off on upgrade and on for nodes
 added later:
 
@@ -175,7 +205,7 @@ They keep their public name and certificate:
 ## Storage
 
 - `private_services`: environment, address, and its ports with their node
-  port.
+  port and their port on the gateway.
 - `app_links`: consumer, provider, whether the file allows it, and the live
   grant or revocation with who and when.
 - `network_devices`: member, owner, name, expiry, temporary or not.
@@ -191,14 +221,81 @@ They keep their public name and certificate:
 - Handing a consumer its connection string: that's
   [managed databases](managed-databases.md).
 
-## To verify first
+## What the test bed showed
 
-Step 1 of the build settles these, and changes this page if one fails:
+Step 1 of the build, on 2026-12-21: a gateway and two nodes as
+`docker:dind` (Docker 29.10.2, iptables-nft), WireGuard and the rules set by
+hand, with [`lb/bench/private-network.sh`](../../lb/bench/private-network.sh).
+Its full run makes 254 checks, of what must pass and what must be refused;
+all hold.
 
-1. Two services on 5432 at two addresses, plus a public route on 5432, in
-   one Caddy config; the same for UDP, which can't match its local address.
-2. Caddy starting before `wg0` has its addresses, after a reboot.
-3. Bridge rules in `DOCKER-USER` with Docker 29 on ufw, firewalld and no
-   firewall; and that a container can't get around them through its node's
-   published ports.
-4. A subnet pool that doesn't clash, and the ingress on 60 networks.
+| Question | Result |
+| --- | --- |
+| Two services and a public route on one port, each binding its address | Works, tcp and udp: the most specific listener wins |
+| The same after a reboot, before `wg0` has the addresses | **Fails.** Caddy refuses the whole config (`cannot assign requested address`) and restarts in a loop: public sites are down until the agent is up |
+| The same with the port published by a container on the gateway | **Fails.** Caddy can't bind it, and Docker's DNAT, which matches any local address, sends the service's clients to that container |
+| NAT to a port each, nothing on `wg0` | Works for all of these. After a reboot the sites are up at once, the services when the agent has put its rules back |
+| Bridge rules in `DOCKER-USER`: no firewall, ufw, firewalld | The same rules work on all three, with nothing opened in ufw or firewalld, and survive `ufw reload`, `firewall-cmd --reload` and a restart of dockerd |
+| Docker's nftables backend (opt-in in 29) | There's no `DOCKER-USER`. The same chain works when jumped to from `FORWARD` |
+| Getting around them through published ports | Possible without the third layer above, from the provider's node and from the gateway; refused with it |
+| Revoking with a connection open | Cut at once, by either side alone |
+| Docker's default pool | Ends at 30 networks |
+| An ingress on 60 networks | 50 ms to join each, and a kept-alive connection through it never broke. Restarted, all 60 apps answer in 6 s; made again with its networks from the start, in 3 s. 23 MiB, 464 iptables rules on the node |
+
+Binding with `net.ipv4.ip_nonlocal_bind=1` also gets the sites through a
+reboot, but it's a setting for the whole host that is itself gone until the
+agent runs, and doesn't help with ports in use.
+
+One-byte round trips on an open connection, all machines on one Apple M1
+Max, so the network between them costs nothing:
+
+| Path | p50 | p99 | New connection, p50 |
+| --- | --- | --- | --- |
+| Container to container, one bridge | 8 µs | 18 µs | 0.16 ms |
+| Service on the same node, straight to the container | 11 µs | 20 µs | 0.09 ms |
+| Service on the same node, through the gateway | 0.43 ms | 2.4 ms | 1.0 ms |
+| Service on another node | 0.48 ms | 2.6 ms | 1.0 ms |
+| A private route today | 0.53 ms | 2.7 ms | 1.0 ms |
+
+The gateway costs about half a millisecond, plus two real network round
+trips (consumer to gateway, gateway to provider).
+
+### The rules
+
+For `shop-db` at `10.88.255.254:5432` with the gateway port 20001, its
+provider's node `10.88.0.17` publishing 15432, and the consumer `shop` on
+the node `10.88.0.16`. udp is the same. Chain names are the agent's to
+choose; every jump goes first in its parent.
+
+```sh
+# The gateway
+iptables -t nat -A PREROUTING -d 10.88.0.0/16 -j SVC-NAT       # before Docker's
+iptables -t nat -A SVC-NAT -d 10.88.255.254 -p tcp --dport 5432 -j REDIRECT --to-ports 20001
+iptables -A INPUT -p tcp --dport 20000:24999 -j SVC-IN
+iptables -A SVC-IN -i wg0 -s 10.88.0.16 -p tcp --dport 20001 -m conntrack --ctstate DNAT -j ACCEPT
+iptables -A SVC-IN -i <shop's bridge> -p tcp --dport 20001 -m conntrack --ctstate DNAT -j ACCEPT
+iptables -A SVC-IN -j DROP                                     # also from the internet
+iptables -A DOCKER-USER ! -i wg0 -d 10.88.0.17 -p tcp --dport 15432 -j DROP
+
+# The consumer's node
+iptables -A DOCKER-USER ! -i wg0 -d 10.88.0.0/16 -j SVC-FWD
+iptables -A SVC-FWD -i <shop's bridge> -d 10.88.255.254 -p tcp --dport 5432 -j RETURN
+iptables -A SVC-FWD -d 10.88.0.1 -j RETURN                     # private routes
+iptables -A SVC-FWD -j DROP
+
+# The provider's node, in DOCKER-USER and in INPUT (docker-proxy)
+iptables -A DOCKER-USER -p tcp -m conntrack --ctdir ORIGINAL --ctorigdst 10.88.0.17 --ctorigdstport 15432 -j SVC-PUB
+iptables -A SVC-PUB -i wg0 -s 10.88.0.1 -j RETURN
+iptables -A SVC-PUB -j DROP
+
+# Both on one node
+iptables -t nat -A PREROUTING -d 10.88.0.0/16 -j SVC-NAT
+iptables -t nat -A SVC-NAT -i <shop's bridge> -d 10.88.255.254 -p tcp --dport 5432 -j DNAT --to <container>:5432
+iptables -A DOCKER-USER ! -i wg0 -m conntrack --ctdir ORIGINAL --ctorigdst 10.88.255.254 -j SVC-FWD
+iptables -A SVC-FWD -i <shop's bridge> -o <provider's bridge> -p tcp -m conntrack --ctorigdst 10.88.255.254 --ctorigdstport 5432 -j ACCEPT
+```
+
+`REDIRECT`, not `DNAT` to `10.88.0.1`: with that, udp from containers on
+the gateway gets no answer, since the reply leaves from their bridge's
+address. On one node `RETURN` works as well as `ACCEPT` as long as Docker
+publishes the port, which a service's is.

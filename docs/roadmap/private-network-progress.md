@@ -26,9 +26,9 @@ Change one only with the reason in the notes.
 - **Phased:** private services enforce rules from day one. Isolation of
   what apps already do is a switch per node, off on upgrade, on for new
   nodes, with a report first.
-- **An address per service** on the gateway's `wg0`, served by the load
-  balancer, named `<environment>.<app>.internal`. No sidecars, no gateway
-  app ports.
+- **An address per service,** redirected by the gateway's firewall to the
+  load balancer, named `<environment>.<app>.internal`. No sidecars, no
+  gateway app ports. (Changed in step 1: it was an address on `wg0`.)
 - **Rules live in the agent's firewall:** by bridge on the consumer's node,
   by member on the gateway. A change of access never reloads Caddy.
 - **Devices use the standard WireGuard apps;** `docktrine connect` is the
@@ -64,15 +64,38 @@ Change one only with the reason in the notes.
 
 ## Foundations
 
-- [ ] **1. Prove the design.** On the test bed, by hand, the four points of "To verify first": Caddy on several service addresses for TCP and UDP, also after a reboot; bridge rules on Docker 29 with ufw, firewalld and neither; the subnet pool and an ingress on 60 networks. Records the results, exact rules and latency in the design doc and corrects it. Scripts only, no product code.
+- [x] **1. Prove the design.** On the test bed, by hand, the four points of "To verify first": Caddy on several service addresses for TCP and UDP, also after a reboot; bridge rules on Docker 29 with ufw, firewalld and neither; the subnet pool and an ingress on 60 networks. Records the results, exact rules and latency in the design doc and corrects it. Scripts only, no product code.
+  - Results, latency and exact rules: "What the test bed showed" in the
+    design. `lb/bench/private-network.sh all` reruns it (11 minutes);
+    `up ufw`, then any function by name (`ask n1 shop tcp ADDR PORT`), to
+    try things. It uses no Docktrine.
+  - **Changed:** service addresses aren't on `wg0`, they're redirected to a
+    load balancer port each (20000-24999). Bound, one missing address at
+    boot made Caddy refuse everything, public sites too.
+  - **Step 3** stores that port per service port. **Step 4:** `Chain` only
+    does the filter table, one jump each: it needs `nat`, and one chain
+    jumped to from `DOCKER-USER` and `INPUT`. New rules go before the
+    `ESTABLISHED` ones, or revoking doesn't cut. With no `DOCKER-USER`
+    (Docker's nftables backend) the agent only warns: jump from `FORWARD`.
+  - **Steps 4, 6:** containers on the gateway pass for the load balancer at
+    a provider's node port, unless the gateway drops them itself.
+  - **Step 5:** set `GwPriority` on the environment's network when creating
+    the container, or it leaves by `docktrine` and no bridge rule matches.
+    Docker doesn't check subnets against the host's routes; we must, also
+    on nodes with no agent.
+  - **Step 6:** `ConfigPorts` would open the 20000s to the internet in ufw
+    and firewalld; leave them out. **Step 10:** until isolation is on, apps
+    on the provider's node reach it over `docktrine`, whatever the rules.
+  - firewalld in tests: Alpine's has no iptables paths, so dockerd won't
+    start with it; the script's image patches that.
 - [ ] **2. `private:` and `uses:` in the manifest.** Parsing, validation (ports, names, duplicates, an app using itself, not on previews' `private:`), previews inheriting `uses`, and the resolved spec. A deploy refuses them with "not available yet" until steps 6 and 7 build them. Unit tests, with a clear error for each mistake.
 - [ ] **3. Addresses, services and links in the database.** The tables of the design's "Storage" for services and links, addresses given out from the top of the range, and the pure function that turns both files, grants and revocations into allowed, pending or revoked links. Tests cover wildcards, previews, small ranges, and a destroyed provider or consumer.
-- [ ] **4. The agent's service rules.** `internal/wgnet` and the agent learn extra addresses on the gateway's `wg0`, "this bridge may open this service" on nodes, "this member may open this service" on the gateway, and cutting a revoked link's connections. Golden configs, unchanged when unused; smoke test with allowed and refused traffic.
+- [ ] **4. The agent's service rules.** `internal/wgnet` and the agent learn to redirect a service's address to its port on the gateway, "this bridge may open this service" on nodes, "this member may open this service" on the gateway, and cutting a revoked link's connections. Golden configs, unchanged when unused; smoke test with allowed and refused traffic.
 
 ## Private services and app rules
 
 - [ ] **5. A network per environment.** Image and compose apps get `docktrine-<app>-<env>` from the subnet pool beside the shared network; the ingress joins it and rejoins when reinstalled; destroy cleans it up. Zero-downtime deploys, replicas, previews and adopted apps still work, tested on a node with an app deployed before the change.
-- [ ] **6. Private services on the load balancer.** A deploy with `private:` publishes the port on the node's private address, keeps the environment's service address, and renders its private route there, with replicas and health checks. Two services on 5432 and a public 5432 work together; rollback and destroy undo it. Nobody is allowed in yet.
+- [ ] **6. Private services on the load balancer.** A deploy with `private:` publishes the port on the node's private address, keeps the environment's service address, and renders its private route on its own gateway port, with replicas and health checks. Two services on 5432 and a public 5432 work together; rollback and destroy undo it. Nobody is allowed in yet.
 - [ ] **7. `uses:` end to end.** Deploys resolve links, add the names to every container of the consumer, and push rules to its nodes and the gateway; a pending link warns in the deploy log. Rules follow scaling, failover, redeploys and a node coming back. On the bed: an allowed app connects by name, and its neighbour on the same node is refused by name, address and node port. Documents both keys in `manifest.md`.
 - [ ] **8. Live grants.** Approve, revoke and lift a revocation through the API, `docktrine links` and MCP, with the provider's deploy permission and the audit log; links in `docktrine status`. Applies in seconds with no container restarted, and a revocation cuts open connections.
 - [ ] **9. Same-node traffic stays on the node.** The agent sends a service's address to the local container when there is one, falling back to the gateway for other replicas. Works with the gateway stopped, refuses the same apps, and survives redeploys. Before and after latency in the design doc.
