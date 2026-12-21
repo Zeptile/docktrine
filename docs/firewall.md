@@ -11,7 +11,7 @@ known CVEs.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-dark.png">
-  <img src="assets/screenshots/firewall-light.png" alt="The Firewall page: the default mode, each route with its mode, settings and events of the last day, and the signed set of virtual patches the install fetched">
+  <img src="assets/screenshots/firewall-light.png" alt="The Firewall page: what it blocked in the last day, the default mode, and each route with its mode, settings and events of the last day">
 </picture>
 
 It runs on HTTP [routes](routes.md): apps', custom and imported ones. TCP
@@ -298,7 +298,7 @@ back. The playbook (it's in the Docktrine skill too):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-events-dark.png">
-  <img src="assets/screenshots/firewall-events-light.png" alt="Events on the Firewall page: a request a local patch and the official patch promoted from it would both block, and requests the Core Rule Set and a virtual patch blocked, each with what matched and a link to allow the rule">
+  <img src="assets/screenshots/firewall-events-light.png" alt="Events on the Firewall page: requests the Core Rule Set and a virtual patch blocked or would block, each with its rule, request, client and route">
 </picture>
 
 Docktrine reads what the firewall matched from the gateway every 10 seconds
@@ -388,7 +388,7 @@ MCP's `list_findings` is the same.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/vulnerabilities-dark.png">
-  <img src="assets/screenshots/vulnerabilities-light.png" alt="An environment's Vulnerabilities tab: its deploy hold on, the critical zlib CVE it would refuse with its fix and a link to accept the risk, and the scanned image's findings">
+  <img src="assets/screenshots/vulnerabilities-light.png" alt="An environment's Vulnerabilities tab: its deploy hold on, the critical and exploited CVEs it would refuse with their fixes and a link to accept each risk, and the scanned images' findings">
 </picture>
 
 ### Deploy holds

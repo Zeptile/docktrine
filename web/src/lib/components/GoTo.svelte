@@ -18,7 +18,7 @@
     href: string;
     label: string;
     hint: string;
-    // The section it's listed under, like the header's categories
+    // The section it's listed under, like the sidebar's groups
     group: string;
     icon?: NavItem["icon"];
     env?: AppSummary;
@@ -186,14 +186,14 @@
 </dialog>
 
 <style>
-  /* Sunk in, like the header's plate */
+  /* Sunk in, like the sidebar's Go to */
   .well {
     background: rgb(0 0 0 / 0.28);
     box-shadow:
       inset 0 1px 3px rgb(0 0 0 / 0.5),
       0 1px 0 rgb(255 255 255 / 0.06);
   }
-  /* The header's engraved captions, ruled out to the edges */
+  /* Engraved captions, ruled out to the edges */
   .cap {
     display: flex;
     align-items: center;
@@ -225,7 +225,7 @@
   .row :global(.ic) {
     color: rgb(var(--iron-muted));
   }
-  /* The chosen one pressed in, its icon in brass, as in the header */
+  /* The chosen one pressed in, its icon in brass */
   .row.on {
     color: rgb(var(--iron-foreground));
     background: rgb(0 0 0 / 0.16);

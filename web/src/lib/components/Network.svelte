@@ -180,7 +180,7 @@
       <h2 id="members" class="section-title">Members</h2>
       <span class="text-[13px] text-muted-foreground">{view.members.length} on the network</span>
     </div>
-    <div class="riveted overflow-x-auto">
+    <div class="riveted relative overflow-x-auto">
       <table class="w-full text-sm" data-testid="members">
         <thead>
           <tr class="text-left text-[12px] uppercase tracking-[0.1em] text-muted-foreground">
