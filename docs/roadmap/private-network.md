@@ -46,6 +46,9 @@ environments:
 - **`allow` entries** are `app/environment`; `shop/preview` covers every
   preview of `shop`, and `shop/*` all its environments. They are read from
   the last successful deploy of the provider.
+- **`uses` entries** name one environment each, not a preview, since
+  previews can't have `private:`. An app may use another of its own
+  environments (`shop/preview` using `shop/staging`), but not the same one.
 - **Live grants.** Someone who may deploy the provider can approve or
   revoke a link from the UI, CLI or MCP, with no deploy. A grant is kept
   apart from the file and shown as such. A revocation wins over `allow`

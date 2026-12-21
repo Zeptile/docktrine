@@ -88,7 +88,23 @@ Change one only with the reason in the notes.
     on the provider's node reach it over `docktrine`, whatever the rules.
   - firewalld in tests: Alpine's has no iptables paths, so dockerd won't
     start with it; the script's image patches that.
-- [ ] **2. `private:` and `uses:` in the manifest.** Parsing, validation (ports, names, duplicates, an app using itself, not on previews' `private:`), previews inheriting `uses`, and the resolved spec. A deploy refuses them with "not available yet" until steps 6 and 7 build them. Unit tests, with a clear error for each mistake.
+- [x] **2. `private:` and `uses:` in the manifest.** Parsing, validation (ports, names, duplicates, an app using itself, not on previews' `private:`), previews inheriting `uses`, and the resolved spec. A deploy refuses them with "not available yet" until steps 6 and 7 build them. Unit tests, with a clear error for each mistake.
+  - `internal/manifest/private.go`; the spec carries `Private` and `Uses` as
+    written. `ParseAppRef` splits `app/environment` (the environment may be
+    `*`), `ContainerPort()` and `Proto()` fill in the defaults.
+  - **Decided:** "itself" is the same environment, so `shop/preview` may use
+    `shop/staging`. An empty `allow` is fine: live grants can fill it.
+    `uses: [db/preview]` is refused. App and environment names over 63
+    characters are refused only with `private:`, or named in a link.
+  - **Step 3:** previews deploy as `preview-<branch>`, so `shop/preview` in
+    an `allow` has to match on the spec's `Preview`, not on the name.
+  - **Steps 6, 7:** each removes its half of `notAvailableYet` in
+    `internal/deploy/deployer.go`, and of `notyet_test.go`. The CLI builds
+    and pushes before the server refuses.
+  - **Step 6:** nothing checks yet that `service` is in the compose file.
+  - **Step 19:** `docs/manifest.md` doesn't mention either key yet.
+  - `docs/docs.go` was already stale, and image builds regenerate it; its
+    3,000-line refresh was left out.
 - [ ] **3. Addresses, services and links in the database.** The tables of the design's "Storage" for services and links, addresses given out from the top of the range, and the pure function that turns both files, grants and revocations into allowed, pending or revoked links. Tests cover wildcards, previews, small ranges, and a destroyed provider or consumer.
 - [ ] **4. The agent's service rules.** `internal/wgnet` and the agent learn to redirect a service's address to its port on the gateway, "this bridge may open this service" on nodes, "this member may open this service" on the gateway, and cutting a revoked link's connections. Golden configs, unchanged when unused; smoke test with allowed and refused traffic.
 
