@@ -109,6 +109,43 @@ func TestAddresses(t *testing.T) {
 	}
 }
 
+func TestTopAddress(t *testing.T) {
+	addr := netip.MustParseAddr
+	p, _ := ParseCIDR("192.168.50.0/27")
+	given, held := map[netip.Addr]time.Time{}, map[netip.Addr]bool{}
+	now := time.Now()
+	// Down from below the broadcast address, to the first node's
+	for i := 30; i >= 16; i-- {
+		a, err := TopAddress(p, given, held)
+		if err != nil || a != At(p, uint32(i)) {
+			t.Fatal(i, a, err)
+		}
+		given[a], held[a] = now.Add(-time.Duration(i)*time.Minute), true
+	}
+	if _, err := TopAddress(p, given, held); !errors.Is(err, ErrNoAddress) {
+		t.Fatal("full:", err)
+	}
+	// The one released the longest ago
+	delete(held, addr("192.168.50.20"))
+	delete(held, addr("192.168.50.25"))
+	if a, _ := TopAddress(p, given, held); a != addr("192.168.50.25") {
+		t.Error(a)
+	}
+}
+
+func TestServicePort(t *testing.T) {
+	taken := map[int]bool{FirstServicePort: true}
+	if p, err := ServicePort(taken); err != nil || p != FirstServicePort+1 {
+		t.Fatal(p, err)
+	}
+	for p := FirstServicePort; p <= LastServicePort; p++ {
+		taken[p] = true
+	}
+	if _, err := ServicePort(taken); !errors.Is(err, ErrNoServicePort) {
+		t.Fatal("none left:", err)
+	}
+}
+
 func TestHandshakeStatus(t *testing.T) {
 	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
 	ago := func(d time.Duration) *time.Time { t := now.Add(-d); return &t }

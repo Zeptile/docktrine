@@ -53,6 +53,14 @@ environments:
   revoke a link from the UI, CLI or MCP, with no deploy. A grant is kept
   apart from the file and shown as such. A revocation wins over `allow`
   until it's lifted. Every change is in the audit log.
+- **What a grant covers.** Like an `allow` entry, one environment,
+  `shop/preview` or `shop/*`, and every port of the provider; `allow` is by
+  port. Any revocation that covers a consumer also wins over a more precise
+  grant.
+- **When one side is destroyed.** Destroying the provider drops its grants
+  and revocations. Destroying the consumer drops its grants (`shop/preview`
+  and `shop/*` go with the app's last environment), but not its
+  revocations: deploying it again would undo them.
 - Private hostnames: `http: { private: true }` ([below](#private-hostnames)).
 
 ## Names and addresses
@@ -207,10 +215,12 @@ They keep their public name and certificate:
 
 ## Storage
 
-- `private_services`: environment, address, and its ports with their node
-  port and their port on the gateway.
-- `app_links`: consumer, provider, whether the file allows it, and the live
-  grant or revocation with who and when.
+- `private_services` and `private_service_ports`: an environment's address,
+  and each port with its port on the gateway. The node's port differs by
+  replica, so it's with the replica, as for public routes.
+- `app_links`: only the live grants and revocations: consumer, provider, who
+  and when. What the files say is read from the current deployments, so it
+  can't differ from what runs.
 - `network_devices`: member, owner, name, expiry, temporary or not.
 - `servers.isolated`: the switch.
 
