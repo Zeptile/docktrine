@@ -124,6 +124,8 @@ SERVICES = {"db": ("10.88.255.254", 15432), "other": ("10.88.255.253", 15433)}
 # "nat": a port of its own for each service, that the gateway's firewall
 # redirects the service's address and port to
 NAT_PORTS = {"db": 20001, "other": 20002}
+# "agent": the same, a port per protocol, as in internal/wgnet/testdata
+AGENT_PORTS = {"tcp-db": 20001, "udp-db": 20002, "tcp-other": 20004, "udp-other": 20005}
 
 
 def config(mode):
@@ -145,6 +147,9 @@ def config(mode):
             for name, (address, backend) in SERVICES.items():
                 if mode == "nat":
                     server(f"{proto}-{name}", f"{proto}/:{NAT_PORTS[name]}", [{"handle": proxy(proto, backend)}])
+                    continue
+                if mode == "agent":
+                    server(f"{proto}-{name}", f"{proto}/:{AGENT_PORTS[f'{proto}-{name}']}", [{"handle": proxy(proto, backend)}])
                     continue
                 server(f"{proto}-{name}", f"{proto}/{address}:{port}", [{"handle": proxy(proto, backend)}])
         server(f"{proto}-{port}", f"{proto}/:{port}", public)

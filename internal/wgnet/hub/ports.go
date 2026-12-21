@@ -197,7 +197,7 @@ func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgne
 		c.Ports = slices.Clone(m.ports)
 	}
 	docktrine := wgnet.Port{Protocol: "tcp", Port: deploy.DocktrineHostPort()}
-	if err := c.ServeToNodes(append(slices.Clone(m.ports), docktrine)); err != nil {
+	if err := c.ServeToNodes(append(slices.Clone(m.ports), docktrine), nil); err != nil {
 		return nil, err
 	}
 	return c, nil

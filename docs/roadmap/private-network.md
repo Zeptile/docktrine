@@ -131,7 +131,9 @@ with the gateway down. The rule names the container's address, so it
 follows deploys and restarts.
 
 **Not covered:** containers with the host's network, or deployed with host
-access. They count as the node itself, which may not open services. And
+access. They count as the node itself, which may not open services
+(refused in `OUTPUT`, since the gateway can't tell it from its
+containers), but may open its own containers' published ports. And
 while isolation is off, apps on the provider's own node: they share the
 network `docktrine` with it and reach its container directly, where no rule
 applies.
@@ -312,3 +314,22 @@ iptables -A SVC-FWD -i <shop's bridge> -o <provider's bridge> -p tcp -m conntrac
 the gateway gets no answer, since the reply leaves from their bridge's
 address. On one node `RETURN` works as well as `ACCEPT` as long as Docker
 publishes the port, which a service's is.
+
+The agent's version is `internal/wgnet/services.go`, and its golden files
+(`gateway-services`, `node-consumer`, `node-provider`) are what
+`private-network.sh agent` and `wg/smoke-test.sh` apply. It differs from
+the above in this:
+
+- The gateway drops the services' ports one by one, not the whole range,
+  which a public route or the host may use too; and in ip6tables as well,
+  since the load balancer listens on both.
+- A port is open only as redirected from its own service's address
+  (`--ctorigdst`), so a connection never carries over to a service that
+  gets the port later.
+- The node's own processes are refused in `OUTPUT`.
+- With no `DOCKER-USER`, the jumps are in `FORWARD` until there is one.
+- Each chain is replaced in one go, so a change never opens a gap or
+  refuses an allowed connection.
+
+A revoked connection gets no more through from the consumer. What the
+service had already sent, up to a window of it, can still arrive.

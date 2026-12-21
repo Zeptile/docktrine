@@ -45,9 +45,13 @@ container with it when the report says firewalld). A port firewalld had
 open already is the user's and is never removed. A port that can't be
 opened is a warning, not a failed apply.
 
-The firewall chains are its own (`DOCKTRINE-WG-*`, filter table): it fills
-them, puts a jump to each first in its parent chain, and removes any it
-no longer lists. It uses `iptables-nft` or `iptables-legacy`, whichever
+The firewall chains are its own (`DOCKTRINE-WG-*`, in the filter and nat
+tables, and ip6tables for a chain marked `ipv6`): it fills each in one go
+with `iptables-restore --noflush`, puts a jump to it first in its parent
+chain, and removes any it no longer lists. A chain with an `or_from` is
+jumped to from there while its parent doesn't exist (`DOCKER-USER`, before
+Docker starts). The `DOCKTRINE-WG-SVC-*` ones are private services'
+([rules](../docs/roadmap/private-network.md#the-rules)). It uses `iptables-nft` or `iptables-legacy`, whichever
 holds the host's rules (`DOCKTRINE_WG_IPTABLES` overrides it).
 
 ## Build and test
@@ -60,7 +64,7 @@ docker build -f wg/Dockerfile -t docktrine-wg .
 wg/smoke-test.sh docktrine-wg      # or with no argument, to build first
 ```
 
-The smoke test needs the host's `wireguard` module (`sudo modprobe
+The smoke test needs `jq` and the host's `wireguard` module (`sudo modprobe
 wireguard`; containers can't load it) and touches only the containers,
 volumes and network it makes (`wg-smoke-*`): each agent shares the
 namespace of a stand-in host container. Releases publish

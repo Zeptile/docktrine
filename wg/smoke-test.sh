@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Smoke test for the docktrine-wg image. Needs Docker and the host's
+# Smoke test for the docktrine-wg image. Needs Docker, jq and the host's
 # wireguard module (`modprobe wireguard`; containers can't load it). Touches
 # nothing but the containers, volumes and network it creates (all named
 # wg-smoke-*): each agent shares the network namespace of a stand-in "host"
@@ -18,6 +18,9 @@
 #   - the gateway forwards wg0 to wg0 only from Docktrine's address
 #   - a node opens only the load balancer's and Docktrine's ports on the
 #     gateway, and the gateway's own connections get their replies
+#   - an allowed bridge opens a private service by its address, through the
+#     gateway; its neighbour, the node itself, other services and the port
+#     behind the address are refused, and revoking cuts an open connection
 #   - the interface outlives the container, and a new container on the same
 #     volume carries on with the same key and config
 #   - the daemon puts back a peer removed by hand
@@ -33,9 +36,9 @@ p=wg-smoke
 net=$p-net
 
 cleanup() {
-	docker rm -f $p-app $p-gw $p-gwhost $p-a $p-ahost $p-b $p-bhost >/dev/null 2>&1 || true
+	docker rm -f $p-shop $p-blog $p-app $p-gw $p-gwhost $p-a $p-ahost $p-b $p-bhost >/dev/null 2>&1 || true
 	docker volume rm $p-gw $p-a $p-b >/dev/null 2>&1 || true
-	docker network rm $net >/dev/null 2>&1 || true
+	docker network rm $net $p-shop $p-blog >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -62,6 +65,7 @@ docker network create $net >/dev/null
 # gateway's has forwarding on, as Docker turns it on on a real gateway.
 start_host() {
 	docker run -d --name "$1" --hostname "$1" --network $net --cap-add NET_ADMIN \
+		--sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.lo.disable_ipv6=0 \
 		--sysctl net.ipv4.ip_forward="$2" "$alpine" sleep infinity >/dev/null
 }
 # The agent, in its host's namespace, as Docktrine runs it
@@ -77,7 +81,7 @@ agent() { docker exec -i "$@"; }
 pubkey() { agent "$1" docktrine-wg status | sed -n 's/.*"public_key": "\(.*\)".*/\1/p' | head -1; }
 
 start_host $p-gwhost 1
-start_host $p-ahost 0
+start_host $p-ahost 1
 start_host $p-bhost 0
 start_agent $p-gw $p-gwhost
 start_agent $p-a $p-ahost
@@ -191,7 +195,90 @@ opens $p-ahost 10.88.0.1 7000 app && fail "node A opened a container's published
 pass "published ports: 443 is open to node A, 7000 isn't"
 agent $p-gw iptables -t nat -F
 
-# 5. The interface outlives the container; a new one carries on
+# 5. Private services: the golden files again. "shop" and "blog" are apps on
+# networks of their own, on node A and on the gateway; their interfaces
+# there are named as the bridges in the files.
+golden() {
+	sed -e "s|c2y8w6K2ErrYQ0n5O9a6M8QZ2+Ve4r9oYw7nFQm3mXI=|$docktrine_key|" -e "s|hJ2ZbQx1Jm3GIxv0W5f2b5mtDnN9a0nPpQ1yW3bWtBk=|$gw|" \
+		-e "s|Wl0tIt9rG6YQ1k6p4X0b4f8xQ3aPpH8a1y0nE2c9nWY=|$a|" -e "s|q9n4k1mZ8eV6r2tY0uI3oP5aS7dF9gH1jK3lZ5xC7vA=|$b|" \
+		-e "s|wg.example.com|$p-gwhost|" "$here/../internal/wgnet/testdata/$1.golden.json"
+}
+apply() { # apply AGENT < CONFIG
+	out=$(agent "$1" docktrine-wg apply) || fail "$1: apply refused: $out"
+}
+ip_on() { docker inspect -f "{{(index .NetworkSettings.Networks \"$2\").IPAddress}}" "$1"; }
+for app in shop blog; do
+	docker network create $p-$app >/dev/null
+	docker run -d --name $p-$app --network $p-$app --cap-add NET_ADMIN "$alpine" sleep infinity >/dev/null
+	for host in $p-ahost $p-gwhost; do
+		docker network connect $p-$app $host
+		on $host sh -c "dev=\$(ip -o -4 addr | awk '/ $(ip_on $host $p-$app)\\// {print \$2}')
+			ip link set \$dev down && ip link set \$dev name br-$app && ip link set br-$app up"
+	done
+done
+# The apps are on node A, or on the gateway itself
+apps_on() { for app in shop blog; do on $p-$app ip route replace 10.88.0.0/16 via "$(ip_on "$1" $p-$app)"; done; }
+apps_on $p-ahost
+agent $p-a iptables -t nat -A POSTROUTING -o wg0 -j MASQUERADE # as Docker does
+# The load balancer's ports: db's at 20001 (tcp 5432) and 20003 (tcp 3000), other's at 20004
+docker exec -d $p-gwhost nc -lk -p 20001 -e echo "service db"
+docker exec -d $p-gwhost nc -lk -p 20003 -e cat
+docker exec -d $p-gwhost nc -lk -p 20004 -e echo "service other"
+sleep 1
+db=10.88.255.254
+other=10.88.255.253
+gwhost_ip=$(ip_on $p-gwhost $net)
+opens $p-bhost "$gwhost_ip" 20001 "service db" && opens $p-gwhost ::1 20001 "service db" ||
+	fail "the port behind a service isn't open before the rules (IPv4 and IPv6): the next checks would prove nothing"
+
+golden gateway-services | apply $p-gw
+golden node-consumer | apply $p-a
+agent $p-a iptables -S FORWARD | grep -q SVC-FWD || fail "node A: no DOCKER-USER, and FORWARD doesn't stand in for it"
+services() { # services WHERE
+	opens $p-shop $db 5432 "service db" || fail "$1: shop can't open db"
+	opens $p-blog $db 5432 service && fail "$1: blog opened db"
+	opens $p-shop $other 5432 service && fail "$1: shop opened other"
+	opens $p-shop 10.88.0.1 20001 service && fail "$1: shop opened the port behind db"
+	opens $p-blog 10.88.0.1 5432 "gateway 5432" || fail "$1: blog can't open a private route"
+	pass "$1: shop opens db; blog doesn't, nor shop another service or the port behind; private routes work"
+}
+services "apps on node A"
+agent $p-a sh -c 'iptables -N DOCKER-USER && iptables -A FORWARD -j DOCKER-USER'
+golden node-consumer | apply $p-a
+agent $p-a iptables -S FORWARD | grep -q SVC-FWD && fail "node A: the jump stayed in FORWARD"
+services "node A, with DOCKER-USER"
+opens $p-ahost $db 5432 service && fail "node A itself opened db"
+opens $p-bhost $db 5432 service && fail "node B, with no consumer, opened db"
+opens $p-bhost "$gwhost_ip" 20001 service && fail "the port behind db is open from outside"
+opens $p-gwhost ::1 20001 service && fail "the port behind db is open over IPv6"
+pass "refused: the nodes themselves, and the port behind db from outside and over IPv6"
+
+# A connection that's open when its link is revoked, on either side
+cuts() { # cuts WHERE AGENT GOLDEN JQ-CONDITION: removes the rules that match
+	docker exec -d $p-shop sh -c "(while :; do echo x; sleep 0.1; done) | nc $db 3000 >/tmp/held"
+	sleep 1.5
+	golden "$3" | jq ".firewall[].rules |= map(select(($4) | not))" | apply "$2"
+	sleep 0.5
+	local n m
+	n=$(on $p-shop sh -c 'wc -l </tmp/held')
+	sleep 1.5
+	m=$(on $p-shop sh -c 'wc -l </tmp/held')
+	[ "$n" -gt 5 ] && [ "$n" = "$m" ] || fail "$1: the connection went on after revoking ($n, then $m answers)"
+	opens $p-shop $db 5432 service && fail "$1: shop opened db after revoking"
+	on $p-shop killall nc
+	golden "$3" | apply "$2"
+	opens $p-shop $db 5432 "service db" || fail "$1: shop can't open db once it's allowed again"
+	pass "$1: revoking cuts an open connection ($n answers, then none) and allowing opens it again"
+}
+cuts "on the node" $p-a node-consumer 'index("br-shop")'
+cuts "on the gateway" $p-gw gateway-services 'index("10.88.0.16/32") and index("ACCEPT")'
+
+apps_on $p-gwhost
+services "apps on the gateway"
+opens $p-gwhost $db 5432 service && fail "the gateway itself opened db"
+cuts "bridge on the gateway" $p-gw gateway-services 'index("br-shop")'
+
+# 6. The interface outlives the container; a new one carries on
 docker rm -f $p-gw >/dev/null
 on $p-gwhost ip link show wg0 >/dev/null || fail "wg0 went with the gateway's container"
 on $p-ahost ping -c1 -W2 10.88.0.1 >/dev/null || fail "tunnel down without the gateway's container"
@@ -202,7 +289,7 @@ sleep 3
 docker logs $p-gw 2>&1 | grep -q 'applied:' && fail "a new container changed what was in place: $(docker logs $p-gw 2>&1)"
 pass "a new container on the same volume: same key, nothing to change"
 
-# 6. Drift: a peer removed by hand comes back
+# 7. Drift: a peer removed by hand comes back
 agent $p-gw wg set wg0 peer "$a" remove
 for n in $(seq 1 10); do
 	agent $p-gw wg show wg0 peers | grep -qx "$a" && break
@@ -211,10 +298,12 @@ for n in $(seq 1 10); do
 done
 pass "a peer removed by hand is put back by the daemon"
 
-# 7. Down
+# 8. Down
 out=$(agent $p-a docktrine-wg down) || fail "down: $out"
 on $p-ahost ip link show wg0 >/dev/null 2>&1 && fail "down left wg0"
 agent $p-a iptables -S | grep -q DOCKTRINE-WG && fail "down left chains: $(agent $p-a iptables -S)"
+out=$(agent $p-gw docktrine-wg down) || fail "gateway: down: $out"
+agent $p-gw sh -c 'iptables -S; iptables -t nat -S; ip6tables -S' | grep DOCKTRINE && fail "gateway: down left chains"
 agent $p-a test ! -e /var/lib/docktrine-wg/config.json || fail "down left the config"
 agent $p-a test -e /var/lib/docktrine-wg/private.key || fail "down removed the key"
 pass "down removes wg0, the chains and the config, and keeps the key"
