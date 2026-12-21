@@ -47,15 +47,20 @@ type Environment struct {
 	// Pinned nodes, one replica each; node: n1 is nodes: [n1]
 	Nodes []string `yaml:"nodes,omitempty"`
 	// How many replicas, on as many nodes; the length of nodes, or 1
-	Replicas    int               `yaml:"replicas,omitempty"`
-	Placement   *Placement        `yaml:"placement,omitempty"`
-	Health      *HealthOptions    `yaml:"health,omitempty"`
-	Drain       string            `yaml:"drain,omitempty"`
-	Hostnames   []string          `yaml:"hostnames,omitempty"`
-	Port        int               `yaml:"port,omitempty"`
-	Publish     []string          `yaml:"publish,omitempty"`
-	HTTP        *HTTPOptions      `yaml:"http,omitempty"`
-	Routes      []RouteSpec       `yaml:"routes,omitempty"`
+	Replicas  int            `yaml:"replicas,omitempty"`
+	Placement *Placement     `yaml:"placement,omitempty"`
+	Health    *HealthOptions `yaml:"health,omitempty"`
+	Drain     string         `yaml:"drain,omitempty"`
+	Hostnames []string       `yaml:"hostnames,omitempty"`
+	Port      int            `yaml:"port,omitempty"`
+	Publish   []string       `yaml:"publish,omitempty"`
+	HTTP      *HTTPOptions   `yaml:"http,omitempty"`
+	Routes    []RouteSpec    `yaml:"routes,omitempty"`
+	// Ports other apps reach over the private network
+	Private []PrivateService `yaml:"private,omitempty"`
+	// The environments whose private services this one connects to, as
+	// app/environment
+	Uses        []string          `yaml:"uses,omitempty"`
 	Env         map[string]string `yaml:"env,omitempty"`
 	Secrets     []string          `yaml:"secrets,omitempty"`
 	Volumes     []string          `yaml:"volumes,omitempty"`
@@ -198,7 +203,12 @@ type Spec struct {
 	// Options of the hostnames' route on the load balancer
 	HTTP *HTTPOptions `json:"http,omitempty"`
 	// TCP and UDP ports on the load balancer
-	Routes      []RouteSpec       `json:"routes,omitempty"`
+	Routes []RouteSpec `json:"routes,omitempty"`
+	// Ports other apps reach over the private network
+	Private []PrivateService `json:"private,omitempty"`
+	// The environments whose private services this one connects to, as
+	// app/environment
+	Uses        []string          `json:"uses,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
 	Secrets     []string          `json:"secrets,omitempty"`
 	Volumes     []string          `json:"volumes,omitempty"`
@@ -319,6 +329,21 @@ func (m *Manifest) Validate() error {
 				return fmt.Errorf("environments.%s.%w", name, err)
 			}
 		}
+		if len(env.Private) > 0 {
+			if name == PreviewEnvironment {
+				return fmt.Errorf("environments.%s.private isn't available for previews; they can use other apps' private services with uses", name)
+			}
+			service := ""
+			if m.Expose != nil {
+				service = m.Expose.Service
+			}
+			if err := validatePrivate(m.App, name, env.Private, m.Compose != "", service); err != nil {
+				return fmt.Errorf("environments.%s.%w", name, err)
+			}
+		}
+		if err := validateUses(m.App, name, env.Uses); err != nil {
+			return fmt.Errorf("environments.%s.%w", name, err)
+		}
 		if env.Backup != nil {
 			if err := env.Backup.Validate(); err != nil {
 				return fmt.Errorf("environments.%s.%w", name, err)
@@ -388,6 +413,8 @@ func (m *Manifest) Resolve(envName, branch, image string) (*Spec, error) {
 		Publish:     env.Publish,
 		HTTP:        env.HTTP,
 		Routes:      env.Routes,
+		Private:     env.Private,
+		Uses:        env.Uses,
 		Env:         env.Env,
 		Secrets:     env.Secrets,
 		Volumes:     env.Volumes,
@@ -542,6 +569,21 @@ func (s *Spec) Validate() error {
 		if err := validateRoutes(s.Routes, s.Image == "", service, s.Port); err != nil {
 			return err
 		}
+	}
+	if len(s.Private) > 0 {
+		if s.Preview {
+			return fmt.Errorf("previews can't have private services")
+		}
+		service := ""
+		if s.Expose != nil {
+			service = s.Expose.Service
+		}
+		if err := validatePrivate(s.App, s.Environment, s.Private, s.Image == "", service); err != nil {
+			return err
+		}
+	}
+	if err := validateUses(s.App, s.Environment, s.Uses); err != nil {
+		return err
 	}
 	if s.TTL != "" {
 		if _, err := time.ParseDuration(s.TTL); err != nil {

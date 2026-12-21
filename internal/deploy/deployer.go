@@ -160,8 +160,23 @@ type startOptions struct {
 	fromFile bool
 }
 
+// notAvailableYet refuses what docktrine.yaml can already say but deploys
+// don't do yet, rather than leave it out silently.
+func notAvailableYet(spec *manifest.Spec) error {
+	if len(spec.Private) > 0 {
+		return fmt.Errorf("private: not available yet, remove it to deploy")
+	}
+	if len(spec.Uses) > 0 {
+		return fmt.Errorf("uses: not available yet, remove it to deploy")
+	}
+	return nil
+}
+
 func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOptions) (*database.Deployment, error) {
 	if err := spec.Validate(); err != nil {
+		return nil, err
+	}
+	if err := notAvailableYet(spec); err != nil {
 		return nil, err
 	}
 	if err := d.checkReplicated(spec); err != nil {
