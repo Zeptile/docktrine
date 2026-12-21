@@ -21,6 +21,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/npm"
+	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 	"github.com/gofiber/fiber/v2"
@@ -451,6 +452,7 @@ func newServer(t *testing.T) *server {
 		{"routes", "routes", "*"}, {"looker", "looker", "*"},
 		// A global-only permission does nothing here
 		{"narrow", "routes", "app:shop"},
+		{"env", access.RoleDeployer, "env:shop/production"}, {"node", access.RoleDeployer, "node:eu-1"},
 	} {
 		u, _, err := db.CreateUser(who.name, "", []database.NewGrant{{Role: who.role, Scope: who.scope}}, nil, "test")
 		must(err)
@@ -461,7 +463,8 @@ func newServer(t *testing.T) *server {
 
 	box, err := secrets.LoadBox(database.DataPath())
 	must(err)
-	d := deploy.New(db, box, deploy.Config{NPM: npm.New(npmServer.URL, "a@b.c", "x")})
+	d := deploy.New(db, box, deploy.Config{NPM: npm.New(npmServer.URL, "a@b.c", "x"),
+		Builtin: registry.NewBuiltin(nil, registry.Hosts{Public: "docktrine.example.com", Port: "3000"})})
 	fake := &fakeGateway{}
 	m := gateway.New(db, gateway.OptionsFromEnv(), fake, fake)
 	m.SetDecrypt(box.Decrypt)
@@ -947,5 +950,75 @@ func TestWebKnowsThePermissions(t *testing.T) {
 	slices.Sort(want)
 	if got := quoted(read("access.ts"), "export const implied", ";"); !slices.Equal(got, want) {
 		t.Errorf("implied in access.ts: %v\nwant %v", got, want)
+	}
+}
+
+// Deploying takes registry.pull on the app each image of the built-in
+// registry belongs to: nodes pull with a credential of Docktrine's.
+func TestDeployNeedsToPullTheImage(t *testing.T) {
+	s := newServer(t)
+	const host = "docktrine.example.com/"
+	image := func(app, ref string) string {
+		return `{"app": "` + app + `", "environment": "production", "node": "eu-1", "port": 80, "image": "` + ref + `"}`
+	}
+	compose := func(ref string) string {
+		return `{"app": "shop", "environment": "production", "node": "eu-1", "compose": "services:\n  web:\n    image: ` + ref + `\n"}`
+	}
+	for _, tc := range []struct{ who, method, path, body string }{
+		{"scoped", "POST", "/api/deployments", image("shop", host+"blog:1")},
+		{"scoped", "POST", "/api/deployments", image("shop", "localhost:3000/blog/web:1")},
+		{"scoped", "POST", "/api/deployments", compose(host + "blog:1")},
+		{"env", "POST", "/api/deployments", image("shop", host+"blog:1")},
+		// Nothing on the node runs it
+		{"node", "POST", "/api/deployments", image("shop", host+"shop:1")},
+		{"scoped", "GET", "/api/images/inspect?image=" + host + "blog:1", ""},
+		{"node", "POST", "/api/containers/create?server=eu-1", `{"name": "x", "image": "` + host + `blog:1"}`},
+	} {
+		code, body := s.do(tc.who, tc.method, tc.path, tc.body)
+		if code != 403 || !strings.Contains(body, `"permission":"registry.pull"`) {
+			t.Errorf("%s %s %s %s = %d %s, want 403 for registry.pull", tc.who, tc.method, tc.path, tc.body, code, body)
+			continue
+		}
+		if tc.method != "GET" {
+			s.refused(tc.who, access.RegistryPull)
+		}
+	}
+
+	// A rollback to a deployment someone else made
+	env, err := s.db.GetEnvironment("shop", "production")
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := s.db.CreateDeployment(env, &manifest.Spec{App: "shop", Environment: "production", Node: "eu-1", Port: 80, Image: host + "blog:1"}, "admin")
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.db.SetDeploymentStatus(dep.ID, database.DeploymentSucceeded, "")
+	if code, body := s.do("scoped", "POST", "/api/apps/shop/production/rollback", fmt.Sprintf(`{"deployment_id": %d}`, dep.ID)); code != 403 {
+		t.Errorf("rollback to another app's image = %d %s", code, body)
+	}
+	// Once it runs on the node, whoever holds the node may redeploy it
+	if err := s.db.SetCurrentDeployment(env.ID, dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	if code, body := s.do("node", "POST", "/api/apps/shop/production/rollback", fmt.Sprintf(`{"deployment_id": %d}`, dep.ID)); code == 403 {
+		t.Errorf("redeploying what the node runs = %d %s", code, body)
+	}
+}
+
+// Everyone keeps deploying what they could: their own app's images, and
+// public ones.
+func TestDeployOwnImages(t *testing.T) {
+	for _, tc := range []struct{ who, ref string }{
+		{"scoped", "docktrine.example.com/shop:1"}, {"env", "docktrine.example.com/shop/web:1"},
+		{"deployer", "docktrine.example.com/blog:1"}, {"scoped", "nginx:1"}, {"node", "ghcr.io/x/y:1"},
+	} {
+		s := newServer(t)
+		// The fixture's deployment never ran; it would count as in progress
+		s.db.Exec(`UPDATE deployments SET status = ?`, database.DeploymentSucceeded)
+		body := `{"app": "shop", "environment": "production", "node": "eu-1", "port": 80, "image": "` + tc.ref + `"}`
+		if code, out := s.do(tc.who, "POST", "/api/deployments", body); code != 202 {
+			t.Errorf("%s deploying %s = %d %s", tc.who, tc.ref, code, out)
+		}
 	}
 }

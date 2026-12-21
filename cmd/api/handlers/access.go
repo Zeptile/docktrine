@@ -158,5 +158,9 @@ func deployRefused(c *fiber.Ctx, err error) error {
 		c.Locals("audit_permission", string(access.AppsDeployHost))
 		return c.Status(403).JSON(fiber.Map{"error": err.Error(), "permission": access.AppsDeployHost})
 	}
+	if errors.Is(err, deploy.ErrImageAccess) {
+		c.Locals("audit_permission", string(access.RegistryPull))
+		return c.Status(403).JSON(fiber.Map{"error": err.Error(), "permission": access.RegistryPull})
+	}
 	return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 }

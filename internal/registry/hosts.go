@@ -76,11 +76,16 @@ func NewBuiltin(store *Store, hosts Hosts) *Builtin {
 // Store is the registry's content.
 func (b *Builtin) Store() *Store { return b.store }
 
-// PullCredential is a password that lets whoever holds it pull any image
+// PullCredential is a password that lets whoever holds it pull from the
+// repositories ("*" for all, "<app>/*" for all of an app's)
 // for a while; nodes use it with any username.
-func (b *Builtin) PullCredential() string {
+func (b *Builtin) PullCredential(repos ...string) string {
+	grants := []Grant{}
+	for _, repo := range repos {
+		grants = append(grants, Grant{Repo: repo, Actions: []string{Pull}})
+	}
 	return b.store.signer.Issue(Claims{
 		Subject: "docktrine",
-		Access:  []Grant{{Repo: "*", Actions: []string{Pull}}},
+		Access:  grants,
 	}, nodeCredentialTTL)
 }

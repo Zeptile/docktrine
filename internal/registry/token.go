@@ -51,7 +51,8 @@ func (c *Claims) Allows(repo, action string) bool {
 		return false
 	}
 	for _, g := range c.Access {
-		if g.Repo != repo && g.Repo != "*" {
+		app, whole := strings.CutSuffix(g.Repo, "/*")
+		if g.Repo != repo && g.Repo != "*" && !(whole && app == AppOf(repo)) {
 			continue
 		}
 		for _, a := range g.Actions {
