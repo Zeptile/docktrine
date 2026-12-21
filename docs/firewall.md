@@ -231,6 +231,10 @@ docktrine waf patch add LP-0001.json     # test, show the change, ask, apply
 docktrine waf patch off LP-0001          # on, off, remove: config changes too
 ```
 
+The Firewall page lists them under **Local patches**, with whether each
+still only logs and what it caught in the last 7 days. Open one for its
+rules, sources and test, or to turn it off or remove it.
+
 - **Tested before it's added.** `test` runs the patch on the gateway,
   against the firewall handler in block mode with the Core Rule Set, in a
   WAF built for the test and thrown away: its `tests.caught` must be

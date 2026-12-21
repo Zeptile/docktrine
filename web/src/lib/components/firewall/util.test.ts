@@ -1,8 +1,8 @@
 // npm test (Node's own runner; it strips the types)
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { LBRoute } from "$lib/api";
-import { apiFilter, bytes, describe, effective, exclusionPath, followsDefault, pageLink, parseBytes, readQuery, settable, writeQuery } from "./util.ts";
+import type { LBRoute, WAFEventCount } from "$lib/api";
+import { apiFilter, bytes, describe, effective, exclusionPath, followsDefault, localPatchEvents, localPatchState, pageLink, parseBytes, readQuery, settable, writeQuery } from "./util.ts";
 
 const route = (o: Partial<LBRoute> = {}): LBRoute => ({
   id: 1, name: "r", kind: "http", hostnames: ["a.example.com"], match: {}, tls: "auto", options: {}, priority: 0, source: "custom", enabled: true, created_at: "", updated_at: "",
@@ -73,4 +73,18 @@ test("an exclusion from an event starts at its path, without the query", () => {
   assert.equal(exclusionPath("/search?q=1' or 1=1"), "/search");
   assert.equal(exclusionPath("/a/b#x"), "/a/b");
   assert.equal(exclusionPath("*"), "/");
+});
+
+test("says whether a local patch is off, logging or active", () => {
+  assert.equal(localPatchState({ enabled: true, detect: true }), "logging");
+  assert.equal(localPatchState({ enabled: true, detect: false }), "active");
+  assert.equal(localPatchState({ enabled: false, detect: true }), "off");
+});
+
+test("finds a local patch's events by its rule range", () => {
+  const g = (key: string): WAFEventCount => ({ key, events: 1, blocked: 0, requests: 1, first: "", last: "" });
+  const all = ["942100", "4000099", "4000100", "4000101", "4000199", "4000200", "4001000"].map(g);
+  assert.deepEqual(localPatchEvents("LP-0001", all).map((x) => x.key), ["4000100", "4000101", "4000199"]);
+  assert.deepEqual(localPatchEvents("LP-0010", all).map((x) => x.key), ["4001000"]);
+  assert.deepEqual(localPatchEvents("LP-0003", all), []);
 });

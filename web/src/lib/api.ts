@@ -386,6 +386,37 @@ export interface WAFPatch {
   advisory?: string;
 }
 
+// GET /firewall/local-patches: the patches added to this install only
+export interface PatchTestCount {
+  total: number;
+  ok: number;
+}
+
+export interface LocalPatch {
+  id: string;
+  file: WAFPatch & {
+    sources: { kind: "advisory" | "request-template" | "rule"; url: string; licence?: string; note?: string }[];
+    rules: string;
+  };
+  enabled: boolean;
+  // Still only logs, until detect_until
+  detect: boolean;
+  detect_until: string;
+  promoted_at?: string;
+  // Its test when it was added
+  test?: { passed: boolean; caught: PatchTestCount; pass: PatchTestCount; corpus: PatchTestCount; tested_at: string };
+  added_by: string;
+  added_at: string;
+}
+
+// What switching one on or off, or removing it, changes
+export interface LocalPatchPlan {
+  action: "add" | "enable" | "disable" | "remove" | "none";
+  routes: { id: number; name: string; mode: FirewallMode }[];
+  warning?: string;
+  loaded: boolean;
+}
+
 // A rule turned off on a route, everywhere or under a path prefix
 export interface FirewallExclusion {
   rule: number;
@@ -1763,6 +1794,10 @@ export const api = {
     counts: (by: WAFGroupBy, f: WAFEventFilter, limit = 50): Promise<{ by: WAFGroupBy; groups: WAFEventCount[] }> =>
       request(`/firewall/events/counts?${wafQuery(f, { by, limit: String(limit) })}`),
     patches: (): Promise<WAFPatch[]> => request("/firewall/patches"),
+    localPatches: (): Promise<LocalPatch[]> => request<{ patches: LocalPatch[] }>("/firewall/local-patches").then((l) => l.patches),
+    setLocalPatch: (id: string, enabled: boolean, dryRun = false): Promise<LocalPatchPlan> =>
+      request(`/firewall/local-patches/${encodeURIComponent(id)}${dryRun ? "?dry_run=true" : ""}`, json("PATCH", { enabled })),
+    removeLocalPatch: (id: string): Promise<LocalPatchPlan> => request(`/firewall/local-patches/${encodeURIComponent(id)}`, json("DELETE")),
     patchSet: (): Promise<PatchSetView> => request("/firewall/patch-set"),
     // Looks for a newer set now, and applies it
     checkPatchSet: (): Promise<PatchSetView> => request("/firewall/patch-set/check", { method: "POST" }),
