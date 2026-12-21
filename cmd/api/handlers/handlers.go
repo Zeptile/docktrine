@@ -296,6 +296,11 @@ func (h *Handler) CreateContainer(c *fiber.Ctx) error {
 		}
 	}
 
+	// The node may have the image already, whoever pulled it
+	if err := h.deployer.CheckPull(h.pullAccess(middleware.GetPrincipal(c), "", ""), request.Image); err != nil {
+		return deployRefused(c, err)
+	}
+
 	config := &container.Config{
 		Image: request.Image,
 		Env:   request.Env,

@@ -8,6 +8,7 @@ import (
 	"sort"
 	"strings"
 
+	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/mount"
@@ -119,6 +120,11 @@ func composeHostAccess(doc map[string]any, root string, owned owned) []string {
 				add("sets %s on %s", key, name)
 			}
 		}
+		// Only an image that's already on the node, which something else put
+		// there
+		if v, _ := svc["pull_policy"].(string); v == "never" && svc["build"] == nil {
+			add("sets pull_policy: never on %s, to run an image that's already on the node", name)
+		}
 		if isTrue(svc["privileged"]) {
 			add("runs %s privileged", name)
 		}
@@ -148,7 +154,7 @@ func composeHostAccess(doc map[string]any, root string, owned owned) []string {
 		}
 		if labels, _ := svc["labels"].(map[string]any); labels != nil {
 			for k := range labels {
-				if strings.HasPrefix(k, "traefik.") || strings.HasPrefix(k, "docktrine.") {
+				if docker.IsReservedLabel(k) {
 					add("sets its own %s labels on %s, which could take another app's routes", strings.SplitN(k, ".", 2)[0], name)
 					break
 				}

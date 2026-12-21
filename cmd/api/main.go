@@ -279,7 +279,9 @@ func main() {
 
 	// Bodies stream in, so registry uploads of any size go straight to
 	// disk; LimitBody keeps everything else to what it always was
-	app := fiber.New(fiber.Config{StreamRequestBody: true, BodyLimit: middleware.BodyLimit})
+	// Nodes pull with a token that lists the repositories it opens, which
+	// doesn't fit in the default 4 KiB of headers with many of them
+	app := fiber.New(fiber.Config{StreamRequestBody: true, BodyLimit: middleware.BodyLimit, ReadBufferSize: 32 << 10})
 	app.Use(middleware.LimitBody(middleware.BodyLimit))
 
 	// Every response says which version answered, so the CLI can tell when

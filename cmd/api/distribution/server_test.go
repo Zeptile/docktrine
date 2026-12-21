@@ -416,8 +416,25 @@ func TestRegistryAccess(t *testing.T) {
 		t.Errorf("basic auth on /v2 = %d", res.StatusCode)
 	}
 
+	// A deploy's credential pulls what it was made for
+	builtin := registry.NewBuiltin(r.store, registry.Hosts{Port: "3000"})
+	for _, tc := range []struct {
+		repos []string
+		repo  string
+		want  bool
+	}{
+		{[]string{"shop"}, "shop", true}, {[]string{"shop"}, "shop/worker", false}, {[]string{"shop"}, "blog", false},
+		{[]string{"shop/*"}, "shop/worker", true}, {[]string{"shop/*"}, "shop", true}, {[]string{"shop/*"}, "blog", false},
+		{nil, "shop", false},
+	} {
+		c := r.client(builtin.PullCredential(tc.repos...))
+		if res := c.do("GET", "/v2/"+tc.repo+"/manifests/v1", nil, nil); (res.StatusCode == 200) != tc.want {
+			t.Errorf("credential for %v on %s = %d", tc.repos, tc.repo, res.StatusCode)
+		}
+	}
+
 	// Node credentials pull anything, and push nothing
-	node := r.client(registry.NewBuiltin(r.store, registry.Hosts{Port: "3000"}).PullCredential())
+	node := r.client(builtin.PullCredential("*"))
 	if res := node.do("GET", "/v2/blog/manifests/v1", nil, nil); res.StatusCode != 200 {
 		t.Errorf("node pull = %d", res.StatusCode)
 	}

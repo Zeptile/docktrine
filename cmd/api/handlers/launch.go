@@ -60,6 +60,9 @@ func (h *Handler) InspectImage(c *fiber.Ctx) error {
 	if ref == "" {
 		return c.Status(400).JSON(fiber.Map{"error": "image is required"})
 	}
+	if err := h.deployer.CheckPull(h.pullAccess(middleware.GetPrincipal(c), "", ""), ref); err != nil {
+		return deployRefused(c, err)
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
 	defer cancel()
 	info, err := h.deployer.InspectImage(ctx, ref)

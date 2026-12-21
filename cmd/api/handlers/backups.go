@@ -109,9 +109,10 @@ func (h *Handler) RestoreBackup(c *fiber.Ctx) error {
 			return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 		}
 	}
-	hostAccess := middleware.GetPrincipal(c).Can(access.AppsDeployHost, access.Resource{Server: b.Server, App: b.App, Env: b.Environment})
-	res, err := h.deployer.Restore(b, body.Redeploy, createdBy(c), hostAccess)
-	if errors.Is(err, deploy.ErrHostAccess) {
+	p := middleware.GetPrincipal(c)
+	hostAccess := p.Can(access.AppsDeployHost, access.Resource{Server: b.Server, App: b.App, Env: b.Environment})
+	res, err := h.deployer.Restore(b, body.Redeploy, createdBy(c), hostAccess, h.pullAccess(p, b.App, b.Environment))
+	if errors.Is(err, deploy.ErrHostAccess) || errors.Is(err, deploy.ErrImageAccess) {
 		return deployRefused(c, err)
 	}
 	if err != nil {

@@ -17,6 +17,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -106,7 +107,7 @@ func (h *Handler) CreateDeployment(c *fiber.Ctx) error {
 			return forbidden(c, access.AppsDeploy, r)
 		}
 	}
-	dep, err := h.deployer.StartFile(&spec, createdBy(c), deployAccess(p, spec.App, spec.Environment))
+	dep, err := h.deployer.StartFile(&spec, createdBy(c), h.deployAccess(p, spec.App, spec.Environment))
 	if err != nil {
 		logger.Warn(fmt.Sprintf("Deployment of %s/%s rejected: %v", spec.App, spec.Environment, err))
 		return deployRefused(c, err)
@@ -435,7 +436,7 @@ func (h *Handler) RollbackEnvironment(c *fiber.Ctx) error {
 		}
 	}
 
-	dep, err := h.deployer.Rollback(env, body.DeploymentID, createdBy(c), deployAccess(middleware.GetPrincipal(c), env.App, env.Name))
+	dep, err := h.deployer.Rollback(env, body.DeploymentID, createdBy(c), h.deployAccess(middleware.GetPrincipal(c), env.App, env.Name))
 	if err != nil {
 		return deployRefused(c, err)
 	}
@@ -443,13 +444,44 @@ func (h *Handler) RollbackEnvironment(c *fiber.Ctx) error {
 }
 
 // deployAccess is what a principal may do with an environment, per node.
-func deployAccess(p *middleware.Principal, app, env string) deploy.Access {
+func (h *Handler) deployAccess(p *middleware.Principal, app, env string) deploy.Access {
 	can := func(perm access.Permission) func(string) bool {
 		return func(server string) bool {
 			return p.Can(perm, access.Resource{App: app, Env: env, Server: server})
 		}
 	}
-	return deploy.Access{Deploy: can(access.AppsDeploy), Host: can(access.AppsDeployHost)}
+	return deploy.Access{Deploy: can(access.AppsDeploy), Host: can(access.AppsDeployHost), Pull: h.pullAccess(p, app, env)}
+}
+
+// pullAccess says which repositories of the built-in registry a principal
+// may use in an environment; nil for all. app is "" outside one.
+//
+// A repository belongs to an app, so registry.pull counts on that app. It
+// also counts on the environment being deployed for its own app's images,
+// and on what already runs an image, so whoever holds a node can redeploy
+// what is on it.
+func (h *Handler) pullAccess(p *middleware.Principal, app, env string) func(repo string) bool {
+	if p.CanGlobally(access.RegistryPull) {
+		return nil
+	}
+	return func(repo string) bool {
+		owner := registry.AppOf(repo)
+		if p.Can(access.RegistryPull, access.Resource{App: owner}) ||
+			app != "" && owner == app && p.Can(access.RegistryPull, access.Resource{App: app, Env: env}) {
+			return true
+		}
+		envs, err := h.db.ListEnvironments()
+		if err != nil {
+			logger.Error(err, "Failed to list environments")
+			return false
+		}
+		for i := range envs {
+			if p.Can(access.RegistryPull, envResource(&envs[i])) && h.deployer.Runs(&envs[i], repo) {
+				return true
+			}
+		}
+		return false
+	}
 }
 
 // ScaleEnvironment godoc
@@ -488,7 +520,7 @@ func (h *Handler) ScaleEnvironment(c *fiber.Ctx) error {
 		}
 	}
 	dryRun := c.QueryBool("dry_run")
-	res, err := h.deployer.Scale(env, body.Replicas, body.Nodes, createdBy(c), deployAccess(p, env.App, env.Name), dryRun)
+	res, err := h.deployer.Scale(env, body.Replicas, body.Nodes, createdBy(c), h.deployAccess(p, env.App, env.Name), dryRun)
 	if err != nil {
 		return deployRefused(c, err)
 	}
