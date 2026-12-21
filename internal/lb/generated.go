@@ -56,6 +56,31 @@ func GeneratedL4Route(app, env string, environmentID int64, kind string, port in
 	}
 }
 
+// GeneratedServiceName is the name of the route of an environment's
+// private service on port (its port on the network, not the gateway's).
+func GeneratedServiceName(app, env, kind string, port int) string {
+	return fmt.Sprintf("%s-%s-private-%s-%d", app, env, kind, port)
+}
+
+// GeneratedServiceRoute is the route of a private service: the gateway's
+// port for it (gatewayPort), to backend (the node's address and the port
+// the container is published at there). service is its address and port
+// on the network.
+func GeneratedServiceRoute(app, env string, environmentID int64, kind string, port int, service string, gatewayPort int, backend string) Route {
+	id := environmentID
+	return Route{
+		Name:          GeneratedServiceName(app, env, kind, port),
+		Kind:          kind,
+		ListenPort:    gatewayPort,
+		Backends:      []Backend{{Address: backend}},
+		TLS:           TLSNone,
+		Options:       Options{Service: service},
+		Source:        SourceGenerated,
+		EnvironmentID: &id,
+		Enabled:       true,
+	}
+}
+
 // SystemRoutes are Docktrine's own routes: its UI and API at the host of
 // DOCKTRINE_URL, and the registry when it has a host of its own. backend
 // is where the load balancer reaches Docktrine on the gateway.
@@ -112,6 +137,10 @@ func lowerSorted(hostnames []string) []string {
 func DescribeRoutes(routes []Route) string {
 	hosts := []string{}
 	for _, r := range routes {
+		if r.Options.Service != "" {
+			hosts = append(hosts, fmt.Sprintf("private %s/%s (gateway port %d)", r.Options.Service, r.Kind, r.ListenPort))
+			continue
+		}
 		if r.Kind == KindTCP || r.Kind == KindUDP {
 			hosts = append(hosts, PortKey(r.Kind, r.ListenPort))
 			continue

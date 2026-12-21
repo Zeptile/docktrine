@@ -351,3 +351,14 @@ func dropConsumerGrants(tx *sql.Tx, app, env string) error {
 		AND (consumer_environment = ? OR NOT EXISTS (SELECT 1 FROM apps WHERE name = ?))`, app, env, app)
 	return err
 }
+
+// GatewayPort is the gateway's port for the service's port, 0 if it has
+// none.
+func (s *PrivateService) GatewayPort(port int, protocol string) int {
+	for _, p := range s.Ports {
+		if p.Port == port && p.Protocol == protocol {
+			return p.GatewayPort
+		}
+	}
+	return 0
+}

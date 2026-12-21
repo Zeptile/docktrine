@@ -156,6 +156,14 @@ type Options struct {
 	// loaded while it's off.
 	Private bool `json:"private,omitempty"`
 
+	// A private service's route (docktrine.yaml's private:), generated
+	// only: the service's address and port on the network,
+	// "10.88.255.254:5432", that the gateway's agent redirects to
+	// ListenPort, the service's own port (20000-24999). The agent's rules
+	// decide who gets in, so that port is never opened in the gateway's
+	// firewall.
+	Service string `json:"service,omitempty"`
+
 	// Sends the visitor's address to the backends: off (or empty), v1
 	// (tcp only) or v2
 	ProxyProtocol string `json:"proxy_protocol,omitempty"`

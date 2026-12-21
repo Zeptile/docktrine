@@ -8,6 +8,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 )
 
@@ -15,6 +16,8 @@ import (
 // open, and reports what's bound on the host.
 type fakeFirewall struct {
 	sets [][]string
+	// The services' ports of each set
+	services [][]string
 	// The private ones of each set
 	privates  [][]string
 	reports   int
@@ -24,8 +27,12 @@ type fakeFirewall struct {
 	broken map[string]bool
 }
 
-func (f *fakeFirewall) SetPorts(_ context.Context, ports []wgnet.Port) (*wgnet.PortsReport, error) {
-	var keys, private []string
+func (f *fakeFirewall) SetPorts(_ context.Context, ports, services []wgnet.Port) (*wgnet.PortsReport, error) {
+	var keys, private, kept []string
+	for _, p := range services {
+		kept = append(kept, p.String())
+	}
+	f.services = append(f.services, kept)
 	for _, p := range ports {
 		keys = append(keys, p.String())
 		if p.Private {
@@ -351,5 +358,48 @@ func TestPrivatePortsOnTheNetworkOnly(t *testing.T) {
 	st, _ = m.Status(ctx)
 	if len(st.Ports) != 2 || st.Ports[0].State != PortNotLoaded || !st.Ports[0].Private {
 		t.Errorf("network off: status %+v", st.Ports)
+	}
+}
+
+// A private service's port isn't opened: the agent keeps its rules from
+// before the config that listens on it loads until after the one without
+// it has.
+func TestServicePortsKeptAroundLoads(t *testing.T) {
+	m, db, admin, _ := setup(t)
+	fw := &fakeFirewall{}
+	m.SetFirewall(fw)
+	turnOn(t, db)
+	if err := db.CreateNetwork(&wgnet.Network{Endpoint: "wg.example.com", Enabled: true}, []byte("key")); err != nil {
+		t.Fatal(err)
+	}
+	env, err := db.UpsertEnvironment(&manifest.Spec{App: "db", Environment: "prod", Node: "n1", Image: "postgres"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	svc := lb.GeneratedServiceRoute("db", "prod", env.ID, lb.KindTCP, 5432, "10.88.255.254:5432", 20000, "10.88.0.17:40000")
+	if _, err := db.ReplaceLBEnvironmentRoutes(env.ID, []lb.Route{svc}); err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	fw.sets, fw.services = nil, nil
+	if err := m.Reconcile(ctx, "deploy:1"); err != nil {
+		t.Fatal(err)
+	}
+	if p, _ := lb.ConfigServicePorts(admin.running); !slices.Equal(p, []string{"tcp/20000"}) {
+		t.Fatalf("running services %v", p)
+	}
+	if len(fw.services) == 0 || !slices.Equal(fw.services[0], []string{"tcp/20000"}) || fw.last() != "" {
+		t.Fatalf("before the load: services %v, ports %v", fw.services, fw.sets)
+	}
+
+	if _, err := db.ReplaceLBEnvironmentRoutes(env.ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	fw.sets, fw.services = nil, nil
+	if err := m.Reconcile(ctx, "destroy:db/prod"); err != nil {
+		t.Fatal(err)
+	}
+	if len(fw.services) != 2 || !slices.Equal(fw.services[0], []string{"tcp/20000"}) || len(fw.services[1]) != 0 {
+		t.Errorf("services %v", fw.services)
 	}
 }

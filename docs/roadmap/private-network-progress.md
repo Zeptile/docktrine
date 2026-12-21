@@ -157,7 +157,21 @@ Change one only with the reason in the notes.
   - **Step 10:** environments not redeployed since this step have no own
     network and are routed on the shared one: they're the ones to redeploy
     before isolation. Compose recreates lose a few requests, as before.
-- [ ] **6. Private services on the load balancer.** A deploy with `private:` publishes the port on the node's private address, keeps the environment's service address, and renders its private route on its own gateway port, with replicas and health checks. Two services on 5432 and a public 5432 work together; rollback and destroy undo it. Nobody is allowed in yet.
+- [x] **6. Private services on the load balancer.** A deploy with `private:` publishes the port on the node's private address, keeps the environment's service address, and renders its private route on its own gateway port, with replicas and health checks. Two services on 5432 and a public 5432 work together; rollback and destroy undo it. Nobody is allowed in yet.
+  - Each `private:` port is a generated tcp/udp route (`lb.Options.Service`
+    = address:port, listen port = gateway port, named
+    `<app>-<env>-private-<proto>-<port>`), planned in `planAppRoutes` beside
+    `routes:`: replicas, health checks, node ports, rollback and destroy are
+    the routes' own. Caddy's server is `<kind>-<port>-service`, with no match.
+  - **Decided:** the hub renders gateway services from `lb_routes`, not
+    `private_services`, and keeps one while Caddy still runs its port
+    (`ConfigServicePorts`, SetPorts' second list): rules before Caddy
+    listens, gone after. `ConfigPorts` and `lb status` leave services out.
+  - No `app_ports` needed; the network must be on. A public route on a
+    service's gateway port is refused as a port conflict.
+  - **Step 7:** `Members`/`Bridges` in `hub/services.go` are empty. Every
+    node's config has `Services` once one exists, but deploys push only
+    nodes whose ports changed: push consumers' nodes on link changes.
 - [ ] **7. `uses:` end to end.** Deploys resolve links, add the names to every container of the consumer, and push rules to its nodes and the gateway; a pending link warns in the deploy log. Rules follow scaling, failover, redeploys and a node coming back. On the bed: an allowed app connects by name, and its neighbour on the same node is refused by name, address and node port. Documents both keys in `manifest.md`.
 - [ ] **8. Live grants.** Approve, revoke and lift a revocation through the API, `docktrine links` and MCP, with the provider's deploy permission and the audit log; links in `docktrine status`. Applies in seconds with no container restarted, and a revocation cuts open connections.
 - [ ] **9. Same-node traffic stays on the node.** The agent sends a service's address to the local container when there is one, falling back to the gateway for other replicas. Works with the gateway stopped, refuses the same apps, and survives redeploys. Before and after latency in the design doc.

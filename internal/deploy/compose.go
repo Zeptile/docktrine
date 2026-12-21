@@ -94,7 +94,11 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 
 	for _, p := range t.appPorts {
 		if _, ok := services[p.Service]; !ok {
-			return fmt.Errorf("routes: service %q is not a service in the compose file", p.Service)
+			field := "routes"
+			if p.Private {
+				field = "private"
+			}
+			return fmt.Errorf("%s: service %q is not a service in the compose file", field, p.Service)
 		}
 	}
 

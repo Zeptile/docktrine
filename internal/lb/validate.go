@@ -10,6 +10,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/Zeptile/docktrine/internal/wgnet"
 )
 
 // ValidateHostname checks a hostname's shape: lowercase, valid labels, and
@@ -134,8 +136,8 @@ func Validate(r *Route) error {
 	if err := validateOptions(&r.Options); err != nil {
 		return err
 	}
-	if o := r.Options; o.ProxyProtocol != "" || o.IdleTimeout != 0 || o.StartTLS != "" || len(o.ALPN) > 0 || o.Private {
-		return fmt.Errorf("proxy_protocol, idle_timeout, starttls, alpn and private are for tcp and udp routes")
+	if o := r.Options; o.ProxyProtocol != "" || o.IdleTimeout != 0 || o.StartTLS != "" || len(o.ALPN) > 0 || o.Private || o.Service != "" {
+		return fmt.Errorf("proxy_protocol, idle_timeout, starttls, alpn, private and service are for tcp and udp routes")
 	}
 
 	if r.Options.Redirect != nil {
@@ -284,6 +286,11 @@ func validateL4(r *Route) error {
 	if len(o.ALPN) > 0 && !r.Terminates() {
 		return fmt.Errorf("alpn is for tcp routes that end TLS")
 	}
+	if o.Service != "" {
+		if err := validateService(r); err != nil {
+			return err
+		}
+	}
 	for _, p := range o.ALPN {
 		if p == "" || len(p) > 255 {
 			return fmt.Errorf("alpn protocol %q is not valid", p)
@@ -297,6 +304,27 @@ func validateL4(r *Route) error {
 		return err
 	}
 	return validatePolicy(k, o, r.Backends)
+}
+
+// validateService checks a private service's route: generated, on one of
+// the services' ports, and nothing between the client and the backend but
+// balancing. The agent's rules are its only allow list.
+func validateService(r *Route) error {
+	o := r.Options
+	ap, err := netip.ParseAddrPort(o.Service)
+	if err != nil || !ap.Addr().Is4() || ap.Port() == 0 {
+		return fmt.Errorf("service %q: expected the service's IPv4 address and port", o.Service)
+	}
+	if r.Source != SourceGenerated {
+		return fmt.Errorf("only a deploy makes a private service's route")
+	}
+	if r.ListenPort < wgnet.FirstServicePort || r.ListenPort > wgnet.LastServicePort {
+		return fmt.Errorf("a private service's route listens on %d to %d, not %d", wgnet.FirstServicePort, wgnet.LastServicePort, r.ListenPort)
+	}
+	if r.TLS != TLSNone || o.Private || len(o.AllowIPs) > 0 || len(o.DenyIPs) > 0 || o.ProxyProtocol != "" || o.StartTLS != "" || len(o.ALPN) > 0 {
+		return fmt.Errorf("a private service's route takes only idle_timeout and the balancing options")
+	}
+	return nil
 }
 
 // CheckPrivate checks a private route against the WireGuard network

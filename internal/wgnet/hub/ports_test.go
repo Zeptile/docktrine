@@ -22,7 +22,7 @@ func TestPortsWithTheNetworkOff(t *testing.T) {
 		t.Fatalf("reconcile: %v, ensured %d", err, agent.ensured)
 	}
 
-	r, err := m.SetPorts(ctx, []wgnet.Port{udp53, tcp5432, tcp5432})
+	r, err := m.SetPorts(ctx, []wgnet.Port{udp53, tcp5432, tcp5432}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -38,7 +38,7 @@ func TestPortsWithTheNetworkOff(t *testing.T) {
 
 	// Same ports: not applied again
 	calls := len(agent.calls)
-	if _, err := m.SetPorts(ctx, []wgnet.Port{tcp5432, udp53}); err != nil {
+	if _, err := m.SetPorts(ctx, []wgnet.Port{tcp5432, udp53}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if slices.Contains(agent.calls[calls:], "apply") {
@@ -51,7 +51,7 @@ func TestPortsWithTheNetworkOff(t *testing.T) {
 	}
 
 	// None left: rules down, container gone
-	if r, err := m.SetPorts(ctx, nil); err != nil || r != nil {
+	if r, err := m.SetPorts(ctx, nil, nil); err != nil || r != nil {
 		t.Fatalf("%+v %v", r, err)
 	}
 	if agent.state != "" || agent.applied != nil || !slices.Contains(agent.calls, "down") {
@@ -62,7 +62,7 @@ func TestPortsWithTheNetworkOff(t *testing.T) {
 func TestPortsWithFirewalld(t *testing.T) {
 	m, _, agent := setup(t)
 	agent.firewall = wgnet.FirewallD
-	r, err := m.SetPorts(context.Background(), []wgnet.Port{tcp5432})
+	r, err := m.SetPorts(context.Background(), []wgnet.Port{tcp5432}, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -86,7 +86,7 @@ func TestPortsWithTheNetworkOn(t *testing.T) {
 	if _, err := m.Enable(ctx, wgnet.Network{Endpoint: "wg.example.com"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := m.SetPorts(ctx, []wgnet.Port{tcp5432}); err != nil {
+	if _, err := m.SetPorts(ctx, []wgnet.Port{tcp5432}, nil); err != nil {
 		t.Fatal(err)
 	}
 	if !agent.applied.HasInterface() || !slices.Equal(agent.applied.Ports, []wgnet.Port{tcp5432}) {
