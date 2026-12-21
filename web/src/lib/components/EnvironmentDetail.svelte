@@ -24,6 +24,8 @@
   import { updateSummary } from "$lib/updates";
   import BackupsPanel from "./BackupsPanel.svelte";
   import FindingsPanel from "./findings/FindingsPanel.svelte";
+  import EnvRouting from "./routes/EnvRouting.svelte";
+  import ModeBadge from "./firewall/ModeBadge.svelte";
   import ReplicasPanel from "./ReplicasPanel.svelte";
   import {
     ExternalLink,
@@ -34,7 +36,6 @@
     Clock,
     SlidersHorizontal,
     SquareTerminal,
-    ShieldHalf,
   } from "lucide-svelte";
   import { describe as describeFirewall } from "./firewall/util";
 
@@ -359,14 +360,12 @@
         {/if}
         {#if detail.firewall}
           {@const fw = detail.firewall}
-          <p class="text-[13px] mt-2 flex items-start gap-1.5" data-testid="env-firewall"
-            title={fw.from === "docktrine.yaml" ? "Set by docktrine.yaml's http.firewall, applied on each deploy" : "docktrine.yaml sets no http.firewall, so the route follows the load balancer's default"}>
-            <ShieldHalf class="w-3.5 h-3.5 shrink-0 mt-0.5 {fw.firewall.mode === 'block' ? 'text-success' : 'text-muted-foreground'}" />
-            <span>
-              Firewall: <span class="font-medium" data-testid="env-firewall-mode">{describeFirewall(fw.firewall).replace(/^./, (c) => c.toUpperCase())}</span>
-              <span class="text-muted-foreground">· {fw.from === "docktrine.yaml" ? "from docktrine.yaml" : "the default"}{fw.unused ? "; the gateway's image has none yet" : ""}</span>
-              {#if fw.firewall.mode !== "off"}<a href="#/firewall?route={fw.route_id}" class="text-link hover:underline ml-1">Events</a>{/if}
-            </span>
+          <p class="text-[13px] mt-2.5 flex flex-wrap items-center gap-x-2 gap-y-1" data-testid="env-firewall"
+            title="{describeFirewall(fw.firewall).replace(/^./, (c) => c.toUpperCase())}. {fw.from === 'docktrine.yaml' ? "Set by docktrine.yaml's http.firewall, applied on each deploy" : "docktrine.yaml sets no http.firewall, so the route follows the load balancer's default"}">
+            <span class="text-muted-foreground">Firewall</span>
+            <span data-testid="env-firewall-mode"><ModeBadge mode={fw.firewall.mode ?? "off"} /></span>
+            <span class="text-muted-foreground">{fw.from === "docktrine.yaml" ? "from docktrine.yaml" : "the default"}{fw.unused ? "; the gateway's image has none yet" : ""}</span>
+            {#if fw.firewall.mode !== "off"}<a href="#/firewall/events?route={fw.route_id}" class="text-link hover:underline">Events</a>{/if}
           </p>
         {/if}
         {#if current?.spec?.publish?.length}
@@ -414,6 +413,10 @@
 
   {#if environment && !environment.is_preview}
     <ReplicasPanel {environment} canScale={$can("apps.deploy", res)} busy={acting || active} onstart={start} />
+  {/if}
+
+  {#if detail.hostnames.length}
+    {#key `${app}/${env}`}<EnvRouting {app} {env} firewall={detail.firewall} />{/key}
   {/if}
 
   <nav class="mt-10 border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Environment">

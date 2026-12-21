@@ -127,6 +127,8 @@ export function pick<T extends Candidate>(all: T[], max: number, before: T["id"]
 export interface Box { x: number; y: number; w: number; h: number }
 // Below these widths it stacks from top to bottom
 export const NARROW_ROUTE = 900;
+// With the firewall's column, the backends need more room
+export const NARROW_ROUTE_WAF = 1080;
 export const NARROW_ALL = 720;
 
 const r1 = (n: number) => Math.round(n * 10) / 10;
@@ -148,14 +150,20 @@ export interface RouteLayout {
   height: number;
   narrow: boolean;
   visitor: Box; gateway: Box; route: Box; app: Box | null;
+  // The firewall between the gateway and the route, and where what it
+  // stops goes: only for routes it can inspect
+  waf: Box | null; stopped: Box | null;
   groups: Box[];
   spots: Box[][];
-  lines: { enter: string; inside: string; to: string[][]; on: string[][] };
+  // guard: gateway to firewall, stop: firewall to stopped; inside comes
+  // into the route, from the firewall when there is one
+  lines: { enter: string; guard: string; stop: string; inside: string; to: string[][]; on: string[][] };
 }
 
-// One route: visitor, gateway, route, then its backends by node, then the app
-export function layoutRoute(width: number, sizes: number[], hasApp: boolean): RouteLayout {
-  const narrow = width < NARROW_ROUTE;
+// One route: visitor, gateway, firewall, route, then its backends by node,
+// then the app
+export function layoutRoute(width: number, sizes: number[], hasApp: boolean, hasWaf = false): RouteLayout {
+  const narrow = width < (hasWaf ? NARROW_ROUTE_WAF : NARROW_ROUTE);
   const heights = sizes.map((n) => HEAD + n * ROW + PAD);
   const stack = heights.reduce((a, h) => a + h + GAP, 0) - (sizes.length ? GAP : 0);
   const place = (x: number, y: number, w: number) => {
@@ -171,35 +179,48 @@ export function layoutRoute(width: number, sizes: number[], hasApp: boolean): Ro
     const lane = 22, cx = Math.min(220, width) / 2;
     const visitor = { x: width / 2 - cx, y: 0, w: cx * 2, h: 44 };
     const gateway = { x: 0, y: 70, w: width, h: 62 };
-    const route = { x: 0, y: 158, w: width, h: 78 };
-    const { gs, ss } = place(lane, 260, width - lane * (hasApp ? 2 : 1));
-    const end = 260 + stack;
+    const shift = hasWaf ? 82 : 0;
+    const waf = hasWaf ? { x: 0, y: 158, w: width - 140, h: 56 } : null;
+    const stopped = waf ? { x: width - 116, y: waf.y + 14, w: 116, h: 28 } : null;
+    const route = { x: 0, y: 158 + shift, w: width, h: 78 };
+    const { gs, ss } = place(lane, 260 + shift, width - lane * (hasApp ? 2 : 1));
+    const end = 260 + shift + stack;
     const app = hasApp ? { x: 0, y: end + 24, w: width, h: 48 } : null;
+    const into = (a: Box, b: Box) => `M${r1(a.x + a.w / 2)} ${r1(a.y + a.h)}V${r1(b.y)}`;
     return {
-      narrow, visitor, gateway, route, app, groups: gs, spots: ss, height: app ? app.y + app.h : end,
+      narrow, visitor, gateway, route, app, waf, stopped, groups: gs, spots: ss, height: app ? app.y + app.h : end,
       lines: {
-        enter: down(visitor, gateway), inside: down(gateway, route),
+        enter: down(visitor, gateway),
+        guard: waf ? into(gateway, waf) : "",
+        stop: waf && stopped ? across(waf, stopped) : "",
+        inside: waf ? into(waf, route) : down(gateway, route),
         to: ss.map((g) => g.map((b) => leftLane(route, b, 8))),
         on: app ? ss.map((g) => g.map((b) => `M${r1(b.x + b.w)} ${r1(mid(b))}H${r1(width - 16)}Q${r1(width - 8)} ${r1(mid(b))} ${r1(width - 8)} ${r1(mid(b) + 8)}V${r1(app.y)}`)) : [],
       },
     };
   }
-  const height = Math.max(stack, 92);
-  const fixed = [96, 150, 190, ...(hasApp ? [130] : [])];
+  const height = Math.max(stack, hasWaf ? 196 : 92);
+  const fixed = [96, 150, ...(hasWaf ? [128] : []), 190, ...(hasApp ? [130] : [])];
   const used = fixed.reduce((a, b) => a + b, 0);
   const n = fixed.length; // gaps between the n + 1 columns
   const wide = Math.min(320, width - used - n * 34);
   const gap = Math.min(150, (width - used - wide) / n);
   let x = (width - used - wide - n * gap) / 2;
   const centred = (w: number, h: number) => { const b = { x, y: (height - h) / 2, w, h }; x += w + gap; return b; };
-  const visitor = centred(96, 54), gateway = centred(150, 78), route = centred(190, 92);
+  const visitor = centred(96, 54), gateway = centred(150, 78);
+  const waf = hasWaf ? centred(128, 70) : null;
+  const route = centred(190, 92);
+  const stopped = waf ? { x: waf.x + 8, y: waf.y + waf.h + 34, w: waf.w - 16, h: 28 } : null;
   const { gs, ss } = place(x, (height - stack) / 2, wide);
   x += wide + gap;
   const app = hasApp ? centred(130, 58) : null;
   return {
-    narrow, visitor, gateway, route, app, groups: gs, spots: ss, height,
+    narrow, visitor, gateway, route, app, waf, stopped, groups: gs, spots: ss, height,
     lines: {
-      enter: across(visitor, gateway), inside: across(gateway, route),
+      enter: across(visitor, gateway),
+      guard: waf ? across(gateway, waf) : "",
+      stop: waf && stopped ? `M${r1(waf.x + waf.w / 2)} ${r1(waf.y + waf.h)}V${r1(stopped.y)}` : "",
+      inside: across(waf ?? gateway, route),
       to: ss.map((g) => g.map((b) => across(route, b))),
       on: app ? ss.map((g) => g.map((b) => across(b, app))) : [],
     },

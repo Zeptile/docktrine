@@ -38,7 +38,7 @@
     | { page: "launch"; preset?: string; image?: string }
     | { page: "registry"; repo?: string }
     | { page: "routes"; tab?: string; id?: number; query?: string }
-    | { page: "firewall"; query?: string }
+    | { page: "firewall"; tab?: string; query?: string }
     | { page: "environment"; app: string; env: string; tab?: string; query?: string }
     | { page: "configure"; app: string; env: string }
     | { page: "shell"; server: string; container: string }
@@ -99,7 +99,11 @@
       if (/^\d+$/.test(sub)) return { page: "routes", id: Number(sub) };
       return { page: "routes", tab: sub || undefined, query: query || undefined };
     }
-    if (/^#\/?firewall(\?|$)/.test(hash)) return { page: "firewall", query: hash.split("?")[1] || undefined };
+    // #/firewall[/events|/images][?filters]
+    if (/^#\/?firewall(\/|\?|$)/.test(hash)) {
+      const [path, query] = hash.split("?");
+      return { page: "firewall", tab: path.replace(/^#\/?firewall\/?/, "").split("/")[0] || undefined, query: query || undefined };
+    }
     // An environment's logs can take a time (since, until)
     const [path, query] = hash.split("?");
     const parts = path.replace(/^#\/?/, "").split("/").map(decodeURIComponent);
@@ -217,7 +221,7 @@
     {:else if route.page === "routes"}
       {#if route.tab === "migrate"}<Migrate />{:else}<Routes tab={route.tab} id={route.id} query={route.query} />{/if}
     {:else if route.page === "firewall"}
-      <Firewall query={route.query} />
+      <Firewall tab={route.tab} query={route.query} />
     {:else if route.page === "access"}
       <Access tab={route.tab} item={route.item} />
     {:else if route.page === "account"}

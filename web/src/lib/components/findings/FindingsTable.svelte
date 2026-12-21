@@ -7,7 +7,7 @@
   let { findings, showEnv = false }: { findings: (Finding & { app?: string; env?: string })[]; showEnv?: boolean } = $props();
 </script>
 
-<div class="riveted overflow-x-auto">
+<div class="riveted overflow-x-auto relative">
   <table class="w-full text-[13px]" data-testid="findings">
     <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
       <tr class="border-b">

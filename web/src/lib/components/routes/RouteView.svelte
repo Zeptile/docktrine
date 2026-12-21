@@ -14,9 +14,10 @@
   import TrafficChart from "./TrafficChart.svelte";
   import BalancingSection from "./BalancingSection.svelte";
   import RouteFirewall from "../firewall/RouteFirewall.svelte";
-  import { inspectable } from "../firewall/util";
+  import { stoppedLastDay } from "../firewall/stopped";
+  import { diagramWaf, effective, inspectable } from "../firewall/util";
   import RouteForm from "./RouteForm.svelte";
-  import { sourceLabel, targets, isL4, portState, portLabel, health, levelClass, count, ms, daysLeft, expiring, manyErrors, errorRate, inNetwork } from "./util";
+  import { sourceLabel, targets, isL4, portState, portLabel, health, levelClass, count, ms, daysLeft, expiring, manyErrors, errorRate, inNetwork, tlsLabel } from "./util";
 
   let { route, routes, settings: lbSettings, status, certs, manage, closed, live, stateError, onchange }: {
     route: LBRoute;
@@ -102,13 +103,14 @@
     return out;
   });
 
-  let tlsText = $derived(
-    route.tls === "auto" ? (isL4(route) ? "Ended here, automatic certificate" : "Automatic certificate")
-    : route.tls === "none" ? (isL4(route) ? "None: plain " + route.kind.toUpperCase() : "None: plain HTTP")
-    : route.tls === "passthrough" ? "Passed through: the backend holds the certificate"
-    : route.tls.startsWith("certificate:") ? `Uploaded certificate ${certs?.uploaded.find((c) => `certificate:${c.id}` === route.tls)?.name ?? route.tls.slice(12)}`
-    : route.tls
-  );
+  let tlsText = $derived(tlsLabel(route, certs));
+  // The firewall in the diagram, with what it stopped in the last day
+  let stopped = $state<number | null>(null);
+  let fw = $derived(lbSettings && inspectable(route) ? effective(route, lbSettings.firewall ?? {}) : null);
+  $effect(() => {
+    if (fw) stoppedLastDay(route.id, fw.mode).then((n) => (stopped = n));
+  });
+  let waf = $derived(fw ? diagramWaf(route, fw, stopped) : undefined);
   let served = $derived(certs ? (route.hostnames ?? []).map((host) => ({ host, c: certs!.served.find((s) => s.hostname === host) })) : []);
 </script>
 
@@ -189,7 +191,7 @@
   <Alert kind="warning" class="mt-4"><span data-testid="backups-unused"><strong>Its backups aren't used:</strong> {live.backups_unused}.</span></Alert>
 {/if}
 
-<RouteDiagram {route} {live} {stateError} {tlsText} />
+<RouteDiagram {route} {live} {stateError} {tlsText} {waf} />
 
 <section class="mt-8" aria-labelledby="backends-title">
   <h2 class="section-title mb-3" id="backends-title">Backends</h2>

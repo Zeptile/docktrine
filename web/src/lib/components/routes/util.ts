@@ -1,6 +1,6 @@
 // What the Routes page's components share: how a route reads, its health in
 // a word, and what counts as a problem.
-import type { LBRoute, LBStatus, LBPortStatus, RouteState, ServedCertificate } from "$lib/api";
+import type { LBCertificates, LBRoute, LBStatus, LBPortStatus, RouteState, ServedCertificate } from "$lib/api";
 
 export const sourceLabel: Record<string, string> = {
   generated: "app",
@@ -199,4 +199,13 @@ export function inNetwork(backends: LBRoute["backends"], cidr: string): string {
     const ip = bits((b.address ?? "").replace(/:\d*$/, ""));
     return ip !== null && Math.floor(ip / size) === Math.floor(net / size);
   })?.address ?? "";
+}
+
+// How a route's TLS is done, in words; certs names uploaded certificates
+export function tlsLabel(route: LBRoute, certs?: LBCertificates | null): string {
+  if (route.tls === "auto") return isL4(route) ? "Ended here, automatic certificate" : "Automatic certificate";
+  if (route.tls === "none") return isL4(route) ? "None: plain " + route.kind.toUpperCase() : "None: plain HTTP";
+  if (route.tls === "passthrough") return "Passed through: the backend holds the certificate";
+  if (route.tls.startsWith("certificate:")) return `Uploaded certificate ${certs?.uploaded.find((c) => `certificate:${c.id}` === route.tls)?.name ?? route.tls.slice(12)}`;
+  return route.tls;
 }

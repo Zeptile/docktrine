@@ -92,7 +92,7 @@
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[2px] bg-muted-foreground/60"></span>requests</span>
             <span class="inline-flex items-center gap-1.5"><span class="w-2.5 h-2.5 rounded-[2px] bg-destructive"></span>5xx</span>
             {#if blocked}
-              <a href="#/firewall?action=blocked" class="inline-flex items-center gap-1.5 hover:text-foreground" data-testid="traffic-blocked">
+              <a href="#/firewall/events?action=blocked" class="inline-flex items-center gap-1.5 hover:text-foreground" data-testid="traffic-blocked">
                 <span class="w-2.5 h-2.5 rounded-[2px] bg-amber"></span>{count(blocked)} blocked
               </a>
             {/if}
