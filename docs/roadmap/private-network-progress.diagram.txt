@@ -1,0 +1,31 @@
+╭─  docktrine.yaml ─────────────────────────╮      ╭─  Docktrine ──────────────────────────────╮
+│ private:  port, allow                  [2] │────▶ │ links: allowed, pending, revoked       [3] │
+│ uses:     app/environment              [2] │      │ live grants: API, CLI, MCP             [8] │
+╰────────────────────────────────────────────╯      │ links and isolation in the UI         [11] │
+                                                    ╰────────────────────────────────────────────╯
+                                                                          │ rules
+                                                                          ▼
+╭─  Device ─────────────────╮          ╭─  Gateway ────────────────────────────────────────────╮
+│ WireGuard app         [12] │── wg ──▶ │ service addresses on wg0, rules by member          [4] │
+│ keys, config, QR      [16] │    ╭────▶│ load balancer: shop-db at :5432                    [6] │
+╰────────────────────────────╯    │     │ a device has its owner's access                   [13] │
+                                  │     │ DNS: prod.shop-db.internal                        [14] │
+╭─  CLI ────────────────────╮    │     │ private hostnames                                 [15] │
+│ docktrine connect     [17] │────┘     ╰────────────────────────────────────────────────────────╯
+╰────────────────────────────╯                                      ▲
+                                                                    │ WireGuard
+                                                                    ▼
+╭─  Node ───────────────────────────────────────────────────────────────────────────────────────╮
+│                                                                                                │
+│  ╭─  shop/prod ────────────╮           ╭─  Agent ────────────╮        ╭─  shop-db ───────╮  │
+│  │ uses: shop-db        [7] │───────▶ ✓ │ rules by bridge  [4] │ ─────▶ │ private:      [6] │  │
+│  │ own network          [5] │           │ same node        [9] │        │ own network   [5] │  │
+│  ╰──────────────────────────╯           │ isolation       [10] │        ╰───────────────────╯  │
+│  ╭─  other app ────────────╮           ╰──────────────────────╯                               │
+│  │ not declared         [7] │───────▶ ✗ refused                                                │
+│  │ own network          [5] │                                                                  │
+│  ╰──────────────────────────╯                                                                  │
+│                                                                                                │
+╰────────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Before: [1] prove the design      After: [18] rehearse the move   [19] docs

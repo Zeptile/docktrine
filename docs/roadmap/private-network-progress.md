@@ -1,0 +1,94 @@
+# Private services and dial-in: progress
+
+<!-- claude-steps: milestone=private-network -->
+
+Apps declare which other apps they talk to in `docktrine.yaml` and Docktrine
+enforces it; people dial in from their own devices and reach what their
+access allows. The design is in [private-network.md](private-network.md);
+this is the order to build it in. One pull request per step, in order.
+
+## Scope
+
+- **In:** `private:` and `uses:` in the manifest, live grants, stable names,
+  a network per environment with a per-node isolation switch; WireGuard
+  devices, `docktrine connect`, private hostnames; API, CLI, MCP and UI.
+- **Out:** closing Docktrine's own UI or nodes' SSH to the internet; home
+  LANs and exit traffic; rules by path or method; several gateways;
+  connection strings (managed databases).
+- **After the run, by hand:** the release, and moving live apps over.
+
+## Decisions
+
+Change one only with the reason in the notes.
+
+- **Both sides agree:** the provider allows, the consumer declares. Someone
+  who may deploy the provider can approve or revoke live, without a deploy.
+- **Phased:** private services enforce rules from day one. Isolation of
+  what apps already do is a switch per node, off on upgrade, on for new
+  nodes, with a report first.
+- **An address per service** on the gateway's `wg0`, served by the load
+  balancer, named `<environment>.<app>.internal`. No sidecars, no gateway
+  app ports.
+- **Rules live in the agent's firewall:** by bridge on the consumer's node,
+  by member on the gateway. A change of access never reloads Caddy.
+- **Devices use the standard WireGuard apps;** `docktrine connect` is the
+  way in without them. Docktrine never sees a device's private key.
+- **A device has its owner's access,** through the new `apps.connect`
+  permission. Keys expire after 90 days by default, which can be changed or
+  turned off.
+- **Upgrades change nothing:** with no `private:`, `uses:` or devices, the
+  agent and Caddy configs render as before, golden files included.
+
+## For every step
+
+- Before the pull request: `go vet ./... && go test ./...`; the same inside
+  `lb/docktrine` if it changed; for the UI, `npm test` and `npm run build`
+  in `web`, and Playwright on the changed screens in light, dark and phone
+  width.
+- Agent and firewall changes are also tested for real: start from
+  `lb/bench/failover.sh up` (gateway and nodes as `docker:dind`) or
+  `wg/smoke-test.sh`. Test what must be refused as well as what must pass.
+  They need the kernel's `wireguard` module; if it isn't loaded, ask the
+  user for `sudo modprobe wireguard`.
+- Never boot `/sbin/init` in a `--privileged` container on this machine.
+  For firewalld, run `dbus-daemon` and `firewalld --nofork` with
+  `NET_ADMIN` only.
+- Never touch the live gateway, its nodes or their apps, even to look. This
+  shell's `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` point at them, and so
+  do the Docktrine MCP tools: run test CLIs with
+  `env -u DOCKTRINE_API_URL -u DOCKTRINE_API_KEY`.
+- This repository is public: no real server, app or hostname in code, docs
+  or pull requests.
+- A new API endpoint comes with its permission check, audit event, tests
+  and `./swagger-gen.sh`.
+
+## Foundations
+
+- [ ] **1. Prove the design.** On the test bed, by hand, the four points of "To verify first": Caddy on several service addresses for TCP and UDP, also after a reboot; bridge rules on Docker 29 with ufw, firewalld and neither; the subnet pool and an ingress on 60 networks. Records the results, exact rules and latency in the design doc and corrects it. Scripts only, no product code.
+- [ ] **2. `private:` and `uses:` in the manifest.** Parsing, validation (ports, names, duplicates, an app using itself, not on previews' `private:`), previews inheriting `uses`, and the resolved spec. A deploy refuses them with "not available yet" until steps 6 and 7 build them. Unit tests, with a clear error for each mistake.
+- [ ] **3. Addresses, services and links in the database.** The tables of the design's "Storage" for services and links, addresses given out from the top of the range, and the pure function that turns both files, grants and revocations into allowed, pending or revoked links. Tests cover wildcards, previews, small ranges, and a destroyed provider or consumer.
+- [ ] **4. The agent's service rules.** `internal/wgnet` and the agent learn extra addresses on the gateway's `wg0`, "this bridge may open this service" on nodes, "this member may open this service" on the gateway, and cutting a revoked link's connections. Golden configs, unchanged when unused; smoke test with allowed and refused traffic.
+
+## Private services and app rules
+
+- [ ] **5. A network per environment.** Image and compose apps get `docktrine-<app>-<env>` from the subnet pool beside the shared network; the ingress joins it and rejoins when reinstalled; destroy cleans it up. Zero-downtime deploys, replicas, previews and adopted apps still work, tested on a node with an app deployed before the change.
+- [ ] **6. Private services on the load balancer.** A deploy with `private:` publishes the port on the node's private address, keeps the environment's service address, and renders its private route there, with replicas and health checks. Two services on 5432 and a public 5432 work together; rollback and destroy undo it. Nobody is allowed in yet.
+- [ ] **7. `uses:` end to end.** Deploys resolve links, add the names to every container of the consumer, and push rules to its nodes and the gateway; a pending link warns in the deploy log. Rules follow scaling, failover, redeploys and a node coming back. On the bed: an allowed app connects by name, and its neighbour on the same node is refused by name, address and node port. Documents both keys in `manifest.md`.
+- [ ] **8. Live grants.** Approve, revoke and lift a revocation through the API, `docktrine links` and MCP, with the provider's deploy permission and the audit log; links in `docktrine status`. Applies in seconds with no container restarted, and a revocation cuts open connections.
+- [ ] **9. Same-node traffic stays on the node.** The agent sends a service's address to the local container when there is one, falling back to the gateway for other replicas. Works with the gateway stopped, refuses the same apps, and survives redeploys. Before and after latency in the design doc.
+- [ ] **10. Isolation: the report and the switch.** Per node: sample who talks to whom outside declared links and suggest the manifest lines, list environments to redeploy, then turn isolation on or off with no restart, by API, CLI and MCP. New nodes start with it on. Tested on, off and on again with traffic running.
+- [ ] **11. Links and isolation in the UI.** An environment's page shows its private services with their names, what it uses and who uses it, with approve and revoke; the Network page shows every link and each node's isolation, its report and the switch. Empty, pending, revoked and no-permission states.
+
+## Dialing in
+
+- [ ] **12. Devices as members.** The `device` kind, owner, expiry setting, renewal, the warning 7 days before and removal with its user; the API and `docktrine network devices add|list|renew|remove`, which makes the key locally and writes the config. On the bed a device handshakes, reaches nothing yet, and is dropped when it expires.
+- [ ] **13. What a device may reach.** The `apps.connect` permission in the built-in roles and the role editor; gateway rules for each device from its owner's access, refreshed when roles, teams, users or environments change. Tested with a scoped user, a removed team and a disabled user, whose open connections are cut.
+- [ ] **14. DNS on the network.** The gateway's agent answers devices for the `.internal` names they may reach, passes other lookups on, and refuses nodes and the internet. Configs carry it unless made with `--no-dns`. Tested with a taken port 53, a dead upstream and a name the device may not see.
+- [ ] **15. Private hostnames.** `http: { private: true }`: the matcher in `lb/docktrine` fed through the admin API and restored after a Caddy restart, DNS answers for devices, the firewall still applied. Certificates over HTTP-01 by default, or DNS-01 when a DNS provider is set, so the public address record becomes optional. From outside the hostname looks unknown, over HTTP/1, 2 and 3; an allowed device gets the app. <!-- step: parallel -->
+- [ ] **16. Devices in the UI.** "My devices" for everyone: add one with the key made in the browser, config download and QR code shown once, last seen, renew and remove; everyone's devices on the Network page for admins, with the expiry setting. The QR code is read back in the test and the config connects. <!-- step: parallel -->
+- [ ] **17. `docktrine connect`.** Userspace WireGuard in the CLI as a temporary device: one or several services on local ports, `--port`, a list to pick from without arguments, reconnecting, and cleanup on Ctrl-C or after a crash. Tested without root, on Linux, with the macOS and Windows builds compiling. <!-- step: parallel -->
+
+## Finishing
+
+- [ ] **18. Rehearsal and guide.** On the bed, upgrade from the last release with a private Postgres and an OTLP collector on old private routes and a client app replicated on two nodes; move them to `private:` and `uses:` with traffic running, turn isolation on, and roll back once. Writes the result as "Moving off private routes" in `docs/migrating.md`, with the order and the downtime measured.
+- [ ] **19. Docs and wrap-up.** `docs/network.md`, `manifest.md`, `access.md`, `cli.md`, `mcp.md`, the README, the roadmap and the in-app docs; the Docktrine skill learns `private:`, `uses:` and `connect`; screenshots retaken. The design doc becomes "built", and this checklist is removed.
