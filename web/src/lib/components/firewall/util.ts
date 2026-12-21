@@ -1,6 +1,6 @@
 // The firewall page's sums, kept apart from the components so they can be
 // tested. The merge is the server's lb.EffectiveFirewall.
-import type { Firewall, FirewallMode, LBRoute, WAFEvent, WAFEventFilter } from "../../api";
+import type { Firewall, FirewallMode, LBRoute, LocalPatch, WAFEvent, WAFEventCount, WAFEventFilter } from "../../api";
 
 // The handler's own defaults, for what neither the route nor the default sets
 export const HANDLER_DEFAULTS = { paranoia: 1, body_limit: 128 << 10, uploads: "pass", others: "refuse" } as const;
@@ -174,4 +174,17 @@ export function diagramWaf(r: LBRoute, fw: Firewall & { mode: FirewallMode; para
     stopped: fw.mode === "off" ? null : stopped,
     href: `#/firewall/events?route=${r.id}${fw.mode === "block" ? "&action=blocked" : fw.mode === "detect" ? "&action=would_block" : ""}`,
   };
+}
+
+// Local patches: off, only logging for now, or following each route's mode
+export type LocalPatchState = "off" | "logging" | "active";
+
+export function localPatchState(p: Pick<LocalPatch, "enabled" | "detect">): LocalPatchState {
+  return !p.enabled ? "off" : p.detect ? "logging" : "active";
+}
+
+// The events of a local patch's own rules: LP-N has 4000000 + 100N to + 99
+export function localPatchEvents(id: string, byRule: WAFEventCount[]): WAFEventCount[] {
+  const lo = 4_000_000 + 100 * Number(id.replace("LP-", ""));
+  return byRule.filter((g) => Number(g.key) >= lo && Number(g.key) < lo + 100);
 }

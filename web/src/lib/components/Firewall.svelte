@@ -13,6 +13,7 @@
   import EventLog from "./firewall/EventLog.svelte";
   import FirewallForm from "./firewall/FirewallForm.svelte";
   import ModeBadge from "./firewall/ModeBadge.svelte";
+  import LocalPatches from "./firewall/LocalPatches.svelte";
   import PatchSet from "./firewall/PatchSet.svelte";
   import FindingsOverview from "./findings/Overview.svelte";
   import { effective, followsDefault, inspectable, settable, readQuery, writeQuery, bytes, type PageFilter } from "./firewall/util";
@@ -232,6 +233,7 @@
     {/if}
 
     <PatchSet {manage} />
+    {#if view}<LocalPatches {manage} />{/if}
   {/if}
 {/if}
 

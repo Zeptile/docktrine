@@ -98,7 +98,7 @@
                   {:else if changes?.changed.includes(p.id)}<span class="ml-1.5 rounded-full border border-warning/50 bg-warning/[0.08] px-1.5 text-[11px] text-warning">updated</span>{/if}
                   <span class="block sm:hidden">{@render cves(p.cves)}</span>
                 </td>
-                <td class="px-3 py-2 text-muted-foreground whitespace-nowrap hidden md:table-cell">{p.software}</td>
+                <td class="px-3 py-2 text-muted-foreground hidden lg:table-cell">{p.software}</td>
                 <td class="pl-3 pr-4 sm:pr-6 py-2 text-right hidden sm:table-cell">{@render cves(p.cves)}</td>
               </tr>
             {/each}

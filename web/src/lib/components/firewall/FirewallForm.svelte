@@ -2,7 +2,7 @@
   // Changes the firewall's global default, or one route's. Like any route
   // change it's checked first (dry run): what each route will run, then
   // Apply.
-  import { api, ApiError, type WAFPatch, type Firewall, type FirewallMode, type LBRoute, type LBSettings, type RoutePlan } from "$lib/api";
+  import { api, ApiError, type LocalPatch, type WAFPatch, type Firewall, type FirewallMode, type LBRoute, type LBSettings, type RoutePlan } from "$lib/api";
   import { toast } from "$lib/toast";
   import Drawer from "../ui/Drawer.svelte";
   import Button from "../ui/Button.svelte";
@@ -37,8 +37,11 @@
 
   // The virtual patches the gateway runs, for a route to turn some off
   let patches = $state<WAFPatch[]>([]);
+  let local = $state<LocalPatch[]>([]);
   $effect(() => {
-    if (open && route && !patches.length) api.firewall.patches().then((l) => (patches = l)).catch(() => {});
+    if (!open || !route) return;
+    if (!patches.length) api.firewall.patches().then((l) => (patches = l)).catch(() => {});
+    api.firewall.localPatches().then((l) => (local = l)).catch(() => {});
   });
 
   $effect(() => {
@@ -194,19 +197,19 @@
         <textarea id="fw-exclusions" class="input font-mono h-20 py-2" bind:value={form.exclusions} placeholder="942100 /search" spellcheck="false"></textarea>
         <p class="text-[13px] text-muted-foreground mt-1">A rule ID a line, everywhere on the route or only under a path.</p>
       </div>
-      {#if patches.length}
+      {#if patches.length || local.length}
         <fieldset data-testid="fw-patches">
           <legend class="label">Virtual patches</legend>
           <p class="text-[13px] text-muted-foreground mb-2">Rules for known, exploited CVEs, on whenever the firewall is: they follow its mode. Turn one off only if it catches this app's own requests.</p>
           <div class="flex flex-col gap-1.5">
-            {#each patches as p (p.id)}
-              <label class="flex items-start gap-2 text-sm cursor-pointer">
-                <input type="checkbox" class="mt-1" checked={!form.patchesOff.includes(p.id)}
-                  onchange={(e) => (form.patchesOff = e.currentTarget.checked ? form.patchesOff.filter((x) => x !== p.id) : [...form.patchesOff, p.id])} />
-                <span><span class="font-mono">{p.id}</span> {p.title} <span class="text-muted-foreground">({p.cves.join(", ")}; {p.software})</span></span>
-              </label>
-            {/each}
+            {#each patches as p (p.id)}{@render patch(p)}{/each}
           </div>
+          {#if local.length}
+            <p class="text-[13px] font-medium mt-4 mb-2">Local patches</p>
+            <div class="flex flex-col gap-1.5" data-testid="fw-local-patches">
+              {#each local as p (p.id)}{@render patch(p.file, p.enabled ? "" : "off on every route")}{/each}
+            </div>
+          {/if}
         </fieldset>
       {/if}
     {/if}
@@ -271,6 +274,14 @@
     </div>
   {/snippet}
 </Drawer>
+
+{#snippet patch(p: WAFPatch, note = "")}
+  <label class="flex items-start gap-2 text-sm cursor-pointer">
+    <input type="checkbox" class="mt-1" checked={!form.patchesOff.includes(p.id)}
+      onchange={(e) => (form.patchesOff = e.currentTarget.checked ? form.patchesOff.filter((x) => x !== p.id) : [...form.patchesOff, p.id])} />
+    <span><span class="font-mono">{p.id}</span> {p.title} <span class="text-muted-foreground">({p.cves.join(", ")}; {p.software}{note ? `; ${note}` : ""})</span></span>
+  </label>
+{/snippet}
 
 {#snippet choice(id: FirewallMode | "", label: string, hint: string)}
   <label class="flex flex-col gap-0.5 rounded-md border px-3 py-2 cursor-pointer text-sm {form.mode === id ? 'border-brass bg-brass/10' : 'border-input hover:bg-muted'}">
