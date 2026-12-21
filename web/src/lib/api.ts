@@ -1375,6 +1375,24 @@ export interface RegistryOverview {
   repositories?: number;
   tags?: number;
   recent_pushes?: RegistryPush[];
+  // Absent with image scanning off
+  scanner?: ScannerStatus;
+}
+
+// The scans of what a tag points to: an image, or an index's, one per
+// platform. A vulnerability counts once per package.
+export interface RegistryImageScan {
+  images: number;
+  scanned: number;
+  failed: number;
+  scanned_at?: string;
+  error?: string;
+  critical: number;
+  high: number;
+  medium: number;
+  low: number;
+  unknown: number;
+  exploited: number;
 }
 
 export interface RegistryRepo {
@@ -1399,6 +1417,7 @@ export interface RegistryTag {
   image: string;
   // Environments running it now, as app/env
   used_by: string[];
+  scan?: RegistryImageScan;
 }
 
 export interface RegistryGCResult {

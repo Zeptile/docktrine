@@ -132,7 +132,7 @@
 
   // What's on screen, leaving out tabs, drawers and headings within it
   function screen(r: Route): string {
-    const { tab, item, anchor, query, ...rest } = r as Route & { tab?: string; item?: string; anchor?: string; query?: string };
+    const { tab, item, anchor, query, repo, ...rest } = r as Route & { tab?: string; item?: string; anchor?: string; query?: string; repo?: string };
     return JSON.stringify(rest);
   }
 
