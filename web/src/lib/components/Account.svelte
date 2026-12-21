@@ -225,7 +225,7 @@
 
 <div class="space-y-14">
   {#if user}
-    <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4">
+    <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4">
       <div>
         <h2 class="section-title">Your access</h2>
         <p class="text-sm text-muted-foreground mt-1">Granted by an admin, to you or your teams.</p>
@@ -243,7 +243,7 @@
       </div>
     </section>
 
-    <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 border-t pt-10">
+    <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4 border-t pt-10">
       <div>
         <h2 class="section-title">Profile</h2>
         <p class="text-sm text-muted-foreground mt-1">How you appear to other users.</p>
@@ -258,7 +258,7 @@
     </section>
 
     {#if $me?.via === "session"}
-      <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 border-t pt-10">
+      <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4 border-t pt-10">
         <div>
           <h2 class="section-title">Password</h2>
           <p class="text-sm text-muted-foreground mt-1">Changing it signs out your other browsers.</p>
@@ -289,7 +289,7 @@
     {/if}
   {/if}
 
-  <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 {user ? 'border-t pt-10' : ''}">
+  <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4 {user ? 'border-t pt-10' : ''}">
     <div>
       <h2 class="section-title">API keys</h2>
       <p class="text-sm text-muted-foreground mt-1">
@@ -385,7 +385,7 @@
       {/if}
     </div>
   </section>
-  <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 border-t pt-10">
+  <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4 border-t pt-10">
     <div>
       <h2 class="section-title">Command line</h2>
       <p class="text-sm text-muted-foreground mt-1">
@@ -434,7 +434,7 @@
     </div>
   </section>
 
-  <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 border-t pt-10">
+  <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4 border-t pt-10">
     <div>
       <h2 class="section-title">AI assistants</h2>
       <p class="text-sm text-muted-foreground mt-1">
@@ -467,7 +467,7 @@
   </section>
 
   {#if user && activity.length}
-    <section class="grid md:grid-cols-[14rem_1fr] gap-x-10 gap-y-4 border-t pt-10">
+    <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4 border-t pt-10">
       <div>
         <h2 class="section-title">Recent activity</h2>
         <p class="text-sm text-muted-foreground mt-1">Sign-ins and changes made as you. Don't recognize one? Change your password and tell an admin.</p>

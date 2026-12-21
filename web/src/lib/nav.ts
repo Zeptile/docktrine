@@ -1,4 +1,4 @@
-// Every page in the main navigation, in one place. The header's icons,
+// Every page in the main navigation, in one place. The sidebar,
 // the phone menu and Go to (⌘K) are all drawn from this list, so a new
 // resource is one entry here: its group, icon, who may see it, and the pages
 // under it that Go to should find.
@@ -42,7 +42,7 @@ export interface NavItem extends NavPage {
 
 export type GroupId = "overview" | "compute" | "traffic" | "data" | "infrastructure" | "admin";
 
-// In the order they appear, in the header and the phone menu
+// In the order they appear, in the sidebar and the phone menu
 export const GROUPS: { id: GroupId; label: string }[] = [
   { id: "overview", label: "Overview" },
   { id: "compute", label: "Compute" },

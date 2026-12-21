@@ -67,11 +67,32 @@
     @apply border-border;
   }
   html {
-    /* The sticky top bar with its brass trim. Whatever else sticks goes
-       below it, and nothing scrolled to or focused ends up under it. */
+    /* The phones' sticky top bar with its brass trim; wider screens have
+       the sidebar instead. Whatever else sticks goes below it, and nothing
+       scrolled to or focused ends up under it. */
     --header: 68px;
     scroll-padding-top: calc(var(--header) + 1rem);
     -webkit-font-smoothing: antialiased;
+    /* Scrollbars: a thin thumb in the page's ink on no track, which
+       scrollbar-color passes down to everything that scrolls */
+    scrollbar-color: rgb(var(--foreground) / 0.25) transparent;
+  }
+  @media (min-width: 768px) {
+    html {
+      --header: 0px;
+    }
+  }
+  * {
+    scrollbar-width: thin;
+  }
+  /* On the dark surfaces of both themes (the bar, Go to, logs, terminals),
+     a light thumb, and the browser's dark controls */
+  .bg-iron,
+  .terminal,
+  .doc-code,
+  .xterm {
+    color-scheme: dark;
+    scrollbar-color: rgb(255 255 255 / 0.22) transparent;
   }
   body {
     @apply bg-background text-foreground font-sans text-[15px] leading-normal;
