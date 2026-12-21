@@ -2,6 +2,8 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -13,7 +15,6 @@ import (
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
-	"github.com/docker/docker/pkg/jsonmessage"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -253,7 +254,7 @@ func (d *DockerClient) CreateContainer(serverName string, config *container.Conf
 	}
 	// The pull is done once its progress is read, which is also where it
 	// says that it failed
-	err = jsonmessage.DisplayJSONMessagesStream(reader, io.Discard, 0, false, nil)
+	err = readPull(reader)
 	reader.Close()
 	if err != nil {
 		return fmt.Errorf("pulling %s: %w", config.Image, err)
@@ -285,6 +286,24 @@ func (d *DockerClient) CreateContainer(serverName string, config *container.Conf
 	}
 
 	return cli.ContainerStart(ctx, resp.ID, container.StartOptions{})
+}
+
+// readPull reads a pull's progress to its end, and returns the error in it.
+func readPull(r io.Reader) error {
+	decoder := json.NewDecoder(r)
+	for {
+		var msg struct {
+			Error string `json:"error"`
+		}
+		if err := decoder.Decode(&msg); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if msg.Error != "" {
+			return errors.New(msg.Error)
+		}
+	}
 }
 
 func normalizeImageName(imageName string) string {
