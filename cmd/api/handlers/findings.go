@@ -71,6 +71,32 @@ type FindingsFeeds struct {
 	Scanning bool `json:"scanning"`
 	// KEV and EPSS; absent before the first fetch, and on offline installs
 	Feeds *database.VulnFeeds `json:"feeds,omitempty"`
+	// Where the scanner stands: its database, what failed and when it's
+	// tried again; absent when scanning is off
+	Scanner *imagescan.Status `json:"scanner,omitempty"`
+}
+
+// SetScanner gives the handler the registry's image scanner; nil when
+// scanning is off.
+func (h *Handler) SetScanner(s *imagescan.Scanner) { h.scanner = s }
+
+// ScanImages godoc
+// @Summary Scan the registry's images now
+// @Description Asks the scanner to update Trivy's database and to scan what isn't scanned or failed, without the 3 hours it waits after a failure. Returns at once; the scanner's state is in the findings.
+// @Tags findings
+// @Produce json
+// @Success 202 {object} imagescan.Status
+// @Router /firewall/scan [post]
+func (h *Handler) ScanImages(c *fiber.Ctx) error {
+	if h.scanner == nil {
+		return c.Status(409).JSON(fiber.Map{"error": "image scanning is off on this install"})
+	}
+	h.scanner.ScanNow()
+	st, err := h.scanner.Status()
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.Status(202).JSON(st)
 }
 
 // EnvFindingsView is an environment's findings as the API returns them.
@@ -116,6 +142,9 @@ func (h *Handler) findingsFeeds() (FindingsFeeds, error) {
 	}
 	feeds, err := h.db.GetVulnFeeds()
 	out.Feeds = feeds
+	if err == nil && h.scanner != nil {
+		out.Scanner, err = h.scanner.Status()
+	}
 	return out, err
 }
 

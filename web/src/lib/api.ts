@@ -313,8 +313,24 @@ export interface DeployHold {
   history?: RiskAcceptance[];
 }
 
+// Where the registry's image scanner stands
+export interface ScannerStatus {
+  running: boolean;
+  // When Trivy's database in use was built; absent before the first
+  db_updated_at?: string;
+  db_attempted_at?: string;
+  db_error?: string;
+  // The registry's images: all, scanned at least once, last scan failed
+  images: number;
+  scanned: number;
+  failed: number;
+  // When what failed is tried again
+  retry_at?: string;
+}
+
 export interface FindingsHead {
   scanning: boolean;
+  scanner?: ScannerStatus;
   feeds?: { kev_version?: string; epss_date?: string; fetched_at?: string; attempted_at: string; error?: string };
 }
 
@@ -1731,6 +1747,8 @@ export const api = {
     patchSet: (): Promise<PatchSetView> => request("/firewall/patch-set"),
     // Looks for a newer set now, and applies it
     checkPatchSet: (): Promise<PatchSetView> => request("/firewall/patch-set/check", { method: "POST" }),
+    // Scans now what isn't scanned or failed, in the background
+    scan: (): Promise<ScannerStatus> => request("/firewall/scan", { method: "POST" }),
     findings: (f: FindingFilter = {}): Promise<FindingsOverview> => request(`/firewall/findings?${findingQuery(f)}`),
   },
 

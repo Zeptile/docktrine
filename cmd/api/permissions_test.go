@@ -228,6 +228,7 @@ var endpoints = []endpoint{
 	{"PATCH /api/lb/settings", access.RoutesManage, guard, "no", "no", "no", "network.route for NPM's address there"},
 	{"PUT /api/firewall/patches/:id/hold", access.RoutesManage, guard, "no", "no", "no", "keeps a patch in detect"},
 	{"DELETE /api/firewall/patches/:id/hold", access.RoutesManage, guard, "no", "no", "no", "past its rollout: a config change"},
+	{"POST /api/firewall/scan", access.RoutesManage, guard, "no", "no", "no", "runs Trivy on the gateway"},
 	{"POST /api/firewall/patch-set/check", access.RoutesManage, guard, "no", "no", "no", "applies a newer signed set: a config change"},
 	{"POST /api/lb/certificates", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/lb/certificates/:id", access.RoutesManage, guard, "no", "no", "no", ""},

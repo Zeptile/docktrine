@@ -9,6 +9,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/imagescan"
 	"github.com/Zeptile/docktrine/internal/importer"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
@@ -30,6 +31,8 @@ type Handler struct {
 	auditRetentionDays int
 	// The built-in registry; nil when it is turned off
 	registry *registry.Builtin
+	// Scans its images; nil when scanning is off
+	scanner *imagescan.Scanner
 	// Imports from Portainer
 	importer *importer.Service
 	// The dashboard's readings of each server; nil until StartSampler

@@ -80,6 +80,7 @@ const verbs: Record<string, string> = {
   "firewall.patch.promote": "took out of detect the virtual patch",
   "firewall.patch.hold": "held in detect the virtual patch",
   "firewall.patch.release": "released from detect the virtual patch",
+  "firewall.scan": "asked for a scan of the registry's images",
   "lb.settings": "changed the load balancer's settings",
   "lb.patches.check": "looked for a newer virtual patch set",
   "lb.patches.apply": "applied the virtual patch set",

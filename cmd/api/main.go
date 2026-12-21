@@ -154,7 +154,7 @@ func main() {
 	deployCfg := deploy.ConfigFromEnv()
 	// The built-in registry, at Docktrine's own address
 	var builtin *registry.Builtin
-	scanning := false
+	var scanner *imagescan.Scanner
 	registryURL := handlers.PublicURL()
 	if os.Getenv("DOCKTRINE_BUILTIN_REGISTRY") != "false" {
 		signer, err := registry.LoadSigner(database.DataPath())
@@ -176,10 +176,9 @@ func main() {
 		startRegistryJanitor(context.Background(), store)
 		// Trivy on the gateway, on every push and daily
 		if imagescan.Enabled() {
-			scanner := imagescan.New(db, store, imagescan.OptionsFromEnv(), nil)
+			scanner = imagescan.New(db, store, imagescan.OptionsFromEnv(), nil)
 			store.OnPush = scanner.Notify
 			go scanner.Run(context.Background())
-			scanning = true
 			deployCfg.ImageScanning = true
 		} else {
 			logger.Info("Image scanning: off (DOCKTRINE_IMAGE_SCANNING)")
@@ -191,7 +190,7 @@ func main() {
 	deployer.StartUpdateChecks(context.Background(), deploy.UpdateIntervalFromEnv())
 	// CVE findings per environment: the images each runs, KEV and EPSS
 	// daily, and the alert
-	if scanning {
+	if scanner != nil {
 		var feeds *wafcandidates.Feeds
 		if !strings.EqualFold(os.Getenv("DOCKTRINE_VULN_FEEDS"), "off") {
 			feeds = wafcandidates.Public()
@@ -310,6 +309,7 @@ func main() {
 
 	handler := handlers.NewHandler(db, deployer, box)
 	handler.SetRegistry(builtin)
+	handler.SetScanner(scanner)
 	handler.SetLoadBalancer(lbGateway)
 	handler.SetNetwork(wgHub)
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))

@@ -50,6 +50,8 @@ jobs:
             echo "bash -n $f"
             bash -n "$f"
           done
+      - name: Which upgrade backups the installer keeps
+        run: scripts/test-upgrade-backups.sh
 
   # The CLI installers against a server from this commit: on Linux in
   # containers, on Windows from Git Bash and PowerShell

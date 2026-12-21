@@ -23,6 +23,7 @@ import (
 	"os"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
@@ -99,6 +100,72 @@ type Scanner struct {
 	now  func() time.Time
 	// One pass at a time
 	mu sync.Mutex
+	// ScanNow was asked for: the next pass doesn't wait after failures
+	asked atomic.Bool
+	// Trivy is running, or about to
+	busy atomic.Bool
+}
+
+// Status is where the scanner stands, for the UI: without it, a database
+// that never arrived looks like images nobody scanned.
+type Status struct {
+	// Scanning now, or about to
+	Running bool `json:"running"`
+	// When Aqua built the database in use; absent before the first
+	DBUpdatedAt *time.Time `json:"db_updated_at,omitempty"`
+	// The last attempt to update it, and why it failed
+	DBAttemptedAt *time.Time `json:"db_attempted_at,omitempty"`
+	DBError       string     `json:"db_error,omitempty"`
+	// The registry's images: all, scanned at least once, and those whose
+	// last scan failed
+	Images  int `json:"images"`
+	Scanned int `json:"scanned"`
+	Failed  int `json:"failed"`
+	// When what failed is tried again; absent when nothing did
+	RetryAt *time.Time `json:"retry_at,omitempty"`
+}
+
+// Status reads where the scanner stands.
+func (s *Scanner) Status() (*Status, error) {
+	state, err := s.db.GetImageScanner()
+	if err != nil {
+		return nil, err
+	}
+	targets, err := s.db.ListImageScanTargets()
+	if err != nil {
+		return nil, err
+	}
+	out := &Status{Running: s.busy.Load() || s.asked.Load(), Images: len(targets)}
+	retry := func(attempted time.Time) {
+		if at := attempted.Add(s.opts.Retry); out.RetryAt == nil || at.Before(*out.RetryAt) {
+			out.RetryAt = &at
+		}
+	}
+	if state != nil {
+		out.DBUpdatedAt, out.DBAttemptedAt, out.DBError = state.DBUpdatedAt, &state.AttemptedAt, state.Error
+		if state.Error != "" {
+			retry(state.AttemptedAt)
+		}
+	}
+	for _, t := range targets {
+		if t.ScannedAt != nil {
+			out.Scanned++
+		}
+		if t.Error != "" {
+			out.Failed++
+			if t.AttemptedAt != nil {
+				retry(*t.AttemptedAt)
+			}
+		}
+	}
+	return out, nil
+}
+
+// ScanNow asks for a pass that updates the database and tries again what
+// failed, without the wait after a failure. It returns at once.
+func (s *Scanner) ScanNow() {
+	s.asked.Store(true)
+	s.Notify("", "")
 }
 
 // New returns a scanner running Trivy on the gateway's Docker; run nil
@@ -147,6 +214,10 @@ func (s *Scanner) Run(ctx context.Context) {
 func (s *Scanner) Pass(ctx context.Context) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	// Busy before asked is cleared, so that Status never sees neither
+	s.busy.Store(true)
+	defer s.busy.Store(false)
+	asked := s.asked.Swap(false)
 	if n, err := s.db.PruneImageScans(); err != nil {
 		logger.Error(err, "Image scanning: pruning the scans of deleted images")
 	} else if n > 0 {
@@ -158,7 +229,7 @@ func (s *Scanner) Pass(ctx context.Context) {
 		logger.Error(err, "Image scanning: reading the database's state")
 		return
 	}
-	if s.dbDue(state) {
+	if asked || s.dbDue(state) {
 		s.updateDB(ctx)
 		if state, err = s.db.GetImageScanner(); err != nil {
 			logger.Error(err, "Image scanning: reading the database's state")
@@ -175,7 +246,7 @@ func (s *Scanner) Pass(ctx context.Context) {
 		if ctx.Err() != nil {
 			return
 		}
-		failedLately := t.Error != "" && t.AttemptedAt != nil && s.now().Sub(*t.AttemptedAt) < s.opts.Retry
+		failedLately := !asked && t.Error != "" && t.AttemptedAt != nil && s.now().Sub(*t.AttemptedAt) < s.opts.Retry
 		if !t.HasSBOM {
 			if failedLately {
 				continue

@@ -336,7 +336,10 @@ curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install
 
 Add a version (`--upgrade v0.5.0`) to pick one. It backs up `data/` and
 `.env` to `backups/data-<old version>-<time>.tar.gz`, switches the image and
-waits until healthy.
+waits until healthy. The last 3 of these backups are kept, fewer when the
+disk is short (never less than the newest one from before). If there isn't
+room even so, the upgrade stops before touching anything and says how much
+it needs.
 
 Going back needs `--force` and that backup, since a release refuses a
 database a newer one opened. Whatever changed since the upgrade is lost. To
