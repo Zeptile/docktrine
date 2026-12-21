@@ -489,7 +489,7 @@ func (t target) routingLabels() map[string]string {
 	router := t.project()
 	return map[string]string{
 		"traefik.enable":                                                "true",
-		"traefik.docker.network":                                        Network,
+		"traefik.docker.network":                                        t.workload().network(),
 		"traefik.http.routers." + router + ".rule":                      strings.Join(rules, " || "),
 		"traefik.http.routers." + router + ".entrypoints":               "web",
 		"traefik.http.routers." + router + ".middlewares":               router + "-retry",

@@ -619,7 +619,7 @@ func waitIngressSettled(ctx context.Context, t target) error {
 			if c.State != "running" || c.NetworkSettings == nil {
 				continue
 			}
-			if n := c.NetworkSettings.Networks[Network]; n != nil && n.IPAddress != "" {
+			if n := c.NetworkSettings.Networks[routedNetwork(c.Labels)]; n != nil && n.IPAddress != "" {
 				have = append(have, fmt.Sprintf("http://%s:%d", n.IPAddress, t.spec.Port))
 			}
 		}

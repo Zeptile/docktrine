@@ -119,6 +119,9 @@ node's ingress joins each one, to route its hostnames.
   first by name: `docktrine`, the shared one, where no rule can tell it
   apart. Its own network needs a higher `GwPriority` (Docker 28 or later;
   an older node can't be a consumer with isolation off).
+- **In a stack,** every service joins it, with the higher priority, except
+  those on another's namespace (`network_mode`); the exposed one is still on
+  the shared network too.
 
 Revoking a link also cuts its open connections: the rules come before any
 that accepts established connections, so no conntrack tool is needed. A
