@@ -87,7 +87,7 @@ func waitRouted(ctx context.Context, cli *client.Client, t target, ids []string,
 }
 
 // backendURLs are the addresses the ingress uses for the containers, as
-// Traefik reports them: http://<ip on the docktrine network>:<port>.
+// Traefik reports them: http://<ip on the network it's routed on>:<port>.
 func backendURLs(ctx context.Context, cli *client.Client, ids []string, port int) ([]string, []string, error) {
 	urls, names := []string{}, []string{}
 	for _, id := range ids {
@@ -96,9 +96,13 @@ func backendURLs(ctx context.Context, cli *client.Client, ids []string, port int
 			return nil, nil, err
 		}
 		names = append(names, strings.TrimPrefix(c.Name, "/"))
-		net, ok := c.NetworkSettings.Networks[Network]
+		on := Network
+		if c.Config != nil {
+			on = routedNetwork(c.Config.Labels)
+		}
+		net, ok := c.NetworkSettings.Networks[on]
 		if !ok || net.IPAddress == "" {
-			return nil, nil, fmt.Errorf("container %s isn't on the %s network", strings.TrimPrefix(c.Name, "/"), Network)
+			return nil, nil, fmt.Errorf("container %s isn't on the %s network", strings.TrimPrefix(c.Name, "/"), on)
 		}
 		urls = append(urls, fmt.Sprintf("http://%s:%d", net.IPAddress, port))
 	}

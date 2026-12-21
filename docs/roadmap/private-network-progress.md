@@ -141,7 +141,22 @@ Change one only with the reason in the notes.
 
 ## Private services and app rules
 
-- [ ] **5. A network per environment.** Image and compose apps get `docktrine-<app>-<env>` from the subnet pool beside the shared network; the ingress joins it and rejoins when reinstalled; destroy cleans it up. Zero-downtime deploys, replicas, previews and adopted apps still work, tested on a node with an app deployed before the change.
+- [x] **5. A network per environment.** Image and compose apps get `docktrine-<app>-<env>` from the subnet pool beside the shared network; the ingress joins it and rejoins when reinstalled; destroy cleans it up. Zero-downtime deploys, replicas, previews and adopted apps still work, tested on a node with an app deployed before the change.
+  - `internal/deploy/envnetwork.go`: made on deploy (image and compose),
+    removed by `removeWorkload` (destroy, replica stop, keeper cleanup).
+    Labelled `docktrine.role=env-network` plus app/env; a network of that
+    name that isn't the environment's fails the deploy.
+  - **Decided:** every compose service joins it with `gw_priority: 1`, not
+    just the exposed one (a consumer may be a worker); not those with
+    `network_mode`. A service that lists `networks:` doesn't get `default`
+    added. Upgrading recreates every service of a stack once.
+  - The ingress routes new containers on the own network
+    (`traefik.docker.network`); containers from before keep the shared one,
+    so `routedNetwork` reads the label. Ingress: shared at priority 1, the
+    others at -1. Taken subnets = Docker's networks + `/proc/net/route`.
+  - **Step 10:** environments not redeployed since this step have no own
+    network and are routed on the shared one: they're the ones to redeploy
+    before isolation. Compose recreates lose a few requests, as before.
 - [ ] **6. Private services on the load balancer.** A deploy with `private:` publishes the port on the node's private address, keeps the environment's service address, and renders its private route on its own gateway port, with replicas and health checks. Two services on 5432 and a public 5432 work together; rollback and destroy undo it. Nobody is allowed in yet.
 - [ ] **7. `uses:` end to end.** Deploys resolve links, add the names to every container of the consumer, and push rules to its nodes and the gateway; a pending link warns in the deploy log. Rules follow scaling, failover, redeploys and a node coming back. On the bed: an allowed app connects by name, and its neighbour on the same node is refused by name, address and node port. Documents both keys in `manifest.md`.
 - [ ] **8. Live grants.** Approve, revoke and lift a revocation through the API, `docktrine links` and MCP, with the provider's deploy permission and the audit log; links in `docktrine status`. Applies in seconds with no container restarted, and a revocation cuts open connections.

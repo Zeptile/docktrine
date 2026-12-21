@@ -37,6 +37,7 @@ type fakeEngine struct {
 	mu         sync.Mutex
 	containers map[string]*types.ContainerJSON
 	volumes    map[string]*volume.Volume
+	networks   map[string]*network.Inspect
 	requests   []string
 	created    int
 	// While a purge is tested, volume removes are allowed and recorded,
@@ -173,8 +174,33 @@ func (e *fakeEngine) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		}
 		w.WriteHeader(404)
 		reply(map[string]string{"message": "no such volume"})
+	case p == "/networks/create":
+		var body network.CreateRequest
+		json.NewDecoder(r.Body).Decode(&body)
+		e.networks[body.Name] = &network.Inspect{Name: body.Name, ID: body.Name, Labels: body.Labels}
+		reply(map[string]string{"Id": body.Name})
+	case p == "/networks":
+		list := []network.Inspect{{Name: deploy.Network}}
+		for _, n := range e.networks {
+			list = append(list, *n)
+		}
+		reply(list)
+	case parts[0] == "networks" && len(parts) == 2 && r.Method == http.MethodDelete:
+		delete(e.networks, parts[1])
+		w.WriteHeader(204)
+	case parts[0] == "networks" && len(parts) == 2:
+		if n := e.networks[parts[1]]; n != nil {
+			reply(n)
+			return
+		}
+		if parts[1] == deploy.Network {
+			reply(network.Inspect{Name: deploy.Network})
+			return
+		}
+		w.WriteHeader(404)
+		reply(map[string]string{"message": "no such network"})
 	case parts[0] == "networks":
-		reply(network.Inspect{Name: deploy.Network})
+		w.WriteHeader(200)
 	case parts[0] == "images" && parts[1] == "create":
 		reply(map[string]string{"status": "pulled"})
 	case parts[0] == "images":
@@ -287,7 +313,7 @@ func guardSetup(t *testing.T) (*Service, *fakeEngine, *database.DB) {
 	}
 	answers := map[string]json.RawMessage{}
 	json.Unmarshal(data, &answers)
-	engine := &fakeEngine{t: t, containers: map[string]*types.ContainerJSON{}, volumes: map[string]*volume.Volume{}}
+	engine := &fakeEngine{t: t, containers: map[string]*types.ContainerJSON{}, volumes: map[string]*volume.Volume{}, networks: map[string]*network.Inspect{}}
 	for path, body := range answers {
 		if strings.HasPrefix(path, "/api/endpoints/1/docker/containers/") && strings.HasSuffix(path, "/json") && !strings.HasSuffix(path, "containers/json") {
 			var c types.ContainerJSON

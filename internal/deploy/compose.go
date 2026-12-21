@@ -437,21 +437,34 @@ func composeServices(compose string) (map[string]any, error) {
 }
 
 func (t target) composeOverride(services map[string]any, exposed string) ([]byte, error) {
+	own := t.workload().network()
 	out := map[string]any{}
-	for name := range services {
+	for name, raw := range services {
 		labels := t.labels()
 		// A label that changes every deployment would make compose recreate
 		// every service, even unchanged ones; compose stops before it starts,
 		// so that is downtime. The deployment is tracked in the database.
 		delete(labels, LabelDeployment)
 		service := map[string]any{}
+		def, _ := raw.(map[string]any)
+		// Every service leaves by the environment's own network, where the
+		// agent's rules know it; not those on another's namespace
+		if _, shared := def["network_mode"]; !shared {
+			networks := map[string]any{own: map[string]any{"gw_priority": 1}}
+			// Naming networks drops the implicit default, which the
+			// service's siblings reach it on
+			if _, listed := def["networks"]; !listed || name == exposed {
+				networks["default"] = map[string]any{}
+			}
+			if name == exposed {
+				networks[Network] = map[string]any{}
+			}
+			service["networks"] = networks
+		}
 		if name == exposed {
 			for k, v := range t.routingLabels() {
 				labels[k] = v
 			}
-			// Listing default keeps the service on the project network
-			// alongside its siblings, as without an override.
-			service["networks"] = []string{"default", Network}
 
 			if len(t.env) > 0 {
 				// Compose interpolates the override too; $$ keeps a $ in a
@@ -475,13 +488,11 @@ func (t target) composeOverride(services map[string]any, exposed string) ([]byte
 		out[name] = service
 	}
 
-	doc := map[string]any{"services": out}
+	networks := map[string]any{own: map[string]any{"external": true}}
 	if exposed != "" {
-		doc["networks"] = map[string]any{
-			Network: map[string]any{"external": true},
-		}
+		networks[Network] = map[string]any{"external": true}
 	}
-	return yaml.Marshal(doc)
+	return yaml.Marshal(map[string]any{"services": out, "networks": networks})
 }
 
 func dotenv(values map[string]string) []byte {
@@ -499,13 +510,19 @@ func dotenv(values map[string]string) []byte {
 	return []byte(b.String())
 }
 
+// ensureNetworkOn makes the shared network and the environment's own on
+// its node.
 func ensureNetworkOn(ctx context.Context, t target) error {
 	cli, err := connect(t.server)
 	if err != nil {
 		return err
 	}
 	defer cli.Close()
-	return ensureNetwork(ctx, cli)
+	if err := ensureNetwork(ctx, cli); err != nil {
+		return err
+	}
+	_, err = ensureEnvNetwork(ctx, cli, t.workload())
+	return err
 }
 
 // pullProgress matches the per-layer progress compose prints while pulling,
