@@ -6,7 +6,7 @@
                                                                           │ rules
                                                                           ▼
 ╭─  Device ─────────────────╮          ╭─  Gateway ────────────────────────────────────────────╮
-│ WireGuard app         [12] │── wg ──▶ │ service addresses on wg0, rules by member          [4] │
+│ WireGuard app         [12] │── wg ──▶ │ service addresses (NAT), rules by member           [4] │
 │ keys, config, QR      [16] │    ╭────▶│ load balancer: shop-db at :5432                    [6] │
 ╰────────────────────────────╯    │     │ a device has its owner's access                   [13] │
                                   │     │ DNS: prod.shop-db.internal                        [14] │
