@@ -123,7 +123,21 @@ Change one only with the reason in the notes.
   - **Step 8:** approving under a wider revocation does nothing; the link's
     `Decision` is the one to lift. **Step 12:** devices use `TopAddress`, and
     their members already count as held.
-- [ ] **4. The agent's service rules.** `internal/wgnet` and the agent learn to redirect a service's address to its port on the gateway, "this bridge may open this service" on nodes, "this member may open this service" on the gateway, and cutting a revoked link's connections. Golden configs, unchanged when unused; smoke test with allowed and refused traffic.
+- [x] **4. The agent's service rules.** `internal/wgnet` and the agent learn to redirect a service's address to its port on the gateway, "this bridge may open this service" on nodes, "this member may open this service" on the gateway, and cutting a revoked link's connections. Golden configs, unchanged when unused; smoke test with allowed and refused traffic.
+  - `internal/wgnet/services.go`: `ServeToNodes(ports, services)` on the
+    gateway, `NodeAccess.Services` on nodes. The hub passes none yet.
+    `private-network.sh agent [ufw|firewalld]` tests it with real Docker.
+  - **Changed:** see the end of "The rules" in the design: drops by port,
+    IPv6 too, the node itself refused. Every chain is now replaced with
+    `iptables-restore`; not tried with `iptables-legacy` (no kernel here).
+  - **Steps 6, 7:** a non-nil empty `Services` closes the network to a
+    node's containers; nil means no rules. Give it to every node once a
+    service exists. `Published` also lets the gateway in: don't repeat
+    those in `Routes`.
+  - **Step 6:** an older agent refuses the whole config (unknown fields):
+    update agents first. When a service or the network goes, take the
+    port out of Caddy before the rules, or it's open meanwhile.
+  - **Step 9:** isn't built: nat on nodes, and the second `SVC-FWD` jump.
 
 ## Private services and app rules
 

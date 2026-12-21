@@ -150,7 +150,7 @@ func (a *Agent) removeLBChains() ([]string, error) {
 		if _, err := a.iptWith(bin, "-S", wgnet.ChainLBInput); err != nil {
 			continue
 		}
-		r, err := a.removeChainsWith(bin, func(name string) bool { return name == wgnet.ChainLBInput })
+		r, err := a.removeChainsWith(bin, "", func(name string) bool { return name == wgnet.ChainLBInput })
 		errs = errors.Join(errs, err)
 		for _, s := range r {
 			removed = append(removed, bin+": "+s)

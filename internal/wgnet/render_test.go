@@ -202,7 +202,7 @@ func TestServeToNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 443 twice: a tcp route on the load balancer's own port
-	if err := c.ServeToNodes([]Port{{Protocol: "udp", Port: 19132}, {Protocol: "tcp", Port: 443}, {Protocol: "tcp", Port: 5432}, {Protocol: "tcp", Port: 3000}}); err != nil {
+	if err := c.ServeToNodes([]Port{{Protocol: "udp", Port: 19132}, {Protocol: "tcp", Port: 443}, {Protocol: "tcp", Port: 5432}, {Protocol: "tcp", Port: 3000}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	checkGolden(t, "gateway-serving", c)

@@ -14,7 +14,7 @@ import (
 // fakeHost keeps iptables chains (per binary), firewalld's runtime ports,
 // and answers nft, as a host would.
 type fakeHost struct {
-	// binary -> chain -> rules; INPUT exists
+	// binary (and " nat" for its nat table) -> chain -> rules; INPUT exists
 	tables    map[string]map[string][]string
 	order     map[string][]string
 	firewalld bool
@@ -74,12 +74,36 @@ func (h *fakeHost) Run(stdin []byte, name string, args ...string) (string, error
 		}
 		return fail("unknown method " + method)
 	}
+	if len(args) >= 2 && args[0] == "-w" {
+		args = args[2:]
+	}
+	bin, restore := strings.CutSuffix(name, "-restore")
+	name = bin
+	if restore {
+		if strings.HasPrefix(string(stdin), "*nat\n") {
+			name += " nat"
+		}
+	} else if args[0] == "-t" {
+		name, args = name+" "+args[1], args[2:]
+	}
 	t, ok := h.tables[name]
 	if !ok {
 		return fail(name + ": not found")
 	}
-	if len(args) >= 2 && args[0] == "-w" {
-		args = args[2:]
+	if restore {
+		for _, line := range strings.Split(string(stdin), "\n") {
+			f := strings.Fields(line)
+			switch {
+			case strings.HasPrefix(line, ":"):
+				if _, ok := t[f[0][1:]]; !ok {
+					h.order[name] = append(h.order[name], f[0][1:])
+				}
+				t[f[0][1:]] = []string{}
+			case strings.HasPrefix(line, "-A "):
+				t[f[1]] = append(t[f[1]], strings.Join(f[2:], " "))
+			}
+		}
+		return "", nil
 	}
 	op := args[0]
 	chain := ""

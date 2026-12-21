@@ -24,6 +24,10 @@ type fakeAnswer struct {
 func (f *fakeRunner) Run(stdin []byte, name string, args ...string) (string, error) {
 	cmd := strings.Join(append([]string{name}, args...), " ")
 	f.calls = append(f.calls, cmd)
+	if strings.HasSuffix(name, "-restore") {
+		// Its input too, a call a line
+		f.calls = append(f.calls, strings.Split(strings.TrimSpace(string(stdin)), "\n")...)
+	}
 	for prefix, a := range f.answers {
 		if cmd == prefix {
 			if a.err {
@@ -45,7 +49,8 @@ func (f *fakeRunner) ran(prefix string) bool {
 }
 
 func TestParseConfigGolden(t *testing.T) {
-	for _, name := range []string{"gateway", "node", "node-no-ingress", "docktrine"} {
+	for _, name := range []string{"gateway", "node", "node-no-ingress", "docktrine",
+		"gateway-services", "node-consumer", "node-provider"} {
 		b, err := os.ReadFile(filepath.Join("..", "internal", "wgnet", "testdata", name+".golden.json"))
 		if err != nil {
 			t.Fatal(err)
@@ -73,6 +78,8 @@ func TestParseConfigRefuses(t *testing.T) {
 		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":100}}`,
 		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"firewall":[{"name":"DOCKER-USER","from":"FORWARD"}]}`,
 		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"sysctls":{"kernel.panic":"1"}}`,
+		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"firewall":[{"name":"DOCKTRINE-WG-X","from":"INPUT","table":"raw"}]}`,
+		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"firewall":[{"name":"DOCKTRINE-WG-X","from":"INPUT","rules":[["-j","DROP\n-F INPUT"]]}]}`,
 		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"peers":[{"public_key":"nope"}]}`,
 	} {
 		if _, err := ParseConfig([]byte(in)); err == nil {
@@ -141,8 +148,8 @@ func TestSyncFirewall(t *testing.T) {
 	if err != nil || len(warnings) != 0 {
 		t.Fatal(err, warnings)
 	}
-	for _, want := range []string{"ipt -w 5 -N DOCKTRINE-WG-FORWARD", "ipt -w 5 -F DOCKTRINE-WG-FORWARD",
-		"ipt -w 5 -A DOCKTRINE-WG-FORWARD -s 10.88.0.2/32 -j ACCEPT", "ipt -w 5 -A DOCKTRINE-WG-FORWARD -j DROP",
+	for _, want := range []string{"ipt-restore -w 5 --noflush", "*filter", ":DOCKTRINE-WG-FORWARD - [0:0]",
+		"-A DOCKTRINE-WG-FORWARD -s 10.88.0.2/32 -j ACCEPT", "-A DOCKTRINE-WG-FORWARD -j DROP", "COMMIT",
 		"ipt -w 5 -I FORWARD 1 -i wg0 -o wg0 -j DOCKTRINE-WG-FORWARD"} {
 		if !r.ran(want) {
 			t.Errorf("didn't run %q; ran %q", want, r.calls)
@@ -159,7 +166,7 @@ func TestSyncFirewall(t *testing.T) {
 	}}
 	a.Run = r
 	changed, _, err = a.syncFirewall([]wgnet.Chain{ch})
-	if err != nil || len(changed) != 0 || r.ran("ipt -w 5 -F") || r.ran("ipt -w 5 -A") || r.ran("ipt -w 5 -I") {
+	if err != nil || len(changed) != 0 || r.ran("ipt-restore") || r.ran("ipt -w 5 -I") {
 		t.Errorf("in sync, but changed %q (err %v); ran %q", changed, err, r.calls)
 	}
 
@@ -167,7 +174,7 @@ func TestSyncFirewall(t *testing.T) {
 	r.answers["ipt -w 5 -S DOCKTRINE-WG-FORWARD"] = fakeAnswer{out: "-N DOCKTRINE-WG-FORWARD\n-A DOCKTRINE-WG-FORWARD -j ACCEPT\n" +
 		"-A DOCKTRINE-WG-FORWARD -s 10.88.0.2/32 -j ACCEPT\n-A DOCKTRINE-WG-FORWARD -j DROP\n"}
 	r.calls = nil
-	if changed, _, _ = a.syncFirewall([]wgnet.Chain{ch}); !r.ran("ipt -w 5 -F DOCKTRINE-WG-FORWARD") || len(changed) != 1 {
+	if changed, _, _ = a.syncFirewall([]wgnet.Chain{ch}); !r.ran(":DOCKTRINE-WG-FORWARD") || len(changed) != 1 {
 		t.Errorf("drift not repaired: %q", r.calls)
 	}
 
@@ -175,13 +182,13 @@ func TestSyncFirewall(t *testing.T) {
 	r = &fakeRunner{answers: map[string]fakeAnswer{"ipt -w 5 -S DOCKER-USER": {err: true}}}
 	a.Run = r
 	_, warnings, err = a.syncFirewall([]wgnet.Chain{{Name: wgnet.ChainDocker, From: "DOCKER-USER"}})
-	if err != nil || len(warnings) != 1 || r.ran("ipt -w 5 -N") {
+	if err != nil || len(warnings) != 1 || r.ran("ipt-restore") {
 		t.Errorf("missing parent: %v %q %q", err, warnings, r.calls)
 	}
 }
 
 func TestRemoveChains(t *testing.T) {
-	r := &fakeRunner{answers: map[string]fakeAnswer{"ipt -w 5 -S": {out: `-P INPUT ACCEPT
+	r := &fakeRunner{answers: map[string]fakeAnswer{"iptables -w 5 -S": {out: `-P INPUT ACCEPT
 -N DOCKER-USER
 -N DOCKTRINE-WG-DOCKER
 -N DOCKTRINE-WG-INPUT
@@ -190,13 +197,13 @@ func TestRemoveChains(t *testing.T) {
 -A DOCKER-USER -j RETURN
 -A DOCKTRINE-WG-INPUT -j DROP
 `}}}
-	a := &Agent{Run: r, IPTables: "ipt"}
-	removed, err := a.removeChains(map[string]bool{wgnet.ChainInput: true})
+	a := &Agent{Run: r, IPTables: "iptables"}
+	removed, err := a.removeChains(map[chainID]bool{{"iptables", "", wgnet.ChainInput}: true})
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(removed) != 1 || !r.ran("ipt -w 5 -D DOCKER-USER -i wg0 -j DOCKTRINE-WG-DOCKER") ||
-		!r.ran("ipt -w 5 -X DOCKTRINE-WG-DOCKER") || r.ran("ipt -w 5 -D INPUT") || r.ran("ipt -w 5 -X DOCKTRINE-WG-INPUT") {
+	if len(removed) != 1 || !r.ran("iptables -w 5 -D DOCKER-USER -i wg0 -j DOCKTRINE-WG-DOCKER") ||
+		!r.ran("iptables -w 5 -X DOCKTRINE-WG-DOCKER") || r.ran("iptables -w 5 -D INPUT") || r.ran("iptables -w 5 -X DOCKTRINE-WG-INPUT") {
 		t.Errorf("removed %q; ran %q", removed, r.calls)
 	}
 }

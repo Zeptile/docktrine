@@ -7,6 +7,8 @@
 #   lb/bench/private-network.sh up [FIREWALL]  # none (default), ufw, firewalld
 #   lb/bench/private-network.sh caddy          # 1 and 2: addresses, reboot
 #   lb/bench/private-network.sh rules          # 3: bridge rules, on this bed
+#   lb/bench/private-network.sh agent          # the same by docktrine-wg, on
+#                                              # a new bed (WG_IMAGE)
 #   lb/bench/private-network.sh latency        # direct, same node, gateway
 #   lb/bench/private-network.sh pool           # 4: subnets, 60 networks
 #   lb/bench/private-network.sh down           # remove everything it made
@@ -14,11 +16,13 @@
 # Each machine is two or three containers sharing one network namespace: a
 # holder, docker:dind, and with firewalld its own unprivileged container.
 # Everything is named pn-proof*. Needs Docker, the kernel's WireGuard, and
-# LB (docktrine-lb) and traefik:v3.6 on this machine.
+# LB (docktrine-lb) and traefik:v3.6 on this machine; `agent` needs jq and
+# a docktrine-wg image built from this tree.
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
 LB="${LB:-ghcr.io/zeptile/docktrine-lb:v0.2.99}"
+WG_IMAGE="${WG_IMAGE:-docktrine-wg:smoke}"
 traefik=traefik:v3.6
 p=pn-proof
 img=pn-proof:bed
@@ -554,6 +558,67 @@ join() { d n1 network connect "${@:2}" "docktrine-a$1-prod" ingress; }
 routed() { [ "$(curl -s -m 2 -H "Host: a$1.test" "http://${ip[n1]}:8080/")" = "a$1" ]; }
 all_routed_quiet() { local i; for i in $(seq 0 59); do routed "$i" || return 1; done; }
 all_routed() { if until_ok 20 all_routed_quiet; then ok "60 apps answer through the ingress"; else bad "not all 60 apps answer"; fi; }
+
+# The rules as the agent applies them: internal/wgnet's golden files, with
+# this bed's keys, bridges and endpoint. Not on a bed that ran `rules`.
+agent_apply() { # agent_apply MACHINE GOLDEN [JQ-FILTER]
+	local pub="$here/../../dist/pn"
+	sed -e "s|hJ2ZbQx1Jm3GIxv0W5f2b5mtDnN9a0nPpQ1yW3bWtBk=|$(cat "$pub/gw.pub")|" \
+		-e "s|Wl0tIt9rG6YQ1k6p4X0b4f8xQ3aPpH8a1y0nE2c9nWY=|$(cat "$pub/n1.pub")|" \
+		-e "s|q9n4k1mZ8eV6r2tY0uI3oP5aS7dF9gH1jK3lZ5xC7vA=|$(cat "$pub/n2.pub")|" \
+		-e "s|wg.example.com|${ip[gw]}|" -e "s|br-shop|$(bridge "$1" shop)|" \
+		"$here/../../internal/wgnet/testdata/$2.golden.json" | jq "${3:-.}" |
+		docker exec -i "$p-$1-wg" docktrine-wg apply >"$pub/applied" || { cat "$pub/applied"; bad "$1: apply"; }
+}
+agent() {
+	local fw="${1:-none}" m side n
+	down
+	up "$fw"
+	load agent
+	for m in gw n1 n2; do
+		docker volume create "$p-$m-wg" >/dev/null
+		docker run --rm -i -v "$p-$m-wg:/s" alpine:3.22 sh -c 'umask 077; cat >/s/private.key' <"$here/../../dist/pn/$m.key"
+		docker run -d --name "$p-$m-wg" --network "container:$p-$m-net" --cap-add NET_ADMIN \
+			-v "$p-$m-wg:/var/lib/docktrine-wg" "$WG_IMAGE" >/dev/null
+	done
+	sleep 1
+	say "$fw: before the agent's rules (what they have to stop)"
+	wants db n2 blog tcp ${wg[n2]} 15432
+	say "$fw: the agent's rules"
+	agent_apply gw gateway-services
+	agent_apply n1 node-consumer
+	agent_apply n2 node-provider
+	tunnels
+	refused_and_allowed
+	if [ "$fw" != none ]; then
+		say "$fw: after a reload"
+		for m in gw n1 n2; do
+			if [ "$fw" = ufw ]; then on $m ufw reload >/dev/null; else docker exec "$p-$m-fw" firewall-cmd -q --reload; fi
+		done
+		[ "$fw" = ufw ] || firewalld_ports gw
+		sleep 3
+		refused_and_allowed
+	fi
+	say "$fw: after dockerd restarts"
+	for m in gw n1 n2; do restart_dockerd $m; done
+	until_ok 60 curl -s -m 2 "http://${ip[gw]}/"
+	refused_and_allowed
+	say "$fw: revoking a link with a connection open"
+	for side in node gateway; do
+		d n1 exec shop $(helper hold $db 5432) >"$here/../../dist/pn/hold" 2>/dev/null &
+		sleep 2
+		if [ $side = node ]; then agent_apply n1 node-consumer '.firewall[].rules |= map(select(.[0:2] != ["-i", "'"$(bridge n1 shop)"'"]))'
+		else agent_apply gw gateway-services '.firewall[].rules |= map(select(index("10.88.0.16/32") | not))'; fi
+		n=$(wc -l <"$here/../../dist/pn/hold")
+		sleep 1
+		if [ "$n" -gt 5 ] && [ "$n" = "$(wc -l <"$here/../../dist/pn/hold")" ]; then ok "$side: cut at once"; else bad "$side: still open"; fi
+		wait $! || true
+		wants "" n1 shop udp $db 5353
+		agent_apply gw gateway-services
+		agent_apply n1 node-consumer
+		wants db n1 shop udp $db 5353
+	done
+}
 
 all() {
 	local fw
