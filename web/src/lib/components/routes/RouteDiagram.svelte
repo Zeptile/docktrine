@@ -51,7 +51,7 @@
   let minutes = $derived(Math.max(1, Math.round((t?.seconds ?? 300) / 60)));
 
   let sizes = $derived(redirect ? [1] : gs.map((g) => g.spots.length));
-  let l = $derived(layoutRoute(drawn, sizes, !!app && !redirect, guarded));
+  let l = $derived(layoutRoute(drawn, sizes, false, guarded));
   let h = $derived(health(route, live, stateError));
   let port = $derived(isL4(route) ? `${route.kind.toUpperCase()} port ${route.listen_port}` : route.tls === "none" ? "HTTP, port 80" : "HTTPS, port 443");
   let names = $derived(targets(route));
@@ -88,8 +88,6 @@
     gs.forEach((g, i) => g.spots.forEach((s, j) => {
       const line = { level: s.level, width: total ? thickness(s.share) : 1.5, speed: s.takes ? rate(s.share) : 0, dashed: s.takes === false || !route.enabled, backup: s.backup };
       out.push({ key: `to:${s.key}`, d: l.lines.to[i][j], ...line });
-      // A lost replica has nothing to answer with
-      if (l.app && s.icon !== "lost") out.push({ key: `on:${s.key}`, d: l.lines.on[i][j], ...line });
     }));
     return out;
   });
@@ -147,15 +145,15 @@
                   <SpotIcon icon={s.icon} level={s.level} />
                   <div class="min-w-0 grow">
                     <p class="truncate font-medium" title={[s.label, s.sub].filter(Boolean).join(" ")}>{s.label}{#if s.sub}<span class="ml-1.5 font-mono font-normal text-[12px] text-muted-foreground">{s.sub}</span>{/if}</p>
-                    <p class="truncate text-[12px] {levelClass[s.level]}" title={s.status}>{s.status}</p>
+                    <p class="flex items-center gap-1.5 min-w-0 text-[12px]">
+                      <span class="truncate {levelClass[s.level]}" title={s.status}>{s.status}</span>
+                      {#if app && s.icon !== "lost"}<span class="flex items-center gap-1 min-w-0 text-muted-foreground" title="Runs {app}" data-testid="spot-app"><span aria-hidden="true">·</span><AppIcon class="size-3 shrink-0 text-brass/70" aria-hidden="true" /><span class="truncate">{route.app}</span></span>{/if}
+                    </p>
                   </div>
                   {#if total && s.share !== null}<span class="shrink-0 tabular-nums {s.takes ? 'font-semibold' : 'text-muted-foreground'}">{percent(s.share)}</span>{/if}
                 </div>
               {/each}
             {/each}
-          {/if}
-          {#if l.app && app}
-            <div class={card} style={at(l.app)}><span class="flex items-center gap-2 font-semibold min-w-0"><AppIcon class="size-4 shrink-0 text-brass" /> <span class="truncate" title={app}>{route.app}</span></span><span class="text-[12px] text-muted-foreground truncate mt-0.5">{route.env}</span></div>
           {/if}
         </div>
       {/if}

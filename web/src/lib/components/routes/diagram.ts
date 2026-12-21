@@ -204,12 +204,15 @@ export function layoutRoute(width: number, sizes: number[], hasApp: boolean, has
   const used = fixed.reduce((a, b) => a + b, 0);
   const n = fixed.length; // gaps between the n + 1 columns
   const wide = Math.min(320, width - used - n * 34);
-  const gap = Math.min(150, (width - used - wide) / n);
-  let x = (width - used - wide - n * gap) / 2;
+  // The lines fan out from the route to the backends: that gap is twice
+  // the others, so they don't climb steeply
+  const gap = Math.min(150, (width - used - wide) / (n + 1));
+  let x = (width - used - wide - (n + 1) * gap) / 2;
   const centred = (w: number, h: number) => { const b = { x, y: (height - h) / 2, w, h }; x += w + gap; return b; };
   const visitor = centred(96, 54), gateway = centred(150, 78);
   const waf = hasWaf ? centred(128, 70) : null;
   const route = centred(190, 92);
+  x += gap;
   const stopped = waf ? { x: waf.x + 8, y: waf.y + waf.h + 34, w: waf.w - 16, h: 28 } : null;
   const { gs, ss } = place(x, (height - stack) / 2, wide);
   x += wide + gap;
