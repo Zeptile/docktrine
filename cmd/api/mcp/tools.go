@@ -351,7 +351,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_images", Title: "List images in the registry",
-		Description: "Tags in the built-in registry, newest first: full image name to deploy, digest, size, platforms, who pushed it and when, and which environments run it. Give repo for one repository.",
+		Description: "Tags in the built-in registry, newest first: full image name to deploy, digest, size, platforms, who pushed it and when, which environments run it, and its vulnerability counts (scan). Give repo for one repository.",
 		Permission:  access.RegistryPull, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"repo": str("Repository, e.g. shop or shop/worker")},
 		Build: func(a *args) request {

@@ -65,7 +65,7 @@ type RegistryPush struct {
 
 // GetRegistry godoc
 // @Summary Built-in registry overview
-// @Description Where the built-in registry is, how to log in, how much space it takes, its repository and tag counts, and the latest pushes the caller can see. registry_bytes is everything stored; unused_bytes what cleaning up would free now (besides untagged images).
+// @Description Where the built-in registry is, how to log in, how much space it takes, its repository and tag counts, the latest pushes the caller can see, and where the image scanner stands (scanner). registry_bytes is everything stored; unused_bytes what cleaning up would free now (besides untagged images).
 // @Tags registry
 // @Produce json
 // @Success 200 {object} interface{}
@@ -118,6 +118,11 @@ func (h *Handler) GetRegistry(c *fiber.Ctx) error {
 	out["repositories"] = len(repos)
 	out["tags"] = tagCount
 	out["recent_pushes"] = recent
+	if h.scanner != nil {
+		if out["scanner"], err = h.scanner.Status(); err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
 	return c.JSON(out)
 }
 
@@ -147,11 +152,14 @@ type RegistryTag struct {
 	Image string `json:"image"`
 	// Environments running it now, as app/env
 	UsedBy []string `json:"used_by"`
+	// What scanning found in it; absent with scanning off, or when it isn't
+	// an image
+	Scan *database.RegistryImageScan `json:"scan,omitempty"`
 }
 
 // ListRegistryTags godoc
 // @Summary List tags in the built-in registry
-// @Description The tags of a repository, or of every repository the caller may pull from without repo: digest, size, platforms, who pushed it and when, and which environments run it now
+// @Description The tags of a repository, or of every repository the caller may pull from without repo: digest, size, platforms, who pushed it and when, which environments run it now, and its vulnerability counts (scan)
 // @Tags registry
 // @Produce json
 // @Param repo query string false "Repository, like shop or shop/worker"
@@ -188,6 +196,12 @@ func (h *Handler) ListRegistryTags(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
+	scans := map[string]*database.RegistryImageScan{}
+	if h.scanner != nil {
+		if scans, err = h.db.RegistryImageScans(); err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
 	host := h.registryHost(c)
 	list := []RegistryTag{}
 	for _, repo := range repos {
@@ -200,6 +214,7 @@ func (h *Handler) ListRegistryTags(c *fiber.Ctx) error {
 				Tag:    t,
 				Image:  host + "/" + repo + ":" + t.Tag,
 				UsedBy: h.usedBy(envs, host, t),
+				Scan:   scans[t.Digest],
 			})
 		}
 	}
