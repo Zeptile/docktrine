@@ -304,7 +304,15 @@ Change one only with the reason in the notes.
   - Step 19 docs: an agent older than this rejects `dns` (unknown field),
     and Linux `wg-quick` needs `resolvconf` for `DNS =` (or `--no-dns`).
 - [ ] **15. Private hostnames.** `http: { private: true }`: the matcher in `lb/docktrine` fed through the admin API and restored after a Caddy restart, DNS answers for devices, the firewall still applied. Certificates over HTTP-01 by default, or DNS-01 when a DNS provider is set, so the public address record becomes optional. From outside the hostname looks unknown, over HTTP/1, 2 and 3; an allowed device gets the app. <!-- step: parallel -->
-- [ ] **16. Devices in the UI.** "My devices" for everyone: add one with the key made in the browser, config download and QR code shown once, last seen, renew and remove; everyone's devices on the Network page for admins, with the expiry setting. The QR code is read back in the test and the config connects. <!-- step: parallel -->
+- [x] **16. Devices in the UI.** "My devices" for everyone: add one with the key made in the browser, config download and QR code shown once, last seen, renew and remove; everyone's devices on the Network page for admins, with the expiry setting. The QR code is read back in the test and the config connects. <!-- step: parallel -->
+  - **Notes (step 16):**
+    - UI only, no API change: `#/devices` (MyDevices.svelte, linked from the account menu, the phone menu's laptop icon and Go to) and a "Devices" section on the Network page for `network.manage` only (`?all=true` is 403 for anyone else), with the `device_expiry_days` form (0 = never).
+    - `web/src/lib/wireguard.ts`: key pair + `configFile()` (same text as `wgnet.DeviceConfig.File`, checked by a test). WebCrypto X25519 needs a **secure context**: over plain `http://<ip>:3000` `crypto.subtle` is missing, so there's a BigInt X25519 fallback (RFC 7748 vectors in the test). Both paths were tested for real.
+    - QR: new dependency `uqr` (no deps); `lib/qr.ts` draws it as an SVG path, black on white in every theme. "Use the network's DNS" checkbox = `--no-dns`.
+    - Phones: the device list is cards under `md`, since a wide table made the page scroll sideways in mobile emulation. The Network page's existing members table already does that (not fixed here).
+    - Bed: gateway only, a copy of `failover.sh up` with its own prefix/subnet/tag (lb-s16, 172.31.116.0/24, v0.2.16) so it can't clash with parallel steps. Users via `POST /users {username, role}` + `POST /auth/invite/<token> {password}`. Device = alpine + wireguard-tools + openresolv with NET_ADMIN on the bed network; `zbarimg` reads the QR from a Playwright screenshot.
+    - The hub records a device's handshake on its 30 s loop, so "last seen" lags by up to 30 s.
+    - Not done (other steps): MCP tools for devices; temporary (`docktrine connect`) devices just show a "docktrine connect" tag in the list.
 - [ ] **17. `docktrine connect`.** Userspace WireGuard in the CLI as a temporary device: one or several services on local ports, `--port`, a list to pick from without arguments, reconnecting, and cleanup on Ctrl-C or after a crash. Tested without root, on Linux, with the macOS and Windows builds compiling. <!-- step: parallel -->
 
 ## Finishing

@@ -10,6 +10,7 @@
   import Loading from "./ui/Loading.svelte";
   import NetworkLinks from "./links/NetworkLinks.svelte";
   import Isolation from "./links/Isolation.svelte";
+  import Devices from "./devices/Devices.svelte";
   import { KeyRound, LogOut, RefreshCw } from "lucide-svelte";
 
   // The WireGuard network: the gateway as hub, Docktrine, and the nodes.
@@ -249,6 +250,17 @@
       Up: a handshake in the last 3 minutes; stale after that, down (an alert) after 10. Intermittent nodes are asleep instead, with no alert.
       Move a node over from <a href="#/nodes" class="text-link hover:underline">Nodes</a>.
     </p>
+  </section>
+{/if}
+
+{#if manage && view?.network}
+  <section class="mt-8" aria-labelledby="devices">
+    <div class="flex items-baseline justify-between gap-4 mb-3">
+      <h2 id="devices" class="section-title">Devices</h2>
+      <a href="#/devices" class="text-[13px] text-link hover:underline">Add your own</a>
+    </div>
+    <p class="text-sm text-muted-foreground mb-3 max-w-2xl">Everyone's laptops and phones. Each reaches the private services its owner may connect to.</p>
+    <Devices everyone expiryDays={view.network.device_expiry_days} onExpiryChanged={() => load(true)} />
   </section>
 {/if}
 

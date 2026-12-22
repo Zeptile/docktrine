@@ -2,7 +2,7 @@
   import { api, type AppSummary, type Preset } from "$lib/api";
   import { can, canEverywhere } from "$lib/session";
   import StatusBadge from "./ui/StatusBadge.svelte";
-  import { Search, CircleUser, BookOpen, Rocket, FileText, CornerDownLeft } from "lucide-svelte";
+  import { Search, CircleUser, BookOpen, Rocket, FileText, CornerDownLeft, Laptop } from "lucide-svelte";
   import { GUIDES } from "$lib/docs";
   import { navFor, GROUPS, type Holds, type NavItem } from "$lib/nav";
 
@@ -37,6 +37,7 @@
           .map((p) => ({ href: p.href, label: p.label, hint: i.label, group: groupLabel(i.group), icon: i.icon })),
       ]),
       { href: "#/account", label: "Account and API keys", hint: "Page", group: "You", icon: CircleUser },
+      { href: "#/devices", label: "My devices", hint: "WireGuard", group: "You", icon: Laptop },
       { href: "#/docs", label: "Docs", hint: "Guides", group: "You", icon: BookOpen },
       { href: "#/docs/api", label: "API reference", hint: "Docs", group: "You", icon: BookOpen },
     ];
