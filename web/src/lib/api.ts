@@ -890,6 +890,37 @@ export interface NetworkMember {
   created_at: string;
 }
 
+// Someone's own machine on the network (no key)
+export interface NetworkDevice {
+  id: number;
+  name: string;
+  owner: string;
+  address: string;
+  // joining, up, stale, asleep (away, no alert) or expired
+  status: string;
+  last_handshake_at?: string;
+  endpoint?: string;
+  rx_bytes: number;
+  tx_bytes: number;
+  // None: it doesn't expire
+  expires_at?: string;
+  // Expires within 7 days, or has
+  expires_soon: boolean;
+  temporary: boolean;
+  created_at: string;
+}
+
+// A device's config but its private key, which the browser adds
+export interface DeviceConfig {
+  address: string;
+  mtu: number;
+  gateway_public_key: string;
+  endpoint: string;
+  allowed_ips: string[];
+  persistent_keepalive: number;
+  dns?: string[];
+}
+
 export interface NetworkHub {
   container: string;
   image: string;
@@ -904,7 +935,7 @@ export interface NetworkHub {
 
 export interface NetworkView {
   enabled: boolean;
-  network: { cidr: string; listen_port: number; endpoint: string; mtu: number; keepalive: number } | null;
+  network: { cidr: string; listen_port: number; endpoint: string; mtu: number; keepalive: number; device_expiry_days: number } | null;
   members: NetworkMember[];
   hub: NetworkHub | null;
   firewall: string[] | null;
@@ -1931,6 +1962,15 @@ export const api = {
       request(`/network/members/${encodeURIComponent(node)}`, json("PATCH", { intermittent })),
     rotate: (node: string): Promise<NetworkMember> =>
       request(`/network/members/${encodeURIComponent(node)}/rotate?confirm=${encodeURIComponent(node)}`, json("POST")),
+    // Everyone's own; all: everyone's, with network.manage
+    devices: (all = false): Promise<NetworkDevice[]> => request(`/network/devices${all ? "?all=true" : ""}`),
+    addDevice: (name: string, public_key: string): Promise<{ device: NetworkDevice; config: DeviceConfig }> =>
+      request("/network/devices", json("POST", { name, public_key })),
+    renewDevice: (id: number): Promise<NetworkDevice> => request(`/network/devices/${id}/renew`, json("POST")),
+    removeDevice: (id: number): Promise<void> => request(`/network/devices/${id}`, json("DELETE")),
+    // 0: devices don't expire
+    setDeviceExpiry: (days: number): Promise<NonNullable<NetworkView["network"]>> =>
+      request("/network", json("PATCH", { device_expiry_days: days })),
   },
 
   alerts: (resolved = false): Promise<AlertRow[]> => request(`/alerts${resolved ? "?resolved=true" : ""}`),

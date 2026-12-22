@@ -252,6 +252,17 @@ How it's built (step 13):
   the user removes them (step 12). (Was: "disabling a user drops their
   devices", which didn't say whether for good.)
 
+How it's built (step 16):
+
+- "My devices" (`#/devices`, from the account menu) for everyone; the
+  Network page lists everyone's, with the expiry setting, for
+  `network.manage`. The browser makes the key pair: WebCrypto's X25519
+  where the page is a secure context, else a small X25519 of its own, since
+  Docktrine is often opened over plain HTTP by address, where
+  `crypto.subtle` is missing. The config (`web/src/lib/wireguard.ts`, the
+  same text as the CLI's) and its QR code live in the drawer until it
+  closes.
+
 ### Names on devices
 
 The gateway's agent answers DNS on its private address, to devices alone.
