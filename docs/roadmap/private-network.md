@@ -171,7 +171,7 @@ added later:
 Private routes (`options: { private: true }`) keep working for custom
 routes and nodes with isolation off.
 
-How it's built (step 10):
+How it's built:
 
 - **Sampling.** Docker doesn't load `br_netfilter`, so traffic between two
   containers of one bridge never reaches iptables or conntrack. The agent
@@ -192,7 +192,7 @@ How it's built (step 10):
   `docktrine.shared-network` (an image app, a stack's exposed service,
   with its service name as alias), at gateway priority -1, so that one
   deployed while isolated, whose own network has priority 0, still leaves
-  by it (step 18). They come back with a new address on the shared
+  by it (found in the rehearsal). They come back with a new address on the shared
   network: names keep working, addresses don't. Containers
   without their own network stay, and are listed to redeploy. Deploys on
   an isolated node leave the shared network out.
@@ -222,7 +222,7 @@ standard WireGuard apps.
   Only the private range goes through the tunnel (split tunnel).
 - Everyone manages their own devices. `network.manage` sees and removes all.
 
-How it's built (step 12):
+How it's built:
 
 - A device is a member of kind `device` (intermittent, so it never raises
   a member alert) with a `network_devices` row; removing either removes
@@ -240,7 +240,7 @@ How it's built (step 12):
   that the owner and `network.manage` see, opened 7 days before and kept
   while it's expired; `devices list` says so too.
 
-How it's built (step 13):
+How it's built:
 
 - The gateway's loop works out, at every render, which environments with
   `private:` each device's owner has `apps.connect` on (the environment's
@@ -253,10 +253,10 @@ How it's built (step 13):
   push. On the bed a held connection stopped within 0.2 s of the change.
 - **Suspending** a user takes their devices' peers off the gateway, but
   keeps the devices: reinstated, the same configs work again. Removing
-  the user removes them (step 12). (Was: "disabling a user drops their
+  the user removes them. (Was: "disabling a user drops their
   devices", which didn't say whether for good.)
 
-How it's built (step 16):
+How it's built:
 
 - "My devices" (`#/devices`, from the account menu) for everyone; the
   Network page lists everyone's, with the expiry setting, for
@@ -275,7 +275,7 @@ device may reach. The WireGuard apps send every lookup to a tunnel's DNS
 server, so others are passed on to the gateway's own resolver. A config can
 be made without DNS, for people who would rather use addresses.
 
-How it's built (step 14):
+How it's built:
 
 - The agent's daemon answers on the gateway's address, port 53, udp and
   tcp, only with devices among the peers (the config's `dns`; none, and
@@ -310,7 +310,7 @@ WireGuard runs inside the CLI (wireguard-go with netstack, as in
 Docktrine itself) as a temporary device, removed when the command ends or
 stops renewing.
 
-How it's built (step 17):
+How it's built:
 
 - `GET /network/services` lists the private services of the environments
   the caller has `apps.connect` on: what their devices reach, and what
@@ -348,7 +348,7 @@ They keep their public name and certificate:
   unless a wildcard certificate covers it.
 - Not on hostnames still behind NPM.
 
-How it's built (step 15):
+How it's built:
 
 - The environment's generated route gets `options.private` (only that
   route may have it on HTTP). Each of its Caddy routes matches
@@ -423,7 +423,7 @@ Found while building it, left for later:
 
 ## What the test bed showed
 
-Step 1 of the build, on 2026-12-21: a gateway and two nodes as
+Before the build, on 2026-12-21: a gateway and two nodes as
 `docker:dind` (Docker 29.10.2, iptables-nft), WireGuard and the rules set by
 hand, with [`lb/bench/private-network.sh`](../../lb/bench/private-network.sh).
 Its full run makes 254 checks, of what must pass and what must be refused;
@@ -460,7 +460,7 @@ Max, so the network between them costs nothing:
 The gateway costs about half a millisecond, plus two real network round
 trips (consumer to gateway, gateway to provider).
 
-Step 9, the same with the agent's rules and a real Docktrine
+Later in the build, the same with the agent's rules and a real Docktrine
 (`lb/bench/failover.sh up`), Python's echo server and probe of
 `private-network.py`:
 

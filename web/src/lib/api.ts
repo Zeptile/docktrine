@@ -91,7 +91,7 @@ export interface Server {
   // end of an SSH tunnel to the node's ingress
   ingress_host?: string;
   ingress_port?: number;
-  // Its apps reach each other only by declared links (step 10's switch)
+  // Its apps reach each other only by declared links (isolation's switch)
   isolated?: boolean;
   created_at?: string;
   updated_at?: string;
