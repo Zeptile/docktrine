@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/links"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/version"
 	"github.com/Zeptile/docktrine/internal/wgnet"
@@ -152,6 +153,10 @@ type Manager struct {
 	ingressSeen map[int64]ingressSeen
 	// When the loop last failed to push a node's config (services.go)
 	syncFailed map[int64]time.Time
+	// Environments being deployed, with what their new spec says
+	// (services.go, SetDeploying)
+	deployingMu sync.Mutex
+	deploying   map[links.Ref]links.Environment
 	// Fakes for tests; nil: the node's Docker, Docktrine's known_hosts
 	connectNode func(*database.Server) (NodeAgent, error)
 	trustKeys   func(host string, port int, keys []string) error

@@ -344,6 +344,8 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	if err := d.db.SetDeploymentStatus(dep.ID, database.DeploymentRunning, ""); err != nil {
 		logger.Error(err, "Failed to update deployment status")
 	}
+	// What it's coming to use is open before its containers start
+	defer d.deployingUses(spec, log)()
 
 	if opts.schedule != nil {
 		each := deployTimeout

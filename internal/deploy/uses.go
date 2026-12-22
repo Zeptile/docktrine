@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zeptile/docktrine/internal/links"
 	"github.com/Zeptile/docktrine/internal/logger"
@@ -14,8 +15,8 @@ import (
 // docs/roadmap/private-network.md). Every container of the consumer gets
 // the names of what it uses as host entries, whether the link is allowed
 // yet or not: the address never changes, so allowing it later needs no
-// redeploy. Who may connect is the agent's firewall, pushed once the
-// deploy is current.
+// redeploy. Who may connect is the agent's firewall, pushed before the
+// containers start (deployingUses) and again once the deploy is current.
 
 // usesHosts are the host entries of what spec uses, name:address, for the
 // providers that have an address.
@@ -143,6 +144,34 @@ func (d *Deployer) recordBridge(t target, bridge string) error {
 // changed.
 type ServiceFirewall interface {
 	SyncServices(ctx context.Context) (pushed []string, err error)
+}
+
+// DeployingFirewall is told what an environment is coming to use while
+// it deploys (wgnet/hub.Manager.SetDeploying).
+type DeployingFirewall interface {
+	SetDeploying(ref links.Ref, env *links.Environment)
+}
+
+// deployingUses opens what spec uses before its containers start, beside
+// what the environment runs now: replicas already calling a new name, and
+// new ones on a node, find it open. The returned func, once the deploy is
+// over, leaves what it runs: what it no longer uses closes then.
+func (d *Deployer) deployingUses(spec *manifest.Spec, log *deployLog) func() {
+	f, ok := d.nodeFirewall.(DeployingFirewall)
+	if !ok || len(spec.Uses) == 0 {
+		return func() {}
+	}
+	ref := links.Ref{App: spec.App, Environment: spec.Environment}
+	f.SetDeploying(ref, &links.Environment{Ref: ref, Preview: spec.Preview, Uses: spec.Uses})
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	d.syncServices(ctx, log)
+	cancel()
+	return func() {
+		f.SetDeploying(ref, nil)
+		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+		defer cancel()
+		d.syncServices(ctx, nil)
+	}
 }
 
 // syncServices pushes the services' rules now, as links may have changed;
