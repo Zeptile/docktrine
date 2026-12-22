@@ -236,7 +236,20 @@ Change one only with the reason in the notes.
     `talks[].link` = allowed means "connect by name", not "declare".
   - A new audit action needs its wording in `web/src/lib/audit.ts`
     (`npm test` in `web` fails otherwise); `server.isolation` is sensitive.
-- [ ] **11. Links and isolation in the UI.** An environment's page shows its private services with their names, what it uses and who uses it, with approve and revoke; the Network page shows every link and each node's isolation, its report and the switch. Empty, pending, revoked and no-permission states.
+- [x] **11. Links and isolation in the UI.** An environment's page shows its private services with their names, what it uses and who uses it, with approve and revoke; the Network page shows every link and each node's isolation, its report and the switch. Empty, pending, revoked and no-permission states.
+  - `web/src/lib/components/links/`: `EnvLinks` (the environment page's
+    "Private network" panel, only when it has `private:`, `uses:`, links or
+    decisions, so other pages look as before), `NetworkLinks` and
+    `Isolation` (below the Network page, also with the network off),
+    `LinkActions` (approve, revoke, lift), `util.ts` with tests.
+  - Services come from the current deployment's `spec.private`; no new API.
+    Network page actions check `apps.deploy` with the provider's node, taken
+    from `GET /apps`. The env page also approves a typed consumer (`shop/*`).
+  - **Trap:** an `sr-only` header in an `overflow-x-auto` wrapper widens the
+    page on phones unless the wrapper is `relative`.
+  - Tested on a local API with seeded deployments and users (viewer; deploy
+    on one env + servers.manage on one node); the report with talks only
+    with a stubbed answer, since sampling needs a node's agent.
 
 ## Dialing in
 

@@ -8,6 +8,8 @@
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
+  import NetworkLinks from "./links/NetworkLinks.svelte";
+  import Isolation from "./links/Isolation.svelte";
   import { KeyRound, LogOut, RefreshCw } from "lucide-svelte";
 
   // The WireGuard network: the gateway as hub, Docktrine, and the nodes.
@@ -249,3 +251,6 @@
     </p>
   </section>
 {/if}
+
+<NetworkLinks />
+<Isolation />
