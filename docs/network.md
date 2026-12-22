@@ -196,10 +196,10 @@ environments:
 
 The nodes' agents must be as new as the gateway. Docktrine upgrades each
 one the next time it pushes the node its config, keeping its key and
-tunnel, except on a node that can't pull the image or that runs
-WireGuard in userspace: Docktrine's log says so, and a deploy with
-`private:` fails there with `unknown field` until the agent is upgraded by
-hand, as in [migrating](migrating.md#2-upgrade-each-nodes-agent).
+tunnel (a node on wireguard-go loses its tunnel for a few seconds). A node
+that can't pull the image keeps its old agent: Docktrine's log says so, and
+a deploy with `private:` fails there with `unknown field` until it's
+upgraded by hand, as in [migrating](migrating.md#2-upgrade-each-nodes-agent).
 
 ### Isolation
 

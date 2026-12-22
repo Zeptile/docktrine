@@ -272,6 +272,9 @@ func daemon(a *Agent, dir string) {
 			msg := ""
 			if err != nil {
 				msg = err.Error()
+				// Soon again: an interface another agent still holds (a
+				// swap of wireguard-go's container) is free in seconds
+				next = time.Now().Add(min(interval, retryInterval))
 			}
 			// Logged once, not every interval
 			if msg != lastErr {
@@ -285,6 +288,9 @@ func daemon(a *Agent, dir string) {
 		}()
 	}
 }
+
+// retryInterval is how soon a failed apply is tried again.
+const retryInterval = 2 * time.Second
 
 // localInterval is how often the daemon looks for the containers of
 // same-node services, which a deploy or a restart replaces.
