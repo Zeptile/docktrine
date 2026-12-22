@@ -11,7 +11,7 @@
   import { navFor, grouped } from "$lib/nav";
   import { api } from "$lib/api";
   import Logo from "./ui/Logo.svelte";
-  import { Search, BookOpen, CircleUser, LogOut, Sun, Moon, Monitor, PanelLeftClose, PanelLeftOpen, ChevronsUpDown } from "lucide-svelte";
+  import { Search, BookOpen, CircleUser, Laptop, LogOut, Sun, Moon, Monitor, PanelLeftClose, PanelLeftOpen, ChevronsUpDown } from "lucide-svelte";
 
   let { active, ongoto }: { active: string; ongoto: () => void } = $props();
 
@@ -212,6 +212,9 @@
           <div id="account-menu" role="menu" aria-label="Account" class="p-1.5" onkeydown={accountKey}>
             <a href="#/account" role="menuitem" tabindex="-1" aria-current={active === "account" ? "page" : undefined} class="entry" onclick={closeAccount}>
               <CircleUser class="w-4 h-4 text-muted-foreground" /> Account
+            </a>
+            <a href="#/devices" role="menuitem" tabindex="-1" aria-current={active === "devices" ? "page" : undefined} class="entry" onclick={closeAccount}>
+              <Laptop class="w-4 h-4 text-muted-foreground" /> My devices
             </a>
             <div class="my-1.5 -mx-1.5 px-3 py-2.5 border-y">
               <div role="group" aria-label="Theme" class="grid grid-cols-3 gap-0.5 rounded-md border p-0.5 bg-background">

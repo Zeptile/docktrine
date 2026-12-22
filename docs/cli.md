@@ -162,19 +162,22 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | --- | --- |
 | `init [name]` | Write a starting `docktrine.yaml` from what's in the repo and on the server. See [init](#init). |
 | `deploy <env>` | Build, push and deploy. Flags: `--tag`, `--no-build`, `--branch`, `--detach`. See [deploy](#deploy). |
-| `status` | What runs where, for this app. `--all` shows every app. |
+| `status` | What runs where, for this app, and its [links to private services](manifest.md#private-services). `--all` shows every app. |
 | `history <env>` | Deployments of an environment, newest first. |
 | `logs <env>` | Container logs. `-f` follows, `--tail N` limits lines, `--since` and `--until` (a time, or a duration ago like `1h`) keep the lines in between. |
 | `rollback <env>` | Redeploy the previous successful version, or the deployment given by `--to <id>`. |
 | `scale <env> <n>` | Run the environment as `n` replicas, one per node, rolled one at a time behind the gateway's health checks. `--nodes n1,n2` pins some, `--dry-run` shows where they'd go, or why it can't. See [Replicas](manifest.md#replicas). `status` shows each replica's node, state and health (`node lost`, `replaced`, `asleep` when its node is away). |
 | `restart <env>` | Restart the environment's containers as they are, without deploying. |
 | `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. |
+| `links [env]` | This app's [links to private services](manifest.md#private-services), both ways: allowed, pending (and why) or revoked, port by port, and live grants no link uses yet. `--all`, `--json`. |
+| `links approve\|revoke\|lift <env> <consumer>` | A live grant or revocation on this app's environment, with no deploy: `approve` lets the consumer (`app/env`, `app/preview`, `app/*`) connect, `revoke` refuses it whatever the file says and cuts its open connections (asks first; `-y` doesn't), `lift` goes back to what the files say. Applies within seconds, audited. Needs `apps.deploy` on the provider. |
 | `secrets list\|set\|unset <env>` | See [Secrets](manifest.md#secrets). |
 | `nodes list\|remove` | List nodes, the machines your apps run on, or remove one from Docktrine (its containers keep running). Add or edit nodes with `nodes join` or on the Nodes page. |
 | `nodes label <node> [key=value] [key-]` | Set a node's labels, or remove one with a trailing `-`, for [`placement.labels`](manifest.md#replicas). `--dry-run` shows the result. |
 | `nodes join [name]` | Print a one-time command that turns a new machine into a node. `--ingress-port` (default 8880), `--address`. |
 | `nodes health <name>` | Check that a node is reachable, and its Docker and ingress status. |
 | `nodes ingress <name>` | Install or update the node's Traefik. `--port` (default 8880), `--bind`. |
+| `nodes isolation <node> [on\|off]` | Without `on` or `off`, samples the node's connections (`--seconds`, 10) and lists the apps that talk outside declared links, with the [`private:` and `uses:`](manifest.md#private-services) lines that would declare them, and the environments to deploy again first. `on` takes the node's apps off the network they share, with no restart; `off` puts them back. New nodes start with it on. |
 | `nodes prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |
 | `keys list\|create\|rename\|revoke` | Manage API keys. See [Users and API keys](../deploy/README.md#users-and-api-keys). |
 | `registry` | Where the [built-in registry](server.md#built-in-registry) is and how much it holds. Logs Docker in to it with your API key if it isn't already, so `docker push` and `docker pull` work. |
@@ -211,6 +214,11 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `network enable --endpoint <name>` | Turn the network on, with the gateway as its hub: `--endpoint` is a public DNS name that points at the gateway; `--cidr` (default 10.88.0.0/16), `--port` (UDP, default 51820). Prints the ufw and firewalld commands that open the port. Needs `network.manage`. |
 | `network disable` | Turn it off, once no node is on it. Asks first; `-y` doesn't. |
 | `network rotate <node>` | Give a node a new WireGuard key: the node switches and the gateway follows; with no handshake on the new key within two minutes both go back to the old one. A node that isn't up rotates after its next handshake. Asks first; `-y` doesn't. Needs `network.manage`. See [the private network](network.md#rotating-a-nodes-key). |
+| `network devices [list]` | Your [devices](network.md#your-devices) on the network: address, last seen, when the key expires. `--all` shows everyone's (needs `network.manage`). |
+| `network devices add <name>` | Add a device: makes its key pair here and writes its WireGuard config to `./<name>.conf` (`--out`, `-` prints it, e.g. for `qrencode`; `--force` overwrites). Docktrine only gets the public key. `--no-dns` leaves the network's DNS out of the config. |
+| `network devices renew\|remove <name\|id>` | Make a device's key last another expiry period (an expired one comes back), or remove it for good (asks first; `-y` doesn't). Others' need `network.manage`. |
+| `network devices expiry [days\|off]` | How long devices' keys last (90 days by default). Setting it needs `network.manage`. |
+| `connect [app/env[:port]]...` | Open [private services](network.md#docktrine-connect) on local ports, with no WireGuard app or root: WireGuard runs in the CLI as a temporary device of yours until Ctrl-C. Each port opens on `127.0.0.1` at its own number; `--port`, once per port in order, moves them. Without arguments, a list to pick from. Needs `apps.connect` on the environment. |
 | `import portainer --url <url>` | Show what would be imported from Portainer; `--apply` imports. Token in `PORTAINER_TOKEN`. See [Importing from Portainer](import-portainer.md#from-the-cli). |
 | `version` | The CLI's version and the server's. See [Versions and updates](#versions-and-updates). |
 | `update` | Replace the CLI with the server's. `--check` only reports. |

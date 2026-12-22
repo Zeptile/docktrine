@@ -22,9 +22,18 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg down` | Removes `wg0`, its firewall chains, the ports it opened and the saved config; keeps the key |
 | `docktrine-wg down forget` | The same, and deletes the key: for a node that leaves the network |
 | `docktrine-wg overlaps <cidr>` | The host's routes that the CIDR would clash with |
+| `docktrine-wg sample [seconds]` | JSON: the tcp and udp connections between addresses seen on the host's bridges for that long (10 s), for isolation's report; a table of the `bridge` family, its own, removed after |
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
 | `docktrine-wg rotate` | Makes the next key beside the current one (or reports the one already made) and prints both public keys; nothing changes yet |
 | `docktrine-wg rotate switch` | Asks the daemon to switch to the next key in 3 s; it keeps it once the gateway shakes hands with it, or goes back to the old key after a minute |
+
+On the gateway with devices, the daemon is also the network's DNS
+(`dns.go`, the config's `dns`): on the gateway's address, port 53, it
+answers each device for the `.internal` names it may see, passes other
+names to the nameservers of `/etc/resolv.conf`, and answers nobody else.
+It follows the saved config within a second of an apply; when it can't
+listen (port 53 taken) it tries again every 5 s, and `status` says why
+(`dns`).
 
 A peer's endpoint name (the gateway's, on nodes) is resolved by the agent,
 not by `wg`: once when there's no endpoint, then only when the handshake
@@ -45,9 +54,17 @@ container with it when the report says firewalld). A port firewalld had
 open already is the user's and is never removed. A port that can't be
 opened is a warning, not a failed apply.
 
-The firewall chains are its own (`DOCKTRINE-WG-*`, filter table): it fills
-them, puts a jump to each first in its parent chain, and removes any it
-no longer lists. It uses `iptables-nft` or `iptables-legacy`, whichever
+The firewall chains are its own (`DOCKTRINE-WG-*`, in the filter and nat
+tables, and ip6tables for a chain marked `ipv6`): it fills each in one go
+with `iptables-restore --noflush`, puts a jump to it first in its parent
+chain, and removes any it no longer lists. A chain with an `or_from` is
+jumped to from there while its parent doesn't exist (`DOCKER-USER`, before
+Docker starts). `DOCKTRINE-WG-ISOLATE`, on a node with isolation on, drops its containers' connections to apps' old private routes on the gateway. The `DOCKTRINE-WG-SVC-*` ones are private services'
+([rules](../lb/bench/README.md#the-rules)). For a service with a
+replica on the node itself, the agent reads Docker's DNAT rule for the
+replica's node port (`iptables -t nat -S DOCKER`) to find the container,
+and the daemon looks again every 2 s, so consumers on the node follow it
+across restarts and deploys straight, not through the gateway. It uses `iptables-nft` or `iptables-legacy`, whichever
 holds the host's rules (`DOCKTRINE_WG_IPTABLES` overrides it).
 
 ## Build and test
@@ -60,7 +77,7 @@ docker build -f wg/Dockerfile -t docktrine-wg .
 wg/smoke-test.sh docktrine-wg      # or with no argument, to build first
 ```
 
-The smoke test needs the host's `wireguard` module (`sudo modprobe
+The smoke test needs `jq` and the host's `wireguard` module (`sudo modprobe
 wireguard`; containers can't load it) and touches only the containers,
 volumes and network it makes (`wg-smoke-*`): each agent shares the
 namespace of a stand-in host container. Releases publish

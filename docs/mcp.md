@@ -27,19 +27,20 @@ only sees the tools its key has permission for:
 | none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_routes`, `get_route`, `routes_state`, `route_traffic`, `test_route`, `firewall_events` (the [firewall](firewall.md)'s events, or counts by rule, route or client), `list_firewall_patches` (its [virtual patches](firewall.md#virtual-patches)) (each lists only what the key can see) |
 | `servers.view` | `node_health` |
 | `containers.view` | `get_container` |
-| `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups`, `list_findings` ([CVE findings](firewall.md#vulnerable-images) in the images environments run, exploited ones first), `deploy_hold` (its [deploy hold](firewall.md#deploy-holds) and accepted risks) |
-| `apps.deploy` | `list_catalog`, `inspect_image`, `inspect_stack`, `preflight`, `check_dns`, `deploy`, `update_environment`, `check_updates`, `rollback`, `scale`, `set_route_balancing` (an app route's balancing without a deploy, kept until the next one), `set_deploy_hold`, `accept_risk` (let the [deploy hold](firewall.md#deploy-holds) through a CVE until a date, with a reason; ask the user first) |
+| `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups`, `list_findings` ([CVE findings](firewall.md#vulnerable-images) in the images environments run, exploited ones first), `deploy_hold` (its [deploy hold](firewall.md#deploy-holds) and accepted risks), `list_links` ([links to private services](manifest.md#private-services), and live grants) |
+| `apps.deploy` | `list_catalog`, `inspect_image`, `inspect_stack`, `preflight`, `check_dns`, `deploy`, `update_environment`, `check_updates`, `rollback`, `scale`, `set_route_balancing` (an app route's balancing without a deploy, kept until the next one), `set_deploy_hold`, `accept_risk` (let the [deploy hold](firewall.md#deploy-holds) through a CVE until a date, with a reason; ask the user first), `approve_link`, `revoke_link` and `lift_link` (live grants on a [private service](manifest.md#private-services) the key may deploy; ask the user first) |
 | `registry.pull` | `registry_overview`, `list_images` (images in the [built-in registry](server.md#built-in-registry)) |
 | `secrets.write` | `set_secrets`, `delete_secret` |
 | `containers.control` | `start_container`, `stop_container`, `restart_container` |
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
 | `apps.destroy` | `destroy_environment` |
-| `servers.manage` | `install_ingress`, `prune_node`, `label_node` |
+| `servers.manage` | `install_ingress`, `prune_node`, `label_node`, `isolation_report` (who talks to whom on a node outside declared links, and the `private:` and `uses:` lines that would declare them), `set_isolation` ([isolation](network.md#isolation) on or off) |
 | `routes.view` | `lb_status`, `lb_history`, `list_certificates`, `list_patch_candidates` ([patch candidates](firewall.md#patch-candidates): CVEs a virtual patch could be written for, with their advisories, versions, scores, templates and rules), `list_local_patches` ([local patches](firewall.md#local-patches) and the next free ID); and `list_routes`, `routes_state` and the like show every route, not only those of the key's apps |
 | `routes.manage` | `skip_patch_candidate` (leave a CVE out of the candidates, or put it back), `test_firewall_patch` (run a patch on the gateway with its tests and the ordinary-traffic corpus, nothing applied), `add_firewall_patch` (test it and add it to this install, in detect first: a config change), `set_local_patch` (on, off or remove), `set_route`, `set_route_firewall` (a route's [firewall](firewall.md): mode, paranoia, body limit, exclusions, virtual patches off), `add_firewall_exclusion` and `remove_firewall_exclusion` (one rule off on a route, or under a path, from an event), `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_revert` (see [Routes](routes.md)) |
 | `network.view` | `list_network`: the private WireGuard network, its members and the gateway's agent (no keys) |
 | `network.manage` | `join_network` (move a node onto the network, its ingress and app routes with it), `remove_member` (move it back; `confirm` is the node's name), `set_member` (mark a node intermittent: asleep, not down, while it's away), `rotate_keys` (a new key for a node, falling back to the old one with no handshake; `confirm` is the node's name) |
 | `network.route` | on top of `routes.manage`, what sends visitors to the WireGuard network: `set_route`, `move_hostname`, `import_from_npm` and `lb_revert` ([details](access.md#routing-to-the-private-network)) |
+| any | `list_devices`, `add_device`, `renew_device`, `remove_device` ([your devices](network.md#your-devices); `add_device` takes a public key made on the device, so the private key stays there; `remove_device`'s `confirm` is its id; `list_devices` with `all` needs `network.manage`), `list_private_services` (what your devices and `docktrine connect` reach, from `apps.connect`) |
 | any | `list_alerts`: what's wrong right now; the load balancer's alerts (certificates, the instance, pending routes, the firewall's `waf-blocks` and `waf-client`) only with `routes.view`, the network's (`network-member`, `network-hub`) only with `network.view`, replicas' (`replica-down`, `replicas-short`, `replica-replace-failed`) for environments the key can see, and any other kind only for admins |
 
 Tools that change routing (`set_route`, `set_route_firewall`, the exclusion tools, `delete_route`,
@@ -61,7 +62,8 @@ access, invite a user with only the grants it needs and make its key there.
   `restore_backup` and `delete_backup` need `confirm` set to `"<app>/<env>"`,
   and clients ask before running them.
 - **Left out**: shells, users, API keys, adding nodes and raw containers.
-  Use the UI or CLI for those.
+  Use the UI or CLI for those. Devices are in: their keys are made on your
+  own machine, and only the public key goes to Docktrine.
 - **Write-only secrets**: `list_secrets` returns names only.
 
 Treat an assistant's key like any credential and revoke it if it leaks.

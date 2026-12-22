@@ -154,7 +154,17 @@ type Options struct {
 	// containers, at the gateway's private address) can connect, within
 	// AllowIPs if it's set. Needs the network on; a private route isn't
 	// loaded while it's off.
+	// On an environment's generated http route: private hostnames, served
+	// only to the devices that may connect to it (privatehosts.go).
 	Private bool `json:"private,omitempty"`
+
+	// A private service's route (docktrine.yaml's private:), generated
+	// only: the service's address and port on the network,
+	// "10.88.255.254:5432", that the gateway's agent redirects to
+	// ListenPort, the service's own port (20000-24999). The agent's rules
+	// decide who gets in, so that port is never opened in the gateway's
+	// firewall.
+	Service string `json:"service,omitempty"`
 
 	// Sends the visitor's address to the backends: off (or empty), v1
 	// (tcp only) or v2

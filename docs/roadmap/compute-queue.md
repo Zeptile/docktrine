@@ -1,4 +1,4 @@
-# Milestone 6: Compute queue
+# Milestone 7: Compute queue
 
 **Status:** planned · **Depends on:** [load balancer](load-balancer.md)
 (WireGuard network, scheduler, intermittent nodes),

@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -20,13 +21,15 @@ import (
 
 // SetPorts makes the gateway's agent open exactly ports, starting it when
 // the network is off, or removing it once neither the network nor a port
-// needs it. It returns what the agent then reports (nil once it's gone).
+// needs it. It keeps the rules of the services on services, the ports
+// Caddy runs or is about to (gatewayServices). It returns what the agent then reports (nil once it's gone).
 // The load balancer calls it before loading a config that listens on a
 // new port, and after a load, with the ports of what Caddy runs.
-func (m *Manager) SetPorts(ctx context.Context, ports []wgnet.Port) (*wgnet.PortsReport, error) {
+func (m *Manager) SetPorts(ctx context.Context, ports, services []wgnet.Port) (*wgnet.PortsReport, error) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	m.ports, m.portsSet = wgnet.SortPorts(ports), true
+	m.servicePorts = wgnet.SortPorts(services)
 	n, err := m.db.GetNetwork()
 	if err != nil {
 		return nil, err
@@ -189,17 +192,36 @@ func (m *Manager) applyAgain(ctx context.Context) error {
 // gatewayConfig is the gateway's config with the network on: its peers and
 // chains, and the load balancer's ports.
 func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgnet.Member) (*wgnet.Config, error) {
-	c, err := wgnet.Render(n, members, gw, wgnet.NodeAccess{})
+	devices, err := m.devicesAccess()
+	if err != nil {
+		return nil, err
+	}
+	c, err := wgnet.Render(n, devices.withoutSuspended(members), gw, wgnet.NodeAccess{})
 	if err != nil {
 		return nil, err
 	}
 	if len(m.ports) > 0 {
 		c.Ports = slices.Clone(m.ports)
 	}
-	docktrine := wgnet.Port{Protocol: "tcp", Port: deploy.DocktrineHostPort()}
-	if err := c.ServeToNodes(append(slices.Clone(m.ports), docktrine)); err != nil {
+	services, err := m.gatewayServices(c, devices)
+	if err != nil {
 		return nil, err
 	}
+	docktrine := wgnet.Port{Protocol: "tcp", Port: deploy.DocktrineHostPort()}
+	if err := c.ServeToNodes(append(slices.Clone(m.ports), docktrine), services); err != nil {
+		return nil, err
+	}
+	if err := c.ServeHostnames(devices.hostDevices()); err != nil {
+		return nil, err
+	}
+	names := devices.dnsNames(services)
+	if p, err := netip.ParsePrefix(c.Interface.Address); err == nil {
+		names = append(names, devices.hostNames(p.Addr().String())...)
+	}
+	if err := c.ServeDNS(names); err != nil {
+		return nil, err
+	}
+	m.hostAccessSeen(devices)
 	return c, nil
 }
 

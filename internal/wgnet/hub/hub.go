@@ -20,6 +20,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/links"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/version"
 	"github.com/Zeptile/docktrine/internal/wgnet"
@@ -113,6 +114,8 @@ type AgentStatus struct {
 		RxBytes         int64  `json:"rx_bytes"`
 		TxBytes         int64  `json:"tx_bytes"`
 	} `json:"peers"`
+	// The network's DNS, when the config has it
+	DNS *wgnet.DNSStatus `json:"dns,omitempty"`
 }
 
 // applyResult is what `docktrine-wg apply` prints.
@@ -148,6 +151,12 @@ type Manager struct {
 	ingress Ingress
 	// What watchIngresses last saw of each node, by member; the loop's own
 	ingressSeen map[int64]ingressSeen
+	// When the loop last failed to push a node's config (services.go)
+	syncFailed map[int64]time.Time
+	// Environments being deployed, with what their new spec says
+	// (services.go, SetDeploying)
+	deployingMu sync.Mutex
+	deploying   map[links.Ref]links.Environment
 	// Fakes for tests; nil: the node's Docker, Docktrine's known_hosts
 	connectNode func(*database.Server) (NodeAgent, error)
 	trustKeys   func(host string, port int, keys []string) error
@@ -157,8 +166,21 @@ type Manager struct {
 	ports        []wgnet.Port
 	portsSet     bool
 	portsAdopted bool
+	// Private services' ports the load balancer runs or is about to load
+	// (services.go), and the services last served, by port
+	servicePorts []wgnet.Port
+	served       map[string]wgnet.GatewayService
 	// The agent needs the system D-Bus socket: the gateway runs firewalld
 	dbus bool
+	// Why the network's DNS isn't answering, as the agent last said
+	dnsError string
+	// Whether the gateway's last config had the network's DNS
+	dnsWanted bool
+	// Who may open which private hostnames, as last rendered, and what
+	// wakes the load balancer when that changes (devices.go)
+	hostsMu      sync.Mutex
+	hostsKey     string
+	onHostAccess func()
 }
 
 // New returns a manager for the agent opts describes. A nil runtime gets
@@ -170,7 +192,7 @@ func New(db *database.DB, opts Options, runtime Runtime) *Manager {
 	if opts.Interval <= 0 {
 		opts.Interval = 30 * time.Second
 	}
-	return &Manager{db: db, opts: opts, runtime: runtime, wake: make(chan struct{}, 1), ingressSeen: map[int64]ingressSeen{}}
+	return &Manager{db: db, opts: opts, runtime: runtime, wake: make(chan struct{}, 1), ingressSeen: map[int64]ingressSeen{}, syncFailed: map[int64]time.Time{}}
 }
 
 // SetEncrypt gives the manager what encrypts Docktrine's private key.
@@ -210,6 +232,7 @@ func (m *Manager) Run(ctx context.Context) {
 			wait = min(wait, 10*time.Second)
 		} else {
 			m.watchIngresses(ctx)
+			m.syncNodesLoop(ctx)
 			m.startPendingRotations(ctx)
 		}
 		if ctx.Err() == nil {
@@ -303,6 +326,9 @@ func (m *Manager) reconcile(ctx context.Context, n *wgnet.Network) error {
 		m.changed()
 	}
 
+	if err := m.expireDevices(time.Now()); err != nil {
+		return err
+	}
 	members, err := m.db.ListNetworkMembers()
 	if err != nil {
 		return err
@@ -343,7 +369,32 @@ func (m *Manager) reconcile(ctx context.Context, n *wgnet.Network) error {
 	if err := m.db.SetNetworkMemberStatus(gw.ID, wgnet.StatusUp); err != nil {
 		return err
 	}
+	m.dnsError = ""
+	m.dnsWanted = config.DNS != nil
+	if config.DNS != nil && st.DNS != nil {
+		m.dnsError = st.DNS.Error
+	}
 	return m.recordPeers(st, members)
+}
+
+// DNSReady waits, until ctx ends, for the gateway's DNS to listen when
+// its config has it: the agent's daemon starts it within a second of an
+// apply, so a device that looks a name up at once finds it there.
+func (m *Manager) DNSReady(ctx context.Context) {
+	m.mu.Lock()
+	wanted := m.dnsWanted
+	m.mu.Unlock()
+	for wanted {
+		st, err := agentStatusOf(ctx, m.runtime, false)
+		if err == nil && st.DNS != nil && st.DNS.Listening != "" {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // recordPeers writes what the gateway saw of each member back to it.

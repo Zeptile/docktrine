@@ -72,7 +72,17 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	onServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ServerResource) }
 	onContainer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ContainerResource) }
 	onQueryServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.QueryServerResource) }
-	manageAccess := need(access.UsersManage)
+	// Changing someone's access changes what their devices may open on
+	// the network: the gateway hears of it at once
+	manageAccess := func(c *fiber.Ctx) error {
+		if err := need(access.UsersManage)(c); err != nil || c.Method() == fiber.MethodGet {
+			return err
+		}
+		if c.Response().StatusCode() < 400 {
+			handler.AccessChanged()
+		}
+		return nil
+	}
 
 	logger.Info("Setting up routes...")
 	api.Get("/swagger/*", swagger.HandlerDefault)
@@ -146,6 +156,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 		nodes.Put("/:name/labels", act("server.labels", "server"), onServer(access.ServersManage), handler.SetServerLabels)
 		nodes.Post("/:name/ingress", act("server.ingress_install", "server"), onServer(access.ServersManage), handler.InstallIngress)
 		nodes.Post("/:name/prune", act("server.prune", "server"), onServer(access.ServersManage), handler.PruneServer)
+		// Isolation: the report names every app on the node, so both need
+		// the node's management
+		nodes.Get("/:name/isolation", onServer(access.ServersManage), handler.IsolationReport)
+		nodes.Put("/:name/isolation", act("server.isolation", "server"), onServer(access.ServersManage), handler.SetIsolation)
 	}
 
 	// One-time commands that turn a machine into a node
@@ -262,6 +276,15 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	network.Delete("/members/:node", act("network.leave", ""), need(access.NetworkManage), handler.RemoveNodeFromNetwork)
 	network.Patch("/members/:node", act("network.set", ""), need(access.NetworkManage), handler.SetNetworkMember)
 	network.Post("/members/:node/rotate", act("network.rotate", ""), need(access.NetworkManage), handler.RotateNetworkKey)
+	network.Patch("/", act("network.settings", ""), need(access.NetworkManage), handler.UpdateNetworkSettings)
+	// Devices: everyone their own, network.manage everyone's (in the
+	// handlers)
+	network.Get("/devices", handler.ListNetworkDevices)
+	network.Post("/devices", act("network.device.add", ""), handler.AddNetworkDevice)
+	network.Post("/devices/:id/renew", act("network.device.renew", ""), handler.RenewNetworkDevice)
+	network.Delete("/devices/:id", act("network.device.remove", ""), handler.RemoveNetworkDevice)
+	// What the caller's devices may open (apps.connect, in the handler)
+	network.Get("/services", handler.ListConnectServices)
 	lbAPI := api.Group("/lb")
 	lbAPI.Get("/status", viewRoutes, handler.LBStatus)
 	lbAPI.Get("/history", viewRoutes, handler.LBHistory)
@@ -276,6 +299,9 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	lbAPI.Delete("/certificates/:id", act("lb.certificate.delete", ""), manageRoutes, handler.DeleteLBCertificate)
 	lbAPI.Get("/import", manageRoutes, handler.ImportFromNPM)
 	lbAPI.Post("/import", act("lb.import", ""), manageRoutes, handler.ImportFromNPM)
+
+	// Links to private services: those one side of which the caller sees
+	api.Get("/links", handler.ListLinks)
 
 	apps := api.Group("/apps")
 	apps.Get("/", handler.ListApps)
@@ -295,6 +321,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// permission as the update it leads to
 	apps.Post("/:app/:env/update", act("env.update", "env"), onEnv(access.AppsDeploy), handler.UpdateEnvironment)
 	apps.Post("/:app/:env/update/check", act("env.update_check", "env"), onEnv(access.AppsDeploy), handler.CheckUpdates)
+	// Live grants: whoever may deploy the provider (the path's environment)
+	apps.Post("/:app/:env/links/approve", act("link.approve", "env"), onEnv(access.AppsDeploy), handler.ApproveLink)
+	apps.Post("/:app/:env/links/revoke", act("link.revoke", "env"), onEnv(access.AppsDeploy), handler.RevokeLink)
+	apps.Delete("/:app/:env/links", act("link.lift", "env"), onEnv(access.AppsDeploy), handler.LiftLink)
 	apps.Get("/:app/:env/secrets", onAppPath(access.AppsView), handler.ListSecrets)
 	apps.Put("/:app/:env/secrets", act("secret.set", "env"), onAppPath(access.SecretsWrite), handler.SetSecrets)
 	apps.Delete("/:app/:env/secrets/:key", act("secret.delete", "env"), onAppPath(access.SecretsWrite), handler.DeleteSecret)

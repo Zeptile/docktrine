@@ -134,6 +134,12 @@ func TestRender(t *testing.T) {
 	defaultDNS.DNSWildcards = []string{"*.apps.example.com"}
 	covered := httpRoute(1, "shop", "shop.apps.example.com", "shop.example.com")
 
+	// Private hostnames: the matcher on the route, port 80 refusing
+	// outsiders; over HTTP-01, or DNS-01 with a provider
+	private := privateHTTPRoute(7, "admin.example.com")
+	public := httpRoute(8, "shop", "shop.example.com")
+	public.Backends = []Backend{{Address: "shop:80"}}
+
 	for _, c := range []struct {
 		name     string
 		routes   []Route
@@ -142,6 +148,8 @@ func TestRender(t *testing.T) {
 		{"empty", nil, production},
 		{"full", fullRoutes(), staging},
 		{"dns", []Route{wild}, dns},
+		{"private-http01", []Route{private, public}, production},
+		{"private-dns01", []Route{private, public}, dns},
 		{"side-by-side", fullRoutes(), sideBySide},
 		{"side-by-side-empty", nil, sideBySide},
 		{"reject", nil, reject},
@@ -368,4 +376,14 @@ func TestFill(t *testing.T) {
 	if _, err := Fill(config, nil, DefaultSettings()); err == nil || !strings.Contains(err.Error(), "key.1") {
 		t.Errorf("a missing key should fail: %v", err)
 	}
+}
+
+// privateHTTPRoute is an environment's generated route with http: {
+// private: true }.
+func privateHTTPRoute(id int64, hosts ...string) Route {
+	env := int64(40)
+	r := GeneratedRoute("admin", "prod", env, hosts, "admin:80")
+	r.ID = id
+	r.Options.Private = true
+	return *r
 }

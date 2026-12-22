@@ -14,7 +14,7 @@ import (
 // fakeHost keeps iptables chains (per binary), firewalld's runtime ports,
 // and answers nft, as a host would.
 type fakeHost struct {
-	// binary -> chain -> rules; INPUT exists
+	// binary (and " nat" for its nat table) -> chain -> rules; INPUT exists
 	tables    map[string]map[string][]string
 	order     map[string][]string
 	firewalld bool
@@ -74,12 +74,36 @@ func (h *fakeHost) Run(stdin []byte, name string, args ...string) (string, error
 		}
 		return fail("unknown method " + method)
 	}
+	if len(args) >= 2 && args[0] == "-w" {
+		args = args[2:]
+	}
+	bin, restore := strings.CutSuffix(name, "-restore")
+	name = bin
+	if restore {
+		if strings.HasPrefix(string(stdin), "*nat\n") {
+			name += " nat"
+		}
+	} else if args[0] == "-t" {
+		name, args = name+" "+args[1], args[2:]
+	}
 	t, ok := h.tables[name]
 	if !ok {
 		return fail(name + ": not found")
 	}
-	if len(args) >= 2 && args[0] == "-w" {
-		args = args[2:]
+	if restore {
+		for _, line := range strings.Split(string(stdin), "\n") {
+			f := strings.Fields(line)
+			switch {
+			case strings.HasPrefix(line, ":"):
+				if _, ok := t[f[0][1:]]; !ok {
+					h.order[name] = append(h.order[name], f[0][1:])
+				}
+				t[f[0][1:]] = []string{}
+			case strings.HasPrefix(line, "-A "):
+				t[f[1]] = append(t[f[1]], strings.Join(f[2:], " "))
+			}
+		}
+		return "", nil
 	}
 	op := args[0]
 	chain := ""
@@ -418,5 +442,38 @@ func TestPrivatePortsWithFirewalld(t *testing.T) {
 	}
 	if r, _ := a.Ports(); !r.Ports[0].Open {
 		t.Errorf("report: %+v", r.Ports)
+	}
+}
+
+// The network's DNS port: in wg0's zone with firewalld; with iptables,
+// nothing in ChainLBInput (the config's ChainInput accepts it from devices
+// alone), so a resolver of the host's on port 53 is left alone.
+func TestDNSPortWithFirewalld(t *testing.T) {
+	h := newFakeHost("iptables-nft", "ip6tables-nft")
+	h.firewalld = true
+	h.wgZone = "internal"
+	sock := filepath.Join(t.TempDir(), "bus")
+	os.WriteFile(sock, nil, 0o600)
+	a := &Agent{Dir: t.TempDir(), Run: h, IPTables: "iptables-nft", ProcNet: t.TempDir(), DBusSocket: sock}
+	if _, err := a.syncPorts(nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if !h.ports["internal 53/tcp"] || !h.ports["internal 53/udp"] || len(h.ports) != 2 {
+		t.Fatalf("ports: %v", h.ports)
+	}
+	if _, err := a.syncPorts(nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.ports) != 0 {
+		t.Fatalf("left open: %v", h.ports)
+	}
+
+	h = newFakeHost("iptables-nft", "ip6tables-nft")
+	a = &Agent{Dir: t.TempDir(), Run: h, IPTables: "iptables-nft", ProcNet: t.TempDir()}
+	if _, err := a.syncPorts(nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := a.iptWith("iptables-nft", "-S"); strings.Contains(out, "--dport 53") {
+		t.Errorf("iptables: %s", out)
 	}
 }

@@ -91,6 +91,8 @@ func TestRenderGolden(t *testing.T) {
 		{"node-no-ingress", 4, NodeAccess{SSHPort: 2222}},
 		// Routes' node ports from the gateway, tcp and udp, sorted
 		{"node-routes", 3, NodeAccess{IngressPort: 8443, Routes: []Port{{Protocol: "udp", Port: 40001}, {Protocol: "tcp", Port: 40000}}}},
+		// Isolation on: apps' old private routes closed to its containers
+		{"node-isolated", 3, NodeAccess{IngressPort: 8443, Closed: []Port{{Protocol: "udp", Port: 4317}, {Protocol: "tcp", Port: 5432}}}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -202,7 +204,7 @@ func TestServeToNodes(t *testing.T) {
 		t.Fatal(err)
 	}
 	// 443 twice: a tcp route on the load balancer's own port
-	if err := c.ServeToNodes([]Port{{Protocol: "udp", Port: 19132}, {Protocol: "tcp", Port: 443}, {Protocol: "tcp", Port: 5432}, {Protocol: "tcp", Port: 3000}}); err != nil {
+	if err := c.ServeToNodes([]Port{{Protocol: "udp", Port: 19132}, {Protocol: "tcp", Port: 443}, {Protocol: "tcp", Port: 5432}, {Protocol: "tcp", Port: 3000}}, nil); err != nil {
 		t.Fatal(err)
 	}
 	checkGolden(t, "gateway-serving", c)

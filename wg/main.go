@@ -16,6 +16,9 @@
 //	docktrine-wg probe HOST:PORT  JSON: the HTTP status HOST:PORT answers with,
 //	                           from the host's network (the load balancer's path)
 //	docktrine-wg rotate [switch]  a new key, then switching to it (rotate.go)
+//	docktrine-wg sample [SECONDS] JSON: the connections between addresses seen
+//	                           on the host's bridges for SECONDS (10), for
+//	                           isolation's report (sample.go)
 //
 // On a gateway with the network off, it runs for the load balancer's tcp
 // and udp ports alone: a config with no interface, only ports.
@@ -33,6 +36,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -75,6 +79,25 @@ func main() {
 	case "version", "--version":
 		fmt.Println(version)
 		return
+	case "sample":
+		// Its own table, not the agent's state: no lock, so the daemon
+		// keeps following local containers meanwhile
+		seconds := 10
+		if len(os.Args) == 3 {
+			n, err := strconv.Atoi(os.Args[2])
+			if err != nil || n < 1 || n > 60 {
+				fail(fmt.Errorf("usage: docktrine-wg sample [SECONDS], 1 to 60"))
+			}
+			seconds = n
+		} else if len(os.Args) > 3 {
+			fail(fmt.Errorf("usage: docktrine-wg sample [SECONDS]"))
+		}
+		flows, err := Sample(execRunner{}, time.Duration(seconds)*time.Second)
+		if err != nil {
+			fail(err)
+		}
+		printJSON(map[string]any{"flows": flows})
+		return
 	case "probe":
 		// Touches no state, so it takes no lock
 		if len(os.Args) != 3 {
@@ -87,7 +110,7 @@ func main() {
 		printJSON(res)
 		return
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down [forget], overlaps CIDR, probe HOST:PORT, rotate [switch] or version\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down [forget], overlaps CIDR, probe HOST:PORT, rotate [switch], sample [SECONDS] or version\n", cmd)
 		os.Exit(2)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -194,7 +217,9 @@ func daemon(a *Agent, dir string) {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	lastErr := ""
-	next := time.Now()
+	next, nextLocal := time.Now(), time.Now()
+	dns := &dnsServer{ResolvConf: "/etc/resolv.conf", StatePath: a.dnsStatePath()}
+	var dnsConfigAt time.Time
 	for {
 		// A key switch Docktrine asked for (rotate switch) runs as soon as
 		// it's due, not on the next interval
@@ -217,7 +242,13 @@ func daemon(a *Agent, dir string) {
 				next = time.Now()
 			}
 		}()
+		syncDNS(a, dns, &dnsConfigAt)
 		if time.Now().Before(next) {
+			// Same-node services follow their containers between applies
+			if time.Now().After(nextLocal) {
+				nextLocal = time.Now().Add(localInterval)
+				refresh(a, dir)
+			}
 			select {
 			case <-stop:
 				log.Print("stopping; the interface stays up")
@@ -241,6 +272,9 @@ func daemon(a *Agent, dir string) {
 			msg := ""
 			if err != nil {
 				msg = err.Error()
+				// Soon again: an interface another agent still holds (a
+				// swap of wireguard-go's container) is free in seconds
+				next = time.Now().Add(min(interval, retryInterval))
 			}
 			// Logged once, not every interval
 			if msg != lastErr {
@@ -254,6 +288,38 @@ func daemon(a *Agent, dir string) {
 		}()
 	}
 }
+
+// retryInterval is how soon a failed apply is tried again.
+const retryInterval = 2 * time.Second
+
+// localInterval is how often the daemon looks for the containers of
+// same-node services, which a deploy or a restart replaces.
+const localInterval = 2 * time.Second
+
+// refresh points same-node services at their containers as they are now.
+func refresh(a *Agent, dir string) {
+	unlock, err := lock(dir)
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer unlock()
+	changed, err := a.refreshLocal()
+	for _, s := range changed {
+		log.Print("local services: " + s)
+	}
+	// Logged once, not every interval
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	if msg != "" && msg != lastLocalErr {
+		log.Print("local services: " + msg)
+	}
+	lastLocalErr = msg
+}
+
+var lastLocalErr string
 
 func lock(dir string) (func(), error) {
 	f, err := os.OpenFile(dir+"/lock", os.O_CREATE|os.O_RDWR, 0o600)

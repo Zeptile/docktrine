@@ -18,7 +18,7 @@ const (
 // MaxPrefixLen is the smallest network allowed: a /27 has nodes .16 to .30.
 const MaxPrefixLen = 27
 
-// ErrNoAddress means every node address is held by a member.
+// ErrNoAddress means every address is held, by members or services.
 var ErrNoAddress = errors.New("no free address left in the network")
 
 // ParseCIDR parses a network's CIDR: IPv4, private (RFC 1918 or the shared
@@ -80,16 +80,32 @@ func ReservedAddress(p netip.Prefix, kind string) (netip.Addr, error) {
 	return netip.Addr{}, fmt.Errorf("a %s has no fixed address", kind)
 }
 
-// NodeAddress picks a node's address. given holds every address ever
-// given out with when it was last used (given out, or released); held
-// the ones members have now. It takes the lowest node address never given
-// out, then the one released the longest ago, so a removed node's address
-// isn't the next one handed out.
+// NodeAddress picks a node's address, from the bottom of the range. given
+// holds every address ever given out with when it was last used (given
+// out, or released); held the ones in use now, by members or services. It
+// takes the lowest node address never given out, then the one released the
+// longest ago, so a removed node's address isn't the next one handed out.
 func NodeAddress(p netip.Prefix, given map[netip.Addr]time.Time, held map[netip.Addr]bool) (netip.Addr, error) {
+	return pickAddress(p, given, held, false)
+}
+
+// TopAddress picks an address like NodeAddress, from the top of the range
+// down: what private services (and later devices) take. Both ends share
+// the range, so they only meet once it's nearly full.
+func TopAddress(p netip.Prefix, given map[netip.Addr]time.Time, held map[netip.Addr]bool) (netip.Addr, error) {
+	return pickAddress(p, given, held, true)
+}
+
+func pickAddress(p netip.Prefix, given map[netip.Addr]time.Time, held map[netip.Addr]bool, down bool) (netip.Addr, error) {
 	var oldest netip.Addr
 	var oldestAt time.Time
 	// The last address is the broadcast address
-	for off := uint32(FirstNodeOffset); off < size(p)-1; off++ {
+	last := size(p) - 2
+	for i := uint32(FirstNodeOffset); i <= last; i++ {
+		off := i
+		if down {
+			off = last - (i - FirstNodeOffset)
+		}
 		a := At(p, off)
 		if held[a] {
 			continue
@@ -106,4 +122,24 @@ func NodeAddress(p netip.Prefix, given map[netip.Addr]time.Time, held map[netip.
 		return netip.Addr{}, ErrNoAddress
 	}
 	return oldest, nil
+}
+
+// The gateway's ports for private services: a service's address is
+// redirected to one, where the load balancer listens.
+const (
+	FirstServicePort = 20000
+	LastServicePort  = 24999
+)
+
+// ErrNoServicePort means every one of them is taken.
+var ErrNoServicePort = fmt.Errorf("no free port left on the gateway for private services (%d-%d)", FirstServicePort, LastServicePort)
+
+// ServicePort is the lowest gateway port that isn't taken.
+func ServicePort(taken map[int]bool) (int, error) {
+	for p := FirstServicePort; p <= LastServicePort; p++ {
+		if !taken[p] {
+			return p, nil
+		}
+	}
+	return 0, ErrNoServicePort
 }

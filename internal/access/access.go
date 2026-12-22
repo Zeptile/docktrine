@@ -25,8 +25,11 @@ const (
 	// apps' volumes, their own routing labels
 	AppsDeployHost Permission = "apps.deploy_host"
 	AppsDestroy    Permission = "apps.destroy"
-	SecretsWrite   Permission = "secrets.write"
-	BackupsManage  Permission = "backups.manage"
+	// From one's own devices on the WireGuard network, open the private
+	// services of the environments it's held on
+	AppsConnect   Permission = "apps.connect"
+	SecretsWrite  Permission = "secrets.write"
+	BackupsManage Permission = "backups.manage"
 
 	ContainersView    Permission = "containers.view"
 	ContainersControl Permission = "containers.control"
@@ -84,6 +87,7 @@ var Catalog = []Info{
 	{AppsView, "Apps", "View apps", "See environments, deploy history, logs, secret names and backups", false, "env"},
 	{AppsDeploy, "Apps", "Deploy", "Deploy, launch, roll back and update environments", false, "env"},
 	{AppsDeployHost, "Apps", "Deploy with host access", "Also deploy what reaches the node itself or other apps: privileged containers, host paths and namespaces, the Docker socket, setup commands, other apps' volumes. As powerful as a root shell on the node", false, "env"},
+	{AppsConnect, "Apps", "Connect", "From your own devices on the WireGuard network, open the private services of these environments", false, "env"},
 	{AppsDestroy, "Apps", "Destroy environments", "Remove an environment, its containers and its routes", false, "env"},
 	{SecretsWrite, "Apps", "Change secrets", "Set and delete secret values (nobody can read them back)", false, "env"},
 	{BackupsManage, "Apps", "Manage backups", "Take, restore and delete volume backups", false, "env"},
@@ -168,7 +172,7 @@ const (
 var viewerPerms = []Permission{AppsView, ContainersView, ServersView, RegistryPull}
 
 var deployerPerms = append(append([]Permission{}, viewerPerms...),
-	AppsDeploy, AppsDestroy, SecretsWrite, BackupsManage,
+	AppsDeploy, AppsConnect, AppsDestroy, SecretsWrite, BackupsManage,
 	ContainersControl, ContainersCreate, ContainersShell, RegistryPush, NetworkView)
 
 // BuiltinPermissions returns a built-in role's permissions, or nil.

@@ -48,4 +48,8 @@ test("says what changed", () => {
   assert.deepEqual(detailText(event("route.update", { dry_run: true, before: route("a:1"), after: route("a:1") })), ["only checked, nothing changed"]);
   assert.deepEqual(detailText(event("lb.settings", { before: { router: "npm", options: { a: 1 } }, after: { router: "lb", options: {} } })), ["router: npm → lb", "options changed"]);
   assert.deepEqual(detailText(event("grant.add", { role: "viewer", scope: "*" })), ["viewer everywhere"]);
+  assert.deepEqual(detailText(event("link.revoke", { consumer: "shop/*", before: "granted", after: "revoked" })), ["consumer: shop/*", "granted → revoked"]);
+  assert.ok(isSensitive(event("link.approve")));
+  assert.deepEqual(detailText(event("server.isolation", { before: "off", after: "on" })), ["off → on"]);
+  assert.ok(isSensitive(event("server.isolation")));
 });

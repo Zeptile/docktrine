@@ -16,10 +16,12 @@ const (
 	AlertMember = "network-member"
 	// The gateway's agent isn't running, or refuses its config
 	AlertHub = "network-hub"
+	// The network's DNS can't answer devices (port 53 taken, say)
+	AlertDNS = "network-dns"
 )
 
 // AlertKinds are the kinds above, for whoever lists them.
-var AlertKinds = []string{AlertMember, AlertHub}
+var AlertKinds = []string{AlertMember, AlertHub, AlertDNS}
 
 // The subject of the hub's alert.
 const hubSubject = "gateway"
@@ -38,7 +40,7 @@ func (m *Manager) networkAlerts(reconcileErr error, now time.Time) error {
 		return err
 	}
 	if n == nil || !n.Enabled {
-		for _, kind := range AlertKinds {
+		for _, kind := range append(AlertKinds, AlertDevice) {
 			if err := m.db.ResolveAlerts(kind, nil); err != nil {
 				return err
 			}
@@ -53,6 +55,16 @@ func (m *Manager) networkAlerts(reconcileErr error, now time.Time) error {
 	} else if err := m.db.ResolveAlerts(AlertHub, nil); err != nil {
 		return err
 	}
+	if reconcileErr == nil && m.dnsError != "" {
+		if err := m.db.OpenAlert(AlertDNS, hubSubject, database.AlertWarning,
+			"The network's DNS isn't answering devices: "+m.dnsError+". They still reach services by address."); err != nil {
+			return err
+		}
+	} else if reconcileErr == nil {
+		if err := m.db.ResolveAlerts(AlertDNS, nil); err != nil {
+			return err
+		}
+	}
 
 	members, err := m.db.ListNetworkMembers()
 	if err != nil {
@@ -60,8 +72,8 @@ func (m *Manager) networkAlerts(reconcileErr error, now time.Time) error {
 	}
 	down := []string{}
 	for _, mem := range members {
-		// The gateway's own trouble is the hub's alert
-		if mem.Kind == wgnet.KindGateway || mem.Intermittent || mem.Status != wgnet.StatusDown {
+		// The gateway's own trouble is the hub's alert; devices come and go
+		if mem.Kind == wgnet.KindGateway || mem.Kind == wgnet.KindDevice || mem.Intermittent || mem.Status != wgnet.StatusDown {
 			continue
 		}
 		name := m.memberName(mem)
@@ -77,7 +89,10 @@ func (m *Manager) networkAlerts(reconcileErr error, now time.Time) error {
 			return err
 		}
 	}
-	return m.db.ResolveAlerts(AlertMember, down)
+	if err := m.db.ResolveAlerts(AlertMember, down); err != nil {
+		return err
+	}
+	return m.deviceAlerts(now)
 }
 
 func orUnknown(s string) string {

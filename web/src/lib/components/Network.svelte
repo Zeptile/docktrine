@@ -8,6 +8,9 @@
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
+  import NetworkLinks from "./links/NetworkLinks.svelte";
+  import Isolation from "./links/Isolation.svelte";
+  import Devices from "./devices/Devices.svelte";
   import { KeyRound, LogOut, RefreshCw } from "lucide-svelte";
 
   // The WireGuard network: the gateway as hub, Docktrine, and the nodes.
@@ -180,7 +183,30 @@
       <h2 id="members" class="section-title">Members</h2>
       <span class="text-[13px] text-muted-foreground">{view.members.length} on the network</span>
     </div>
-    <div class="riveted relative overflow-x-auto">
+    <!-- Phones: a card each -->
+    <ul class="md:hidden riveted px-4 py-1" data-testid="member-cards">
+      {#each view.members as m (m.id)}
+        <li class="border-b last:border-0 py-3.5" data-member={name(m)}>
+          <div class="flex items-start justify-between gap-3">
+            <span class="min-w-0">
+              <span class="font-medium">{name(m)}</span>
+              {#if m.kind !== "node"}<span class="text-[13px] text-muted-foreground"> · {m.kind === "gateway" ? "the hub" : "this Docktrine"}</span>{/if}
+            </span>
+            <span class="text-sm text-right shrink-0">{@render memberStatus(m)}</span>
+          </div>
+          <p class="mt-1 text-[13px] text-muted-foreground">
+            <span class="font-mono">{m.address}</span>
+            {#if m.kind !== "gateway"}
+              · <span class="whitespace-nowrap">{m.last_handshake_at ? `handshake ${timeAgo(m.last_handshake_at)}` : "no handshake yet"}</span>
+              · <span class="whitespace-nowrap">{bytes(m.rx_bytes)} / {bytes(m.tx_bytes)}</span>
+            {/if}
+            {#if m.endpoint}<span class="block font-mono">{m.endpoint}</span>{/if}
+          </p>
+          {#if manage}<div class="mt-2">{@render memberActions(m, "")}</div>{/if}
+        </li>
+      {/each}
+    </ul>
+    <div class="hidden md:block riveted relative overflow-x-auto">
       <table class="w-full text-sm" data-testid="members">
         <thead>
           <tr class="text-left text-[12px] uppercase tracking-[0.1em] text-muted-foreground">
@@ -202,13 +228,7 @@
               </td>
               <td class="px-4 py-3 font-mono text-[13px]">{m.address}</td>
               <td class="px-4 py-3" data-testid="status">
-                <span class="inline-flex items-center gap-2">
-                  <span class="light {light(m)}"></span>
-                  <span class={statusTone(m)}>{m.status}</span>
-                </span>
-                {#if m.intermittent}<span class="block text-[12px] text-muted-foreground">intermittent</span>{/if}
-                {#if m.rotation}<span class="block text-[12px] text-warning" data-testid="rotation">key rotation {m.rotation}</span>{/if}
-                {#if m.rotation_error}<span class="block text-[12px] text-destructive max-w-xs" data-testid="rotation-error">Last rotation failed: {m.rotation_error}</span>{/if}
+                {@render memberStatus(m)}
               </td>
               <td class="px-4 py-3 whitespace-nowrap">
                 {#if m.kind === "gateway"}<span class="text-muted-foreground">—</span>
@@ -221,21 +241,7 @@
               </td>
               {#if manage}
                 <td class="px-4 py-3">
-                  {#if m.kind === "node" && m.server}
-                    {@const b = busy[m.server]}
-                    <div class="flex flex-wrap justify-end items-center gap-1.5">
-                      <label class="inline-flex items-center gap-1.5 text-[13px] mr-1" title="Asleep, not down, while it's away; no alerts">
-                        <input type="checkbox" checked={m.intermittent} disabled={!!b} onchange={(e) => setIntermittent(m, e.currentTarget.checked)} />
-                        Intermittent
-                      </label>
-                      <Button size="sm" variant="outline" disabled={!!b || m.rotation === "switching"} onclick={() => rotate(m)}>
-                        <KeyRound /> {b === "rotating" ? "Rotating…" : "Rotate key"}
-                      </Button>
-                      <Button size="sm" variant="ghost" disabled={!!b} onclick={() => leave(m)} title="Move back to its old address">
-                        <LogOut /> {b === "leaving" ? "Leaving…" : "Leave"}
-                      </Button>
-                    </div>
-                  {/if}
+                  {@render memberActions(m, "justify-end")}
                 </td>
               {/if}
             </tr>
@@ -249,3 +255,45 @@
     </p>
   </section>
 {/if}
+
+{#if manage && view?.network}
+  <section class="mt-8" aria-labelledby="devices">
+    <div class="flex items-baseline justify-between gap-4 mb-3">
+      <h2 id="devices" class="section-title">Devices</h2>
+      <a href="#/devices" class="text-[13px] text-link hover:underline">Add your own</a>
+    </div>
+    <p class="text-sm text-muted-foreground mb-3 max-w-2xl">Everyone's laptops and phones. Each reaches the private services its owner may connect to.</p>
+    <Devices everyone expiryDays={view.network.device_expiry_days} onExpiryChanged={() => load(true)} />
+  </section>
+{/if}
+
+<NetworkLinks />
+<Isolation />
+
+{#snippet memberStatus(m: NetworkMember)}
+  <span class="inline-flex items-center gap-2">
+    <span class="light {light(m)}"></span>
+    <span class={statusTone(m)}>{m.status}</span>
+  </span>
+  {#if m.intermittent}<span class="block text-[12px] text-muted-foreground">intermittent</span>{/if}
+  {#if m.rotation}<span class="block text-[12px] text-warning" data-testid="rotation">key rotation {m.rotation}</span>{/if}
+  {#if m.rotation_error}<span class="block text-[12px] text-destructive max-w-xs" data-testid="rotation-error">Last rotation failed: {m.rotation_error}</span>{/if}
+{/snippet}
+
+{#snippet memberActions(m: NetworkMember, align: string)}
+  {#if m.kind === "node" && m.server}
+    {@const b = busy[m.server]}
+    <div class="flex flex-wrap {align} items-center gap-1.5">
+      <label class="inline-flex items-center gap-1.5 text-[13px] mr-1" title="Asleep, not down, while it's away; no alerts">
+        <input type="checkbox" checked={m.intermittent} disabled={!!b} onchange={(e) => setIntermittent(m, e.currentTarget.checked)} />
+        Intermittent
+      </label>
+      <Button size="sm" variant="outline" disabled={!!b || m.rotation === "switching"} onclick={() => rotate(m)}>
+        <KeyRound /> {b === "rotating" ? "Rotating…" : "Rotate key"}
+      </Button>
+      <Button size="sm" variant="ghost" disabled={!!b} onclick={() => leave(m)} title="Move back to its old address">
+        <LogOut /> {b === "leaving" ? "Leaving…" : "Leave"}
+      </Button>
+    </div>
+  {/if}
+{/snippet}

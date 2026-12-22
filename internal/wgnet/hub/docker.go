@@ -8,6 +8,7 @@ import (
 	"io"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -149,6 +150,73 @@ func (r *dockerRuntime) create(ctx context.Context, cli *client.Client, tun bool
 		return fmt.Errorf("starting %s: %w", r.opts.Container, err)
 	}
 	return nil
+}
+
+// SwapUserspace replaces an agent running wireguard-go, whose wg0 goes
+// with its container, when Docktrine reaches the node through that very
+// tunnel: each step is one call the node's Docker finishes alone. The old
+// container stops restarting and steps aside, the new one starts (and
+// retries every 2 s while the old one holds wg0), then the old one is
+// killed, taking the tunnel with it until the new one has brought wg0 back.
+// The old one is left as <container>-old, for RemoveSwapped once the node
+// answers again.
+func (r *dockerRuntime) SwapUserspace(ctx context.Context) error {
+	cli, err := r.client()
+	if err != nil {
+		return err
+	}
+	if err := r.pull(ctx, cli); err != nil {
+		return err
+	}
+	name, old := r.opts.Container, r.opts.Container+"-old"
+	c, err := cli.ContainerInspect(ctx, name)
+	if err != nil {
+		return err
+	}
+	for _, mnt := range c.Mounts {
+		if mnt.Destination == dbusSocket {
+			r.dbus = true
+		}
+	}
+	// What an earlier swap may have left
+	if err := cli.ContainerRemove(ctx, old, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
+		return err
+	}
+	restart := c.HostConfig.RestartPolicy
+	if _, err := cli.ContainerUpdate(ctx, name, container.UpdateConfig{RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyDisabled}}); err != nil {
+		return fmt.Errorf("stopping %s's restarts: %w", name, err)
+	}
+	undo := func() {
+		cli.ContainerRename(ctx, old, name)
+		cli.ContainerUpdate(ctx, name, container.UpdateConfig{RestartPolicy: restart})
+	}
+	if err := cli.ContainerRename(ctx, name, old); err != nil {
+		undo()
+		return fmt.Errorf("renaming %s: %w", name, err)
+	}
+	if err := r.create(ctx, cli, true); err != nil {
+		cli.ContainerRemove(ctx, name, container.RemoveOptions{Force: true})
+		undo()
+		return err
+	}
+	// The tunnel ends here; the kill's answer may not make it back
+	kctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	cli.ContainerKill(kctx, old, "SIGKILL")
+	return nil
+}
+
+// RemoveSwapped removes what SwapUserspace left of the old agent.
+func (r *dockerRuntime) RemoveSwapped(ctx context.Context) error {
+	cli, err := r.client()
+	if err != nil {
+		return err
+	}
+	err = cli.ContainerRemove(ctx, r.opts.Container+"-old", container.RemoveOptions{Force: true})
+	if errdefs.IsNotFound(err) {
+		return nil
+	}
+	return err
 }
 
 func (r *dockerRuntime) Remove(ctx context.Context) error {

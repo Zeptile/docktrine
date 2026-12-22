@@ -269,7 +269,8 @@ func (db *DB) ListExpiredPreviews(now time.Time) ([]Environment, error) {
 }
 
 // DeleteEnvironment removes the environment, its deployments and proxy host
-// records, and the app itself once it has no environments left.
+// records, its private address and the links it provides, and the app
+// itself once it has no environments left.
 func (db *DB) DeleteEnvironment(id int64) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -278,7 +279,9 @@ func (db *DB) DeleteEnvironment(id int64) error {
 	defer tx.Rollback()
 
 	var appID int64
-	if err := tx.QueryRow(`SELECT app_id FROM environments WHERE id = ?`, id).Scan(&appID); err != nil {
+	var app, name string
+	if err := tx.QueryRow(`SELECT a.id, a.name, e.name FROM environments e JOIN apps a ON a.id = e.app_id
+		WHERE e.id = ?`, id).Scan(&appID, &app, &name); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`DELETE FROM environments WHERE id = ?`, id); err != nil {
@@ -287,6 +290,9 @@ func (db *DB) DeleteEnvironment(id int64) error {
 	if _, err := tx.Exec(`
 		DELETE FROM apps WHERE id = ? AND NOT EXISTS (SELECT 1 FROM environments WHERE app_id = ?)`,
 		appID, appID); err != nil {
+		return err
+	}
+	if err := dropConsumerGrants(tx, app, name); err != nil {
 		return err
 	}
 	return tx.Commit()

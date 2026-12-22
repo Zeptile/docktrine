@@ -629,6 +629,63 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "list_devices", Title: "List devices on the private network",
+		Description: "Your devices on the WireGuard network (laptops, phones, and docktrine connect's temporary ones): id, name, address, status (up, stale, down, expired), last handshake, when the key expires and whether that's within 7 days. all=true lists everyone's, with their owner (needs network.manage). No keys.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"all": flag("Everyone's devices, not only yours (network.manage)")},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("all") {
+				q.Set("all", "true")
+			}
+			return request{method: "GET", path: "/api/network/devices", query: q}
+		},
+	},
+	{
+		Name: "add_device", Title: "Add a device to the private network",
+		Description: "Adds one of your devices to the WireGuard network with a public key made on that device (`wg genkey | tee device.key | wg pubkey`): Docktrine never sees the private key. Returns the device and its config: address, the gateway's public key and endpoint, allowed IPs (the network's range only) and DNS. Write the [Interface] with the private key and that address (and DNS = the dns address, unless the user doesn't want the network's DNS), and a [Peer] with the gateway's key, endpoint, allowed IPs and keepalive, as a wg-quick file named after the device. It reaches the private services and hostnames of environments its owner has apps.connect on, and expires after the network's device expiry (renew_device extends it).",
+		Permission:  "",
+		Properties: map[string]any{
+			"name":       str("Lowercase letters, digits and dashes, up to 15 (wg-quick names the interface after the file)"),
+			"public_key": str("The device's WireGuard public key, base64"),
+		},
+		Required: []string{"name", "public_key"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/network/devices",
+				body: map[string]any{"name": a.str("name"), "public_key": a.str("public_key")}}
+		},
+	},
+	{
+		Name: "renew_device", Title: "Renew a device's key",
+		Description: "Starts a device's expiry again from now, by its id from list_devices; an expired one comes back with the same config. Your own devices, or anyone's with network.manage.",
+		Permission:  "", Idempotent: true,
+		Properties: map[string]any{"id": num("The device's id, from list_devices")}, Required: []string{"id"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/network/devices/" + a.id("id") + "/renew"}
+		},
+	},
+	{
+		Name: "remove_device", Title: "Remove a device from the private network",
+		Description: "Removes a device by its id from list_devices: the gateway drops its peer and its open connections at once, and its config stops working for good. Your own devices, or anyone's with network.manage.",
+		Permission:  "", Destructive: true,
+		Properties: map[string]any{
+			"id":      num("The device's id, from list_devices"),
+			"confirm": str("Must repeat the device's id, to confirm"),
+		},
+		Required: []string{"id", "confirm"},
+		Build: func(a *args) request {
+			id := a.id("id")
+			a.confirm(id)
+			return request{method: "DELETE", path: "/api/network/devices/" + id}
+		},
+	},
+	{
+		Name: "list_private_services", Title: "List the private services you can reach",
+		Description: "The private services of the environments you have apps.connect on: what your devices and docktrine connect reach. Each has its name (<environment>.<app>.internal), app, environment, node, address on the network and ports (port and protocol). From a device on the network, connect to the name or the address.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/network/services"} },
+	},
+	{
 		Name: "rotate_keys", Title: "Rotate a node's WireGuard key",
 		Description: "Gives a node on the WireGuard network a new key: the node makes it and switches to it, and the gateway swaps its peer (same address, same routes). Waits up to two minutes for a handshake with the new key; with none, both go back to the old key and the error says so (the node stays reachable). A node that's asleep, stale or down can't be reached: the rotation waits (rotation pending) and runs after its next handshake; list_network shows how it ended (rotation_error). Only nodes' keys rotate. To shut out a key that may be stolen at once, remove the node instead.",
 		Permission:  access.NetworkManage,
@@ -640,6 +697,59 @@ var tools = []tool{
 		Build: func(a *args) request {
 			a.confirm(a.str("node"))
 			return request{method: "POST", path: "/api/network/members/" + url.PathEscape(a.str("node")) + "/rotate"}
+		},
+	},
+
+	// Links to private services: live grants need apps.deploy on the provider
+
+	{
+		Name: "list_links", Title: "List links to private services",
+		Description: `Which apps may connect to which private services. links: each consumer's uses: entry (consumer, provider, both app/environment) with its state: allowed, pending (reason: no_provider, no_service, not_allowed) or revoked; ports, each allowed or not; in_file, whether the provider's docktrine.yaml allows it; decision, the live grant or revocation that applies. decisions: every live grant and revocation of the providers you can see, also those no link uses yet. A consumer reaches a provider at <environment>.<app>.internal. app (and env) keep one app's or environment's, as consumer or provider.`,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"app": str("Only this app's links (optional)"), "env": str("Only this environment's, with app (optional)")},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if app := a.segment("app", false); app != "" {
+				q.Set("app", app)
+			}
+			if env := a.segment("env", false); env != "" {
+				q.Set("env", env)
+			}
+			return request{method: "GET", path: "/api/links", query: q}
+		},
+	},
+	{
+		Name: "approve_link", Title: "Allow a consumer to connect to a private service",
+		Description: `A live grant, with no deploy: consumer (app/environment, app/preview for every preview, app/* for all its environments) may connect to every port of the provider app/env. The consumer must still declare it in uses:. Replaces a grant or revocation of the same consumer; a broader revocation still wins (warnings say so). Applies within seconds, no container restarted. Audited. Needs apps.deploy on the provider. Ask the user before allowing access.`,
+		Permission:  access.AppsDeploy, Idempotent: true,
+		Properties: envProps(map[string]any{"consumer": str("Who may connect, e.g. shop/prod")}),
+		Required:   []string{"app", "env", "consumer"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.env() + "/links/approve", body: map[string]any{"consumer": a.str("consumer")}}
+		},
+	},
+	{
+		Name: "revoke_link", Title: "Refuse a consumer a private service",
+		Description: `A live revocation, with no deploy: consumer (app/environment, app/preview, app/*) may no longer connect to the provider app/env, whatever its docktrine.yaml allows or was granted, until lift_link. Cuts its open connections within seconds. Audited. Needs apps.deploy on the provider. Ask the user first: it can break the consumer.`,
+		Permission:  access.AppsDeploy, Destructive: true, Idempotent: true,
+		Properties: envProps(map[string]any{"consumer": str("Who to refuse, e.g. shop/prod")}),
+		Required:   []string{"app", "env", "consumer"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.env() + "/links/revoke", body: map[string]any{"consumer": a.str("consumer")}}
+		},
+	},
+	{
+		Name: "lift_link", Title: "Lift a revocation, or take back a grant",
+		Description: `Forgets the live grant or revocation of exactly this consumer on the provider app/env (as given: app/env, app/preview or app/*), leaving the link to what both docktrine.yaml files say. Applies within seconds. Audited. Needs apps.deploy on the provider.`,
+		Permission:  access.AppsDeploy, Idempotent: true,
+		Properties: envProps(map[string]any{"consumer": str("The consumer, e.g. shop/prod")}),
+		Required:   []string{"app", "env", "consumer"},
+		Build: func(a *args) request {
+			consumer := a.str("consumer")
+			if consumer == "" {
+				a.fail("consumer is required")
+			}
+			return request{method: "DELETE", path: a.env() + "/links", query: url.Values{"consumer": {consumer}}}
 		},
 	},
 
@@ -1120,7 +1230,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts")},
 		Build: func(a *args) request {
@@ -1210,6 +1320,34 @@ var tools = []tool{
 			}
 			body := map[string]any{"set": a.object("set", false), "remove": a.m["remove"]}
 			return request{method: "PUT", path: path, query: q, body: body}
+		},
+	},
+	{
+		Name: "isolation_report", Title: "Isolation report",
+		Description: "Before turning a node's isolation on: samples its connections for a few seconds and lists the apps that talk to each other outside declared links (over the network all apps on the node share, or through an app's old private route), the private: and uses: lines that would declare them in each environment's docktrine.yaml, and the environments to deploy again first. Talks whose link is allowed already only need the consumer to connect by the service's name. Sampling needs the node on the WireGuard network.",
+		Permission:  access.ServersManage, ReadOnly: true,
+		Properties: map[string]any{"node": str("Node name"), "seconds": num("How long to sample, 1 to 60 (10)")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if n, ok := a.integer("seconds"); ok {
+				q.Set("seconds", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/isolation", query: q}
+		},
+	},
+	{
+		Name: "set_isolation", Title: "Turn isolation on or off",
+		Description: "Turn a node's isolation on or off, with no restart. On: its apps leave the network they all share and reach other apps only by declared links (private: and uses:), and its containers may no longer open apps' old private routes. Off puts them back. Run isolation_report first. Environments deployed before networks per environment stay on the shared network and are listed to deploy again. New nodes start with it on.",
+		Permission:  access.ServersManage, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name"), "on": flag("true to turn it on, false to turn it off")},
+		Required:   []string{"node", "on"},
+		Build: func(a *args) request {
+			if _, ok := a.m["on"]; !ok {
+				a.fail("on is required")
+			}
+			return request{method: "PUT", path: "/api/nodes/" + a.segment("node", true) + "/isolation",
+				body: map[string]any{"on": a.boolean("on")}}
 		},
 	},
 	{

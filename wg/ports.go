@@ -103,12 +103,20 @@ func lbChain(ports []wgnet.Port, v6 bool) wgnet.Chain {
 // syncPorts opens exactly ports in the host's firewall, closing those the
 // agent opened before that aren't in it. Its errors don't stop the rest of
 // the config: they're warnings, and `ports` reports them.
-func (a *Agent) syncPorts(ports []wgnet.Port) (changed []string, err error) {
+// With dns, firewalld also opens the network's DNS port in wg0's zone; with
+// iptables, the config's own ChainInput accepts it from devices alone.
+func (a *Agent) syncPorts(ports []wgnet.Port, dns bool) (changed []string, err error) {
 	fw := a.detectFirewall()
 	if fw == wgnet.FirewallD {
 		// firewalld's table drops what an iptables rule accepts: only
 		// firewalld itself can open the port
-		changed, err = a.syncFirewalld(ports)
+		open := ports
+		if dns {
+			open = append(slices.Clone(ports),
+				wgnet.Port{Protocol: "tcp", Port: wgnet.DNSPort, Private: true},
+				wgnet.Port{Protocol: "udp", Port: wgnet.DNSPort, Private: true})
+		}
+		changed, err = a.syncFirewalld(open)
 		removed, e := a.removeLBChains()
 		return append(changed, removed...), errors.Join(err, e)
 	}
@@ -150,7 +158,7 @@ func (a *Agent) removeLBChains() ([]string, error) {
 		if _, err := a.iptWith(bin, "-S", wgnet.ChainLBInput); err != nil {
 			continue
 		}
-		r, err := a.removeChainsWith(bin, func(name string) bool { return name == wgnet.ChainLBInput })
+		r, err := a.removeChainsWith(bin, "", func(name string) bool { return name == wgnet.ChainLBInput })
 		errs = errors.Join(errs, err)
 		for _, s := range r {
 			removed = append(removed, bin+": "+s)

@@ -271,9 +271,22 @@ func (d *Deployer) InstallIngress(server *database.Server, opts IngressOptions) 
 		},
 	}
 
-	created, err := cli.ContainerCreate(ctx, config, hostConfig, &network.NetworkingConfig{}, nil, IngressContainer)
+	// It leaves by the shared network, and joins every environment's
+	// before it starts, which routes them all sooner than one by one
+	created, err := cli.ContainerCreate(ctx, config, hostConfig, &network.NetworkingConfig{
+		EndpointsConfig: map[string]*network.EndpointSettings{Network: {GwPriority: 1}},
+	}, nil, IngressContainer)
 	if err != nil {
 		return err
+	}
+	envs, err := envNetworks(ctx, cli)
+	if err != nil {
+		return err
+	}
+	for _, n := range envs {
+		if err := cli.NetworkConnect(ctx, n, created.ID, &network.EndpointSettings{GwPriority: -1}); err != nil {
+			return fmt.Errorf("joining the ingress to %s: %w", n, err)
+		}
 	}
 	return cli.ContainerStart(ctx, created.ID, container.StartOptions{})
 }

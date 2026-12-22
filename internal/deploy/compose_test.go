@@ -1,6 +1,7 @@
 package deploy
 
 import (
+	"sort"
 	"strings"
 	"testing"
 
@@ -13,9 +14,10 @@ func TestComposeOverride(t *testing.T) {
 	spec := &manifest.Spec{
 		App: "site", Environment: "dev", Port: 3000,
 		Hostnames: []string{"site.dev.example.com", "www.site.dev.example.com"},
-		Compose:   "services:\n  web:\n    image: web\n  db:\n    image: postgres\n",
+		Compose:   "services:\n  web:\n    image: web\n  db:\n    image: postgres\n  worker:\n    image: w\n    networks: [back]\n  side:\n    image: s\n    network_mode: service:web\n",
 	}
-	tg := target{server: &database.Server{}, spec: spec, deploymentID: 7, env: map[string]string{"TOKEN": "x"}}
+	tg := target{server: &database.Server{}, spec: spec, deploymentID: 7, env: map[string]string{"TOKEN": "x"},
+		hosts: []string{"prod.db.internal:10.88.255.254"}}
 
 	services, err := composeServices(spec.Compose)
 	if err != nil {
@@ -28,9 +30,10 @@ func TestComposeOverride(t *testing.T) {
 
 	var doc struct {
 		Services map[string]struct {
-			Labels      map[string]string `yaml:"labels"`
-			Networks    []string          `yaml:"networks"`
-			Environment map[string]string `yaml:"environment"`
+			Labels      map[string]string         `yaml:"labels"`
+			Networks    map[string]map[string]int `yaml:"networks"`
+			Environment map[string]string         `yaml:"environment"`
+			ExtraHosts  []string                  `yaml:"extra_hosts"`
 		} `yaml:"services"`
 		Networks map[string]map[string]bool `yaml:"networks"`
 	}
@@ -55,14 +58,57 @@ func TestComposeOverride(t *testing.T) {
 	if _, ok := db.Labels["traefik.enable"]; ok {
 		t.Error("only the exposed service should be routed")
 	}
-	if strings.Join(web.Networks, ",") != "default,"+Network || len(db.Networks) != 0 {
-		t.Errorf("networks web=%v db=%v", web.Networks, db.Networks)
+	own := "docktrine-site-dev"
+	names := func(n map[string]map[string]int) string {
+		out := []string{}
+		for k := range n {
+			out = append(out, k)
+		}
+		sort.Strings(out)
+		return strings.Join(out, ",")
+	}
+	worker, side := doc.Services["worker"], doc.Services["side"]
+	if names(web.Networks) != "default,"+Network+","+own || names(db.Networks) != "default,"+own ||
+		names(worker.Networks) != own || side.Networks != nil {
+		t.Errorf("networks web=%v db=%v worker=%v side=%v", web.Networks, db.Networks, worker.Networks, side.Networks)
+	}
+	if web.Networks[own]["gw_priority"] != 1 || db.Networks[own]["gw_priority"] != 1 || web.Networks[Network]["gw_priority"] != 0 {
+		t.Errorf("services should leave by their own network: %s", data)
+	}
+	// What it uses is a name in every service, but one on another's
+	// namespace, which Docker refuses them with
+	for name, s := range doc.Services {
+		if got := strings.Join(s.ExtraHosts, ","); got != "prod.db.internal:10.88.255.254" && name != "side" || name == "side" && got != "" {
+			t.Errorf("%s: extra_hosts %q", name, got)
+		}
+	}
+	if web.Labels["traefik.docker.network"] != own {
+		t.Errorf("the ingress should reach it on its own network: %s", data)
 	}
 	if web.Environment["TOKEN"] != "x" || db.Environment != nil {
 		t.Errorf("env should only be injected into the exposed service")
 	}
-	if !doc.Networks[Network]["external"] {
-		t.Errorf("docktrine network should be external")
+	if !doc.Networks[Network]["external"] || !doc.Networks[own]["external"] {
+		t.Errorf("docktrine networks should be external")
+	}
+	if web.Labels[LabelShared] != "true" || db.Labels[LabelShared] != "" {
+		t.Errorf("only the exposed service is on the shared network: %s", data)
+	}
+
+	// With isolation on, nobody is on the shared network, which the
+	// exposed service still knows it would join
+	tg.server.Isolated = true
+	data, err = tg.composeOverride(services, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Services, doc.Networks = nil, nil
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	web = doc.Services["web"]
+	if names(web.Networks) != "default,"+own || doc.Networks[Network] != nil || web.Labels[LabelShared] != "true" {
+		t.Errorf("isolated: %s", data)
 	}
 }
 

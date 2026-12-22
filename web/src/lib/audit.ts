@@ -40,6 +40,9 @@ const verbs: Record<string, string> = {
   "env.risk_revoke": "withdrew an accepted risk in",
   "env.destroy": "destroyed",
   "env.scale": "changed the replicas of",
+  "link.approve": "allowed a consumer to connect to",
+  "link.revoke": "revoked a consumer's access to",
+  "link.lift": "lifted a grant or revocation on",
   "secret.set": "set secrets of",
   "secret.delete": "deleted a secret of",
   "backup.create": "backed up",
@@ -60,6 +63,7 @@ const verbs: Record<string, string> = {
   "server.ingress_install": "installed the ingress on",
   "server.prune": "pruned images on",
   "server.labels": "changed the labels of",
+  "server.isolation": "turned isolation on or off on",
   "server.join_create": "made an install command for a new node,",
   "server.join_revoke": "revoked an install command,",
   "server.join": "added a node,",
@@ -95,6 +99,10 @@ const verbs: Record<string, string> = {
   "network.leave": "moved off the private network:",
   "network.set": "changed the network settings of",
   "network.rotate": "rotated the network key of",
+  "network.settings": "changed the private network's settings",
+  "network.device.add": "added the device",
+  "network.device.renew": "renewed the device",
+  "network.device.remove": "removed the device",
   "registry.tag_delete": "deleted the image",
   "registry.gc": "freed unused space in the registry",
   "import.analyze": "looked at what to import from",
@@ -132,6 +140,7 @@ export const categoryGroups = [
     items: [
       { id: "env.", label: "Deploys" },
       { id: "launch.", label: "Launch checks" },
+      { id: "link.", label: "Links" },
       { id: "secret.", label: "Secrets" },
       { id: "backup.", label: "Backups" },
       { id: "container.", label: "Containers" },
@@ -178,7 +187,7 @@ export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
 // Changes to who may do what, where visitors are sent, and the network
 // between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_"];
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {
@@ -226,6 +235,9 @@ export function detailText(e: AuditEvent): string[] {
   if (d.role && d.scope) out.push(`${d.role} ${d.scope === "*" ? "everywhere" : `on ${String(d.scope).replace(/^server:/, "node:")}`}`);
   if (Array.isArray(d.keys) && d.keys.length) out.push(`${e.action === "route.balancing" ? "settings" : "keys"}: ${d.keys.join(", ")}`);
   if (d.user) out.push(`member: ${d.user}`);
+  // A live grant: its consumer, and what it had before and has now
+  if (typeof d.consumer === "string") out.push(`consumer: ${d.consumer}`);
+  if (typeof d.before === "string" && typeof d.after === "string") out.push(`${d.before} → ${d.after}`);
   if (d.reason) out.push(`reason: ${d.reason}`);
   if (Array.isArray(d.added) && d.added.length) out.push(`+ ${d.added.join(", ")}`);
   if (Array.isArray(d.removed) && d.removed.length) out.push(`− ${d.removed.join(", ")}`);
@@ -246,6 +258,7 @@ export function detailText(e: AuditEvent): string[] {
   if (e.action.startsWith("network.") && d.address) out.push(`address ${d.address}`);
   if (typeof d.intermittent === "boolean") out.push(d.intermittent ? "may be offline at times" : "expected to stay online");
   if (e.action === "network.rotate" && d.result && d.result !== "rotated") out.push(`result: ${d.result}`);
+  if (e.action === "network.settings" && typeof d.device_expiry_days === "string") out.push(`device expiry (days) ${d.device_expiry_days}`);
   if (e.action === "server.join_create" && d.name) out.push(`for ${d.name}`);
   if (typeof d.freed_bytes === "number") out.push(`freed ${formatMB(d.freed_bytes)}`);
   if (typeof d.duration_seconds === "number") out.push(`for ${formatSeconds(d.duration_seconds)}`);

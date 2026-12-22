@@ -178,6 +178,7 @@ func (db *DB) createTables() error {
 		envFindingTables,
 		deployHoldTables,
 		networkTables,
+		privateTables,
 		replicasTable,
 	}
 
@@ -207,6 +208,8 @@ func (db *DB) migrate() error {
 		{"lb_settings", "app_ports", "TEXT NOT NULL DEFAULT ''"},
 		{"node_joins", "network", "BOOLEAN NOT NULL DEFAULT 0"},
 		{"network_members", "rotation_error", "TEXT"},
+		// Devices on the private network: how long their keys last
+		{"network", "device_expiry_days", "INTEGER NOT NULL DEFAULT 90"},
 		// Replicas (load balancer phase 4)
 		{"environments", "replicas", "INTEGER NOT NULL DEFAULT 1"},
 		{"environments", "placement", "TEXT"},
@@ -215,6 +218,9 @@ func (db *DB) migrate() error {
 		{"environments", "balancing", "TEXT"},
 		{"replicas", "extra", "BOOLEAN NOT NULL DEFAULT 0"},
 		{"servers", "labels", "TEXT NOT NULL DEFAULT '{}'"},
+		// Isolation: off for the nodes an upgrade finds, on for new ones
+		// (CreateServer)
+		{"servers", "isolated", "BOOLEAN NOT NULL DEFAULT 0"},
 		// The permissions that existed when a custom role was last saved,
 		// separated by spaces; empty when an older release saved it
 		{"roles", "known_permissions", "TEXT NOT NULL DEFAULT ''"},

@@ -47,6 +47,11 @@ func ServerName(kind string, port int) string { return kind + "-" + strconv.Itoa
 // network (ConfigPrivatePorts), whatever config Caddy runs.
 const privateServer = "-private"
 
+// serviceServer ends the name of a private service's layer4 server: its
+// port is left out of ConfigPorts, since the gateway's agent lets clients
+// in by its own rules (ConfigServicePorts).
+const serviceServer = "-service"
+
 // PortKey names a gateway port the way the firewall and status do:
 // "tcp/5432".
 func PortKey(kind string, port int) string { return kind + "/" + strconv.Itoa(port) }
@@ -71,7 +76,10 @@ func ConfigPorts(config []byte) ([]string, error) {
 		return nil, err
 	}
 	var ports []string
-	for _, srv := range c.Apps.Layer4.Servers {
+	for name, srv := range c.Apps.Layer4.Servers {
+		if strings.HasSuffix(name, serviceServer) {
+			continue
+		}
 		for _, l := range srv.Listen {
 			network, addr, ok := strings.Cut(l, "/")
 			if !ok {
@@ -99,6 +107,19 @@ func ConfigPorts(config []byte) ([]string, error) {
 // routes listen on: the gateway's firewall opens them on the WireGuard
 // network alone.
 func ConfigPrivatePorts(config []byte) ([]string, error) {
+	return serversBySuffix(config, privateServer)
+}
+
+// ConfigServicePorts lists the PortKeys private services listen on, which
+// ConfigPorts leaves out: the gateway's agent keeps its rules for them
+// while a config Caddy runs, or is about to, listens there.
+func ConfigServicePorts(config []byte) ([]string, error) {
+	return serversBySuffix(config, serviceServer)
+}
+
+// serversBySuffix lists the PortKeys of the layer4 servers whose names end
+// with suffix.
+func serversBySuffix(config []byte, suffix string) ([]string, error) {
 	var c struct {
 		Apps struct {
 			Layer4 struct {
@@ -114,7 +135,7 @@ func ConfigPrivatePorts(config []byte) ([]string, error) {
 	}
 	var ports []string
 	for name := range c.Apps.Layer4.Servers {
-		base, ok := strings.CutSuffix(name, privateServer)
+		base, ok := strings.CutSuffix(name, suffix)
 		if !ok {
 			continue
 		}
@@ -173,7 +194,13 @@ func renderL4(routes []Route, certs []Certificate, s Settings) (*l4Rendered, err
 			continue
 		}
 		name := ServerName(r.Kind, r.ListenPort)
-		if r.Options.Private {
+		if r.Options.Service != "" {
+			if s.Network == "" {
+				// The network is off: nothing redirects to it
+				continue
+			}
+			name += serviceServer
+		} else if r.Options.Private {
 			if s.Network == "" {
 				// The network is off: nothing could reach it
 				continue

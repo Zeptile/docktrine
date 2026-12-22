@@ -48,6 +48,10 @@ type NodeAgent interface {
 	HostKeys(ctx context.Context) ([]string, error)
 	// Docker answers
 	Ping(ctx context.Context) error
+	// Swaps a wireguard-go agent by the node's Docker alone, leaving the
+	// old container aside for RemoveSwapped (docker.go)
+	SwapUserspace(ctx context.Context) error
+	RemoveSwapped(ctx context.Context) error
 	// Takes the agent off the node without waiting for the result: its
 	// container goes (wg0 outlives it), then a one-off container runs
 	// `down` and removes itself. For a node reached through the tunnel
@@ -179,33 +183,135 @@ func (m *Manager) NodeConfig(s *database.Server, member *wgnet.Member) (*wgnet.C
 		return nil, err
 	}
 	access := NodeAccess(s, member)
-	if access.Routes, err = m.routePorts(member.Address); err != nil {
+	if access.Routes, access.Services, err = m.routePorts(member.Address); err != nil {
 		return nil, err
+	}
+	if s.Isolated {
+		routes, err := PrivateAppRoutes(m.db)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range routes {
+			access.Closed = append(access.Closed, wgnet.Port{Protocol: r.Kind, Port: r.ListenPort})
+		}
 	}
 	return wgnet.Render(*n, members, *member, access)
 }
 
-// routePorts are the node ports of the load balancer's tcp and udp routes
-// to address, which deploys publish there (docktrine.yaml's routes:).
-func (m *Manager) routePorts(address string) ([]wgnet.Port, error) {
-	routes, err := m.db.ListLBRoutes()
+// PrivateAppRoutes are apps' old private routes (options: { private: true }
+// in docktrine.yaml's routes:), which isolation closes to a node's
+// containers. Custom routes stay open.
+func PrivateAppRoutes(db *database.DB) ([]lb.Route, error) {
+	routes, err := db.ListLBRoutes()
 	if err != nil {
 		return nil, err
 	}
+	out := []lb.Route{}
+	for _, r := range routes {
+		if r.Source == lb.SourceGenerated && r.Options.Private && r.Options.Service == "" && r.Enabled &&
+			(r.Kind == lb.KindTCP || r.Kind == lb.KindUDP) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// Sample asks a node's agent who talks to whom on its bridges, for
+// seconds (docktrine-wg sample).
+func (m *Manager) Sample(ctx context.Context, s *database.Server, seconds int) ([]wgnet.Flow, error) {
+	member, err := m.db.GetNetworkMemberByServer(s.ID)
+	if err != nil {
+		return nil, err
+	}
+	if member == nil {
+		return nil, ErrNotMember
+	}
+	agent, err := m.nodeAgent(s)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to %s: %w", s.Name, err)
+	}
+	defer agent.Close()
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds+20)*time.Second)
+	defer cancel()
+	out, err := agent.Exec(ctx, nil, "sample", strconv.Itoa(seconds))
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Flows []wgnet.Flow `json:"flows"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil {
+		return nil, fmt.Errorf("docktrine-wg sample: %w", err)
+	}
+	return res.Flows, nil
+}
+
+// routePorts are the node ports of the load balancer's tcp and udp routes
+// to address, which deploys publish there (docktrine.yaml's routes:), and
+// the node's side of private services: once there is one anywhere, every
+// node gets it, with its replicas' node ports (private:) as Published and
+// what its consumers may open as Links.
+func (m *Manager) routePorts(address string) ([]wgnet.Port, *wgnet.NodeServices, error) {
+	routes, err := m.db.ListLBRoutes()
+	if err != nil {
+		return nil, nil, err
+	}
 	ports := []wgnet.Port{}
+	var services *wgnet.NodeServices
+	// Node ports of the services' replicas on this node
+	local := map[serviceKey][]int{}
 	for _, r := range routes {
 		if r.Source != lb.SourceGenerated || (r.Kind != lb.KindTCP && r.Kind != lb.KindUDP) {
 			continue
 		}
+		if r.Options.Service != "" && services == nil {
+			services = &wgnet.NodeServices{Links: []wgnet.ServiceLink{}, Published: []wgnet.Port{}}
+		}
 		for _, b := range r.Backends {
 			host, port, err := net.SplitHostPort(b.Address)
 			n, _ := strconv.Atoi(port)
-			if err == nil && host == address && n > 0 {
+			if err != nil || host != address || n == 0 {
+				continue
+			}
+			// Published also lets the gateway in
+			if r.Options.Service != "" {
+				services.Published = append(services.Published, wgnet.Port{Protocol: r.Kind, Port: n})
+				if host, port, err := net.SplitHostPort(r.Options.Service); err == nil && r.Enabled {
+					sp, _ := strconv.Atoi(port)
+					key := serviceKey{host, r.Kind, sp}
+					local[key] = append(local[key], n)
+				}
+			} else {
 				ports = append(ports, wgnet.Port{Protocol: r.Kind, Port: n})
 			}
 		}
 	}
-	return wgnet.SortPorts(ports), nil
+	if services != nil {
+		services.Published = wgnet.SortPorts(services.Published)
+		// What its consumers may open
+		access, err := m.serviceAccess()
+		if err != nil {
+			return nil, nil, err
+		}
+		if l := access.nodes[address]; l != nil {
+			services.Links = l
+		}
+		// Those with a replica here are reached straight
+		byKey := map[serviceKey]int{}
+		for _, l := range services.Links {
+			key := serviceKey{l.Address, l.Protocol, l.Port}
+			if local[key] == nil {
+				continue
+			}
+			i, ok := byKey[key]
+			if !ok {
+				i, byKey[key] = len(services.Local), len(services.Local)
+				services.Local = append(services.Local, wgnet.LocalService{Address: l.Address, Protocol: l.Protocol, Port: l.Port, NodePorts: local[key]})
+			}
+			services.Local[i].Bridges = append(services.Local[i].Bridges, l.Bridge)
+		}
+	}
+	return wgnet.SortPorts(ports), services, nil
 }
 
 // ApplyNodeAccess pushes a node's config now, as deploys do once its tcp
@@ -557,6 +663,7 @@ func mustPrefix(cidr string) netip.Prefix {
 }
 
 func (m *Manager) applyNode(ctx context.Context, agent NodeAgent, member *wgnet.Member, config *wgnet.Config) error {
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	want, err := config.Hash()
@@ -567,8 +674,43 @@ func (m *Manager) applyNode(ctx context.Context, agent NodeAgent, member *wgnet.
 	if err != nil {
 		return err
 	}
+	// The node runs the gateway's docktrine-wg: an upgraded gateway brings
+	// its nodes' agents along on the next push, as an older one refuses
+	// fields it doesn't know. The key and wg0 outlive the container. If it
+	// can't be swapped (no pull, say), the running one is tried anyway.
+	// With wireguard-go, wg0 goes with the container, and with it the way
+	// to the node's Docker: the node's Docker swaps it alone.
+	userspace := false
+	if img, state, err := agent.Inspect(ctx); err == nil && img != "" && img != m.opts.Image && state == "running" {
+		st, err := agentStatusOf(ctx, agent, false)
+		userspace = err == nil && st.Interface.Mode == "wireguard-go"
+	}
+	var changed bool
+	var upgradeErr error
+	if userspace {
+		upgradeErr = m.swapUserspace(parent, agent)
+		changed = upgradeErr == nil
+		// The apply's minute starts now
+		cancel()
+		ctx, cancel = context.WithTimeout(parent, time.Minute)
+		defer cancel()
+	} else {
+		changed, upgradeErr = agent.Ensure(ctx)
+	}
+	if upgradeErr != nil {
+		logger.Warn("WireGuard: the node at " + member.Address + " stays on its docktrine-wg: " + upgradeErr.Error())
+	}
+	if upgradeErr == nil && changed {
+		logger.Info("WireGuard: the node at " + member.Address + " now runs " + m.opts.Image)
+		if _, err := agentStatusOf(ctx, agent, true); err != nil {
+			return fmt.Errorf("docktrine-wg after its upgrade to %s: %w", m.opts.Image, err)
+		}
+	}
 	out, err := agent.Exec(ctx, b, "apply")
 	if err != nil {
+		if upgradeErr != nil {
+			return fmt.Errorf("%w (and it couldn't be upgraded to %s: %v)", err, m.opts.Image, upgradeErr)
+		}
 		return err
 	}
 	var res applyResult
@@ -579,6 +721,35 @@ func (m *Manager) applyNode(ctx context.Context, agent NodeAgent, member *wgnet.
 		return fmt.Errorf("docktrine-wg applied a config with hash %s, want %s: is it the same version as Docktrine?", res.ConfigHash, want)
 	}
 	return m.db.SetNetworkMemberConfigHash(member.ID, want)
+}
+
+// swapWait is how long a node may take to answer again after its
+// wireguard-go agent's swap, and swapPoll how often it's asked.
+var swapWait, swapPoll = 2 * time.Minute, 2 * time.Second
+
+// swapUserspace swaps a wireguard-go agent for the gateway's (see
+// SwapUserspace), then waits for the node to answer through its new tunnel
+// and removes the old container.
+func (m *Manager) swapUserspace(ctx context.Context, agent NodeAgent) error {
+	ctx, cancel := context.WithTimeout(ctx, swapWait+time.Minute)
+	defer cancel()
+	if err := agent.SwapUserspace(ctx); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(swapWait)
+	for {
+		if _, err := agentStatusOf(ctx, agent, false); err == nil {
+			break
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return fmt.Errorf("the node didn't answer within %s of its agent's swap: on the node, `docker rm -f docktrine-wg && docker rename docktrine-wg-old docktrine-wg && docker update --restart unless-stopped docktrine-wg && docker start docktrine-wg` puts the old one back", swapWait)
+		}
+		time.Sleep(swapPoll)
+	}
+	if err := agent.RemoveSwapped(ctx); err != nil {
+		logger.Warn("WireGuard: removing the old docktrine-wg: " + err.Error())
+	}
+	return nil
 }
 
 // LeaveNode moves a node back off the network: its host (and ingress) go

@@ -33,6 +33,9 @@ const (
 	LabelEnv        = "docktrine.env"
 	LabelDeployment = "docktrine.deployment"
 	LabelRole       = "docktrine.role"
+	// On a container that's on the shared network while its node's
+	// isolation is off: an image app's, or a stack's exposed service
+	LabelShared = "docktrine.shared-network"
 
 	deployTimeout = 15 * time.Minute
 )
@@ -94,7 +97,31 @@ type Deployer struct {
 }
 
 func New(db *database.DB, box *secrets.Box, cfg Config) *Deployer {
-	return &Deployer{db: db, box: box, cfg: cfg, updates: newUpdateState(), ops: map[string]string{}}
+	d := &Deployer{db: db, box: box, cfg: cfg, updates: newUpdateState(), ops: map[string]string{}}
+	if cfg.DNS != nil && cfg.DNS.NoRecord == nil {
+		d.cfg.DNS.NoRecord = d.privateWithoutRecord
+	}
+	return d
+}
+
+// privateWithoutRecord says whether host is a private hostname (http: {
+// private: true }) whose certificate comes over DNS-01: it needs no
+// public address record (dnscheck.Checker.NoRecord).
+func (d *Deployer) privateWithoutRecord(host string) bool {
+	s, err := d.db.GetLBSettings()
+	if err != nil || s.DNSProvider == "" {
+		return false
+	}
+	routes, err := d.db.ListLBRoutes()
+	if err != nil {
+		return false
+	}
+	for _, r := range routes {
+		if r.Enabled && r.IsPrivateHTTP() && slices.Contains(r.Hostnames, host) {
+			return true
+		}
+	}
+	return false
 }
 
 // DNS checks hostnames against the gateway; nil if it isn't set up.
@@ -317,6 +344,8 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	if err := d.db.SetDeploymentStatus(dep.ID, database.DeploymentRunning, ""); err != nil {
 		logger.Error(err, "Failed to update deployment status")
 	}
+	// What it's coming to use is open before its containers start
+	defer d.deployingUses(spec, log)()
 
 	if opts.schedule != nil {
 		each := deployTimeout
@@ -363,6 +392,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 
 	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, pull: opts.by.Pull, holdEnv: env.ID}
 	log.Printf("Deploying %s/%s to %s", spec.App, spec.Environment, server.Name)
+	d.logUses(spec, log)
 
 	// Hostnames first: a route the load balancer refuses fails the deploy
 	// while the old containers still serve
@@ -405,6 +435,8 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	if message != "" {
 		log.Printf("WARNING: %s", message)
 	}
+	// Who it may open, and who may open it, as it now says
+	d.syncServices(ctx, log)
 
 	log.Printf("Deployment succeeded")
 	if err := d.db.SetDeploymentStatus(dep.ID, database.DeploymentSucceeded, message); err != nil {
@@ -445,6 +477,9 @@ type target struct {
 	// The environment whose deploy hold applies (holds.go); 0 for none, as
 	// for replacing a lost replica or rolling back a failed deploy
 	holdEnv int64
+	// Host entries of what it uses, name:address, for the compose
+	// override
+	hosts []string
 }
 
 // backupPolicy is when this deploy backs up first.
@@ -461,6 +496,10 @@ func (t target) backupPolicy() string {
 func (t target) project() string {
 	return t.workload().project
 }
+
+// isolated is whether the node's isolation is on: its apps aren't on the
+// shared network.
+func (t target) isolated() bool { return t.server != nil && t.server.Isolated }
 
 func (t target) labels() map[string]string {
 	return map[string]string{
@@ -482,7 +521,7 @@ func (t target) routingLabels() map[string]string {
 	router := t.project()
 	return map[string]string{
 		"traefik.enable":                                                "true",
-		"traefik.docker.network":                                        Network,
+		"traefik.docker.network":                                        t.workload().network(),
 		"traefik.http.routers." + router + ".rule":                      strings.Join(rules, " || "),
 		"traefik.http.routers." + router + ".entrypoints":               "web",
 		"traefik.http.routers." + router + ".middlewares":               router + "-retry",
@@ -676,7 +715,12 @@ func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool)
 			}
 		}
 	}
-	return purged, d.db.DeleteEnvironment(env.ID)
+	if err := d.db.DeleteEnvironment(env.ID); err != nil {
+		return purged, err
+	}
+	// Its links go with it, as consumer and as provider
+	d.syncServices(ctx, nil)
+	return purged, nil
 }
 
 // StartJanitor periodically destroys preview environments past their TTL.

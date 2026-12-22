@@ -60,6 +60,18 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	if err := ensureNetwork(ctx, cli); err != nil {
 		return err
 	}
+	ownNetwork, bridge, err := ensureEnvNetwork(ctx, cli, t.workload())
+	if err != nil {
+		return err
+	}
+	if err := d.recordBridge(t, bridge); err != nil {
+		return err
+	}
+	// The names of what it uses
+	hosts, err := d.usesHosts(t.spec)
+	if err != nil {
+		return err
+	}
 
 	binds, err := ensureVolumes(ctx, cli, t)
 	if err != nil {
@@ -70,6 +82,7 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	for k, v := range t.routingLabels() {
 		labels[k] = v
 	}
+	labels[LabelShared] = "true"
 
 	config := &container.Config{
 		Image:  t.spec.Image,
@@ -99,11 +112,17 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		}
 	}
 
+	// With isolation on, only its own network
+	firstNetwork := Network
+	if t.isolated() {
+		firstNetwork = ownNetwork
+	}
 	hostConfig := &container.HostConfig{
 		Binds:         binds,
-		NetworkMode:   container.NetworkMode(Network),
+		NetworkMode:   container.NetworkMode(firstNetwork),
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 		PortBindings:  bindings,
+		ExtraHosts:    hosts,
 	}
 
 	// Only one container can hold a port of the node, so an older one that
@@ -135,6 +154,13 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	if err := checkCreated(ctx, cli, created.ID, t.spec.Image, labels); err != nil {
 		removeContainer(cli, created.ID)
 		return err
+	}
+	// It leaves by its own network, where the agent's rules know it
+	if firstNetwork != ownNetwork {
+		if err := cli.NetworkConnect(ctx, ownNetwork, created.ID, &network.EndpointSettings{GwPriority: 1}); err != nil {
+			removeContainer(cli, created.ID)
+			return fmt.Errorf("joining %s: %w", ownNetwork, err)
+		}
 	}
 
 	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
@@ -420,8 +446,9 @@ type Purged struct {
 	Kept []string `json:"kept_volumes"`
 }
 
-// removeWorkload deletes all containers of an environment, plus compose
-// networks and, with purge, its volumes, except those it adopted.
+// removeWorkload deletes all containers of an environment, plus its own
+// and compose networks and, with purge, its volumes, except those it
+// adopted.
 func (d *Deployer) removeWorkload(ctx context.Context, server *database.Server, w workload, purge, stackFiles bool) (*Purged, error) {
 	cli, err := docker.Connect(server)
 	if err != nil {
@@ -459,6 +486,9 @@ func (d *Deployer) removeWorkload(ctx context.Context, server *database.Server, 
 		for _, n := range networks {
 			cli.NetworkRemove(ctx, n.ID)
 		}
+	}
+	if err := removeEnvNetwork(ctx, cli, w); err != nil {
+		return nil, err
 	}
 
 	purged := &Purged{Removed: []string{}, Kept: []string{}}

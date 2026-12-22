@@ -33,6 +33,10 @@ type HTTPOptions struct {
 	// The web application firewall on the route; the load balancer's
 	// default when unset
 	Firewall *FirewallOptions `yaml:"firewall,omitempty" json:"firewall,omitempty"`
+	// Private hostnames: answered only to the devices on the WireGuard
+	// network whose owner may connect to the environment; to everyone
+	// else they look unknown
+	Private bool `yaml:"private,omitempty" json:"private,omitempty"`
 }
 
 // FirewallOptions are the route's firewall settings (docs/firewall.md).

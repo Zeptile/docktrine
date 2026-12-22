@@ -28,6 +28,8 @@ const (
 	KindGateway   = "gateway"
 	KindDocktrine = "docktrine"
 	KindNode      = "node"
+	// A user's own machine, with the standard WireGuard apps
+	KindDevice = "device"
 )
 
 // Member statuses.
@@ -41,19 +43,28 @@ const (
 	StatusAsleep = "asleep"
 	// Being removed; its peer is already gone from the gateway
 	StatusLeaving = "leaving"
+	// A device past its expiry; its peer is gone from the gateway until
+	// it's renewed
+	StatusExpired = "expired"
 )
+
+// DefaultDeviceExpiryDays is how long a device's key lasts, by default.
+const DefaultDeviceExpiryDays = 90
 
 // Network is the one row of the network table. No row: the network is off.
 type Network struct {
 	CIDR       string `json:"cidr"`
 	ListenPort int    `json:"listen_port"`
 	// The gateway's public name (an IP is accepted, with a warning)
-	Endpoint  string    `json:"endpoint"`
-	MTU       int       `json:"mtu"`
-	Keepalive int       `json:"keepalive"`
-	Enabled   bool      `json:"enabled"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Endpoint  string `json:"endpoint"`
+	MTU       int    `json:"mtu"`
+	Keepalive int    `json:"keepalive"`
+	// How long a device's key lasts from when it's added or renewed; 0:
+	// it doesn't expire. Not part of Validate: set apart from the rest
+	DeviceExpiryDays int       `json:"device_expiry_days"`
+	Enabled          bool      `json:"enabled"`
+	CreatedAt        time.Time `json:"created_at"`
+	UpdatedAt        time.Time `json:"updated_at"`
 }
 
 // Member is a row of network_members.

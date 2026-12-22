@@ -15,7 +15,8 @@ import (
 // Interface is the name of the WireGuard interface on every member.
 const Interface = "wg0"
 
-// The agent's own iptables chains, in the filter table. It flushes and
+// The agent's own iptables chains, in the filter table (private services'
+// are in services.go). It flushes and
 // refills them on every apply, and removes them when the member leaves.
 const (
 	// Gateway: forwards wg0 to wg0 only from Docktrine
@@ -28,6 +29,13 @@ const (
 	// Gateway: the load balancer's tcp and udp route ports, jumped to
 	// first from INPUT, in iptables and ip6tables
 	ChainLBInput = "DOCKTRINE-LB-INPUT"
+	// On a node with isolation on: its containers may not open apps' old
+	// private routes on the gateway (FORWARD, through DOCKER-USER)
+	ChainIsolate = "DOCKTRINE-WG-ISOLATE"
+	// Gateway, raw table: what devices may send through the tunnel, before
+	// any other chain can accept it (the load balancer's ports, Docker's).
+	// Only with devices
+	ChainDevices = "DOCKTRINE-WG-DEVICES"
 )
 
 // Config is what a member's agent applies (`docktrine-wg apply`, as JSON
@@ -47,6 +55,11 @@ type Config struct {
 	// routes, opened in the host's firewall (ChainLBInput, or firewalld's
 	// runtime config)
 	Ports []Port `json:"ports,omitempty"`
+	// A node only: services with a replica on it, which the agent sends
+	// its consumers there to straight (LocalNAT)
+	Local []LocalService `json:"local,omitempty"`
+	// The gateway only, with devices: the network's DNS (ServeDNS)
+	DNS *DNS `json:"dns,omitempty"`
 }
 
 // HasInterface reports whether the config makes a WireGuard interface.
@@ -71,13 +84,19 @@ type Peer struct {
 	PersistentKeepalive int    `json:"persistent_keepalive,omitempty"`
 }
 
-// Chain is one of the agent's chains: the agent makes Name in the filter
-// table, puts a jump to it first in From (matched by Jump, e.g. ["-i",
-// "wg0"]), and fills it with Rules, each the arguments of one `iptables -A
-// <Name>`.
+// Chain is one of the agent's chains: the agent makes Name in Table, puts a
+// jump to it first in From (matched by Jump, e.g. ["-i", "wg0"]), and fills
+// it with Rules, each the arguments of one `iptables -A <Name>`.
 type Chain struct {
-	Name  string     `json:"name"`
-	From  string     `json:"from"`
+	Name string `json:"name"`
+	// "": the filter table
+	Table string `json:"table,omitempty"`
+	From  string `json:"from"`
+	// Jumped to from here while From doesn't exist: DOCKER-USER, before
+	// Docker starts or with its nftables backend
+	OrFrom string `json:"or_from,omitempty"`
+	// In ip6tables instead; skipped on a host without IPv6
+	IPv6  bool       `json:"ipv6,omitempty"`
 	Jump  []string   `json:"jump"`
 	Rules [][]string `json:"rules"`
 }
@@ -90,8 +109,9 @@ var gatewayPorts = []Port{{Protocol: "tcp", Port: 80}, {Protocol: "tcp", Port: 4
 // ports, its tcp and udp routes' (extra) and Docktrine's, plus ping and the
 // replies to what the gateway itself opened. Docktrine's member isn't
 // limited. Allowed packets RETURN, so the host's own firewall still
-// decides: nothing opens that was closed.
-func (c *Config) ServeToNodes(extra []Port) error {
+// decides: nothing opens that was closed. services are the private
+// services, open to the members and bridges they name.
+func (c *Config) ServeToNodes(extra []Port, services []GatewayService) error {
 	p, err := netip.ParsePrefix(c.Interface.Address)
 	if err != nil {
 		return err
@@ -115,9 +135,19 @@ func (c *Config) ServeToNodes(extra []Port) error {
 		docker = append(docker, []string{"-p", port.Protocol, "-m", "conntrack",
 			"--ctorigdst", gateway, "--ctorigdstport", n, "-j", "RETURN"})
 	}
+	at := len(c.Firewall)
+	redirected, err := c.serveServices(p.Masked(), services)
+	if err != nil {
+		return err
+	}
+	c.letDevicesIn(services)
+	for _, match := range redirected {
+		// Who may is the services' chains', whichever comes first
+		input = append(input, concat(match, "-j", "RETURN"))
+	}
 	input = append(input, []string{"-j", "DROP"})
 	docker = append(docker, []string{"-j", "DROP"})
-	c.Firewall = append(c.Firewall,
+	c.Firewall = slices.Insert(c.Firewall, at,
 		Chain{Name: ChainInput, From: "INPUT", Jump: []string{"-i", Interface}, Rules: input},
 		// wg0 to wg0 is ChainForward's
 		Chain{Name: ChainDocker, From: "DOCKER-USER", Jump: []string{"-i", Interface, "!", "-o", Interface}, Rules: docker})
@@ -134,6 +164,12 @@ type NodeAccess struct {
 	// Ports published on the node's address for the load balancer's tcp
 	// and udp routes, let in from the gateway
 	Routes []Port
+	// Private services; nil: none, and no rules for them
+	Services *NodeServices
+	// With isolation on, apps' old private routes (options: { private:
+	// true }), which the node's containers may no longer open; custom
+	// routes stay open
+	Closed []Port
 }
 
 // Render renders the config of member self. members is every member of the
@@ -168,7 +204,7 @@ func Render(n Network, members []Member, self Member, access NodeAccess) (*Confi
 		c.Interface.ListenPort = n.ListenPort
 		peers := []Member{}
 		for _, m := range members {
-			if m.Kind == KindGateway || m.Status == StatusLeaving {
+			if m.Kind == KindGateway || m.Status == StatusLeaving || m.Status == StatusExpired {
 				continue
 			}
 			if _, err := memberAddress(prefix, m); err != nil {
@@ -194,6 +230,18 @@ func Render(n Network, members []Member, self Member, access NodeAccess) (*Confi
 			},
 		})
 		c.Sysctls = map[string]string{"net.ipv4.ip_forward": "1"}
+		// Devices reach nothing yet: not the gateway, nodes, Docktrine or
+		// each other. WireGuard ties each source address to its key
+		devices := [][]string{}
+		for _, m := range peers {
+			if m.Kind == KindDevice {
+				devices = append(devices, []string{"-s", m.Address + "/32", "-j", "DROP"})
+			}
+		}
+		if len(devices) > 0 {
+			c.Firewall = append(c.Firewall, Chain{Name: ChainDevices, Table: "raw", From: "PREROUTING",
+				Jump: []string{"-i", Interface}, Rules: devices})
+		}
 
 	case KindNode, KindDocktrine:
 		var hub *Member
@@ -233,7 +281,11 @@ func Render(n Network, members []Member, self Member, access NodeAccess) (*Confi
 				docker = append(docker, []string{"-s", gateway, "-p", "tcp", "-m", "conntrack",
 					"--ctorigdstport", port, "-j", "RETURN"})
 			}
-			for _, p := range SortPorts(access.Routes) {
+			routes := access.Routes
+			if access.Services != nil {
+				routes = append(slices.Clone(routes), access.Services.Published...)
+			}
+			for _, p := range SortPorts(routes) {
 				port := strconv.Itoa(p.Port)
 				input = append(input, []string{"-s", gateway, "-p", p.Protocol, "--dport", port, "-j", "ACCEPT"})
 				docker = append(docker, []string{"-s", gateway, "-p", p.Protocol, "-m", "conntrack",
@@ -246,6 +298,18 @@ func Render(n Network, members []Member, self Member, access NodeAccess) (*Confi
 			c.Firewall = append(c.Firewall,
 				Chain{Name: ChainInput, From: "INPUT", Jump: []string{"-i", Interface}, Rules: input},
 				Chain{Name: ChainDocker, From: "DOCKER-USER", Jump: []string{"-i", Interface}, Rules: docker})
+			if access.Services != nil {
+				if err := c.useServices(prefix, addr, *access.Services); err != nil {
+					return nil, err
+				}
+			}
+			if len(access.Closed) > 0 {
+				closed := [][]string{}
+				for _, p := range SortPorts(access.Closed) {
+					closed = append(closed, []string{"-d", gateway, "-p", p.Protocol, "--dport", strconv.Itoa(p.Port), "-j", "DROP"})
+				}
+				c.Firewall = append(c.Firewall, Chain{Name: ChainIsolate, From: "DOCKER-USER", Jump: []string{"-o", Interface}, Rules: closed})
+			}
 		}
 
 	default:
@@ -255,7 +319,7 @@ func Render(n Network, members []Member, self Member, access NodeAccess) (*Confi
 }
 
 // memberAddress checks that m's address is where its kind belongs: the
-// gateway and Docktrine on theirs, nodes in the node range.
+// gateway and Docktrine on theirs, nodes and devices in the rest.
 func memberAddress(p netip.Prefix, m Member) (netip.Addr, error) {
 	a, err := netip.ParseAddr(m.Address)
 	if err != nil || !p.Contains(a) {
@@ -267,9 +331,9 @@ func memberAddress(p netip.Prefix, m Member) (netip.Addr, error) {
 		if a != want {
 			return netip.Addr{}, fmt.Errorf("%s member: address %s, want %s", m.Kind, a, want)
 		}
-	case KindNode:
+	case KindNode, KindDevice:
 		if a.Less(At(p, FirstNodeOffset)) || a == At(p, size(p)-1) {
-			return netip.Addr{}, fmt.Errorf("node member: address %s is reserved", a)
+			return netip.Addr{}, fmt.Errorf("%s member: address %s is reserved", m.Kind, a)
 		}
 	default:
 		return netip.Addr{}, fmt.Errorf("unknown member kind %q", m.Kind)

@@ -12,6 +12,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `apps.view` | See environments, deploys, logs, secret names and backups. Values in specs show as `••••••` without `apps.deploy` |
 | `apps.deploy` | Deploy, launch, roll back and update environments |
 | `apps.deploy_host` | Also deploy what reaches the node or other apps ([host access](#host-access)) |
+| `apps.connect` | From one's own [devices](network.md#your-devices) or [`docktrine connect`](network.md#docktrine-connect), open the private services and [private hostnames](manifest.md#private-hostnames) of these environments |
 | `apps.destroy` | Remove an environment, its containers and routes |
 | `secrets.write` | Set and delete secrets. Nobody can read a value back |
 | `backups.manage` | Take, restore and delete backups |
@@ -28,7 +29,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `routes.manage` | Change custom and imported routes, certificates, the load balancer's settings and config, and migrate from NPM. Includes `routes.view` |
 | `network.route` | With `routes.manage`, send custom routes to machines on the network, which aren't public ([below](#routing-to-the-private-network)) |
 | `network.view` | See the [WireGuard network](network.md) and its members |
-| `network.manage` | Turn the network on and off, move nodes onto it and off it, rotate keys |
+| `network.manage` | Turn the network on and off, move nodes onto it and off it, rotate keys, see and remove everyone's devices and set how long their keys last |
 | `users.manage` | Manage people, teams, roles and grants |
 | `keys.manage` | See and revoke everyone's API keys |
 | `audit.view` | Search and export the whole audit log |
@@ -123,7 +124,7 @@ read its own files there:
 | Role | Permissions |
 | --- | --- |
 | viewer | `apps.view`, `containers.view`, `servers.view`, `registry.pull` |
-| deployer | A viewer's, plus `apps.deploy`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
+| deployer | A viewer's, plus `apps.deploy`, `apps.connect`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
 | admin | Everything |
 
 The viewer and the deployer don't have `routes.view`: they see their apps'
@@ -180,9 +181,11 @@ Invite people from **Access → People** with their grants and teams; they get
 a link, good for 7 days, to set a password. **Reset password** makes a new
 link and signs them out.
 
-- **Suspend** ends their sessions and turns off their keys, keeping
-  everything. **Reinstate** gives it back.
-- **Remove** deletes the account and its keys. Audit entries stay.
+- **Suspend** ends their sessions and turns off their keys and their
+  [devices](network.md#your-devices), keeping everything. **Reinstate**
+  gives it back.
+- **Remove** deletes the account, its keys and its devices. Audit entries
+  stay.
 
 Docktrine always keeps at least one active admin and refuses changes that
 would leave none. If everyone is locked out, `docktrine-api invite

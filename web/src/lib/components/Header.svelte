@@ -7,7 +7,7 @@
   import { theme, type Theme } from "$lib/theme";
   import { navFor, grouped } from "$lib/nav";
   import Logo from "./ui/Logo.svelte";
-  import { Sun, Moon, Monitor, LogOut, Search, BookOpen, Menu, X } from "lucide-svelte";
+  import { Sun, Moon, Monitor, LogOut, Search, BookOpen, Menu, X, Laptop } from "lucide-svelte";
 
   let { active, ongoto }: { active: string; ongoto: () => void } = $props();
 
@@ -132,6 +132,15 @@
             class="h-10 px-2.5 flex items-center gap-2 rounded-md text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <BookOpen class="w-4 h-4" /> Docs
+          </a>
+          <a
+            href="#/devices"
+            aria-current={active === "devices" ? "page" : undefined}
+            onclick={() => (menuOpen = false)}
+            aria-label="My devices"
+            class="h-10 px-2.5 flex items-center gap-2 rounded-md text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <Laptop class="w-4 h-4" />
           </a>
           <button class="h-10 px-2.5 flex items-center gap-2 rounded-md text-sm whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground" onclick={signOut}>
             <LogOut class="w-4 h-4" /> Sign out

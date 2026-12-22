@@ -148,6 +148,8 @@ var endpoints = []endpoint{
 	{"PUT /api/nodes/:name/labels", access.ServersManage, guard, "no", "no", "no", ""},
 	{"POST /api/nodes/:name/ingress", access.ServersManage, guard, "no", "no", "no", ""},
 	{"POST /api/nodes/:name/prune", access.ServersManage, guard, "no", "no", "no", ""},
+	{"GET /api/nodes/:name/isolation", access.ServersManage, guard, "no", "no", "no", "the report names every app on the node"},
+	{"PUT /api/nodes/:name/isolation", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/joins/defaults", access.ServersManage, guard, "no", "no", "no", ""},
 	{"POST /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
@@ -185,6 +187,10 @@ var endpoints = []endpoint{
 	{"POST /api/apps/:app/:env/scale", access.AppsDeploy, guard, "no", "yes", "own", "on every node it goes to"},
 	{"POST /api/apps/:app/:env/update", access.AppsDeploy, guard, "no", "yes", "own", "apps.deploy_host for what reaches the node"},
 	{"POST /api/apps/:app/:env/update/check", access.AppsDeploy, guard, "no", "yes", "own", ""},
+	{"POST /api/apps/:app/:env/links/approve", access.AppsDeploy, guard, "no", "yes", "own", "the provider's; who and what changed in the audit log"},
+	{"POST /api/apps/:app/:env/links/revoke", access.AppsDeploy, guard, "no", "yes", "own", "the provider's; who and what changed in the audit log"},
+	{"DELETE /api/apps/:app/:env/links", access.AppsDeploy, guard, "no", "yes", "own", "the provider's; who and what changed in the audit log"},
+	{"GET /api/links", access.AppsView, inside, "yes", "yes", "own", "links one side of which they see; decisions of providers they see"},
 	{"GET /api/apps/:app/:env/secrets", access.AppsView, guard, "yes", "yes", "own", ""},
 	{"PUT /api/apps/:app/:env/secrets", access.SecretsWrite, guard, "no", "yes", "own", ""},
 	{"DELETE /api/apps/:app/:env/secrets/:key", access.SecretsWrite, guard, "no", "yes", "own", ""},
@@ -251,6 +257,13 @@ var endpoints = []endpoint{
 	{"PATCH /api/network/members/:node", access.NetworkManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/network/members/:node", access.NetworkManage, guard, "no", "no", "no", ""},
 	{"POST /api/network/members/:node/rotate", access.NetworkManage, guard, "no", "no", "no", ""},
+	{"PATCH /api/network/", access.NetworkManage, guard, "no", "no", "no", ""},
+	// Devices: everyone their own; network.manage everyone's
+	{"GET /api/network/devices", "", signedIn, "own", "own", "own", "network.manage for all=true"},
+	{"POST /api/network/devices", "", signedIn, "yes", "yes", "yes", "a user's: not an ownerless key"},
+	{"POST /api/network/devices/:id/renew", "", signedIn, "own", "own", "own", "network.manage for others'"},
+	{"DELETE /api/network/devices/:id", "", signedIn, "own", "own", "own", "network.manage for others'"},
+	{"GET /api/network/services", access.AppsConnect, inside, "own", "yes", "own", "the private services of environments they have apps.connect on"},
 }
 
 // Every MCP tool and the endpoint it calls, whose line above says who gets
@@ -297,6 +310,11 @@ var mcpTools = []struct {
 	{"set_member", "PATCH /api/network/members/:node", `{"node": "eu-1", "intermittent": true}`},
 	{"remove_member", "DELETE /api/network/members/:node", `{"node": "eu-1", "confirm": "eu-1"}`},
 	{"rotate_keys", "POST /api/network/members/:node/rotate", `{"node": "eu-1", "confirm": "eu-1"}`},
+	{"list_devices", "GET /api/network/devices", `{}`},
+	{"add_device", "POST /api/network/devices", `{"name": "laptop", "public_key": "k"}`},
+	{"renew_device", "POST /api/network/devices/:id/renew", `{"id": 1}`},
+	{"remove_device", "DELETE /api/network/devices/:id", `{"id": 1, "confirm": "1"}`},
+	{"list_private_services", "GET /api/network/services", `{}`},
 	{"list_routes", "GET /api/routes/", `{}`},
 	{"get_route", "GET /api/routes/:id", `{"id": 1}`},
 	{"routes_state", "GET /api/routes/state", `{}`},
@@ -307,6 +325,10 @@ var mcpTools = []struct {
 	{"list_patch_candidates", "GET /api/firewall/candidates", `{}`},
 	{"list_findings", "GET /api/firewall/findings", `{}`},
 	{"list_findings", "GET /api/apps/:app/:env/findings", `{"app": "shop", "env": "production", "exploited": true}`},
+	{"list_links", "GET /api/links", `{"app": "shop"}`},
+	{"approve_link", "POST /api/apps/:app/:env/links/approve", `{"app": "shop", "env": "production", "consumer": "blog/prod"}`},
+	{"revoke_link", "POST /api/apps/:app/:env/links/revoke", `{"app": "shop", "env": "production", "consumer": "blog/prod"}`},
+	{"lift_link", "DELETE /api/apps/:app/:env/links", `{"app": "shop", "env": "production", "consumer": "blog/prod"}`},
 	{"deploy_hold", "GET /api/apps/:app/:env/hold", `{"app": "shop", "env": "production"}`},
 	{"set_deploy_hold", "PUT /api/apps/:app/:env/hold", `{"app": "shop", "env": "production", "enabled": true}`},
 	{"accept_risk", "POST /api/apps/:app/:env/hold/accept", `{"app": "shop", "env": "production", "vuln_ids": ["CVE-2021-44228"], "reason": "not reachable", "for": "30d"}`},
@@ -340,6 +362,8 @@ var mcpTools = []struct {
 	{"install_ingress", "POST /api/nodes/:name/ingress", `{"node": "eu-1"}`},
 	{"label_node", "PUT /api/nodes/:name/labels", `{"node": "eu-1", "set": {"zone": "east"}}`},
 	{"prune_node", "POST /api/nodes/:name/prune", `{"node": "eu-1"}`},
+	{"isolation_report", "GET /api/nodes/:name/isolation", `{"node": "eu-1", "seconds": 5}`},
+	{"set_isolation", "PUT /api/nodes/:name/isolation", `{"node": "eu-1", "on": true}`},
 }
 
 type fakeGateway struct{ running []byte }
