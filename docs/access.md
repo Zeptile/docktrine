@@ -12,6 +12,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `apps.view` | See environments, deploys, logs, secret names and backups. Values in specs show as `••••••` without `apps.deploy` |
 | `apps.deploy` | Deploy, launch, roll back and update environments |
 | `apps.deploy_host` | Also deploy what reaches the node or other apps ([host access](#host-access)) |
+| `apps.connect` | From one's own [devices](network.md) on the network, open the private services of these environments |
 | `apps.destroy` | Remove an environment, its containers and routes |
 | `secrets.write` | Set and delete secrets. Nobody can read a value back |
 | `backups.manage` | Take, restore and delete backups |
@@ -102,7 +103,7 @@ read its own files there:
 | Role | Permissions |
 | --- | --- |
 | viewer | `apps.view`, `containers.view`, `servers.view`, `registry.pull` |
-| deployer | A viewer's, plus `apps.deploy`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
+| deployer | A viewer's, plus `apps.deploy`, `apps.connect`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
 | admin | Everything |
 
 The viewer and the deployer don't have `routes.view`: they see their apps'

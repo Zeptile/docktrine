@@ -72,7 +72,17 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	onServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ServerResource) }
 	onContainer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ContainerResource) }
 	onQueryServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.QueryServerResource) }
-	manageAccess := need(access.UsersManage)
+	// Changing someone's access changes what their devices may open on
+	// the network: the gateway hears of it at once
+	manageAccess := func(c *fiber.Ctx) error {
+		if err := need(access.UsersManage)(c); err != nil || c.Method() == fiber.MethodGet {
+			return err
+		}
+		if c.Response().StatusCode() < 400 {
+			handler.AccessChanged()
+		}
+		return nil
+	}
 
 	logger.Info("Setting up routes...")
 	api.Get("/swagger/*", swagger.HandlerDefault)

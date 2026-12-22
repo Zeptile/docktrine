@@ -3,6 +3,7 @@ package wgnet
 import (
 	"fmt"
 	"net"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -70,4 +71,36 @@ func (d DeviceConfig) File(privateKey string) string {
 		b.WriteString("PersistentKeepalive = " + strconv.Itoa(d.Keepalive) + "\n")
 	}
 	return b.String()
+}
+
+// letDevicesIn puts, above each device's DROP in ChainDevices, the ports of
+// the services it may open: each service's Members that are devices. The
+// raw table sees every packet, not only a connection's first, so a port
+// that goes cuts the device's open connections to it at once.
+func (c *Config) letDevicesIn(services []GatewayService) {
+	at := slices.IndexFunc(c.Firewall, func(ch Chain) bool { return ch.Name == ChainDevices })
+	if at < 0 {
+		return
+	}
+	devices := map[string]bool{}
+	for _, r := range c.Firewall[at].Rules {
+		if len(r) == 4 && r[0] == "-s" && r[3] == "DROP" {
+			devices[r[1]] = true
+		}
+	}
+	allowed := [][]string{}
+	for _, s := range services {
+		for _, m := range s.Members {
+			if devices[m+"/32"] {
+				allowed = append(allowed, []string{"-s", m + "/32", "-d", s.Address + "/32", "-p", s.Protocol,
+					"--dport", strconv.Itoa(s.Port), "-j", "RETURN"})
+			}
+		}
+	}
+	if len(allowed) == 0 {
+		return
+	}
+	slices.SortFunc(allowed, slices.Compare[[]string])
+	allowed = slices.CompactFunc(allowed, slices.Equal[[]string])
+	c.Firewall[at].Rules = append(allowed, c.Firewall[at].Rules...)
 }

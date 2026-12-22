@@ -112,6 +112,15 @@ func TestNetworkPermissions(t *testing.T) {
 	if !has(RoleDeployer, NetworkView) || has(RoleDeployer, NetworkManage) || has(RoleViewer, NetworkView) {
 		t.Error("network.view is for deployers and admins, network.manage for admins")
 	}
+	// Connect is scoped like deploying: a deployer on one environment
+	// opens its private services from their devices, a viewer doesn't
+	if !has(RoleDeployer, AppsConnect) || !has(RoleAdmin, AppsConnect) || has(RoleViewer, AppsConnect) || GlobalOnly(AppsConnect) {
+		t.Error("apps.connect is for deployers and admins, on any scope")
+	}
+	shop := &Set{Grants: []Grant{grant(RoleDeployer, "env:shop/prod", "")}}
+	if !shop.Can(AppsConnect, Resource{Server: "n1", App: "shop", Env: "prod"}) || shop.Can(AppsConnect, Resource{Server: "n1", App: "blog", Env: "prod"}) {
+		t.Error("apps.connect on one environment")
+	}
 	if !has(RoleAdmin, NetworkView) || !has(RoleAdmin, NetworkManage) {
 		t.Error("admins have every network permission")
 	}

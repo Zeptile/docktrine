@@ -138,6 +138,7 @@ func (c *Config) ServeToNodes(extra []Port, services []GatewayService) error {
 	if err != nil {
 		return err
 	}
+	c.letDevicesIn(services)
 	for _, match := range redirected {
 		// Who may is the services' chains', whichever comes first
 		input = append(input, concat(match, "-j", "RETURN"))

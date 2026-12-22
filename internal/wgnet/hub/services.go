@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net"
 	"net/netip"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -28,7 +29,7 @@ import (
 // does. So a service's rules are there before Caddy listens on its port,
 // and stay until it has stopped: the port is never open meanwhile. Called
 // with m.mu held.
-func (m *Manager) gatewayServices(c *wgnet.Config) ([]wgnet.GatewayService, error) {
+func (m *Manager) gatewayServices(c *wgnet.Config, devices *deviceAccess) ([]wgnet.GatewayService, error) {
 	prefix, err := netip.ParsePrefix(c.Interface.Address)
 	if err != nil {
 		return nil, err
@@ -54,7 +55,7 @@ func (m *Manager) gatewayServices(c *wgnet.Config) ([]wgnet.GatewayService, erro
 		}
 		key := serviceKey{host, r.Kind, n}
 		s := wgnet.GatewayService{Address: host, Protocol: r.Kind, Port: n, GatewayPort: r.ListenPort,
-			Members: access.members[key], Bridges: access.bridges[key]}
+			Members: append(slices.Clone(access.members[key]), devices.reach[host]...), Bridges: access.bridges[key]}
 		for _, b := range r.Backends {
 			// The gateway's own machine's replicas are on loopback, out of
 			// its containers' reach

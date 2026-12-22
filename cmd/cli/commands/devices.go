@@ -6,7 +6,9 @@ import (
 	"io/fs"
 	"net/url"
 	"os"
+	"path/filepath"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -39,7 +41,10 @@ removes their devices.
   docktrine network devices remove laptop
 
 Import the file into the WireGuard app, or run "sudo wg-quick up ./laptop.conf".
-Only the network's range goes through the tunnel.`,
+Only the network's range goes through the tunnel. A device opens the private
+services of the environments its owner has the Connect permission
+(apps.connect) on, as that access changes; a suspended user's devices are
+cut off until they're reinstated.`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error { return listDevices() },
 }
@@ -125,7 +130,12 @@ func addDevice(cmd *cobra.Command, args []string) error {
 	}
 	fmt.Printf("%s is on the network at %s%s.\n", name, res.Device.Address, expiresText(res.Device.ExpiresAt))
 	fmt.Printf("Wrote %s: the only copy of its private key. Import it into the WireGuard app,\n", out)
-	fmt.Printf("or run \"sudo wg-quick up ./%s\". It reaches nothing yet.\n", out)
+	path := out
+	if !filepath.IsAbs(path) && !strings.HasPrefix(path, ".") {
+		path = "./" + path
+	}
+	fmt.Printf("or run \"sudo wg-quick up %s\". It opens the private services of the environments\n", path)
+	fmt.Println("you have the Connect permission (apps.connect) on.")
 	return nil
 }
 

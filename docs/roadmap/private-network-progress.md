@@ -270,7 +270,23 @@ Change one only with the reason in the notes.
     design says disabling drops them). No MCP tools for devices yet.
   - Bed: SQL on the gateway's DB via `docker run -v /opt/docktrine/data
     alpine` + `apk add sqlite`, to bring an expiry 90 s closer.
-- [ ] **13. What a device may reach.** The `apps.connect` permission in the built-in roles and the role editor; gateway rules for each device from its owner's access, refreshed when roles, teams, users or environments change. Tested with a scoped user, a removed team and a disabled user, whose open connections are cut.
+- [x] **13. What a device may reach.** The `apps.connect` permission in the built-in roles and the role editor; gateway rules for each device from its owner's access, refreshed when roles, teams, users or environments change. Tested with a scoped user, a removed team and a disabled user, whose open connections are cut.
+  - `apps.connect` (label "Connect", applies to `env`, not global-only):
+    deployer and admin. The role editor reads the catalog: no UI code.
+  - Hub `devicesAccess` (hub/devices.go), at each gateway render: device
+    addresses per service address, from `AllUserAccess` on the env's
+    node/app/env; `wgnet.letDevicesIn` puts `-s dev -d svc -p --dport
+    RETURN` above the device's raw `DROP` (golden `gateway-devices-services`).
+  - Suspended owner: the device's peer is left out (not deleted), back on
+    reinstate. Design doc says so now ("How it's built (step 13)").
+  - `manageAccess` in api.go now calls `handler.AccessChanged()` (Push)
+    after a successful non-GET; users/teams/roles/grants all use it.
+  - Bed (`failover.sh up`): built images need `:latest` tags inside the
+    dind gateway and nodes (`docker tag … :latest`), the network enabled by
+    hand (`POST /network`, `POST /network/members {server}`). Devices were
+    alpine containers with `wg-quick` on the `lb-drill` network, users got
+    keys via invite + session + `X-Docktrine-Client: web` on `POST /keys`.
+  - Still no MCP tools for devices; DNS is step 14.
 - [ ] **14. DNS on the network.** The gateway's agent answers devices for the `.internal` names they may reach, passes other lookups on, and refuses nodes and the internet. Configs carry it unless made with `--no-dns`. Tested with a taken port 53, a dead upstream and a name the device may not see.
 - [ ] **15. Private hostnames.** `http: { private: true }`: the matcher in `lb/docktrine` fed through the admin API and restored after a Caddy restart, DNS answers for devices, the firewall still applied. Certificates over HTTP-01 by default, or DNS-01 when a DNS provider is set, so the public address record becomes optional. From outside the hostname looks unknown, over HTTP/1, 2 and 3; an allowed device gets the app. <!-- step: parallel -->
 - [ ] **16. Devices in the UI.** "My devices" for everyone: add one with the key made in the browser, config download and QR code shown once, last seen, renew and remove; everyone's devices on the Network page for admins, with the expiry setting. The QR code is read back in the test and the config connects. <!-- step: parallel -->

@@ -191,14 +191,18 @@ func (m *Manager) applyAgain(ctx context.Context) error {
 // gatewayConfig is the gateway's config with the network on: its peers and
 // chains, and the load balancer's ports.
 func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgnet.Member) (*wgnet.Config, error) {
-	c, err := wgnet.Render(n, members, gw, wgnet.NodeAccess{})
+	devices, err := m.devicesAccess()
+	if err != nil {
+		return nil, err
+	}
+	c, err := wgnet.Render(n, devices.withoutSuspended(members), gw, wgnet.NodeAccess{})
 	if err != nil {
 		return nil, err
 	}
 	if len(m.ports) > 0 {
 		c.Ports = slices.Clone(m.ports)
 	}
-	services, err := m.gatewayServices(c)
+	services, err := m.gatewayServices(c, devices)
 	if err != nil {
 		return nil, err
 	}
