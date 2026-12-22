@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net"
 	"net/netip"
 	"slices"
@@ -102,7 +103,7 @@ type access struct {
 // its environment's bridge there. A node off the network has no way in.
 func (m *Manager) serviceAccess() (*access, error) {
 	a := &access{members: map[serviceKey][]string{}, bridges: map[serviceKey][]string{}, nodes: map[string][]wgnet.ServiceLink{}}
-	all, err := m.db.ListLinks()
+	all, err := m.links()
 	if err != nil || len(all) == 0 {
 		return a, err
 	}
@@ -170,6 +171,58 @@ func (m *Manager) serviceAccess() (*access, error) {
 		}
 	}
 	return a, nil
+}
+
+// SetDeploying says env is being deployed with what it now says, or with
+// nil that it's done. Meanwhile its links are those of both what it runs
+// and what it's coming to use, so the replicas that start using a new
+// name find it open, and those still on the old spec keep theirs. What it
+// no longer uses closes once it's done. SyncServices pushes it.
+func (m *Manager) SetDeploying(ref links.Ref, env *links.Environment) {
+	m.deployingMu.Lock()
+	defer m.deployingMu.Unlock()
+	if env == nil {
+		delete(m.deploying, ref)
+		return
+	}
+	if m.deploying == nil {
+		m.deploying = map[links.Ref]links.Environment{}
+	}
+	m.deploying[ref] = *env
+}
+
+// links are the links as they stand, with the uses of the environments
+// being deployed added to what they run.
+func (m *Manager) links() ([]links.Link, error) {
+	m.deployingMu.Lock()
+	deploying := maps.Clone(m.deploying)
+	m.deployingMu.Unlock()
+	if len(deploying) == 0 {
+		return m.db.ListLinks()
+	}
+	envs, err := m.db.ListLinkEnvironments()
+	if err != nil {
+		return nil, err
+	}
+	for i := range envs {
+		if next, ok := deploying[envs[i].Ref]; ok {
+			for _, u := range next.Uses {
+				if !slices.Contains(envs[i].Uses, u) {
+					envs[i].Uses = append(envs[i].Uses, u)
+				}
+			}
+			delete(deploying, envs[i].Ref)
+		}
+	}
+	// Its first deploy: nothing runs yet but what's coming
+	for _, next := range deploying {
+		envs = append(envs, links.Environment{Ref: next.Ref, Preview: next.Preview, Uses: next.Uses})
+	}
+	decisions, err := m.db.ListLinkDecisions()
+	if err != nil {
+		return nil, err
+	}
+	return links.Resolve(envs, decisions), nil
 }
 
 // SyncServices pushes who may open private services now, as a deploy has

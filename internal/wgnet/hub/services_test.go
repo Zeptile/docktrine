@@ -209,3 +209,53 @@ func TestLinkRules(t *testing.T) {
 		t.Errorf("still open: %+v, %+v", ns.gw.applied.Firewall, ns.node.applied.Local)
 	}
 }
+
+// While a consumer deploys a new uses:, its running replicas may open the
+// service already; once it's done, what it runs decides.
+func TestDeployingUses(t *testing.T) {
+	ns := setupNodes(t)
+	ctx := context.Background()
+	ns.self.reachable["10.88.0.16:2222"] = true
+	if _, err := ns.m.MoveNode(ctx, ns.server, nil); err != nil {
+		t.Fatal(err)
+	}
+	db, m := ns.db, ns.m
+	private := []manifest.PrivateService{{Port: 5432, Allow: []string{"shop/prod"}}}
+	provider := deployedOn(t, db, manifest.Spec{App: "db", Environment: "prod", Private: private}, "n1", "br-db")
+	svc, err := db.SetPrivateService(provider.ID, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := lb.GeneratedServiceRoute("db", "prod", provider.ID, lb.KindTCP, 5432, svc.Address+":5432", 20000, "10.88.0.16:40000")
+	if _, err := db.ReplaceLBEnvironmentRoutes(provider.ID, []lb.Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	// shop runs without uses: yet
+	deployedOn(t, db, manifest.Spec{App: "shop", Environment: "prod"}, "n1", "br-shop")
+	opens := func() bool {
+		return hasRule(ns.node.applied, wgnet.ChainServiceForward, "-i br-shop", "-d "+svc.Address+"/32", "--dport 5432", "RETURN")
+	}
+	if _, err := m.SyncServices(ctx); err != nil || opens() {
+		t.Fatalf("open before: %v", err)
+	}
+
+	ref := links.Ref{App: "shop", Environment: "prod"}
+	m.SetDeploying(ref, &links.Environment{Ref: ref, Uses: []string{"db/prod"}})
+	if _, err := m.SyncServices(ctx); err != nil || !opens() {
+		t.Fatalf("not open while deploying: %v", err)
+	}
+
+	// The deploy failed: shop still runs without it
+	m.SetDeploying(ref, nil)
+	if _, err := m.SyncServices(ctx); err != nil || opens() {
+		t.Fatalf("still open after a failed deploy: %v", err)
+	}
+
+	// It succeeded: the new spec is current, and keeps it open
+	m.SetDeploying(ref, &links.Environment{Ref: ref, Uses: []string{"db/prod"}})
+	deployedOn(t, db, manifest.Spec{App: "shop", Environment: "prod", Uses: []string{"db/prod"}}, "n1", "br-shop")
+	m.SetDeploying(ref, nil)
+	if _, err := m.SyncServices(ctx); err != nil || !opens() {
+		t.Fatalf("closed after a good deploy: %v", err)
+	}
+}
