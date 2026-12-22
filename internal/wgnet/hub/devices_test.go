@@ -3,11 +3,15 @@ package hub
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
 
+	perm "github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 )
 
@@ -91,4 +95,164 @@ func TestDevicesExpireAndWarn(t *testing.T) {
 	if DeviceAlertOwner("alice/phone") != "alice" {
 		t.Error("owner")
 	}
+}
+
+// A device opens the private services of the environments its owner has
+// apps.connect on, by the raw table's RETURN above its DROP and the
+// service's ACCEPT; a team removed, a role without it or a suspended owner
+// take it away (a suspended owner's device isn't a peer at all).
+func TestDeviceAccess(t *testing.T) {
+	m, db, gw := setup(t)
+	ctx := context.Background()
+	if _, err := m.Enable(ctx, wgnet.Network{Endpoint: "wg.test"}); err != nil {
+		t.Fatal(err)
+	}
+	serve := func(app string, port int) string {
+		env, err := db.UpsertEnvironment(&manifest.Spec{App: app, Environment: "prod", Node: "n1", Image: "postgres"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		svc, err := db.SetPrivateService(env.ID, []manifest.PrivateService{{Port: 5432, Protocol: "tcp"}})
+		if err != nil {
+			t.Fatal(err)
+		}
+		r := lb.GeneratedServiceRoute(app, "prod", env.ID, lb.KindTCP, 5432, svc.Address+":5432", port, "10.88.0.17:40000")
+		if _, err := db.ReplaceLBEnvironmentRoutes(env.ID, []lb.Route{r}); err != nil {
+			t.Fatal(err)
+		}
+		return svc.Address
+	}
+	shop, blog := serve("shop", 20000), serve("blog", 20001)
+	if _, err := m.SetPorts(ctx, nil, []wgnet.Port{{Protocol: "tcp", Port: 20000}, {Protocol: "tcp", Port: 20001}}); err != nil {
+		t.Fatal(err)
+	}
+
+	// Someone must manage access, or removing a team is refused
+	if _, _, err := db.CreateUser("root", "", []database.NewGrant{{Role: "admin", Scope: "*"}}, nil, "test"); err != nil {
+		t.Fatal(err)
+	}
+	// alice: deployer on shop alone; bob: through a team, everywhere
+	alice, _, err := db.CreateUser("alice", "", []database.NewGrant{{Role: "deployer", Scope: "env:shop/prod"}}, nil, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	team, err := db.CreateTeam("ops", "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.AddGrant(nil, &team.ID, database.NewGrant{Role: "deployer", Scope: "*"}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	bob, _, err := db.CreateUser("bob", "", nil, []int64{team.ID}, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// carol: a role that deploys but doesn't connect
+	role, err := db.CreateRole("shipper", "", []perm.Permission{perm.AppsView, perm.AppsDeploy})
+	if err != nil {
+		t.Fatal(err)
+	}
+	carol, _, err := db.CreateUser("carol", "", []database.NewGrant{{Role: role.Name, Scope: "*"}}, nil, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	device := func(owner int64, name string) (*database.NetworkDevice, string) {
+		_, key, _ := wgnet.GenerateKey()
+		d, err := db.AddNetworkDevice(owner, name, key, false, time.Now())
+		if err != nil {
+			t.Fatal(err)
+		}
+		return d, key
+	}
+	a, _ := device(alice.ID, "laptop")
+	b, bKey := device(bob.ID, "phone")
+	c, _ := device(carol.ID, "tablet")
+
+	may := func(dev *database.NetworkDevice, svc string, gwPort int) bool {
+		t.Helper()
+		raw := hasRule(gw.applied, wgnet.ChainDevices, "-s "+dev.Address+"/32 -d "+svc+"/32 -p tcp --dport 5432 -j RETURN")
+		in := hasRule(gw.applied, wgnet.ChainServiceTCP, "-i wg0 -s "+dev.Address+"/32 -p tcp --dport "+strconv.Itoa(gwPort), "ACCEPT")
+		if raw != in {
+			t.Errorf("%s to %s: raw %v, filter %v", dev.Name, svc, raw, in)
+		}
+		return raw
+	}
+	check := func(when string, want map[string][2]bool) {
+		t.Helper()
+		if err := m.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		for _, d := range []*database.NetworkDevice{a, b, c} {
+			got := [2]bool{may(d, shop, 20000), may(d, blog, 20001)}
+			if got != want[d.Name] {
+				t.Errorf("%s: %s may open shop, blog: %v, want %v", when, d.Name, got, want[d.Name])
+			}
+			// Its DROP comes after whatever it may open
+			rules := chainRules(gw.applied, wgnet.ChainDevices)
+			drop := slices.IndexFunc(rules, func(r []string) bool { return strings.Join(r, " ") == "-s "+d.Address+"/32 -j DROP" })
+			for i, r := range rules {
+				if r[1] == d.Address+"/32" && r[len(r)-1] == "RETURN" && i > drop {
+					t.Errorf("%s: %s's RETURN after its DROP: %v", when, d.Name, rules)
+				}
+			}
+		}
+	}
+	check("at first", map[string][2]bool{"laptop": {true, false}, "phone": {true, true}, "tablet": {false, false}})
+
+	// The team goes: bob's phone reaches nothing
+	if _, err := db.DeleteTeam(team.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("team removed", map[string][2]bool{"laptop": {true, false}})
+
+	// Carol's role gets apps.connect
+	if _, err := db.UpdateRole(role.ID, role.Name, "", []perm.Permission{perm.AppsView, perm.AppsDeploy, perm.AppsConnect}); err != nil {
+		t.Fatal(err)
+	}
+	check("role changed", map[string][2]bool{"laptop": {true, false}, "tablet": {true, true}})
+
+	// Bob back on everything, then suspended: his phone is no peer at all
+	if _, err := db.AddGrant(&bob.ID, nil, database.NewGrant{Role: "admin", Scope: "*"}, "test"); err != nil {
+		t.Fatal(err)
+	}
+	check("bob admin", map[string][2]bool{"laptop": {true, false}, "phone": {true, true}, "tablet": {true, true}})
+	if _, err := db.SuspendUser(bob.ID, "test", ""); err != nil {
+		t.Fatal(err)
+	}
+	check("bob suspended", map[string][2]bool{"laptop": {true, false}, "tablet": {true, true}})
+	if slices.ContainsFunc(gw.applied.Peers, func(p wgnet.Peer) bool { return p.PublicKey == bKey }) ||
+		hasRule(gw.applied, wgnet.ChainDevices, "-s "+b.Address+"/32") {
+		t.Error("a suspended user's device is still on the gateway")
+	}
+	if _, err := db.ReinstateUser(bob.ID); err != nil {
+		t.Fatal(err)
+	}
+	check("bob reinstated", map[string][2]bool{"laptop": {true, false}, "phone": {true, true}, "tablet": {true, true}})
+
+	// The environment goes: nobody may open it
+	if _, err := db.ReplaceLBEnvironmentRoutes(mustEnv(t, db, "blog").ID, nil); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SetPorts(ctx, nil, []wgnet.Port{{Protocol: "tcp", Port: 20000}}); err != nil {
+		t.Fatal(err)
+	}
+	check("blog gone", map[string][2]bool{"laptop": {true, false}, "phone": {true, false}, "tablet": {true, false}})
+}
+
+func chainRules(c *wgnet.Config, name string) [][]string {
+	for _, ch := range c.Firewall {
+		if ch.Name == name {
+			return ch.Rules
+		}
+	}
+	return nil
+}
+
+func mustEnv(t *testing.T, db *database.DB, app string) *database.Environment {
+	t.Helper()
+	env, err := db.GetEnvironment(app, "prod")
+	if err != nil || env == nil {
+		t.Fatalf("%s/prod: %v", app, err)
+	}
+	return env
 }

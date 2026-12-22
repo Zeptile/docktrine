@@ -1559,7 +1559,7 @@ export interface RegistryGCResult {
 // Built-in roles; admins can also make custom ones
 export type Role = string;
 export type Permission =
-  | "apps.view" | "apps.deploy" | "apps.deploy_host" | "apps.destroy" | "secrets.write" | "backups.manage"
+  | "apps.view" | "apps.deploy" | "apps.deploy_host" | "apps.connect" | "apps.destroy" | "secrets.write" | "backups.manage"
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage"
   | "registry.pull" | "registry.push" | "registry.delete"

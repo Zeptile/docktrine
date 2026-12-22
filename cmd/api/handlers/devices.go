@@ -98,7 +98,8 @@ type AddedDevice struct {
 // @Description The device makes its key pair; Docktrine gets the public key
 // @Description only, and answers with the rest of its config (address,
 // @Description gateway, the network's range). It expires after the network's
-// @Description device_expiry_days. It reaches nothing yet.
+// @Description device_expiry_days. It opens the private services of the
+// @Description environments its owner has apps.connect on.
 // @Tags network
 // @Accept json
 // @Produce json
@@ -165,6 +166,10 @@ func (h *Handler) gatewayKey() (string, error) {
 	}
 	return "", nil
 }
+
+// AccessChanged is called after a change of users, teams, roles or grants:
+// devices have their owners' access, so the gateway renders its rules again.
+func (h *Handler) AccessChanged() { h.pushNetwork() }
 
 func (h *Handler) pushNetwork() {
 	if h.network != nil {

@@ -71,3 +71,47 @@ PersistentKeepalive = 25
 		t.Errorf("got\n%s\nwant\n%s", got, want)
 	}
 }
+
+// A device that may open a service gets a RETURN for its address and port
+// above its DROP in the raw table, and the service's ACCEPT like a node;
+// another device, none. The golden file is what the test bed applies.
+func TestGatewayDevicesServices(t *testing.T) {
+	members := append(testMembers(),
+		Member{ID: 7, Kind: KindDevice, Address: "10.88.255.200", PublicKey: "BBECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", Intermittent: true, Status: StatusUp},
+		Member{ID: 8, Kind: KindDevice, Address: "10.88.255.201", PublicKey: "CCECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", Intermittent: true, Status: StatusUp})
+	c, err := Render(testNetwork(), members, member(t, members, 1), NodeAccess{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	services := testServices()
+	for i := range services {
+		if services[i].Address == "10.88.255.254" {
+			services[i].Members = append(services[i].Members, "10.88.255.200")
+		}
+	}
+	if err := c.ServeToNodes(nil, services); err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "gateway-devices-services", c)
+	var raw [][]string
+	for _, ch := range c.Firewall {
+		if ch.Name == ChainDevices {
+			raw = ch.Rules
+		}
+	}
+	want := [][]string{
+		{"-s", "10.88.255.200/32", "-d", "10.88.255.254/32", "-p", "tcp", "--dport", "3000", "-j", "RETURN"},
+		{"-s", "10.88.255.200/32", "-d", "10.88.255.254/32", "-p", "tcp", "--dport", "5432", "-j", "RETURN"},
+		{"-s", "10.88.255.200/32", "-d", "10.88.255.254/32", "-p", "udp", "--dport", "5353", "-j", "RETURN"},
+		{"-s", "10.88.255.200/32", "-j", "DROP"},
+		{"-s", "10.88.255.201/32", "-j", "DROP"},
+	}
+	if len(raw) != len(want) {
+		t.Fatalf("raw: %v", raw)
+	}
+	for i := range want {
+		if strings.Join(raw[i], " ") != strings.Join(want[i], " ") {
+			t.Errorf("raw rule %d: %v, want %v", i, raw[i], want[i])
+		}
+	}
+}

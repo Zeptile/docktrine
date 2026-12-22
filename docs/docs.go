@@ -3458,7 +3458,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "The device makes its key pair; Docktrine gets the public key\nonly, and answers with the rest of its config (address,\ngateway, the network's range). It expires after the network's\ndevice_expiry_days. It reaches nothing yet.",
+                "description": "The device makes its key pair; Docktrine gets the public key\nonly, and answers with the rest of its config (address,\ngateway, the network's range). It expires after the network's\ndevice_expiry_days. It opens the private services of the\nenvironments its owner has apps.connect on.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5555,6 +5555,7 @@ const docTemplate = `{
                 "apps.deploy",
                 "apps.deploy_host",
                 "apps.destroy",
+                "apps.connect",
                 "secrets.write",
                 "backups.manage",
                 "containers.view",
@@ -5583,6 +5584,7 @@ const docTemplate = `{
                 "AppsDeploy",
                 "AppsDeployHost",
                 "AppsDestroy",
+                "AppsConnect",
                 "SecretsWrite",
                 "BackupsManage",
                 "ContainersView",

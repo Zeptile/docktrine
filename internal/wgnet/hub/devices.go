@@ -5,6 +5,7 @@ import (
 	"strings"
 	"time"
 
+	perm "github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/wgnet"
@@ -69,4 +70,81 @@ func (m *Manager) deviceAlerts(now time.Time) error {
 		}
 	}
 	return m.db.ResolveAlerts(AlertDevice, open)
+}
+
+// deviceAccess is what devices may open, from their owners' access.
+type deviceAccess struct {
+	// Members of suspended users' devices: their peers are left out, so
+	// nothing of theirs reaches the gateway until the user is reinstated
+	suspended map[int64]bool
+	// By a service's address, the addresses of the devices that may open
+	// it: those whose owner has apps.connect on its environment
+	reach map[string][]string
+}
+
+// devicesAccess works out deviceAccess (design: "Devices", Access). A
+// change of role, team, grant or user is pushed by the API (Push); the
+// loop catches up with anything else within a pass.
+func (m *Manager) devicesAccess() (*deviceAccess, error) {
+	d := &deviceAccess{suspended: map[int64]bool{}, reach: map[string][]string{}}
+	devices, err := m.db.ListNetworkDevices(nil)
+	if err != nil || len(devices) == 0 {
+		return d, err
+	}
+	users, err := m.db.ListUsers()
+	if err != nil {
+		return nil, err
+	}
+	suspended := map[int64]bool{}
+	for _, u := range users {
+		if u.SuspendedAt != nil {
+			suspended[u.ID] = true
+		}
+	}
+	perms, err := m.db.AllUserAccess()
+	if err != nil {
+		return nil, err
+	}
+	services, err := m.db.ListPrivateServices()
+	if err != nil {
+		return nil, err
+	}
+	envs, err := m.db.ListEnvironments()
+	if err != nil {
+		return nil, err
+	}
+	server := map[int64]string{}
+	for _, e := range envs {
+		server[e.ID] = e.Server
+	}
+	for _, dev := range devices {
+		if suspended[dev.OwnerID] {
+			d.suspended[dev.ID] = true
+			continue
+		}
+		if dev.Status == wgnet.StatusExpired || dev.Status == wgnet.StatusLeaving {
+			continue
+		}
+		for _, s := range services {
+			r := perm.Resource{Server: server[s.EnvironmentID], App: s.App, Env: s.Environment}
+			if perms[dev.OwnerID].Can(perm.AppsConnect, r) {
+				d.reach[s.Address] = append(d.reach[s.Address], dev.Address)
+			}
+		}
+	}
+	return d, nil
+}
+
+// withoutSuspended is members less the devices of suspended users.
+func (d *deviceAccess) withoutSuspended(members []wgnet.Member) []wgnet.Member {
+	if len(d.suspended) == 0 {
+		return members
+	}
+	out := make([]wgnet.Member, 0, len(members))
+	for _, mem := range members {
+		if !d.suspended[mem.ID] {
+			out = append(out, mem)
+		}
+	}
+	return out
 }

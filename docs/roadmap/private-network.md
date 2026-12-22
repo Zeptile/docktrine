@@ -212,7 +212,8 @@ standard WireGuard apps.
   the others to apps and environments. Deployers and admins have it. A
   device reaches the private services and hostnames of the environments its
   owner has it on. Changes to roles, teams or the user apply within
-  seconds; disabling a user drops their devices.
+  seconds; suspending a user drops their devices until they're
+  reinstated.
 - **Nothing else:** not nodes, not Docktrine's own port, not other devices.
   Only the private range goes through the tunnel (split tunnel).
 - Everyone manages their own devices. `network.manage` sees and removes all.
@@ -234,6 +235,22 @@ How it's built (step 12):
   warning is a `network-device` alert (warning, subject `owner/device`)
   that the owner and `network.manage` see, opened 7 days before and kept
   while it's expired; `devices list` says so too.
+
+How it's built (step 13):
+
+- The gateway's loop works out, at every render, which environments with
+  `private:` each device's owner has `apps.connect` on (the environment's
+  node, app and name, as for any permission). Each port of those services
+  gets a `RETURN` for the device above its `DROP` in the raw table, and
+  the device joins the service's `Members` for the filter's `ACCEPT`. The
+  raw table sees every packet, so a port that goes cuts what was open.
+- A change of users, teams, roles or grants wakes the loop (the API's
+  `manageAccess` routes, once they succeed); deploys and destroys already
+  push. On the bed a held connection stopped within 0.2 s of the change.
+- **Suspending** a user takes their devices' peers off the gateway, but
+  keeps the devices: reinstated, the same configs work again. Removing
+  the user removes them (step 12). (Was: "disabling a user drops their
+  devices", which didn't say whether for good.)
 
 ### Names on devices
 
