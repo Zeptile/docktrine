@@ -643,6 +643,59 @@ var tools = []tool{
 		},
 	},
 
+	// Links to private services: live grants need apps.deploy on the provider
+
+	{
+		Name: "list_links", Title: "List links to private services",
+		Description: `Which apps may connect to which private services. links: each consumer's uses: entry (consumer, provider, both app/environment) with its state: allowed, pending (reason: no_provider, no_service, not_allowed) or revoked; ports, each allowed or not; in_file, whether the provider's docktrine.yaml allows it; decision, the live grant or revocation that applies. decisions: every live grant and revocation of the providers you can see, also those no link uses yet. A consumer reaches a provider at <environment>.<app>.internal. app (and env) keep one app's or environment's, as consumer or provider.`,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"app": str("Only this app's links (optional)"), "env": str("Only this environment's, with app (optional)")},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if app := a.segment("app", false); app != "" {
+				q.Set("app", app)
+			}
+			if env := a.segment("env", false); env != "" {
+				q.Set("env", env)
+			}
+			return request{method: "GET", path: "/api/links", query: q}
+		},
+	},
+	{
+		Name: "approve_link", Title: "Allow a consumer to connect to a private service",
+		Description: `A live grant, with no deploy: consumer (app/environment, app/preview for every preview, app/* for all its environments) may connect to every port of the provider app/env. The consumer must still declare it in uses:. Replaces a grant or revocation of the same consumer; a broader revocation still wins (warnings say so). Applies within seconds, no container restarted. Audited. Needs apps.deploy on the provider. Ask the user before allowing access.`,
+		Permission:  access.AppsDeploy, Idempotent: true,
+		Properties: envProps(map[string]any{"consumer": str("Who may connect, e.g. shop/prod")}),
+		Required:   []string{"app", "env", "consumer"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.env() + "/links/approve", body: map[string]any{"consumer": a.str("consumer")}}
+		},
+	},
+	{
+		Name: "revoke_link", Title: "Refuse a consumer a private service",
+		Description: `A live revocation, with no deploy: consumer (app/environment, app/preview, app/*) may no longer connect to the provider app/env, whatever its docktrine.yaml allows or was granted, until lift_link. Cuts its open connections within seconds. Audited. Needs apps.deploy on the provider. Ask the user first: it can break the consumer.`,
+		Permission:  access.AppsDeploy, Destructive: true, Idempotent: true,
+		Properties: envProps(map[string]any{"consumer": str("Who to refuse, e.g. shop/prod")}),
+		Required:   []string{"app", "env", "consumer"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.env() + "/links/revoke", body: map[string]any{"consumer": a.str("consumer")}}
+		},
+	},
+	{
+		Name: "lift_link", Title: "Lift a revocation, or take back a grant",
+		Description: `Forgets the live grant or revocation of exactly this consumer on the provider app/env (as given: app/env, app/preview or app/*), leaving the link to what both docktrine.yaml files say. Applies within seconds. Audited. Needs apps.deploy on the provider.`,
+		Permission:  access.AppsDeploy, Idempotent: true,
+		Properties: envProps(map[string]any{"consumer": str("The consumer, e.g. shop/prod")}),
+		Required:   []string{"app", "env", "consumer"},
+		Build: func(a *args) request {
+			consumer := a.str("consumer")
+			if consumer == "" {
+				a.fail("consumer is required")
+			}
+			return request{method: "DELETE", path: a.env() + "/links", query: url.Values{"consumer": {consumer}}}
+		},
+	},
+
 	// The load balancer: generated routes are visible to whoever sees their
 	// environment; seeing the rest needs routes.view, changing it routes.manage
 

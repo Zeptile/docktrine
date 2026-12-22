@@ -162,13 +162,15 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | --- | --- |
 | `init [name]` | Write a starting `docktrine.yaml` from what's in the repo and on the server. See [init](#init). |
 | `deploy <env>` | Build, push and deploy. Flags: `--tag`, `--no-build`, `--branch`, `--detach`. See [deploy](#deploy). |
-| `status` | What runs where, for this app. `--all` shows every app. |
+| `status` | What runs where, for this app, and its [links to private services](manifest.md#private-services). `--all` shows every app. |
 | `history <env>` | Deployments of an environment, newest first. |
 | `logs <env>` | Container logs. `-f` follows, `--tail N` limits lines, `--since` and `--until` (a time, or a duration ago like `1h`) keep the lines in between. |
 | `rollback <env>` | Redeploy the previous successful version, or the deployment given by `--to <id>`. |
 | `scale <env> <n>` | Run the environment as `n` replicas, one per node, rolled one at a time behind the gateway's health checks. `--nodes n1,n2` pins some, `--dry-run` shows where they'd go, or why it can't. See [Replicas](manifest.md#replicas). `status` shows each replica's node, state and health (`node lost`, `replaced`, `asleep` when its node is away). |
 | `restart <env>` | Restart the environment's containers as they are, without deploying. |
 | `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. |
+| `links [env]` | This app's [links to private services](manifest.md#private-services), both ways: allowed, pending (and why) or revoked, port by port, and live grants no link uses yet. `--all`, `--json`. |
+| `links approve\|revoke\|lift <env> <consumer>` | A live grant or revocation on this app's environment, with no deploy: `approve` lets the consumer (`app/env`, `app/preview`, `app/*`) connect, `revoke` refuses it whatever the file says and cuts its open connections (asks first; `-y` doesn't), `lift` goes back to what the files say. Applies within seconds, audited. Needs `apps.deploy` on the provider. |
 | `secrets list\|set\|unset <env>` | See [Secrets](manifest.md#secrets). |
 | `nodes list\|remove` | List nodes, the machines your apps run on, or remove one from Docktrine (its containers keep running). Add or edit nodes with `nodes join` or on the Nodes page. |
 | `nodes label <node> [key=value] [key-]` | Set a node's labels, or remove one with a trailing `-`, for [`placement.labels`](manifest.md#replicas). `--dry-run` shows the result. |

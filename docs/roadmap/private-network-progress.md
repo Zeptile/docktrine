@@ -186,7 +186,20 @@ Change one only with the reason in the notes.
     up. `docker pause` doesn't stop a node's kernel WireGuard: kill it.
   - **Step 8:** grants change no deploy: call `SyncServices` after them.
   - **Step 9:** same node still goes through the gateway (works, slower).
-- [ ] **8. Live grants.** Approve, revoke and lift a revocation through the API, `docktrine links` and MCP, with the provider's deploy permission and the audit log; links in `docktrine status`. Applies in seconds with no container restarted, and a revocation cuts open connections.
+- [x] **8. Live grants.** Approve, revoke and lift a revocation through the API, `docktrine links` and MCP, with the provider's deploy permission and the audit log; links in `docktrine status`. Applies in seconds with no container restarted, and a revocation cuts open connections.
+  - API: `POST /api/apps/:app/:env/links/approve|revoke` `{consumer}`,
+    `DELETE .../links?consumer=` (lift; also takes back a grant, 404 if
+    none), all `onEnv(apps.deploy)` on the provider; `GET /api/links`
+    (`?app=&env=`), filtered to links one side of which the caller sees.
+    Audit `link.approve|revoke|lift`, detail consumer, before, after.
+  - The handler calls `hub.SyncServices` itself (20 s cap) and answers
+    with the provider's links from that consumer, nodes pushed and
+    warnings (a broader revocation still wins; no link uses it yet).
+  - CLI `docktrine links [env]`, `links approve|revoke|lift <env> <consumer>`
+    run in the provider's repo; `status` prints the app's links below.
+    MCP `list_links`, `approve_link`, `revoke_link`, `lift_link`.
+  - Bed: a held-open connection stops at the revoke (0.25 s round trip).
+  - **Step 11 (UI):** `links.Link`/`Decision` JSON as is; audit wording done.
 - [ ] **9. Same-node traffic stays on the node.** The agent sends a service's address to the local container when there is one, falling back to the gateway for other replicas. Works with the gateway stopped, refuses the same apps, and survives redeploys. Before and after latency in the design doc.
 - [ ] **10. Isolation: the report and the switch.** Per node: sample who talks to whom outside declared links and suggest the manifest lines, list environments to redeploy, then turn isolation on or off with no restart, by API, CLI and MCP. New nodes start with it on. Tested on, off and on again with traffic running.
 - [ ] **11. Links and isolation in the UI.** An environment's page shows its private services with their names, what it uses and who uses it, with approve and revoke; the Network page shows every link and each node's isolation, its report and the switch. Empty, pending, revoked and no-permission states.

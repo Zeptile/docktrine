@@ -277,6 +277,9 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	lbAPI.Get("/import", manageRoutes, handler.ImportFromNPM)
 	lbAPI.Post("/import", act("lb.import", ""), manageRoutes, handler.ImportFromNPM)
 
+	// Links to private services: those one side of which the caller sees
+	api.Get("/links", handler.ListLinks)
+
 	apps := api.Group("/apps")
 	apps.Get("/", handler.ListApps)
 	apps.Get("/:app/:env", onEnv(access.AppsView), handler.GetAppEnvironment)
@@ -295,6 +298,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// permission as the update it leads to
 	apps.Post("/:app/:env/update", act("env.update", "env"), onEnv(access.AppsDeploy), handler.UpdateEnvironment)
 	apps.Post("/:app/:env/update/check", act("env.update_check", "env"), onEnv(access.AppsDeploy), handler.CheckUpdates)
+	// Live grants: whoever may deploy the provider (the path's environment)
+	apps.Post("/:app/:env/links/approve", act("link.approve", "env"), onEnv(access.AppsDeploy), handler.ApproveLink)
+	apps.Post("/:app/:env/links/revoke", act("link.revoke", "env"), onEnv(access.AppsDeploy), handler.RevokeLink)
+	apps.Delete("/:app/:env/links", act("link.lift", "env"), onEnv(access.AppsDeploy), handler.LiftLink)
 	apps.Get("/:app/:env/secrets", onAppPath(access.AppsView), handler.ListSecrets)
 	apps.Put("/:app/:env/secrets", act("secret.set", "env"), onAppPath(access.SecretsWrite), handler.SetSecrets)
 	apps.Delete("/:app/:env/secrets/:key", act("secret.delete", "env"), onAppPath(access.SecretsWrite), handler.DeleteSecret)

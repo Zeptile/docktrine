@@ -95,7 +95,20 @@ if the manifest defines one.`,
 					}
 				}
 			}
-			return w.Flush()
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			// Its links to private services, both ways; an older server has none
+			q := url.Values{}
+			if filter != "" {
+				q.Set("app", filter)
+			}
+			var view linksView
+			if apiJSON("GET", "/links?"+q.Encode(), nil, &view) == nil && len(view.Links) > 0 {
+				fmt.Println()
+				return printLinks(os.Stdout, view.Links)
+			}
+			return nil
 		},
 	}
 	statusCmd.Flags().String("app", "", "Only show this app (default: from "+manifest.FileName+")")
