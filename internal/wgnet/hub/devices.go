@@ -2,11 +2,13 @@ package hub
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
 	perm "github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 )
@@ -82,6 +84,57 @@ type deviceAccess struct {
 	reach map[string][]string
 	// A service's name by its address
 	names map[string]string
+	// Private hostnames (docktrine.yaml's http: { private: true }): by
+	// environment ID, the devices that may open them, and the exact names
+	// of each, for DNS (a wildcard can't be listed)
+	hosts     map[int64][]string
+	hostnames map[int64][]string
+}
+
+// hostDevices are the devices that may open at least one private
+// hostname: they may reach the load balancer's web ports on the gateway.
+func (d *deviceAccess) hostDevices() []string {
+	out := []string{}
+	for _, devs := range d.hosts {
+		for _, a := range devs {
+			if !slices.Contains(out, a) {
+				out = append(out, a)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// hostNames are the private hostnames, each with the devices that may
+// open it, answered with the gateway's address: they reach the load
+// balancer there, over the tunnel.
+func (d *deviceAccess) hostNames(gateway string) []wgnet.DNSName {
+	out := []wgnet.DNSName{}
+	for env, names := range d.hostnames {
+		if len(d.hosts[env]) == 0 {
+			continue
+		}
+		for _, h := range names {
+			out = append(out, wgnet.DNSName{Name: h, Address: gateway, Devices: d.hosts[env]})
+		}
+	}
+	return out
+}
+
+// hostsKey identifies who may open which private hostnames, so a change
+// can wake the load balancer.
+func (d *deviceAccess) hostsKey() string {
+	envs := make([]int64, 0, len(d.hosts))
+	for env := range d.hosts {
+		envs = append(envs, env)
+	}
+	slices.Sort(envs)
+	var b strings.Builder
+	for _, env := range envs {
+		fmt.Fprintf(&b, "%d=%s;", env, strings.Join(d.hosts[env], ","))
+	}
+	return b.String()
 }
 
 // dnsNames are the names of the services the gateway serves, each with
@@ -104,7 +157,8 @@ func (d *deviceAccess) dnsNames(served []wgnet.GatewayService) []wgnet.DNSName {
 // change of role, team, grant or user is pushed by the API (Push); the
 // loop catches up with anything else within a pass.
 func (m *Manager) devicesAccess() (*deviceAccess, error) {
-	d := &deviceAccess{suspended: map[int64]bool{}, reach: map[string][]string{}, names: map[string]string{}}
+	d := &deviceAccess{suspended: map[int64]bool{}, reach: map[string][]string{}, names: map[string]string{},
+		hosts: map[int64][]string{}, hostnames: map[int64][]string{}}
 	devices, err := m.db.ListNetworkDevices(nil)
 	if err != nil || len(devices) == 0 {
 		return d, err
@@ -135,8 +189,29 @@ func (m *Manager) devicesAccess() (*deviceAccess, error) {
 		d.names[s.Address] = wgnet.ServiceName(s.App, s.Environment)
 	}
 	server := map[int64]string{}
+	byID := map[int64]database.Environment{}
 	for _, e := range envs {
 		server[e.ID] = e.Server
+		byID[e.ID] = e
+	}
+	routes, err := m.db.ListLBRoutes()
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range routes {
+		if !r.Enabled || !r.IsPrivateHTTP() || r.EnvironmentID == nil {
+			continue
+		}
+		if _, ok := byID[*r.EnvironmentID]; !ok {
+			continue
+		}
+		names := d.hostnames[*r.EnvironmentID]
+		for _, h := range r.Hostnames {
+			if !lb.IsWildcard(h) && !slices.Contains(names, h) {
+				names = append(names, h)
+			}
+		}
+		d.hostnames[*r.EnvironmentID] = names
 	}
 	for _, dev := range devices {
 		if suspended[dev.OwnerID] {
@@ -150,6 +225,13 @@ func (m *Manager) devicesAccess() (*deviceAccess, error) {
 			r := perm.Resource{Server: server[s.EnvironmentID], App: s.App, Env: s.Environment}
 			if perms[dev.OwnerID].Can(perm.AppsConnect, r) {
 				d.reach[s.Address] = append(d.reach[s.Address], dev.Address)
+			}
+		}
+		for env := range d.hostnames {
+			e := byID[env]
+			r := perm.Resource{Server: e.Server, App: e.App, Env: e.Name}
+			if perms[dev.OwnerID].Can(perm.AppsConnect, r) {
+				d.hosts[env] = append(d.hosts[env], dev.Address)
 			}
 		}
 	}
@@ -168,4 +250,33 @@ func (d *deviceAccess) withoutSuspended(members []wgnet.Member) []wgnet.Member {
 		}
 	}
 	return out
+}
+
+// PrivateHostAccess is, by environment ID, the addresses of the devices
+// that may open the environment's private hostnames: what the load
+// balancer's matcher lets in (gateway.Manager.SetPrivateAccess).
+func (m *Manager) PrivateHostAccess() (map[int64][]string, error) {
+	d, err := m.devicesAccess()
+	if err != nil {
+		return nil, err
+	}
+	return d.hosts, nil
+}
+
+// SetOnHostAccess sets what's called when who may open which private
+// hostnames changed: the load balancer's Push, so its matcher follows
+// within seconds.
+func (m *Manager) SetOnHostAccess(f func()) { m.onHostAccess = f }
+
+// hostAccessSeen wakes the load balancer when d's private hostnames
+// access differs from the last render's.
+func (m *Manager) hostAccessSeen(d *deviceAccess) {
+	key := d.hostsKey()
+	m.hostsMu.Lock()
+	changed := key != m.hostsKey
+	m.hostsKey = key
+	m.hostsMu.Unlock()
+	if changed && m.onHostAccess != nil {
+		m.onHostAccess()
+	}
 }

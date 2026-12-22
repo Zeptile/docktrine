@@ -3,6 +3,7 @@ package wgnet
 import (
 	"fmt"
 	"net"
+	"net/netip"
 	"slices"
 	"strconv"
 	"strings"
@@ -123,4 +124,45 @@ func (c *Config) letDevicesIn(services []GatewayService) {
 	slices.SortFunc(allowed, slices.Compare[[]string])
 	allowed = slices.CompactFunc(allowed, slices.Equal[[]string])
 	c.Firewall[at].Rules = append(allowed, c.Firewall[at].Rules...)
+}
+
+// ServeHostnames lets devices (their addresses) reach the load balancer's
+// web ports on the gateway's own address, for private hostnames: a RETURN
+// above each one's DROP in the raw table. The filter table already lets
+// the tunnel in to those ports (ServeToNodes), and the load balancer's
+// matcher decides which hostnames each device gets. Devices not among the
+// config's peers are skipped; none, and the config renders as before.
+func (c *Config) ServeHostnames(devices []string) error {
+	at := slices.IndexFunc(c.Firewall, func(ch Chain) bool { return ch.Name == ChainDevices })
+	if at < 0 || len(devices) == 0 {
+		return nil
+	}
+	p, err := netip.ParsePrefix(c.Interface.Address)
+	if err != nil {
+		return err
+	}
+	gateway := p.Addr().String() + "/32"
+	peers := map[string]bool{}
+	for _, r := range c.Firewall[at].Rules {
+		if len(r) == 4 && r[0] == "-s" && r[3] == "DROP" {
+			peers[r[1]] = true
+		}
+	}
+	allowed := [][]string{}
+	for _, d := range devices {
+		if !peers[d+"/32"] {
+			continue
+		}
+		for _, port := range gatewayPorts {
+			allowed = append(allowed, []string{"-s", d + "/32", "-d", gateway, "-p", port.Protocol,
+				"--dport", strconv.Itoa(port.Port), "-j", "RETURN"})
+		}
+	}
+	if len(allowed) == 0 {
+		return nil
+	}
+	slices.SortFunc(allowed, slices.Compare[[]string])
+	allowed = slices.CompactFunc(allowed, slices.Equal[[]string])
+	c.Firewall[at].Rules = append(allowed, c.Firewall[at].Rules...)
+	return nil
 }

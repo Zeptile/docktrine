@@ -312,6 +312,33 @@ They keep their public name and certificate:
   unless a wildcard certificate covers it.
 - Not on hostnames still behind NPM.
 
+How it's built (step 15):
+
+- The environment's generated route gets `options.private` (only that
+  route may have it on HTTP). Each of its Caddy routes matches
+  `docktrine_private: {route: <id>}` beside the host: the module's
+  matcher checks the connection's own address (never a header) against
+  the list `PUT /docktrine/private/<route>` set. No list: no one. Lists
+  are kept in `private.json` beside `upstreams.json`, so a Caddy
+  restarted while Docktrine is down lets the same devices in (tested).
+- Outsiders fall through to whatever comes next, as for a name with no
+  route. On port 80 a route of its own answers them like an unknown name,
+  since Caddy's redirect to HTTPS would show the name is served.
+- The load balancer's loop syncs the lists at each reconcile, by hash,
+  from the hub's `PrivateHostAccess` (devices by environment, from
+  `apps.connect`); the hub wakes it when that changes, so a grant applied
+  in 0.3 s and a revocation in 2.5 s on the bed, with no config load.
+- The gateway's raw table lets those devices in to its own address on
+  80, 443 and 443/udp, above their `DROP`; the filter already lets the
+  tunnel in to those ports for nodes. A device let in for one private
+  hostname still gets "No app here" for the others: the matcher decides.
+- The network's DNS answers the exact names (not wildcards) with the
+  gateway's address, to those devices only; others get the public answer.
+- With a DNS provider, the names go in the DNS-01 policy, and the DNS
+  check calls a name without a record fine ("no public record needed").
+- A deploy is refused while one of the hostnames is behind NPM, and so is
+  moving a private hostname back to NPM: NPM would serve it to everyone.
+
 ## Storage
 
 - `private_services` and `private_service_ports`: an environment's address,

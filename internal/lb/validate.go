@@ -136,8 +136,13 @@ func Validate(r *Route) error {
 	if err := validateOptions(&r.Options); err != nil {
 		return err
 	}
-	if o := r.Options; o.ProxyProtocol != "" || o.IdleTimeout != 0 || o.StartTLS != "" || len(o.ALPN) > 0 || o.Private || o.Service != "" {
-		return fmt.Errorf("proxy_protocol, idle_timeout, starttls, alpn, private and service are for tcp and udp routes")
+	if o := r.Options; o.ProxyProtocol != "" || o.IdleTimeout != 0 || o.StartTLS != "" || len(o.ALPN) > 0 || o.Service != "" {
+		return fmt.Errorf("proxy_protocol, idle_timeout, starttls, alpn and service are for tcp and udp routes")
+	}
+	// Private hostnames: who may open them is their environment's
+	// apps.connect, so only an environment's own route has them
+	if r.Options.Private && (r.Source != SourceGenerated || r.EnvironmentID == nil) {
+		return fmt.Errorf("private is for tcp and udp routes, and for an environment's hostnames (docktrine.yaml's http: { private: true })")
 	}
 
 	if r.Options.Redirect != nil {
@@ -332,6 +337,12 @@ func validateService(r *Route) error {
 // and an allow list must be inside it, since no one else can connect.
 func CheckPrivate(r Route, network string) error {
 	if !r.Options.Private {
+		return nil
+	}
+	if r.Kind == KindHTTP {
+		if network == "" {
+			return fmt.Errorf("private hostnames are for devices on the WireGuard network, which is off: turn it on first (docktrine network enable)")
+		}
 		return nil
 	}
 	if network == "" {

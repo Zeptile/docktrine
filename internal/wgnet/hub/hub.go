@@ -169,6 +169,11 @@ type Manager struct {
 	dbus bool
 	// Why the network's DNS isn't answering, as the agent last said
 	dnsError string
+	// Who may open which private hostnames, as last rendered, and what
+	// wakes the load balancer when that changes (devices.go)
+	hostsMu      sync.Mutex
+	hostsKey     string
+	onHostAccess func()
 }
 
 // New returns a manager for the agent opts describes. A nil runtime gets

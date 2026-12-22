@@ -161,6 +161,9 @@ type Manager struct {
 	draining      func() map[string]bool
 	onUpstreams   func(map[string]lb.UpstreamStatus)
 	upstreams     UpstreamsStatus
+	// Private hostnames (private.go): the devices that may connect, by
+	// environment ID; nil: none may
+	privateAccess func() (map[int64][]string, error)
 
 	// Whether the running image counts traffic, as prepare last saw
 	countsTraffic bool
@@ -530,6 +533,9 @@ func (m *Manager) Reconcile(ctx context.Context, cause string) error {
 	// Lists follow the routes whatever config runs, and even when the
 	// last one was refused
 	if err := m.syncUpstreams(ctx); err != nil && loadErr == nil {
+		return err
+	}
+	if err := m.syncPrivate(ctx); err != nil && loadErr == nil {
 		return err
 	}
 	return loadErr

@@ -208,6 +208,9 @@ func (d *Deployer) moveToNPM(m *Move, current *lb.Route, s lb.Settings) (func() 
 	case lb.SourceSystem:
 		return nil, fmt.Errorf("%s is Docktrine's own hostname: it stays on the load balancer", m.Hostname)
 	case lb.SourceGenerated:
+		if current.IsPrivateHTTP() {
+			return nil, fmt.Errorf("%s is a private hostname (http: { private: true }): NPM would serve it to everyone", m.Hostname)
+		}
 		envID, err := d.db.ProxyHostEnvironment(m.Hostname)
 		if err != nil {
 			return nil, err
