@@ -296,6 +296,12 @@ environments:
   deploy log warns, and connections are refused until the provider allows
   it. Deploying the provider with a new `allow` opens or closes it at once,
   without redeploying the consumer; closing cuts open connections.
+- **Live grants.** Whoever may deploy the provider can also allow or refuse
+  a consumer without a deploy: `docktrine links approve prod shop/prod`,
+  `revoke` (wins over `allow` and over grants, and cuts open connections)
+  and `lift` (back to the files), or the same from MCP. They apply within
+  seconds, restart nothing and are in the audit log. `docktrine links` and
+  `docktrine status` show each link and why it stands as it does.
 - **Everyone else is refused**, other apps on the same node included, by
   name, by address, and at the node port the service is published on.
   Containers on the host's network, or deployed with host access, aren't

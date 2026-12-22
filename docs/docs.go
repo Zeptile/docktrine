@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub) network.view. Replicas'\n(replica-down, replicas-short, replica-replace-failed) are shown\nto whoever sees the environment. Any other kind is only shown\nto admins.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub) network.view. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment. Any other kind is only shown\nto admins.",
                 "produces": [
                     "application/json"
                 ],
@@ -312,6 +312,386 @@ const docTemplate = `{
                 }
             }
         },
+        "/apps/{app}/{env}/findings": {
+            "get": {
+                "description": "The images an environment runs (read from its containers once a deployment settles), their scans, and the vulnerabilities in them: each package's once, with its fixed version when there is one, whether CISA lists it as exploited in the wild (KEV), its EPSS score, and the virtual patch that covers it. Sorted exploited first, then by EPSS, then by severity. Only images in Docktrine's registry are scanned. KEV and EPSS are fetched daily; offline installs go without.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "findings"
+                ],
+                "summary": "An environment's CVE findings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "At least this severity (CRITICAL, HIGH, MEDIUM, LOW)",
+                        "name": "severity",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only those exploited in the wild",
+                        "name": "exploited",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only those with a fix",
+                        "name": "fixable",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only those the alert is about: critical or exploited, with a fix",
+                        "name": "alerting",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "At most this many (default 200, 0: all)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.EnvFindingsView"
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/hold": {
+            "get": {
+                "description": "Whether deploys of images with a critical or exploited vulnerability that has a fix are refused, and the accepted risks that let them through.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "An environment's deploy hold",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also expired and revoked acceptances of the last 90 days",
+                        "name": "history",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HoldView"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Turn an environment's deploy hold on or off",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HoldView"
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/hold/accept": {
+            "post": {
+                "description": "Lets the environment's deploy hold through images with these vulnerabilities until the acceptance expires. Who, why and until when go in the audit log. An active acceptance of the same CVE is replaced.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Accept the risk of CVEs in an environment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "CVEs, reason, until or for",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AcceptRiskRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/database.RiskAcceptance"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/hold/accept/{vuln}": {
+            "delete": {
+                "description": "The environment's deploy hold refuses the CVE again from the next deploy.",
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Withdraw an accepted risk",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Vulnerability ID",
+                        "name": "vuln",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/links": {
+            "delete": {
+                "description": "Forgets the live grant or revocation of exactly this consumer\n(as it was given: app/env, app/preview or app/*), leaving the\nlink to what both docktrine.yaml files say. 404 if there's none.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "links"
+                ],
+                "summary": "Lift a revocation, or take back a grant",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Provider's app",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Provider's environment",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The consumer, e.g. shop/prod",
+                        "name": "consumer",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LinkChange"
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/links/approve": {
+            "post": {
+                "description": "A live grant, without a deploy: every port of the provider, to\nconsumer (app/environment, app/preview for every preview,\napp/* for all its environments), which needn't use it yet.\nReplaces a grant or revocation of the same consumer; a broader\nrevocation still wins. Applies within seconds.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "links"
+                ],
+                "summary": "Allow a consumer to connect to this environment's private services",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Provider's app",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Provider's environment",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LinkChange"
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/links/revoke": {
+            "post": {
+                "description": "A live revocation: wins over the provider's allow: and over any\ngrant until it's lifted, and cuts the consumer's open\nconnections. consumer may be app/preview or app/*.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "links"
+                ],
+                "summary": "Refuse a consumer this environment's private services",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Provider's app",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Provider's environment",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LinkChange"
+                        }
+                    }
+                }
+            }
+        },
         "/apps/{app}/{env}/logs": {
             "get": {
                 "description": "Plain-text logs of every container of the environment",
@@ -347,6 +727,18 @@ const docTemplate = `{
                         "type": "boolean",
                         "description": "Keep streaming new lines",
                         "name": "follow",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only lines from this time on (RFC 3339)",
+                        "name": "since",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only lines before this time (RFC 3339)",
+                        "name": "until",
                         "in": "query"
                     }
                 ],
@@ -1420,6 +1812,625 @@ const docTemplate = `{
                 }
             }
         },
+        "/firewall/candidates": {
+            "get": {
+                "description": "CVEs a virtual patch could be written for, built once a day from open data: exploited in the wild (CISA KEV) or likely to be soon (EPSS), reachable over HTTP in self-hosted software (a nuclei HTTP template or an Emerging Threats HTTP rule names it), with affected packages from OSV. Each has its advisories, versions, scores, and the templates and rules found with their licences. Those a patch covers and those skipped are left out. Empty before the first build, and on installs that can't reach the feeds.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Virtual patch candidates",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only this CVE (skipped or covered ones too)",
+                        "name": "cve",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "At most this many (0: all)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WAFCandidatesView"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/candidates/skips": {
+            "post": {
+                "description": "Leaves a CVE out of the candidates, with the reason (no such software here, its exploit has no shape a rule can catch...), until it is unskipped. Not a load balancer change.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Skip a patch candidate",
+                "parameters": [
+                    {
+                        "description": "{cve, reason}",
+                        "name": "skip",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.WAFCandidateSkip"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/candidates/skips/{cve}": {
+            "delete": {
+                "description": "Puts a skipped CVE back among the candidates, if the list has it.",
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Unskip a patch candidate",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "CVE ID",
+                        "name": "cve",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/firewall/events": {
+            "get": {
+                "description": "Newest first, as stored from the gateway (kept for\nlb.Settings.firewall_events). Only the events of routes the\ncaller may see. Each links to its route and to its\nenvironment's logs around it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "The firewall's events",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "route",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "App (with env)",
+                        "name": "app",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment (with app)",
+                        "name": "env",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Rule ID (0: a body over the limit)",
+                        "name": "rule",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Client address",
+                        "name": "client",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "blocked, would_block or logged",
+                        "name": "action",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "From this time on (RFC 3339)",
+                        "name": "since",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Before this time (RFC 3339)",
+                        "name": "until",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Older than this event ID: the last page's before",
+                        "name": "before",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "At most this many, 1 to 1000 (default 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WAFEventList"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/events/counts": {
+            "get": {
+                "description": "The most first, with the same filters as the list. A\nrequest that matched several rules is one of requests.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "The firewall's events counted by rule, route or client",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "rule, route or client",
+                        "name": "by",
+                        "in": "query",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "route",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "App (with env)",
+                        "name": "app",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment (with app)",
+                        "name": "env",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Rule ID",
+                        "name": "rule",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Client address",
+                        "name": "client",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "blocked, would_block or logged",
+                        "name": "action",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "From this time on (RFC 3339)",
+                        "name": "since",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Before this time (RFC 3339)",
+                        "name": "until",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "At most this many groups, 1 to 1000 (default 100)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.WAFEventCounts"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/findings": {
+            "get": {
+                "description": "Each environment one may see with what it runs: how many images, how many scanned, and its findings counted by severity, exploited in the wild, with a fix, alerting and covered by a virtual patch. Then the findings across them that match the filter (by default those the alert is about: critical or exploited, with a fix), exploited first, then by EPSS, then by severity.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "findings"
+                ],
+                "summary": "CVE findings of every environment",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "At least this severity (CRITICAL, HIGH, MEDIUM, LOW)",
+                        "name": "severity",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only those exploited in the wild",
+                        "name": "exploited",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only those with a fix",
+                        "name": "fixable",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only those the alert is about (the default when no filter is given)",
+                        "name": "alerting",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "At most this many findings (default 100, 0: all)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.FindingsOverview"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/local-patches": {
+            "get": {
+                "description": "Virtual patches added to this install only (LP-0001...), each with its file (patch.json's fields and its rules), whether it's on, and until when it only logs. next_id is the ID to give a new one.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "This install's local patches",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LocalPatchList"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Tests the patch (as POST /firewall/local-patches/test) and, when it passes, adds it to this install as a load balancer config change: every route with the firewall on runs it, unless in its patches_off. It only logs for detect_for (default 72h), then follows each route's mode. Its ID is LP-\u003c4 digits\u003e (next_id in the list), its rules 4000000+100N to +99. With dry_run, only tests it and says what would change. A failed test answers 422 with the plan and its test.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Add a local patch",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Only test it and say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    },
+                    {
+                        "description": "The patch",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LocalPatchBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gateway.LocalPatchPlan"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/local-patches/test": {
+            "post": {
+                "description": "Runs a patch on the gateway against the docktrine_waf handler, in block mode, with its own tests (tests.caught must be refused with 403 and an event naming the patch, tests.pass let through) and the corpus of ordinary traffic (let through). Nothing is applied. Checks the file first: ID, rules (SecRule, SecAction, SecMarker only, IDs in its range), software, versions, sources and tests.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Test a virtual patch",
+                "parameters": [
+                    {
+                        "description": "The patch",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LocalPatchBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gateway.PatchTestReport"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/local-patches/{id}": {
+            "delete": {
+                "description": "A load balancer config change.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Remove a local patch",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Its ID, LP-0001",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gateway.LocalPatchPlan"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "A load balancer config change. A patch switched off stays listed, and can be switched back on.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Switch a local patch on or off",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Its ID, LP-0001",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gateway.LocalPatchPlan"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/patch-set": {
+            "get": {
+                "description": "Which set of virtual patches the gateway gets (the image's, or a newer one published between releases and checked against the key in Docktrine's binary), what it changed, and the sets fetched before. Anyone signed in may see it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "The virtual patch set",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.PatchSetView"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/patch-set/check": {
+            "post": {
+                "description": "Looks for the newest published set now, and applies it as a load balancer config change when it's newer and its signature is good. A set the gateway refuses is dropped whole. Docktrine also looks every 6 hours.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Look for a newer virtual patch set",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.PatchSetView"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/patches": {
+            "get": {
+                "description": "The virtual patches the gateway runs: the newest set Docktrine fetched, or the one bundled in its image. Every route with the firewall on runs them, following its mode, but those it turns off (firewall.patches_off). Not secret: anyone signed in may list them.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "The virtual patches",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.WAFPatchView"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/patches/{id}/hold": {
+            "put": {
+                "description": "A patch a fetched set brought only logs for 3 days, then follows each route's mode by itself. Held, it stays in detect until released. Only while it's in its rollout: after, turn it off on a route with firewall.patches_off.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Hold an official patch in detect",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Its ID, VP-0006",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gateway.PatchHold"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Lets a held patch go on: past its 3 days in detect, it follows each route's mode at once (a load balancer config change); before, when they're over.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Release a held patch",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Its ID, VP-0006",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gateway.PatchHold"
+                        }
+                    }
+                }
+            }
+        },
+        "/firewall/scan": {
+            "post": {
+                "description": "Asks the scanner to update Trivy's database and to scan what isn't scanned or failed, without the 3 hours it waits after a failure. Returns at once; the scanner's state is in the findings.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "findings"
+                ],
+                "summary": "Scan the registry's images now",
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/imagescan.Status"
+                        }
+                    }
+                }
+            }
+        },
         "/grants/{id}": {
             "delete": {
                 "description": "From a user or a team",
@@ -2162,7 +3173,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Fields left out keep their value. Setting npm_http and\nnpm_https starts the migration; router lb sends new deploys\nthrough the load balancer.",
+                "description": "Fields left out keep their value. Setting npm_http and\nnpm_https starts the migration; router lb sends new deploys\nthrough the load balancer. firewall is the default for HTTP\nroutes that don't set their own (mode, paranoia, body_limit,\nover_limit); its fields left out keep their value too.\nfirewall_events is how long its events are kept: days and\nevents, whichever is fewer (14 and 100,000 by default). With\ndry_run, nothing is saved: the reply is the settings as they\nwould be.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2173,6 +3184,14 @@ const docTemplate = `{
                     "routes"
                 ],
                 "summary": "Change the load balancer's settings",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -2197,6 +3216,40 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/gateway.Status"
+                        }
+                    }
+                }
+            }
+        },
+        "/links": {
+            "get": {
+                "description": "A link is a consumer's uses: entry: allowed, pending (with a\nreason) or revoked, port by port. Only links one side of which\nthe caller can view; app and env keep those of one environment,\nas consumer or provider.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "links"
+                ],
+                "summary": "Links between apps and private services, and live grants",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only this app's",
+                        "name": "app",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only this environment's (with app)",
+                        "name": "env",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LinksView"
                         }
                     }
                 }
@@ -2856,7 +3909,7 @@ const docTemplate = `{
         },
         "/registry": {
             "get": {
-                "description": "Where the built-in registry is, how to log in, how much space it takes, its repository and tag counts, and the latest pushes the caller can see. registry_bytes is everything stored; unused_bytes what cleaning up would free now (besides untagged images).",
+                "description": "Where the built-in registry is, how to log in, how much space it takes, its repository and tag counts, the latest pushes the caller can see, and where the image scanner stands (scanner). registry_bytes is everything stored; unused_bytes what cleaning up would free now (besides untagged images).",
                 "produces": [
                     "application/json"
                 ],
@@ -2925,7 +3978,7 @@ const docTemplate = `{
         },
         "/registry/tags": {
             "get": {
-                "description": "The tags of a repository, or of every repository the caller may pull from without repo: digest, size, platforms, who pushed it and when, and which environments run it now",
+                "description": "The tags of a repository, or of every repository the caller may pull from without repo: digest, size, platforms, who pushed it and when, which environments run it now, and its vulnerability counts (scan)",
                 "produces": [
                     "application/json"
                 ],
@@ -3376,6 +4429,145 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/deploy.BalancingPlan"
+                        }
+                    }
+                }
+            }
+        },
+        "/routes/{id}/firewall": {
+            "put": {
+                "description": "Only the route's firewall settings: mode (off, detect or\nblock), paranoia (1-4), body_limit (bytes), over_limit and\nexclusions. A field left out follows the global default\n(GET /lb/settings); null, or {}, follows it entirely.\nWorks on Docktrine's own routes too, whose firewall is off\nunless set here; not on routes from deploys (docktrine.yaml's\nhttp.firewall sets theirs), nor tcp and udp routes. With dry_run, nothing changes: the reply is the plan,\nwith the firewall the route would run.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Change a route's firewall",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    },
+                    {
+                        "description": "The route's firewall settings",
+                        "name": "firewall",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/lb.Firewall"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.RoutePlan"
+                        }
+                    }
+                }
+            }
+        },
+        "/routes/{id}/firewall/exclusions": {
+            "post": {
+                "description": "Turns a rule off on the route, everywhere or only under a\npath prefix, keeping the rest of its firewall: the fix for a\nfalse positive seen in an event (its rule_id and path). A\nload balancer config change, as PUT /routes/{id}/firewall.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Turn a firewall rule off on a route",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    },
+                    {
+                        "description": "The rule, and a path prefix or none",
+                        "name": "exclusion",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/lb.FirewallExclusion"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.RoutePlan"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Removes one of the route's exclusions, the same rule and path\n(none for the whole route). A load balancer config change.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Turn a firewall rule back on on a route",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    },
+                    {
+                        "description": "The exclusion to remove",
+                        "name": "exclusion",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/lb.FirewallExclusion"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.RoutePlan"
                         }
                     }
                 }
@@ -4543,6 +5735,79 @@ const docTemplate = `{
                 }
             }
         },
+        "database.EnvFinding": {
+            "type": "object",
+            "properties": {
+                "accepted": {
+                    "description": "The environment's acceptance of its risk, while one is active\n(filled by the API): its deploy hold lets it through",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.RiskAcceptance"
+                        }
+                    ]
+                },
+                "epss": {
+                    "description": "The probability of exploitation in the next 30 days, and its percentile",
+                    "type": "number"
+                },
+                "fixed_version": {
+                    "description": "Empty when there is no fix",
+                    "type": "string"
+                },
+                "images": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "installed_version": {
+                    "type": "string"
+                },
+                "kev": {
+                    "description": "Exploited in the wild, from CISA's catalog",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.KEV"
+                        }
+                    ]
+                },
+                "patch": {
+                    "description": "The virtual patch that covers it, when one does (filled by the API)",
+                    "type": "string"
+                },
+                "percentile": {
+                    "type": "number"
+                },
+                "pkg_name": {
+                    "type": "string"
+                },
+                "pkg_type": {
+                    "type": "string"
+                },
+                "services": {
+                    "description": "Where it is: the compose services, or the images",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "vuln_id": {
+                    "type": "string"
+                }
+            }
+        },
         "database.GitUpdate": {
             "type": "object",
             "properties": {
@@ -4603,6 +5868,53 @@ const docTemplate = `{
                 }
             }
         },
+        "database.ImageScan": {
+            "type": "object",
+            "properties": {
+                "attempted_at": {
+                    "type": "string"
+                },
+                "critical": {
+                    "type": "integer"
+                },
+                "db_updated_at": {
+                    "type": "string"
+                },
+                "digest": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "high": {
+                    "type": "integer"
+                },
+                "low": {
+                    "type": "integer"
+                },
+                "medium": {
+                    "type": "integer"
+                },
+                "os": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "repo": {
+                    "type": "string"
+                },
+                "sbom_at": {
+                    "type": "string"
+                },
+                "scanned_at": {
+                    "type": "string"
+                },
+                "unknown": {
+                    "type": "integer"
+                }
+            }
+        },
         "database.ImageUpdate": {
             "type": "object",
             "properties": {
@@ -4623,6 +5935,17 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "update": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "database.KEV": {
+            "type": "object",
+            "properties": {
+                "added": {
+                    "type": "string"
+                },
+                "ransomware": {
                     "type": "boolean"
                 }
             }
@@ -4777,6 +6100,62 @@ const docTemplate = `{
                 }
             }
         },
+        "database.PatchRollout": {
+            "type": "object",
+            "properties": {
+                "arrived_at": {
+                    "type": "string"
+                },
+                "detect_until": {
+                    "type": "string"
+                },
+                "held": {
+                    "type": "boolean"
+                },
+                "held_at": {
+                    "type": "string"
+                },
+                "held_by": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "promoted_at": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.PatchSet": {
+            "type": "object",
+            "properties": {
+                "changes": {
+                    "$ref": "#/definitions/patches.Changes"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "fetched_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "previous": {
+                    "description": "The version it replaced (\"bundled\" for the image's), and what changed",
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
         "database.Point": {
             "type": "object",
             "properties": {
@@ -4785,6 +6164,77 @@ const docTemplate = `{
                 },
                 "value": {
                     "type": "number"
+                }
+            }
+        },
+        "database.RegistryImageScan": {
+            "type": "object",
+            "properties": {
+                "critical": {
+                    "description": "Vulnerabilities, each package once whatever the platforms it's in",
+                    "type": "integer"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "exploited": {
+                    "description": "Those known to be exploited in the wild (CISA KEV)",
+                    "type": "integer"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "high": {
+                    "type": "integer"
+                },
+                "images": {
+                    "description": "The images to scan (one per platform), those scanned at least once,\nand those whose last attempt failed",
+                    "type": "integer"
+                },
+                "low": {
+                    "type": "integer"
+                },
+                "medium": {
+                    "type": "integer"
+                },
+                "scanned": {
+                    "type": "integer"
+                },
+                "scanned_at": {
+                    "description": "The oldest of the images' last scans",
+                    "type": "string"
+                },
+                "unknown": {
+                    "type": "integer"
+                }
+            }
+        },
+        "database.RiskAcceptance": {
+            "type": "object",
+            "properties": {
+                "accepted_at": {
+                    "type": "string"
+                },
+                "accepted_by": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "revoked_at": {
+                    "type": "string"
+                },
+                "revoked_by": {
+                    "type": "string"
+                },
+                "vuln_id": {
+                    "type": "string"
                 }
             }
         },
@@ -4822,6 +6272,38 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/access.Permission"
                     }
+                }
+            }
+        },
+        "database.RunningImage": {
+            "type": "object",
+            "properties": {
+                "deployment_id": {
+                    "type": "integer"
+                },
+                "digest": {
+                    "description": "Empty when the built-in registry doesn't have it: not scanned",
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "platform": {
+                    "type": "string"
+                },
+                "recorded_at": {
+                    "type": "string"
+                },
+                "scan": {
+                    "description": "Its scan; nil before one, or when it isn't in the registry",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ImageScan"
+                        }
+                    ]
+                },
+                "service": {
+                    "type": "string"
                 }
             }
         },
@@ -4931,6 +6413,78 @@ const docTemplate = `{
                 },
                 "username": {
                     "type": "string"
+                }
+            }
+        },
+        "database.VulnFeeds": {
+            "type": "object",
+            "properties": {
+                "attempted_at": {
+                    "type": "string"
+                },
+                "epss_count": {
+                    "type": "integer"
+                },
+                "epss_date": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "fetched_at": {
+                    "type": "string"
+                },
+                "kev_count": {
+                    "type": "integer"
+                },
+                "kev_version": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.WAFCandidateSkip": {
+            "type": "object",
+            "properties": {
+                "cve": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "skipped_at": {
+                    "type": "string"
+                },
+                "skipped_by": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.WAFEventCount": {
+            "type": "object",
+            "properties": {
+                "blocked": {
+                    "type": "integer"
+                },
+                "events": {
+                    "type": "integer"
+                },
+                "first": {
+                    "type": "string"
+                },
+                "key": {
+                    "description": "The rule's ID, the route's ID (\"\" for none) or the client's address",
+                    "type": "string"
+                },
+                "last": {
+                    "type": "string"
+                },
+                "message": {
+                    "description": "By rule: the rule's message, as the newest event says it",
+                    "type": "string"
+                },
+                "requests": {
+                    "description": "Requests: a request that matches several rules counts once",
+                    "type": "integer"
                 }
             }
         },
@@ -5077,6 +6631,25 @@ const docTemplate = `{
                 },
                 "yaml": {
                     "description": "The part of docktrine.yaml that keeps them; \"\" when nothing differs",
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.BlockPreview": {
+            "type": "object",
+            "properties": {
+                "requests": {
+                    "description": "Requests it would have refused",
+                    "type": "integer"
+                },
+                "rules": {
+                    "description": "The rules those requests matched, the most first: a request that\nmatched several rules is in each (rule 0: a body over the limit)",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.WAFEventCount"
+                    }
+                },
+                "since": {
                     "type": "string"
                 }
             }
@@ -5428,6 +7001,14 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "block_preview": {
+                    "description": "http, turning block mode on: what it would have refused lately",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/deploy.BlockPreview"
+                        }
+                    ]
+                },
                 "certificates": {
                     "description": "Hostnames Caddy will request a certificate for",
                     "type": "array",
@@ -5443,6 +7024,14 @@ const docTemplate = `{
                 },
                 "dry_run": {
                     "type": "boolean"
+                },
+                "firewall": {
+                    "description": "http: the firewall the route runs with the change, its own settings\nover the global default's",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.Firewall"
+                        }
+                    ]
                 },
                 "loaded": {
                     "description": "The load balancer runs it; false while it's pending (off,\nunreachable, paused, reverted or in safe mode)",
@@ -5879,6 +7468,157 @@ const docTemplate = `{
                 }
             }
         },
+        "gateway.LocalPatchPlan": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "add, enable, disable, remove or none",
+                    "type": "string"
+                },
+                "detect_until": {
+                    "description": "Until when it only logs; after, it follows each route's mode",
+                    "type": "string"
+                },
+                "dry_run": {
+                    "type": "boolean"
+                },
+                "loaded": {
+                    "description": "The gateway runs the change; false while it's pending",
+                    "type": "boolean"
+                },
+                "patch": {
+                    "$ref": "#/definitions/patches.Patch"
+                },
+                "routes": {
+                    "description": "The HTTP routes that run it once the change is applied (firewall on,\nnot in patches_off), with their mode",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/gateway.PlanRoute"
+                    }
+                },
+                "test": {
+                    "description": "The test it passed (or failed) before an add",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/gateway.PatchTestReport"
+                        }
+                    ]
+                },
+                "warning": {
+                    "type": "string"
+                }
+            }
+        },
+        "gateway.PatchCheck": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "newest": {
+                    "description": "The newest published set, when it was found",
+                    "type": "string"
+                },
+                "result": {
+                    "type": "string"
+                }
+            }
+        },
+        "gateway.PatchHold": {
+            "type": "object",
+            "properties": {
+                "loaded": {
+                    "description": "The gateway runs the change; false while it's pending",
+                    "type": "boolean"
+                },
+                "promoted": {
+                    "description": "The patch now follows each route's mode: a config change",
+                    "type": "boolean"
+                },
+                "rollout": {
+                    "$ref": "#/definitions/database.PatchRollout"
+                }
+            }
+        },
+        "gateway.PatchTestFailure": {
+            "type": "object",
+            "properties": {
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.WAFEvent"
+                    }
+                },
+                "kind": {
+                    "description": "caught, pass or corpus",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "problem": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "integer"
+                }
+            }
+        },
+        "gateway.PatchTestReport": {
+            "type": "object",
+            "properties": {
+                "caught": {
+                    "description": "Requests it must refuse, look-alikes it must pass, and the corpus\nof ordinary traffic",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/gateway.TestCount"
+                        }
+                    ]
+                },
+                "corpus": {
+                    "$ref": "#/definitions/gateway.TestCount"
+                },
+                "duration_ms": {
+                    "type": "integer"
+                },
+                "failures": {
+                    "description": "What went wrong, request by request",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/gateway.PatchTestFailure"
+                    }
+                },
+                "pass": {
+                    "$ref": "#/definitions/gateway.TestCount"
+                },
+                "passed": {
+                    "type": "boolean"
+                },
+                "patch": {
+                    "type": "string"
+                },
+                "tested_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "gateway.PlanRoute": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "integer"
+                },
+                "mode": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
         "gateway.PortStatus": {
             "type": "object",
             "properties": {
@@ -5980,6 +7720,17 @@ const docTemplate = `{
                 }
             }
         },
+        "gateway.TestCount": {
+            "type": "object",
+            "properties": {
+                "ok": {
+                    "type": "integer"
+                },
+                "total": {
+                    "type": "integer"
+                }
+            }
+        },
         "gateway.UpstreamsStatus": {
             "type": "object",
             "properties": {
@@ -5993,6 +7744,27 @@ const docTemplate = `{
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/lb.UpstreamStatus"
+                    }
+                }
+            }
+        },
+        "handlers.AcceptRiskRequest": {
+            "type": "object",
+            "properties": {
+                "for": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "until": {
+                    "description": "Until when: RFC 3339 or a date (YYYY-MM-DD, the end of that day in\nUTC); or For, a duration such as 30d or 12h",
+                    "type": "string"
+                },
+                "vuln_ids": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
                     }
                 }
             }
@@ -6299,6 +8071,10 @@ const docTemplate = `{
         "handlers.DashboardRoute": {
             "type": "object",
             "properties": {
+                "blocked": {
+                    "description": "Requests the firewall blocked",
+                    "type": "integer"
+                },
                 "errors_5xx": {
                     "type": "integer"
                 },
@@ -6390,6 +8166,16 @@ const docTemplate = `{
         "handlers.DashboardTraffic": {
             "type": "object",
             "properties": {
+                "blocked": {
+                    "description": "Requests the firewall blocked, in the same 24 steps, and together",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "blocked_total": {
+                    "type": "integer"
+                },
                 "busiest": {
                     "description": "The http routes with the most requests, at most five",
                     "type": "array",
@@ -6406,6 +8192,314 @@ const docTemplate = `{
                 },
                 "total": {
                     "$ref": "#/definitions/handlers.TrafficPoint"
+                }
+            }
+        },
+        "handlers.EnvFindingsSummary": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "counts": {
+                    "$ref": "#/definitions/handlers.FindingCounts"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "images": {
+                    "type": "integer"
+                },
+                "scanned": {
+                    "description": "Of those, how many the registry has and were scanned",
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.EnvFindingsView": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "counts": {
+                    "$ref": "#/definitions/handlers.FindingCounts"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "feeds": {
+                    "description": "KEV and EPSS; absent before the first fetch, and on offline installs",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.VulnFeeds"
+                        }
+                    ]
+                },
+                "findings": {
+                    "description": "Those that matched, sorted: exploited first, then by EPSS, then severity",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.EnvFinding"
+                    }
+                },
+                "hold": {
+                    "description": "The environment's deploy hold and its accepted risks",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handlers.HoldView"
+                        }
+                    ]
+                },
+                "images": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.RunningImage"
+                    }
+                },
+                "more": {
+                    "description": "Matched, but past the limit",
+                    "type": "integer"
+                },
+                "scanner": {
+                    "description": "Where the scanner stands: its database, what failed and when it's\ntried again; absent when scanning is off",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/imagescan.Status"
+                        }
+                    ]
+                },
+                "scanning": {
+                    "description": "False when image scanning is off, or there's no built-in registry",
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.FindingCounts": {
+            "type": "object",
+            "properties": {
+                "alerting": {
+                    "description": "Critical or exploited, with a fix: what the image-cve alert is about",
+                    "type": "integer"
+                },
+                "critical": {
+                    "type": "integer"
+                },
+                "exploited": {
+                    "description": "In CISA's catalog: exploited in the wild",
+                    "type": "integer"
+                },
+                "fixable": {
+                    "description": "With a fixed version",
+                    "type": "integer"
+                },
+                "high": {
+                    "type": "integer"
+                },
+                "low": {
+                    "type": "integer"
+                },
+                "medium": {
+                    "type": "integer"
+                },
+                "patched": {
+                    "description": "That a virtual patch covers",
+                    "type": "integer"
+                },
+                "unknown": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.FindingsOverview": {
+            "type": "object",
+            "properties": {
+                "environments": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.EnvFindingsSummary"
+                    }
+                },
+                "feeds": {
+                    "description": "KEV and EPSS; absent before the first fetch, and on offline installs",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.VulnFeeds"
+                        }
+                    ]
+                },
+                "findings": {
+                    "description": "Those that matched across environments, sorted as an environment's",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.TopFinding"
+                    }
+                },
+                "more": {
+                    "type": "integer"
+                },
+                "scanner": {
+                    "description": "Where the scanner stands: its database, what failed and when it's\ntried again; absent when scanning is off",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/imagescan.Status"
+                        }
+                    ]
+                },
+                "scanning": {
+                    "description": "False when image scanning is off, or there's no built-in registry",
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.HoldView": {
+            "type": "object",
+            "properties": {
+                "acceptances": {
+                    "description": "Active acceptances, newest first",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.RiskAcceptance"
+                    }
+                },
+                "changed_at": {
+                    "type": "string"
+                },
+                "changed_by": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "history": {
+                    "description": "With history=true: those of the last 90 days, expired and revoked too",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.RiskAcceptance"
+                    }
+                },
+                "scanning": {
+                    "description": "False when images aren't scanned: the hold can't check anything",
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.LinkChange": {
+            "type": "object",
+            "properties": {
+                "decision": {
+                    "description": "The grant or revocation now in place; nil once lifted",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/links.Decision"
+                        }
+                    ]
+                },
+                "links": {
+                    "description": "The provider's declared links from consumers it covers, as they are now",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/links.Link"
+                    }
+                },
+                "pushed": {
+                    "description": "The nodes whose rules were pushed; the gateway's are always",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "warnings": {
+                    "description": "What didn't go as asked, such as a broader revocation that still wins\nor a node that gets its rules later",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "handlers.LinksView": {
+            "type": "object",
+            "properties": {
+                "decisions": {
+                    "description": "The live grants and revocations of the providers the caller can see,\nalso those no declared link uses yet",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/links.Decision"
+                    }
+                },
+                "links": {
+                    "description": "Every declared link one side of which the caller can see",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/links.Link"
+                    }
+                }
+            }
+        },
+        "handlers.LocalPatchBody": {
+            "type": "object",
+            "properties": {
+                "detect_for": {
+                    "description": "Add only: how long it only logs, as a Go duration (1h to 720h;\ndefault 72h)",
+                    "type": "string"
+                },
+                "patch": {
+                    "description": "patch.json's fields with the rules in \"rules\" (lb/patches/README.md)",
+                    "type": "object"
+                }
+            }
+        },
+        "handlers.LocalPatchList": {
+            "type": "object",
+            "properties": {
+                "next_id": {
+                    "description": "The ID to give a new one, and its rule IDs",
+                    "type": "string"
+                },
+                "next_rules": {
+                    "type": "string"
+                },
+                "patches": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.LocalPatchView"
+                    }
+                }
+            }
+        },
+        "handlers.LocalPatchView": {
+            "type": "object",
+            "properties": {
+                "added_at": {
+                    "type": "string"
+                },
+                "added_by": {
+                    "type": "string"
+                },
+                "detect": {
+                    "type": "boolean"
+                },
+                "detect_until": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "file": {
+                    "$ref": "#/definitions/patches.File"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "promoted_at": {
+                    "type": "string"
+                },
+                "test": {
+                    "type": "object"
+                },
+                "updated_at": {
+                    "type": "string"
                 }
             }
         },
@@ -6489,6 +8583,46 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.PatchSetView": {
+            "type": "object",
+            "properties": {
+                "current": {
+                    "description": "What it changed from the one before; null for the image's",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.PatchSet"
+                        }
+                    ]
+                },
+                "history": {
+                    "description": "The sets fetched, newest first, refused ones too",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.PatchSet"
+                    }
+                },
+                "last_check": {
+                    "description": "The last look, since Docktrine started",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/gateway.PatchCheck"
+                        }
+                    ]
+                },
+                "running": {
+                    "description": "The version the gateway says it runs, when it has said",
+                    "type": "string"
+                },
+                "updates": {
+                    "description": "Whether Docktrine looks for newer sets (DOCKTRINE_PATCH_UPDATES)",
+                    "type": "boolean"
+                },
+                "version": {
+                    "description": "\"bundled\" for the image's own, or the published set's date",
+                    "type": "string"
+                }
+            }
+        },
         "handlers.RegistryTag": {
             "type": "object",
             "properties": {
@@ -6520,6 +8654,14 @@ const docTemplate = `{
                 },
                 "repo": {
                     "type": "string"
+                },
+                "scan": {
+                    "description": "What scanning found in it; absent with scanning off, or when it isn't\nan image",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.RegistryImageScan"
+                        }
+                    ]
                 },
                 "size": {
                     "description": "The image and everything it is made of",
@@ -6603,6 +8745,14 @@ const docTemplate = `{
                 "environment_id": {
                     "type": "integer"
                 },
+                "firewall": {
+                    "description": "http only: the firewall's settings, over the global default's.\nNone follows the default (Docktrine's own routes: off).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.Firewall"
+                        }
+                    ]
+                },
                 "hostnames": {
                     "description": "Lowercase; at most one wildcard, as the leftmost label",
                     "type": "array",
@@ -6682,6 +8832,85 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.TopFinding": {
+            "type": "object",
+            "properties": {
+                "accepted": {
+                    "description": "The environment's acceptance of its risk, while one is active\n(filled by the API): its deploy hold lets it through",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.RiskAcceptance"
+                        }
+                    ]
+                },
+                "app": {
+                    "type": "string"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "epss": {
+                    "description": "The probability of exploitation in the next 30 days, and its percentile",
+                    "type": "number"
+                },
+                "fixed_version": {
+                    "description": "Empty when there is no fix",
+                    "type": "string"
+                },
+                "images": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "installed_version": {
+                    "type": "string"
+                },
+                "kev": {
+                    "description": "Exploited in the wild, from CISA's catalog",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.KEV"
+                        }
+                    ]
+                },
+                "patch": {
+                    "description": "The virtual patch that covers it, when one does (filled by the API)",
+                    "type": "string"
+                },
+                "percentile": {
+                    "type": "number"
+                },
+                "pkg_name": {
+                    "type": "string"
+                },
+                "pkg_type": {
+                    "type": "string"
+                },
+                "services": {
+                    "description": "Where it is: the compose services, or the images",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "vuln_id": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.TrafficHistory": {
             "type": "object",
             "properties": {
@@ -6734,6 +8963,252 @@ const docTemplate = `{
                 },
                 "requests": {
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.WAFCandidatesView": {
+            "type": "object",
+            "properties": {
+                "attempted_at": {
+                    "type": "string"
+                },
+                "built_at": {
+                    "description": "When the list was built; absent before one ever was (offline installs)",
+                    "type": "string"
+                },
+                "candidates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/wafcandidates.Candidate"
+                    }
+                },
+                "covered": {
+                    "description": "Left out: a bundled patch covers them",
+                    "type": "integer"
+                },
+                "enabled": {
+                    "description": "False when this install doesn't fetch them (DOCKTRINE_WAF_CANDIDATES=off)",
+                    "type": "boolean"
+                },
+                "error": {
+                    "description": "Why the last attempt failed",
+                    "type": "string"
+                },
+                "more": {
+                    "description": "Candidates of the list not shown: past the limit, or that matched the filter",
+                    "type": "integer"
+                },
+                "skipped": {
+                    "description": "Left out: skipped",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.WAFCandidateSkip"
+                    }
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/wafcandidates.Source"
+                    }
+                }
+            }
+        },
+        "handlers.WAFEventCountView": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "blocked": {
+                    "type": "integer"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "events": {
+                    "type": "integer"
+                },
+                "first": {
+                    "type": "string"
+                },
+                "key": {
+                    "description": "The rule's ID, the route's ID (\"\" for none) or the client's address",
+                    "type": "string"
+                },
+                "last": {
+                    "type": "string"
+                },
+                "message": {
+                    "description": "By rule: the rule's message, as the newest event says it",
+                    "type": "string"
+                },
+                "requests": {
+                    "description": "Requests: a request that matches several rules counts once",
+                    "type": "integer"
+                },
+                "route_name": {
+                    "description": "By route: its name, app and environment, when it still exists",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.WAFEventCounts": {
+            "type": "object",
+            "properties": {
+                "by": {
+                    "type": "string"
+                },
+                "groups": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.WAFEventCountView"
+                    }
+                }
+            }
+        },
+        "handlers.WAFEventLinks": {
+            "type": "object",
+            "properties": {
+                "logs": {
+                    "type": "string"
+                },
+                "route": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.WAFEventList": {
+            "type": "object",
+            "properties": {
+                "before": {
+                    "description": "Pass as before for the next page; null at the end",
+                    "type": "integer"
+                },
+                "events": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.WAFEventView"
+                    }
+                }
+            }
+        },
+        "handlers.WAFEventView": {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "description": "blocked, would_block (logged; block mode would refuse it) or logged",
+                    "type": "string",
+                    "enum": [
+                        "blocked",
+                        "would_block",
+                        "logged"
+                    ]
+                },
+                "app": {
+                    "description": "The route's app and environment when the event was stored",
+                    "type": "string"
+                },
+                "client": {
+                    "type": "string"
+                },
+                "env": {
+                    "type": "string"
+                },
+                "environment_id": {
+                    "description": "The route's environment when the event was stored",
+                    "type": "integer"
+                },
+                "gateway": {
+                    "type": "string"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "links": {
+                    "$ref": "#/definitions/handlers.WAFEventLinks"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "over_limit": {
+                    "description": "pass or refuse: the body was over the limit",
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "route_id": {
+                    "description": "Null when the gateway named no route Docktrine knows",
+                    "type": "integer"
+                },
+                "route_name": {
+                    "description": "The route's name, when it still exists",
+                    "type": "string"
+                },
+                "rule_id": {
+                    "description": "0 for a body over the limit",
+                    "type": "integer"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "time": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                },
+                "variable": {
+                    "description": "What matched: the variable (\"ARGS:id\") and the start of its value",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.WAFPatchView": {
+            "type": "object",
+            "properties": {
+                "advisory": {
+                    "description": "The first advisory among its sources",
+                    "type": "string"
+                },
+                "cves": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "fixed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "rollout": {
+                    "$ref": "#/definitions/database.PatchRollout"
+                },
+                "software": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "versions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -7179,6 +9654,40 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "imagescan.Status": {
+            "type": "object",
+            "properties": {
+                "db_attempted_at": {
+                    "description": "The last attempt to update it, and why it failed",
+                    "type": "string"
+                },
+                "db_error": {
+                    "type": "string"
+                },
+                "db_updated_at": {
+                    "description": "When Aqua built the database in use; absent before the first",
+                    "type": "string"
+                },
+                "failed": {
+                    "type": "integer"
+                },
+                "images": {
+                    "description": "The registry's images: all, scanned at least once, and those whose\nlast scan failed",
+                    "type": "integer"
+                },
+                "retry_at": {
+                    "description": "When what failed is tried again; absent when nothing did",
+                    "type": "string"
+                },
+                "running": {
+                    "description": "Scanning now, or about to",
+                    "type": "boolean"
+                },
+                "scanned": {
+                    "type": "integer"
                 }
             }
         },
@@ -7639,6 +10148,23 @@ const docTemplate = `{
                 }
             }
         },
+        "lb.BodyLimitSuggestion": {
+            "type": "object",
+            "properties": {
+                "bytes": {
+                    "type": "integer"
+                },
+                "cpus": {
+                    "type": "integer"
+                },
+                "memory_bytes": {
+                    "type": "integer"
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
         "lb.Certificate": {
             "type": "object",
             "properties": {
@@ -7663,6 +10189,74 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                }
+            }
+        },
+        "lb.EventRetention": {
+            "type": "object",
+            "properties": {
+                "days": {
+                    "description": "Days, 1 to 365 (default 14)",
+                    "type": "integer"
+                },
+                "events": {
+                    "description": "Events, 1,000 to 10,000,000 (default 100,000)",
+                    "type": "integer"
+                }
+            }
+        },
+        "lb.Firewall": {
+            "type": "object",
+            "properties": {
+                "body_limit": {
+                    "description": "Bytes of a request body inspected, at most 1 GiB",
+                    "type": "integer"
+                },
+                "exclusions": {
+                    "description": "Rules turned off for the route, everywhere or under a path prefix;\nroutes only",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.FirewallExclusion"
+                    }
+                },
+                "mode": {
+                    "description": "off, detect or block; a route without one follows the default",
+                    "type": "string",
+                    "enum": [
+                        "off",
+                        "detect",
+                        "block"
+                    ]
+                },
+                "over_limit": {
+                    "description": "What happens to a body over the limit",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.OverLimit"
+                        }
+                    ]
+                },
+                "paranoia": {
+                    "description": "The Core Rule Set's paranoia level, 1 to 4",
+                    "type": "integer"
+                },
+                "patches_off": {
+                    "description": "Virtual patches (lb/patches, \"VP-0001\") the route doesn't run; every\nother one runs, following the mode. Routes only",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "lb.FirewallExclusion": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string"
+                },
+                "rule": {
+                    "type": "integer"
                 }
             }
         },
@@ -7855,6 +10449,10 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "service": {
+                    "description": "A private service's route (docktrine.yaml's private:), generated\nonly: the service's address and port on the network,\n\"10.88.255.254:5432\", that the gateway's agent redirects to\nListenPort, the service's own port (20000-24999). The agent's rules\ndecide who gets in, so that port is never opened in the gateway's\nfirewall.",
+                    "type": "string"
+                },
                 "starttls": {
                     "description": "tcp with TLS termination: \"postgres\" when the backend is Postgres,\nwhose clients ask for TLS in plain text first",
                     "type": "string"
@@ -7866,6 +10464,34 @@ const docTemplate = `{
                 "websockets": {
                     "description": "On unless set to false",
                     "type": "boolean"
+                }
+            }
+        },
+        "lb.OverLimit": {
+            "type": "object",
+            "properties": {
+                "others": {
+                    "description": "refuse (default) or pass",
+                    "type": "string",
+                    "enum": [
+                        "pass",
+                        "refuse"
+                    ]
+                },
+                "upload_types": {
+                    "description": "Media types counted as uploads, instead of the default ones",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "uploads": {
+                    "description": "pass (default) or refuse",
+                    "type": "string",
+                    "enum": [
+                        "pass",
+                        "refuse"
+                    ]
                 }
             }
         },
@@ -7935,6 +10561,14 @@ const docTemplate = `{
                 },
                 "environment_id": {
                     "type": "integer"
+                },
+                "firewall": {
+                    "description": "http only: the firewall's settings, over the global default's.\nNone follows the default (Docktrine's own routes: off).",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.Firewall"
+                        }
+                    ]
                 },
                 "hostnames": {
                     "description": "Lowercase; at most one wildcard, as the leftmost label",
@@ -8050,6 +10684,30 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "firewall": {
+                    "description": "The firewall's default for HTTP routes that don't set their own\n(no exclusions). Off on installs from before it; detect on new ones.",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.Firewall"
+                        }
+                    ]
+                },
+                "firewall_events": {
+                    "description": "How long the firewall's events are kept in Docktrine's database",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.EventRetention"
+                        }
+                    ]
+                },
+                "firewall_suggestion": {
+                    "description": "Not stored: the body limit suggested for the gateway, from its CPUs\nand memory; only in the API's answers, when they're known",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.BodyLimitSuggestion"
+                        }
+                    ]
+                },
                 "http3": {
                     "type": "boolean"
                 },
@@ -8113,6 +10771,153 @@ const docTemplate = `{
                 }
             }
         },
+        "lb.WAFEvent": {
+            "type": "object",
+            "properties": {
+                "blocked": {
+                    "type": "boolean"
+                },
+                "client": {
+                    "type": "string"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "method": {
+                    "type": "string"
+                },
+                "over_limit": {
+                    "description": "pass or refuse: the body was over the limit",
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "type": "string"
+                },
+                "route": {
+                    "description": "The route's ID, as a string",
+                    "type": "string"
+                },
+                "rule_id": {
+                    "description": "0 for a body over the limit",
+                    "type": "integer"
+                },
+                "seq": {
+                    "description": "Numbered from 1 since the gateway started",
+                    "type": "integer"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "time": {
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                },
+                "variable": {
+                    "type": "string"
+                },
+                "would_block": {
+                    "description": "Block mode would have refused it",
+                    "type": "boolean"
+                }
+            }
+        },
+        "links.Decision": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "consumer": {
+                    "description": "May cover several environments, like an allow entry",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/links.Ref"
+                        }
+                    ]
+                },
+                "provider": {
+                    "$ref": "#/definitions/links.Ref"
+                },
+                "revoked": {
+                    "description": "Revoked, or granted",
+                    "type": "boolean"
+                }
+            }
+        },
+        "links.Link": {
+            "type": "object",
+            "properties": {
+                "consumer": {
+                    "$ref": "#/definitions/links.Ref"
+                },
+                "decision": {
+                    "description": "The live grant or revocation that applies, if any",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/links.Decision"
+                        }
+                    ]
+                },
+                "in_file": {
+                    "description": "The provider's docktrine.yaml allows it, on one port at least",
+                    "type": "boolean"
+                },
+                "ports": {
+                    "description": "Every port of the provider. Files allow by port, so a link may be\nallowed on some only; a live grant opens them all.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/links.Port"
+                    }
+                },
+                "provider": {
+                    "$ref": "#/definitions/links.Ref"
+                },
+                "reason": {
+                    "description": "Why it's pending",
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                }
+            }
+        },
+        "links.Port": {
+            "type": "object",
+            "properties": {
+                "allowed": {
+                    "description": "The consumer may connect to it",
+                    "type": "boolean"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "type": "string"
+                }
+            }
+        },
+        "links.Ref": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                }
+            }
+        },
         "manifest.Backup": {
             "type": "object",
             "properties": {
@@ -8167,6 +10972,73 @@ const docTemplate = `{
                 }
             }
         },
+        "manifest.FirewallExclusion": {
+            "type": "object",
+            "properties": {
+                "path": {
+                    "type": "string"
+                },
+                "rule": {
+                    "type": "integer"
+                }
+            }
+        },
+        "manifest.FirewallOptions": {
+            "type": "object",
+            "properties": {
+                "body_limit": {
+                    "description": "How much of a request body is inspected, e.g. 256KB",
+                    "type": "string"
+                },
+                "exclusions": {
+                    "description": "Rules turned off, everywhere or under a path prefix",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/manifest.FirewallExclusion"
+                    }
+                },
+                "mode": {
+                    "description": "off, detect or block",
+                    "type": "string"
+                },
+                "over_limit": {
+                    "description": "What happens to bodies over body_limit: pass or refuse",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.FirewallOverLimit"
+                        }
+                    ]
+                },
+                "paranoia": {
+                    "description": "The Core Rule Set's paranoia level, 1 to 4",
+                    "type": "integer"
+                },
+                "patches_off": {
+                    "description": "Virtual patches turned off, by ID (VP-0001)",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "manifest.FirewallOverLimit": {
+            "type": "object",
+            "properties": {
+                "others": {
+                    "type": "string"
+                },
+                "upload_types": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "uploads": {
+                    "type": "string"
+                }
+            }
+        },
         "manifest.GitSource": {
             "type": "object",
             "properties": {
@@ -8207,6 +11079,14 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "firewall": {
+                    "description": "The web application firewall on the route; the load balancer's\ndefault when unset",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.FirewallOptions"
+                        }
+                    ]
                 },
                 "headers": {
                     "description": "Set on every response",
@@ -8268,6 +11148,34 @@ const docTemplate = `{
                     "additionalProperties": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "manifest.PrivateService": {
+            "type": "object",
+            "properties": {
+                "allow": {
+                    "description": "Who may connect, as app/environment: shop/preview is every preview\nof shop, shop/* all its environments",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "port": {
+                    "description": "What clients connect to",
+                    "type": "integer"
+                },
+                "protocol": {
+                    "description": "tcp (default) or udp",
+                    "type": "string"
+                },
+                "service": {
+                    "description": "Compose apps: the service; expose.service when empty",
+                    "type": "string"
+                },
+                "target": {
+                    "description": "The container's port; port when empty",
+                    "type": "integer"
                 }
             }
         },
@@ -8458,6 +11366,13 @@ const docTemplate = `{
                 "preview": {
                     "type": "boolean"
                 },
+                "private": {
+                    "description": "Ports other apps reach over the private network",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/manifest.PrivateService"
+                    }
+                },
                 "publish": {
                     "description": "Ports published on the node itself, as [address:]hostPort:containerPort[/udp];\nfor compose apps, on the exposed service",
                     "type": "array",
@@ -8491,10 +11406,240 @@ const docTemplate = `{
                 "ttl": {
                     "type": "string"
                 },
+                "uses": {
+                    "description": "The environments whose private services this one connects to, as\napp/environment",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "volumes": {
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                }
+            }
+        },
+        "patches.Changes": {
+            "type": "object",
+            "properties": {
+                "added": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "changed": {
+                    "description": "Rules or description changed",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "removed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "patches.Evidence": {
+            "type": "object",
+            "properties": {
+                "added_at": {
+                    "type": "string"
+                },
+                "detect_days": {
+                    "description": "Days it only logged, before it was promoted or before now",
+                    "type": "number"
+                },
+                "false_positives": {
+                    "description": "Its events that were ordinary requests, each cleared (the patch\nfixed and tested again, or the event shown to be an attack)",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/patches.FalsePositive"
+                    }
+                },
+                "from": {
+                    "description": "The local patch it was, and when it was added there",
+                    "type": "string"
+                },
+                "install": {
+                    "description": "The install, in words: what it runs, so a reviewer can weigh it",
+                    "type": "string"
+                },
+                "matches": {
+                    "type": "integer"
+                },
+                "promoted_at": {
+                    "type": "string"
+                },
+                "requests": {
+                    "description": "Requests the routes that ran it saw over those days, and its events",
+                    "type": "integer"
+                }
+            }
+        },
+        "patches.FalsePositive": {
+            "type": "object",
+            "properties": {
+                "cleared": {
+                    "type": "boolean"
+                },
+                "event": {
+                    "description": "The event's ID (docktrine waf events --json)",
+                    "type": "integer"
+                },
+                "note": {
+                    "type": "string"
+                }
+            }
+        },
+        "patches.File": {
+            "type": "object",
+            "properties": {
+                "cves": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "evidence": {
+                    "description": "How it proved itself as a local patch, when it was promoted from\none (lb/patches/promote)",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/patches.Evidence"
+                        }
+                    ]
+                },
+                "fixed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "rules": {
+                    "description": "rules.conf",
+                    "type": "string"
+                },
+                "software": {
+                    "type": "string"
+                },
+                "sources": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/patches.Source"
+                    }
+                },
+                "tests": {
+                    "$ref": "#/definitions/patches.Tests"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "versions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "patches.Patch": {
+            "type": "object",
+            "properties": {
+                "advisory": {
+                    "description": "The first advisory among its sources",
+                    "type": "string"
+                },
+                "cves": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "fixed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "id": {
+                    "type": "string"
+                },
+                "software": {
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                },
+                "versions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "patches.Request": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "string"
+                },
+                "headers": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "method": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "target": {
+                    "type": "string"
+                }
+            }
+        },
+        "patches.Source": {
+            "type": "object",
+            "properties": {
+                "kind": {
+                    "description": "advisory, request-template or rule",
+                    "type": "string"
+                },
+                "licence": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "patches.Tests": {
+            "type": "object",
+            "properties": {
+                "caught": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/patches.Request"
+                    }
+                },
+                "pass": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/patches.Request"
                     }
                 }
             }
@@ -8611,6 +11756,193 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "wafcandidates.Candidate": {
+            "type": "object",
+            "properties": {
+                "advisories": {
+                    "description": "Advisories: GitHub's when there is one, then the CVE's record",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "cve": {
+                    "type": "string"
+                },
+                "cwes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "description": {
+                    "type": "string"
+                },
+                "epss": {
+                    "description": "The probability of exploitation in the next 30 days, and its\npercentile among every CVE",
+                    "type": "number"
+                },
+                "kev": {
+                    "description": "In CISA's catalog: exploited in the wild",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/wafcandidates.KEV"
+                        }
+                    ]
+                },
+                "osv_at": {
+                    "description": "When OSV was asked about it; a later build reuses the answer for a while",
+                    "type": "string"
+                },
+                "packages": {
+                    "description": "Affected packages and versions, from OSV",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/wafcandidates.Package"
+                    }
+                },
+                "percentile": {
+                    "type": "number"
+                },
+                "product": {
+                    "type": "string"
+                },
+                "rules": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/wafcandidates.Rule"
+                    }
+                },
+                "templates": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/wafcandidates.Template"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                },
+                "vendor": {
+                    "type": "string"
+                },
+                "why": {
+                    "description": "Why it was kept, in words",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "wafcandidates.KEV": {
+            "type": "object",
+            "properties": {
+                "added": {
+                    "type": "string"
+                },
+                "ransomware": {
+                    "type": "boolean"
+                },
+                "url": {
+                    "type": "string"
+                }
+            }
+        },
+        "wafcandidates.Package": {
+            "type": "object",
+            "properties": {
+                "ecosystem": {
+                    "type": "string"
+                },
+                "fixed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "versions": {
+                    "description": "Ranges as \"\u003e= 1.2.0, \u003c 1.2.5\" (the patch format's)",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "wafcandidates.Rule": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "licence": {
+                    "type": "string"
+                },
+                "msg": {
+                    "type": "string"
+                },
+                "rule": {
+                    "type": "string"
+                },
+                "sid": {
+                    "type": "integer"
+                }
+            }
+        },
+        "wafcandidates.Source": {
+            "type": "object",
+            "properties": {
+                "count": {
+                    "type": "integer"
+                },
+                "error": {
+                    "description": "A feed that failed: required ones fail the build",
+                    "type": "string"
+                },
+                "licence": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "url": {
+                    "type": "string"
+                },
+                "version": {
+                    "description": "The feed's own version or date, when it has one",
+                    "type": "string"
+                }
+            }
+        },
+        "wafcandidates.Template": {
+            "type": "object",
+            "properties": {
+                "licence": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "raw": {
+                    "type": "string"
+                },
+                "severity": {
+                    "type": "string"
+                },
+                "url": {
                     "type": "string"
                 }
             }
