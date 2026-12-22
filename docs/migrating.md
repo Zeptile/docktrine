@@ -528,10 +528,23 @@ connection pools are cut too.
 
 ### 2. Upgrade each node's agent
 
-Upgrading the gateway doesn't upgrade `docktrine-wg` on the nodes. An older
-agent refuses the new rules, and the first deploy with `private:` fails
-with `docktrine-wg apply: config: json: unknown field "…"`. On each node,
-with the gateway's version:
+Docktrine brings each node's `docktrine-wg` to the gateway's version the
+next time it pushes the node its config: the first deploy with `private:`
+pushes to every node. The agent's container is swapped; its key is in its
+volume and `wg0` is the host's, so the tunnel stays up and the node stays
+the same member. Docktrine's log says `now runs ghcr.io/zeptile/docktrine-wg:…`
+for each one.
+
+On a node running WireGuard in userspace (wireguard-go, when the kernel has
+no WireGuard), `wg0` lives in the agent's container, so the swap takes the
+tunnel down for a few seconds: the node's Docker starts the new agent, kills
+the old one and keeps it as `docktrine-wg-old` until the node answers again.
+
+A node that can't pull the image keeps its old agent, with `stays on its
+docktrine-wg` and the reason in Docktrine's log. An old agent refuses the
+new rules: a deploy with `private:` fails on that node with
+`docktrine-wg apply: config: json: unknown field "…"`. Upgrade it by
+hand, on the node, with the gateway's version:
 
 ```sh
 V=v0.5.0    # docktrine version on the gateway

@@ -48,6 +48,10 @@ type NodeAgent interface {
 	HostKeys(ctx context.Context) ([]string, error)
 	// Docker answers
 	Ping(ctx context.Context) error
+	// Swaps a wireguard-go agent by the node's Docker alone, leaving the
+	// old container aside for RemoveSwapped (docker.go)
+	SwapUserspace(ctx context.Context) error
+	RemoveSwapped(ctx context.Context) error
 	// Takes the agent off the node without waiting for the result: its
 	// container goes (wg0 outlives it), then a one-off container runs
 	// `down` and removes itself. For a node reached through the tunnel
@@ -659,6 +663,7 @@ func mustPrefix(cidr string) netip.Prefix {
 }
 
 func (m *Manager) applyNode(ctx context.Context, agent NodeAgent, member *wgnet.Member, config *wgnet.Config) error {
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
 	want, err := config.Hash()
@@ -669,8 +674,43 @@ func (m *Manager) applyNode(ctx context.Context, agent NodeAgent, member *wgnet.
 	if err != nil {
 		return err
 	}
+	// The node runs the gateway's docktrine-wg: an upgraded gateway brings
+	// its nodes' agents along on the next push, as an older one refuses
+	// fields it doesn't know. The key and wg0 outlive the container. If it
+	// can't be swapped (no pull, say), the running one is tried anyway.
+	// With wireguard-go, wg0 goes with the container, and with it the way
+	// to the node's Docker: the node's Docker swaps it alone.
+	userspace := false
+	if img, state, err := agent.Inspect(ctx); err == nil && img != "" && img != m.opts.Image && state == "running" {
+		st, err := agentStatusOf(ctx, agent, false)
+		userspace = err == nil && st.Interface.Mode == "wireguard-go"
+	}
+	var changed bool
+	var upgradeErr error
+	if userspace {
+		upgradeErr = m.swapUserspace(parent, agent)
+		changed = upgradeErr == nil
+		// The apply's minute starts now
+		cancel()
+		ctx, cancel = context.WithTimeout(parent, time.Minute)
+		defer cancel()
+	} else {
+		changed, upgradeErr = agent.Ensure(ctx)
+	}
+	if upgradeErr != nil {
+		logger.Warn("WireGuard: the node at " + member.Address + " stays on its docktrine-wg: " + upgradeErr.Error())
+	}
+	if upgradeErr == nil && changed {
+		logger.Info("WireGuard: the node at " + member.Address + " now runs " + m.opts.Image)
+		if _, err := agentStatusOf(ctx, agent, true); err != nil {
+			return fmt.Errorf("docktrine-wg after its upgrade to %s: %w", m.opts.Image, err)
+		}
+	}
 	out, err := agent.Exec(ctx, b, "apply")
 	if err != nil {
+		if upgradeErr != nil {
+			return fmt.Errorf("%w (and it couldn't be upgraded to %s: %v)", err, m.opts.Image, upgradeErr)
+		}
 		return err
 	}
 	var res applyResult
@@ -681,6 +721,35 @@ func (m *Manager) applyNode(ctx context.Context, agent NodeAgent, member *wgnet.
 		return fmt.Errorf("docktrine-wg applied a config with hash %s, want %s: is it the same version as Docktrine?", res.ConfigHash, want)
 	}
 	return m.db.SetNetworkMemberConfigHash(member.ID, want)
+}
+
+// swapWait is how long a node may take to answer again after its
+// wireguard-go agent's swap, and swapPoll how often it's asked.
+var swapWait, swapPoll = 2 * time.Minute, 2 * time.Second
+
+// swapUserspace swaps a wireguard-go agent for the gateway's (see
+// SwapUserspace), then waits for the node to answer through its new tunnel
+// and removes the old container.
+func (m *Manager) swapUserspace(ctx context.Context, agent NodeAgent) error {
+	ctx, cancel := context.WithTimeout(ctx, swapWait+time.Minute)
+	defer cancel()
+	if err := agent.SwapUserspace(ctx); err != nil {
+		return err
+	}
+	deadline := time.Now().Add(swapWait)
+	for {
+		if _, err := agentStatusOf(ctx, agent, false); err == nil {
+			break
+		}
+		if time.Now().After(deadline) || ctx.Err() != nil {
+			return fmt.Errorf("the node didn't answer within %s of its agent's swap: on the node, `docker rm -f docktrine-wg && docker rename docktrine-wg-old docktrine-wg && docker update --restart unless-stopped docktrine-wg && docker start docktrine-wg` puts the old one back", swapWait)
+		}
+		time.Sleep(swapPoll)
+	}
+	if err := agent.RemoveSwapped(ctx); err != nil {
+		logger.Warn("WireGuard: removing the old docktrine-wg: " + err.Error())
+	}
+	return nil
 }
 
 // LeaveNode moves a node back off the network: its host (and ingress) go

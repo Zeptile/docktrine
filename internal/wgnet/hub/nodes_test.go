@@ -19,7 +19,25 @@ type fakeNode struct {
 	fakeAgent
 	pings []string
 	host  string
+	// wireguard-go swaps, the old containers removed after, and what a swap
+	// fails with
+	swaps, swappedRemoved int
+	swapErr               error
+	// The node is gone after its swap
+	swapDown bool
 }
+
+func (f *fakeNode) SwapUserspace(context.Context) error {
+	if f.swapErr != nil {
+		return f.swapErr
+	}
+	f.swaps++
+	if f.swapDown {
+		f.state = "exited"
+	}
+	return nil
+}
+func (f *fakeNode) RemoveSwapped(context.Context) error { f.swappedRemoved++; return nil }
 
 func (f *fakeNode) HostKeys(context.Context) ([]string, error) {
 	return []string{"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIOMqqnkVzrm0SdG6UOoqKLsabgH5C9okWi0dh2l9GKJl node"}, nil
@@ -294,5 +312,71 @@ func TestRecordPeersSkipsRemoved(t *testing.T) {
 	}
 	if err := ns.m.recordPeers(st, []wgnet.Member{gone}); err != nil {
 		t.Errorf("a removed member failed the reconcile: %v", err)
+	}
+}
+
+// A push brings the node's agent to the gateway's version before applying,
+// and still tries the old one when that fails.
+func TestPushUpgradesNodeAgent(t *testing.T) {
+	ns := setupNodes(t)
+	ctx := context.Background()
+	ns.self.reachable["10.88.0.16:2222"] = true
+	moved, err := ns.m.MoveNode(ctx, ns.server, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Another version: Ensure swaps it (here: the container comes back up)
+	ns.node.state, ns.node.applied = "exited", nil
+	if err := ns.m.ApplyNodeAccess(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	if ns.node.state != "running" || ns.node.applied == nil {
+		t.Fatalf("not upgraded and applied: state %q, applied %v", ns.node.state, ns.node.applied != nil)
+	}
+
+	// No pull: the running agent still gets the config
+	ns.node.ensureErr, ns.node.applied = errors.New("pull access denied"), nil
+	if err := ns.m.ApplyNodeAccess(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	if ns.node.applied == nil {
+		t.Fatal("the running agent wasn't tried")
+	}
+
+	// wireguard-go on an older image: swapped by the node's Docker, not
+	// Ensure, then the old container goes once the node answers
+	ns.node.ensureErr, ns.node.mode, ns.node.applied = nil, "wireguard-go", nil
+	ensured := ns.node.ensured
+	if err := ns.m.ApplyNodeAccess(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	if ns.node.ensured != ensured || ns.node.swaps != 1 || ns.node.swappedRemoved != 1 || ns.node.applied == nil {
+		t.Fatalf("ensured %d more, swaps %d, removed %d, applied %v", ns.node.ensured-ensured, ns.node.swaps, ns.node.swappedRemoved, ns.node.applied != nil)
+	}
+	// A swap that can't be done: the running agent still gets the config
+	ns.node.swapErr, ns.node.mode, ns.node.applied = errors.New("pull access denied"), "wireguard-go", nil
+	if err := ns.m.ApplyNodeAccess(ctx, moved); err != nil || ns.node.applied == nil {
+		t.Fatalf("after a failed swap: %v", err)
+	}
+	// A node that doesn't answer after its swap: the error says how to put
+	// the old agent back
+	oldWait, oldPoll := swapWait, swapPoll
+	swapWait, swapPoll = 50*time.Millisecond, 10*time.Millisecond
+	defer func() { swapWait, swapPoll = oldWait, oldPoll }()
+	ns.node.swapErr, ns.node.mode = nil, "wireguard-go"
+	ns.node.swapDown = true
+	err = ns.m.ApplyNodeAccess(ctx, moved)
+	if err == nil || !strings.Contains(err.Error(), "docker rename docktrine-wg-old docktrine-wg") {
+		t.Fatalf("a node lost in its swap: %v", err)
+	}
+	ns.node.swapDown, ns.node.mode = false, "kernel"
+	ns.node.ensureErr = errors.New("pull access denied")
+
+	// Neither: the error says why it couldn't be upgraded
+	ns.node.state = "exited"
+	err = ns.m.ApplyNodeAccess(ctx, moved)
+	if err == nil || !strings.Contains(err.Error(), "couldn't be upgraded") || !strings.Contains(err.Error(), "pull access denied") {
+		t.Fatalf("err = %v", err)
 	}
 }

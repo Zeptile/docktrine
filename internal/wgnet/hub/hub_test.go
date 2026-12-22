@@ -35,10 +35,15 @@ type fakeAgent struct {
 	dbus     bool
 	// Recreated with D-Bus
 	recreated int
+	// What Ensure fails with, leaving the container as it is
+	ensureErr error
 }
 
 func (f *fakeAgent) Ensure(context.Context) (bool, error) {
 	f.ensured++
+	if f.ensureErr != nil {
+		return false, f.ensureErr
+	}
 	changed := f.state != "running"
 	f.state = "running"
 	return changed, nil

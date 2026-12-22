@@ -194,11 +194,12 @@ environments:
   the provider can approve or revoke a consumer there, with `docktrine
   links approve|revoke|lift`, or from MCP, with no deploy.
 
-The nodes' agents must be as new as the gateway: **upgrading the gateway
-doesn't upgrade `docktrine-wg` on the nodes**, and the first deploy with
-`private:` fails with `docktrine-wg apply: config: json: unknown field`
-on a node whose agent is older. Upgrade each node's agent by hand, as in
-[migrating](migrating.md#2-upgrade-each-nodes-agent).
+The nodes' agents must be as new as the gateway. Docktrine upgrades each
+one the next time it pushes the node its config, keeping its key and
+tunnel (a node on wireguard-go loses its tunnel for a few seconds). A node
+that can't pull the image keeps its old agent: Docktrine's log says so, and
+a deploy with `private:` fails there with `unknown field` until it's
+upgraded by hand, as in [migrating](migrating.md#2-upgrade-each-nodes-agent).
 
 ### Isolation
 
