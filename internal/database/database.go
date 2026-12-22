@@ -208,6 +208,8 @@ func (db *DB) migrate() error {
 		{"lb_settings", "app_ports", "TEXT NOT NULL DEFAULT ''"},
 		{"node_joins", "network", "BOOLEAN NOT NULL DEFAULT 0"},
 		{"network_members", "rotation_error", "TEXT"},
+		// Devices (private network step 12): how long their keys last
+		{"network", "device_expiry_days", "INTEGER NOT NULL DEFAULT 90"},
 		// Replicas (load balancer phase 4)
 		{"environments", "replicas", "INTEGER NOT NULL DEFAULT 1"},
 		{"environments", "placement", "TEXT"},

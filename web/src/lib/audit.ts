@@ -99,6 +99,10 @@ const verbs: Record<string, string> = {
   "network.leave": "moved off the private network:",
   "network.set": "changed the network settings of",
   "network.rotate": "rotated the network key of",
+  "network.settings": "changed the private network's settings",
+  "network.device.add": "added the device",
+  "network.device.renew": "renewed the device",
+  "network.device.remove": "removed the device",
   "registry.tag_delete": "deleted the image",
   "registry.gc": "freed unused space in the registry",
   "import.analyze": "looked at what to import from",
@@ -254,6 +258,7 @@ export function detailText(e: AuditEvent): string[] {
   if (e.action.startsWith("network.") && d.address) out.push(`address ${d.address}`);
   if (typeof d.intermittent === "boolean") out.push(d.intermittent ? "may be offline at times" : "expected to stay online");
   if (e.action === "network.rotate" && d.result && d.result !== "rotated") out.push(`result: ${d.result}`);
+  if (e.action === "network.settings" && typeof d.device_expiry_days === "string") out.push(`device expiry (days) ${d.device_expiry_days}`);
   if (e.action === "server.join_create" && d.name) out.push(`for ${d.name}`);
   if (typeof d.freed_bytes === "number") out.push(`freed ${formatMB(d.freed_bytes)}`);
   if (typeof d.duration_seconds === "number") out.push(`for ${formatSeconds(d.duration_seconds)}`);

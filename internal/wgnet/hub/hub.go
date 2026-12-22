@@ -310,6 +310,9 @@ func (m *Manager) reconcile(ctx context.Context, n *wgnet.Network) error {
 		m.changed()
 	}
 
+	if err := m.expireDevices(time.Now()); err != nil {
+		return err
+	}
 	members, err := m.db.ListNetworkMembers()
 	if err != nil {
 		return err

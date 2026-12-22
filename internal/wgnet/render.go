@@ -32,6 +32,10 @@ const (
 	// On a node with isolation on: its containers may not open apps' old
 	// private routes on the gateway (FORWARD, through DOCKER-USER)
 	ChainIsolate = "DOCKTRINE-WG-ISOLATE"
+	// Gateway, raw table: what devices may send through the tunnel, before
+	// any other chain can accept it (the load balancer's ports, Docker's).
+	// Only with devices
+	ChainDevices = "DOCKTRINE-WG-DEVICES"
 )
 
 // Config is what a member's agent applies (`docktrine-wg apply`, as JSON
@@ -197,7 +201,7 @@ func Render(n Network, members []Member, self Member, access NodeAccess) (*Confi
 		c.Interface.ListenPort = n.ListenPort
 		peers := []Member{}
 		for _, m := range members {
-			if m.Kind == KindGateway || m.Status == StatusLeaving {
+			if m.Kind == KindGateway || m.Status == StatusLeaving || m.Status == StatusExpired {
 				continue
 			}
 			if _, err := memberAddress(prefix, m); err != nil {
@@ -223,6 +227,18 @@ func Render(n Network, members []Member, self Member, access NodeAccess) (*Confi
 			},
 		})
 		c.Sysctls = map[string]string{"net.ipv4.ip_forward": "1"}
+		// Devices reach nothing yet: not the gateway, nodes, Docktrine or
+		// each other. WireGuard ties each source address to its key
+		devices := [][]string{}
+		for _, m := range peers {
+			if m.Kind == KindDevice {
+				devices = append(devices, []string{"-s", m.Address + "/32", "-j", "DROP"})
+			}
+		}
+		if len(devices) > 0 {
+			c.Firewall = append(c.Firewall, Chain{Name: ChainDevices, Table: "raw", From: "PREROUTING",
+				Jump: []string{"-i", Interface}, Rules: devices})
+		}
 
 	case KindNode, KindDocktrine:
 		var hub *Member
@@ -300,7 +316,7 @@ func Render(n Network, members []Member, self Member, access NodeAccess) (*Confi
 }
 
 // memberAddress checks that m's address is where its kind belongs: the
-// gateway and Docktrine on theirs, nodes in the node range.
+// gateway and Docktrine on theirs, nodes and devices in the rest.
 func memberAddress(p netip.Prefix, m Member) (netip.Addr, error) {
 	a, err := netip.ParseAddr(m.Address)
 	if err != nil || !p.Contains(a) {
@@ -312,9 +328,9 @@ func memberAddress(p netip.Prefix, m Member) (netip.Addr, error) {
 		if a != want {
 			return netip.Addr{}, fmt.Errorf("%s member: address %s, want %s", m.Kind, a, want)
 		}
-	case KindNode:
+	case KindNode, KindDevice:
 		if a.Less(At(p, FirstNodeOffset)) || a == At(p, size(p)-1) {
-			return netip.Addr{}, fmt.Errorf("node member: address %s is reserved", a)
+			return netip.Addr{}, fmt.Errorf("%s member: address %s is reserved", m.Kind, a)
 		}
 	default:
 		return netip.Addr{}, fmt.Errorf("unknown member kind %q", m.Kind)

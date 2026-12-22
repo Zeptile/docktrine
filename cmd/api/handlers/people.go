@@ -329,7 +329,7 @@ func (h *Handler) ReinstateUser(c *fiber.Ctx) error {
 
 // DeleteUser godoc
 // @Summary Remove a user
-// @Description Their sessions, grants and API keys go with them. Deploy history and the audit log keep their name.
+// @Description Their sessions, grants, API keys and devices go with them. Deploy history and the audit log keep their name.
 // @Tags users
 // @Param id path int true "User id"
 // @Success 204
@@ -342,6 +342,8 @@ func (h *Handler) DeleteUser(c *fiber.Ctx) error {
 	if _, err := h.db.DeleteUser(u.ID); err != nil {
 		return accessError(c, err)
 	}
+	// Their devices went with them: the gateway drops their peers
+	h.pushNetwork()
 	logger.Info(fmt.Sprintf("User %s removed by %s", u.Username, createdBy(c)))
 	return c.SendStatus(204)
 }

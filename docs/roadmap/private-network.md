@@ -217,6 +217,24 @@ standard WireGuard apps.
   Only the private range goes through the tunnel (split tunnel).
 - Everyone manages their own devices. `network.manage` sees and removes all.
 
+How it's built (step 12):
+
+- A device is a member of kind `device` (intermittent, so it never raises
+  a member alert) with a `network_devices` row; removing either removes
+  both, and so does removing the user. Its address comes from the top of
+  the range, like services'. Names: 15 characters at most, since wg-quick
+  names the interface after the config file.
+- On the gateway, `DOCKTRINE-WG-DEVICES` in the **raw** table's
+  `PREROUTING` (`-i wg0`) drops every packet from a device's address. In
+  the filter table, `DOCKTRINE-LB-INPUT` and the services' chains accept
+  before ours could drop, in whatever order the jumps were made. Rules that
+  let a device through (steps 13 and 14) go above its `DROP` there.
+- Expiry: the loop marks a device past its date `expired` before it renders
+  the gateway's config, so the peer goes within one pass (30 s). The
+  warning is a `network-device` alert (warning, subject `owner/device`)
+  that the owner and `network.manage` see, opened 7 days before and kept
+  while it's expired; `devices list` says so too.
+
 ### Names on devices
 
 The gateway's agent answers DNS on its private address, to devices alone.

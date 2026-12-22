@@ -266,6 +266,13 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	network.Delete("/members/:node", act("network.leave", ""), need(access.NetworkManage), handler.RemoveNodeFromNetwork)
 	network.Patch("/members/:node", act("network.set", ""), need(access.NetworkManage), handler.SetNetworkMember)
 	network.Post("/members/:node/rotate", act("network.rotate", ""), need(access.NetworkManage), handler.RotateNetworkKey)
+	network.Patch("/", act("network.settings", ""), need(access.NetworkManage), handler.UpdateNetworkSettings)
+	// Devices: everyone their own, network.manage everyone's (in the
+	// handlers)
+	network.Get("/devices", handler.ListNetworkDevices)
+	network.Post("/devices", act("network.device.add", ""), handler.AddNetworkDevice)
+	network.Post("/devices/:id/renew", act("network.device.renew", ""), handler.RenewNetworkDevice)
+	network.Delete("/devices/:id", act("network.device.remove", ""), handler.RemoveNetworkDevice)
 	lbAPI := api.Group("/lb")
 	lbAPI.Get("/status", viewRoutes, handler.LBStatus)
 	lbAPI.Get("/history", viewRoutes, handler.LBHistory)

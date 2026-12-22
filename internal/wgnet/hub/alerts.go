@@ -38,7 +38,7 @@ func (m *Manager) networkAlerts(reconcileErr error, now time.Time) error {
 		return err
 	}
 	if n == nil || !n.Enabled {
-		for _, kind := range AlertKinds {
+		for _, kind := range append(AlertKinds, AlertDevice) {
 			if err := m.db.ResolveAlerts(kind, nil); err != nil {
 				return err
 			}
@@ -60,8 +60,8 @@ func (m *Manager) networkAlerts(reconcileErr error, now time.Time) error {
 	}
 	down := []string{}
 	for _, mem := range members {
-		// The gateway's own trouble is the hub's alert
-		if mem.Kind == wgnet.KindGateway || mem.Intermittent || mem.Status != wgnet.StatusDown {
+		// The gateway's own trouble is the hub's alert; devices come and go
+		if mem.Kind == wgnet.KindGateway || mem.Kind == wgnet.KindDevice || mem.Intermittent || mem.Status != wgnet.StatusDown {
 			continue
 		}
 		name := m.memberName(mem)
@@ -77,7 +77,10 @@ func (m *Manager) networkAlerts(reconcileErr error, now time.Time) error {
 			return err
 		}
 	}
-	return m.db.ResolveAlerts(AlertMember, down)
+	if err := m.db.ResolveAlerts(AlertMember, down); err != nil {
+		return err
+	}
+	return m.deviceAlerts(now)
 }
 
 func orUnknown(s string) string {
