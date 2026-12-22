@@ -122,7 +122,7 @@ only schedules replicas onto nodes that have every one of them.
 	}
 	labelCmd.Flags().Bool("dry-run", false, "Only say what the labels would be")
 
-	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd, labelCmd}
+	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd, labelCmd, isolationCommand()}
 }
 
 // parseLabelArgs reads key=value (set) and key- (remove) arguments.
@@ -166,7 +166,8 @@ type ServerResponse struct {
 	IngressHost string `json:"ingress_host"`
 	IngressPort int    `json:"ingress_port"`
 
-	Labels map[string]string `json:"labels"`
+	Labels   map[string]string `json:"labels"`
+	Isolated bool              `json:"isolated"`
 }
 
 func fetchNodes() ([]ServerResponse, error) {
@@ -195,7 +196,7 @@ func init() {
 				return nil
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tLABELS\tDESCRIPTION")
+			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tISOLATION\tLABELS\tDESCRIPTION")
 			for _, n := range nodes {
 				name := n.Name
 				if n.IsDefault {
@@ -205,7 +206,11 @@ func init() {
 				if n.IngressHost != "" {
 					ingress = fmt.Sprintf("%s:%d", n.IngressHost, n.IngressPort)
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", name, n.Host, ingress, formatLabels(n.Labels), n.Description)
+				isolated := "off"
+				if n.Isolated {
+					isolated = "on"
+				}
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, n.Host, ingress, isolated, formatLabels(n.Labels), n.Description)
 			}
 			return w.Flush()
 		},

@@ -22,6 +22,7 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg down` | Removes `wg0`, its firewall chains, the ports it opened and the saved config; keeps the key |
 | `docktrine-wg down forget` | The same, and deletes the key: for a node that leaves the network |
 | `docktrine-wg overlaps <cidr>` | The host's routes that the CIDR would clash with |
+| `docktrine-wg sample [seconds]` | JSON: the tcp and udp connections between addresses seen on the host's bridges for that long (10 s), for isolation's report; a table of the `bridge` family, its own, removed after |
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
 | `docktrine-wg rotate` | Makes the next key beside the current one (or reports the one already made) and prints both public keys; nothing changes yet |
 | `docktrine-wg rotate switch` | Asks the daemon to switch to the next key in 3 s; it keeps it once the gateway shakes hands with it, or goes back to the old key after a minute |
@@ -50,7 +51,7 @@ tables, and ip6tables for a chain marked `ipv6`): it fills each in one go
 with `iptables-restore --noflush`, puts a jump to it first in its parent
 chain, and removes any it no longer lists. A chain with an `or_from` is
 jumped to from there while its parent doesn't exist (`DOCKER-USER`, before
-Docker starts). The `DOCKTRINE-WG-SVC-*` ones are private services'
+Docker starts). `DOCKTRINE-WG-ISOLATE`, on a node with isolation on, drops its containers' connections to apps' old private routes on the gateway. The `DOCKTRINE-WG-SVC-*` ones are private services'
 ([rules](../docs/roadmap/private-network.md#the-rules)). For a service with a
 replica on the node itself, the agent reads Docker's DNAT rule for the
 replica's node port (`iptables -t nat -S DOCKER`) to find the container,

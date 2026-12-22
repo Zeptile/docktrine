@@ -91,6 +91,25 @@ func TestComposeOverride(t *testing.T) {
 	if !doc.Networks[Network]["external"] || !doc.Networks[own]["external"] {
 		t.Errorf("docktrine networks should be external")
 	}
+	if web.Labels[LabelShared] != "true" || db.Labels[LabelShared] != "" {
+		t.Errorf("only the exposed service is on the shared network: %s", data)
+	}
+
+	// With isolation on, nobody is on the shared network, which the
+	// exposed service still knows it would join
+	tg.server.Isolated = true
+	data, err = tg.composeOverride(services, "web")
+	if err != nil {
+		t.Fatal(err)
+	}
+	doc.Services, doc.Networks = nil, nil
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		t.Fatal(err)
+	}
+	web = doc.Services["web"]
+	if names(web.Networks) != "default,"+own || doc.Networks[Network] != nil || web.Labels[LabelShared] != "true" {
+		t.Errorf("isolated: %s", data)
+	}
 }
 
 func TestDotenvQuoting(t *testing.T) {

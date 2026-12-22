@@ -182,7 +182,64 @@ func (m *Manager) NodeConfig(s *database.Server, member *wgnet.Member) (*wgnet.C
 	if access.Routes, access.Services, err = m.routePorts(member.Address); err != nil {
 		return nil, err
 	}
+	if s.Isolated {
+		routes, err := PrivateAppRoutes(m.db)
+		if err != nil {
+			return nil, err
+		}
+		for _, r := range routes {
+			access.Closed = append(access.Closed, wgnet.Port{Protocol: r.Kind, Port: r.ListenPort})
+		}
+	}
 	return wgnet.Render(*n, members, *member, access)
+}
+
+// PrivateAppRoutes are apps' old private routes (options: { private: true }
+// in docktrine.yaml's routes:), which isolation closes to a node's
+// containers. Custom routes stay open.
+func PrivateAppRoutes(db *database.DB) ([]lb.Route, error) {
+	routes, err := db.ListLBRoutes()
+	if err != nil {
+		return nil, err
+	}
+	out := []lb.Route{}
+	for _, r := range routes {
+		if r.Source == lb.SourceGenerated && r.Options.Private && r.Options.Service == "" && r.Enabled &&
+			(r.Kind == lb.KindTCP || r.Kind == lb.KindUDP) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+// Sample asks a node's agent who talks to whom on its bridges, for
+// seconds (docktrine-wg sample).
+func (m *Manager) Sample(ctx context.Context, s *database.Server, seconds int) ([]wgnet.Flow, error) {
+	member, err := m.db.GetNetworkMemberByServer(s.ID)
+	if err != nil {
+		return nil, err
+	}
+	if member == nil {
+		return nil, ErrNotMember
+	}
+	agent, err := m.nodeAgent(s)
+	if err != nil {
+		return nil, fmt.Errorf("connecting to %s: %w", s.Name, err)
+	}
+	defer agent.Close()
+	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds+20)*time.Second)
+	defer cancel()
+	out, err := agent.Exec(ctx, nil, "sample", strconv.Itoa(seconds))
+	if err != nil {
+		return nil, err
+	}
+	var res struct {
+		Flows []wgnet.Flow `json:"flows"`
+	}
+	if err := json.Unmarshal(out, &res); err != nil {
+		return nil, fmt.Errorf("docktrine-wg sample: %w", err)
+	}
+	return res.Flows, nil
 }
 
 // routePorts are the node ports of the load balancer's tcp and udp routes

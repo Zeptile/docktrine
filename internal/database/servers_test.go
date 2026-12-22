@@ -140,3 +140,38 @@ func TestRemoveUnusableLocalServer(t *testing.T) {
 		}
 	})
 }
+
+func TestServerIsolation(t *testing.T) {
+	db, _ := openTestDB(t)
+	if err := db.CreateServer(&Server{Name: "node1", Host: "ssh://docktrine@node1"}); err != nil {
+		t.Fatal(err)
+	}
+	isolated := func(name string) bool {
+		t.Helper()
+		s, err := db.GetServerByName(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return s.Isolated
+	}
+	// New nodes start with it on
+	if !isolated("node1") {
+		t.Fatal("a new node isn't isolated")
+	}
+	if err := db.SetServerIsolated("node1", false); err != nil {
+		t.Fatal(err)
+	}
+	if isolated("node1") {
+		t.Fatal("still isolated")
+	}
+	// A node an upgrade finds has it off
+	if _, err := db.Exec(`INSERT INTO servers (name, host) VALUES ('old', 'ssh://docktrine@old')`); err != nil {
+		t.Fatal(err)
+	}
+	if isolated("old") {
+		t.Fatal("an existing node became isolated")
+	}
+	if err := db.SetServerIsolated("nope", true); err == nil {
+		t.Fatal("no error for an unknown node")
+	}
+}

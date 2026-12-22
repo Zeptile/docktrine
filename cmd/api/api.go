@@ -146,6 +146,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 		nodes.Put("/:name/labels", act("server.labels", "server"), onServer(access.ServersManage), handler.SetServerLabels)
 		nodes.Post("/:name/ingress", act("server.ingress_install", "server"), onServer(access.ServersManage), handler.InstallIngress)
 		nodes.Post("/:name/prune", act("server.prune", "server"), onServer(access.ServersManage), handler.PruneServer)
+		// Isolation: the report names every app on the node, so both need
+		// the node's management
+		nodes.Get("/:name/isolation", onServer(access.ServersManage), handler.IsolationReport)
+		nodes.Put("/:name/isolation", act("server.isolation", "server"), onServer(access.ServersManage), handler.SetIsolation)
 	}
 
 	// One-time commands that turn a machine into a node

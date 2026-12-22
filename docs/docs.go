@@ -3806,6 +3806,80 @@ const docTemplate = `{
                 }
             }
         },
+        "/nodes/{name}/isolation": {
+            "get": {
+                "description": "Samples the node's connections for a few seconds (through\nits WireGuard agent) and lists the apps that talk to each\nother outside declared links, over the network all apps on\nthe node share or an app's old private route, with the\nprivate: and uses: lines that would declare them; and the\nenvironments to deploy again before isolation goes on.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Who talks to whom on a node, before isolation",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "How long to sample, 1 to 60 (10)",
+                        "name": "seconds",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/isolation.Report"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "On: the node's apps leave the network they all share, with\nno restart, so they reach other apps only by declared links\n(private: and uses:), and its containers may no longer open\napps' old private routes. Off puts them back. Environments\ndeployed before networks per environment stay on the\nshared network and are listed to deploy again. New nodes\nstart with it on.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Turn a node's isolation on or off",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.IsolationRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.IsolationResult"
+                        }
+                    }
+                }
+            }
+        },
         "/nodes/{name}/labels": {
             "put": {
                 "description": "Labels place replicas: an environment's placement.labels only schedules onto nodes that have them. Give labels to replace them all, or set and remove to change some. With dry_run, nothing changes.",
@@ -6343,6 +6417,10 @@ const docTemplate = `{
                 "is_default": {
                     "type": "boolean"
                 },
+                "isolated": {
+                    "description": "Isolation (docs/roadmap/private-network.md, \"Turning isolation on\"):\napps leave the shared network and only declared links pass. Off on\nnodes from before it, on for nodes added since.",
+                    "type": "boolean"
+                },
                 "labels": {
                     "description": "Set by admins, for placing replicas: {\"zone\": \"east\"}",
                     "type": "object",
@@ -8384,6 +8462,52 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.IsolationRequest": {
+            "type": "object",
+            "properties": {
+                "on": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.IsolationResult": {
+            "type": "object",
+            "properties": {
+                "isolated": {
+                    "type": "boolean"
+                },
+                "moved": {
+                    "description": "Containers that left the shared network, or joined it again",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "node": {
+                    "type": "string"
+                },
+                "pushed": {
+                    "description": "Nodes whose rules were pushed (the node itself, for apps' old\nprivate routes)",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "redeploy": {
+                    "description": "Environments with no network of their own, which stay on the shared\nnetwork until deployed again",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/links.Ref"
+                    }
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handlers.LinkChange": {
             "type": "object",
             "properties": {
@@ -10112,6 +10236,97 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "isolation.Lines": {
+            "type": "object",
+            "properties": {
+                "environment": {
+                    "$ref": "#/definitions/links.Ref"
+                },
+                "yaml": {
+                    "type": "string"
+                }
+            }
+        },
+        "isolation.Report": {
+            "type": "object",
+            "properties": {
+                "isolated": {
+                    "type": "boolean"
+                },
+                "manifest": {
+                    "description": "What each environment's docktrine.yaml would need, providers'\nprivate: and consumers' uses:",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/isolation.Lines"
+                    }
+                },
+                "node": {
+                    "type": "string"
+                },
+                "redeploy": {
+                    "description": "Environments with no network of their own: deploy them again before\nturning isolation on, or they stay on the shared network",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/links.Ref"
+                    }
+                },
+                "seconds": {
+                    "description": "How long connections were sampled; 0 when they couldn't be",
+                    "type": "integer"
+                },
+                "shared": {
+                    "description": "Containers still on the shared network although isolation is on\n(an environment deployed before networks per environment)",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "talks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/isolation.Talk"
+                    }
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "isolation.Talk": {
+            "type": "object",
+            "properties": {
+                "consumer": {
+                    "$ref": "#/definitions/links.Ref"
+                },
+                "link": {
+                    "description": "The link between them, if consumer uses provider already: allowed,\npending or revoked. Allowed still means the consumer must connect by\nthe service's name for it to keep working.",
+                    "type": "string"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "provider": {
+                    "$ref": "#/definitions/links.Ref"
+                },
+                "route": {
+                    "type": "string"
+                },
+                "service": {
+                    "description": "The provider's compose service, for a stack",
+                    "type": "string"
+                },
+                "via": {
+                    "description": "network: straight over the node's shared network; route: through an\nold private route, named in Route",
+                    "type": "string"
                 }
             }
         },

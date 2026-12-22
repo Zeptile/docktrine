@@ -216,6 +216,9 @@ func (db *DB) migrate() error {
 		{"environments", "balancing", "TEXT"},
 		{"replicas", "extra", "BOOLEAN NOT NULL DEFAULT 0"},
 		{"servers", "labels", "TEXT NOT NULL DEFAULT '{}'"},
+		// Isolation: off for the nodes an upgrade finds, on for new ones
+		// (CreateServer)
+		{"servers", "isolated", "BOOLEAN NOT NULL DEFAULT 0"},
 		// The permissions that existed when a custom role was last saved,
 		// separated by spaces; empty when an older release saved it
 		{"roles", "known_permissions", "TEXT NOT NULL DEFAULT ''"},

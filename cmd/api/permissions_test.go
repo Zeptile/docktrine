@@ -147,6 +147,8 @@ var endpoints = []endpoint{
 	{"PUT /api/nodes/:name/labels", access.ServersManage, guard, "no", "no", "no", ""},
 	{"POST /api/nodes/:name/ingress", access.ServersManage, guard, "no", "no", "no", ""},
 	{"POST /api/nodes/:name/prune", access.ServersManage, guard, "no", "no", "no", ""},
+	{"GET /api/nodes/:name/isolation", access.ServersManage, guard, "no", "no", "no", "the report names every app on the node"},
+	{"PUT /api/nodes/:name/isolation", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/joins/defaults", access.ServersManage, guard, "no", "no", "no", ""},
 	{"POST /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
@@ -347,6 +349,8 @@ var mcpTools = []struct {
 	{"install_ingress", "POST /api/nodes/:name/ingress", `{"node": "eu-1"}`},
 	{"label_node", "PUT /api/nodes/:name/labels", `{"node": "eu-1", "set": {"zone": "east"}}`},
 	{"prune_node", "POST /api/nodes/:name/prune", `{"node": "eu-1"}`},
+	{"isolation_report", "GET /api/nodes/:name/isolation", `{"node": "eu-1", "seconds": 5}`},
+	{"set_isolation", "PUT /api/nodes/:name/isolation", `{"node": "eu-1", "on": true}`},
 }
 
 type fakeGateway struct{ running []byte }

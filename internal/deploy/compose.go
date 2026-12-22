@@ -467,7 +467,7 @@ func (t target) composeOverride(services map[string]any, exposed string) ([]byte
 			if _, listed := def["networks"]; !listed || name == exposed {
 				networks["default"] = map[string]any{}
 			}
-			if name == exposed {
+			if name == exposed && !t.isolated() {
 				networks[Network] = map[string]any{}
 			}
 			service["networks"] = networks
@@ -480,6 +480,9 @@ func (t target) composeOverride(services map[string]any, exposed string) ([]byte
 		if name == exposed {
 			for k, v := range t.routingLabels() {
 				labels[k] = v
+			}
+			if _, shared := def["network_mode"]; !shared {
+				labels[LabelShared] = "true"
 			}
 
 			if len(t.env) > 0 {
@@ -505,7 +508,7 @@ func (t target) composeOverride(services map[string]any, exposed string) ([]byte
 	}
 
 	networks := map[string]any{own: map[string]any{"external": true}}
-	if exposed != "" {
+	if exposed != "" && !t.isolated() {
 		networks[Network] = map[string]any{"external": true}
 	}
 	return yaml.Marshal(map[string]any{"services": out, "networks": networks})

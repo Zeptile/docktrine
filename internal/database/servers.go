@@ -20,19 +20,23 @@ type Server struct {
 	IngressHost string `json:"ingress_host"`
 	IngressPort int    `json:"ingress_port"`
 	// Set by admins, for placing replicas: {"zone": "east"}
-	Labels    map[string]string `json:"labels"`
-	CreatedAt time.Time         `json:"created_at"`
-	UpdatedAt time.Time         `json:"updated_at"`
+	Labels map[string]string `json:"labels"`
+	// Isolation (docs/roadmap/private-network.md, "Turning isolation on"):
+	// apps leave the shared network and only declared links pass. Off on
+	// nodes from before it, on for nodes added since.
+	Isolated  bool      `json:"isolated"`
+	CreatedAt time.Time `json:"created_at"`
+	UpdatedAt time.Time `json:"updated_at"`
 }
 
 const serverColumns = `id, name, host, COALESCE(description, ''), is_default,
-	COALESCE(ingress_host, ''), COALESCE(ingress_port, 0), labels, created_at, updated_at`
+	COALESCE(ingress_host, ''), COALESCE(ingress_port, 0), labels, isolated, created_at, updated_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var s Server
 	var labels string
 	err := row.Scan(&s.ID, &s.Name, &s.Host, &s.Description, &s.IsDefault,
-		&s.IngressHost, &s.IngressPort, &labels, &s.CreatedAt, &s.UpdatedAt)
+		&s.IngressHost, &s.IngressPort, &labels, &s.Isolated, &s.CreatedAt, &s.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -121,8 +125,8 @@ func (db *DB) CreateServer(server *Server) error {
 	}
 
 	result, err := tx.Exec(`
-		INSERT INTO servers (name, host, description, is_default, ingress_host, ingress_port)
-		VALUES (?, ?, ?, ?, ?, ?)`,
+		INSERT INTO servers (name, host, description, is_default, ingress_host, ingress_port, isolated)
+		VALUES (?, ?, ?, ?, ?, ?, 1)`,
 		server.Name, server.Host, server.Description, server.IsDefault,
 		server.IngressHost, server.IngressPort)
 	if err != nil {
@@ -134,6 +138,8 @@ func (db *DB) CreateServer(server *Server) error {
 		return err
 	}
 	server.ID = id
+	// New nodes start isolated
+	server.Isolated = true
 
 	return tx.Commit()
 }
@@ -176,6 +182,18 @@ func (db *DB) SetServerLabels(name string, labels map[string]string) error {
 	}
 	result, err := db.Exec(`UPDATE servers SET labels = ?, updated_at = CURRENT_TIMESTAMP WHERE name = ?`,
 		string(data), name)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return fmt.Errorf("node %q not found", name)
+	}
+	return nil
+}
+
+// SetServerIsolated turns a node's isolation on or off.
+func (db *DB) SetServerIsolated(name string, on bool) error {
+	result, err := db.Exec(`UPDATE servers SET isolated = ?, updated_at = CURRENT_TIMESTAMP WHERE name = ?`, on, name)
 	if err != nil {
 		return err
 	}
