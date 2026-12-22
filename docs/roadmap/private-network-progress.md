@@ -234,6 +234,8 @@ Change one only with the reason in the notes.
     the design said so implicitly. Design doc: "How it's built (step 10)".
   - **Step 11 (UI):** `Server.isolated` is in `GET /api/nodes`; the report's
     `talks[].link` = allowed means "connect by name", not "declare".
+  - A new audit action needs its wording in `web/src/lib/audit.ts`
+    (`npm test` in `web` fails otherwise); `server.isolation` is sensitive.
 - [ ] **11. Links and isolation in the UI.** An environment's page shows its private services with their names, what it uses and who uses it, with approve and revoke; the Network page shows every link and each node's isolation, its report and the switch. Empty, pending, revoked and no-permission states.
 
 ## Dialing in
