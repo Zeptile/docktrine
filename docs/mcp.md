@@ -34,7 +34,7 @@ only sees the tools its key has permission for:
 | `containers.control` | `start_container`, `stop_container`, `restart_container` |
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
 | `apps.destroy` | `destroy_environment` |
-| `servers.manage` | `install_ingress`, `prune_node`, `label_node`, `isolation_report`, `set_isolation` |
+| `servers.manage` | `install_ingress`, `prune_node`, `label_node`, `isolation_report` (who talks to whom on a node outside declared links, and the `private:` and `uses:` lines that would declare them), `set_isolation` ([isolation](network.md#isolation) on or off) |
 | `routes.view` | `lb_status`, `lb_history`, `list_certificates`, `list_patch_candidates` ([patch candidates](firewall.md#patch-candidates): CVEs a virtual patch could be written for, with their advisories, versions, scores, templates and rules), `list_local_patches` ([local patches](firewall.md#local-patches) and the next free ID); and `list_routes`, `routes_state` and the like show every route, not only those of the key's apps |
 | `routes.manage` | `skip_patch_candidate` (leave a CVE out of the candidates, or put it back), `test_firewall_patch` (run a patch on the gateway with its tests and the ordinary-traffic corpus, nothing applied), `add_firewall_patch` (test it and add it to this install, in detect first: a config change), `set_local_patch` (on, off or remove), `set_route`, `set_route_firewall` (a route's [firewall](firewall.md): mode, paranoia, body limit, exclusions, virtual patches off), `add_firewall_exclusion` and `remove_firewall_exclusion` (one rule off on a route, or under a path, from an event), `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_revert` (see [Routes](routes.md)) |
 | `network.view` | `list_network`: the private WireGuard network, its members and the gateway's agent (no keys) |
@@ -60,8 +60,9 @@ access, invite a user with only the grants it needs and make its key there.
 - **Confirmation for what can't be undone**: `destroy_environment`,
   `restore_backup` and `delete_backup` need `confirm` set to `"<app>/<env>"`,
   and clients ask before running them.
-- **Left out**: shells, users, API keys, adding nodes and raw containers.
-  Use the UI or CLI for those.
+- **Left out**: shells, users, API keys, adding nodes, raw containers and
+  devices (their keys are made on your own machine). Use the UI or CLI for
+  those.
 - **Write-only secrets**: `list_secrets` returns names only.
 
 Treat an assistant's key like any credential and revoke it if it leaks.

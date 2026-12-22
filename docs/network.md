@@ -2,15 +2,26 @@
 
 Moving nodes of an existing install onto it: [migrating.md](migrating.md#4-move-nodes-to-the-private-network).
 
-Docktrine can run one private WireGuard network for the gateway, your nodes
-and itself. The gateway is its hub; nodes dial out to it, so they need no
-open port, and they can change IP or sit behind NAT. The **Network** page
-shows every member with its address, status, last handshake, endpoint and
-traffic; `docktrine network` shows the same.
+Docktrine can run one private WireGuard network for the gateway, your nodes,
+itself and your own devices. The gateway is its hub; nodes dial out to it,
+so they need no open port, and they can change IP or sit behind NAT. On it:
+
+- **Apps reach each other's private services** by name, such as
+  `prod.shop-db.internal:5432`, when both sides say so in `docktrine.yaml`
+  ([below](#private-services)). Everything else between apps can be closed,
+  node by node ([isolation](#isolation)).
+- **People dial in** from a laptop or phone with the standard WireGuard
+  apps ([devices](#your-devices)), or with `docktrine connect` and nothing
+  installed ([below](#docktrine-connect)), and reach what their access
+  allows.
+
+The **Network** page shows every member with its address, status, last
+handshake, endpoint and traffic, every link between apps, each node's
+isolation and everyone's devices; `docktrine network` shows the members.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-dark.png">
-  <img src="assets/screenshots/network-light.png" alt="The Network page: the range, the gateway agent, and every member with its status, last handshake and traffic">
+  <img src="assets/screenshots/network-light.png" alt="The Network page: the range, the gateway agent, every member with its status, last handshake and traffic, and everyone's devices">
 </picture>
 
 Statuses: **up** (a handshake in the last 3 minutes), **stale** (3 to 10),
@@ -68,8 +79,9 @@ those of TCP and UDP routes) and Docktrine's own, where the gateway's
 firewall allows them. Its SSH and anything else listening there are
 blocked, as is going through it to another network. Docktrine, and replies
 to the gateway's own connections, aren't limited. For one node's apps to
-reach a service on another, give it a [private route](routes.md#private-routes):
-the gateway's load balancer takes it on the network alone.
+reach a service on another, make it a [private service](#private-services).
+(The older way, a [private route](routes.md#private-routes), opens a gateway
+port to every node: [moving off them](migrating.md#moving-off-private-routes).)
 
 The gateway's kernel needs WireGuard (Linux 5.6 or later has it). Nodes
 without it fall back to wireguard-go, which needs `/dev/net/tun`.
@@ -135,6 +147,140 @@ SSH channel to open. WireGuard runs in the kernel on the gateway and nodes,
 and unlike one SSH connection it has no per-connection window capping bulk
 transfers over long links. Docktrine's own calls to a node's Docker are a few
 milliseconds slower than SSH, which only shows in deploys and logs.
+
+## Private services
+
+An app lists in `private:` the ports other apps may open and who may open
+them; the apps that connect list it in `uses:`. Both must agree. The
+manifest's [Private services](manifest.md#private-services) has every key;
+in short:
+
+```yaml
+app: shop-db
+environments:
+  prod:
+    private:
+      - port: 5432
+        allow: [shop/prod]
+```
+
+```yaml
+app: shop
+environments:
+  prod:
+    uses: [shop-db/prod]       # DATABASE_URL=postgres://…@prod.shop-db.internal:5432/shop
+```
+
+- **One name per environment**, `<environment>.<app>.internal`, with an
+  address of its own on the network that stays while the environment
+  exists. Two databases can both be on 5432. Connections go through the
+  load balancer on the gateway, to every replica, with health checks; a
+  client on the same node as a replica goes straight to it, and keeps
+  working while the gateway is down.
+- **Rules are in each node's firewall**, applied by its agent: a container
+  of an app that doesn't use the service is refused, whatever node it's
+  on, by name, by address and at the node port behind it. A change of
+  access applies within seconds, restarts nothing, and cuts the
+  connections it closes.
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-links-dark.png">
+  <img src="assets/screenshots/network-links-light.png" alt="Links and Isolation on the Network page: two apps allowed to use the analytics service, one pending its approval, one revoked, and each node's isolation with its report and switch">
+</picture>
+
+- **Links** are allowed (both sides agree), pending (`uses` without the
+  provider's `allow`: the deploy log warns, connections are refused) or
+  revoked. An environment's page shows its private services, what it uses
+  and who uses it; the Network page shows every link. Whoever may deploy
+  the provider can approve or revoke a consumer there, with `docktrine
+  links approve|revoke|lift`, or from MCP, with no deploy.
+
+The nodes' agents must be as new as the gateway: **upgrading the gateway
+doesn't upgrade `docktrine-wg` on the nodes**, and the first deploy with
+`private:` fails with `docktrine-wg apply: config: json: unknown field`
+on a node whose agent is older. Upgrade each node's agent by hand, as in
+[migrating](migrating.md#2-upgrade-each-nodes-agent).
+
+### Isolation
+
+Apps on one node share Docker's `docktrine` network, so without more they
+can reach each other's containers directly, around the rules above. With
+**isolation** on, each environment keeps only a network of its own (and
+the ingress), and only declared links pass. New nodes start with it on;
+nodes from before it are off, so an upgrade breaks nothing.
+
+To turn it on for a node, on the Network page or from the CLI:
+
+1. `docktrine nodes isolation <node>` samples the node's connections for
+   10 seconds (`--seconds`) and lists the apps that talk outside declared
+   links, with the `private:` and `uses:` lines that would declare them,
+   and the environments to deploy again first (those deployed before
+   Docktrine gave each one its own network).
+2. Add those lines and deploy, then run the report again until it's empty.
+3. `docktrine nodes isolation <node> on`. Nothing restarts. `off` puts the
+   apps back on the shared network, also without a restart.
+
+Containers on the host's network, or deployed with [host
+access](access.md#host-access), aren't covered either way.
+
+## Your devices
+
+A device is one of your machines on the network: a laptop or a phone, with
+the WireGuard app for it. It reaches the private services, and the [private
+hostnames](manifest.md#private-hostnames), of the environments you have the **Connect**
+permission (`apps.connect`, which deployers and admins have) on, as your
+access changes. Nothing else: not nodes, not Docktrine, not other devices.
+Only the network's range goes through the tunnel.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/devices-dark.png">
+  <img src="assets/screenshots/devices-light.png" alt="My devices: a laptop and a phone with their addresses, last seen and when their keys expire, and the Add a device button">
+</picture>
+
+**Add one** under **My devices** in the account menu: give it a name, and
+the browser makes its key, then shows the config to download and its QR
+code to scan with the phone app. They're shown once: Docktrine only keeps
+the public key. From a terminal:
+
+```sh
+docktrine network devices add laptop     # writes ./laptop.conf
+sudo wg-quick up ./laptop.conf           # or import it into the WireGuard app
+psql "postgres://shop@prod.shop-db.internal:5432/shop"
+```
+
+- **Names:** the config sends the device's DNS lookups to the gateway,
+  which answers the `.internal` names and private hostnames the device may
+  reach, says no such name for any other `.internal` one, and passes the
+  rest on to its own resolver. `--no-dns` leaves that out, for those who
+  would rather use addresses: `GET /api/network/services` lists them.
+- **Expiry:** keys last 90 days, a setting on the Network page (`docktrine
+  network devices expiry 30`, or `off`); a new length applies from each
+  device's next renewal. You're warned 7 days before, by an alert;
+  **Renew** (`devices renew`) makes the same config last another period,
+  even once it has expired.
+- **Last seen** is the device's last handshake.
+- **Removing** a device (`devices remove`) stops its config for good.
+  Suspending a user cuts their devices off until they're reinstated;
+  removing the user removes them.
+- `network.manage` sees and removes everyone's devices, on the Network page
+  or with `devices list --all`.
+
+## docktrine connect
+
+For a machine without the WireGuard app, or without root, the CLI carries
+private services to local ports, for as long as it runs:
+
+```sh
+docktrine connect shop-db/prod                 # 127.0.0.1:5432
+docktrine connect shop-db/prod --port 15432    # 127.0.0.1:15432
+docktrine connect shop-db/prod cache/prod      # both
+docktrine connect                              # pick from a list
+```
+
+It runs WireGuard inside the CLI as a temporary device of yours, with your
+access, and needs only UDP out to the gateway. Ctrl-C removes the device;
+if the CLI is killed, it goes within about 2 minutes. After a sleep it
+comes back as a new device. Clients connect to `127.0.0.1`, not to the
+`.internal` name.
 
 ## Rotating a node's key
 
