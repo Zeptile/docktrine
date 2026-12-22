@@ -513,7 +513,7 @@ second to the client, each one a round trip to Postgres and an OTLP export.
 | 1. Upgrade the gateway | the load balancer | 0.5 s refused (21 requests) |
 | 2. Each node's agent | the agent only | nothing lost |
 | 3. `private:` on each provider | the provider, stopped first | Postgres 1.1 s (48 requests), the collector 0.2 s (12) |
-| 4. `uses:` on each consumer, then the names | its replicas, one at a time | nothing lost |
+| 4. `uses:` and the names on each consumer | its replicas, one at a time | nothing lost (in two deploys) |
 | 5. Drop the providers' routes | the provider, stopped first | Postgres 1.2 s, the collector 0.3 s |
 | 6. Isolation on, node by node | nothing | nothing lost, 0.2 s a node |
 
@@ -571,9 +571,10 @@ docktrine deploy prod
 docktrine links prod      # nothing yet: no app uses it
 ```
 
-### 4. Each consumer: `uses:`, then the names
+### 4. Each consumer: `uses:` and the names
 
-In two deploys. First `uses:` alone, still with the old addresses:
+In one deploy: `uses:`, and the names in place of the old addresses,
+`prod.db.internal` here:
 
 ```yaml
 app: client
@@ -581,7 +582,7 @@ environments:
   prod:
     uses: [db/prod, otel/prod]
     env:
-      DATABASE_HOST: 10.88.0.1           # still the route
+      DATABASE_HOST: prod.db.internal    # was the route's address
 ```
 
 ```sh
@@ -589,10 +590,11 @@ docktrine deploy prod
 docktrine links            # client/prod -> db/prod and otel/prod: allowed
 ```
 
-Then the names, `prod.db.internal` here, in a second deploy. In one
-deploy, the replicas that already use the names take traffic before their
-nodes let them in, which only happens as the deploy ends: on the bed, 8 to
-27 failed requests over up to 20 seconds. In two, none.
+The client's nodes let it in before its new containers start, and its
+replicas still on the old spec keep what they had until the deploy is over.
+The rehearsal measured nothing lost in two deploys (`uses:` alone first,
+then the names), from before Docktrine opened the links that early; that
+order still works if you'd rather keep each step small.
 
 A pending link (the provider hasn't allowed it) deploys with a warning and
 can't connect: `docktrine links approve prod client/prod` in the provider's

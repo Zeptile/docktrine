@@ -15,8 +15,8 @@ import (
 // docs/roadmap/private-network.md). Every container of the consumer gets
 // the names of what it uses as host entries, whether the link is allowed
 // yet or not: the address never changes, so allowing it later needs no
-// redeploy. Who may connect is the agent's firewall, pushed once the
-// deploy is current.
+// redeploy. Who may connect is the agent's firewall, pushed before the
+// containers start (deployingUses) and again once the deploy is current.
 
 // usesHosts are the host entries of what spec uses, name:address, for the
 // providers that have an address.
