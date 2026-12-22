@@ -29,7 +29,8 @@ type fakeAgent struct {
 	// The next key, once rotate made it
 	next string
 	// What status says of the DNS, with DNS in the config
-	dnsError string
+	dnsError     string
+	dnsListening string
 	// The ports report's firewall, and whether the container has D-Bus
 	firewall string
 	dbus     bool
@@ -73,7 +74,7 @@ func (f *fakeAgent) Exec(_ context.Context, stdin []byte, args ...string) ([]byt
 		st := map[string]any{"public_key": f.key, "config_hash": hash,
 			"interface": map[string]any{"name": "wg0", "mode": f.mode, "listen_port": 51820}, "peers": f.peers}
 		if f.applied != nil && f.applied.DNS != nil {
-			st["dns"] = map[string]any{"listening": "", "error": f.dnsError}
+			st["dns"] = map[string]any{"listening": f.dnsListening, "error": f.dnsError}
 		}
 		return json.Marshal(st)
 	case "apply":

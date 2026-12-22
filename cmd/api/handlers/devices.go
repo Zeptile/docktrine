@@ -182,8 +182,8 @@ func (h *Handler) AccessChanged() { h.pushNetwork() }
 
 // pushNetworkNow applies the gateway's config before answering, so a
 // device that connects at once has its peer there: otherwise its first
-// handshake goes unanswered and wireguard-go tries again only after 5 s.
-// Failing that, the loop does it.
+// handshake goes unanswered and wireguard-go tries again only after 5 s,
+// and its first lookup finds no DNS. Failing that, the loop does it.
 func (h *Handler) pushNetworkNow() {
 	if h.network == nil {
 		return
@@ -192,7 +192,12 @@ func (h *Handler) pushNetworkNow() {
 	defer cancel()
 	if err := h.network.Reconcile(ctx); err != nil {
 		h.network.Push()
+		return
 	}
+	// And its DNS answers the device's first lookup
+	ctx, cancel = context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	h.network.DNSReady(ctx)
 }
 
 func (h *Handler) pushNetwork() {

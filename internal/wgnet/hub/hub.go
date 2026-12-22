@@ -169,6 +169,8 @@ type Manager struct {
 	dbus bool
 	// Why the network's DNS isn't answering, as the agent last said
 	dnsError string
+	// Whether the gateway's last config had the network's DNS
+	dnsWanted bool
 	// Who may open which private hostnames, as last rendered, and what
 	// wakes the load balancer when that changes (devices.go)
 	hostsMu      sync.Mutex
@@ -363,10 +365,31 @@ func (m *Manager) reconcile(ctx context.Context, n *wgnet.Network) error {
 		return err
 	}
 	m.dnsError = ""
+	m.dnsWanted = config.DNS != nil
 	if config.DNS != nil && st.DNS != nil {
 		m.dnsError = st.DNS.Error
 	}
 	return m.recordPeers(st, members)
+}
+
+// DNSReady waits, until ctx ends, for the gateway's DNS to listen when
+// its config has it: the agent's daemon starts it within a second of an
+// apply, so a device that looks a name up at once finds it there.
+func (m *Manager) DNSReady(ctx context.Context) {
+	m.mu.Lock()
+	wanted := m.dnsWanted
+	m.mu.Unlock()
+	for wanted {
+		st, err := agentStatusOf(ctx, m.runtime, false)
+		if err == nil && st.DNS != nil && st.DNS.Listening != "" {
+			return
+		}
+		select {
+		case <-ctx.Done():
+			return
+		case <-time.After(200 * time.Millisecond):
+		}
+	}
 }
 
 // recordPeers writes what the gateway saw of each member back to it.
