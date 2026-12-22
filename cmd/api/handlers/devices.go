@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strconv"
@@ -157,7 +158,7 @@ func (h *Handler) AddNetworkDevice(c *fiber.Ctx) error {
 	if d.Temporary {
 		middleware.AuditDetail(c, "temporary", "true")
 	}
-	h.pushNetwork()
+	h.pushNetworkNow()
 	return c.Status(201).JSON(AddedDevice{Device: deviceView(*d, time.Now()), Config: wgnet.NewDeviceConfig(*n, d.Address, gatewayKey)})
 }
 
@@ -178,6 +179,26 @@ func (h *Handler) gatewayKey() (string, error) {
 // AccessChanged is called after a change of users, teams, roles or grants:
 // devices have their owners' access, so the gateway renders its rules again.
 func (h *Handler) AccessChanged() { h.pushNetwork() }
+
+// pushNetworkNow applies the gateway's config before answering, so a
+// device that connects at once has its peer there: otherwise its first
+// handshake goes unanswered and wireguard-go tries again only after 5 s,
+// and its first lookup finds no DNS. Failing that, the loop does it.
+func (h *Handler) pushNetworkNow() {
+	if h.network == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if err := h.network.Reconcile(ctx); err != nil {
+		h.network.Push()
+		return
+	}
+	// And its DNS answers the device's first lookup
+	ctx, cancel = context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	h.network.DNSReady(ctx)
+}
 
 func (h *Handler) pushNetwork() {
 	if h.network != nil {
@@ -250,7 +271,7 @@ func (h *Handler) RenewNetworkDevice(c *fiber.Ctx) error {
 	}
 	middleware.AuditDetail(c, "before", before)
 	middleware.AuditDetail(c, "after", after)
-	h.pushNetwork()
+	h.pushNetworkNow()
 	return c.JSON(deviceView(*renewed, time.Now()))
 }
 

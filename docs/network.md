@@ -281,7 +281,10 @@ It runs WireGuard inside the CLI as a temporary device of yours, with your
 access, and needs only UDP out to the gateway. Ctrl-C removes the device;
 if the CLI is killed, it goes within about 2 minutes. After a sleep it
 comes back as a new device. Clients connect to `127.0.0.1`, not to the
-`.internal` name.
+`.internal` name. The CLI looks that name up with the network's DNS, through
+the tunnel, for each new connection (an answer is kept 30 seconds), so a
+service that comes back at another address is followed; if the DNS doesn't
+answer, it uses the address Docktrine listed.
 
 ## Rotating a node's key
 

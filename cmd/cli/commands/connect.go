@@ -136,7 +136,7 @@ func runConnect(cmd *cobra.Command, args []string) error {
 	defer s.remove()
 
 	for _, f := range forwards {
-		go f.Serve(s.dial, s.report)
+		go f.Serve(s.dialByName(f), s.report)
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 	for _, f := range forwards {
@@ -292,7 +292,18 @@ type connectSession struct {
 	// What was last said, so a state is reported once
 	failing   string
 	lastError time.Time
+	// The network's DNS's answers, by name, for dnsTTL
+	looked map[string]lookedUp
 }
+
+// lookedUp is an answer of the network's DNS.
+type lookedUp struct {
+	addr netip.Addr
+	at   time.Time
+}
+
+// dnsTTL is how long an answer is used: the network's DNS gives 30 s.
+const dnsTTL = 30 * time.Second
 
 // add makes a new temporary device: its key here, the rest from the
 // server, and its tunnel.
@@ -338,6 +349,45 @@ func (s *connectSession) dial(ctx context.Context, network string, to netip.Addr
 	t := s.tunnel
 	s.mu.Unlock()
 	return t.Dial(ctx, network, to)
+}
+
+// dialByName dials f's service by its .internal name, looked up with
+// the network's DNS for each new connection, so a service that comes back
+// at another address is followed. The address the API listed is the
+// fallback: with no DNS (or no answer) it's dialed as it is.
+func (s *connectSession) dialByName(f *connect.Forward) connect.Dialer {
+	host := f.Name[:strings.LastIndex(f.Name, ":")]
+	return func(ctx context.Context, network string, to netip.AddrPort) (net.Conn, error) {
+		if addr, ok := s.lookup(ctx, host); ok {
+			to = netip.AddrPortFrom(addr, to.Port())
+		}
+		return s.dial(ctx, network, to)
+	}
+}
+
+func (s *connectSession) lookup(ctx context.Context, host string) (netip.Addr, bool) {
+	s.mu.Lock()
+	t, hit := s.tunnel, s.looked[host]
+	s.mu.Unlock()
+	if hit.addr.IsValid() && time.Since(hit.at) < dnsTTL {
+		return hit.addr, true
+	}
+	ctx, cancel := context.WithTimeout(ctx, 3*time.Second)
+	defer cancel()
+	addr, err := t.Lookup(ctx, host)
+	if err != nil {
+		if !errors.Is(err, connect.ErrNoDNS) {
+			s.report(fmt.Errorf("looking up %s with the network's DNS: %w; using its listed address", host, err))
+		}
+		return netip.Addr{}, false
+	}
+	s.mu.Lock()
+	if s.looked == nil {
+		s.looked = map[string]lookedUp{}
+	}
+	s.looked[host] = lookedUp{addr, time.Now()}
+	s.mu.Unlock()
+	return addr, true
 }
 
 // report says what went wrong, at most once a second.

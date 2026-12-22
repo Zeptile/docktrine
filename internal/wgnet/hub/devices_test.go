@@ -242,6 +242,24 @@ func TestDeviceAccess(t *testing.T) {
 	}
 	check("blog gone", map[string][2]bool{"laptop": {true, false}, "phone": {true, false}, "tablet": {true, false}})
 
+	// DNSReady waits for the DNS to listen, and returns at once when it does
+	func() {
+		short, cancel := context.WithTimeout(ctx, 300*time.Millisecond)
+		defer cancel()
+		start := time.Now()
+		m.DNSReady(short)
+		if time.Since(start) < 250*time.Millisecond {
+			t.Error("DNSReady returned before the DNS listened")
+		}
+		gw.dnsListening = gw.applied.DNS.Address
+		start = time.Now()
+		m.DNSReady(ctx)
+		if time.Since(start) > 100*time.Millisecond {
+			t.Error("DNSReady waited with the DNS listening")
+		}
+		gw.dnsListening = ""
+	}()
+
 	// The agent can't answer on port 53: a warning, until it can
 	gw.dnsError = "address already in use"
 	for _, want := range []int{1, 0} {

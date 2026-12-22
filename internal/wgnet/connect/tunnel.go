@@ -8,6 +8,7 @@
 package connect
 
 import (
+	"errors"
 	"context"
 	"encoding/base64"
 	"encoding/hex"
@@ -40,6 +41,8 @@ type Tunnel struct {
 	// What the endpoint's name last resolved to
 	endpoint netip.Addr
 	upAt     time.Time
+	// The network's DNS, if the config has it
+	dns bool
 }
 
 // Start brings a device up with config c and its private key: the stack at
@@ -73,7 +76,14 @@ func Start(ctx context.Context, c wgnet.DeviceConfig, privateKey string, resolve
 	if mtu == 0 {
 		mtu = 1420
 	}
-	tunDev, tnet, err := netstack.CreateNetTUN([]netip.Addr{t.address}, nil, mtu)
+	var dns []netip.Addr
+	for _, d := range c.DNS {
+		if a, err := netip.ParseAddr(d); err == nil {
+			dns = append(dns, a)
+		}
+	}
+	t.dns = len(dns) > 0
+	tunDev, tnet, err := netstack.CreateNetTUN([]netip.Addr{t.address}, dns, mtu)
 	if err != nil {
 		return nil, fmt.Errorf("starting the userspace stack: %w", err)
 	}
@@ -201,6 +211,28 @@ func (t *Tunnel) Reresolve(ctx context.Context, resolve Resolver) (bool, error) 
 	}
 	t.endpoint = addr
 	return true, nil
+}
+
+// ErrNoDNS is Lookup's answer for a config made without the network's
+// DNS.
+var ErrNoDNS = errors.New("the device has no DNS")
+
+// Lookup resolves name, a .internal name, with the network's DNS through
+// the tunnel: what a device sees, with its owner's access.
+func (t *Tunnel) Lookup(ctx context.Context, name string) (netip.Addr, error) {
+	if !t.dns {
+		return netip.Addr{}, ErrNoDNS
+	}
+	addrs, err := t.tnet.LookupContextHost(ctx, name)
+	if err != nil {
+		return netip.Addr{}, err
+	}
+	for _, a := range addrs {
+		if ip, err := netip.ParseAddr(a); err == nil && ip.Is4() {
+			return ip, nil
+		}
+	}
+	return netip.Addr{}, fmt.Errorf("%s has no IPv4 address", name)
 }
 
 // Dial opens a connection through the tunnel: network is tcp or udp.
