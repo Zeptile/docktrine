@@ -3,7 +3,7 @@
 // granted or revoked live. Everything here is pure; storing it is
 // internal/database's job.
 //
-// Design: docs/roadmap/private-network.md#in-docktrineyaml.
+// Design: docs/roadmap/private-network.md#both-sides-agree.
 package links
 
 import (

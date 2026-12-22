@@ -308,3 +308,120 @@ core):
   request of text costs up to about 0.4 s of CPU: a few a second fill a
   one-CPU gateway. The body limit Docktrine suggests has to come from the
   CPUs first, memory second.
+
+## Private services
+
+What the [design](../../docs/roadmap/private-network.md) rests on, measured.
+
+Before the build, on 2026-12-21: a gateway and two nodes as
+`docker:dind` (Docker 29.10.2, iptables-nft), WireGuard and the rules set by
+hand, with [`lb/bench/private-network.sh`](private-network.sh).
+Its full run makes 254 checks, of what must pass and what must be refused;
+all hold.
+
+| Question | Result |
+| --- | --- |
+| Two services and a public route on one port, each binding its address | Works, tcp and udp: the most specific listener wins |
+| The same after a reboot, before `wg0` has the addresses | **Fails.** Caddy refuses the whole config (`cannot assign requested address`) and restarts in a loop: public sites are down until the agent is up |
+| The same with the port published by a container on the gateway | **Fails.** Caddy can't bind it, and Docker's DNAT, which matches any local address, sends the service's clients to that container |
+| NAT to a port each, nothing on `wg0` | Works for all of these. After a reboot the sites are up at once, the services when the agent has put its rules back |
+| Bridge rules in `DOCKER-USER`: no firewall, ufw, firewalld | The same rules work on all three, with nothing opened in ufw or firewalld, and survive `ufw reload`, `firewall-cmd --reload` and a restart of dockerd |
+| Docker's nftables backend (opt-in in 29) | There's no `DOCKER-USER`. The same chain works when jumped to from `FORWARD` |
+| Getting around them through published ports | Possible without the third layer (a service's published port open to the gateway alone), from the provider's node and from the gateway; refused with it |
+| Revoking with a connection open | Cut at once, by either side alone |
+| Docker's default pool | Ends at 30 networks |
+| An ingress on 60 networks | 50 ms to join each, and a kept-alive connection through it never broke. Restarted, all 60 apps answer in 6 s; made again with its networks from the start, in 3 s. 23 MiB, 464 iptables rules on the node |
+
+Binding with `net.ipv4.ip_nonlocal_bind=1` also gets the sites through a
+reboot, but it's a setting for the whole host that is itself gone until the
+agent runs, and doesn't help with ports in use.
+
+One-byte round trips on an open connection, all machines on one Apple M1
+Max, so the network between them costs nothing:
+
+| Path | p50 | p99 | New connection, p50 |
+| --- | --- | --- | --- |
+| Container to container, one bridge | 8 µs | 18 µs | 0.16 ms |
+| Service on the same node, straight to the container | 11 µs | 20 µs | 0.09 ms |
+| Service on the same node, through the gateway | 0.43 ms | 2.4 ms | 1.0 ms |
+| Service on another node | 0.48 ms | 2.6 ms | 1.0 ms |
+| A private route today | 0.53 ms | 2.7 ms | 1.0 ms |
+
+The gateway costs about half a millisecond, plus two real network round
+trips (consumer to gateway, gateway to provider).
+
+Later in the build, the same with the agent's rules and a real Docktrine
+(`lb/bench/failover.sh up`), Python's echo server and probe of
+`private-network.py`:
+
+| Path | p50 | p99 | New connection, p50 |
+| --- | --- | --- | --- |
+| Same node, through the gateway (before) | 384 µs | 4.6 ms | 1.06 ms |
+| Same node, straight to the container (after) | 12 µs | 44 to 138 µs | 0.10 to 0.11 ms |
+| Another node, through the gateway | 407 µs | 4.9 ms | 1.05 ms |
+
+### The rules
+
+For `shop-db` at `10.88.255.254:5432` with the gateway port 20001, its
+provider's node `10.88.0.17` publishing 15432, and the consumer `shop` on
+the node `10.88.0.16`. udp is the same. Chain names are the agent's to
+choose; every jump goes first in its parent.
+
+```sh
+# The gateway
+iptables -t nat -A PREROUTING -d 10.88.0.0/16 -j SVC-NAT       # before Docker's
+iptables -t nat -A SVC-NAT -d 10.88.255.254 -p tcp --dport 5432 -j REDIRECT --to-ports 20001
+iptables -A INPUT -p tcp --dport 20000:24999 -j SVC-IN
+iptables -A SVC-IN -i wg0 -s 10.88.0.16 -p tcp --dport 20001 -m conntrack --ctstate DNAT -j ACCEPT
+iptables -A SVC-IN -i <shop's bridge> -p tcp --dport 20001 -m conntrack --ctstate DNAT -j ACCEPT
+iptables -A SVC-IN -j DROP                                     # also from the internet
+iptables -A DOCKER-USER ! -i wg0 -d 10.88.0.17 -p tcp --dport 15432 -j DROP
+
+# The consumer's node
+iptables -A DOCKER-USER ! -i wg0 -d 10.88.0.0/16 -j SVC-FWD
+iptables -A SVC-FWD -i <shop's bridge> -d 10.88.255.254 -p tcp --dport 5432 -j RETURN
+iptables -A SVC-FWD -d 10.88.0.1 -j RETURN                     # private routes
+iptables -A SVC-FWD -j DROP
+
+# The provider's node, in DOCKER-USER and in INPUT (docker-proxy)
+iptables -A DOCKER-USER -p tcp -m conntrack --ctdir ORIGINAL --ctorigdst 10.88.0.17 --ctorigdstport 15432 -j SVC-PUB
+iptables -A SVC-PUB -i wg0 -s 10.88.0.1 -j RETURN
+iptables -A SVC-PUB -j DROP
+
+# Both on one node
+iptables -t nat -A PREROUTING -d 10.88.0.0/16 -j SVC-NAT
+iptables -t nat -A SVC-NAT -i <shop's bridge> -d 10.88.255.254 -p tcp --dport 5432 -j DNAT --to <container>:5432
+iptables -A DOCKER-USER ! -i wg0 -m conntrack --ctdir ORIGINAL --ctorigdst 10.88.255.254 -j SVC-FWD
+iptables -A SVC-FWD -i <shop's bridge> -o <provider's bridge> -p tcp -m conntrack --ctorigdst 10.88.255.254 --ctorigdstport 5432 -j ACCEPT
+```
+
+`REDIRECT`, not `DNAT` to `10.88.0.1`: with that, udp from containers on
+the gateway gets no answer, since the reply leaves from their bridge's
+address. On one node `RETURN` works as well as `ACCEPT` as long as Docker
+publishes the port, which a service's is.
+
+The agent's version is `internal/wgnet/services.go`, and its golden files
+(`gateway-services`, `node-consumer`, `node-provider`) are what
+`private-network.sh agent` and `wg/smoke-test.sh` apply; `node-both`, a
+consumer beside its provider, was tested with Docktrine itself. It
+differs from the above in this:
+
+- The gateway drops the services' ports one by one, not the whole range,
+  which a public route or the host may use too; and in ip6tables as well,
+  since the load balancer listens on both.
+- A port is open only as redirected from its own service's address
+  (`--ctorigdst`), so a connection never carries over to a service that
+  gets the port later.
+- The node's own processes are refused in `OUTPUT`.
+- With no `DOCKER-USER`, the jumps are in `FORWARD` until there is one.
+- Each chain is replaced in one go, so a change never opens a gap or
+  refuses an allowed connection.
+- On one node, the nat chain is the agent's own (`DOCKTRINE-WG-SVC-LOCAL`,
+  `-d 10.88.0.0/16` from `PREROUTING`), and the filter's is jumped to with
+  `--ctstate DNAT --ctorigdst 10.88.0.0/16`, `RETURN`s Docker's own DNAT
+  to the node's address, and `RETURN`s the allowed bridges without `-o`:
+  only the agent's DNAT sends a service's address anywhere. It is there
+  on every node with services, so a revoked link's last DROP still cuts.
+
+A revoked connection gets no more through from the consumer. What the
+service had already sent, up to a window of it, can still arrive.
