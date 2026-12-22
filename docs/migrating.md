@@ -21,6 +21,7 @@ after step 1 and stay there.
 | Nodes behind NAT or SSH tunnels | Then [step 4](#4-move-nodes-to-the-private-network) |
 | Databases or other ports published on nodes | Then [step 5](#5-move-published-ports-to-the-gateway) |
 | An app that should survive losing a node | Then [step 6](#6-run-an-app-on-several-nodes) |
+| Apps that reach each other through private routes (`10.88.0.1:5432`) | [Moving off private routes](#moving-off-private-routes) |
 
 The order matters: replicas need the load balancer and the network, and apps'
 TCP and UDP routes on other nodes need the network.
@@ -490,6 +491,147 @@ Then put `replicas: 2` in `docktrine.yaml`, or the next deploy goes back to
 one.
 
 **Way back:** `docktrine scale <env> 1 --app <app>`.
+
+## Moving off private routes
+
+A [private route](routes.md#private-routes) (`options: { private: true }`)
+lets every node in, and its clients use the gateway's address,
+`10.88.0.1:5432`. [Private services](manifest.md#private-services) open only
+to the apps that declare them, by name (`prod.db.internal:5432`), and
+isolation (`docktrine nodes isolation`, in [the CLI](cli.md)) then closes
+what apps on one node could reach of each other. Private routes keep
+working until you drop them, so this can be done one app at a time.
+
+The order below was rehearsed with requests running: a gateway and three
+nodes upgraded from v0.4.5, Postgres on one node and an OpenTelemetry
+collector on another, each on an old private route, and a client with a
+replica on two nodes, one of them Postgres's. From outside, 40 requests a
+second to the client, each one a round trip to Postgres and an OTLP export.
+
+| Step | What restarts | Measured |
+| --- | --- | --- |
+| 1. Upgrade the gateway | the load balancer | 0.5 s refused (21 requests) |
+| 2. Each node's agent | the agent only | nothing lost |
+| 3. `private:` on each provider | the provider, stopped first | Postgres 1.1 s (48 requests), the collector 0.2 s (12) |
+| 4. `uses:` on each consumer, then the names | its replicas, one at a time | nothing lost |
+| 5. Drop the providers' routes | the provider, stopped first | Postgres 1.2 s, the collector 0.3 s |
+| 6. Isolation on, node by node | nothing | nothing lost, 0.2 s a node |
+
+A provider with one replica is down for a second or so each time its
+`docktrine.yaml` changes, since its new container takes the old one's port on
+the node. Its clients see what they'd see on any deploy of it. Their
+connection pools are cut too.
+
+### 1. Upgrade the gateway
+
+[Step 1](#1-upgrade), as for any release.
+
+### 2. Upgrade each node's agent
+
+Upgrading the gateway doesn't upgrade `docktrine-wg` on the nodes. An older
+agent refuses the new rules, and the first deploy with `private:` fails
+with `docktrine-wg apply: config: json: unknown field "…"`. On each node,
+with the gateway's version:
+
+```sh
+V=v0.5.0    # docktrine version on the gateway
+docker pull ghcr.io/zeptile/docktrine-wg:$V
+docker rm -f docktrine-wg && docker run -d --name docktrine-wg --network host \
+  --cap-add NET_ADMIN --restart unless-stopped --label docktrine.role=wg \
+  --log-opt max-size=10m --log-opt max-file=3 \
+  -v docktrine-wg-data:/var/lib/docktrine-wg ghcr.io/zeptile/docktrine-wg:$V
+```
+
+Add `--device /dev/net/tun` if the node has no kernel WireGuard. The key is
+in the volume, so the node stays the same member, and the tunnel and the
+apps' traffic carried on through it on the bed.
+
+**Check:** `docker logs docktrine-wg 2>&1 | grep docktrine-wg | tail -1`
+names the new version, and `docktrine network status` shows the node up.
+
+### 3. Each provider: `private:` beside its route
+
+Keep the `routes:` entry, which its clients still use, and add the port to
+`private:` with the apps allowed in:
+
+```yaml
+app: db
+environments:
+  prod:
+    routes:
+      - port: 5432
+        options: { private: true }      # until step 5
+    private:
+      - port: 5432
+        allow: [client/prod, client/preview]
+```
+
+```sh
+docktrine deploy prod
+docktrine links prod      # nothing yet: no app uses it
+```
+
+### 4. Each consumer: `uses:`, then the names
+
+In two deploys. First `uses:` alone, still with the old addresses:
+
+```yaml
+app: client
+environments:
+  prod:
+    uses: [db/prod, otel/prod]
+    env:
+      DATABASE_HOST: 10.88.0.1           # still the route
+```
+
+```sh
+docktrine deploy prod
+docktrine links            # client/prod -> db/prod and otel/prod: allowed
+```
+
+Then the names, `prod.db.internal` here, in a second deploy. In one
+deploy, the replicas that already use the names take traffic before their
+nodes let them in, which only happens as the deploy ends: on the bed, 8 to
+27 failed requests over up to 20 seconds. In two, none.
+
+A pending link (the provider hasn't allowed it) deploys with a warning and
+can't connect: `docktrine links approve prod client/prod` in the provider's
+repository, or add it to `allow:`.
+
+### 5. Each provider: drop the route
+
+Remove the `routes:` entry and deploy. It can wait for the provider's next
+deploy, once nothing uses the route: `docktrine nodes isolation <node>`
+lists who still talks through it. Then take its port out of
+`docktrine routes app-ports` if nothing else needs it.
+
+### 6. Isolation, node by node
+
+```sh
+docktrine nodes isolation <node>           # who talks outside declared links
+docktrine nodes isolation <node> on
+```
+
+The report samples for 10 seconds (`--seconds`, up to 60): run it while the
+apps work, since an idle pooled connection sends nothing. Deploy again what it
+lists under "Deploy again before turning isolation on": environments
+deployed before the upgrade have no network of their own. Each node took 0.2 s, with no restart and
+no failed request.
+
+### Way back
+
+- **A consumer:** `docktrine rollback` to a deployment from before `uses:`
+  takes it back to `10.88.0.1`, which works only while the provider still
+  has its route and the consumer's nodes aren't isolated. Otherwise every
+  request that needs the provider fails: on the bed, 78 seconds until it was
+  deployed forward again. In that order: `docktrine nodes isolation <node>
+  off` for its nodes, the route back on the provider, then the consumer.
+  Done that way, nothing failed.
+- **Isolation:** `docktrine nodes isolation <node> off`. Containers come
+  back on the shared network with a new address there, with no restart
+  and no failed request.
+- **A provider:** remove `private:` and deploy. Consumers that still list it
+  get a pending link.
 
 ## Going back to an older release
 
