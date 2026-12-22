@@ -8,7 +8,7 @@
   import { navFor, grouped, GROUPS, type NavItem } from "$lib/nav";
   import Logo from "./ui/Logo.svelte";
   import Telegraph from "./Telegraph.svelte";
-  import { Sun, Moon, Monitor, LogOut, Search, BookOpen, Menu, X, CircleUser } from "lucide-svelte";
+  import { Sun, Moon, Monitor, LogOut, Search, BookOpen, Menu, X, CircleUser, Laptop } from "lucide-svelte";
 
   let { active, ongoto }: { active: string; ongoto: () => void } = $props();
 
@@ -216,6 +216,9 @@
                 <a href="#/account" role="menuitem" tabindex="-1" aria-current={active === "account" ? "page" : undefined} class={entry} onclick={closeAccount}>
                   <CircleUser class="w-4 h-4 text-muted-foreground" /> Account
                 </a>
+                <a href="#/devices" role="menuitem" tabindex="-1" aria-current={active === "devices" ? "page" : undefined} class={entry} onclick={closeAccount}>
+                  <Laptop class="w-4 h-4 text-muted-foreground" /> My devices
+                </a>
                 <div class="my-1.5 -mx-1.5 px-3 py-2.5 border-y">
                   {@render themePicker(true)}
                 </div>
@@ -297,6 +300,15 @@
             class="h-10 px-2.5 flex items-center gap-2 rounded-md text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
           >
             <BookOpen class="w-4 h-4" /> Docs
+          </a>
+          <a
+            href="#/devices"
+            aria-current={active === "devices" ? "page" : undefined}
+            onclick={() => (menuOpen = false)}
+            aria-label="My devices"
+            class="h-10 px-2.5 flex items-center gap-2 rounded-md text-sm text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            <Laptop class="w-4 h-4" />
           </a>
           <button class="h-10 px-2.5 flex items-center gap-2 rounded-md text-sm whitespace-nowrap text-muted-foreground hover:bg-muted hover:text-foreground" onclick={signOut}>
             <LogOut class="w-4 h-4" /> Sign out
