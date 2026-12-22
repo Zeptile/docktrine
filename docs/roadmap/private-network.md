@@ -99,8 +99,9 @@ names, and everything else passed on to the gateway's resolver.
 
 For a machine without WireGuard or root, the CLI runs WireGuard itself
 (wireguard-go with netstack) as a temporary device with a 2-minute lease it
-renews, and forwards services to local ports. A killed CLI leaves nothing
-behind after at most 2.5 minutes.
+renews, and forwards services to local ports, looking each name up with
+the network's DNS through the tunnel. A killed CLI leaves nothing behind
+after at most 2.5 minutes.
 
 ### Private hostnames
 
@@ -115,22 +116,14 @@ record optional.
 ### Nodes' agents follow the gateway
 
 Every push of a node's config first brings its `docktrine-wg` to the
-gateway's image; the key and `wg0` outlive the container. Not on a node
-running wireguard-go, whose tunnel goes with the container and is the way
-to its Docker: that one, and one that can't pull, are upgraded by hand.
+gateway's image; the key and `wg0` outlive the container. On a node running
+wireguard-go, `wg0` goes with the container and with it the way to the
+node's Docker, so the node's Docker swaps it alone (the new agent starts,
+the old one is killed) and the tunnel is back within seconds.
 
 ## Future improvements
 
-- `docktrine connect` uses addresses, not the network's DNS, and its first
-  handshake takes about 5 s (the gateway gets the peer just after
-  wireguard-go's first try).
-- MCP tools for devices and for `GET /network/services`.
-- Upgrading a wireguard-go node's agent from Docktrine, through a one-off
-  container on the node that swaps it.
-- UDP through `connect` against a real service, and the isolation report
-  before a move, on the bed (both only tested in part).
-- The Network page's members table as cards on phones, like the devices.
-- Not in this milestone: Docktrine's UI or nodes' SSH on the network only,
-  machines behind a node, a device's internet traffic through the gateway,
-  rules by method or path, more than one gateway, and connection strings
-  ([managed databases](managed-databases.md)).
+Not in this milestone: Docktrine's UI or nodes' SSH on the network only,
+machines behind a node, a device's internet traffic through the gateway,
+rules by method or path, more than one gateway, and connection strings
+([managed databases](managed-databases.md)).
