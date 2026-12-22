@@ -240,6 +240,10 @@ func main() {
 	// The same agent opens tcp and udp routes' ports on the gateway; it
 	// runs for them alone when the network is off
 	lbGateway.SetFirewall(wgHub)
+	// Private hostnames: the load balancer's matcher lets in the devices
+	// the hub says may connect, and follows within seconds of a change
+	lbGateway.SetPrivateAccess(wgHub.PrivateHostAccess)
+	wgHub.SetOnHostAccess(func() { lbGateway.Push(gateway.CauseReconcile) })
 	go lbGateway.Run(context.Background())
 	go lbGateway.RunTraffic(context.Background())
 	// Virtual patch sets published between releases

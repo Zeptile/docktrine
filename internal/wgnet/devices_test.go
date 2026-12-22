@@ -172,3 +172,71 @@ func TestGatewayDNS(t *testing.T) {
 		t.Error("ServeDNS changed a config without devices")
 	}
 }
+
+// Devices that may open a private hostname reach the gateway's web ports
+// (80, 443 and 443/udp) on its own address, above their DROP in raw; the
+// names answer with the gateway's address. The golden file is what the
+// test bed applies.
+func TestGatewayHostnames(t *testing.T) {
+	members := append(testMembers(),
+		Member{ID: 7, Kind: KindDevice, Address: "10.88.255.200", PublicKey: "BBECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", Intermittent: true, Status: StatusUp},
+		Member{ID: 8, Kind: KindDevice, Address: "10.88.255.201", PublicKey: "CCECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", Intermittent: true, Status: StatusUp})
+	c, err := Render(testNetwork(), members, member(t, members, 1), NodeAccess{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ServeToNodes(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	// 10.88.255.199 isn't a peer: skipped
+	if err := c.ServeHostnames([]string{"10.88.255.200", "10.88.255.199", "10.88.255.200"}); err != nil {
+		t.Fatal(err)
+	}
+	gw := strings.Split(c.Interface.Address, "/")[0]
+	if err := c.ServeDNS([]DNSName{{Name: "admin.example.com", Address: gw, Devices: []string{"10.88.255.200"}}}); err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "gateway-hostnames", c)
+	var raw []string
+	for _, ch := range c.Firewall {
+		if ch.Name == ChainDevices {
+			for _, r := range ch.Rules {
+				raw = append(raw, strings.Join(r, " "))
+			}
+		}
+	}
+	want := []string{
+		"-s 10.88.255.200/32 -d " + gw + "/32 -p tcp --dport 53 -j RETURN",
+		"-s 10.88.255.200/32 -d " + gw + "/32 -p udp --dport 53 -j RETURN",
+		"-s 10.88.255.201/32 -d " + gw + "/32 -p tcp --dport 53 -j RETURN",
+		"-s 10.88.255.201/32 -d " + gw + "/32 -p udp --dport 53 -j RETURN",
+		"-s 10.88.255.200/32 -d " + gw + "/32 -p tcp --dport 443 -j RETURN",
+		"-s 10.88.255.200/32 -d " + gw + "/32 -p tcp --dport 80 -j RETURN",
+		"-s 10.88.255.200/32 -d " + gw + "/32 -p udp --dport 443 -j RETURN",
+		"-s 10.88.255.200/32 -j DROP",
+		"-s 10.88.255.201/32 -j DROP",
+	}
+	if strings.Join(raw, "\n") != strings.Join(want, "\n") {
+		t.Errorf("raw:\n%s\nwant:\n%s", strings.Join(raw, "\n"), strings.Join(want, "\n"))
+	}
+	if len(c.DNS.Names) != 1 || c.DNS.Names[0].Address != gw {
+		t.Errorf("names: %+v", c.DNS.Names)
+	}
+
+	// Nobody: the config renders as before
+	plain, err := Render(testNetwork(), members, member(t, members, 1), NodeAccess{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plain.ServeToNodes(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := plain.JSON()
+	if err := plain.ServeHostnames(nil); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := plain.JSON()
+	if string(before) != string(after) {
+		t.Error("ServeHostnames(nil) changed the config")
+	}
+}

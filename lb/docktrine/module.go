@@ -137,6 +137,9 @@ func weight(b Backend) int {
 //	DELETE /docktrine/upstreams/<route>  drops it
 //	GET    /docktrine/state              health and traffic of every route (State)
 //	GET    /docktrine/waf/events         the firewall's latest events (EventPage)
+//	GET    /docktrine/private            every private route's devices (private.go)
+//	PUT    /docktrine/private/<route>    sets them (a PrivateList)
+//	DELETE /docktrine/private/<route>    drops them
 type Admin struct {
 	// The running config's metrics, and when it was loaded
 	registry *prometheus.Registry
@@ -156,6 +159,7 @@ func (Admin) CaddyModule() caddy.ModuleInfo {
 func (a *Admin) Provision(ctx caddy.Context) error {
 	a.registry, a.loadedAt = ctx.GetMetricsRegistry(), time.Now()
 	start()
+	startPrivate()
 	return nil
 }
 
@@ -167,6 +171,8 @@ func (a *Admin) Routes() []caddy.AdminRoute {
 		{Pattern: "/docktrine/state", Handler: caddy.AdminHandlerFunc(a.state)},
 		{Pattern: "/docktrine/waf/events", Handler: caddy.AdminHandlerFunc(a.wafEvents)},
 		{Pattern: "/docktrine/waf/patch-test", Handler: caddy.AdminHandlerFunc(a.patchTest)},
+		{Pattern: "/docktrine/private", Handler: caddy.AdminHandlerFunc(a.privateList)},
+		{Pattern: "/docktrine/private/", Handler: caddy.AdminHandlerFunc(a.privateRoute)},
 	}
 }
 

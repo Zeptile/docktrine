@@ -272,3 +272,20 @@ func TestShortError(t *testing.T) {
 func mustAddr(s string) netip.Addr {
 	return netip.MustParseAddr(s)
 }
+
+// A private hostname whose certificate comes over DNS-01 needs no public
+// address record; one that has a record is checked as any other.
+func TestNoRecordNeeded(t *testing.T) {
+	c, _ := newChecker(map[string][]string{"old.example.com": {"198.51.100.7"}})
+	c.PublicIP = "203.0.113.10"
+	c.NoRecord = func(host string) bool { return host == "admin.example.com" || host == "old.example.com" }
+	if r := one(t, c, "admin.example.com"); r.Status != StatusOK || !strings.Contains(r.Title, "Private") {
+		t.Errorf("private, no record: %+v", r)
+	}
+	if r := one(t, c, "new.example.com"); r.Status != StatusMissing {
+		t.Errorf("public, no record: %+v", r)
+	}
+	if r := one(t, c, "old.example.com"); r.Status != StatusMismatch {
+		t.Errorf("private with a record elsewhere: %+v", r)
+	}
+}

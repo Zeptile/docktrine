@@ -10945,7 +10945,7 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "private": {
-                    "description": "Listens only on the WireGuard network: the gateway's port isn't\nopened to the internet, and only members of the network (nodes'\ncontainers, at the gateway's private address) can connect, within\nAllowIPs if it's set. Needs the network on; a private route isn't\nloaded while it's off.",
+                    "description": "Listens only on the WireGuard network: the gateway's port isn't\nopened to the internet, and only members of the network (nodes'\ncontainers, at the gateway's private address) can connect, within\nAllowIPs if it's set. Needs the network on; a private route isn't\nloaded while it's off.\nOn an environment's generated http route: private hostnames, served\nonly to the devices that may connect to it (privatehosts.go).",
                     "type": "boolean"
                 },
                 "proxy_protocol": {
@@ -11647,6 +11647,10 @@ const docTemplate = `{
                 "max_requests": {
                     "description": "Most requests in flight to each replica; 0 is no limit",
                     "type": "integer"
+                },
+                "private": {
+                    "description": "Private hostnames: answered only to the devices on the WireGuard\nnetwork whose owner may connect to the environment; to everyone\nelse they look unknown",
+                    "type": "boolean"
                 },
                 "retries": {
                     "$ref": "#/definitions/manifest.Retries"

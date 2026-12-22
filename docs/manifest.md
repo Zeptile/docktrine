@@ -49,7 +49,7 @@ environments:
 | `hostnames` | Public hostnames. Requires `port`, or `expose` for compose apps. |
 | `port` | The port the app listens on inside the container. |
 | `publish` | Ports to open on the node, as `[address:]hostPort:containerPort[/udp]`, to reach the app without a hostname. See [Publishing ports](#publishing-ports). Not available for previews. |
-| `http` | Options of the hostnames' route on Docktrine's load balancer: `max_body`, `headers`, `allow`/`deny`, the [`firewall`](#the-firewall), and with replicas `balance`, `sticky`, `retries`, `max_requests`. See [HTTP options](#http-options). |
+| `http` | Options of the hostnames' route on Docktrine's load balancer: `max_body`, `headers`, `allow`/`deny`, the [`firewall`](#the-firewall), [`private`](#private-hostnames), and with replicas `balance`, `sticky`, `retries`, `max_requests`. See [HTTP options](#http-options). |
 | `routes` | TCP and UDP ports on the gateway that reach the app through the load balancer. See [TCP and UDP routes](#tcp-and-udp-routes). Not available for previews. |
 | `private` | Ports other apps reach on the WireGuard network, at `<environment>.<app>.internal`, and who may: `allow`. See [Private services](#private-services). Not available for previews. |
 | `uses` | The private services the app connects to, as `app/environment`. See [Private services](#private-services). Previews inherit it. |
@@ -91,6 +91,33 @@ hostnames:
 
 There are no path rules: the node's ingress routes by hostname only.
 `balance`, `sticky`, `retries` and `max_requests` are for [replicas](#replicas).
+
+### Private hostnames
+
+`private: true` keeps the hostnames off the internet: only devices on the
+WireGuard network whose owner may connect to the environment (the
+**Connect** permission, which deployers and admins have) get the app.
+
+```yaml
+    hostnames: [admin.example.com]
+    http:
+      private: true
+```
+
+- To everyone else the hostname looks unknown, over HTTP/1.1, 2 and 3:
+  the same "No app here" page (or closed connection) as a name with no
+  route. The name and its certificate stay public.
+- Devices find it through the network's DNS, which answers it with the
+  gateway's address on the network. Wildcard hostnames aren't in that DNS.
+- Access follows roles, teams and devices within seconds, with no config
+  load. The firewall and the other `http:` options still apply.
+- Certificates come over HTTP-01, which needs the public record pointing
+  at the gateway. With a DNS provider set on the load balancer
+  (Cloudflare), they come over DNS-01 and the hostname needs no public
+  record; the DNS check says so.
+- Needs the WireGuard network on and every hostname on the load balancer:
+  a hostname still behind NPM is refused, since NPM would serve it to
+  everyone.
 
 ## The firewall
 

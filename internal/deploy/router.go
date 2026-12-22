@@ -165,6 +165,9 @@ func (n *npmRouter) Routes(ctx context.Context, r routing) (RouteChange, error) 
 	if err != nil {
 		return nil, err
 	}
+	if err := privateOnNPM(r.spec, moved); err != nil {
+		return nil, err
+	}
 	// tcp and udp routes only exist on the load balancer, side by side too
 	l4, err := n.d.hasL4Routes(r.env)
 	if err != nil {
@@ -177,6 +180,25 @@ func (n *npmRouter) Routes(ctx context.Context, r routing) (RouteChange, error) 
 		}
 	}
 	return c, nil
+}
+
+// privateOnNPM refuses private hostnames that would go through NPM: it
+// can't tell devices from the internet, so they'd be public.
+func privateOnNPM(spec *manifest.Spec, moved []string) error {
+	if spec == nil || spec.HTTP == nil || !spec.HTTP.Private {
+		return nil
+	}
+	var behind []string
+	for _, h := range spec.Hostnames {
+		if !slices.Contains(moved, strings.ToLower(strings.TrimSpace(h))) {
+			behind = append(behind, h)
+		}
+	}
+	if len(behind) == 0 {
+		return nil
+	}
+	return fmt.Errorf("http.private: %s still behind NPM, which would serve it to everyone: "+
+		"move them to the load balancer first (docktrine routes move <hostname> lb)", strings.Join(behind, ", "))
 }
 
 // hasL4Routes says whether an environment has tcp or udp routes.
@@ -290,6 +312,9 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 		}
 		if err := l.d.denyList().CheckBackends(ctx, *route); err != nil {
 			return nil, fmt.Errorf("the nodes' ingress: %w", err)
+		}
+		if err := l.d.checkPrivate(*route); err != nil {
+			return nil, fmt.Errorf("http.private: %w", err)
 		}
 		routes = []lb.Route{*route}
 	}

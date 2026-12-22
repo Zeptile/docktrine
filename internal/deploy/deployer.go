@@ -97,7 +97,31 @@ type Deployer struct {
 }
 
 func New(db *database.DB, box *secrets.Box, cfg Config) *Deployer {
-	return &Deployer{db: db, box: box, cfg: cfg, updates: newUpdateState(), ops: map[string]string{}}
+	d := &Deployer{db: db, box: box, cfg: cfg, updates: newUpdateState(), ops: map[string]string{}}
+	if cfg.DNS != nil && cfg.DNS.NoRecord == nil {
+		d.cfg.DNS.NoRecord = d.privateWithoutRecord
+	}
+	return d
+}
+
+// privateWithoutRecord says whether host is a private hostname (http: {
+// private: true }) whose certificate comes over DNS-01: it needs no
+// public address record (dnscheck.Checker.NoRecord).
+func (d *Deployer) privateWithoutRecord(host string) bool {
+	s, err := d.db.GetLBSettings()
+	if err != nil || s.DNSProvider == "" {
+		return false
+	}
+	routes, err := d.db.ListLBRoutes()
+	if err != nil {
+		return false
+	}
+	for _, r := range routes {
+		if r.Enabled && r.IsPrivateHTTP() && slices.Contains(r.Hostnames, host) {
+			return true
+		}
+	}
+	return false
 }
 
 // DNS checks hostnames against the gateway; nil if it isn't set up.
