@@ -55,11 +55,13 @@ func TestCheckDeviceName(t *testing.T) {
 func TestDeviceConfigFile(t *testing.T) {
 	n := testNetwork()
 	n.Endpoint = "wg.example.com"
-	got := NewDeviceConfig(n, "10.88.255.254", gatewayKey).File(docktrineKey)
+	d := NewDeviceConfig(n, "10.88.255.254", gatewayKey)
+	got := d.File(docktrineKey)
 	want := `[Interface]
 PrivateKey = ` + docktrineKey + `
 Address = 10.88.255.254/32
 MTU = 1420
+DNS = 10.88.0.1
 
 [Peer]
 PublicKey = ` + gatewayKey + `
@@ -69,6 +71,11 @@ PersistentKeepalive = 25
 `
 	if got != want {
 		t.Errorf("got\n%s\nwant\n%s", got, want)
+	}
+	// --no-dns
+	d.DNS = nil
+	if got := d.File(docktrineKey); got != strings.Replace(want, "DNS = 10.88.0.1\n", "", 1) {
+		t.Errorf("without DNS:\n%s", got)
 	}
 }
 
@@ -113,5 +120,55 @@ func TestGatewayDevicesServices(t *testing.T) {
 		if strings.Join(raw[i], " ") != strings.Join(want[i], " ") {
 			t.Errorf("raw rule %d: %v, want %v", i, raw[i], want[i])
 		}
+	}
+}
+
+// Each device may ask the gateway's address on port 53, above its DROP in
+// raw and first in the filter's input; a name is kept for the devices that
+// may see it, among the peers. The golden file is what the test bed
+// applies.
+func TestGatewayDNS(t *testing.T) {
+	members := append(testMembers(),
+		Member{ID: 7, Kind: KindDevice, Address: "10.88.255.200", PublicKey: "BBECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", Intermittent: true, Status: StatusUp},
+		Member{ID: 8, Kind: KindDevice, Address: "10.88.255.201", PublicKey: "CCECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=", Intermittent: true, Status: StatusUp})
+	c, err := Render(testNetwork(), members, member(t, members, 1), NodeAccess{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := c.ServeToNodes(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	err = c.ServeDNS([]DNSName{
+		{Name: ServiceName("shop-db", "prod"), Address: "10.88.255.254", Devices: []string{"10.88.255.200", "10.88.255.200"}},
+		// Nobody among the peers: left out
+		{Name: ServiceName("ghost", "prod"), Address: "10.88.255.250", Devices: []string{"10.88.255.199"}},
+		{Name: "Prod.Notes.internal", Address: "10.88.255.252", Devices: []string{"10.88.255.201", "10.88.255.200"}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "gateway-dns", c)
+	if err := CheckDNS(c.DNS); err != nil {
+		t.Error(err)
+	}
+	if len(c.DNS.Names) != 2 || c.DNS.Names[0].Name != "prod.notes.internal" || strings.Join(c.DNS.Names[0].Devices, ",") != "10.88.255.200,10.88.255.201" {
+		t.Errorf("names: %+v", c.DNS.Names)
+	}
+
+	// No devices: no DNS, and the config renders as before
+	plain, err := Render(testNetwork(), testMembers(), member(t, testMembers(), 1), NodeAccess{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := plain.ServeToNodes(nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	before, _ := plain.JSON()
+	if err := plain.ServeDNS([]DNSName{{Name: "prod.shop-db.internal", Address: "10.88.255.254", Devices: []string{"10.88.255.200"}}}); err != nil {
+		t.Fatal(err)
+	}
+	after, _ := plain.JSON()
+	if plain.DNS != nil || string(before) != string(after) {
+		t.Error("ServeDNS changed a config without devices")
 	}
 }

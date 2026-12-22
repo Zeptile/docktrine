@@ -133,9 +133,12 @@ func ParseConfig(b []byte) (*wgnet.Config, error) {
 	if err := wgnet.CheckPorts(c.Ports); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	if err := wgnet.CheckDNS(c.DNS); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
 	if !c.HasInterface() {
 		// The gateway's ports alone, with the network off
-		if c.Interface != (wgnet.InterfaceConfig{}) || len(c.Peers) > 0 || len(c.Firewall) > 0 || len(c.Sysctls) > 0 {
+		if c.Interface != (wgnet.InterfaceConfig{}) || len(c.Peers) > 0 || len(c.Firewall) > 0 || len(c.Sysctls) > 0 || c.DNS != nil {
 			return nil, fmt.Errorf("config: no interface name, so only ports can be set")
 		}
 	} else if len(c.Interface.Name) > 15 || strings.ContainsAny(c.Interface.Name, "/ \t") {
@@ -252,7 +255,7 @@ func (a *Agent) Apply(c *wgnet.Config) (*ApplyResult, error) {
 		return res, err
 	}
 	a.local, a.localKnown = local, true
-	a.applyPorts(c.Ports, res)
+	a.applyPorts(c.Ports, c.DNS != nil, res)
 	return res, a.save(c, res)
 }
 
@@ -277,15 +280,15 @@ func (a *Agent) applyWithoutInterface(c *wgnet.Config, res *ApplyResult) error {
 	if err != nil {
 		return err
 	}
-	a.applyPorts(c.Ports, res)
+	a.applyPorts(c.Ports, false, res)
 	return nil
 }
 
 // applyPorts opens the config's ports. A port that can't be opened is a
 // warning, not a failed apply: the tunnel doesn't depend on it, and
 // `ports` reports it.
-func (a *Agent) applyPorts(ports []wgnet.Port, res *ApplyResult) {
-	changed, err := a.syncPorts(ports)
+func (a *Agent) applyPorts(ports []wgnet.Port, dns bool, res *ApplyResult) {
+	changed, err := a.syncPorts(ports, dns)
 	res.Changed = append(res.Changed, changed...)
 	if err != nil {
 		res.Warnings = append(res.Warnings, "ports: "+err.Error())
@@ -689,7 +692,7 @@ func (a *Agent) Down(name string) ([]string, error) {
 	}
 	// The load balancer's ports too: Docktrine downs the agent once neither
 	// the network nor a tcp or udp route needs it
-	ports, err := a.syncPorts(nil)
+	ports, err := a.syncPorts(nil, false)
 	removed = append(removed, ports...)
 	if err != nil {
 		return removed, err
@@ -741,6 +744,8 @@ type Status struct {
 	Peers []PeerStatus `json:"peers"`
 	// The next key while a rotation is under way (see rotate.go)
 	PendingPublicKey string `json:"pending_public_key,omitempty"`
+	// The network's DNS (dns.go), when the config has it
+	DNS *wgnet.DNSStatus `json:"dns,omitempty"`
 }
 
 type PeerStatus struct {
@@ -775,6 +780,7 @@ func (a *Agent) GetStatus() (*Status, error) {
 		if st.ConfigHash, err = c.Hash(); err != nil {
 			return nil, err
 		}
+		st.DNS = a.dnsStatus(c)
 	}
 	switch a.linkKind(st.Interface.Name) {
 	case "":

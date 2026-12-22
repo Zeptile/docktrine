@@ -58,6 +58,8 @@ type Config struct {
 	// A node only: services with a replica on it, which the agent sends
 	// its consumers there to straight (LocalNAT)
 	Local []LocalService `json:"local,omitempty"`
+	// The gateway only, with devices: the network's DNS (ServeDNS)
+	DNS *DNS `json:"dns,omitempty"`
 }
 
 // HasInterface reports whether the config makes a WireGuard interface.

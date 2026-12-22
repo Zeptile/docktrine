@@ -21,6 +21,7 @@ var deviceFlags struct {
 	force bool
 	all   bool
 	yes   bool
+	noDNS bool
 }
 
 var devicesCmd = &cobra.Command{
@@ -41,7 +42,9 @@ removes their devices.
   docktrine network devices remove laptop
 
 Import the file into the WireGuard app, or run "sudo wg-quick up ./laptop.conf".
-Only the network's range goes through the tunnel. A device opens the private
+Only the network's range goes through the tunnel, and the device's DNS
+lookups: the gateway answers <environment>.<app>.internal for the services
+the device may open and passes other names on (--no-dns leaves that out). A device opens the private
 services of the environments its owner has the Connect permission
 (apps.connect) on, as that access changes; a suspended user's devices are
 cut off until they're reinstated.`,
@@ -54,6 +57,7 @@ func init() {
 		RunE: addDevice}
 	add.Flags().StringVarP(&deviceFlags.out, "out", "o", "", `Where to write the config (default ./<name>.conf; "-" prints it)`)
 	add.Flags().BoolVar(&deviceFlags.force, "force", false, "Overwrite the file if it exists")
+	add.Flags().BoolVar(&deviceFlags.noDNS, "no-dns", false, "Leave the network's DNS out of the config: reach services by address")
 
 	list := &cobra.Command{Use: "list", Short: "List your devices", Args: cobra.NoArgs,
 		RunE: func(cmd *cobra.Command, args []string) error { return listDevices() }}
@@ -113,6 +117,9 @@ func addDevice(cmd *cobra.Command, args []string) error {
 	}
 	if err := apiJSON("POST", "/network/devices", map[string]string{"name": name, "public_key": public}, &res); err != nil {
 		return err
+	}
+	if deviceFlags.noDNS {
+		res.Config.DNS = nil
 	}
 	file := res.Config.File(private)
 	if out == "-" {

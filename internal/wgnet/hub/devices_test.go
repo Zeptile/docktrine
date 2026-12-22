@@ -187,6 +187,10 @@ func TestDeviceAccess(t *testing.T) {
 			if got != want[d.Name] {
 				t.Errorf("%s: %s may open shop, blog: %v, want %v", when, d.Name, got, want[d.Name])
 			}
+			// The network's DNS gives it the names of those, and no other
+			if names := [2]bool{seesName(gw.applied, d, "prod.shop.internal", shop), seesName(gw.applied, d, "prod.blog.internal", blog)}; names != got {
+				t.Errorf("%s: %s sees shop's, blog's names: %v, may open %v", when, d.Name, names, got)
+			}
 			// Its DROP comes after whatever it may open
 			rules := chainRules(gw.applied, wgnet.ChainDevices)
 			drop := slices.IndexFunc(rules, func(r []string) bool { return strings.Join(r, " ") == "-s "+d.Address+"/32 -j DROP" })
@@ -237,6 +241,44 @@ func TestDeviceAccess(t *testing.T) {
 		t.Fatal(err)
 	}
 	check("blog gone", map[string][2]bool{"laptop": {true, false}, "phone": {true, false}, "tablet": {true, false}})
+
+	// The agent can't answer on port 53: a warning, until it can
+	gw.dnsError = "address already in use"
+	for _, want := range []int{1, 0} {
+		if err := m.Reconcile(ctx); err != nil {
+			t.Fatal(err)
+		}
+		if err := m.networkAlerts(nil, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+		alerts, _ := db.ListAlerts(false, 10)
+		n := 0
+		for _, a := range alerts {
+			if a.Kind == AlertDNS {
+				n++
+				if a.Severity != database.AlertWarning || !strings.Contains(a.Message, "address already in use") {
+					t.Errorf("DNS alert: %+v", a)
+				}
+			}
+		}
+		if n != want {
+			t.Errorf("DNS alerts: %d, want %d: %+v", n, want, alerts)
+		}
+		gw.dnsError = ""
+	}
+}
+
+// seesName reports whether the gateway's DNS gives dev name, at address.
+func seesName(c *wgnet.Config, dev *database.NetworkDevice, name, address string) bool {
+	if c.DNS == nil {
+		return false
+	}
+	for _, n := range c.DNS.Names {
+		if n.Name == name && n.Address == address && slices.Contains(n.Devices, dev.Address) {
+			return slices.Contains(c.DNS.Clients, dev.Address)
+		}
+	}
+	return false
 }
 
 func chainRules(c *wgnet.Config, name string) [][]string {

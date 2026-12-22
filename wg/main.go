@@ -218,6 +218,8 @@ func daemon(a *Agent, dir string) {
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	lastErr := ""
 	next, nextLocal := time.Now(), time.Now()
+	dns := &dnsServer{ResolvConf: "/etc/resolv.conf", StatePath: a.dnsStatePath()}
+	var dnsConfigAt time.Time
 	for {
 		// A key switch Docktrine asked for (rotate switch) runs as soon as
 		// it's due, not on the next interval
@@ -240,6 +242,7 @@ func daemon(a *Agent, dir string) {
 				next = time.Now()
 			}
 		}()
+		syncDNS(a, dns, &dnsConfigAt)
 		if time.Now().Before(next) {
 			// Same-node services follow their containers between applies
 			if time.Now().After(nextLocal) {

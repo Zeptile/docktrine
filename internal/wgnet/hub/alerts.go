@@ -16,10 +16,12 @@ const (
 	AlertMember = "network-member"
 	// The gateway's agent isn't running, or refuses its config
 	AlertHub = "network-hub"
+	// The network's DNS can't answer devices (port 53 taken, say)
+	AlertDNS = "network-dns"
 )
 
 // AlertKinds are the kinds above, for whoever lists them.
-var AlertKinds = []string{AlertMember, AlertHub}
+var AlertKinds = []string{AlertMember, AlertHub, AlertDNS}
 
 // The subject of the hub's alert.
 const hubSubject = "gateway"
@@ -52,6 +54,16 @@ func (m *Manager) networkAlerts(reconcileErr error, now time.Time) error {
 		}
 	} else if err := m.db.ResolveAlerts(AlertHub, nil); err != nil {
 		return err
+	}
+	if reconcileErr == nil && m.dnsError != "" {
+		if err := m.db.OpenAlert(AlertDNS, hubSubject, database.AlertWarning,
+			"The network's DNS isn't answering devices: "+m.dnsError+". They still reach services by address."); err != nil {
+			return err
+		}
+	} else if reconcileErr == nil {
+		if err := m.db.ResolveAlerts(AlertDNS, nil); err != nil {
+			return err
+		}
 	}
 
 	members, err := m.db.ListNetworkMembers()

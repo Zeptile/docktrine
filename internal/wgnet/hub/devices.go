@@ -80,13 +80,31 @@ type deviceAccess struct {
 	// By a service's address, the addresses of the devices that may open
 	// it: those whose owner has apps.connect on its environment
 	reach map[string][]string
+	// A service's name by its address
+	names map[string]string
+}
+
+// dnsNames are the names of the services the gateway serves, each with
+// the devices that may open it: what the network's DNS answers.
+func (d *deviceAccess) dnsNames(served []wgnet.GatewayService) []wgnet.DNSName {
+	out := []wgnet.DNSName{}
+	seen := map[string]bool{}
+	for _, s := range served {
+		name := d.names[s.Address]
+		if name == "" || seen[s.Address] || len(d.reach[s.Address]) == 0 {
+			continue
+		}
+		seen[s.Address] = true
+		out = append(out, wgnet.DNSName{Name: name, Address: s.Address, Devices: d.reach[s.Address]})
+	}
+	return out
 }
 
 // devicesAccess works out deviceAccess (design: "Devices", Access). A
 // change of role, team, grant or user is pushed by the API (Push); the
 // loop catches up with anything else within a pass.
 func (m *Manager) devicesAccess() (*deviceAccess, error) {
-	d := &deviceAccess{suspended: map[int64]bool{}, reach: map[string][]string{}}
+	d := &deviceAccess{suspended: map[int64]bool{}, reach: map[string][]string{}, names: map[string]string{}}
 	devices, err := m.db.ListNetworkDevices(nil)
 	if err != nil || len(devices) == 0 {
 		return d, err
@@ -112,6 +130,9 @@ func (m *Manager) devicesAccess() (*deviceAccess, error) {
 	envs, err := m.db.ListEnvironments()
 	if err != nil {
 		return nil, err
+	}
+	for _, s := range services {
+		d.names[s.Address] = wgnet.ServiceName(s.App, s.Environment)
 	}
 	server := map[int64]string{}
 	for _, e := range envs {
