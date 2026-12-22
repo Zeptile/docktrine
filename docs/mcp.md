@@ -40,6 +40,7 @@ only sees the tools its key has permission for:
 | `network.view` | `list_network`: the private WireGuard network, its members and the gateway's agent (no keys) |
 | `network.manage` | `join_network` (move a node onto the network, its ingress and app routes with it), `remove_member` (move it back; `confirm` is the node's name), `set_member` (mark a node intermittent: asleep, not down, while it's away), `rotate_keys` (a new key for a node, falling back to the old one with no handshake; `confirm` is the node's name) |
 | `network.route` | on top of `routes.manage`, what sends visitors to the WireGuard network: `set_route`, `move_hostname`, `import_from_npm` and `lb_revert` ([details](access.md#routing-to-the-private-network)) |
+| any | `list_devices`, `add_device`, `renew_device`, `remove_device` ([your devices](network.md#your-devices); `add_device` takes a public key made on the device, so the private key stays there; `remove_device`'s `confirm` is its id; `list_devices` with `all` needs `network.manage`), `list_private_services` (what your devices and `docktrine connect` reach, from `apps.connect`) |
 | any | `list_alerts`: what's wrong right now; the load balancer's alerts (certificates, the instance, pending routes, the firewall's `waf-blocks` and `waf-client`) only with `routes.view`, the network's (`network-member`, `network-hub`) only with `network.view`, replicas' (`replica-down`, `replicas-short`, `replica-replace-failed`) for environments the key can see, and any other kind only for admins |
 
 Tools that change routing (`set_route`, `set_route_firewall`, the exclusion tools, `delete_route`,
@@ -60,9 +61,9 @@ access, invite a user with only the grants it needs and make its key there.
 - **Confirmation for what can't be undone**: `destroy_environment`,
   `restore_backup` and `delete_backup` need `confirm` set to `"<app>/<env>"`,
   and clients ask before running them.
-- **Left out**: shells, users, API keys, adding nodes, raw containers and
-  devices (their keys are made on your own machine). Use the UI or CLI for
-  those.
+- **Left out**: shells, users, API keys, adding nodes and raw containers.
+  Use the UI or CLI for those. Devices are in: their keys are made on your
+  own machine, and only the public key goes to Docktrine.
 - **Write-only secrets**: `list_secrets` returns names only.
 
 Treat an assistant's key like any credential and revoke it if it leaks.

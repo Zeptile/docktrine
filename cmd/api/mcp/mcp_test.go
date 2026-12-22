@@ -78,6 +78,11 @@ func newFixture(t *testing.T) *fixture {
 	api.Put("/apps/:app/:env/secrets", middleware.NeedOn(access.SecretsWrite, onPath), record)
 	api.Post("/nodes/:name/prune", middleware.NeedOn(access.ServersManage, onPath), record)
 	api.Get("/users", middleware.Need(access.UsersManage), record)
+	api.Get("/network/devices", record)
+	api.Post("/network/devices", record)
+	api.Post("/network/devices/:id/renew", record)
+	api.Delete("/network/devices/:id", record)
+	api.Get("/network/services", record)
 	api.Get("/firewall/events", record)
 	api.Get("/firewall/events/counts", record)
 	api.Put("/routes/:id/firewall", middleware.Need(access.RoutesManage), record)
@@ -374,5 +379,35 @@ func TestFirewallTools(t *testing.T) {
 	}
 	if text, isErr := f.callTool(t, f.root, "set_route_firewall", map[string]any{"id": 3}); !isErr {
 		t.Errorf("no firewall: %s", text)
+	}
+}
+
+// Devices are everyone's own (the handlers check whose), so a viewer has
+// the tools; removing one repeats its id.
+func TestDeviceTools(t *testing.T) {
+	f := newFixture(t)
+	cases := []struct {
+		tool string
+		args map[string]any
+		want seenRequest
+	}{
+		{"list_devices", map[string]any{"all": true}, seenRequest{method: "GET", path: "/api/network/devices", query: "all=true"}},
+		{"add_device", map[string]any{"name": "laptop", "public_key": "k"}, seenRequest{method: "POST", path: "/api/network/devices", body: `{"name":"laptop","public_key":"k"}`}},
+		{"renew_device", map[string]any{"id": 7}, seenRequest{method: "POST", path: "/api/network/devices/7/renew"}},
+		{"remove_device", map[string]any{"id": 7, "confirm": "7"}, seenRequest{method: "DELETE", path: "/api/network/devices/7"}},
+		{"list_private_services", nil, seenRequest{method: "GET", path: "/api/network/services"}},
+	}
+	for _, c := range cases {
+		*f.seen = seenRequest{}
+		text, isErr := f.callTool(t, f.viewer, c.tool, c.args)
+		got := *f.seen
+		got.by = ""
+		if isErr || got != c.want {
+			t.Errorf("%s: %s, reached %+v", c.tool, text, got)
+		}
+	}
+	*f.seen = seenRequest{}
+	if text, isErr := f.callTool(t, f.viewer, "remove_device", map[string]any{"id": 7, "confirm": "8"}); !isErr || f.seen.path != "" {
+		t.Errorf("unconfirmed remove: %s", text)
 	}
 }
