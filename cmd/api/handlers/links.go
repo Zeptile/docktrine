@@ -13,7 +13,7 @@ import (
 	"github.com/gofiber/fiber/v2"
 )
 
-// Live grants (design: docs/roadmap/private-network.md#in-docktrineyaml):
+// Live grants (design: docs/roadmap/private-network.md#both-sides-agree):
 // someone who may deploy a provider approves or revokes a consumer's link
 // to it without a deploy. Consumers already have the provider's name in
 // their host entries, so only the agents' firewalls change: pushed at
