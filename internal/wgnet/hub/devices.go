@@ -22,9 +22,20 @@ func DeviceAlertOwner(subject string) string {
 	return owner
 }
 
-// expireDevices marks the devices past their expiry, before the gateway's
+// expireDevices removes the temporary devices whose lease is up and marks
+// the others past their expiry, before the gateway's
 // config is rendered, so their peers go in the same pass.
 func (m *Manager) expireDevices(now time.Time) error {
+	removed, err := m.db.RemoveLapsedDevices(now)
+	for _, d := range removed {
+		logger.Info(fmt.Sprintf("WireGuard: %s's temporary device %s (%s) stopped renewing; removed", d.Owner, d.Name, d.Address))
+	}
+	if len(removed) > 0 {
+		m.changed()
+	}
+	if err != nil {
+		return err
+	}
 	expired, err := m.db.ExpireNetworkDevices(now)
 	for _, d := range expired {
 		logger.Info(fmt.Sprintf("WireGuard: %s's device %s (%s) expired; the gateway drops it until it's renewed", d.Owner, d.Name, d.Address))

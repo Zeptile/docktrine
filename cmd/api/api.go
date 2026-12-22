@@ -283,6 +283,8 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	network.Post("/devices", act("network.device.add", ""), handler.AddNetworkDevice)
 	network.Post("/devices/:id/renew", act("network.device.renew", ""), handler.RenewNetworkDevice)
 	network.Delete("/devices/:id", act("network.device.remove", ""), handler.RemoveNetworkDevice)
+	// What the caller's devices may open (apps.connect, in the handler)
+	network.Get("/services", handler.ListConnectServices)
 	lbAPI := api.Group("/lb")
 	lbAPI.Get("/status", viewRoutes, handler.LBStatus)
 	lbAPI.Get("/history", viewRoutes, handler.LBHistory)
