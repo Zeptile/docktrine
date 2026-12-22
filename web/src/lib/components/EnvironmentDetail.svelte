@@ -27,6 +27,7 @@
   import EnvRouting from "./routes/EnvRouting.svelte";
   import ModeBadge from "./firewall/ModeBadge.svelte";
   import ReplicasPanel from "./ReplicasPanel.svelte";
+  import EnvLinks from "./links/EnvLinks.svelte";
   import {
     ExternalLink,
     RefreshCw,
@@ -414,6 +415,8 @@
   {#if environment && !environment.is_preview}
     <ReplicasPanel {environment} canScale={$can("apps.deploy", res)} busy={acting || active} onstart={start} />
   {/if}
+
+  {#key `${app}/${env}/${current?.id ?? ""}`}<EnvLinks {app} {env} spec={current?.spec} canDecide={$can("apps.deploy", res)} />{/key}
 
   {#if detail.hostnames.length}
     {#key `${app}/${env}`}<EnvRouting {app} {env} firewall={detail.firewall} />{/key}

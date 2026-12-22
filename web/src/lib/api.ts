@@ -91,6 +91,8 @@ export interface Server {
   // end of an SSH tunnel to the node's ingress
   ingress_host?: string;
   ingress_port?: number;
+  // Its apps reach each other only by declared links (step 10's switch)
+  isolated?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -156,6 +158,102 @@ export interface Spec {
   ttl?: string;
   // When deploys back up the volumes first; before setup commands when left out
   backup?: { before?: BackupPolicy; keep?: number };
+  // Ports other apps reach at <environment>.<app>.internal, and who may
+  private?: PrivateService[];
+  // The private services this environment connects to, as app/environment
+  uses?: string[];
+}
+
+export interface PrivateService {
+  port: number;
+  protocol?: "tcp" | "udp";
+  // Compose apps: the service; expose.service when empty
+  service?: string;
+  target?: number;
+  // app/environment, app/preview (every preview) or app/* (all)
+  allow?: string[];
+}
+
+// Links between apps and private services (docs/manifest.md, private: and uses:)
+export interface LinkRef {
+  app: string;
+  environment: string;
+}
+
+// A live grant or revocation, given by someone who may deploy the provider.
+// consumer.environment may be "preview" (every preview) or "*" (all)
+export interface LinkDecision {
+  consumer: LinkRef;
+  provider: LinkRef;
+  revoked: boolean;
+  by?: string;
+  at: string;
+}
+
+export type LinkState = "allowed" | "pending" | "revoked";
+export type LinkReason = "no_provider" | "no_service" | "not_allowed";
+
+// A consumer's uses: entry
+export interface AppLink {
+  consumer: LinkRef;
+  provider: LinkRef;
+  state: LinkState;
+  reason?: LinkReason;
+  // The provider's docktrine.yaml allows it
+  in_file: boolean;
+  ports: { port: number; protocol: string; allowed: boolean }[];
+  // The grant or revocation that applies
+  decision?: LinkDecision;
+}
+
+export interface LinksView {
+  links: AppLink[];
+  decisions: LinkDecision[];
+}
+
+export interface LinkChange {
+  decision: LinkDecision | null;
+  links: AppLink[];
+  pushed: string[];
+  warnings: string[];
+}
+
+// A node's isolation report (GET /nodes/:name/isolation)
+export interface IsolationTalk {
+  consumer: LinkRef;
+  provider: LinkRef;
+  service?: string;
+  protocol: string;
+  port: number;
+  // network: over the node's shared network; route: an old private route
+  via: "network" | "route";
+  route?: string;
+  // The link, if the consumer uses the provider already; allowed means it
+  // must connect by the service's name to keep working
+  link?: LinkState;
+}
+
+export interface IsolationReport {
+  node: string;
+  isolated: boolean;
+  // 0 when connections couldn't be sampled
+  seconds: number;
+  talks: IsolationTalk[];
+  manifest: { environment: LinkRef; yaml: string }[];
+  // Environments to deploy again before isolation goes on
+  redeploy: LinkRef[];
+  // Containers still on the shared network although isolation is on
+  shared: string[];
+  warnings: string[];
+}
+
+export interface IsolationResult {
+  node: string;
+  isolated: boolean;
+  moved: string[];
+  redeploy: LinkRef[];
+  warnings: string[];
+  pushed: string[];
 }
 
 export type BackupPolicy = "setup" | "upgrade" | "never";
@@ -1806,6 +1904,24 @@ export const api = {
     findings: (f: FindingFilter = {}): Promise<FindingsOverview> => request(`/firewall/findings?${findingQuery(f)}`),
   },
 
+  links: {
+    // app and env keep one app's or environment's, as consumer or provider
+    list: (app?: string, env?: string): Promise<LinksView> => {
+      const q = new URLSearchParams();
+      if (app) q.set("app", app);
+      if (env) q.set("env", env);
+      return request(`/links${q.size ? `?${q}` : ""}`);
+    },
+    // On the provider; consumer is app/environment, app/preview or app/*
+    approve: (provider: LinkRef, consumer: string): Promise<LinkChange> =>
+      request(`/apps/${enc(provider.app)}/${enc(provider.environment)}/links/approve`, json("POST", { consumer })),
+    revoke: (provider: LinkRef, consumer: string): Promise<LinkChange> =>
+      request(`/apps/${enc(provider.app)}/${enc(provider.environment)}/links/revoke`, json("POST", { consumer })),
+    // Forgets the grant or revocation of exactly this consumer
+    lift: (provider: LinkRef, consumer: string): Promise<LinkChange> =>
+      request(`/apps/${enc(provider.app)}/${enc(provider.environment)}/links?consumer=${enc(consumer)}`, json("DELETE")),
+  },
+
   network: {
     get: (): Promise<NetworkView> => request("/network"),
     join: (server: string): Promise<Server> => request("/network/members", json("POST", { server })),
@@ -1977,6 +2093,12 @@ export const api = {
     list: (): Promise<Server[]> => request("/nodes"),
 
     get: (name: string): Promise<Server> => request(`/nodes/${name}`),
+
+    // Samples the node's connections for this many seconds (1 to 60)
+    isolation: (name: string, seconds = 10): Promise<IsolationReport> =>
+      request(`/nodes/${enc(name)}/isolation?seconds=${seconds}`),
+    setIsolation: (name: string, on: boolean): Promise<IsolationResult> =>
+      request(`/nodes/${enc(name)}/isolation`, json("PUT", { on })),
 
     create: (
       server: Omit<Server, "id" | "created_at" | "updated_at">
