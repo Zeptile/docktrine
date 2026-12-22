@@ -296,3 +296,51 @@ func TestRecordPeersSkipsRemoved(t *testing.T) {
 		t.Errorf("a removed member failed the reconcile: %v", err)
 	}
 }
+
+// A push brings the node's agent to the gateway's version before applying,
+// and still tries the old one when that fails.
+func TestPushUpgradesNodeAgent(t *testing.T) {
+	ns := setupNodes(t)
+	ctx := context.Background()
+	ns.self.reachable["10.88.0.16:2222"] = true
+	moved, err := ns.m.MoveNode(ctx, ns.server, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	// Another version: Ensure swaps it (here: the container comes back up)
+	ns.node.state, ns.node.applied = "exited", nil
+	if err := ns.m.ApplyNodeAccess(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	if ns.node.state != "running" || ns.node.applied == nil {
+		t.Fatalf("not upgraded and applied: state %q, applied %v", ns.node.state, ns.node.applied != nil)
+	}
+
+	// No pull: the running agent still gets the config
+	ns.node.ensureErr, ns.node.applied = errors.New("pull access denied"), nil
+	if err := ns.m.ApplyNodeAccess(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	if ns.node.applied == nil {
+		t.Fatal("the running agent wasn't tried")
+	}
+
+	// wireguard-go on an older image: left alone, its tunnel is the way in
+	ns.node.ensureErr, ns.node.mode = nil, "wireguard-go"
+	ensured := ns.node.ensured
+	if err := ns.m.ApplyNodeAccess(ctx, moved); err != nil {
+		t.Fatal(err)
+	}
+	if ns.node.ensured != ensured {
+		t.Fatal("swapped a wireguard-go agent")
+	}
+	ns.node.ensureErr = errors.New("pull access denied")
+
+	// Neither: the error says why it couldn't be upgraded
+	ns.node.state = "exited"
+	err = ns.m.ApplyNodeAccess(ctx, moved)
+	if err == nil || !strings.Contains(err.Error(), "couldn't be upgraded") || !strings.Contains(err.Error(), "pull access denied") {
+		t.Fatalf("err = %v", err)
+	}
+}

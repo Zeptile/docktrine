@@ -669,8 +669,35 @@ func (m *Manager) applyNode(ctx context.Context, agent NodeAgent, member *wgnet.
 	if err != nil {
 		return err
 	}
+	// The node runs the gateway's docktrine-wg: an upgraded gateway brings
+	// its nodes' agents along on the next push, as an older one refuses
+	// fields it doesn't know. The key and wg0 outlive the container. If it
+	// can't be swapped (no pull, say), the running one is tried anyway.
+	// Not with wireguard-go: its wg0 goes with the container, and with it
+	// the way to the node's Docker.
+	changed, upgradeErr := false, error(nil)
+	if img, state, err := agent.Inspect(ctx); err == nil && img != "" && img != m.opts.Image && state == "running" {
+		if st, err := agentStatusOf(ctx, agent, false); err == nil && st.Interface.Mode == "wireguard-go" {
+			upgradeErr = fmt.Errorf("it runs %s with wireguard-go, which can't be swapped over its own tunnel: upgrade it on the node", img)
+		}
+	}
+	if upgradeErr == nil {
+		changed, upgradeErr = agent.Ensure(ctx)
+	}
+	if upgradeErr != nil {
+		logger.Warn("WireGuard: the node at " + member.Address + " stays on its docktrine-wg: " + upgradeErr.Error())
+	}
+	if upgradeErr == nil && changed {
+		logger.Info("WireGuard: the node at " + member.Address + " now runs " + m.opts.Image)
+		if _, err := agentStatusOf(ctx, agent, true); err != nil {
+			return fmt.Errorf("docktrine-wg after its upgrade to %s: %w", m.opts.Image, err)
+		}
+	}
 	out, err := agent.Exec(ctx, b, "apply")
 	if err != nil {
+		if upgradeErr != nil {
+			return fmt.Errorf("%w (and it couldn't be upgraded to %s: %v)", err, m.opts.Image, upgradeErr)
+		}
 		return err
 	}
 	var res applyResult
