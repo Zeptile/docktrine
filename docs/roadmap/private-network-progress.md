@@ -322,7 +322,16 @@ Change one only with the reason in the notes.
     - Bed: gateway only, a copy of `failover.sh up` with its own prefix/subnet/tag (lb-s16, 172.31.116.0/24, v0.2.16) so it can't clash with parallel steps. Users via `POST /users {username, role}` + `POST /auth/invite/<token> {password}`. Device = alpine + wireguard-tools + openresolv with NET_ADMIN on the bed network; `zbarimg` reads the QR from a Playwright screenshot.
     - The hub records a device's handshake on its 30 s loop, so "last seen" lags by up to 30 s.
     - Not done (other steps): MCP tools for devices; temporary (`docktrine connect`) devices just show a "docktrine connect" tag in the list.
-- [ ] **17. `docktrine connect`.** Userspace WireGuard in the CLI as a temporary device: one or several services on local ports, `--port`, a list to pick from without arguments, reconnecting, and cleanup on Ctrl-C or after a crash. Tested without root, on Linux, with the macOS and Windows builds compiling. <!-- step: parallel -->
+- [x] **17. `docktrine connect`.** Userspace WireGuard in the CLI as a temporary device: one or several services on local ports, `--port`, a list to pick from without arguments, reconnecting, and cleanup on Ctrl-C or after a crash. Tested without root, on Linux, with the macOS and Windows builds compiling. <!-- step: parallel -->
+  - **Notes (step 17):**
+    - `docktrine connect` (cmd/cli/commands/connect.go) + `internal/wgnet/connect` (Tunnel: wireguard-go + netstack, no DB, unlike wgnet/userspace; Forward: TCP and UDP local ports). Cross-compiles for darwin/windows (checked with GOOS builds).
+    - New `GET /network/services` (apps.connect-filtered list: name, app, env, server, address, ports); no MCP tool for it yet.
+    - Temporary devices: `POST /network/devices {"temporary": true}` gets a 2-minute lease (`database.TemporaryLease`), also with expiry off; renew of a temporary device is `AuditSkip`ped and doesn't push the network; the hub's `RemoveLapsedDevices` deletes them (not `expired`) before `ExpireNetworkDevices`. Worst case cleanup after a crash: lease + one 30 s hub pass.
+    - CLI renews every 30 s; a 404 on renew => adds a new device (new key and address) and swaps the tunnel; old connections die, new ones use it.
+    - Bed trap: a Docktrine image built without a version asks for `docktrine-wg:latest` and `docktrine-lb:latest` and tries to pull them (no arm64 manifest): `docker tag ...:<tag> ...:latest` inside the gateway/nodes, or the LB never installs and private services refuse. Also `install-server.sh --wireguard-endpoint` didn't turn the network on here: `POST /network {"endpoint": ...}` then `POST /network/members {"server": "n1"}`.
+    - Bed trap: `docker pause` of the gateway doesn't stop kernel WireGuard handshakes; to make the tunnel go silent, `iptables -I INPUT -p udp --dport 51820 -j DROP` in the gateway.
+    - First handshake takes ~5 s: the gateway gets the peer just after wireguard-go's first initiation, which retries after 5 s. Could be shortened by waiting for the hub's push, not done.
+    - Not done: UDP through a real bed service (unit-tested through an in-process wireguard-go peer only); `connect` doesn't use the network's DNS (it dials addresses directly).
 
 ## Finishing
 
