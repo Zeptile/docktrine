@@ -164,7 +164,7 @@ func ParseConfig(b []byte) (*wgnet.Config, error) {
 		if ch.From == "" {
 			return nil, fmt.Errorf("config: chain %s: no parent chain", ch.Name)
 		}
-		if ch.Table != "" && ch.Table != "nat" {
+		if ch.Table != "" && ch.Table != "nat" && ch.Table != "raw" {
 			return nil, fmt.Errorf("config: chain %s: table %q", ch.Name, ch.Table)
 		}
 		// They go to iptables-restore as lines
@@ -617,9 +617,9 @@ func (a *Agent) syncChain(bin string, ch wgnet.Chain) (changed []string, err err
 // them.
 func (a *Agent) removeChains(keep map[chainID]bool) ([]string, error) {
 	var removed []string
-	for _, in := range []chainID{{bin: a.IPTables}, {bin: a.IPTables, table: "nat"}, {bin: a.ip6tables()}} {
+	for _, in := range []chainID{{bin: a.IPTables}, {bin: a.IPTables, table: "nat"}, {bin: a.IPTables, table: "raw"}, {bin: a.ip6tables()}} {
 		if in != (chainID{bin: a.IPTables}) {
-			// No IPv6, or no nat table: none of the agent's chains there
+			// No IPv6, or no nat or raw table: none of the agent's chains there
 			if _, err := a.iptIn(in.bin, in.table, "-S"); err != nil {
 				continue
 			}

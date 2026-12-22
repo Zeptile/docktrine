@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub) network.view. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment. Any other kind is only shown\nto admins.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment. Any other kind is only shown\nto admins.",
                 "produces": [
                     "application/json"
                 ],
@@ -3381,6 +3381,189 @@ const docTemplate = `{
                         "schema": {}
                     }
                 }
+            },
+            "patch": {
+                "description": "device_expiry_days: how long a device's key lasts from when\nit's added or renewed (90 by default); 0 turns expiry off,\nalso for the devices that haven't expired yet.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Change the WireGuard network's settings",
+                "parameters": [
+                    {
+                        "description": "What to change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.networkSettingsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/wgnet.Network"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/network/devices": {
+            "get": {
+                "description": "all=true lists everyone's, with network.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Your devices on the WireGuard network",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Everyone's devices (network.manage)",
+                        "name": "all",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.NetworkDevice"
+                            }
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    }
+                }
+            },
+            "post": {
+                "description": "The device makes its key pair; Docktrine gets the public key\nonly, and answers with the rest of its config (address,\ngateway, the network's range). It expires after the network's\ndevice_expiry_days. It reaches nothing yet.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Add one of your devices to the WireGuard network",
+                "parameters": [
+                    {
+                        "description": "Name and public key",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.addDeviceRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AddedDevice"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/network/devices/{id}": {
+            "delete": {
+                "description": "The gateway drops its peer within seconds; its config stops\nworking for good.",
+                "tags": [
+                    "network"
+                ],
+                "summary": "Remove a device from the WireGuard network",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Device id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/network/devices/{id}/renew": {
+            "post": {
+                "description": "It lasts the network's device_expiry_days again from now. An\nexpired device comes back as it was: its config works again.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Renew a device's key",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Device id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NetworkDevice"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
             }
         },
         "/network/members": {
@@ -5061,7 +5244,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Their sessions, grants and API keys go with them. Deploy history and the audit log keep their name.",
+                "description": "Their sessions, grants, API keys and devices go with them. Deploy history and the audit log keep their name.",
                 "tags": [
                     "users"
                 ],
@@ -7864,6 +8047,17 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.AddedDevice": {
+            "type": "object",
+            "properties": {
+                "config": {
+                    "$ref": "#/definitions/wgnet.DeviceConfig"
+                },
+                "device": {
+                    "$ref": "#/definitions/handlers.NetworkDevice"
+                }
+            }
+        },
         "handlers.Attention": {
             "type": "object",
             "properties": {
@@ -8627,6 +8821,52 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.NetworkDevice": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "endpoint": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "description": "nil: it doesn't expire",
+                    "type": "string"
+                },
+                "expires_soon": {
+                    "description": "Expires within 7 days, or has: time to renew it",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "last_handshake_at": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "rx_bytes": {
+                    "type": "integer"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "temporary": {
+                    "type": "boolean"
+                },
+                "tx_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
         "handlers.NetworkMember": {
             "type": "object",
             "properties": {
@@ -9336,6 +9576,19 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.addDeviceRequest": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "description": "Lowercase letters, digits and dashes, up to 15: wg-quick names the\ninterface after the config file",
+                    "type": "string"
+                },
+                "public_key": {
+                    "description": "The device's WireGuard public key; its private key never leaves it",
+                    "type": "string"
+                }
+            }
+        },
         "handlers.apiKeyNameRequest": {
             "type": "object",
             "properties": {
@@ -9560,6 +9813,15 @@ const docTemplate = `{
             "properties": {
                 "server": {
                     "type": "string"
+                }
+            }
+        },
+        "handlers.networkSettingsRequest": {
+            "type": "object",
+            "properties": {
+                "device_expiry_days": {
+                    "description": "How long a device's key lasts, in days; 0: it doesn't expire",
+                    "type": "integer"
                 }
             }
         },
@@ -12162,6 +12424,35 @@ const docTemplate = `{
                 }
             }
         },
+        "wgnet.DeviceConfig": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "The device's address, e.g. 10.88.255.253/32",
+                    "type": "string"
+                },
+                "allowed_ips": {
+                    "description": "The network's range alone: a split tunnel",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "endpoint": {
+                    "description": "host:port of the gateway",
+                    "type": "string"
+                },
+                "gateway_public_key": {
+                    "type": "string"
+                },
+                "mtu": {
+                    "type": "integer"
+                },
+                "persistent_keepalive": {
+                    "type": "integer"
+                }
+            }
+        },
         "wgnet.Network": {
             "type": "object",
             "properties": {
@@ -12170,6 +12461,10 @@ const docTemplate = `{
                 },
                 "created_at": {
                     "type": "string"
+                },
+                "device_expiry_days": {
+                    "description": "How long a device's key lasts from when it's added or renewed; 0:\nit doesn't expire. Not part of Validate: set apart from the rest",
+                    "type": "integer"
                 },
                 "enabled": {
                     "type": "boolean"

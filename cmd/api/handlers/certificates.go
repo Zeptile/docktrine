@@ -119,7 +119,8 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // @Summary Open alerts, and recently resolved ones with resolved=true
 // @Description The load balancer's alerts (certificates, the instance,
 // @Description pending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard
-// @Description network's (network-member, network-hub) network.view. Replicas'
+// @Description network's (network-member, network-hub) network.view; network-device
+// @Description (a device that expires within 7 days or has) its owner and network.manage. Replicas'
 // @Description (replica-down, replicas-short, replica-replace-failed)
 // @Description and image-cve (an image with a critical or exploited CVE that has a fix) are shown
 // @Description to whoever sees the environment. Any other kind is only shown
@@ -158,6 +159,9 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 		// A kind nobody decided about here is for admins only
 		allowed := admin
 		switch {
+		case a.Kind == hub.AlertDevice:
+			// The device's owner, and whoever manages everyone's
+			allowed = p.CanGlobally(access.NetworkManage) || p != nil && p.User != nil && p.User.Username == hub.DeviceAlertOwner(a.Subject)
 		case isLBAlert(a.Kind):
 			allowed = lbAlerts
 		case isNetworkAlert(a.Kind):

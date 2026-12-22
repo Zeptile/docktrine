@@ -78,7 +78,7 @@ func TestParseConfigRefuses(t *testing.T) {
 		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":100}}`,
 		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"firewall":[{"name":"DOCKER-USER","from":"FORWARD"}]}`,
 		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"sysctls":{"kernel.panic":"1"}}`,
-		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"firewall":[{"name":"DOCKTRINE-WG-X","from":"INPUT","table":"raw"}]}`,
+		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"firewall":[{"name":"DOCKTRINE-WG-X","from":"INPUT","table":"mangle"}]}`,
 		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"firewall":[{"name":"DOCKTRINE-WG-X","from":"INPUT","rules":[["-j","DROP\n-F INPUT"]]}]}`,
 		`{"interface":{"name":"wg0","address":"10.88.0.1/16","mtu":1420},"peers":[{"public_key":"nope"}]}`,
 	} {

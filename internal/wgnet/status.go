@@ -15,8 +15,8 @@ const (
 // asleep instead of stale or down. The gateway's own status comes from
 // its agent answering, not from here.
 func HandshakeStatus(current string, last *time.Time, intermittent bool, now time.Time) string {
-	if current == StatusLeaving {
-		return StatusLeaving
+	if current == StatusLeaving || current == StatusExpired {
+		return current
 	}
 	if last == nil || last.IsZero() {
 		if intermittent && current != StatusJoining {

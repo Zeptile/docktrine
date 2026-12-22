@@ -253,7 +253,23 @@ Change one only with the reason in the notes.
 
 ## Dialing in
 
-- [ ] **12. Devices as members.** The `device` kind, owner, expiry setting, renewal, the warning 7 days before and removal with its user; the API and `docktrine network devices add|list|renew|remove`, which makes the key locally and writes the config. On the bed a device handshakes, reaches nothing yet, and is dropped when it expires.
+- [x] **12. Devices as members.** The `device` kind, owner, expiry setting, renewal, the warning 7 days before and removal with its user; the API and `docktrine network devices add|list|renew|remove`, which makes the key locally and writes the config. On the bed a device handshakes, reaches nothing yet, and is dropped when it expires.
+  - API: `GET|POST /api/network/devices` (`?all=true` needs
+    network.manage), `POST .../:id/renew`, `DELETE .../:id`: signed in,
+    own devices, others' with network.manage (403 with network.view, else
+    404); ownerless keys can't add. `PATCH /api/network
+    {device_expiry_days}` (0 = off). Audit `network.device.add|renew|remove`,
+    `network.settings`. Devices are left out of `GET /api/network` members.
+  - POST answers `wgnet.DeviceConfig` (no private key); `DeviceConfig.File`
+    renders it: the CLI here, the browser in step 16 must do the same.
+    CLI also has `devices expiry [days|off]`, `add --out -` for QR codes.
+  - Gateway drop is in the **raw** table (design: "How it's built (step
+    12)"); step 13 adds each device's allowed services above its DROP, and
+    must also put devices in `GatewayService.Members`. Agent accepts `raw`.
+  - **Not done, for step 13:** suspended users keep their devices (the
+    design says disabling drops them). No MCP tools for devices yet.
+  - Bed: SQL on the gateway's DB via `docker run -v /opt/docktrine/data
+    alpine` + `apk add sqlite`, to bring an expiry 90 s closer.
 - [ ] **13. What a device may reach.** The `apps.connect` permission in the built-in roles and the role editor; gateway rules for each device from its owner's access, refreshed when roles, teams, users or environments change. Tested with a scoped user, a removed team and a disabled user, whose open connections are cut.
 - [ ] **14. DNS on the network.** The gateway's agent answers devices for the `.internal` names they may reach, passes other lookups on, and refuses nodes and the internet. Configs carry it unless made with `--no-dns`. Tested with a taken port 53, a dead upstream and a name the device may not see.
 - [ ] **15. Private hostnames.** `http: { private: true }`: the matcher in `lb/docktrine` fed through the admin API and restored after a Caddy restart, DNS answers for devices, the firewall still applied. Certificates over HTTP-01 by default, or DNS-01 when a DNS provider is set, so the public address record becomes optional. From outside the hostname looks unknown, over HTTP/1, 2 and 3; an allowed device gets the app. <!-- step: parallel -->

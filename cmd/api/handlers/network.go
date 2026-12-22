@@ -73,6 +73,10 @@ func (h *Handler) GetNetwork(c *fiber.Ctx) error {
 	}
 	v := NetworkView{Enabled: st.Enabled, Network: st.Network, Hub: st.Hub, Firewall: st.Firewall, Members: []NetworkMember{}}
 	for _, m := range st.Members {
+		if m.Kind == wgnet.KindDevice {
+			// People's own: GET /network/devices
+			continue
+		}
 		name := ""
 		if m.ServerID != nil {
 			name = names[*m.ServerID]

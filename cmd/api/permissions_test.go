@@ -256,6 +256,12 @@ var endpoints = []endpoint{
 	{"PATCH /api/network/members/:node", access.NetworkManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/network/members/:node", access.NetworkManage, guard, "no", "no", "no", ""},
 	{"POST /api/network/members/:node/rotate", access.NetworkManage, guard, "no", "no", "no", ""},
+	{"PATCH /api/network/", access.NetworkManage, guard, "no", "no", "no", ""},
+	// Devices: everyone their own; network.manage everyone's
+	{"GET /api/network/devices", "", signedIn, "own", "own", "own", "network.manage for all=true"},
+	{"POST /api/network/devices", "", signedIn, "yes", "yes", "yes", "a user's: not an ownerless key"},
+	{"POST /api/network/devices/:id/renew", "", signedIn, "own", "own", "own", "network.manage for others'"},
+	{"DELETE /api/network/devices/:id", "", signedIn, "own", "own", "own", "network.manage for others'"},
 }
 
 // Every MCP tool and the endpoint it calls, whose line above says who gets

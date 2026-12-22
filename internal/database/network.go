@@ -47,6 +47,22 @@ CREATE TABLE IF NOT EXISTS network_members (
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 );
+-- A device: a member (kind device) that belongs to a user. Removing either
+-- removes both (network_devices_gone), so a user's devices go with them.
+CREATE TABLE IF NOT EXISTS network_devices (
+	member_id INTEGER PRIMARY KEY REFERENCES network_members(id) ON DELETE CASCADE,
+	owner_id INTEGER NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+	name TEXT NOT NULL,
+	-- NULL: it doesn't expire
+	expires_at DATETIME,
+	-- docktrine connect's, removed when it ends
+	temporary BOOLEAN NOT NULL DEFAULT 0,
+	UNIQUE (owner_id, name)
+);
+CREATE TRIGGER IF NOT EXISTS network_devices_gone AFTER DELETE ON network_devices
+BEGIN
+	DELETE FROM network_members WHERE id = OLD.member_id;
+END;
 CREATE TABLE IF NOT EXISTS network_addresses (
 	address TEXT PRIMARY KEY,
 	last_used_at DATETIME NOT NULL
@@ -65,13 +81,13 @@ var ErrNetworkExists = errors.New("the network already exists")
 // ErrNoNetwork is returned when the network is needed but off.
 var ErrNoNetwork = errors.New("the network isn't set up")
 
-const networkColumns = `cidr, listen_port, endpoint, mtu, keepalive, enabled, created_at, updated_at`
+const networkColumns = `cidr, listen_port, endpoint, mtu, keepalive, device_expiry_days, enabled, created_at, updated_at`
 
 // GetNetwork returns the network, or nil when there's none.
 func (db *DB) GetNetwork() (*wgnet.Network, error) {
 	var n wgnet.Network
 	err := db.QueryRow(`SELECT `+networkColumns+` FROM network WHERE id = 1`).Scan(
-		&n.CIDR, &n.ListenPort, &n.Endpoint, &n.MTU, &n.Keepalive, &n.Enabled, &n.CreatedAt, &n.UpdatedAt)
+		&n.CIDR, &n.ListenPort, &n.Endpoint, &n.MTU, &n.Keepalive, &n.DeviceExpiryDays, &n.Enabled, &n.CreatedAt, &n.UpdatedAt)
 	if err == sql.ErrNoRows {
 		return nil, nil
 	}
@@ -95,6 +111,7 @@ func (db *DB) CreateNetwork(n *wgnet.Network, encryptedKey []byte) error {
 		return ErrNetworkExists
 	}
 	n.CreatedAt, n.UpdatedAt = now, now
+	n.DeviceExpiryDays = wgnet.DefaultDeviceExpiryDays
 	return nil
 }
 
