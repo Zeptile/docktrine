@@ -16,7 +16,8 @@ func TestComposeOverride(t *testing.T) {
 		Hostnames: []string{"site.dev.example.com", "www.site.dev.example.com"},
 		Compose:   "services:\n  web:\n    image: web\n  db:\n    image: postgres\n  worker:\n    image: w\n    networks: [back]\n  side:\n    image: s\n    network_mode: service:web\n",
 	}
-	tg := target{server: &database.Server{}, spec: spec, deploymentID: 7, env: map[string]string{"TOKEN": "x"}}
+	tg := target{server: &database.Server{}, spec: spec, deploymentID: 7, env: map[string]string{"TOKEN": "x"},
+		hosts: []string{"prod.db.internal:10.88.255.254"}}
 
 	services, err := composeServices(spec.Compose)
 	if err != nil {
@@ -32,6 +33,7 @@ func TestComposeOverride(t *testing.T) {
 			Labels      map[string]string         `yaml:"labels"`
 			Networks    map[string]map[string]int `yaml:"networks"`
 			Environment map[string]string         `yaml:"environment"`
+			ExtraHosts  []string                  `yaml:"extra_hosts"`
 		} `yaml:"services"`
 		Networks map[string]map[string]bool `yaml:"networks"`
 	}
@@ -72,6 +74,13 @@ func TestComposeOverride(t *testing.T) {
 	}
 	if web.Networks[own]["gw_priority"] != 1 || db.Networks[own]["gw_priority"] != 1 || web.Networks[Network]["gw_priority"] != 0 {
 		t.Errorf("services should leave by their own network: %s", data)
+	}
+	// What it uses is a name in every service, but one on another's
+	// namespace, which Docker refuses them with
+	for name, s := range doc.Services {
+		if got := strings.Join(s.ExtraHosts, ","); got != "prod.db.internal:10.88.255.254" && name != "side" || name == "side" && got != "" {
+			t.Errorf("%s: extra_hosts %q", name, got)
+		}
 	}
 	if web.Labels["traefik.docker.network"] != own {
 		t.Errorf("the ingress should reach it on its own network: %s", data)

@@ -51,6 +51,8 @@ environments:
 | `publish` | Ports to open on the node, as `[address:]hostPort:containerPort[/udp]`, to reach the app without a hostname. See [Publishing ports](#publishing-ports). Not available for previews. |
 | `http` | Options of the hostnames' route on Docktrine's load balancer: `max_body`, `headers`, `allow`/`deny`, the [`firewall`](#the-firewall), and with replicas `balance`, `sticky`, `retries`, `max_requests`. See [HTTP options](#http-options). |
 | `routes` | TCP and UDP ports on the gateway that reach the app through the load balancer. See [TCP and UDP routes](#tcp-and-udp-routes). Not available for previews. |
+| `private` | Ports other apps reach on the WireGuard network, at `<environment>.<app>.internal`, and who may: `allow`. See [Private services](#private-services). Not available for previews. |
+| `uses` | The private services the app connects to, as `app/environment`. See [Private services](#private-services). Previews inherit it. |
 | `env` | Plain environment variables, committed with the repository. |
 | `secrets` | Names of secrets to inject as environment variables. Values live in Docktrine, never in the repository. |
 | `volumes` | `name:/path` is a volume of the environment's own (`invoicer-prod-data`), kept across deploys. `/host/path:/path` mounts a node directory. |
@@ -255,6 +257,59 @@ environments:
   `starttls: postgres` for Postgres behind `tls: auto`, `alpn`,
   `allow`/`deny`, `idle_timeout` (UDP) and `proxy_protocol` (`v1` for TCP,
   `v2`), only for backends that expect it.
+
+## Private services
+
+`private:` makes ports of the app reachable by other apps, and only by
+those it allows, at a name of its own on the WireGuard network; `uses:` is
+the other side, the apps it connects to. Both must agree:
+
+```yaml
+app: shop-db
+environments:
+  prod:
+    node: n1
+    private:
+      - port: 5432                   # what clients connect to
+        service: db                  # compose apps; default: expose.service
+        target: 5432                 # the container's port; default: port
+        protocol: tcp                # default; or udp
+        allow: [shop/prod, shop/preview]
+```
+
+```yaml
+app: shop
+environments:
+  prod:
+    node: n2
+    uses: [shop-db/prod]             # connects to prod.shop-db.internal:5432
+```
+
+- **The name** is `<environment>.<app>.internal`, with an address of its
+  own that never changes while the environment exists. Every container of
+  an app that uses it has it as a host entry. Clients connect to the
+  service's own port there, whatever node it runs on, through the load
+  balancer on the gateway, with its replicas and health checks.
+- **`allow`** lists who may connect, by port, as `app/environment`:
+  `shop/preview` is every preview of `shop`, `shop/*` all its environments.
+  An entry in `uses` that isn't allowed is *pending*: the app deploys, the
+  deploy log warns, and connections are refused until the provider allows
+  it. Deploying the provider with a new `allow` opens or closes it at once,
+  without redeploying the consumer; closing cuts open connections.
+- **Everyone else is refused**, other apps on the same node included, by
+  name, by address, and at the node port the service is published on.
+  Containers on the host's network, or deployed with host access, aren't
+  covered; nor, for now, apps on the provider's own node, which can reach
+  its container directly on the network all apps on a node share.
+- **The node must be on the WireGuard network**, for both apps, and the
+  service needs Docktrine's load balancer. The gateway port behind each
+  service (20000-24999) is Docktrine's to pick; no app ports are needed,
+  and a public `routes:` entry may use the same port number.
+- **Use an environment that has `private:` already.** One deployed before
+  its provider had `private:` has no host entry for it: deploy it again
+  (the deploy log says so).
+- `uses` names one environment, not `preview`, and not the environment
+  itself. An app may use another of its own environments.
 
 ## Images and tags
 

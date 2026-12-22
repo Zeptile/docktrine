@@ -191,3 +191,7 @@ func less(a, b Ref) bool {
 	}
 	return a.Environment < b.Environment
 }
+
+// Name is an environment's name on the network, as a provider of private
+// services: <environment>.<app>.internal.
+func Name(r Ref) string { return r.Environment + "." + r.App + ".internal" }

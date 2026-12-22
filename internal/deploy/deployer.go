@@ -160,20 +160,8 @@ type startOptions struct {
 	fromFile bool
 }
 
-// notAvailableYet refuses what docktrine.yaml can already say but deploys
-// don't do yet, rather than leave it out silently.
-func notAvailableYet(spec *manifest.Spec) error {
-	if len(spec.Uses) > 0 {
-		return fmt.Errorf("uses: not available yet, remove it to deploy")
-	}
-	return nil
-}
-
 func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOptions) (*database.Deployment, error) {
 	if err := spec.Validate(); err != nil {
-		return nil, err
-	}
-	if err := notAvailableYet(spec); err != nil {
 		return nil, err
 	}
 	if err := d.checkReplicated(spec); err != nil {
@@ -370,6 +358,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 
 	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, holdEnv: env.ID}
 	log.Printf("Deploying %s/%s to %s", spec.App, spec.Environment, server.Name)
+	d.logUses(spec, log)
 
 	// Hostnames first: a route the load balancer refuses fails the deploy
 	// while the old containers still serve
@@ -412,6 +401,8 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	if message != "" {
 		log.Printf("WARNING: %s", message)
 	}
+	// Who it may open, and who may open it, as it now says
+	d.syncServices(ctx, log)
 
 	log.Printf("Deployment succeeded")
 	if err := d.db.SetDeploymentStatus(dep.ID, database.DeploymentSucceeded, message); err != nil {
@@ -449,6 +440,9 @@ type target struct {
 	// The environment whose deploy hold applies (holds.go); 0 for none, as
 	// for replacing a lost replica or rolling back a failed deploy
 	holdEnv int64
+	// Host entries of what it uses, name:address, for the compose
+	// override
+	hosts []string
 }
 
 // backupPolicy is when this deploy backs up first.
@@ -675,7 +669,12 @@ func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool)
 			}
 		}
 	}
-	return purged, d.db.DeleteEnvironment(env.ID)
+	if err := d.db.DeleteEnvironment(env.ID); err != nil {
+		return purged, err
+	}
+	// Its links go with it, as consumer and as provider
+	d.syncServices(ctx, nil)
+	return purged, nil
 }
 
 // StartJanitor periodically destroys preview environments past their TTL.

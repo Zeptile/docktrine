@@ -102,6 +102,9 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		}
 	}
 
+	if t.hosts, err = d.usesHosts(t.spec); err != nil {
+		return err
+	}
 	override, err := t.composeOverride(services, exposed)
 	if err != nil {
 		return err
@@ -176,7 +179,11 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		}
 	}
 
-	if err := ensureNetworkOn(ctx, t); err != nil {
+	bridge, err := ensureNetworkOn(ctx, t)
+	if err != nil {
+		return err
+	}
+	if err := d.recordBridge(t, bridge); err != nil {
 		return err
 	}
 
@@ -464,6 +471,11 @@ func (t target) composeOverride(services map[string]any, exposed string) ([]byte
 				networks[Network] = map[string]any{}
 			}
 			service["networks"] = networks
+			// The names of what it uses. Not with network_mode, which
+			// Docker refuses them with: those have their namespace's
+			if len(t.hosts) > 0 {
+				service["extra_hosts"] = t.hosts
+			}
 		}
 		if name == exposed {
 			for k, v := range t.routingLabels() {
@@ -515,18 +527,18 @@ func dotenv(values map[string]string) []byte {
 }
 
 // ensureNetworkOn makes the shared network and the environment's own on
-// its node.
-func ensureNetworkOn(ctx context.Context, t target) error {
+// its node, and returns the latter's bridge.
+func ensureNetworkOn(ctx context.Context, t target) (string, error) {
 	cli, err := connect(t.server)
 	if err != nil {
-		return err
+		return "", err
 	}
 	defer cli.Close()
 	if err := ensureNetwork(ctx, cli); err != nil {
-		return err
+		return "", err
 	}
-	_, err = ensureEnvNetwork(ctx, cli, t.workload())
-	return err
+	_, bridge, err := ensureEnvNetwork(ctx, cli, t.workload())
+	return bridge, err
 }
 
 // pullProgress matches the per-layer progress compose prints while pulling,

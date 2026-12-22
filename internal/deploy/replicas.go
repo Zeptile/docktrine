@@ -263,6 +263,7 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	if spec.Preview {
 		return "", fmt.Errorf("previews run one replica")
 	}
+	d.logUses(spec, log)
 
 	if err := run.resolve(); err != nil {
 		return "", err
@@ -435,6 +436,7 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 		return "", err
 	}
 	run.sync(ctx)
+	d.syncServices(ctx, log)
 	if w := routes.Commit(); w != "" {
 		warnings = append(warnings, w)
 	}
@@ -573,6 +575,9 @@ func (r *replicaRun) deploy(ctx context.Context, p Placed, t target) (time.Time,
 		DeploymentID: &id, NodePorts: nodePortsOf(t.appPorts), Pinned: p.Pinned, Extra: p.Extra}); err != nil {
 		return time.Time{}, err
 	}
+	// Its node's rules, if it consumes services: with a replica moved
+	// or added, it's another node's bridge
+	d.syncServices(ctx, r.log)
 	return since, nil
 }
 

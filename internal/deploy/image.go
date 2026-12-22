@@ -60,7 +60,15 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	if err := ensureNetwork(ctx, cli); err != nil {
 		return err
 	}
-	ownNetwork, err := ensureEnvNetwork(ctx, cli, t.workload())
+	ownNetwork, bridge, err := ensureEnvNetwork(ctx, cli, t.workload())
+	if err != nil {
+		return err
+	}
+	if err := d.recordBridge(t, bridge); err != nil {
+		return err
+	}
+	// The names of what it uses
+	hosts, err := d.usesHosts(t.spec)
 	if err != nil {
 		return err
 	}
@@ -105,6 +113,7 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		NetworkMode:   container.NetworkMode(Network),
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 		PortBindings:  bindings,
+		ExtraHosts:    hosts,
 	}
 
 	// Only one container can hold a port of the node, so an older one that

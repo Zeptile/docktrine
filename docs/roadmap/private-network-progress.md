@@ -102,7 +102,7 @@ Change one only with the reason in the notes.
     `internal/deploy/deployer.go`, and of `notyet_test.go`. The CLI builds
     and pushes before the server refuses.
   - **Step 6:** nothing checks yet that `service` is in the compose file.
-  - **Step 19:** `docs/manifest.md` doesn't mention either key yet.
+  - **Step 19:** `docs/manifest.md` doesn't mention either key yet (done in step 7).
   - `docs/docs.go` was already stale, and image builds regenerate it; its
     3,000-line refresh was left out.
 - [x] **3. Addresses, services and links in the database.** The tables of the design's "Storage" for services and links, addresses given out from the top of the range, and the pure function that turns both files, grants and revocations into allowed, pending or revoked links. Tests cover wildcards, previews, small ranges, and a destroyed provider or consumer.
@@ -172,7 +172,20 @@ Change one only with the reason in the notes.
   - **Step 7:** `Members`/`Bridges` in `hub/services.go` are empty. Every
     node's config has `Services` once one exists, but deploys push only
     nodes whose ports changed: push consumers' nodes on link changes.
-- [ ] **7. `uses:` end to end.** Deploys resolve links, add the names to every container of the consumer, and push rules to its nodes and the gateway; a pending link warns in the deploy log. Rules follow scaling, failover, redeploys and a node coming back. On the bed: an allowed app connects by name, and its neighbour on the same node is refused by name, address and node port. Documents both keys in `manifest.md`.
+- [x] **7. `uses:` end to end.** Deploys resolve links, add the names to every container of the consumer, and push rules to its nodes and the gateway; a pending link warns in the deploy log. Rules follow scaling, failover, redeploys and a node coming back. On the bed: an allowed app connects by name, and its neighbour on the same node is refused by name, address and node port. Documents both keys in `manifest.md`.
+  - `internal/deploy/uses.go`: host entries (`ExtraHosts`, compose
+    `extra_hosts` on every service but `network_mode` ones), warnings judged
+    with the deploy's own spec, `syncServices` after a deploy, each replica
+    and a destroy. Bridges are recorded per environment and node
+    (`environment_bridges`, read with `replicas` not stopped).
+  - `hub/services.go`: `serviceAccess` turns allowed links into members,
+    bridges (the `unix://` machine) and node links. `SyncServices` and the
+    loop push every node whose rendered hash differs from `config_hash`, so
+    a node that was away catches up within 30 s of its next handshake.
+  - **Traps:** a deploy stalls ~1 min per unreachable node that still looks
+    up. `docker pause` doesn't stop a node's kernel WireGuard: kill it.
+  - **Step 8:** grants change no deploy: call `SyncServices` after them.
+  - **Step 9:** same node still goes through the gateway (works, slower).
 - [ ] **8. Live grants.** Approve, revoke and lift a revocation through the API, `docktrine links` and MCP, with the provider's deploy permission and the audit log; links in `docktrine status`. Applies in seconds with no container restarted, and a revocation cuts open connections.
 - [ ] **9. Same-node traffic stays on the node.** The agent sends a service's address to the local container when there is one, falling back to the gateway for other replicas. Works with the gateway stopped, refuses the same apps, and survives redeploys. Before and after latency in the design doc.
 - [ ] **10. Isolation: the report and the switch.** Per node: sample who talks to whom outside declared links and suggest the manifest lines, list environments to redeploy, then turn isolation on or off with no restart, by API, CLI and MCP. New nodes start with it on. Tested on, off and on again with traffic running.

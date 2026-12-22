@@ -52,6 +52,15 @@ CREATE TABLE IF NOT EXISTS app_links (
 	UNIQUE (consumer_app, consumer_environment, provider_id)
 );
 CREATE INDEX IF NOT EXISTS app_links_provider ON app_links (provider_id);
+-- The bridge of an environment's own network on a node, which the agent's
+-- rules match its containers by. Kept by deploys; only rows with a replica
+-- on the node count
+CREATE TABLE IF NOT EXISTS environment_bridges (
+	environment_id INTEGER NOT NULL REFERENCES environments(id) ON DELETE CASCADE,
+	server TEXT NOT NULL,
+	bridge TEXT NOT NULL,
+	PRIMARY KEY (environment_id, server)
+);
 `
 
 // PrivateService is an environment's address on the network and its ports.
@@ -361,4 +370,45 @@ func (s *PrivateService) GatewayPort(port int, protocol string) int {
 		}
 	}
 	return 0
+}
+
+// SetEnvironmentBridge records the bridge of an environment's own network
+// on a node.
+func (db *DB) SetEnvironmentBridge(envID int64, server, bridge string) error {
+	_, err := db.Exec(`INSERT INTO environment_bridges (environment_id, server, bridge) VALUES (?, ?, ?)
+		ON CONFLICT (environment_id, server) DO UPDATE SET bridge = excluded.bridge`, envID, server, bridge)
+	return err
+}
+
+// EnvironmentBridge is where an environment runs: a node with a replica of
+// it that isn't stopped, and its network's bridge there.
+type EnvironmentBridge struct {
+	links.Ref
+	Server string
+	Bridge string
+}
+
+// ListEnvironmentBridges returns, by app, environment and node, the bridges
+// of environments' own networks where a replica of theirs runs, or is
+// about to. Nodes where it has no network of its own yet are left out:
+// its containers there can't be told apart from others'.
+func (db *DB) ListEnvironmentBridges() ([]EnvironmentBridge, error) {
+	rows, err := db.Query(`SELECT a.name, e.name, r.server, b.bridge
+		FROM replicas r JOIN environment_bridges b ON b.environment_id = r.environment_id AND b.server = r.server
+		JOIN environments e ON e.id = r.environment_id JOIN apps a ON a.id = e.app_id
+		WHERE r.state != ?
+		ORDER BY a.name, e.name, r.server`, ReplicaStopped)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []EnvironmentBridge{}
+	for rows.Next() {
+		var b EnvironmentBridge
+		if err := rows.Scan(&b.App, &b.Environment, &b.Server, &b.Bridge); err != nil {
+			return nil, err
+		}
+		list = append(list, b)
+	}
+	return list, rows.Err()
 }
