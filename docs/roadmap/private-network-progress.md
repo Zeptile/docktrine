@@ -217,7 +217,25 @@ Change one only with the reason in the notes.
     (`python:3.13-alpine` with the helper passed by `python3 -c`).
   - Design doc completed (not changed): how the container is found, the
     agent's rules on one node, and step 9's latency table.
-- [ ] **10. Isolation: the report and the switch.** Per node: sample who talks to whom outside declared links and suggest the manifest lines, list environments to redeploy, then turn isolation on or off with no restart, by API, CLI and MCP. New nodes start with it on. Tested on, off and on again with traffic running.
+- [x] **10. Isolation: the report and the switch.** Per node: sample who talks to whom outside declared links and suggest the manifest lines, list environments to redeploy, then turn isolation on or off with no restart, by API, CLI and MCP. New nodes start with it on. Tested on, off and on again with traffic running.
+  - API: `GET /api/nodes/:name/isolation?seconds=` (report, 1-60 s,
+    `isolation.Report`), `PUT .../isolation {on}` (audit `server.isolation`,
+    before/after), both `servers.manage`. CLI `docktrine nodes isolation
+    <node> [on|off]`, ISOLATION column in `nodes list`; MCP
+    `isolation_report`, `set_isolation`. `servers.isolated`: 0 on upgrade,
+    `CreateServer` sets 1 (joins, the seeded local node, the API).
+  - Sampling is `docktrine-wg sample` (nft `bridge` table, prerouting and
+    output): no `br_netfilter`, so conntrack never sees same-bridge
+    traffic. Needs the node's agent; otherwise the report says so.
+  - Off reconnects only containers labelled `docktrine.shared-network`
+    (new label: image apps, stacks' exposed service), with a new address.
+  - **Decided:** isolation also closes apps' old private routes to the
+    node's containers (`DOCKTRINE-WG-ISOLATE`, golden `node-isolated`);
+    the design said so implicitly. Design doc: "How it's built (step 10)".
+  - **Step 11 (UI):** `Server.isolated` is in `GET /api/nodes`; the report's
+    `talks[].link` = allowed means "connect by name", not "declare".
+  - A new audit action needs its wording in `web/src/lib/audit.ts`
+    (`npm test` in `web` fails otherwise); `server.isolation` is sensitive.
 - [ ] **11. Links and isolation in the UI.** An environment's page shows its private services with their names, what it uses and who uses it, with approve and revoke; the Network page shows every link and each node's isolation, its report and the switch. Empty, pending, revoked and no-permission states.
 
 ## Dialing in

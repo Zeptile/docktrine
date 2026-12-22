@@ -63,6 +63,7 @@ const verbs: Record<string, string> = {
   "server.ingress_install": "installed the ingress on",
   "server.prune": "pruned images on",
   "server.labels": "changed the labels of",
+  "server.isolation": "turned isolation on or off on",
   "server.join_create": "made an install command for a new node,",
   "server.join_revoke": "revoked an install command,",
   "server.join": "added a node,",
@@ -182,7 +183,7 @@ export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
 // Changes to who may do what, where visitors are sent, and the network
 // between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link."];
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {

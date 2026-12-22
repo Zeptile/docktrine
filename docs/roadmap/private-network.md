@@ -169,6 +169,34 @@ added later:
 Private routes (`options: { private: true }`) keep working for custom
 routes and nodes with isolation off.
 
+How it's built (step 10):
+
+- **Sampling.** Docker doesn't load `br_netfilter`, so traffic between two
+  containers of one bridge never reaches iptables or conntrack. The agent
+  (`docktrine-wg sample`) adds a table of the `bridge` family for the
+  sample's length (10 s by default), recording each tcp and udp packet
+  entering a bridge (`prerouting`) or sent into one by the host (`output`:
+  the gateway's replies), resets left out, then removes it. A tcp
+  connection counts once seen both ways, so refused ones don't; the server
+  is the side with the non-ephemeral port. Docktrine maps the addresses to
+  containers (by their labels) and the gateway's address and port to apps'
+  old private routes. Talks over a declared link use the service's address
+  and aren't listed. An idle pooled connection sends nothing in a sample
+  and is missed: sample longer, or while the app works.
+- **The switch** is `servers.isolated`. On, Docktrine disconnects every app
+  container that has its environment's network from `docktrine` (no
+  restart: the container already leaves by its own network); off, it
+  connects again those a deploy puts there, marked
+  `docktrine.shared-network` (an image app, a stack's exposed service,
+  with its service name as alias). They come back with a new address on
+  the shared network: names keep working, addresses don't. Containers
+  without their own network stay, and are listed to redeploy. Deploys on
+  an isolated node leave the shared network out.
+- **Old private routes:** an isolated node's agent drops its containers'
+  connections to the gateway's address on the ports of apps' old private
+  routes (`DOCKTRINE-WG-ISOLATE` in `DOCKER-USER`, `-o wg0`). Custom
+  routes stay open.
+
 ## Devices
 
 A device is a member of the network that belongs to a user. It uses the

@@ -305,8 +305,11 @@ environments:
 - **Everyone else is refused**, other apps on the same node included, by
   name, by address, and at the node port the service is published on.
   Containers on the host's network, or deployed with host access, aren't
-  covered; nor, for now, apps on the provider's own node, which can reach
-  its container directly on the network all apps on a node share.
+  covered; nor, on a node with isolation off, apps on the provider's own
+  node, which can reach its container directly on the network all apps on
+  a node share. New nodes have isolation on; for older ones, see who talks
+  to whom with `docktrine nodes isolation <node>`, declare it, then turn
+  it on with `docktrine nodes isolation <node> on`.
 - **The node must be on the WireGuard network**, for both apps, and the
   service needs Docktrine's load balancer. The gateway port behind each
   service (20000-24999) is Docktrine's to pick; no app ports are needed,

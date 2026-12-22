@@ -16,6 +16,9 @@
 //	docktrine-wg probe HOST:PORT  JSON: the HTTP status HOST:PORT answers with,
 //	                           from the host's network (the load balancer's path)
 //	docktrine-wg rotate [switch]  a new key, then switching to it (rotate.go)
+//	docktrine-wg sample [SECONDS] JSON: the connections between addresses seen
+//	                           on the host's bridges for SECONDS (10), for
+//	                           isolation's report (sample.go)
 //
 // On a gateway with the network off, it runs for the load balancer's tcp
 // and udp ports alone: a config with no interface, only ports.
@@ -33,6 +36,7 @@ import (
 	"os"
 	"os/exec"
 	"os/signal"
+	"strconv"
 	"strings"
 	"syscall"
 	"time"
@@ -75,6 +79,25 @@ func main() {
 	case "version", "--version":
 		fmt.Println(version)
 		return
+	case "sample":
+		// Its own table, not the agent's state: no lock, so the daemon
+		// keeps following local containers meanwhile
+		seconds := 10
+		if len(os.Args) == 3 {
+			n, err := strconv.Atoi(os.Args[2])
+			if err != nil || n < 1 || n > 60 {
+				fail(fmt.Errorf("usage: docktrine-wg sample [SECONDS], 1 to 60"))
+			}
+			seconds = n
+		} else if len(os.Args) > 3 {
+			fail(fmt.Errorf("usage: docktrine-wg sample [SECONDS]"))
+		}
+		flows, err := Sample(execRunner{}, time.Duration(seconds)*time.Second)
+		if err != nil {
+			fail(err)
+		}
+		printJSON(map[string]any{"flows": flows})
+		return
 	case "probe":
 		// Touches no state, so it takes no lock
 		if len(os.Args) != 3 {
@@ -87,7 +110,7 @@ func main() {
 		printJSON(res)
 		return
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down [forget], overlaps CIDR, probe HOST:PORT, rotate [switch] or version\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down [forget], overlaps CIDR, probe HOST:PORT, rotate [switch], sample [SECONDS] or version\n", cmd)
 		os.Exit(2)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {

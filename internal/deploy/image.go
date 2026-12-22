@@ -82,6 +82,7 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	for k, v := range t.routingLabels() {
 		labels[k] = v
 	}
+	labels[LabelShared] = "true"
 
 	config := &container.Config{
 		Image:  t.spec.Image,
@@ -108,9 +109,14 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		}
 	}
 
+	// With isolation on, only its own network
+	firstNetwork := Network
+	if t.isolated() {
+		firstNetwork = ownNetwork
+	}
 	hostConfig := &container.HostConfig{
 		Binds:         binds,
-		NetworkMode:   container.NetworkMode(Network),
+		NetworkMode:   container.NetworkMode(firstNetwork),
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 		PortBindings:  bindings,
 		ExtraHosts:    hosts,
@@ -142,9 +148,11 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		return fmt.Errorf("creating container: %w", err)
 	}
 	// It leaves by its own network, where the agent's rules know it
-	if err := cli.NetworkConnect(ctx, ownNetwork, created.ID, &network.EndpointSettings{GwPriority: 1}); err != nil {
-		removeContainer(cli, created.ID)
-		return fmt.Errorf("joining %s: %w", ownNetwork, err)
+	if firstNetwork != ownNetwork {
+		if err := cli.NetworkConnect(ctx, ownNetwork, created.ID, &network.EndpointSettings{GwPriority: 1}); err != nil {
+			removeContainer(cli, created.ID)
+			return fmt.Errorf("joining %s: %w", ownNetwork, err)
+		}
 	}
 
 	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {

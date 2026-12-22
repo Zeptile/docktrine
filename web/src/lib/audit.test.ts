@@ -50,4 +50,6 @@ test("says what changed", () => {
   assert.deepEqual(detailText(event("grant.add", { role: "viewer", scope: "*" })), ["viewer everywhere"]);
   assert.deepEqual(detailText(event("link.revoke", { consumer: "shop/*", before: "granted", after: "revoked" })), ["consumer: shop/*", "granted → revoked"]);
   assert.ok(isSensitive(event("link.approve")));
+  assert.deepEqual(detailText(event("server.isolation", { before: "off", after: "on" })), ["off → on"]);
+  assert.ok(isSensitive(event("server.isolation")));
 });

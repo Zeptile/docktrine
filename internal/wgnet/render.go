@@ -29,6 +29,9 @@ const (
 	// Gateway: the load balancer's tcp and udp route ports, jumped to
 	// first from INPUT, in iptables and ip6tables
 	ChainLBInput = "DOCKTRINE-LB-INPUT"
+	// On a node with isolation on: its containers may not open apps' old
+	// private routes on the gateway (FORWARD, through DOCKER-USER)
+	ChainIsolate = "DOCKTRINE-WG-ISOLATE"
 )
 
 // Config is what a member's agent applies (`docktrine-wg apply`, as JSON
@@ -156,6 +159,10 @@ type NodeAccess struct {
 	Routes []Port
 	// Private services; nil: none, and no rules for them
 	Services *NodeServices
+	// With isolation on, apps' old private routes (options: { private:
+	// true }), which the node's containers may no longer open; custom
+	// routes stay open
+	Closed []Port
 }
 
 // Render renders the config of member self. members is every member of the
@@ -276,6 +283,13 @@ func Render(n Network, members []Member, self Member, access NodeAccess) (*Confi
 				if err := c.useServices(prefix, addr, *access.Services); err != nil {
 					return nil, err
 				}
+			}
+			if len(access.Closed) > 0 {
+				closed := [][]string{}
+				for _, p := range SortPorts(access.Closed) {
+					closed = append(closed, []string{"-d", gateway, "-p", p.Protocol, "--dport", strconv.Itoa(p.Port), "-j", "DROP"})
+				}
+				c.Firewall = append(c.Firewall, Chain{Name: ChainIsolate, From: "DOCKER-USER", Jump: []string{"-o", Interface}, Rules: closed})
 			}
 		}
 

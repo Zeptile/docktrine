@@ -1266,6 +1266,34 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "isolation_report", Title: "Isolation report",
+		Description: "Before turning a node's isolation on: samples its connections for a few seconds and lists the apps that talk to each other outside declared links (over the network all apps on the node share, or through an app's old private route), the private: and uses: lines that would declare them in each environment's docktrine.yaml, and the environments to deploy again first. Talks whose link is allowed already only need the consumer to connect by the service's name. Sampling needs the node on the WireGuard network.",
+		Permission:  access.ServersManage, ReadOnly: true,
+		Properties: map[string]any{"node": str("Node name"), "seconds": num("How long to sample, 1 to 60 (10)")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if n, ok := a.integer("seconds"); ok {
+				q.Set("seconds", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/isolation", query: q}
+		},
+	},
+	{
+		Name: "set_isolation", Title: "Turn isolation on or off",
+		Description: "Turn a node's isolation on or off, with no restart. On: its apps leave the network they all share and reach other apps only by declared links (private: and uses:), and its containers may no longer open apps' old private routes. Off puts them back. Run isolation_report first. Environments deployed before networks per environment stay on the shared network and are listed to deploy again. New nodes start with it on.",
+		Permission:  access.ServersManage, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name"), "on": flag("true to turn it on, false to turn it off")},
+		Required:   []string{"node", "on"},
+		Build: func(a *args) request {
+			if _, ok := a.m["on"]; !ok {
+				a.fail("on is required")
+			}
+			return request{method: "PUT", path: "/api/nodes/" + a.segment("node", true) + "/isolation",
+				body: map[string]any{"on": a.boolean("on")}}
+		},
+	},
+	{
 		Name: "prune_node", Title: "Prune images",
 		Description: "Remove dangling images from a node, or with all, every image no container uses.",
 		Permission:  access.ServersManage, Destructive: true,

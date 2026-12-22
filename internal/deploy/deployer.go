@@ -33,6 +33,9 @@ const (
 	LabelEnv        = "docktrine.env"
 	LabelDeployment = "docktrine.deployment"
 	LabelRole       = "docktrine.role"
+	// On a container that's on the shared network while its node's
+	// isolation is off: an image app's, or a stack's exposed service
+	LabelShared = "docktrine.shared-network"
 
 	deployTimeout = 15 * time.Minute
 )
@@ -459,6 +462,10 @@ func (t target) backupPolicy() string {
 func (t target) project() string {
 	return t.workload().project
 }
+
+// isolated is whether the node's isolation is on: its apps aren't on the
+// shared network.
+func (t target) isolated() bool { return t.server != nil && t.server.Isolated }
 
 func (t target) labels() map[string]string {
 	return map[string]string{
