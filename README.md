@@ -78,6 +78,13 @@ docktrine rollback prod
   and failover when a node goes away.
 - **[Private network](docs/network.md)** (WireGuard) between the gateway and
   nodes, so nodes can sit behind NAT with no open ports.
+- **[Private services](docs/manifest.md#private-services)**: apps declare in
+  `docktrine.yaml` what they offer (`private:`) and what they use (`uses:`),
+  reach each other by name (`prod.shop-db.internal:5432`), and everything
+  else is refused in each node's firewall.
+- **Dial in** from your laptop or phone with the WireGuard app, or with
+  `docktrine connect`, and reach the private services and hostnames your
+  access allows.
 - **One-command nodes**: run the command from Nodes → Add node on a
   fresh machine; it installs Docker and joins it over SSH, with nothing to
   edit on the gateway.
@@ -192,12 +199,14 @@ reload, see [Development](docs/development.md).
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg">
-    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a built-in load balancer and a web application firewall with an event log, then managed databases with replicas and snapshots (next), blob storage spread across nodes, static hosting with a CDN, and a compute queue" width="100%">
+    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a built-in load balancer, a web application firewall with an event log, and private services with dial-in from your devices, then managed databases with replicas and snapshots (next), blob storage spread across nodes, static hosting with a CDN, and a compute queue" width="100%">
   </picture>
 </p>
 
-The [load balancer](docs/roadmap/load-balancer.md) and the
-[web application firewall](docs/roadmap/waf.md) have shipped. Next:
+The [load balancer](docs/roadmap/load-balancer.md), the
+[web application firewall](docs/roadmap/waf.md) and
+[private services with dial-in](docs/roadmap/private-network.md) have
+shipped. Next:
 [managed databases](docs/roadmap/managed-databases.md), then
 [blob storage](docs/roadmap/blob-storage.md),
 [static hosting](docs/roadmap/static-hosting.md) and a
@@ -221,7 +230,7 @@ and under **Docs** in the web UI.
 | [Deploys, backups and shells](docs/operations.md) | How deploys work, backups and restores |
 | [Routes and the load balancer](docs/routes.md) | Custom routes, TCP and UDP, certificates, troubleshooting |
 | [The firewall](docs/firewall.md) | Detect and block, exclusions, virtual patches, image scanning |
-| [Private network](docs/network.md) | WireGuard between the gateway and nodes |
+| [Private network](docs/network.md) | WireGuard, private services, isolation, your devices, `docktrine connect` |
 | [Dashboard](docs/dashboard.md) | What needs attention, usage and disk projections |
 | [Access and audit log](docs/access.md) | Roles, scoped grants, teams, API keys |
 | [MCP server](docs/mcp.md) | Running Docktrine from Claude Code and other assistants |

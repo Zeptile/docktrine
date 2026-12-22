@@ -3,16 +3,18 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/roadmap-dark.svg">
-    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, the load balancer and a web application firewall, then managed databases (next), blob storage, static hosting and a compute queue" width="100%">
+    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, the load balancer, a web application firewall and private services with dial-in, then managed databases (next), blob storage, static hosting and a compute queue" width="100%">
   </picture>
 </p>
 
-Docktrine today deploys apps and Compose stacks to Docker nodes. Six
-milestones turn it into a small platform: traffic, security, data, files,
-sites and background work, each managed the way apps already are. They
-come in this order because each one leans on the ones before it. The
-firewall runs inside the load balancer, and comes first because every app
-with a hostname is exposed today. Managed databases need the load balancer
+Docktrine today deploys apps and Compose stacks to Docker nodes. Seven
+milestones turn it into a small platform: traffic, security, private
+networking, data, files, sites and background work, each managed the way
+apps already are. They come in this order because each one leans on the
+ones before it. The firewall runs inside the load balancer, and comes first
+because every app with a hostname is exposed today. Private services give
+apps, and the people who run them, stable names on the WireGuard network
+with rules on who may connect, which databases then use. Managed databases need the load balancer
 for stable TCP endpoints and failover; their off-node snapshots go to any
 S3-compatible storage, so they don't wait for blob storage. Blob storage
 reuses the replication, placement and snapshot tooling built for databases.
@@ -24,10 +26,11 @@ load balancer milestone, with inputs and outputs in blob storage.
 | --- | --- | --- | --- |
 | 1 | [Load balancer](roadmap/load-balancer.md) | Shipped | TCP, UDP and HTTP routing from rules, mapped from apps automatically, on Caddy, with replicas, failover and a WireGuard network between nodes. Replaces Nginx Proxy Manager: see [migrating](migrating.md). Several gateways and removing NPM support are [future improvements](roadmap/load-balancer.md#future-improvements). |
 | 2 | [Web application firewall](roadmap/waf.md) | Shipped | OWASP rules on every HTTP route, patches for known CVEs, image scanning, and an event log of what was blocked: see [the firewall](firewall.md). |
-| 3 | [Managed databases](roadmap/managed-databases.md) | Next | Databases as a first-class resource, like RDS: replicas across nodes, snapshots, hostnames. |
-| 4 | [Blob storage](roadmap/blob-storage.md) | Planned | An object storage API spread across nodes, with sharding and protection against data loss. |
-| 5 | [Static hosting and CDN](roadmap/static-hosting.md) | Planned | Sites and assets served from blob storage and cached on the load balancer instances, like CloudFront. |
-| 6 | [Compute queue](roadmap/compute-queue.md) | Planned | Jobs placed on any node with room, spare machines included, and retried elsewhere when a node goes away. |
+| 3 | [Private services and dial-in](roadmap/private-network.md) | Shipped | Apps declare `private:` and `uses:` and Docktrine enforces them on every node; people dial in from their own devices or with `docktrine connect`: see [the private network](network.md). |
+| 4 | [Managed databases](roadmap/managed-databases.md) | Next | Databases as a first-class resource, like RDS: replicas across nodes, snapshots, hostnames. |
+| 5 | [Blob storage](roadmap/blob-storage.md) | Planned | An object storage API spread across nodes, with sharding and protection against data loss. |
+| 6 | [Static hosting and CDN](roadmap/static-hosting.md) | Planned | Sites and assets served from blob storage and cached on the load balancer instances, like CloudFront. |
+| 7 | [Compute queue](roadmap/compute-queue.md) | Planned | Jobs placed on any node with room, spare machines included, and retried elsewhere when a node goes away. |
 
 These pages are starting points, not specs. Each one says what the milestone
 is for, how it fits what exists, a first sketch of the design and the open

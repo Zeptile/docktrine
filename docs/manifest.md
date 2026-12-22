@@ -346,6 +346,10 @@ environments:
   (the deploy log says so).
 - `uses` names one environment, not `preview`, and not the environment
   itself. An app may use another of its own environments.
+- **From your own machine**, a private service is open to those with the
+  Connect permission on its environment: through a [device](network.md#your-devices)
+  on the network, by name, or with `docktrine connect shop-db/prod`, on
+  `127.0.0.1:5432`.
 
 ## Images and tags
 

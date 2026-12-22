@@ -1,7 +1,9 @@
 # Private services and dial-in
 
-**Status:** planned · **Depends on:** [load balancer](load-balancer.md) and
-its WireGuard network ([how it works today](../network.md))
+**Status:** built · **Depends on:** [load balancer](load-balancer.md) and
+its WireGuard network · **Using it:** [the private network](../network.md),
+[private services](../manifest.md#private-services), [moving off private
+routes](../migrating.md#moving-off-private-routes)
 
 Apps say in `docktrine.yaml` which other apps they talk to, and Docktrine
 gives them a stable name for each and enforces the rest. People join the
@@ -393,6 +395,24 @@ How it's built (step 15):
 - More than one gateway.
 - Handing a consumer its connection string: that's
   [managed databases](managed-databases.md).
+
+## Known gaps
+
+Found while building it, left for later:
+
+- **Nodes' agents aren't upgraded with the gateway.** An older
+  `docktrine-wg` refuses the new config (`unknown field`), and deploys with
+  `private:` on that node fail until it's upgraded by hand
+  ([migrating](../migrating.md#2-upgrade-each-nodes-agent)). A hub-driven
+  agent upgrade, or at least an error that says so, would fix it.
+- **A consumer's new `uses:` reaches the firewall at the end of its
+  deploy**, since links come from the current deployment: replicas already
+  calling the name fail until then (up to 20 s on the bed). The guide says
+  to add `uses:` first and the names in a second deploy; syncing the
+  deploying spec's links before replicas take traffic would fix it.
+- `docktrine connect` dials addresses, not the network's DNS, and its first
+  handshake takes about 5 s (the gateway gets the peer just after
+  wireguard-go's first try). No MCP tool lists `GET /network/services`.
 
 ## What the test bed showed
 
