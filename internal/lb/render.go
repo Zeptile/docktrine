@@ -104,8 +104,14 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 			if !slices.Contains(skip, rule.Hostname) {
 				skip = append(skip, rule.Hostname)
 			}
-		} else if IsWildcard(rule.Hostname) && s.DNSProvider != "" && !slices.Contains(dnsSubjects, rule.Hostname) {
+		} else if (IsWildcard(rule.Hostname) || r.IsPrivateHTTP()) && s.DNSProvider != "" && !slices.Contains(dnsSubjects, rule.Hostname) {
+			// Private hostnames too: DNS-01 needs no public address record
 			dnsSubjects = append(dnsSubjects, rule.Hostname)
+		}
+		if r.IsPrivateHTTP() {
+			// Outsiders on port 80 get what an unknown hostname gets, not
+			// the redirect to HTTPS Caddy adds for the names it serves
+			httpRoutes = append(httpRoutes, privateRefusal(rule, s))
 		}
 	}
 	l4, err := renderL4(routes, certs, s)
@@ -159,15 +165,7 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 	// route with a host, so before the catch-all), then the catch-all:
 	// NPM while it's behind, else unknown_host. Caddy answers ACME HTTP-01
 	// challenges before any route, but only its own: NPM's reach NPM.
-	if s.SideBySide() {
-		httpRoutes = append(httpRoutes, obj{"handle": []any{obj{
-			"handler":        "reverse_proxy",
-			"upstreams":      []any{obj{"dial": s.NPMHTTP}},
-			"flush_interval": -1,
-		}}})
-	} else {
-		httpRoutes = append(httpRoutes, unknownHostRoute(s))
-	}
+	httpRoutes = append(httpRoutes, plainCatchAll(s))
 	plain := obj{
 		"listen":       []string{":80"},
 		"protocols":    []string{"h1"},
@@ -248,6 +246,36 @@ func unknownHostRoute(s Settings) obj {
 	}}}
 }
 
+// plainCatchAll is what port 80 answers for a hostname with no route:
+// NPM while it's behind, else unknown_host.
+func plainCatchAll(s Settings) obj {
+	if s.SideBySide() {
+		return obj{"handle": []any{obj{
+			"handler":        "reverse_proxy",
+			"upstreams":      []any{obj{"dial": s.NPMHTTP}},
+			"flush_interval": -1,
+		}}}
+	}
+	return unknownHostRoute(s)
+}
+
+// privateRefusal answers a private hostname on port 80 to everyone its
+// matcher doesn't let in, as if it had no route. Routes with TLS only: one
+// with TLS off has its matcher on port 80 itself, as on 443.
+func privateRefusal(rule Rule, s Settings) obj {
+	match := obj{
+		"host": []string{rule.Hostname},
+		"not":  []any{obj{PrivateMatcher: obj{"route": strconv.FormatInt(rule.Route.ID, 10)}}},
+	}
+	if p := rule.PathPrefix; p != "" {
+		match["path"] = []string{p, p + "/*"}
+	}
+	out := plainCatchAll(s)
+	out["match"] = []any{match}
+	out["terminal"] = true
+	return out
+}
+
 // selfSigned reports whether the config needs the self-signed certificate
 // for hostnames with no route (unknown_host 404) or connections without
 // SNI (nosni_default default, when there's no default certificate). With
@@ -279,6 +307,9 @@ func renderRule(rule Rule, s Settings) (obj, error) {
 			headers[k] = v
 		}
 		match["header"] = headers
+	}
+	if r.IsPrivateHTTP() {
+		match[PrivateMatcher] = obj{"route": strconv.FormatInt(r.ID, 10)}
 	}
 
 	handlers, err := renderHandlers(r, s)

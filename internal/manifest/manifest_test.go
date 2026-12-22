@@ -173,6 +173,7 @@ environments:
       max_body: 2GB
       headers: {X-Frame-Options: DENY}
       allow: [203.0.113.0/24]
+      private: true
     routes:
       - port: 5432
         service: db
@@ -192,6 +193,9 @@ environments:
 	env := m.Environments["production"]
 	if len(env.Routes) != 2 || env.Routes[1].Proto() != "udp" || env.HTTP.Headers["X-Frame-Options"] != "DENY" {
 		t.Fatalf("parsed %+v", env)
+	}
+	if !env.HTTP.Private {
+		t.Error("http.private wasn't read")
 	}
 	if n, _ := ParseSize(env.HTTP.MaxBody); n != 2<<30 {
 		t.Fatalf("max_body = %d", n)

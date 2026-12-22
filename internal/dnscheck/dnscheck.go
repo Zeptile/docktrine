@@ -100,6 +100,9 @@ type Checker struct {
 	PublicIP string
 	// DOCKTRINE_URL: where Docktrine is reached, on the same gateway
 	PublicURL string
+	// Says whether a hostname needs no public address record: a private
+	// hostname whose certificate comes over DNS-01. nil: every one does.
+	NoRecord func(host string) bool
 
 	now   func() time.Time
 	mu    sync.Mutex
@@ -392,6 +395,11 @@ func (c *Checker) checkOne(ctx context.Context, host string, gw Gateway, fresh b
 
 	addrs, err := c.lookup(ctx, name, fresh)
 	if err != nil {
+		if isNotFound(err) && c.NoRecord != nil && c.NoRecord(host) {
+			r.Status, r.Title = StatusOK, "Private: no public record needed"
+			r.Detail = "Only devices on the network open it, through the network's DNS, and its certificate comes over DNS-01."
+			return r
+		}
 		if isNotFound(err) {
 			r.Status, r.Title = StatusMissing, "No DNS record yet"
 			r.Detail = prefix + createHint(record, gw)

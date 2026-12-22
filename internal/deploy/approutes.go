@@ -434,6 +434,7 @@ func httpOptions(h *manifest.HTTPOptions) (lb.Options, error) {
 	}
 	o.ResponseHeaders = h.Headers
 	o.AllowIPs, o.DenyIPs = h.Allow, h.Deny
+	o.Private = h.Private
 	return o, nil
 }
 

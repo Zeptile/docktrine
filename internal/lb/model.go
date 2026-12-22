@@ -154,6 +154,8 @@ type Options struct {
 	// containers, at the gateway's private address) can connect, within
 	// AllowIPs if it's set. Needs the network on; a private route isn't
 	// loaded while it's off.
+	// On an environment's generated http route: private hostnames, served
+	// only to the devices that may connect to it (privatehosts.go).
 	Private bool `json:"private,omitempty"`
 
 	// A private service's route (docktrine.yaml's private:), generated

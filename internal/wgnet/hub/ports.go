@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"strings"
 
@@ -210,9 +211,17 @@ func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgne
 	if err := c.ServeToNodes(append(slices.Clone(m.ports), docktrine), services); err != nil {
 		return nil, err
 	}
-	if err := c.ServeDNS(devices.dnsNames(services)); err != nil {
+	if err := c.ServeHostnames(devices.hostDevices()); err != nil {
 		return nil, err
 	}
+	names := devices.dnsNames(services)
+	if p, err := netip.ParsePrefix(c.Interface.Address); err == nil {
+		names = append(names, devices.hostNames(p.Addr().String())...)
+	}
+	if err := c.ServeDNS(names); err != nil {
+		return nil, err
+	}
+	m.hostAccessSeen(devices)
 	return c, nil
 }
 
