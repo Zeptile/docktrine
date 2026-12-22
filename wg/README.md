@@ -51,7 +51,11 @@ with `iptables-restore --noflush`, puts a jump to it first in its parent
 chain, and removes any it no longer lists. A chain with an `or_from` is
 jumped to from there while its parent doesn't exist (`DOCKER-USER`, before
 Docker starts). The `DOCKTRINE-WG-SVC-*` ones are private services'
-([rules](../docs/roadmap/private-network.md#the-rules)). It uses `iptables-nft` or `iptables-legacy`, whichever
+([rules](../docs/roadmap/private-network.md#the-rules)). For a service with a
+replica on the node itself, the agent reads Docker's DNAT rule for the
+replica's node port (`iptables -t nat -S DOCKER`) to find the container,
+and the daemon looks again every 2 s, so consumers on the node follow it
+across restarts and deploys straight, not through the gateway. It uses `iptables-nft` or `iptables-legacy`, whichever
 holds the host's rules (`DOCKTRINE_WG_IPTABLES` overrides it).
 
 ## Build and test

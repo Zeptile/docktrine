@@ -200,7 +200,23 @@ Change one only with the reason in the notes.
     MCP `list_links`, `approve_link`, `revoke_link`, `lift_link`.
   - Bed: a held-open connection stops at the revoke (0.25 s round trip).
   - **Step 11 (UI):** `links.Link`/`Decision` JSON as is; audit wording done.
-- [ ] **9. Same-node traffic stays on the node.** The agent sends a service's address to the local container when there is one, falling back to the gateway for other replicas. Works with the gateway stopped, refuses the same apps, and survives redeploys. Before and after latency in the design doc.
+- [x] **9. Same-node traffic stays on the node.** The agent sends a service's address to the local container when there is one, falling back to the gateway for other replicas. Works with the gateway stopped, refuses the same apps, and survives redeploys. Before and after latency in the design doc.
+  - Hub (`routePorts`): a node's allowed links whose provider has an
+    enabled service route backend on that node become `NodeServices.Local`
+    (address, port, node ports, bridges), rendered as `Config.Local`.
+  - Agent (`wg/local.go`): no Docker socket, so it finds the container in
+    Docker's `nat DOCKER` DNAT for the node port; nat chain
+    `DOCKTRINE-WG-SVC-LOCAL` from PREROUTING, rebuilt on apply and every
+    2 s by the daemon. No match (container down, nftables backend): gateway.
+  - Filter `SVC-LOCAL` (ctstate DNAT, orig dst in the network) is on every
+    node with services, so a revocation still cuts. Goldens: new
+    `node-both`; `node-consumer`/`node-provider` gain that chain.
+  - A private service's redeploy stops the old container first (fixed node
+    port): 1 of 486 connections failed on the bed.
+  - Bed: deploys always pull, so test images must be public
+    (`python:3.13-alpine` with the helper passed by `python3 -c`).
+  - Design doc completed (not changed): how the container is found, the
+    agent's rules on one node, and step 9's latency table.
 - [ ] **10. Isolation: the report and the switch.** Per node: sample who talks to whom outside declared links and suggest the manifest lines, list environments to redeploy, then turn isolation on or off with no restart, by API, CLI and MCP. New nodes start with it on. Tested on, off and on again with traffic running.
 - [ ] **11. Links and isolation in the UI.** An environment's page shows its private services with their names, what it uses and who uses it, with approve and revoke; the Network page shows every link and each node's isolation, its report and the switch. Empty, pending, revoked and no-permission states.
 

@@ -176,6 +176,38 @@
           "DROP"
         ]
       ]
+    },
+    {
+      "name": "DOCKTRINE-WG-SVC-LOCAL",
+      "from": "DOCKER-USER",
+      "or_from": "FORWARD",
+      "jump": [
+        "!",
+        "-i",
+        "wg0",
+        "-m",
+        "conntrack",
+        "--ctdir",
+        "ORIGINAL",
+        "--ctstate",
+        "DNAT",
+        "--ctorigdst",
+        "10.88.0.0/16"
+      ],
+      "rules": [
+        [
+          "-m",
+          "conntrack",
+          "--ctorigdst",
+          "10.88.0.16",
+          "-j",
+          "RETURN"
+        ],
+        [
+          "-j",
+          "DROP"
+        ]
+      ]
     }
   ]
 }

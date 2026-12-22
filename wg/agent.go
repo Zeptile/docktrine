@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -51,6 +52,10 @@ type Agent struct {
 	Now func() time.Time
 	// When each peer's endpoint name was last looked up, by public key
 	resolvedAt map[string]time.Time
+	// The local services' nat chain last put in place (nil: none), once
+	// known
+	local      *wgnet.Chain
+	localKnown bool
 }
 
 func (a *Agent) keyPath() string    { return filepath.Join(a.Dir, "private.key") }
@@ -230,12 +235,23 @@ func (a *Agent) Apply(c *wgnet.Config) (*ApplyResult, error) {
 	} else {
 		res.Changed = append(res.Changed, changed...)
 	}
-	changed, warnings, err := a.syncFirewall(c.Firewall)
+	// Last: the containers of local services are reached once the rules
+	// about who may are there
+	chains := c.Firewall
+	local, err := a.localNAT(c)
+	if err != nil {
+		res.Warnings = append(res.Warnings, "local services: "+err.Error())
+	} else if local != nil {
+		chains = append(slices.Clone(chains), *local)
+	}
+	changed, warnings, err := a.syncFirewall(chains)
 	res.Changed = append(res.Changed, changed...)
 	res.Warnings = append(res.Warnings, warnings...)
 	if err != nil {
+		a.localKnown = false
 		return res, err
 	}
+	a.local, a.localKnown = local, true
 	a.applyPorts(c.Ports, res)
 	return res, a.save(c, res)
 }

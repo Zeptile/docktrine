@@ -194,7 +194,7 @@ func daemon(a *Agent, dir string) {
 	stop := make(chan os.Signal, 1)
 	signal.Notify(stop, syscall.SIGTERM, syscall.SIGINT)
 	lastErr := ""
-	next := time.Now()
+	next, nextLocal := time.Now(), time.Now()
 	for {
 		// A key switch Docktrine asked for (rotate switch) runs as soon as
 		// it's due, not on the next interval
@@ -218,6 +218,11 @@ func daemon(a *Agent, dir string) {
 			}
 		}()
 		if time.Now().Before(next) {
+			// Same-node services follow their containers between applies
+			if time.Now().After(nextLocal) {
+				nextLocal = time.Now().Add(localInterval)
+				refresh(a, dir)
+			}
 			select {
 			case <-stop:
 				log.Print("stopping; the interface stays up")
@@ -254,6 +259,35 @@ func daemon(a *Agent, dir string) {
 		}()
 	}
 }
+
+// localInterval is how often the daemon looks for the containers of
+// same-node services, which a deploy or a restart replaces.
+const localInterval = 2 * time.Second
+
+// refresh points same-node services at their containers as they are now.
+func refresh(a *Agent, dir string) {
+	unlock, err := lock(dir)
+	if err != nil {
+		log.Print(err)
+		return
+	}
+	defer unlock()
+	changed, err := a.refreshLocal()
+	for _, s := range changed {
+		log.Print("local services: " + s)
+	}
+	// Logged once, not every interval
+	msg := ""
+	if err != nil {
+		msg = err.Error()
+	}
+	if msg != "" && msg != lastLocalErr {
+		log.Print("local services: " + msg)
+	}
+	lastLocalErr = msg
+}
+
+var lastLocalErr string
 
 func lock(dir string) (func(), error) {
 	f, err := os.OpenFile(dir+"/lock", os.O_CREATE|os.O_RDWR, 0o600)
