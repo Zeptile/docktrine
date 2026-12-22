@@ -119,7 +119,7 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // @Summary Open alerts, and recently resolved ones with resolved=true
 // @Description The load balancer's alerts (certificates, the instance,
 // @Description pending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard
-// @Description network's (network-member, network-hub) network.view; network-device
+// @Description network's (network-member, network-hub, network-dns) network.view; network-device
 // @Description (a device that expires within 7 days or has) its owner and network.manage. Replicas'
 // @Description (replica-down, replicas-short, replica-replace-failed)
 // @Description and image-cve (an image with a critical or exploited CVE that has a fix) are shown

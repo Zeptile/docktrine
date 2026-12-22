@@ -21,6 +21,9 @@
 #   - an allowed bridge opens a private service by its address, through the
 #     gateway; its neighbour, the node itself, other services and the port
 #     behind the address are refused, and revoking cuts an open connection
+#   - the network's DNS answers devices for the names they may see, over
+#     udp and tcp, passes other names on, and gives nodes and machines
+#     outside the tunnel nothing; a taken port 53 and a dead upstream
 #   - the interface outlives the container, and a new container on the same
 #     volume carries on with the same key and config
 #   - the daemon puts back a peer removed by hand
@@ -36,7 +39,7 @@ p=wg-smoke
 net=$p-net
 
 cleanup() {
-	docker rm -f $p-shop $p-blog $p-app $p-gw $p-gwhost $p-a $p-ahost $p-b $p-bhost >/dev/null 2>&1 || true
+	docker rm -f $p-d1 $p-d2 $p-out $p-shop $p-blog $p-app $p-gw $p-gwhost $p-a $p-ahost $p-b $p-bhost >/dev/null 2>&1 || true
 	docker volume rm $p-gw $p-a $p-b >/dev/null 2>&1 || true
 	docker network rm $net $p-shop $p-blog >/dev/null 2>&1 || true
 }
@@ -278,7 +281,116 @@ services "apps on the gateway"
 opens $p-gwhost $db 5432 service && fail "the gateway itself opened db"
 cuts "bridge on the gateway" $p-gw gateway-services 'index("br-shop")'
 
-# 6. The interface outlives the container; a new one carries on
+# 6. The network's DNS: the gateway-dns golden file, with two devices that
+# run WireGuard by hand (wg-quick needs resolvconf for DNS =). d1 may see
+# prod.shop-db.internal and prod.notes.internal, d2 notes alone.
+dev_up() { # dev_up NAME ADDRESS: prints its public key
+	docker run -d --name "$1" --network $net --cap-add NET_ADMIN --entrypoint sleep "$image" infinity >/dev/null
+	on "$1" apk add -q --no-cache bind-tools >/dev/null 2>&1 || fail "$1: apk add bind-tools"
+	on "$1" sh -c "wg genkey >/tmp/key && ip link add wg0 type wireguard &&
+		wg set wg0 private-key /tmp/key peer $gw endpoint $p-gwhost:51820 allowed-ips 10.88.0.0/16 persistent-keepalive 5 &&
+		ip addr add $2/32 dev wg0 && ip link set wg0 up && ip route add 10.88.0.0/16 dev wg0 && wg pubkey </tmp/key"
+}
+d1=$(dev_up $p-d1 10.88.255.200)
+d2=$(dev_up $p-d2 10.88.255.201)
+dns_config() { golden gateway-dns | sed -e "s|BBECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=|$d1|" -e "s|CCECAwQFBgcICQoLDA0ODxAREhMUFRYXGBkaGxwdHh8=|$d2|"; }
+# dig QUESTION...: on a device or host, from the network's DNS
+ask() { local who=$1; shift; on "$who" dig +time=3 +tries=1 @10.88.0.1 "$@" 2>&1; }
+answer() { ask "$@" | awk '/^;; ANSWER SECTION/{f=1;next} f&&NF{print $NF;exit}'; }
+status() { ask "$@" | sed -n 's/.*status: \([A-Z]*\),.*/\1/p'; }
+
+# Port 53 taken on the gateway's address before the DNS starts: busybox nc
+# listening on tcp, which no SO_REUSEADDR can share
+on -d $p-gwhost sh -c 'echo $$ >/tmp/taken.pid; exec nc -l -s 10.88.0.1 -p 53'
+sleep 1
+dns_config | apply $p-gw
+sleep 2
+taken=$(agent $p-gw docktrine-wg status | jq -r '.dns.error // ""')
+grep -q "something else on the gateway listens on port 53" <<<"$taken" ||
+	fail "port 53 taken: $(agent $p-gw docktrine-wg status | jq -c .dns)"
+pass "port 53 taken: status says \"$taken\""
+on $p-gwhost sh -c 'kill $(cat /tmp/taken.pid)'
+for n in $(seq 1 20); do
+	[ "$(agent $p-gw docktrine-wg status | jq -r '.dns.listening')" = 10.88.0.1 ] && break
+	[ "$n" = 20 ] && fail "the DNS didn't start once port 53 was free: $(agent $p-gw docktrine-wg status | jq -c .dns)"
+	sleep 0.5
+done
+pass "port 53 freed: the DNS listens on 10.88.0.1 within $((n / 2 + 1)) s"
+
+for n in $(seq 1 30); do
+	# Devices can't ping the gateway: only port 53 is theirs
+	[ "$(answer $p-d1 prod.notes.internal)" = 10.88.255.252 ] && break
+	[ "$n" = 30 ] && fail "d1 gets no answer from the network's DNS: $(ask $p-d1 prod.notes.internal)"
+done
+[ "$(answer $p-d1 prod.shop-db.internal)" = 10.88.255.254 ] || fail "d1: prod.shop-db.internal: $(ask $p-d1 prod.shop-db.internal)"
+[ "$(answer $p-d1 +tcp PROD.Shop-DB.internal)" = 10.88.255.254 ] || fail "d1 over tcp: $(ask $p-d1 +tcp prod.shop-db.internal)"
+[ "$(answer $p-d2 prod.notes.internal)" = 10.88.255.252 ] || fail "d2: prod.notes.internal: $(ask $p-d2 prod.notes.internal)"
+pass "devices get the names they may see, over udp and tcp, in any case"
+[ "$(status $p-d2 prod.shop-db.internal)" = NXDOMAIN ] || fail "d2 got shop-db's name: $(ask $p-d2 prod.shop-db.internal)"
+[ "$(status $p-d1 prod.ghost.internal)" = NXDOMAIN ] || fail "d1 got a name nobody may see: $(ask $p-d1 prod.ghost.internal)"
+[ "$(status $p-d1 AAAA prod.notes.internal)" = NOERROR ] && [ -z "$(answer $p-d1 AAAA prod.notes.internal)" ] || fail "AAAA: $(ask $p-d1 AAAA prod.notes.internal)"
+pass "a name the device may not see doesn't exist (NXDOMAIN), nor one nobody may; AAAA is empty"
+# The gateway's resolver: dnsmasq on a machine outside the tunnel (Docker's
+# own DNS on the gateway's host went with the nat table above)
+docker run -d --name $p-out --network $net --cap-add NET_ADMIN --entrypoint sleep "$image" infinity >/dev/null
+on $p-out apk add -q --no-cache bind-tools dnsmasq >/dev/null 2>&1 || fail "apk add bind-tools dnsmasq"
+on -d $p-out dnsmasq -k --no-resolv --no-hosts --address=/upstream.test/192.0.2.7
+out_ip=$(ip_on $p-out $net)
+on $p-gwhost cp /etc/resolv.conf /tmp/resolv.conf.smoke
+agent $p-gw sh -c "echo 'nameserver $out_ip' >/etc/resolv.conf"
+[ "$(answer $p-d1 upstream.test)" = 192.0.2.7 ] || fail "d1: upstream.test wasn't passed on: $(ask $p-d1 upstream.test)"
+[ "$(answer $p-d1 +tcp upstream.test)" = 192.0.2.7 ] || fail "d1: upstream.test wasn't passed on over tcp: $(ask $p-d1 +tcp upstream.test)"
+pass "other names go to the gateway's resolver, over udp and tcp"
+
+# Refused: node A over the tunnel, and a machine outside it routed to the
+# gateway's address
+# (busybox's nslookup and nc on node A, whose host can't install dig)
+got=$(on $p-a nslookup -timeout=3 prod.notes.internal 10.88.0.1 2>&1 || true)
+grep -q 'timed out' <<<"$got" || fail "node A got an answer: $got"
+on $p-a nc -w 3 10.88.0.1 53 </dev/null 2>/dev/null && fail "node A opened tcp/53 on the gateway"
+on $p-out ip route add 10.88.0.0/16 via "$gwhost_ip"
+on $p-out ping -c1 -W2 10.88.0.1 >/dev/null || fail "outside: 10.88.0.1 isn't reachable, the next check would prove nothing"
+ask $p-out prod.notes.internal | grep -q 'status:' && fail "a machine outside the tunnel got an answer"
+ask $p-out +tcp prod.notes.internal | grep -q 'status:' && fail "a machine outside the tunnel got an answer over tcp"
+pass "no answer to node A or to a machine outside the tunnel, over udp or tcp"
+
+# A dead upstream, whose packets go nowhere: SERVFAIL after the agent's
+# timeout, and .internal names answered at once meanwhile
+# (routed to the outside machine, which doesn't forward: no error comes back)
+agent $p-gw sh -c "echo 'nameserver 192.0.2.1' >/etc/resolv.conf && ip route add 192.0.2.1/32 via $out_ip"
+on -d $p-d1 sh -c "dig +time=5 +tries=1 @10.88.0.1 upstream.test >/tmp/dead"
+start=$(date +%s%N)
+sleep 0.3
+[ "$(answer $p-d1 prod.notes.internal)" = 10.88.255.252 ] || fail "with a dead upstream: $(ask $p-d1 prod.notes.internal)"
+internal_ms=$((($(date +%s%N) - start) / 1000000 - 300))
+sleep 3
+got=$(on $p-d1 cat /tmp/dead)
+grep -q 'status: SERVFAIL' <<<"$got" || fail "dead upstream: $got"
+ms=$(sed -n 's/;; Query time: \([0-9]*\) msec/\1/p' <<<"$got")
+agent $p-gw ip route del 192.0.2.1/32
+pass "dead upstream: SERVFAIL after $ms ms; meanwhile a .internal name in $internal_ms ms"
+agent $p-gw sh -c "echo 'nameserver $out_ip' >/etc/resolv.conf"
+[ "$(answer $p-d1 upstream.test)" = 192.0.2.7 ] || fail "upstream back: $(ask $p-d1 upstream.test)"
+on $p-gwhost sh -c 'cat /tmp/resolv.conf.smoke >/etc/resolv.conf'
+pass "the upstream back: answered again at once"
+
+# Access changes: d1 loses shop-db, and the DNS follows within a second or two
+dns_config | jq '.dns.names |= map(.devices -= ["10.88.255.200"] | select(.devices != []))' | apply $p-gw
+for n in $(seq 1 10); do
+	[ "$(status $p-d1 prod.shop-db.internal)" = NXDOMAIN ] && break
+	[ "$n" = 10 ] && fail "d1 still gets shop-db's name"
+	sleep 0.5
+done
+pass "a name taken away is gone within $((n / 2 + 1)) s"
+# Without devices the DNS stops
+golden gateway-services | apply $p-gw
+sleep 2
+ask $p-d1 prod.notes.internal | grep -q 'status:' && fail "the DNS still answers without devices"
+agent $p-gw docktrine-wg status | jq -e '.dns == null' >/dev/null || fail "status still has dns"
+pass "a config without devices: no DNS"
+docker rm -f $p-d1 $p-d2 $p-out >/dev/null
+
+# 7. The interface outlives the container; a new one carries on
 docker rm -f $p-gw >/dev/null
 on $p-gwhost ip link show wg0 >/dev/null || fail "wg0 went with the gateway's container"
 on $p-ahost ping -c1 -W2 10.88.0.1 >/dev/null || fail "tunnel down without the gateway's container"
@@ -289,7 +401,7 @@ sleep 3
 docker logs $p-gw 2>&1 | grep -q 'applied:' && fail "a new container changed what was in place: $(docker logs $p-gw 2>&1)"
 pass "a new container on the same volume: same key, nothing to change"
 
-# 7. Drift: a peer removed by hand comes back
+# 8. Drift: a peer removed by hand comes back
 agent $p-gw wg set wg0 peer "$a" remove
 for n in $(seq 1 10); do
 	agent $p-gw wg show wg0 peers | grep -qx "$a" && break
@@ -298,7 +410,7 @@ for n in $(seq 1 10); do
 done
 pass "a peer removed by hand is put back by the daemon"
 
-# 8. Down
+# 9. Down
 out=$(agent $p-a docktrine-wg down) || fail "down: $out"
 on $p-ahost ip link show wg0 >/dev/null 2>&1 && fail "down left wg0"
 agent $p-a iptables -S | grep -q DOCKTRINE-WG && fail "down left chains: $(agent $p-a iptables -S)"

@@ -287,7 +287,22 @@ Change one only with the reason in the notes.
     alpine containers with `wg-quick` on the `lb-drill` network, users got
     keys via invite + session + `X-Docktrine-Client: web` on `POST /keys`.
   - Still no MCP tools for devices; DNS is step 14.
-- [ ] **14. DNS on the network.** The gateway's agent answers devices for the `.internal` names they may reach, passes other lookups on, and refuses nodes and the internet. Configs carry it unless made with `--no-dns`. Tested with a taken port 53, a dead upstream and a name the device may not see.
+- [x] **14. DNS on the network.** The gateway's agent answers devices for the `.internal` names they may reach, passes other lookups on, and refuses nodes and the internet. Configs carry it unless made with `--no-dns`. Tested with a taken port 53, a dead upstream and a name the device may not see.
+  - `wgnet.Config.DNS` (gateway, only with device peers): `ServeDNS(names)`
+    after `ServeToNodes`; hub `deviceAccess.dnsNames(served)` names only
+    served services, devices from `reach`. Golden `gateway-dns`.
+  - Agent `wg/dns.go`: the **daemon** serves (not `apply`); it reloads on
+    config.json's mtime, each 1 s tick. Non-clients get silence, even if
+    the firewall let them in. `.internal` never goes upstream.
+  - Firewall: device→gw:53 RETURN in raw + **ACCEPT** first in WG-INPUT
+    (ufw would drop a RETURN); firewalld opens 53 in wg0's zone only.
+  - Taken port: `status.dns.error`, retried every 5 s, hub alert
+    `network-dns` (warning). Step 15 adds private hostnames to `Names`.
+  - Tested with `wg/smoke-test.sh` section 6 (real devices, dig), not the
+    failover bed. Step 16: the browser must add `DNS =` unless the user
+    opts out, like `--no-dns`. Devices can't ping the gateway (raw DROP).
+  - Step 19 docs: an agent older than this rejects `dns` (unknown field),
+    and Linux `wg-quick` needs `resolvconf` for `DNS =` (or `--no-dns`).
 - [ ] **15. Private hostnames.** `http: { private: true }`: the matcher in `lb/docktrine` fed through the admin API and restored after a Caddy restart, DNS answers for devices, the firewall still applied. Certificates over HTTP-01 by default, or DNS-01 when a DNS provider is set, so the public address record becomes optional. From outside the hostname looks unknown, over HTTP/1, 2 and 3; an allowed device gets the app. <!-- step: parallel -->
 - [ ] **16. Devices in the UI.** "My devices" for everyone: add one with the key made in the browser, config download and QR code shown once, last seen, renew and remove; everyone's devices on the Network page for admins, with the expiry setting. The QR code is read back in the test and the config connects. <!-- step: parallel -->
 - [ ] **17. `docktrine connect`.** Userspace WireGuard in the CLI as a temporary device: one or several services on local ports, `--port`, a list to pick from without arguments, reconnecting, and cleanup on Ctrl-C or after a crash. Tested without root, on Linux, with the macOS and Windows builds compiling. <!-- step: parallel -->

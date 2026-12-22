@@ -210,6 +210,9 @@ func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgne
 	if err := c.ServeToNodes(append(slices.Clone(m.ports), docktrine), services); err != nil {
 		return nil, err
 	}
+	if err := c.ServeDNS(devices.dnsNames(services)); err != nil {
+		return nil, err
+	}
 	return c, nil
 }
 

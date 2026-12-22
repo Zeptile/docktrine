@@ -444,3 +444,36 @@ func TestPrivatePortsWithFirewalld(t *testing.T) {
 		t.Errorf("report: %+v", r.Ports)
 	}
 }
+
+// The network's DNS port: in wg0's zone with firewalld; with iptables,
+// nothing in ChainLBInput (the config's ChainInput accepts it from devices
+// alone), so a resolver of the host's on port 53 is left alone.
+func TestDNSPortWithFirewalld(t *testing.T) {
+	h := newFakeHost("iptables-nft", "ip6tables-nft")
+	h.firewalld = true
+	h.wgZone = "internal"
+	sock := filepath.Join(t.TempDir(), "bus")
+	os.WriteFile(sock, nil, 0o600)
+	a := &Agent{Dir: t.TempDir(), Run: h, IPTables: "iptables-nft", ProcNet: t.TempDir(), DBusSocket: sock}
+	if _, err := a.syncPorts(nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if !h.ports["internal 53/tcp"] || !h.ports["internal 53/udp"] || len(h.ports) != 2 {
+		t.Fatalf("ports: %v", h.ports)
+	}
+	if _, err := a.syncPorts(nil, false); err != nil {
+		t.Fatal(err)
+	}
+	if len(h.ports) != 0 {
+		t.Fatalf("left open: %v", h.ports)
+	}
+
+	h = newFakeHost("iptables-nft", "ip6tables-nft")
+	a = &Agent{Dir: t.TempDir(), Run: h, IPTables: "iptables-nft", ProcNet: t.TempDir()}
+	if _, err := a.syncPorts(nil, true); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := a.iptWith("iptables-nft", "-S"); strings.Contains(out, "--dport 53") {
+		t.Errorf("iptables: %s", out)
+	}
+}

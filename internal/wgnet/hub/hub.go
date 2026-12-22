@@ -113,6 +113,8 @@ type AgentStatus struct {
 		RxBytes         int64  `json:"rx_bytes"`
 		TxBytes         int64  `json:"tx_bytes"`
 	} `json:"peers"`
+	// The network's DNS, when the config has it
+	DNS *wgnet.DNSStatus `json:"dns,omitempty"`
 }
 
 // applyResult is what `docktrine-wg apply` prints.
@@ -165,6 +167,8 @@ type Manager struct {
 	served       map[string]wgnet.GatewayService
 	// The agent needs the system D-Bus socket: the gateway runs firewalld
 	dbus bool
+	// Why the network's DNS isn't answering, as the agent last said
+	dnsError string
 }
 
 // New returns a manager for the agent opts describes. A nil runtime gets
@@ -352,6 +356,10 @@ func (m *Manager) reconcile(ctx context.Context, n *wgnet.Network) error {
 	}
 	if err := m.db.SetNetworkMemberStatus(gw.ID, wgnet.StatusUp); err != nil {
 		return err
+	}
+	m.dnsError = ""
+	if config.DNS != nil && st.DNS != nil {
+		m.dnsError = st.DNS.Error
 	}
 	return m.recordPeers(st, members)
 }

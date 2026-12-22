@@ -38,6 +38,9 @@ type DeviceConfig struct {
 	// The network's range alone: a split tunnel
 	AllowedIPs []string `json:"allowed_ips"`
 	Keepalive  int      `json:"persistent_keepalive"`
+	// The network's DNS, the gateway's address; empty for a config made
+	// without it (--no-dns)
+	DNS []string `json:"dns,omitempty"`
 }
 
 // NewDeviceConfig is the config of a device at address on network n, whose
@@ -50,7 +53,21 @@ func NewDeviceConfig(n Network, address, gatewayKey string) DeviceConfig {
 		Endpoint:   net.JoinHostPort(n.Endpoint, strconv.Itoa(n.ListenPort)),
 		AllowedIPs: []string{n.CIDR},
 		Keepalive:  n.Keepalive,
+		DNS:        dnsServers(n),
 	}
+}
+
+// dnsServers is the network's DNS server: the gateway's address.
+func dnsServers(n Network) []string {
+	p, err := ParseCIDR(n.CIDR)
+	if err != nil {
+		return nil
+	}
+	gw, err := ReservedAddress(p, KindGateway)
+	if err != nil {
+		return nil
+	}
+	return []string{gw.String()}
 }
 
 // File is the config as the WireGuard apps and wg-quick read it, with the
@@ -62,6 +79,9 @@ func (d DeviceConfig) File(privateKey string) string {
 	b.WriteString("Address = " + d.Address + "\n")
 	if d.MTU != 0 {
 		b.WriteString("MTU = " + strconv.Itoa(d.MTU) + "\n")
+	}
+	if len(d.DNS) > 0 {
+		b.WriteString("DNS = " + strings.Join(d.DNS, ", ") + "\n")
 	}
 	b.WriteString("\n[Peer]\n")
 	b.WriteString("PublicKey = " + d.GatewayKey + "\n")

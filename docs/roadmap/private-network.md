@@ -260,6 +260,28 @@ device may reach. The WireGuard apps send every lookup to a tunnel's DNS
 server, so others are passed on to the gateway's own resolver. A config can
 be made without DNS, for people who would rather use addresses.
 
+How it's built (step 14):
+
+- The agent's daemon answers on the gateway's address, port 53, udp and
+  tcp, only with devices among the peers (the config's `dns`; none, and
+  configs render as before). Each device's packets to it get a `RETURN`
+  in the raw table and an `ACCEPT` first in `DOCKTRINE-WG-INPUT`: an
+  accept, since the server is ours and ufw would drop it. With firewalld,
+  53 opens in `wg0`'s zone, as private ports do.
+- A name a device may see is answered (A, TTL 30 s; other types empty);
+  any other name under `.internal` is `NXDOMAIN` and never passed on. The
+  rest goes to the nameservers of the gateway's `/etc/resolv.conf` (2 s
+  each, at most 3), over the device's protocol; none answers: `SERVFAIL`.
+- Anyone not a device of the config (nodes, a packet that reached the
+  address from outside the tunnel) gets no answer at all, whatever the
+  firewall let through.
+- Port 53 taken on that address (or on 0.0.0.0, by a program without
+  `SO_REUSEADDR`): the daemon tries again every 5 s, `docktrine-wg status`
+  says why, and Docktrine raises a `network-dns` warning. Devices still
+  reach services by address.
+- Configs carry `DNS = <gateway address>`; `devices add --no-dns` leaves
+  it out.
+
 ### docktrine connect
 
 For a machine without WireGuard or root:

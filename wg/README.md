@@ -27,6 +27,14 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg rotate` | Makes the next key beside the current one (or reports the one already made) and prints both public keys; nothing changes yet |
 | `docktrine-wg rotate switch` | Asks the daemon to switch to the next key in 3 s; it keeps it once the gateway shakes hands with it, or goes back to the old key after a minute |
 
+On the gateway with devices, the daemon is also the network's DNS
+(`dns.go`, the config's `dns`): on the gateway's address, port 53, it
+answers each device for the `.internal` names it may see, passes other
+names to the nameservers of `/etc/resolv.conf`, and answers nobody else.
+It follows the saved config within a second of an apply; when it can't
+listen (port 53 taken) it tries again every 5 s, and `status` says why
+(`dns`).
+
 A peer's endpoint name (the gateway's, on nodes) is resolved by the agent,
 not by `wg`: once when there's no endpoint, then only when the handshake
 is over 3 minutes old, every 5 minutes until it's fresh. That's how nodes
