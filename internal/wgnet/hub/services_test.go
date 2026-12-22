@@ -6,7 +6,9 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/links"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 )
@@ -98,5 +100,100 @@ func TestGatewayServices(t *testing.T) {
 	}
 	if _, services, _ := m.routePorts("10.88.0.17"); services != nil {
 		t.Errorf("no service left, node still has %+v", services)
+	}
+}
+
+// deployedOn records spec as an environment's last successful deploy, with
+// a replica on server whose own network is bridge.
+func deployedOn(t *testing.T, db *database.DB, spec manifest.Spec, server, bridge string) *database.Environment {
+	t.Helper()
+	spec.Node, spec.Image = server, "nginx"
+	env, err := db.UpsertEnvironment(&spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	dep, err := db.CreateDeployment(env, &spec, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetCurrentDeployment(env.ID, dep.ID); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetReplica(env.ID, database.Replica{Ordinal: 1, Server: server, State: database.ReplicaRunning, DeploymentID: &dep.ID}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetEnvironmentBridge(env.ID, server, bridge); err != nil {
+		t.Fatal(err)
+	}
+	return env
+}
+
+// Allowed links open the service to their consumer's bridge on its node
+// and to that node on the gateway; a pending one doesn't. Grants and
+// revocations follow without a deploy, pushed only to nodes they change.
+func TestLinkRules(t *testing.T) {
+	ns := setupNodes(t)
+	ctx := context.Background()
+	ns.self.reachable["10.88.0.16:2222"] = true
+	if _, err := ns.m.MoveNode(ctx, ns.server, nil); err != nil {
+		t.Fatal(err)
+	}
+	db, m := ns.db, ns.m
+
+	private := []manifest.PrivateService{{Port: 5432, Allow: []string{"shop/prod"}}}
+	provider := deployedOn(t, db, manifest.Spec{App: "db", Environment: "prod", Private: private}, "n1", "br-db")
+	svc, err := db.SetPrivateService(provider.ID, private)
+	if err != nil {
+		t.Fatal(err)
+	}
+	route := lb.GeneratedServiceRoute("db", "prod", provider.ID, lb.KindTCP, 5432, svc.Address+":5432", 20000, "10.88.0.16:40000")
+	if _, err := db.ReplaceLBEnvironmentRoutes(provider.ID, []lb.Route{route}); err != nil {
+		t.Fatal(err)
+	}
+	deployedOn(t, db, manifest.Spec{App: "shop", Environment: "prod", Uses: []string{"db/prod"}}, "n1", "br-shop")
+	deployedOn(t, db, manifest.Spec{App: "other", Environment: "prod", Uses: []string{"db/prod"}}, "n1", "br-other")
+
+	pushed, err := m.SyncServices(ctx)
+	if err != nil || !slices.Equal(pushed, []string{"n1"}) {
+		t.Fatalf("pushed %v, %v", pushed, err)
+	}
+	node := ns.node.applied
+	opens := func(bridge string) bool {
+		return hasRule(ns.node.applied, wgnet.ChainServiceForward, "-i "+bridge, "-d "+svc.Address+"/32", "--dport 5432", "RETURN")
+	}
+	if !opens("br-shop") || opens("br-other") || opens("br-db") {
+		t.Errorf("node: %+v", node.Firewall)
+	}
+	if !hasRule(ns.gw.applied, wgnet.ChainServiceTCP, "-s 10.88.0.16/32", "--dport 20000", "ACCEPT") {
+		t.Errorf("gateway: %+v", ns.gw.applied.Firewall)
+	}
+	// Nothing changed: nothing pushed
+	if pushed, err := m.SyncServices(ctx); err != nil || len(pushed) != 0 {
+		t.Errorf("pushed again %v, %v", pushed, err)
+	}
+
+	// A live grant opens it to the other app, a revocation closes it to shop
+	if err := db.SetLink(&links.Decision{Consumer: links.Ref{App: "other", Environment: "prod"}, Provider: links.Ref{App: "db", Environment: "prod"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := db.SetLink(&links.Decision{Consumer: links.Ref{App: "shop", Environment: "*"}, Provider: links.Ref{App: "db", Environment: "prod"}, Revoked: true}); err != nil {
+		t.Fatal(err)
+	}
+	if pushed, err := m.SyncServices(ctx); err != nil || len(pushed) != 1 {
+		t.Fatalf("pushed %v, %v", pushed, err)
+	}
+	if opens("br-shop") || !opens("br-other") {
+		t.Errorf("node after grant and revoke: %+v", ns.node.applied.Firewall)
+	}
+
+	// Revoked and nobody else: the gateway lets no node in
+	if _, err := db.ClearLink(links.Ref{App: "other", Environment: "prod"}, links.Ref{App: "db", Environment: "prod"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.SyncServices(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if hasRule(ns.gw.applied, wgnet.ChainServiceTCP, "ACCEPT") || opens("br-other") {
+		t.Errorf("still open: %+v", ns.gw.applied.Firewall)
 	}
 }

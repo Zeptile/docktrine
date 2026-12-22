@@ -81,7 +81,9 @@ as it exists, and the name `<environment>.<app>.internal`. Dotted, because
   `wg0` is up, it would refuse its whole config, public sites included
   ([results](#what-the-test-bed-showed)).
 - Containers get the names of what they use as host entries
-  (`ExtraHosts`). The address never changes, so nothing needs updating.
+  (`ExtraHosts`), pending links included. The address never changes, so
+  nothing needs updating, except for a provider that had no address when
+  the consumer deployed: the deploy log says to deploy it again.
 - Devices resolve them through the [network's DNS](#names-on-devices).
 
 ## How rules are enforced

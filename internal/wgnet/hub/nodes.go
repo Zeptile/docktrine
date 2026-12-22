@@ -188,7 +188,8 @@ func (m *Manager) NodeConfig(s *database.Server, member *wgnet.Member) (*wgnet.C
 // routePorts are the node ports of the load balancer's tcp and udp routes
 // to address, which deploys publish there (docktrine.yaml's routes:), and
 // the node's side of private services: once there is one anywhere, every
-// node gets it, with its replicas' node ports (private:) as Published.
+// node gets it, with its replicas' node ports (private:) as Published and
+// what its consumers may open as Links.
 func (m *Manager) routePorts(address string) ([]wgnet.Port, *wgnet.NodeServices, error) {
 	routes, err := m.db.ListLBRoutes()
 	if err != nil {
@@ -219,6 +220,14 @@ func (m *Manager) routePorts(address string) ([]wgnet.Port, *wgnet.NodeServices,
 	}
 	if services != nil {
 		services.Published = wgnet.SortPorts(services.Published)
+		// What its consumers may open
+		access, err := m.serviceAccess()
+		if err != nil {
+			return nil, nil, err
+		}
+		if l := access.nodes[address]; l != nil {
+			services.Links = l
+		}
 	}
 	return wgnet.SortPorts(ports), services, nil
 }

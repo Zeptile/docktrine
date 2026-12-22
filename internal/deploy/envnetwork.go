@@ -42,26 +42,39 @@ func (w workload) network() string {
 }
 
 // ensureEnvNetwork makes the environment's network on the node, if it
-// isn't there yet, and joins the node's ingress to it.
-func ensureEnvNetwork(ctx context.Context, cli *client.Client, w workload) (string, error) {
+// isn't there yet, and joins the node's ingress to it. It returns the
+// network's name and its bridge on the node.
+func ensureEnvNetwork(ctx context.Context, cli *client.Client, w workload) (string, string, error) {
 	name := w.network()
 	n, err := cli.NetworkInspect(ctx, name, network.InspectOptions{})
 	switch {
 	case err == nil:
 		if n.Labels[LabelApp] != w.app || n.Labels[LabelEnv] != w.env {
-			return "", fmt.Errorf("the node already has a network %s that isn't this environment's", name)
+			return "", "", fmt.Errorf("the node already has a network %s that isn't this environment's", name)
 		}
 	case !errdefs.IsNotFound(err):
-		return "", err
+		return "", "", err
 	default:
 		if err := createEnvNetwork(ctx, cli, w); err != nil {
-			return "", err
+			return "", "", err
+		}
+		if n, err = cli.NetworkInspect(ctx, name, network.InspectOptions{}); err != nil {
+			return "", "", err
 		}
 	}
 	if err := joinIngress(ctx, cli, name); err != nil {
-		return "", fmt.Errorf("joining the ingress to %s: %w", name, err)
+		return "", "", fmt.Errorf("joining the ingress to %s: %w", name, err)
 	}
-	return name, nil
+	return name, bridgeName(n), nil
+}
+
+// bridgeName is a bridge network's interface on its node: Docker's
+// br-<id>, unless it was given one.
+func bridgeName(n network.Inspect) string {
+	if b := n.Options["com.docker.network.bridge.name"]; b != "" {
+		return b
+	}
+	return "br-" + n.ID[:min(12, len(n.ID))]
 }
 
 func createEnvNetwork(ctx context.Context, cli *client.Client, w workload) error {
