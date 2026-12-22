@@ -5,7 +5,9 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/hex"
+	"errors"
 	"fmt"
+	"golang.org/x/net/dns/dnsmessage"
 	"io"
 	"net"
 	"net/netip"
@@ -91,7 +93,79 @@ func gateway(t *testing.T, deviceKey string) (string, int) {
 			pc.WriteTo(append([]byte("echo "), buf[:n]...), from)
 		}
 	}()
+	// The network's DNS: one name, the rest NXDOMAIN
+	dnsConn, err := tnet.ListenUDPAddrPort(netip.AddrPortFrom(gw, 53))
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { dnsConn.Close() })
+	go func() {
+		buf := make([]byte, 512)
+		for {
+			n, from, err := dnsConn.ReadFrom(buf)
+			if err != nil {
+				return
+			}
+			var p dnsmessage.Parser
+			h, err := p.Start(buf[:n])
+			if err != nil {
+				continue
+			}
+			q, err := p.Question()
+			if err != nil {
+				continue
+			}
+			b := dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: h.ID, Response: true, Authoritative: true})
+			b.StartQuestions()
+			b.Question(q)
+			b.StartAnswers()
+			if q.Name.String() != "production.shop-db.internal." {
+				b = dnsmessage.NewBuilder(nil, dnsmessage.Header{ID: h.ID, Response: true, RCode: dnsmessage.RCodeNameError})
+				b.StartQuestions()
+				b.Question(q)
+			} else if q.Type == dnsmessage.TypeA {
+				b.AResource(dnsmessage.ResourceHeader{Name: q.Name, Class: dnsmessage.ClassINET, TTL: 30}, dnsmessage.AResource{A: [4]byte{10, 88, 0, 1}})
+			}
+			out, _ := b.Finish()
+			dnsConn.WriteTo(out, from)
+		}
+	}()
 	return public, port
+}
+
+// Lookup asks the network's DNS through the tunnel; a config made
+// without it says so.
+func TestLookup(t *testing.T) {
+	private, public, err := wgnet.GenerateKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	gwKey, port := gateway(t, public)
+	config := wgnet.DeviceConfig{Address: "10.88.0.254/32", MTU: 1420, GatewayKey: gwKey,
+		Endpoint: "127.0.0.1:" + strconv.Itoa(port), AllowedIPs: []string{"10.88.0.0/24"}, Keepalive: 25, DNS: []string{"10.88.0.1"}}
+	tun, err := Start(context.Background(), config, private, nil, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	if addr, err := tun.Lookup(ctx, "production.shop-db.internal"); err != nil || addr != netip.MustParseAddr("10.88.0.1") {
+		t.Errorf("lookup: %s, %v", addr, err)
+	}
+	if addr, err := tun.Lookup(ctx, "production.other.internal"); err == nil {
+		t.Errorf("an unknown name answered %s", addr)
+	}
+	tun.Close()
+
+	config.DNS = nil
+	tun, err = Start(context.Background(), config, private, nil, t.Logf)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer tun.Close()
+	if _, err := tun.Lookup(ctx, "production.shop-db.internal"); !errors.Is(err, ErrNoDNS) {
+		t.Errorf("without DNS: %v", err)
+	}
 }
 
 func TestTunnelAndForwards(t *testing.T) {
