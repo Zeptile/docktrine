@@ -71,7 +71,7 @@ func (h *Handler) UpdateEnvironment(c *fiber.Ctx) error {
 	if env == nil {
 		return err
 	}
-	dep, err := h.deployer.Update(env, createdBy(c), deployAccess(middleware.GetPrincipal(c), env.App, env.Name))
+	dep, err := h.deployer.Update(env, createdBy(c), h.deployAccess(middleware.GetPrincipal(c), env.App, env.Name))
 	if err != nil {
 		return deployRefused(c, err)
 	}

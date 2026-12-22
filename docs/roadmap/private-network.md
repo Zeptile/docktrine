@@ -413,6 +413,13 @@ Found while building it, left for later:
 - `docktrine connect` dials addresses, not the network's DNS, and its first
   handshake takes about 5 s (the gateway gets the peer just after
   wireguard-go's first try). No MCP tool lists `GET /network/services`.
+- Devices have no MCP tools (list, add, renew, remove): only the API, the
+  CLI and the UI.
+- UDP through `docktrine connect` is tested against an in-process peer
+  only, not a service on the bed. Isolation reports were only run after
+  the rehearsal's move, when they were empty, not before it.
+- On phones the Network page's members table scrolls sideways (the device
+  list beside it uses cards).
 
 ## What the test bed showed
 

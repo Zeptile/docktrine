@@ -20,9 +20,11 @@
   import Migrate from "./lib/components/Migrate.svelte";
   import Firewall from "./lib/components/Firewall.svelte";
   import Header from "./lib/components/Header.svelte";
+  import Sidebar from "./lib/components/Sidebar.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import Toaster from "./lib/components/ui/Toaster.svelte";
   import { me, canEverywhere, loadMe } from "./lib/session";
+  import { folded } from "./lib/layout";
   import { onMount, tick } from "svelte";
   import { get } from "svelte/store";
 
@@ -186,7 +188,10 @@
   <Login />
 {:else}
   <Header {active} ongoto={() => (goTo = true)} />
+  <Sidebar {active} ongoto={() => (goTo = true)} />
 
+  <!-- Beside the sidebar: as wide as it is, icons or names (Sidebar) -->
+  <div class="md:pl-[4.5rem] {$folded ? '' : 'xl:pl-60'}">
   <main class="max-w-7xl mx-auto px-4 sm:px-6 py-8 lg:py-10">
     {#if $me.via === "key" && !$me.user}
       <p class="mb-8 text-sm text-muted-foreground border-l-[3px] border-brass pl-3">
@@ -238,6 +243,7 @@
       {/key}
     {/if}
   </main>
+  </div>
 
   <GoTo bind:open={goTo} />
 {/if}

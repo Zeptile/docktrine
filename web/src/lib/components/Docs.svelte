@@ -78,8 +78,8 @@
           heads.find((h) => visible.has(h)) ?? [...heads].reverse().find((h) => h.getBoundingClientRect().top < 190) ?? heads[0];
         activeId = active?.id ?? "";
       },
-      // Below the sticky top bar, in the upper third
-      { rootMargin: "-68px 0px -65% 0px" },
+      // Below the phones' top bar, in the upper third
+      { rootMargin: `-${parseInt(getComputedStyle(document.documentElement).getPropertyValue("--header")) || 0}px 0px -65% 0px` },
     );
     heads.forEach((h) => spy.observe(h));
     return () => spy.disconnect();

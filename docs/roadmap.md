@@ -44,7 +44,7 @@ questions. Flesh them out into a design when the milestone starts.
 - **One entry in the UI's navigation.** A new resource's page is one item
   in `web/src/lib/nav.ts`, in its group: Jobs under Compute, the private
   Network under Infrastructure, Sites and the Firewall under Traffic, Databases and Storage
-  under Data. The header's icons, the phone menu and Go to (⌘K) all
+  under Data. The sidebar, the phone menu and Go to (⌘K) all
   read that list.
 - **Automatic wiring.** Docktrine already knows the apps, nodes, ports and
   hostnames. New features read that instead of asking for it again.

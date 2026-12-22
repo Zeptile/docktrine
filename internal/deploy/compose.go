@@ -125,10 +125,14 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	}
 	env = append(env, dotenv(t.env)...)
 
+	logins, err := d.dockerConfigJSON(t.pull)
+	if err != nil {
+		return err
+	}
 	files := map[string][]byte{
 		filepath.Join(projectDir, ".env"):             env,
 		filepath.Join(work, "docktrine.override.yml"): override,
-		filepath.Join(work, "config", "config.json"):  d.dockerConfigJSON(),
+		filepath.Join(work, "config", "config.json"):  logins,
 	}
 	for path, data := range files {
 		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
@@ -166,6 +170,9 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		return err
 	}
 	if err := checkBuilds(doc, root); err != nil {
+		return err
+	}
+	if err := d.CheckPull(t.pull, composeRefs(doc)...); err != nil {
 		return err
 	}
 	if !t.hostAccess {
@@ -292,6 +299,14 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 			return err
 		}
 	}
+	final, err := composeConfig(ctx, environ, base)
+	if err != nil {
+		return err
+	}
+	images := composeServiceImages(final, t.project())
+	if err := d.checkComposeImages(ctx, cli, t, environ, base, images, log); err != nil {
+		return err
+	}
 	// A tag such as latest may have moved on, which only pulling tells
 	if t.backupPolicy() == manifest.BackupBeforeUpgrade && !backedUp {
 		containers, err := environmentContainers(ctx, cli, t.workload())
@@ -308,8 +323,12 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	log.Printf("Starting services")
 	started := time.Now()
 	up := append(base, "up", "--detach", "--remove-orphans", "--wait", "--wait-timeout", waitTimeout)
-	if err := runLogged(ctx, log, environ, up...); err != nil {
-		return fmt.Errorf("docker compose up: %w", err)
+	upErr := runLogged(ctx, log, environ, up...)
+	if err := checkStarted(ctx, cli, t, images); err != nil {
+		return err
+	}
+	if upErr != nil {
+		return fmt.Errorf("docker compose up: %w", upErr)
 	}
 	if err := waitComposeStable(ctx, t, started, log); err != nil {
 		return err

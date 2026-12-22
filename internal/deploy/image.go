@@ -89,6 +89,9 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		Env:    envList(t.env),
 		Labels: labels,
 	}
+	if err := checkImageLabels(ctx, cli, t.spec.Image, t.spec.Image, labels); err != nil {
+		return err
+	}
 	exposedPorts, bindings, mappings, err := portBindings(t.publish(""))
 	if err != nil {
 		return err
@@ -146,6 +149,11 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	created, err := cli.ContainerCreate(ctx, config, hostConfig, &network.NetworkingConfig{}, nil, name)
 	if err != nil {
 		return fmt.Errorf("creating container: %w", err)
+	}
+	// The tag may have moved on the node since the check
+	if err := checkCreated(ctx, cli, created.ID, t.spec.Image, labels); err != nil {
+		removeContainer(cli, created.ID)
+		return err
 	}
 	// It leaves by its own network, where the agent's rules know it
 	if firstNetwork != ownNetwork {

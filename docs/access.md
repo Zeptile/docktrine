@@ -22,7 +22,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `containers.shell` | Open a shell in a container. One that reaches the node itself (privileged, host paths, the Docker socket) needs `apps.deploy_host` too |
 | `servers.view` | See nodes and their health |
 | `servers.manage` | Edit and remove nodes, install the ingress, prune images. Changing a node's address needs it everywhere |
-| `registry.pull` | See and pull images in the [built-in registry](server.md#built-in-registry) |
+| `registry.pull` | See and pull images in the [built-in registry](server.md#built-in-registry), and [deploy them](#images) |
 | `registry.push` | Push images |
 | `registry.delete` | Delete tags; granted everywhere, also free unused space |
 | `routes.view` | See every [route](routes.md), the certificates, and the load balancer's status, settings and history. Without it, people see the routes of the apps they can view |
@@ -73,7 +73,7 @@ containers and volumes:
 
 - a setup command (it runs with the node's Docker socket),
 - a host-path volume, or a named volume another environment owns,
-- in compose: `privileged` (hooks and builds included), host namespaces,
+- in compose: `pull_policy: never` without a build, `privileged` (hooks and builds included), host namespaces,
   `cap_add`, `devices`, `security_opt`, `sysctls`, `volumes_from`, bind
   mounts outside a Git stack's own files, other environments' volumes and
   networks (the shared `docktrine` network is fine), volume drivers and
@@ -84,6 +84,27 @@ Each of these is as good as root on the node. Admins have it, deployers
 don't, so a deployer scoped to an app stays inside that app. Rollbacks,
 updates, restores and imports are checked the same way, and a refused
 deploy says what it asked for.
+
+### Images
+
+Deploying an image from the [built-in registry](server.md#built-in-registry)
+takes `registry.pull` on the app it belongs to: `shop/worker` is `shop`'s.
+That goes for every image a stack runs, mounts or builds from, for running a
+single container, and for rollbacks, updates and restores. Images from
+elsewhere aren't concerned.
+
+- A grant on an environment covers its own app's images there.
+- A grant on a node covers the images that already run on it. The first
+  deploy of an app there takes `registry.pull` on the app too.
+- An app built on another app's image needs `registry.pull` on that one: give
+  its deployers a role with it on `app:<that app>`.
+
+Replicas that Docktrine starts again by itself aren't checked again.
+
+Whoever deploys, an image can't set `traefik.*` or `docktrine.*` labels
+itself (`LABEL` in its Dockerfile), since they could take another app's
+hostname. Such a deploy is refused before anything changes; hostnames go in
+Docktrine. Labels in a compose file need [host access](#host-access).
 
 ### What no stack can do
 

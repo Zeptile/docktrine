@@ -146,11 +146,12 @@ func (d *Deployer) registryFor(ref string) (*registryClient, reference.Named, st
 		http: &http.Client{Timeout: 15 * time.Second},
 		base: "https://" + host + "/v2/" + reference.Path(named),
 	}
-	if b := d.cfg.Builtin; b != nil && b.Serves(reference.Domain(named)) {
+	if repo, ok := d.builtinRepo(ref); ok {
+		b := d.cfg.Builtin
 		// The built-in registry is this process: no need to go out and back
 		// through the proxy
 		r.base = b.LoopbackURL() + "/v2/" + reference.Path(named)
-		r.user, r.password = "docktrine", b.PullCredential()
+		r.user, r.password = "docktrine", b.PullCredential(repo)
 	} else if d.cfg.RegistryUser != "" && host == d.registryHost() {
 		r.user, r.password = d.cfg.RegistryUser, d.cfg.RegistryPassword
 	}

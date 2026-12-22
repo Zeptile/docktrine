@@ -160,6 +160,8 @@ type Access struct {
 	Deploy func(server string) bool
 	// Use host access there (apps.deploy_host)
 	Host func(server string) bool
+	// Pull a repository of the built-in registry (registry.pull), on any node
+	Pull func(repo string) bool
 }
 
 // environmentReplicas are an existing environment's replicas; none for a
@@ -192,6 +194,9 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 		return nil, err
 	}
 	if err := d.checkReplicated(spec); err != nil {
+		return nil, err
+	}
+	if err := d.CheckPull(opts.by.Pull, append(rawComposeImages(spec.Compose), spec.Image)...); err != nil {
 		return nil, err
 	}
 	// Held while scheduling too, so two deploys don't place replicas from
@@ -383,7 +388,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, holdEnv: env.ID}
+	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, pull: opts.by.Pull, holdEnv: env.ID}
 	log.Printf("Deploying %s/%s to %s", spec.App, spec.Environment, server.Name)
 	d.logUses(spec, log)
 
@@ -462,6 +467,9 @@ type target struct {
 	adoption *database.Adoption
 	// Whoever deploys may use host access
 	hostAccess bool
+	// The repositories whoever deploys may pull; nil for all, as when
+	// Docktrine starts again what was allowed when it was deployed
+	pull func(repo string) bool
 	// Ports published for tcp and udp routes, on the node's private address
 	appPorts []appPort
 	// The environment whose deploy hold applies (holds.go); 0 for none, as
@@ -567,10 +575,11 @@ func (d *Deployer) environmentVariables(spec *manifest.Spec) (map[string]string,
 // registry, or in the external one.
 func (d *Deployer) registryAuth(image string) string {
 	var config dockerregistry.AuthConfig
-	if b := d.cfg.Builtin; b != nil && b.Serves(imageHost(image)) {
+	if repo, ok := d.builtinRepo(image); ok {
+		b := d.cfg.Builtin
 		config = dockerregistry.AuthConfig{
 			Username:      "docktrine",
-			Password:      b.PullCredential(),
+			Password:      b.PullCredential(repo),
 			ServerAddress: imageHost(image),
 		}
 	} else {
@@ -622,23 +631,27 @@ func imageHost(image string) string {
 }
 
 // dockerConfigJSON is a docker CLI config.json holding the registry logins,
-// used when shelling out to docker compose.
-func (d *Deployer) dockerConfigJSON() []byte {
+// used when shelling out to docker compose. The built-in registry's only
+// opens the repositories pull allows.
+func (d *Deployer) dockerConfigJSON(pull func(repo string) bool) ([]byte, error) {
 	auths := map[string]any{}
 	if host := d.registryHost(); host != "" && d.cfg.RegistryUser != "" {
 		token := base64.StdEncoding.EncodeToString([]byte(d.cfg.RegistryUser + ":" + d.cfg.RegistryPassword))
 		auths[host] = map[string]string{"auth": token}
 	}
 	if b := d.cfg.Builtin; b != nil {
-		token := base64.StdEncoding.EncodeToString([]byte("docktrine:" + b.PullCredential()))
+		repos, err := d.pullGrants(pull)
+		if err != nil {
+			return nil, err
+		}
+		token := base64.StdEncoding.EncodeToString([]byte("docktrine:" + b.PullCredential(repos...)))
 		for _, host := range []string{b.Public, "localhost:" + b.Port, "127.0.0.1:" + b.Port} {
 			if host != "" {
 				auths[host] = map[string]string{"auth": token}
 			}
 		}
 	}
-	data, _ := json.Marshal(map[string]any{"auths": auths})
-	return data
+	return json.Marshal(map[string]any{"auths": auths})
 }
 
 // Destroy removes everything an environment runs: its routes, containers,

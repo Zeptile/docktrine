@@ -2,6 +2,8 @@ package docker
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -239,21 +241,27 @@ func (d *DockerClient) ContainerLabels(containerID string, serverName string) (s
 }
 
 func (d *DockerClient) CreateContainer(serverName string, config *container.Config, hostConfig *container.HostConfig, name string) error {
+	ctx := context.Background()
 	cli, err := d.newClient(serverName)
 	if err != nil {
 		return err
 	}
 	defer cli.Close()
 
-	_, err = cli.ImagePull(context.Background(), config.Image, image.PullOptions{})
+	reader, err := cli.ImagePull(ctx, config.Image, image.PullOptions{})
 	if err != nil {
 		return err
 	}
-
-	config.Image = normalizeImageName(config.Image)
+	// The pull is done once its progress is read, which is also where it
+	// says that it failed
+	err = readPull(reader)
+	reader.Close()
+	if err != nil {
+		return fmt.Errorf("pulling %s: %w", config.Image, err)
+	}
 
 	resp, err := cli.ContainerCreate(
-		context.Background(),
+		ctx,
 		config,
 		hostConfig,
 		nil,
@@ -264,8 +272,38 @@ func (d *DockerClient) CreateContainer(serverName string, config *container.Conf
 		return err
 	}
 
-	// Start container if requested
-	return cli.ContainerStart(context.Background(), resp.ID, container.StartOptions{})
+	// Its image's labels are the container's too: they mustn't route another
+	// app's hostname here, or make it pass for one of its containers
+	created, err := cli.ContainerInspect(ctx, resp.ID)
+	if err == nil && created.Config != nil {
+		if bad := ReservedLabels(created.Config.Labels, nil); len(bad) > 0 {
+			err = fmt.Errorf("the image %s sets the labels %s, which only Docktrine may", config.Image, strings.Join(bad, ", "))
+		}
+	}
+	if err != nil {
+		cli.ContainerRemove(ctx, resp.ID, container.RemoveOptions{Force: true})
+		return err
+	}
+
+	return cli.ContainerStart(ctx, resp.ID, container.StartOptions{})
+}
+
+// readPull reads a pull's progress to its end, and returns the error in it.
+func readPull(r io.Reader) error {
+	decoder := json.NewDecoder(r)
+	for {
+		var msg struct {
+			Error string `json:"error"`
+		}
+		if err := decoder.Decode(&msg); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		if msg.Error != "" {
+			return errors.New(msg.Error)
+		}
+	}
 }
 
 func normalizeImageName(imageName string) string {
