@@ -1,6 +1,7 @@
 package wgnet
 
 import (
+	"net/netip"
 	"slices"
 	"strings"
 	"testing"
@@ -66,6 +67,15 @@ func TestServicesGolden(t *testing.T) {
 		// A public route's node port too, which nothing more is asked of
 		{"node-provider", 4, []Port{{Protocol: "tcp", Port: 15434}, {Protocol: "udp", Port: 15434}}, NodeServices{Published: []Port{
 			{Protocol: "udp", Port: 15432}, {Protocol: "tcp", Port: 15432}, {Protocol: "tcp", Port: 15433}, {Protocol: "udp", Port: 15433}}}},
+		// "shop" beside "db": straight to its container, on both ports; a
+		// second replica's node port, and a bridge listed twice, once each
+		{"node-both", 4, nil, NodeServices{
+			Links:     []ServiceLink{{"br-shop", "10.88.255.254", "tcp", 5432}, {"br-shop", "10.88.255.254", "udp", 5353}},
+			Published: []Port{{Protocol: "tcp", Port: 15432}, {Protocol: "udp", Port: 15432}, {Protocol: "tcp", Port: 15435}},
+			Local: []LocalService{
+				{Address: "10.88.255.254", Protocol: "udp", Port: 5353, NodePorts: []int{15432}, Bridges: []string{"br-shop"}},
+				{Address: "10.88.255.254", Protocol: "tcp", Port: 5432, NodePorts: []int{15435, 15432}, Bridges: []string{"br-shop", "br-shop"}},
+			}}},
 	} {
 		c, err := Render(n, members, member(t, members, tc.id), NodeAccess{IngressPort: 8443, Routes: tc.routes, Services: &tc.services})
 		if err != nil {
@@ -139,5 +149,57 @@ func TestServicesRefuse(t *testing.T) {
 	if _, err := Render(testNetwork(), members, member(t, members, 3), NodeAccess{Services: &NodeServices{
 		Links: []ServiceLink{{"", "10.88.255.254", "tcp", 5432}}}}); err == nil {
 		t.Error("a link with no bridge passed")
+	}
+}
+
+// The agent's nat chain: each local service to the first of its replicas
+// that has a container, for its consumers' bridges; none without one.
+func TestLocalNAT(t *testing.T) {
+	members := testMembers()
+	c, err := Render(testNetwork(), members, member(t, members, 4), NodeAccess{Services: &NodeServices{Local: []LocalService{
+		{Address: "10.88.255.254", Protocol: "tcp", Port: 5432, NodePorts: []int{15435, 15432}, Bridges: []string{"br-shop", "br-cart"}},
+		{Address: "10.88.255.254", Protocol: "udp", Port: 5353, NodePorts: []int{15432}, Bridges: []string{"br-shop"}},
+		// Nobody here may: nothing to do
+		{Address: "10.88.255.253", Protocol: "tcp", Port: 5432, NodePorts: []int{15433}},
+	}}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(c.Local) != 2 {
+		t.Fatalf("Local: %+v", c.Local)
+	}
+	containers := map[Port]string{{Protocol: "tcp", Port: 15432}: "10.89.0.2:5432", {Protocol: "tcp", Port: 15435}: "10.89.0.3:5432"}
+	find := func(protocol string, port int) (netip.AddrPort, bool) {
+		a, ok := containers[Port{Protocol: protocol, Port: port}]
+		if !ok {
+			return netip.AddrPort{}, false
+		}
+		return netip.MustParseAddrPort(a), true
+	}
+	ch, err := LocalNAT(c, find)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := [][]string{
+		{"-i", "br-cart", "-d", "10.88.255.254/32", "-p", "tcp", "--dport", "5432", "-j", "DNAT", "--to-destination", "10.89.0.2:5432"},
+		{"-i", "br-shop", "-d", "10.88.255.254/32", "-p", "tcp", "--dport", "5432", "-j", "DNAT", "--to-destination", "10.89.0.2:5432"},
+	}
+	if ch == nil || ch.Table != "nat" || ch.From != "PREROUTING" || !slices.EqualFunc(ch.Rules, want, slices.Equal[[]string]) {
+		t.Fatalf("got %+v", ch)
+	}
+
+	// 15432's container is gone: the next replica's
+	delete(containers, Port{Protocol: "tcp", Port: 15432})
+	if ch, _ = LocalNAT(c, find); ch == nil || ch.Rules[0][len(ch.Rules[0])-1] != "10.89.0.3:5432" {
+		t.Errorf("got %+v", ch)
+	}
+	// None: through the gateway
+	clear(containers)
+	if ch, err = LocalNAT(c, find); ch != nil || err != nil {
+		t.Errorf("got %+v, %v", ch, err)
+	}
+	if _, err := Render(testNetwork(), members, member(t, members, 4), NodeAccess{Services: &NodeServices{Local: []LocalService{
+		{Address: "10.88.255.254", Protocol: "tcp", Port: 5432, NodePorts: []int{15432}, Bridges: []string{"br-+"}}}}}); err == nil {
+		t.Error("a local service with a wildcard bridge passed")
 	}
 }

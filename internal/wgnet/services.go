@@ -1,6 +1,7 @@
 package wgnet
 
 import (
+	"cmp"
 	"fmt"
 	"net/netip"
 	"slices"
@@ -33,6 +34,11 @@ const (
 	// forwarded to the container and answered by docker-proxy
 	ChainServicePublished = "DOCKTRINE-WG-SVC-PUB"
 	ChainServiceProxy     = "DOCKTRINE-WG-SVC-PROXY"
+	// Node: services with a replica on the node itself. In the nat table,
+	// their address to the container, for the consumers there (made by the
+	// agent, which finds the container: LocalNAT); in the filter table,
+	// who may go on once sent there
+	ChainServiceLocal = "DOCKTRINE-WG-SVC-LOCAL"
 )
 
 // GatewayService is one port of a private service, as the gateway serves
@@ -68,6 +74,24 @@ type NodeServices struct {
 	// Ports its replicas of private services are published on, at the
 	// node's address; let in from the gateway, as NodeAccess.Routes are
 	Published []Port
+	// Services with a replica on the node, which its consumers there reach
+	// straight, not through the gateway
+	Local []LocalService
+}
+
+// LocalService is a port of a service with a replica on the node itself,
+// and the bridges of the consumers there that may open it. The agent finds
+// the replica's container by its node port in Docker's own rules, at every
+// apply, so the address follows restarts; without one, the consumers go
+// through the gateway as from any other node.
+type LocalService struct {
+	Address  string `json:"address"`
+	Protocol string `json:"protocol"`
+	Port     int    `json:"port"`
+	// The replicas' ports on the node's address; the first one found is
+	// used
+	NodePorts []int    `json:"node_ports"`
+	Bridges   []string `json:"bridges"`
 }
 
 // ServiceLink lets the containers on a bridge open a port of a service.
@@ -172,12 +196,17 @@ func (c *Config) useServices(prefix netip.Prefix, self netip.Addr, s NodeService
 	forward = slices.CompactFunc(forward, slices.Equal[[]string])
 	// The gateway's own address stays open, for private routes
 	rest := [][]string{{"-d", gateway, "-j", "RETURN"}, {"-j", "DROP"}}
+	local, err := c.serveLocal(prefix, self, s.Local)
+	if err != nil {
+		return err
+	}
 	c.Firewall = append(c.Firewall,
 		Chain{Name: ChainServiceForward, From: "DOCKER-USER", OrFrom: "FORWARD",
 			Jump: []string{"!", "-i", Interface, "-d", prefix.String()}, Rules: append(forward, rest...)},
 		// What the node answers (SSH from Docktrine) isn't its to open
 		Chain{Name: ChainServiceHost, From: "OUTPUT",
-			Jump: []string{"-o", Interface, "-d", prefix.String(), "-m", "conntrack", "--ctdir", "ORIGINAL"}, Rules: rest})
+			Jump: []string{"-o", Interface, "-d", prefix.String(), "-m", "conntrack", "--ctdir", "ORIGINAL"}, Rules: rest},
+		local)
 
 	if len(s.Published) == 0 {
 		return nil
@@ -195,6 +224,95 @@ func (c *Config) useServices(prefix netip.Prefix, self netip.Addr, s NodeService
 		Chain{Name: ChainServicePublished, From: "DOCKER-USER", OrFrom: "FORWARD", Jump: jump, Rules: published},
 		Chain{Name: ChainServiceProxy, From: "INPUT", Jump: jump, Rules: published})
 	return nil
+}
+
+// serveLocal checks and sorts the node's local services into c.Local, and
+// returns the filter chain for what LocalNAT sends to their containers:
+// only the bridges of allowed consumers go on. It's there with no local
+// service as well, as a link that is no longer allowed has its open
+// connections cut by its last DROP, not let through by Docker for being
+// established.
+func (c *Config) serveLocal(prefix netip.Prefix, self netip.Addr, local []LocalService) (Chain, error) {
+	c.Local = nil
+	rules := [][]string{
+		// Docker's own DNAT, of the ports published on the node's address,
+		// is the other chains' to judge
+		{"-m", "conntrack", "--ctorigdst", self.String(), "-j", "RETURN"},
+	}
+	for _, l := range local {
+		if err := checkServicePort(prefix, l.Address, l.Protocol, l.Port); err != nil {
+			return Chain{}, err
+		}
+		l.Bridges, l.NodePorts = sortedUnique(l.Bridges), slices.Compact(slices.Sorted(slices.Values(l.NodePorts)))
+		if len(l.Bridges) == 0 || len(l.NodePorts) == 0 {
+			continue
+		}
+		if err := CheckPorts([]Port{{Protocol: l.Protocol, Port: l.NodePorts[0]}, {Protocol: l.Protocol, Port: l.NodePorts[len(l.NodePorts)-1]}}); err != nil {
+			return Chain{}, fmt.Errorf("service %s: node port: %w", l.Address, err)
+		}
+		for _, b := range l.Bridges {
+			if err := checkBridge(b); err != nil {
+				return Chain{}, fmt.Errorf("service %s: %w", l.Address, err)
+			}
+			// RETURN, as Docker lets in the ports it publishes
+			rules = append(rules, []string{"-i", b, "-p", l.Protocol, "-m", "conntrack", "--ctorigdst", l.Address,
+				"--ctorigdstport", strconv.Itoa(l.Port), "-j", "RETURN"})
+		}
+		c.Local = append(c.Local, l)
+	}
+	slices.SortFunc(c.Local, func(a, b LocalService) int {
+		return cmp.Or(strings.Compare(a.Address, b.Address), strings.Compare(a.Protocol, b.Protocol), a.Port-b.Port)
+	})
+	for i := 1; i < len(c.Local); i++ {
+		if a, b := c.Local[i-1], c.Local[i]; a.Address == b.Address && a.Protocol == b.Protocol && a.Port == b.Port {
+			return Chain{}, fmt.Errorf("service %s: %d/%s is listed twice", a.Address, a.Port, a.Protocol)
+		}
+	}
+	head, body := rules[:1], rules[1:]
+	slices.SortFunc(body, slices.Compare[[]string])
+	body = slices.CompactFunc(body, slices.Equal[[]string])
+	return Chain{Name: ChainServiceLocal, From: "DOCKER-USER", OrFrom: "FORWARD",
+		Jump:  []string{"!", "-i", Interface, "-m", "conntrack", "--ctdir", "ORIGINAL", "--ctstate", "DNAT", "--ctorigdst", prefix.String()},
+		Rules: append(append(head, body...), []string{"-j", "DROP"})}, nil
+}
+
+// LocalNAT is the nat chain that sends the consumers on a node straight to
+// the container of each of c.Local, which target finds by its node port
+// (an address and port, or false when there is none). nil when no
+// container is found: its consumers go through the gateway.
+func LocalNAT(c *Config, target func(protocol string, nodePort int) (netip.AddrPort, bool)) (*Chain, error) {
+	if len(c.Local) == 0 {
+		return nil, nil
+	}
+	prefix, err := netip.ParsePrefix(c.Interface.Address)
+	if err != nil {
+		return nil, err
+	}
+	prefix = prefix.Masked()
+	var rules [][]string
+	for _, l := range c.Local {
+		if err := checkServicePort(prefix, l.Address, l.Protocol, l.Port); err != nil {
+			return nil, err
+		}
+		for _, p := range l.NodePorts {
+			to, ok := target(l.Protocol, p)
+			if !ok {
+				continue
+			}
+			for _, b := range l.Bridges {
+				if err := checkBridge(b); err != nil {
+					return nil, fmt.Errorf("service %s: %w", l.Address, err)
+				}
+				rules = append(rules, []string{"-i", b, "-d", l.Address + "/32", "-p", l.Protocol, "--dport", strconv.Itoa(l.Port),
+					"-j", "DNAT", "--to-destination", to.String()})
+			}
+			break
+		}
+	}
+	if len(rules) == 0 {
+		return nil, nil
+	}
+	return &Chain{Name: ChainServiceLocal, Table: "nat", From: "PREROUTING", Jump: []string{"-d", prefix.String()}, Rules: rules}, nil
 }
 
 func checkServicePort(prefix netip.Prefix, address, protocol string, port int) error {

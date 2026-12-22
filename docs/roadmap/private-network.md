@@ -133,7 +133,14 @@ once.
 **On the same node**, the agent sends a service's address straight to the
 container instead of through the gateway: no detour, and it keeps working
 with the gateway down. The rule names the container's address, so it
-follows deploys and restarts.
+follows deploys and restarts. Docktrine tells the node which of its
+consumers' services have a replica there, by the replica's node port; the
+agent, which has no Docker socket, finds the container in Docker's own
+DNAT rule for that port, at every apply and every 2 seconds in between.
+With none (the container is down, or Docker's nftables backend), the
+consumers go through the gateway like any other node's. A filter chain
+lets only allowed bridges on and drops the rest, so a revocation cuts
+these connections too.
 
 **Not covered:** containers with the host's network, or deployed with host
 access. They count as the node itself, which may not open services
@@ -280,6 +287,16 @@ Max, so the network between them costs nothing:
 The gateway costs about half a millisecond, plus two real network round
 trips (consumer to gateway, gateway to provider).
 
+Step 9, the same with the agent's rules and a real Docktrine
+(`lb/bench/failover.sh up`), Python's echo server and probe of
+`private-network.py`:
+
+| Path | p50 | p99 | New connection, p50 |
+| --- | --- | --- | --- |
+| Same node, through the gateway (before) | 384 µs | 4.6 ms | 1.06 ms |
+| Same node, straight to the container (after) | 12 µs | 44 to 138 µs | 0.10 to 0.11 ms |
+| Another node, through the gateway | 407 µs | 4.9 ms | 1.05 ms |
+
 ### The rules
 
 For `shop-db` at `10.88.255.254:5432` with the gateway port 20001, its
@@ -322,8 +339,9 @@ publishes the port, which a service's is.
 
 The agent's version is `internal/wgnet/services.go`, and its golden files
 (`gateway-services`, `node-consumer`, `node-provider`) are what
-`private-network.sh agent` and `wg/smoke-test.sh` apply. It differs from
-the above in this:
+`private-network.sh agent` and `wg/smoke-test.sh` apply; `node-both`, a
+consumer beside its provider, was tested with Docktrine itself. It
+differs from the above in this:
 
 - The gateway drops the services' ports one by one, not the whole range,
   which a public route or the host may use too; and in ip6tables as well,
@@ -335,6 +353,12 @@ the above in this:
 - With no `DOCKER-USER`, the jumps are in `FORWARD` until there is one.
 - Each chain is replaced in one go, so a change never opens a gap or
   refuses an allowed connection.
+- On one node, the nat chain is the agent's own (`DOCKTRINE-WG-SVC-LOCAL`,
+  `-d 10.88.0.0/16` from `PREROUTING`), and the filter's is jumped to with
+  `--ctstate DNAT --ctorigdst 10.88.0.0/16`, `RETURN`s Docker's own DNAT
+  to the node's address, and `RETURN`s the allowed bridges without `-o`:
+  only the agent's DNAT sends a service's address anywhere. It is there
+  on every node with services, so a revoked link's last DROP still cuts.
 
 A revoked connection gets no more through from the consumer. What the
 service had already sent, up to a window of it, can still arrive.

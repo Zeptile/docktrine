@@ -48,6 +48,9 @@ type Config struct {
 	// routes, opened in the host's firewall (ChainLBInput, or firewalld's
 	// runtime config)
 	Ports []Port `json:"ports,omitempty"`
+	// A node only: services with a replica on it, which the agent sends
+	// its consumers there to straight (LocalNAT)
+	Local []LocalService `json:"local,omitempty"`
 }
 
 // HasInterface reports whether the config makes a WireGuard interface.

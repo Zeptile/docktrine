@@ -164,6 +164,18 @@ func TestLinkRules(t *testing.T) {
 	if !opens("br-shop") || opens("br-other") || opens("br-db") {
 		t.Errorf("node: %+v", node.Firewall)
 	}
+	// db's replica is on the same node: shop is sent straight to it
+	local := func(bridges ...string) bool {
+		l := ns.node.applied.Local
+		if len(bridges) == 0 {
+			return len(l) == 0
+		}
+		return len(l) == 1 && l[0].Address == svc.Address && l[0].Port == 5432 &&
+			slices.Equal(l[0].NodePorts, []int{40000}) && slices.Equal(l[0].Bridges, bridges)
+	}
+	if !local("br-shop") {
+		t.Errorf("local: %+v", node.Local)
+	}
 	if !hasRule(ns.gw.applied, wgnet.ChainServiceTCP, "-s 10.88.0.16/32", "--dport 20000", "ACCEPT") {
 		t.Errorf("gateway: %+v", ns.gw.applied.Firewall)
 	}
@@ -182,8 +194,8 @@ func TestLinkRules(t *testing.T) {
 	if pushed, err := m.SyncServices(ctx); err != nil || len(pushed) != 1 {
 		t.Fatalf("pushed %v, %v", pushed, err)
 	}
-	if opens("br-shop") || !opens("br-other") {
-		t.Errorf("node after grant and revoke: %+v", ns.node.applied.Firewall)
+	if opens("br-shop") || !opens("br-other") || !local("br-other") {
+		t.Errorf("node after grant and revoke: %+v, %+v", ns.node.applied.Firewall, ns.node.applied.Local)
 	}
 
 	// Revoked and nobody else: the gateway lets no node in
@@ -193,7 +205,7 @@ func TestLinkRules(t *testing.T) {
 	if _, err := m.SyncServices(ctx); err != nil {
 		t.Fatal(err)
 	}
-	if hasRule(ns.gw.applied, wgnet.ChainServiceTCP, "ACCEPT") || opens("br-other") {
-		t.Errorf("still open: %+v", ns.gw.applied.Firewall)
+	if hasRule(ns.gw.applied, wgnet.ChainServiceTCP, "ACCEPT") || opens("br-other") || !local() {
+		t.Errorf("still open: %+v, %+v", ns.gw.applied.Firewall, ns.node.applied.Local)
 	}
 }

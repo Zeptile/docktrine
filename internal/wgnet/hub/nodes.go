@@ -197,6 +197,8 @@ func (m *Manager) routePorts(address string) ([]wgnet.Port, *wgnet.NodeServices,
 	}
 	ports := []wgnet.Port{}
 	var services *wgnet.NodeServices
+	// Node ports of the services' replicas on this node
+	local := map[serviceKey][]int{}
 	for _, r := range routes {
 		if r.Source != lb.SourceGenerated || (r.Kind != lb.KindTCP && r.Kind != lb.KindUDP) {
 			continue
@@ -213,6 +215,11 @@ func (m *Manager) routePorts(address string) ([]wgnet.Port, *wgnet.NodeServices,
 			// Published also lets the gateway in
 			if r.Options.Service != "" {
 				services.Published = append(services.Published, wgnet.Port{Protocol: r.Kind, Port: n})
+				if host, port, err := net.SplitHostPort(r.Options.Service); err == nil && r.Enabled {
+					sp, _ := strconv.Atoi(port)
+					key := serviceKey{host, r.Kind, sp}
+					local[key] = append(local[key], n)
+				}
 			} else {
 				ports = append(ports, wgnet.Port{Protocol: r.Kind, Port: n})
 			}
@@ -227,6 +234,20 @@ func (m *Manager) routePorts(address string) ([]wgnet.Port, *wgnet.NodeServices,
 		}
 		if l := access.nodes[address]; l != nil {
 			services.Links = l
+		}
+		// Those with a replica here are reached straight
+		byKey := map[serviceKey]int{}
+		for _, l := range services.Links {
+			key := serviceKey{l.Address, l.Protocol, l.Port}
+			if local[key] == nil {
+				continue
+			}
+			i, ok := byKey[key]
+			if !ok {
+				i, byKey[key] = len(services.Local), len(services.Local)
+				services.Local = append(services.Local, wgnet.LocalService{Address: l.Address, Protocol: l.Protocol, Port: l.Port, NodePorts: local[key]})
+			}
+			services.Local[i].Bridges = append(services.Local[i].Bridges, l.Bridge)
 		}
 	}
 	return wgnet.SortPorts(ports), services, nil
