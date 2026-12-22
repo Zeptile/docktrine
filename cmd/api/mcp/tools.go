@@ -629,6 +629,63 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "list_devices", Title: "List devices on the private network",
+		Description: "Your devices on the WireGuard network (laptops, phones, and docktrine connect's temporary ones): id, name, address, status (up, stale, down, expired), last handshake, when the key expires and whether that's within 7 days. all=true lists everyone's, with their owner (needs network.manage). No keys.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"all": flag("Everyone's devices, not only yours (network.manage)")},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("all") {
+				q.Set("all", "true")
+			}
+			return request{method: "GET", path: "/api/network/devices", query: q}
+		},
+	},
+	{
+		Name: "add_device", Title: "Add a device to the private network",
+		Description: "Adds one of your devices to the WireGuard network with a public key made on that device (`wg genkey | tee device.key | wg pubkey`): Docktrine never sees the private key. Returns the device and its config: address, the gateway's public key and endpoint, allowed IPs (the network's range only) and DNS. Write the [Interface] with the private key and that address (and DNS = the dns address, unless the user doesn't want the network's DNS), and a [Peer] with the gateway's key, endpoint, allowed IPs and keepalive, as a wg-quick file named after the device. It reaches the private services and hostnames of environments its owner has apps.connect on, and expires after the network's device expiry (renew_device extends it).",
+		Permission:  "",
+		Properties: map[string]any{
+			"name":       str("Lowercase letters, digits and dashes, up to 15 (wg-quick names the interface after the file)"),
+			"public_key": str("The device's WireGuard public key, base64"),
+		},
+		Required: []string{"name", "public_key"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/network/devices",
+				body: map[string]any{"name": a.str("name"), "public_key": a.str("public_key")}}
+		},
+	},
+	{
+		Name: "renew_device", Title: "Renew a device's key",
+		Description: "Starts a device's expiry again from now, by its id from list_devices; an expired one comes back with the same config. Your own devices, or anyone's with network.manage.",
+		Permission:  "", Idempotent: true,
+		Properties: map[string]any{"id": num("The device's id, from list_devices")}, Required: []string{"id"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/network/devices/" + a.id("id") + "/renew"}
+		},
+	},
+	{
+		Name: "remove_device", Title: "Remove a device from the private network",
+		Description: "Removes a device by its id from list_devices: the gateway drops its peer and its open connections at once, and its config stops working for good. Your own devices, or anyone's with network.manage.",
+		Permission:  "", Destructive: true,
+		Properties: map[string]any{
+			"id":      num("The device's id, from list_devices"),
+			"confirm": str("Must repeat the device's id, to confirm"),
+		},
+		Required: []string{"id", "confirm"},
+		Build: func(a *args) request {
+			id := a.id("id")
+			a.confirm(id)
+			return request{method: "DELETE", path: "/api/network/devices/" + id}
+		},
+	},
+	{
+		Name: "list_private_services", Title: "List the private services you can reach",
+		Description: "The private services of the environments you have apps.connect on: what your devices and docktrine connect reach. Each has its name (<environment>.<app>.internal), app, environment, node, address on the network and ports (port and protocol). From a device on the network, connect to the name or the address.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/network/services"} },
+	},
+	{
 		Name: "rotate_keys", Title: "Rotate a node's WireGuard key",
 		Description: "Gives a node on the WireGuard network a new key: the node makes it and switches to it, and the gateway swaps its peer (same address, same routes). Waits up to two minutes for a handshake with the new key; with none, both go back to the old key and the error says so (the node stays reachable). A node that's asleep, stale or down can't be reached: the rotation waits (rotation pending) and runs after its next handshake; list_network shows how it ended (rotation_error). Only nodes' keys rotate. To shut out a key that may be stolen at once, remove the node instead.",
 		Permission:  access.NetworkManage,
