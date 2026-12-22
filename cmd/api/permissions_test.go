@@ -262,6 +262,7 @@ var endpoints = []endpoint{
 	{"POST /api/network/devices", "", signedIn, "yes", "yes", "yes", "a user's: not an ownerless key"},
 	{"POST /api/network/devices/:id/renew", "", signedIn, "own", "own", "own", "network.manage for others'"},
 	{"DELETE /api/network/devices/:id", "", signedIn, "own", "own", "own", "network.manage for others'"},
+	{"GET /api/network/services", access.AppsConnect, inside, "own", "yes", "own", "the private services of environments they have apps.connect on"},
 }
 
 // Every MCP tool and the endpoint it calls, whose line above says who gets

@@ -17,6 +17,12 @@ import (
 // DeviceWarnBefore is how long before a device expires its owner is warned.
 const DeviceWarnBefore = 7 * 24 * time.Hour
 
+// TemporaryLease is how long a temporary device (docktrine connect) lasts
+// unless its CLI renews it: the CLI renews it every 30 s, and the hub
+// removes it once its lease is up, so a CLI that crashed or lost its
+// machine leaves nothing behind for long.
+const TemporaryLease = 2 * time.Minute
+
 // NetworkDevice is a device with its member.
 type NetworkDevice struct {
 	wgnet.Member
@@ -152,6 +158,10 @@ func (db *DB) AddNetworkDevice(ownerID int64, name, publicKey string, temporary 
 	if err != nil {
 		return nil, err
 	}
+	if temporary {
+		t := now.UTC().Add(TemporaryLease)
+		expires = &t
+	}
 	now = now.UTC()
 	m := &wgnet.Member{Kind: wgnet.KindDevice, PublicKey: publicKey, Intermittent: true}
 	res, err := tx.Exec(`INSERT INTO network_members (kind, address, public_key, intermittent, status, created_at, updated_at)
@@ -180,8 +190,9 @@ func (db *DB) AddNetworkDevice(ownerID int64, name, publicKey string, temporary 
 }
 
 // RenewNetworkDevice makes a device's key last the network's setting again
-// from now. An expired device comes back as it was: same address and key,
-// so the config its owner has works again.
+// from now, or a temporary device's another TemporaryLease. An expired
+// device comes back as it was: same address and key, so the config its
+// owner has works again.
 func (db *DB) RenewNetworkDevice(id int64, now time.Time) (*NetworkDevice, error) {
 	tx, err := db.Begin()
 	if err != nil {
@@ -191,6 +202,16 @@ func (db *DB) RenewNetworkDevice(id int64, now time.Time) (*NetworkDevice, error
 	expires, err := deviceExpiry(tx, now)
 	if err != nil {
 		return nil, err
+	}
+	var temporary bool
+	if err := tx.QueryRow(`SELECT temporary FROM network_devices WHERE member_id = ?`, id).Scan(&temporary); err == sql.ErrNoRows {
+		return nil, nil
+	} else if err != nil {
+		return nil, err
+	}
+	if temporary {
+		t := now.UTC().Add(TemporaryLease)
+		expires = &t
 	}
 	res, err := tx.Exec(`UPDATE network_devices SET expires_at = ? WHERE member_id = ?`, expires, id)
 	if err != nil {
@@ -211,7 +232,9 @@ func (db *DB) RenewNetworkDevice(id int64, now time.Time) (*NetworkDevice, error
 }
 
 // ExpireNetworkDevices marks the devices whose expiry has passed as
-// expired, so the gateway drops their peers, and returns them.
+// expired, so the gateway drops their peers, and returns them. Temporary
+// devices aren't kept expired: their lease is up, so they're removed
+// (RemoveLapsedDevices).
 func (db *DB) ExpireNetworkDevices(now time.Time) ([]NetworkDevice, error) {
 	devices, err := db.ListNetworkDevices(nil)
 	if err != nil {
@@ -219,7 +242,7 @@ func (db *DB) ExpireNetworkDevices(now time.Time) ([]NetworkDevice, error) {
 	}
 	expired := []NetworkDevice{}
 	for _, d := range devices {
-		if d.ExpiresAt == nil || d.ExpiresAt.After(now) || d.Status == wgnet.StatusExpired || d.Status == wgnet.StatusLeaving {
+		if d.Temporary || d.ExpiresAt == nil || d.ExpiresAt.After(now) || d.Status == wgnet.StatusExpired || d.Status == wgnet.StatusLeaving {
 			continue
 		}
 		if _, err := db.Exec(`UPDATE network_members SET status = ?, updated_at = ? WHERE id = ?`,
@@ -230,6 +253,27 @@ func (db *DB) ExpireNetworkDevices(now time.Time) ([]NetworkDevice, error) {
 		expired = append(expired, d)
 	}
 	return expired, nil
+}
+
+// RemoveLapsedDevices removes the temporary devices whose lease is up: their
+// CLI stopped renewing them (it crashed, or its machine went away), and
+// returns them.
+func (db *DB) RemoveLapsedDevices(now time.Time) ([]NetworkDevice, error) {
+	devices, err := db.ListNetworkDevices(nil)
+	if err != nil {
+		return nil, err
+	}
+	removed := []NetworkDevice{}
+	for _, d := range devices {
+		if !d.Temporary || d.ExpiresAt == nil || d.ExpiresAt.After(now) {
+			continue
+		}
+		if _, err := db.RemoveNetworkMember(d.ID); err != nil {
+			return removed, err
+		}
+		removed = append(removed, d)
+	}
+	return removed, nil
 }
 
 // SetDeviceExpiry sets how long devices' keys last, in days; 0 turns
@@ -252,7 +296,7 @@ func (db *DB) SetDeviceExpiry(days int) error {
 		return ErrNoNetwork
 	}
 	if days == 0 {
-		if _, err := tx.Exec(`UPDATE network_devices SET expires_at = NULL WHERE member_id IN
+		if _, err := tx.Exec(`UPDATE network_devices SET expires_at = NULL WHERE NOT temporary AND member_id IN
 			(SELECT id FROM network_members WHERE status != ?)`, wgnet.StatusExpired); err != nil {
 			return err
 		}

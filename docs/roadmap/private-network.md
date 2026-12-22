@@ -306,6 +306,27 @@ WireGuard runs inside the CLI (wireguard-go with netstack, as in
 Docktrine itself) as a temporary device, removed when the command ends or
 stops renewing.
 
+How it's built (step 17):
+
+- `GET /network/services` lists the private services of the environments
+  the caller has `apps.connect` on: what their devices reach, and what
+  `connect` picks from (a numbered list without arguments, or
+  `app/env`, `app` alone, the `.internal` name, each with `:port`). Each
+  port opens on `127.0.0.1` at its own number; `--port`, once per port in
+  the order listed, moves them. Ports are taken before the device is
+  added, so a busy one fails with nothing left behind. TCP and UDP.
+- A temporary device is `connect-<6 hex>`, with a **2-minute lease**
+  instead of the network's expiry (also when expiry is off). The CLI
+  renews it every 30 s, unaudited; adding and removing it are audited.
+  The hub's loop **removes** a temporary device whose lease is up rather
+  than marking it expired, so a killed CLI leaves nothing after at most
+  2.5 minutes.
+- Ctrl-C, SIGTERM or SIGHUP remove it at once. A renewal answered 404
+  (the machine slept past its lease, or someone removed it) makes a new
+  device with a new key, and new connections use it. No handshake for
+  3 minutes: the gateway's name is looked up again and the CLI says it's
+  reconnecting.
+
 ### Private hostnames
 
 `http: { private: true }` closes an environment's hostnames to the internet.

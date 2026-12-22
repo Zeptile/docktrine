@@ -85,6 +85,9 @@ type addDeviceRequest struct {
 	Name string `json:"name"`
 	// The device's WireGuard public key; its private key never leaves it
 	PublicKey string `json:"public_key"`
+	// A temporary device (docktrine connect): it lasts 2 minutes unless
+	// renewed, and is removed, not kept expired, when it isn't
+	Temporary bool `json:"temporary"`
 }
 
 // AddedDevice is a new device and its config, without the private key.
@@ -99,7 +102,9 @@ type AddedDevice struct {
 // @Description only, and answers with the rest of its config (address,
 // @Description gateway, the network's range). It expires after the network's
 // @Description device_expiry_days. It opens the private services of the
-// @Description environments its owner has apps.connect on.
+// @Description environments its owner has apps.connect on. A temporary one
+// @Description (docktrine connect) lasts 2 minutes from each renewal and is
+// @Description removed once that's up.
 // @Tags network
 // @Accept json
 // @Produce json
@@ -139,7 +144,7 @@ func (h *Handler) AddNetworkDevice(c *fiber.Ctx) error {
 	if gatewayKey == "" {
 		return c.Status(409).JSON(fiber.Map{"error": "the gateway hasn't joined the network yet: try again in a minute"})
 	}
-	d, err := h.db.AddNetworkDevice(*owner, req.Name, req.PublicKey, false, time.Now())
+	d, err := h.db.AddNetworkDevice(*owner, req.Name, req.PublicKey, req.Temporary, time.Now())
 	switch {
 	case errors.Is(err, database.ErrDeviceExists):
 		return c.Status(409).JSON(fiber.Map{"error": err.Error() + ": remove it first, or pick another name"})
@@ -149,6 +154,9 @@ func (h *Handler) AddNetworkDevice(c *fiber.Ctx) error {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
 	middleware.AuditDetail(c, "address", d.Address)
+	if d.Temporary {
+		middleware.AuditDetail(c, "temporary", "true")
+	}
 	h.pushNetwork()
 	return c.Status(201).JSON(AddedDevice{Device: deviceView(*d, time.Now()), Config: wgnet.NewDeviceConfig(*n, d.Address, gatewayKey)})
 }
@@ -204,8 +212,9 @@ func (h *Handler) ownDevice(c *fiber.Ctx) (*database.NetworkDevice, error) {
 
 // RenewNetworkDevice godoc
 // @Summary Renew a device's key
-// @Description It lasts the network's device_expiry_days again from now. An
-// @Description expired device comes back as it was: its config works again.
+// @Description It lasts the network's device_expiry_days again from now (a
+// @Description temporary device: 2 minutes). An expired device comes back as
+// @Description it was: its config works again.
 // @Tags network
 // @Produce json
 // @Param id path int true "Device id"
@@ -232,6 +241,12 @@ func (h *Handler) RenewNetworkDevice(c *fiber.Ctx) error {
 	after := "never"
 	if renewed.ExpiresAt != nil {
 		after = renewed.ExpiresAt.UTC().Format(time.RFC3339)
+	}
+	if renewed.Temporary {
+		// docktrine connect renews every 30 s: its add and remove are in
+		// the log, its lease isn't, and the gateway's config is unchanged
+		middleware.AuditSkip(c)
+		return c.JSON(deviceView(*renewed, time.Now()))
 	}
 	middleware.AuditDetail(c, "before", before)
 	middleware.AuditDetail(c, "after", after)
@@ -301,4 +316,62 @@ func (h *Handler) UpdateNetworkSettings(c *fiber.Ctx) error {
 	}
 	h.pushNetwork()
 	return c.JSON(n)
+}
+
+// ConnectService is a private service the caller may open from a device:
+// what docktrine connect lists and forwards.
+type ConnectService struct {
+	// <environment>.<app>.internal
+	Name        string               `json:"name"`
+	App         string               `json:"app"`
+	Environment string               `json:"environment"`
+	Server      string               `json:"server"`
+	Address     string               `json:"address"`
+	Ports       []ConnectServicePort `json:"ports"`
+}
+
+// ConnectServicePort is a port of a ConnectService.
+type ConnectServicePort struct {
+	Port int `json:"port"`
+	// tcp or udp
+	Protocol string `json:"protocol"`
+}
+
+// ListConnectServices godoc
+// @Summary Private services you may open from a device
+// @Description The private services of the environments the caller has
+// @Description apps.connect on: what their devices reach, by name, address
+// @Description and port. docktrine connect lists them to pick from.
+// @Tags network
+// @Produce json
+// @Success 200 {array} ConnectService
+// @Router /network/services [get]
+func (h *Handler) ListConnectServices(c *fiber.Ctx) error {
+	p := middleware.GetPrincipal(c)
+	out := []ConnectService{}
+	services, err := h.db.ListPrivateServices()
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	envs, err := h.db.ListEnvironments()
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	byID := map[int64]*database.Environment{}
+	for i := range envs {
+		byID[envs[i].ID] = &envs[i]
+	}
+	for _, s := range services {
+		e := byID[s.EnvironmentID]
+		if e == nil || len(s.Ports) == 0 || !p.Can(access.AppsConnect, envResource(e)) {
+			continue
+		}
+		cs := ConnectService{Name: wgnet.ServiceName(s.App, s.Environment), App: s.App, Environment: s.Environment,
+			Server: e.Server, Address: s.Address, Ports: []ConnectServicePort{}}
+		for _, port := range s.Ports {
+			cs.Ports = append(cs.Ports, ConnectServicePort{Port: port.Port, Protocol: port.Protocol})
+		}
+		out = append(out, cs)
+	}
+	return c.JSON(out)
 }

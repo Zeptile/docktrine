@@ -3458,7 +3458,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "The device makes its key pair; Docktrine gets the public key\nonly, and answers with the rest of its config (address,\ngateway, the network's range). It expires after the network's\ndevice_expiry_days. It opens the private services of the\nenvironments its owner has apps.connect on.",
+                "description": "The device makes its key pair; Docktrine gets the public key\nonly, and answers with the rest of its config (address,\ngateway, the network's range). It expires after the network's\ndevice_expiry_days. It opens the private services of the\nenvironments its owner has apps.connect on. A temporary one\n(docktrine connect) lasts 2 minutes from each renewal and is\nremoved once that's up.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3531,7 +3531,7 @@ const docTemplate = `{
         },
         "/network/devices/{id}/renew": {
             "post": {
-                "description": "It lasts the network's device_expiry_days again from now. An\nexpired device comes back as it was: its config works again.",
+                "description": "It lasts the network's device_expiry_days again from now (a\ntemporary device: 2 minutes). An expired device comes back as\nit was: its config works again.",
                 "produces": [
                     "application/json"
                 ],
@@ -3742,6 +3742,29 @@ const docTemplate = `{
                         "description": "Bad Gateway",
                         "schema": {
                             "$ref": "#/definitions/handlers.NetworkMember"
+                        }
+                    }
+                }
+            }
+        },
+        "/network/services": {
+            "get": {
+                "description": "The private services of the environments the caller has\napps.connect on: what their devices reach, by name, address\nand port. docktrine connect lists them to pick from.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "network"
+                ],
+                "summary": "Private services you may open from a device",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.ConnectService"
+                            }
                         }
                     }
                 }
@@ -8110,6 +8133,45 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.ConnectService": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "app": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "name": {
+                    "description": "\u003cenvironment\u003e.\u003capp\u003e.internal",
+                    "type": "string"
+                },
+                "ports": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.ConnectServicePort"
+                    }
+                },
+                "server": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.ConnectServicePort": {
+            "type": "object",
+            "properties": {
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "description": "tcp or udp",
+                    "type": "string"
+                }
+            }
+        },
         "handlers.Dashboard": {
             "type": "object",
             "properties": {
@@ -9588,6 +9650,10 @@ const docTemplate = `{
                 "public_key": {
                     "description": "The device's WireGuard public key; its private key never leaves it",
                     "type": "string"
+                },
+                "temporary": {
+                    "description": "A temporary device (docktrine connect): it lasts 2 minutes unless\nrenewed, and is removed, not kept expired, when it isn't",
+                    "type": "boolean"
                 }
             }
         },
