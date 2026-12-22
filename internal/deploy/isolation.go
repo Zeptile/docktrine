@@ -116,7 +116,10 @@ func SetIsolation(ctx context.Context, server *database.Server, on bool) (*Isola
 		case on && shared:
 			err = cli.NetworkDisconnect(ctx, Network, c.ID, false)
 		case !on && !shared && c.Labels[LabelShared] == "true":
-			ep := &network.EndpointSettings{}
+			// It keeps leaving by its own network, where the agent's rules
+			// know it: one deployed while isolated has it at priority 0,
+			// and Docker would pick docktrine, first by name
+			ep := &network.EndpointSettings{GwPriority: -1}
 			// A stack's service answers to its name there, as compose
 			// connected it
 			if s := c.Labels[composeService]; s != "" {

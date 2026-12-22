@@ -188,8 +188,10 @@ How it's built (step 10):
   restart: the container already leaves by its own network); off, it
   connects again those a deploy puts there, marked
   `docktrine.shared-network` (an image app, a stack's exposed service,
-  with its service name as alias). They come back with a new address on
-  the shared network: names keep working, addresses don't. Containers
+  with its service name as alias), at gateway priority -1, so that one
+  deployed while isolated, whose own network has priority 0, still leaves
+  by it (step 18). They come back with a new address on the shared
+  network: names keep working, addresses don't. Containers
   without their own network stay, and are listed to redeploy. Deploys on
   an isolated node leave the shared network out.
 - **Old private routes:** an isolated node's agent drops its containers'
