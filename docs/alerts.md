@@ -42,7 +42,7 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 | `new-admin` | Someone became an admin, or can manage everyone's access: by a grant, a team or a changed role | warning |
 | `new-grant` | A user or team was given any other role, someone joined a team that has one, or a role in use allows more | info |
 | `new-key` | An API key was made, renewed for longer or allowed from more addresses. A warning if it can do everything or manage everyone's access | info or warning |
-| `second-factor-removed` | Someone's [second factor](access.md#second-factor) was turned off, by them or with `reset-2fa` on the server | warning |
+| `second-factor-removed` | Someone removed a passkey or their authenticator codes, `reset-2fa` on the server removed their [second factor](access.md#second-factor), or not everyone needs one any more | warning |
 | `key-expiry` | An API key [expires](access.md#expiry-and-allowed-addresses) within 7 days, or has. Resolves when it's renewed or revoked | warning |
 | `key-no-owner` | An API key has [no owner](access.md#keys-without-an-owner) though there are users, so it can do everything. Resolves when it's assigned or revoked | warning |
 | `sign-in-failures` | 5 wrong passwords or codes from one address in 15 minutes, or 20 for one user from several. Resolves after 15 quiet minutes | warning |

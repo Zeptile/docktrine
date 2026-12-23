@@ -1430,6 +1430,160 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/enrol/passkey": {
+            "post": {
+                "description": "After /auth/login or an invite answered 202 with second_factor false. As /me/passkeys.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Add a passkey to sign in",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "400": {
+                        "description": "Not opened at a hostname",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/auth/enrol/passkey/confirm": {
+            "post": {
+                "description": "Starts the browser session, and returns recovery codes, shown once.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Finish adding a passkey and sign in",
+                "parameters": [
+                    {
+                        "description": "Its name, and the browser's answer",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.newPasskeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.recoveryCodes"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/auth/enrol/totp": {
+            "post": {
+                "description": "After /auth/login or an invite answered 202 with second_factor false. As /me/totp.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Set up authenticator codes to sign in",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.totpSetup"
+                        }
+                    },
+                    "409": {
+                        "description": "They have a second factor",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "The sign-in expired: start with the password again",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/auth/enrol/totp/confirm": {
+            "post": {
+                "description": "Takes a code from the new app, starts the browser session, and returns recovery codes, shown once.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Turn on authenticator codes and sign in",
+                "parameters": [
+                    {
+                        "description": "Code",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.codeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.recoveryCodes"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/auth/invite/{token}": {
             "get": {
                 "description": "Who an invite link is for. No authentication needed.",
@@ -1463,7 +1617,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Sets the password and signs in, or answers 202 when the person has a second factor: /auth/code finishes",
+                "description": "Sets the password and signs in, or answers 202 as /auth/login does",
                 "consumes": [
                     "application/json"
                 ],
@@ -1501,7 +1655,7 @@ const docTemplate = `{
         },
         "/auth/login": {
             "post": {
-                "description": "Starts a browser session (cookie), or answers 202 when the person has a second factor: /auth/code finishes. Scripts should use API keys instead.",
+                "description": "Starts a browser session (cookie), or answers 202 when the person has a second factor (/auth/code or /auth/passkey finishes) or has to set one up (/auth/enrol). Scripts should use API keys instead.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1557,6 +1711,91 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/auth/passkey": {
+            "post": {
+                "description": "Starts a browser session. The passkey checked its owner's fingerprint, face or PIN, so it's both factors: no password or code is asked for.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Sign in with a passkey",
+                "parameters": [
+                    {
+                        "description": "The browser's answer to /auth/passkey/options",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.passkeyLoginRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.User"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/auth/passkey/options": {
+            "post": {
+                "description": "Returns the options for navigator.credentials.get, and a cookie with the challenge. No username or password is needed. With pending it's the second step after a password, and only takes that person's passkeys.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Start signing in with a passkey",
+                "parameters": [
+                    {
+                        "description": "Options",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.passkeyOptionsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "400": {
+                        "description": "Not opened at a hostname",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "The sign-in expired: start with the password again",
+                        "schema": {}
                     }
                 }
             }
@@ -3700,6 +3939,157 @@ const docTemplate = `{
                 }
             }
         },
+        "/me/passkeys": {
+            "post": {
+                "description": "Returns the options for navigator.credentials.create; /me/passkeys/confirm takes what it returns. Needs a browser session, and the password with a code if there's a second factor, or another passkey.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Add a passkey",
+                "parameters": [
+                    {
+                        "description": "Password and code, or a passkey",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.factorRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/passkeys/confirm": {
+            "post": {
+                "description": "Signs out the person's other sessions. The first second factor someone adds comes with recovery codes, shown once; otherwise the list is empty.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Finish adding a passkey",
+                "parameters": [
+                    {
+                        "description": "Its name, and the browser's answer",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.newPasskeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.recoveryCodes"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/passkeys/options": {
+            "post": {
+                "description": "Returns the options for navigator.credentials.get. What it returns goes in passkey, instead of a password and code, in the request to confirm.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Start confirming a change with a passkey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/passkeys/{id}/remove": {
+            "post": {
+                "description": "Signs out the person's other sessions, and sends an alert. Refused for the last second factor while one is required.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Remove a passkey",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Passkey id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Password and code, or a passkey",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.factorRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/me/password": {
             "put": {
                 "description": "Signs out your other sessions",
@@ -3732,7 +4122,7 @@ const docTemplate = `{
                 "summary": "Make new recovery codes",
                 "parameters": [
                     {
-                        "description": "Password and code",
+                        "description": "Password and code, or a passkey",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -3774,7 +4164,7 @@ const docTemplate = `{
                 "summary": "Set up authenticator codes",
                 "parameters": [
                     {
-                        "description": "Password and code",
+                        "description": "Password and code, or a passkey",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -3845,7 +4235,7 @@ const docTemplate = `{
         },
         "/me/totp/off": {
             "post": {
-                "description": "The password is enough again. Needs a browser session, the password and a code; signs out the person's other sessions, and sends an alert.",
+                "description": "Without a passkey, the password is enough again: refused while a second factor is required. Needs a browser session, and the password and a code or a passkey; signs out the person's other sessions, and sends an alert.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3855,7 +4245,7 @@ const docTemplate = `{
                 "summary": "Turn off authenticator codes",
                 "parameters": [
                     {
-                        "description": "Password and code",
+                        "description": "Password and code, or a passkey",
                         "name": "body",
                         "in": "body",
                         "required": true,
@@ -3870,6 +4260,10 @@ const docTemplate = `{
                     },
                     "400": {
                         "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {}
                     },
                     "429": {
@@ -5808,6 +6202,69 @@ const docTemplate = `{
                 }
             }
         },
+        "/users/settings": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Whether everyone needs a second factor",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.signInSettings"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    }
+                }
+            },
+            "patch": {
+                "description": "Who has none sets one up at their next sign-in; sessions they have go on, and API keys aren't affected. Not requiring it any more sends an alert. Needs a browser session: an API key can't change how people sign in.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Change whether everyone needs a second factor",
+                "parameters": [
+                    {
+                        "description": "The setting",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.signInSettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.signInSettings"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/users/{id}": {
             "get": {
                 "produces": [
@@ -7274,7 +7731,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "second_factor": {
-                    "description": "Asked for a code after the password",
+                    "description": "Has authenticator codes or a passkey: the password alone isn't enough",
                     "type": "boolean"
                 },
                 "suspend_reason": {
@@ -10653,8 +11110,12 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "code": {
-                    "description": "Needed when authenticator codes are on: one of them, or a recovery code",
+                    "description": "Needed when there's a second factor: from the authenticator app, or a\nrecovery code",
                     "type": "string"
+                },
+                "passkey": {
+                    "description": "Instead of both: what a passkey answered to /me/passkeys/options",
+                    "type": "object"
                 },
                 "password": {
                     "type": "string"
@@ -10706,7 +11167,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "second_factor": {
-                    "description": "Asked for a code after the password",
+                    "description": "Has authenticator codes or a passkey: the password alone isn't enough",
                     "type": "boolean"
                 },
                 "summary": {
@@ -10840,6 +11301,37 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.newPasskeyRequest": {
+            "type": "object",
+            "properties": {
+                "credential": {
+                    "description": "What navigator.credentials.create returned, as JSON",
+                    "type": "object"
+                },
+                "name": {
+                    "description": "What to call it, like \"Laptop\"",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.passkeyLoginRequest": {
+            "type": "object",
+            "properties": {
+                "credential": {
+                    "description": "What navigator.credentials.get returned, as JSON",
+                    "type": "object"
+                }
+            }
+        },
+        "handlers.passkeyOptionsRequest": {
+            "type": "object",
+            "properties": {
+                "pending": {
+                    "description": "After the password: only passkeys of who is signing in",
+                    "type": "boolean"
+                }
+            }
+        },
         "handlers.recoveryCodes": {
             "type": "object",
             "properties": {
@@ -10872,10 +11364,25 @@ const docTemplate = `{
         "handlers.secondStep": {
             "type": "object",
             "properties": {
+                "codes": {
+                    "description": "Which of theirs work here; recovery codes always do",
+                    "type": "boolean"
+                },
                 "expires_at": {
                     "type": "string"
                 },
+                "passkey_hosts": {
+                    "description": "Where else they have passkeys, when none work at this hostname",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "passkeys": {
+                    "type": "boolean"
+                },
                 "second_factor": {
+                    "description": "They have one: /auth/code or /auth/passkey finishes. If not they need\none here, and /auth/enrol sets it up",
                     "type": "boolean"
                 }
             }
@@ -10885,6 +11392,14 @@ const docTemplate = `{
             "properties": {
                 "intermittent": {
                     "description": "A machine that sleeps or shuts down: asleep instead of stale or\ndown while it's away, and no alerts",
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.signInSettings": {
+            "type": "object",
+            "properties": {
+                "second_factor_required": {
                     "type": "boolean"
                 }
             }
@@ -11013,7 +11528,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "second_factor": {
-                    "description": "Asked for a code after the password",
+                    "description": "Has authenticator codes or a passkey: the password alone isn't enough",
                     "type": "boolean"
                 },
                 "summary": {

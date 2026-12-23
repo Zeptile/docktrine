@@ -269,7 +269,7 @@ var tools = []tool{
 
 	{
 		Name: "whoami", Title: "Who am I",
-		Description: "The user this API key acts as, and their access: grants of roles (viewer reads; deployer also deploys and manages apps, containers, secrets and backups; admin also manages nodes and access, or custom roles) on scopes (everywhere, a node, an app, or one environment). second_factor says whether they sign in to the web UI with a code besides their password; only they can change that, in their browser.",
+		Description: "The user this API key acts as, and their access: grants of roles (viewer reads; deployer also deploys and manages apps, containers, secrets and backups; admin also manages nodes and access, or custom roles) on scopes (everywhere, a node, an app, or one environment). second_factor says whether signing in to the web UI takes them a passkey or a code besides their password, and whether everyone needs that here (required); both only change in a browser.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/me"} },
 	},

@@ -92,7 +92,7 @@
   async function reset() {
     const ok = await confirmAction({
       title: `Reset ${name(person!)}'s password?`,
-      message: "Signs them out everywhere and makes a new link for choosing a password. Their API keys keep working" + (person!.second_factor ? ", and they still need a code from their authenticator app." : "."),
+      message: "Signs them out everywhere and makes a new link for choosing a password. Their API keys keep working" + (person!.second_factor ? ", and they still need their second factor." : "."),
       confirmLabel: "Reset password",
     });
     if (!ok) return;
@@ -267,7 +267,7 @@
         <p class="hint">{person.keys} API {person.keys === 1 ? "key" : "keys"}; they act with this access.</p>
         <p class="hint">
           {#if person.second_factor}
-            Signs in with a password and a code. If they lose their app and recovery codes, run <code>docktrine-api reset-2fa {person.username}</code> on the server.
+            Has a second factor. If they lose it and their recovery codes, run <code>docktrine-api reset-2fa {person.username}</code> on the server.
           {:else}
             Signs in with only a password: no second factor.
           {/if}

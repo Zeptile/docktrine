@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, auth, ApiError } from "$lib/api";
-  import { loadMe, needsCode } from "$lib/session";
+  import { api, auth, ApiError, type SecondStep as Step } from "$lib/api";
+  import { loadMe, needsMore } from "$lib/session";
   import Button from "./ui/Button.svelte";
   import Logo from "./ui/Logo.svelte";
   import Gauge from "./Gauge.svelte";
-  import CodeStep from "./account/CodeStep.svelte";
+  import SecondStep from "./account/SecondStep.svelte";
+  import { askPasskey, passkeysWork, PasskeyError } from "$lib/passkeys";
+  import { Fingerprint } from "lucide-svelte";
 
   let mode = $state<"password" | "key">("password");
   let username = $state("");
@@ -13,8 +15,8 @@
   let key = $state("");
   let error = $state<string | null>(null);
   let busy = $state(false);
-  // The password was right; a code comes next
-  let step = $state(false);
+  // The password was right, and isn't enough
+  let step = $state<Step | null>(null);
   // Before anyone has a password, the only way in is the first API key
   let hasUsers = $state(true);
 
@@ -31,9 +33,10 @@
     error = null;
     try {
       if (mode === "password") {
-        if (needsCode(await api.auth.login(username.trim(), password))) {
+        const answer = await api.auth.login(username.trim(), password);
+        if (needsMore(answer)) {
           password = "";
-          step = true;
+          step = answer;
           return;
         }
       } else {
@@ -45,6 +48,19 @@
       }
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't reach the Docktrine API";
+    } finally {
+      busy = false;
+    }
+  }
+
+  async function passkey() {
+    busy = true;
+    error = null;
+    try {
+      await api.auth.passkey(await askPasskey(await api.auth.passkeyOptions()));
+      await loadMe();
+    } catch (e) {
+      error = e instanceof ApiError || e instanceof PasskeyError ? e.message : "Couldn't reach the Docktrine API";
     } finally {
       busy = false;
     }
@@ -67,12 +83,14 @@
 
         {#if step}
           <div class="mt-8">
-            <CodeStep
+            <SecondStep
+              {step}
+              username={username.trim()}
               onfinish={async () => {
                 await loadMe();
               }}
               oncancel={(reason) => {
-                step = false;
+                step = null;
                 error = reason ?? null;
               }}
             />
@@ -119,6 +137,9 @@
             <Button type="submit" size="lg" class="w-full" disabled={busy}>
               {busy ? "Signing in…" : "Sign in"}
             </Button>
+            {#if mode === "password" && passkeysWork()}
+              <Button variant="outline" size="lg" class="w-full" disabled={busy} onclick={passkey}><Fingerprint /> Sign in with a passkey</Button>
+            {/if}
           </form>
 
           {#if hasUsers}

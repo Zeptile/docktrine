@@ -1,8 +1,10 @@
 package handlers
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -38,19 +40,97 @@ func clearPendingCookie(c *fiber.Ctx) { setPendingCookie(c, "", time.Unix(1, 0))
 
 // secondStep is the answer to a right password that isn't enough.
 type secondStep struct {
-	SecondFactor bool      `json:"second_factor"`
+	// They have one: /auth/code or /auth/passkey finishes. If not they need
+	// one here, and /auth/enrol sets it up
+	SecondFactor bool `json:"second_factor"`
+	// Which of theirs work here; recovery codes always do
+	Codes    bool `json:"codes"`
+	Passkeys bool `json:"passkeys"`
+	// Where else they have passkeys, when none work at this hostname
+	PasskeyHosts []string  `json:"passkey_hosts,omitempty"`
 	ExpiresAt    time.Time `json:"expires_at"`
 }
 
 // askSecondStep starts a pending sign-in instead of a session.
 func (h *Handler) askSecondStep(c *fiber.Ctx, u *database.User) error {
-	token, err := h.db.CreatePendingSignIn(u.ID)
+	factor, err := h.db.SecondFactor(u.ID)
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return refuse(c, err)
 	}
-	expires := time.Now().UTC().Add(database.PendingSignInLifetime)
-	setPendingCookie(c, token, expires)
-	return c.Status(202).JSON(secondStep{SecondFactor: true, ExpiresAt: expires})
+	lifetime := database.PendingSignInLifetime
+	if !u.SecondFactor {
+		// They may have to install an app first
+		lifetime = database.TOTPSetupLifetime
+	}
+	step := secondStep{SecondFactor: u.SecondFactor, Codes: factor.Codes, ExpiresAt: time.Now().UTC().Add(lifetime)}
+	// Without a hostname no passkey works, and this is empty
+	host, _ := passkeyHost(c)
+	for _, p := range factor.Passkeys {
+		if p.Hostname == host {
+			step.Passkeys = true
+		} else if !slices.Contains(step.PasskeyHosts, p.Hostname) {
+			step.PasskeyHosts = append(step.PasskeyHosts, p.Hostname)
+		}
+	}
+	if step.Passkeys {
+		step.PasskeyHosts = nil
+	}
+	token, err := h.db.CreatePendingSignIn(u.ID, lifetime)
+	if err != nil {
+		return refuse(c, err)
+	}
+	setPendingCookie(c, token, step.ExpiresAt)
+	return c.Status(202).JSON(step)
+}
+
+// signInExpired answers when there's no pending sign-in to finish.
+func signInExpired(c *fiber.Ctx) error {
+	clearPendingCookie(c)
+	return c.Status(410).JSON(fiber.Map{"error": "That took too long; enter your password again"})
+}
+
+// pendingUser is who gave the right password in this browser, and the
+// token to finish with. It answers the request itself when that's nobody.
+func (h *Handler) pendingUser(c *fiber.Ctx) (*database.User, string, error) {
+	token := c.Cookies(pendingCookie)
+	if token == "" {
+		return nil, "", signInExpired(c)
+	}
+	u, err := h.db.PendingSignIn(token)
+	if err != nil {
+		return nil, "", refuse(c, err)
+	}
+	if u == nil {
+		return nil, "", signInExpired(c)
+	}
+	// They gave the password, so it shows in their own activity
+	c.Locals("principal", &middleware.Principal{User: u})
+	return u, token, nil
+}
+
+// refuse answers a request that failed: 400 or 409 when what was sent, or
+// what there is, is why.
+func refuse(c *fiber.Ctx, err error) error {
+	var refused *codeRefused
+	switch {
+	case errors.As(err, &refused) && refused.blocked:
+		return c.Status(429).JSON(fiber.Map{"error": refused.message})
+	case errors.As(err, &refused):
+		return c.Status(400).JSON(fiber.Map{"error": refused.message})
+	case errors.Is(err, database.ErrNoTOTPSetup):
+		return c.Status(400).JSON(fiber.Map{"error": setupExpired})
+	case errors.Is(err, database.ErrNoSecondFactor):
+		return c.Status(400).JSON(fiber.Map{"error": "Set up a second factor first"})
+	case errors.Is(err, database.ErrPasskeyName):
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	case errors.Is(err, database.ErrSignInEnded):
+		return signInExpired(c)
+	case errors.Is(err, database.ErrFactorRequired), errors.Is(err, database.ErrPasskeyExists),
+		errors.Is(err, database.ErrPasskeyLimit), errors.Is(err, database.ErrPasskeyChanged):
+		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
+	}
+	logger.Error(err, "Failed to check or change a second factor")
+	return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 }
 
 // codeRefused is why a code didn't count.
@@ -94,7 +174,7 @@ func (h *Handler) useCode(c *fiber.Ctx, u *database.User, code string) (recovery
 		return false, err
 	}
 	if encrypted == nil {
-		return false, &codeRefused{message: "Authenticator codes were turned off meanwhile; start again"}
+		return false, &codeRefused{message: "You have no authenticator app set up here; use a passkey or a recovery code"}
 	}
 	secret, err := h.box.Decrypt(encrypted)
 	if err != nil {
@@ -139,23 +219,10 @@ func (h *Handler) FinishLogin(c *fiber.Ctx) error {
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
-	expired := func() error {
-		clearPendingCookie(c)
-		return c.Status(410).JSON(fiber.Map{"error": "That took too long; enter your password again"})
-	}
-	token := c.Cookies(pendingCookie)
-	if token == "" {
-		return expired()
-	}
-	u, err := h.db.PendingSignIn(token)
-	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
-	}
+	u, token, err := h.pendingUser(c)
 	if u == nil {
-		return expired()
+		return err
 	}
-	// They gave the password, so it shows in their own activity
-	c.Locals("principal", &middleware.Principal{User: u})
 	middleware.Audit(c, "auth.login", "user:"+u.Username)
 	middleware.AuditDetail(c, "second_step", true)
 	recovery, err := h.useCode(c, u, body.Code)
@@ -180,7 +247,7 @@ func (h *Handler) FinishLogin(c *fiber.Ctx) error {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	if session == "" {
-		return expired()
+		return signInExpired(c)
 	}
 	logger.Info(fmt.Sprintf("%s signed in from %s", u.Username, middleware.ClientIP(c)))
 	clearPendingCookie(c)
@@ -205,13 +272,16 @@ func (h *Handler) CancelLogin(c *fiber.Ctx) error {
 
 type factorRequest struct {
 	Password string `json:"password"`
-	// Needed when authenticator codes are on: one of them, or a recovery code
+	// Needed when there's a second factor: from the authenticator app, or a
+	// recovery code
 	Code string `json:"code"`
+	// Instead of both: what a passkey answered to /me/passkeys/options
+	Passkey json.RawMessage `json:"passkey" swaggertype:"object"`
 }
 
 // confirmPerson checks that whoever changes a second factor is the person,
 // not just someone at their browser: their password, and a code when they
-// have them on. It answers the request itself when it returns false.
+// have a second factor; or one of their passkeys. It answers the request itself when it returns false.
 func (h *Handler) confirmPerson(c *fiber.Ctx) (*middleware.Principal, bool, error) {
 	p, ok, err := browserSession(c)
 	if !ok {
@@ -220,6 +290,17 @@ func (h *Handler) confirmPerson(c *fiber.Ctx) (*middleware.Principal, bool, erro
 	var body factorRequest
 	if err := c.BodyParser(&body); err != nil {
 		return nil, false, c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
+	}
+	if len(body.Passkey) > 0 && string(body.Passkey) != "null" {
+		used, err := h.checkPasskey(c, toConfirm, body.Passkey, p.User.ID)
+		if err == nil {
+			err = h.db.UsePasskey(used.passkey, used.after, used.challenge)
+		}
+		if err != nil {
+			return nil, false, refuse(c, err)
+		}
+		clearCeremonyCookie(c)
+		return p, true, nil
 	}
 	undo, ok := logins.take(middleware.ClientIP(c), strings.ToLower(p.User.Username))
 	if !ok {
@@ -235,30 +316,11 @@ func (h *Handler) confirmPerson(c *fiber.Ctx) (*middleware.Principal, bool, erro
 	}
 	undo()
 	if u.SecondFactor {
-		if ok, err := h.confirmCode(c, func() error {
-			_, err := h.useCode(c, u, body.Code)
-			return err
-		}); !ok {
-			return nil, false, err
+		if _, err := h.useCode(c, u, body.Code); err != nil {
+			return nil, false, refuse(c, err)
 		}
 	}
 	return p, true, nil
-}
-
-// confirmCode answers the request when a check of a code fails.
-func (h *Handler) confirmCode(c *fiber.Ctx, check func() error) (bool, error) {
-	err := check()
-	var refused *codeRefused
-	switch {
-	case err == nil:
-		return true, nil
-	case errors.As(err, &refused) && refused.blocked:
-		return false, c.Status(429).JSON(fiber.Map{"error": refused.message})
-	case errors.As(err, &refused):
-		return false, c.Status(400).JSON(fiber.Map{"error": refused.message})
-	}
-	logger.Error(err, "Failed to check a code")
-	return false, c.Status(500).JSON(fiber.Map{"error": err.Error()})
 }
 
 // browserSession refuses API keys: one that leaked must not be able to
@@ -290,7 +352,7 @@ type recoveryCodes struct {
 // @Tags auth
 // @Accept json
 // @Produce json
-// @Param body body factorRequest true "Password and code"
+// @Param body body factorRequest true "Password and code, or a passkey"
 // @Success 200 {object} totpSetup
 // @Failure 400 {object} interface{}
 // @Failure 429 {object} interface{}
@@ -300,6 +362,10 @@ func (h *Handler) StartTOTP(c *fiber.Ctx) error {
 	if !ok {
 		return err
 	}
+	return h.startTOTP(c, p.User)
+}
+
+func (h *Handler) startTOTP(c *fiber.Ctx, u *database.User) error {
 	secret, err := totp.NewSecret()
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
@@ -308,12 +374,12 @@ func (h *Handler) StartTOTP(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
-	expires, err := h.db.StartTOTP(p.User.ID, encrypted)
+	expires, err := h.db.StartTOTP(u.ID, encrypted)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
 	// Someone with several installs sees which one a code is for
-	account := p.User.Username + "@" + c.Hostname()
+	account := u.Username + "@" + c.Hostname()
 	return c.JSON(totpSetup{Secret: secret, URI: totp.URI("Docktrine", account, secret), ExpiresAt: expires})
 }
 
@@ -333,60 +399,61 @@ func (h *Handler) ConfirmTOTP(c *fiber.Ctx) error {
 	if !ok {
 		return err
 	}
-	var body codeRequest
-	if err := c.BodyParser(&body); err != nil {
-		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
-	}
-	encrypted, err := h.db.PendingTOTP(p.User.ID)
+	encrypted, step, err := h.checkNewTOTP(c, p.User)
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
-	}
-	if encrypted == nil {
-		return c.Status(400).JSON(fiber.Map{"error": setupExpired})
-	}
-	var step int64
-	if ok, err := h.confirmCode(c, func() error {
-		// Someone else in this session could guess, and get the recovery codes
-		undo, ok := logins.takeCode(middleware.ClientIP(c), strings.ToLower(p.User.Username))
-		if !ok {
-			return &codeRefused{"Too many wrong codes; try again in 15 minutes", true}
-		}
-		secret, err := h.box.Decrypt(encrypted)
-		if err != nil {
-			return err
-		}
-		code, _ := database.NormalizeCode(body.Code)
-		step, ok, err = totp.Match(secret, code, time.Now())
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return &codeRefused{message: "Wrong code. Enter the one the app shows for this account now; if it keeps happening, check that your phone sets its clock by itself"}
-		}
-		undo()
-		return nil
-	}); !ok {
-		return err
+		return refuse(c, err)
 	}
 	codes, err := h.db.EnableTOTP(p.User.ID, encrypted, step, p.SessionID)
-	if errors.Is(err, database.ErrNoTOTPSetup) {
-		return c.Status(400).JSON(fiber.Map{"error": setupExpired})
-	}
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return refuse(c, err)
 	}
 	logger.Info(p.User.Username + " turned on authenticator codes")
 	return c.JSON(recoveryCodes{codes})
 }
 
+// checkNewTOTP checks a code from the app someone is setting up, and
+// returns its encrypted secret and the code's step.
+func (h *Handler) checkNewTOTP(c *fiber.Ctx, u *database.User) (encrypted []byte, step int64, err error) {
+	var body codeRequest
+	if err := c.BodyParser(&body); err != nil {
+		return nil, 0, &codeRefused{message: "invalid request body"}
+	}
+	if encrypted, err = h.db.PendingTOTP(u.ID); err != nil {
+		return nil, 0, err
+	}
+	if encrypted == nil {
+		return nil, 0, database.ErrNoTOTPSetup
+	}
+	// Someone else in this session could guess, and get the recovery codes
+	undo, ok := logins.takeCode(middleware.ClientIP(c), strings.ToLower(u.Username))
+	if !ok {
+		return nil, 0, &codeRefused{"Too many wrong codes; try again in 15 minutes", true}
+	}
+	secret, err := h.box.Decrypt(encrypted)
+	if err != nil {
+		return nil, 0, err
+	}
+	code, _ := database.NormalizeCode(body.Code)
+	step, ok, err = totp.Match(secret, code, time.Now())
+	if err != nil {
+		return nil, 0, err
+	}
+	if !ok {
+		return nil, 0, &codeRefused{message: "Wrong code. Enter the one the app shows for this account now; if it keeps happening, check that your phone sets its clock by itself"}
+	}
+	undo()
+	return encrypted, step, nil
+}
+
 // DisableTOTP godoc
 // @Summary Turn off authenticator codes
-// @Description The password is enough again. Needs a browser session, the password and a code; signs out the person's other sessions, and sends an alert.
+// @Description Without a passkey, the password is enough again: refused while a second factor is required. Needs a browser session, and the password and a code or a passkey; signs out the person's other sessions, and sends an alert.
 // @Tags auth
 // @Accept json
-// @Param body body factorRequest true "Password and code"
+// @Param body body factorRequest true "Password and code, or a passkey"
 // @Success 204
 // @Failure 400 {object} interface{}
+// @Failure 409 {object} interface{}
 // @Failure 429 {object} interface{}
 // @Router /me/totp/off [post]
 func (h *Handler) DisableTOTP(c *fiber.Ctx) error {
@@ -394,8 +461,8 @@ func (h *Handler) DisableTOTP(c *fiber.Ctx) error {
 	if !ok {
 		return err
 	}
-	if _, err := h.db.RemoveSecondFactor(p.User.ID, p.SessionID, p.User.Username); err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	if _, err := h.db.RemoveTOTP(p.User.ID, p.SessionID, p.User.Username); err != nil {
+		return refuse(c, err)
 	}
 	logger.Info(p.User.Username + " turned off authenticator codes")
 	return c.SendStatus(204)
@@ -407,7 +474,7 @@ func (h *Handler) DisableTOTP(c *fiber.Ctx) error {
 // @Tags auth
 // @Accept json
 // @Produce json
-// @Param body body factorRequest true "Password and code"
+// @Param body body factorRequest true "Password and code, or a passkey"
 // @Success 200 {object} recoveryCodes
 // @Failure 400 {object} interface{}
 // @Failure 429 {object} interface{}
@@ -418,11 +485,8 @@ func (h *Handler) RenewRecoveryCodes(c *fiber.Ctx) error {
 		return err
 	}
 	codes, err := h.db.RenewRecoveryCodes(p.User.ID, p.SessionID)
-	if errors.Is(err, database.ErrNoTOTPSetup) {
-		return c.Status(400).JSON(fiber.Map{"error": "Turn on authenticator codes first"})
-	}
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return refuse(c, err)
 	}
 	return c.JSON(recoveryCodes{codes})
 }

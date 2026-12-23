@@ -6,6 +6,8 @@ const verbs: Record<string, string> = {
   "auth.login_failed": "failed to sign in",
   "auth.login_blocked": "was blocked from signing in (too many attempts)",
   "auth.code_asked": "was asked for a code",
+  "auth.enrol_asked": "was asked to set up a second factor",
+  "auth.enrol": "failed to set up a second factor to sign in",
   "auth.logout": "signed out",
   "auth.invite_accept": "accepted their invite",
   "auth.key_invalid": "used an invalid API key",
@@ -17,10 +19,14 @@ const verbs: Record<string, string> = {
   "account.totp_start": "started setting up authenticator codes",
   "account.totp_on": "turned on authenticator codes",
   "account.totp_off": "turned off authenticator codes",
+  "account.passkey_start": "started adding a passkey",
+  "account.passkey_add": "added a passkey",
+  "account.passkey_remove": "removed a passkey",
   "account.recovery_codes": "made new recovery codes",
   "user.invite": "invited",
   "user.admin_invite": "made an admin invite for",
   "user.update": "renamed",
+  "user.settings": "changed how everyone signs in",
   "user.delete": "removed",
   "user.reset_password": "reset the password of",
   "user.reset_factors": "removed the second factor of",
@@ -205,7 +211,7 @@ export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
 // Changes to who may do what, where visitors and alerts are sent, and the
 // network between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "user.reset_factors"];
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "account.passkey_remove", "user.reset_factors", "user.settings"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {
@@ -253,6 +259,9 @@ export function detailText(e: AuditEvent): string[] {
   if (d.role && d.scope) out.push(`${d.role} ${d.scope === "*" ? "everywhere" : `on ${String(d.scope).replace(/^server:/, "node:")}`}`);
   if (Array.isArray(d.keys) && d.keys.length) out.push(`${e.action === "route.balancing" ? "settings" : "keys"}: ${d.keys.join(", ")}`);
   if (e.action.startsWith("auth.login") && d.second_step) out.push(d.recovery_code ? "with a recovery code" : "with a code from the authenticator app");
+  if (typeof d.passkey === "string") out.push(e.action.startsWith("auth.") ? `with the passkey ${d.passkey}` : d.passkey);
+  if (typeof d.enrolled === "string") out.push(`set up ${d.enrolled === "passkey" ? "a passkey" : d.enrolled}`);
+  if (typeof d.second_factor_required === "boolean") out.push(d.second_factor_required ? "everyone needs a second factor" : "a second factor is optional");
   if (d.user) out.push(`member: ${d.user}`);
   // A live grant: its consumer, and what it had before and has now
   if (typeof d.consumer === "string") out.push(`consumer: ${d.consumer}`);

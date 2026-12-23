@@ -42,7 +42,7 @@ type User struct {
 	SuspendedBy   string     `json:"suspended_by,omitempty"`
 	SuspendReason string     `json:"suspend_reason,omitempty"`
 
-	// Asked for a code after the password
+	// Has authenticator codes or a passkey: the password alone isn't enough
 	SecondFactor bool `json:"second_factor"`
 
 	passwordHash string
@@ -59,7 +59,7 @@ func (u *User) Name() string {
 const userColumns = `id, username, display_name, created_at, last_seen_at,
 	COALESCE(password_hash, ''), invite_expires_at, suspended_at,
 	COALESCE(suspended_by, ''), COALESCE(suspend_reason, ''),
-	EXISTS (SELECT 1 FROM totp WHERE totp.user_id = users.id AND totp.secret IS NOT NULL)`
+	` + hasFactorSQL
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User

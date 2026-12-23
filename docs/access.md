@@ -194,38 +194,67 @@ would leave none. If everyone is locked out, `docktrine-api invite
 
 ## Second factor
 
-With **authenticator codes** on, signing in takes your password and a code
-from an app on your phone or in your password manager, so a stolen password
-isn't enough. It's optional, and everyone turns it on for themselves:
+With a second factor, a stolen password isn't enough to sign in. There are
+two kinds, and you can have both. Everyone sets up their own under
+**Account → Second factor**:
 
-1. Under **Account → Second factor**, choose **Set up authenticator codes**
-   and enter your password.
-2. Scan the QR code with the app, and enter the code it shows.
-3. Save the ten **recovery codes**. They're shown once, and each signs you in
-   once if you lose your phone.
+- A **passkey** signs you in with a fingerprint, face or PIN, on a computer, a
+  phone, a security key or in a password manager. It counts as both factors:
+  **Sign in with a passkey** asks for no username or password. Add several,
+  each with a name, so that losing one device doesn't matter.
+- **Authenticator codes** come from an app on your phone or in your password
+  manager, and are asked for after your password. Scan the QR code, then enter
+  the code the app shows.
 
+The first one you set up comes with ten **recovery codes**. They're shown once,
+and each signs you in once, after your password, if you lose the rest.
+
+- **Passkeys need HTTPS and a hostname.** Where Docktrine is opened by its
+  address, use codes. A passkey belongs to the hostname it was made on: after
+  moving Docktrine to another one, sign in with a code or recovery code and
+  add new ones. Before a move, check that everyone has one or the other.
 - **Each code works once,** and 10 wrong ones in 15 minutes, for one account
-  or from one address, stop further tries for a while. A recovery code still
-  works when it's the account's tries that ran out.
-- **Moving to another app, new recovery codes and turning it off** take your
-  password and a code. These, and turning it on, sign out your other browsers.
-- **API keys aren't asked for a code,** and can't change these settings.
-  `docktrine whoami` says whether you have codes on.
+  or from one address, stop further tries for a while. A recovery code or
+  passkey still works when it's the account's tries that ran out.
+- **Changing anything here** takes a passkey, or your password and a code. It
+  signs out your other browsers.
+- **API keys aren't asked for a second factor,** and can't change these
+  settings. `docktrine whoami` says whether you have one.
 - **A new password doesn't skip it:** after **Reset password** or
-  `docktrine-api invite`, the link still ends with a code.
-- The server's and the phone's clocks must agree within 30 seconds.
+  `docktrine-api invite`, the link still ends with the second factor. Until
+  the new password is chosen, passkeys don't sign in either.
+- For codes, the server's and the phone's clocks must agree within 30 seconds.
 
-**Lost the phone and the recovery codes?** Whoever has a shell on the server
-can remove your second factor. It signs you out everywhere, is written to the
-audit log, and sends a `second-factor-removed`
-[alert](alerts.md#security-and-upkeep):
+### Requiring one for everyone
+
+Whoever manages access everywhere can choose **Require it** under **Access →
+People**, signed in to the web UI (an API key can't). From then on:
+
+- Someone without a second factor sets one up at their next sign-in, before
+  they get in. New people do it right after choosing their password.
+- Sessions go on, for up to 30 days. To make someone set it up now, suspend
+  and reinstate them: that signs them out.
+- Nobody can remove their last one.
+- API keys keep working.
+
+Whoever knows the password of someone without a second factor could set up
+their own first, so choose this early. Making it optional again sends a
+`second-factor-removed` [alert](alerts.md#security-and-upkeep).
+
+### Locked out
+
+Whoever has a shell on the server can remove someone's passkeys, codes and
+recovery codes. It signs them out everywhere, is written to the audit log, and
+sends the same alert:
 
 ```sh
 docker compose exec docktrine /app/docktrine-api reset-2fa alex
 ```
 
-The secrets are encrypted with the server's
-[secret key](server.md), like app secrets. If that key is lost, only
+If everyone needs a second factor, they set up a new one after their password.
+
+The secrets of authenticator apps are encrypted with the server's
+[secret key](server.md), like app secrets. If that key is lost, only passkeys,
 recovery codes and `reset-2fa` work.
 
 ## API keys

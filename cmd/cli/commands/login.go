@@ -28,7 +28,8 @@ type account struct {
 	KeyName string `json:"key_name"`
 	// Nil from a server that has none yet
 	SecondFactor *struct {
-		Enabled bool `json:"enabled"`
+		Enabled  bool `json:"enabled"`
+		Required bool `json:"required"`
 	} `json:"second_factor"`
 }
 
@@ -367,7 +368,13 @@ func runWhoami(cmd *cobra.Command, args []string) error {
 		fmt.Printf("Role     %s\n", me.Role)
 	}
 	if f := me.SecondFactor; f != nil {
-		fmt.Printf("2FA      %s\n", map[bool]string{true: "on: signing in to the web UI takes a code", false: "off: a password is enough to sign in to the web UI"}[f.Enabled])
+		state := "off: a password is enough to sign in to the web UI"
+		if f.Enabled {
+			state = "on: signing in to the web UI takes a passkey or a code"
+		} else if f.Required {
+			state = "off, but required: you set one up at your next sign-in to the web UI"
+		}
+		fmt.Printf("2FA      %s\n", state)
 	}
 	fmt.Printf("Key      %s (from %s)\n", me.KeyName, sourceName(keySource))
 	return nil

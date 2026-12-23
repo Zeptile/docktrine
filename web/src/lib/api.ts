@@ -1,4 +1,5 @@
 import { learn } from "./appKind";
+import type { PasskeyCredential, PasskeyOptions } from "./passkeys";
 
 const API_BASE = "/api";
 const API_KEY_STORAGE = "docktrine.apiKey";
@@ -1748,19 +1749,42 @@ export interface User {
   suspended_at?: string;
   suspended_by?: string;
   suspend_reason?: string;
-  // Asked for a code after the password
+  // Has a passkey or authenticator codes: the password isn't enough
   second_factor: boolean;
 }
 
-// A right password that isn't enough: api.auth.code finishes
+// A right password that isn't enough: api.auth.code or passkey finishes, or
+// api.auth.enrol for someone without a second factor who needs one
 export interface SecondStep {
-  second_factor: true;
+  second_factor: boolean;
+  codes: boolean;
+  // Some work at this hostname
+  passkeys: boolean;
+  // Where theirs work, when none do here
+  passkey_hosts?: string[];
   expires_at: string;
 }
 
+export interface Passkey {
+  id: number;
+  name: string;
+  hostname: string;
+  created_at: string;
+  last_used_at?: string;
+}
+
+// Who changes a second factor: the password, with a code if there is a
+// second factor; or an answer from one of their passkeys
+export type Confirm = { password: string; code: string } | { passkey: PasskeyCredential };
+
 export interface SecondFactor {
+  // Codes, a passkey or both
   enabled: boolean;
+  codes: boolean;
   since?: string;
+  passkeys: Passkey[];
+  // Everyone needs one here
+  required: boolean;
   recovery_codes_left: number;
 }
 
@@ -2124,6 +2148,18 @@ export const api = {
       request("/auth/login", json("POST", { username, password })),
     // The second step, with a code from the app or a recovery code
     code: (code: string): Promise<User> => request("/auth/code", json("POST", { code })),
+    // Any passkey for this hostname, or with pending only those of who gave
+    // their password
+    passkeyOptions: (pending = false): Promise<PasskeyOptions> => request("/auth/passkey/options", json("POST", { pending })),
+    passkey: (credential: PasskeyCredential): Promise<User> => request("/auth/passkey", json("POST", { credential })),
+    // Setting up a second factor to finish signing in; the confirms sign in
+    enrol: {
+      startTOTP: (): Promise<TOTPSetup> => request("/auth/enrol/totp", json("POST")),
+      confirmTOTP: (code: string): Promise<{ recovery_codes: string[] }> => request("/auth/enrol/totp/confirm", json("POST", { code })),
+      startPasskey: (): Promise<PasskeyOptions> => request("/auth/enrol/passkey", json("POST")),
+      confirmPasskey: (name: string, credential: PasskeyCredential): Promise<{ recovery_codes: string[] }> =>
+        request("/auth/enrol/passkey/confirm", json("POST", { name, credential })),
+    },
     cancelCode: (): Promise<void> => request("/auth/code", json("DELETE")),
     logout: (): Promise<void> => request("/auth/logout", json("POST")),
     invite: (token: string): Promise<User> => request(`/auth/invite/${enc(token)}`),
@@ -2136,16 +2172,25 @@ export const api = {
     update: (display_name: string): Promise<User> => request("/me", json("PATCH", { display_name })),
     changePassword: (current: string, next: string): Promise<void> =>
       request("/me/password", json("PUT", { current, new: next })),
-    // The code is only needed when codes are on already
-    startTOTP: (password: string, code: string): Promise<TOTPSetup> => request("/me/totp", json("POST", { password, code })),
+    // The code is only needed when there's a second factor already
+    startTOTP: (who: Confirm): Promise<TOTPSetup> => request("/me/totp", json("POST", who)),
     confirmTOTP: (code: string): Promise<{ recovery_codes: string[] }> => request("/me/totp/confirm", json("POST", { code })),
-    disableTOTP: (password: string, code: string): Promise<void> => request("/me/totp/off", json("POST", { password, code })),
-    renewRecoveryCodes: (password: string, code: string): Promise<{ recovery_codes: string[] }> =>
-      request("/me/recovery-codes", json("POST", { password, code })),
+    disableTOTP: (who: Confirm): Promise<void> => request("/me/totp/off", json("POST", who)),
+    renewRecoveryCodes: (who: Confirm): Promise<{ recovery_codes: string[] }> => request("/me/recovery-codes", json("POST", who)),
+    // For a Confirm with a passkey
+    passkeyOptions: (): Promise<PasskeyOptions> => request("/me/passkeys/options", json("POST")),
+    startPasskey: (who: Confirm): Promise<PasskeyOptions> => request("/me/passkeys", json("POST", who)),
+    // Recovery codes come with the first second factor, else none
+    confirmPasskey: (name: string, credential: PasskeyCredential): Promise<{ recovery_codes: string[] }> =>
+      request("/me/passkeys/confirm", json("POST", { name, credential })),
+    removePasskey: (id: number, who: Confirm): Promise<void> => request(`/me/passkeys/${id}/remove`, json("POST", who)),
   },
 
   users: {
     list: (): Promise<UserView[]> => request("/users"),
+    settings: (): Promise<{ second_factor_required: boolean }> => request("/users/settings"),
+    updateSettings: (second_factor_required: boolean): Promise<{ second_factor_required: boolean }> =>
+      request("/users/settings", json("PATCH", { second_factor_required })),
     get: (id: number): Promise<UserView> => request(`/users/${id}`),
     // The token goes in the invite link: /#/invite/<token>
     create: (u: {

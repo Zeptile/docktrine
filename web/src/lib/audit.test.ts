@@ -60,5 +60,10 @@ test("says what changed", () => {
   assert.ok(isSensitive(event("alert.channel_update")));
   assert.deepEqual(detailText(event("auth.login_failed", { second_step: true })), ["with a code from the authenticator app"]);
   assert.deepEqual(detailText(event("auth.login", { second_step: true, recovery_code: true })), ["with a recovery code"]);
+  assert.deepEqual(detailText(event("auth.login", { passkey: "Laptop" })), ["with the passkey Laptop"]);
+  assert.deepEqual(detailText(event("account.passkey_remove", { passkey: "Laptop" })), ["Laptop"]);
+  assert.deepEqual(detailText(event("auth.login", { enrolled: "passkey" })), ["set up a passkey"]);
+  assert.deepEqual(detailText(event("user.settings", { second_factor_required: false })), ["a second factor is optional"]);
+  assert.ok(isSensitive(event("user.settings")) && isSensitive(event("account.passkey_remove")));
   assert.ok(isSensitive(event("account.totp_off")) && isSensitive(event("user.reset_factors")));
 });

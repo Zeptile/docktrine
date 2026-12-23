@@ -214,7 +214,7 @@
       <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4 border-t pt-10">
         <div>
           <h2 class="section-title">Second factor</h2>
-          <p class="text-sm text-muted-foreground mt-1">A code from your phone, asked for after your password. Changing it signs out your other browsers.</p>
+          <p class="text-sm text-muted-foreground mt-1">A passkey or a code from your phone, so that a stolen password isn't enough. Changing it signs out your other browsers.</p>
         </div>
         <SecondFactor />
       </section>
