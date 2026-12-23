@@ -169,6 +169,7 @@ func (db *DB) createTables() error {
 		samplesIndex,
 		routeTrafficTable,
 		lbTables,
+		alertDeliveryTables,
 		wafEventTables,
 		wafCandidateTables,
 		patchSetsTable,
@@ -230,6 +231,8 @@ func (db *DB) migrate() error {
 		{"lb_settings", "firewall", `TEXT NOT NULL DEFAULT '{"mode":"off"}'`},
 		// How long its events are kept
 		{"lb_settings", "firewall_events", `TEXT NOT NULL DEFAULT '{}'`},
+		// Things that happened once, among the alerts
+		{"alerts", "event", "BOOLEAN NOT NULL DEFAULT 0"},
 	}
 
 	for _, col := range columns {

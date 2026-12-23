@@ -28,6 +28,7 @@ type alertView struct {
 	FirstSeen  time.Time  `json:"first_seen"`
 	LastSeen   time.Time  `json:"last_seen"`
 	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+	Event      bool       `json:"event,omitempty"`
 }
 
 var alertsCmd = &cobra.Command{
@@ -37,7 +38,7 @@ var alertsCmd = &cobra.Command{
 lasts, and resolves by itself when the condition clears.
 
   docktrine alerts               # open ones
-  docktrine alerts --resolved    # and the ones resolved lately`,
+  docktrine alerts --resolved    # and the ones resolved lately, and events`,
 	Args: cobra.NoArgs,
 	RunE: func(cmd *cobra.Command, args []string) error {
 		path := "/alerts"
@@ -59,7 +60,9 @@ lasts, and resolves by itself when the condition clears.
 		fmt.Fprintln(w, "SEVERITY\tKIND\tSUBJECT\tSINCE\tMESSAGE")
 		for _, a := range alerts {
 			sev := a.Severity
-			if a.ResolvedAt != nil {
+			if a.Event {
+				sev = "event"
+			} else if a.ResolvedAt != nil {
 				sev = "resolved"
 			}
 			fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\n", sev, a.Kind, a.Subject,
@@ -78,7 +81,7 @@ type certificatesView struct {
 
 func init() {
 	alertsCmd.Flags().BoolVar(&alertsJSON, "json", false, "Print the raw JSON")
-	alertsCmd.Flags().BoolVar(&alertsResolved, "resolved", false, "Include recently resolved alerts")
+	alertsCmd.Flags().BoolVar(&alertsResolved, "resolved", false, "Include recently resolved alerts and events")
 	rootCmd.AddCommand(alertsCmd)
 
 	certs := &cobra.Command{

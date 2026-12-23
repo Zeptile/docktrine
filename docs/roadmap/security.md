@@ -20,16 +20,23 @@ and shows them in the dashboard. This adds delivery.
   alert, so a restart neither loses nor forgets a message. Delivery is at
   least once; each message has an ID to drop repeats.
 - **What is sent:** an alert opening, getting more severe, or resolving.
-  Updates to an open alert aren't. Things that happen once, such as a new
+  Updates to an open alert aren't. A resolution goes to the channels that
+  heard of the alert, whatever their filter: its severity may have dropped
+  since. Things that happen once, such as a new
   admin, are events: sent, listed, never "open".
 - **Bursts are grouped.** The first message goes at once; later ones of the
-  same kind within a window become one summary.
+  same kind within a window (5 minutes) become one summary, with each
+  subject once, as it is by then. They also wait while a message of that
+  kind is being retried, so an outage doesn't pile messages up.
+- **Retries** start after 30 seconds and double up to an hour; after a day
+  the message is given up on.
 - **Signature:** HMAC-SHA256 over a timestamp and the body, in headers, with
   a verification example in the docs.
 - **Webhook addresses** are resolved and checked at each delivery:
   link-local ones are refused, and redirects aren't followed.
-- **A failing channel** opens an alert in the dashboard and is announced on
-  the other channels, never on itself.
+- **A failing channel** (3 failures of a message, or one given up on) opens
+  an alert in the dashboard and is announced on the other channels, never
+  on itself.
 - **Heartbeat:** a GET to a chosen URL every few minutes, for any outside
   "dead man's switch" service.
 

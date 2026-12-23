@@ -17,6 +17,7 @@ import (
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/docs"
 	"github.com/Zeptile/docktrine/internal/access"
+	"github.com/Zeptile/docktrine/internal/alerts"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
@@ -150,6 +151,9 @@ func main() {
 	if port == "" {
 		port = "3000"
 	}
+
+	// Sends alerts to the channels. No type of channel exists yet
+	go alerts.New(db, box.Decrypt, nil, alerts.Options{}).Run(context.Background())
 
 	deployCfg := deploy.ConfigFromEnv()
 	// The built-in registry, at Docktrine's own address

@@ -63,7 +63,24 @@ Change one only with the reason in the notes.
 
 ## Alerts
 
-- [ ] **1. Alert delivery.** Channels and a persistent delivery queue in the database, fed when an alert opens, worsens or resolves, plus one-off events that never resolve. Groups bursts, retries with backoff, and opens an alert when a channel keeps failing. Tested with a fake channel: a restart loses nothing, and a storm becomes one summary. [Design](security.md#alerts)
+- [x] **1. Alert delivery.** Channels and a persistent delivery queue in the database, fed when an alert opens, worsens or resolves, plus one-off events that never resolve. Groups bursts, retries with backoff, and opens an alert when a channel keeps failing. Tested with a fake channel: a restart loses nothing, and a storm becomes one summary. [Design](security.md#alerts)
+  - Tables and queries are in `internal/database/alert_delivery.go`, the
+    worker in `internal/alerts`. `main.go` gives it no senders yet: step 2
+    adds an `alerts.Sender` per type, and `alerts.EncryptSecrets` makes a
+    channel's `Secrets`.
+  - A sender's error is stored and shown: strip secrets from it. Go's
+    `*url.Error` quotes the address, which for Discord or Slack is one.
+  - `Message` has every change of a burst, unbounded: formats must truncate.
+  - One pending message per channel and kind; the rest waits in the queue. A
+    rejected message holds its kind back until it's given up on, after a day.
+  - After giving up, `alert-channel` only resolves once a later message gets
+    through, so step 2's test button should send a real delivery.
+  - Saving a channel retries at once; turning it off drops what's queued.
+  - `db.RecordEvent` is for things that happen once: a row of `alerts` with
+    `event` set, listed with the resolved ones. The new `info` severity is for
+    these. Kinds not decided on in `ListAlerts` are for admins only, so step 4
+    decides who sees its own.
+  - The web UI shows neither `alert-channel` nor events yet.
 - [ ] **2. Webhooks.** Signed generic webhook, and the Discord, Slack and ntfy formats. Channels with a test button and recent deliveries in the API, CLI, MCP and UI. Tested against a local listener that checks the signature, refuses and times out.
 - [ ] **3. Email and heartbeat.** SMTP channel with TLS, and a URL pinged on a schedule so an outside monitor notices a dead server. Tested with a local mail catcher and listener. <!-- step: parallel -->
 - [ ] **4. Limits in the load balancer.** A handler ahead of the OWASP rules that counts requests per visitor by route and path, with off, log-only and block modes and hits in the firewall's event log. Includes trusted proxies, bounded memory, and counters that survive a config reload. Records its latency cost in the design. [Design](security.md#rate-limits) <!-- step: parallel -->
