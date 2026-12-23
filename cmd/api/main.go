@@ -396,7 +396,7 @@ func inviteAdmin(db *database.DB, username string) {
 	}
 	fmt.Println(base + "/#/invite/" + token)
 	if u.SecondFactor {
-		fmt.Fprintf(os.Stderr, "They're asked for a code from their authenticator app too. If they lost it: docktrine-api reset-2fa %s\n", u.Username)
+		fmt.Fprintf(os.Stderr, "They're asked for their second factor too. If they lost it: docktrine-api reset-2fa %s\n", u.Username)
 	}
 }
 
@@ -410,7 +410,7 @@ func resetSecondFactor(db *database.DB, username string) error {
 	if u == nil {
 		return fmt.Errorf("there is no user %q", username)
 	}
-	removed, err := db.RemoveSecondFactor(u.ID, 0, "docktrine-api reset-2fa on the server")
+	removed, err := db.RemoveSecondFactor(u.ID, "docktrine-api reset-2fa on the server")
 	if err != nil {
 		return err
 	}
@@ -423,7 +423,11 @@ func resetSecondFactor(db *database.DB, username string) error {
 	}); err != nil {
 		return fmt.Errorf("the second factor is gone, but the audit log couldn't be written: %w", err)
 	}
-	fmt.Printf("%s signs in with only their password now, and was signed out everywhere. Their API keys still work.\n", u.Username)
+	next := "signs in with only their password now"
+	if required, err := db.SecondFactorRequired(); err == nil && required {
+		next = "sets up a new one after their password"
+	}
+	fmt.Printf("%s %s, and was signed out everywhere. Their API keys still work.\n", u.Username, next)
 	return nil
 }
 

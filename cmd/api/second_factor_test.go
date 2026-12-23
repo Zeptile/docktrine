@@ -21,6 +21,8 @@ const password = "correct horse battery"
 type browser struct {
 	s       person
 	address string
+	// example.com when empty
+	host    string
 	cookies map[string]*http.Cookie
 }
 
@@ -34,6 +36,9 @@ func (b *browser) do(method, path, body string) (int, string) {
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("X-Docktrine-Client", "web")
 	req.Header.Set("X-Forwarded-For", b.address)
+	if b.host != "" {
+		req.Host = b.host
+	}
 	for _, c := range b.cookies {
 		if strings.HasPrefix(path, c.Path) {
 			req.AddCookie(c)
@@ -269,7 +274,7 @@ func TestRecoveryCodes(t *testing.T) {
 	s := newServer(t).person("ben")
 	owner := s.browser("203.0.113.11")
 	owner.login(200)
-	owner.want(400, "Turn on authenticator codes first", "POST", "/api/me/recovery-codes", body("password", password))
+	owner.want(400, "Set up a second factor first", "POST", "/api/me/recovery-codes", body("password", password))
 	p, codes := owner.enrol("")
 
 	lost := s.browser("203.0.113.12")

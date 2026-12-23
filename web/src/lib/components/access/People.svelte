@@ -12,6 +12,7 @@
   import GrantChip from "./GrantChip.svelte";
   import GrantForm from "./GrantForm.svelte";
   import PersonPanel from "./PersonPanel.svelte";
+  import SignInPolicy from "./SignInPolicy.svelte";
   import InvitePanel from "./InvitePanel.svelte";
   import { personState, name, statusLine, type PersonState } from "./status";
   import { UserPlus, Search, ChevronRight, Ban, UsersRound, ShieldPlus, X } from "lucide-svelte";
@@ -169,6 +170,7 @@
       <Button onclick={() => (inviting = true)}><UserPlus /> Invite yourself</Button>
     </div>
   {:else}
+    <SignInPolicy {users} />
     <!-- Filters -->
     <div class="flex flex-wrap items-center gap-2 mb-3">
       <div class="relative flex-1 min-w-56 max-w-sm">

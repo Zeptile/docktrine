@@ -25,8 +25,8 @@ export async function loadMe(): Promise<Me | null> {
   }
 }
 
-// Whether signing in still needs a code: that answer has no user in it
-export const needsCode = (r: User | SecondStep): r is SecondStep => !("id" in r);
+// Whether signing in still needs a second factor: that answer has no user in it
+export const needsMore = (r: User | SecondStep): r is SecondStep => !("id" in r);
 
 export async function signOut() {
   if (get(me)?.via === "session") {

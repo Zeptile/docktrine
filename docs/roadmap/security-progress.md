@@ -185,7 +185,16 @@ Change one only with the reason in the notes.
     - Tests: the limiter is global to the process, so each test in `second_factor_test.go` has its own username and addresses; `phone.code()` clears `last_step` instead of waiting 30 seconds.
     - Found, not fixed: the dashboard's failed sign-ins look for `auth.login` with outcome `failed`, but the API records `auth.login_failed` with `denied`, so they always read 0 (`accessDay` in `handlers/dashboard.go`; its test uses the made-up form). The sign-in alert is right.
     - `TestTunnelAndForwards` (`internal/wgnet/connect`) can fail when the machine is busy ("a handshake before any packet"); it's timing, not this step.
-- [ ] **9. Passkeys, and requiring a second factor.** Passkeys to sign in, several per person, named and removable; and a setting that requires a second factor for everyone, with enrolment at next sign-in. Tested in Playwright with a virtual authenticator.
+- [x] **9. Passkeys, and requiring a second factor.** Passkeys to sign in, several per person, named and removable; and a setting that requires a second factor for everyone, with enrolment at next sign-in. Tested in Playwright with a virtual authenticator.
+  - **Notes (step 9):**
+    - Passkeys are in `handlers/passkeys.go` (library `go-webauthn`), `database/passkeys.go` and `web/src/lib/passkeys.ts`; enrolling at sign-in is `handlers/enrol.go`. Recovery codes now belong to any second factor.
+    - Step 10: `confirmPerson` also takes `{"passkey": …}`, an answer to `POST /me/passkeys/options`, instead of password and code. Copy the two buttons in `SecondFactor.svelte`. The challenge has a purpose (`toConfirm`) and person but not the action: step 11 needs to add the action, so an approval can't be used for another one.
+    - Step 10: changing `/users/settings` (requiring a second factor) only takes a browser session so far; it should be on the list of sensitive actions.
+    - Decided: requiring one leaves existing sessions alone (30 days at most), so API and UI say who has none. After an admin resets a password, passkeys don't sign in until a new one is chosen.
+    - Removing one factor of several also sends `second-factor-removed`; so does making it optional (subject `everyone`).
+    - CLI and MCP only show it (`whoami`: `second_factor.required`), for the reason in step 8.
+    - Tests: `device` in `passkeys_test.go` is an authenticator in Go. In Playwright, use CDP `WebAuthn.addVirtualAuthenticator` at `http://localhost:5178` (not 127.0.0.1, an address). Copying a credential to a second browser copies its counter: the one that falls behind is refused, as it should be.
+    - A browser only prompts after a click, so the options are fetched a step before `credentials.create`.
 - [ ] **10. Confirm sensitive actions in the browser.** Shells, host-access deploys, grants, new keys and changes to one's own second factor ask for it again if it wasn't given in the last few minutes. Enforced by the API, not only the UI. Accounts without a second factor confirm with their password.
 - [ ] **11. Approvals for the CLI and MCP.** The same actions with a key wait for its owner to approve that exact action in the browser; the CLI waits, MCP returns the link. Unattended keys skip it. Tested: an approval can't be reused, changed or given by someone else. [Design](security.md#approvals-for-keys)
 

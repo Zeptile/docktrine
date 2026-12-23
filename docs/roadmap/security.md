@@ -95,11 +95,25 @@ and shows them in the dashboard. This adds delivery.
 - Passkeys need HTTPS and a hostname, and are bound to it. Installs reached
   by address use codes, and moving Docktrine to another hostname means
   enrolling again; the UI says so. A passkey with user verification counts
-  as both factors.
+  as both factors: it signs in without a username or password, or is the second
+  step after the password. One without is refused.
+- The server checks the page's hostname against the passkey's own, not the
+  request's. A subdomain, which browsers let use its parent's passkeys, may
+  be an app someone deployed, so it's refused. The port isn't checked, since
+  proxies don't all pass it on and cookies ignore it too.
+- The challenge is in an encrypted cookie, bound to a purpose and person, and
+  the server only remembers answered ones: asking for challenges, which takes
+  no sign-in, fills nothing up. A counter that goes back is refused as a copy.
+- The first factor of any kind brings the recovery codes; they go with the
+  last.
+- Requiring one is a setting for whoever has `users.manage` everywhere, from a
+  browser session. Whoever has none gets a pending sign-in that can only
+  enrol, never add to or replace a factor someone has. Sessions from before go
+  on.
 - `docktrine-api reset-2fa <user>` on the server removes a person's factors
   and sessions. It is audited and sends an alert.
-- Changing or removing a factor takes the password and a code, and ends the
-  person's other sessions. Removing one sends an alert.
+- Changing or removing a factor takes a passkey, or the password and a code,
+  and ends the person's other sessions. Removing one sends an alert.
 - API keys sign in without a code and can't change factors, so the CLI and MCP
   only show whether someone has one.
 

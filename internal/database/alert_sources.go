@@ -23,8 +23,8 @@ const (
 	// An API key was made, renewed or allowed from more addresses; the
 	// subject is its name
 	AlertNewKey = "new-key"
-	// Someone's second factor was turned off or reset; the subject is the
-	// username
+	// One of someone's second factors was removed or reset (the subject is
+	// the username), or not everyone needs one any more ("everyone")
 	AlertFactorRemoved = "second-factor-removed"
 	// An API key expires soon, or has; the subject is its name
 	AlertKeyExpiry = "key-expiry"

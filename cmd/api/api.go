@@ -28,6 +28,13 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	auth.Post("/login", handler.Login)
 	auth.Post("/code", handler.FinishLogin)
 	auth.Delete("/code", handler.CancelLogin)
+	auth.Post("/passkey/options", handler.PasskeyOptions)
+	auth.Post("/passkey", handler.PasskeyLogin)
+	// Where everyone needs a second factor, who has none sets one up here
+	auth.Post("/enrol/totp", handler.EnrolStartTOTP)
+	auth.Post("/enrol/totp/confirm", handler.EnrolConfirmTOTP)
+	auth.Post("/enrol/passkey", handler.EnrolStartPasskey)
+	auth.Post("/enrol/passkey/confirm", handler.EnrolConfirmPasskey)
 	auth.Post("/logout", handler.Logout)
 	auth.Get("/invite/:token", handler.GetInvite)
 	auth.Post("/invite/:token", handler.AcceptInvite)
@@ -97,6 +104,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	api.Post("/me/totp/confirm", act("account.totp_on", ""), handler.ConfirmTOTP)
 	api.Post("/me/totp/off", act("account.totp_off", ""), handler.DisableTOTP)
 	api.Post("/me/recovery-codes", act("account.recovery_codes", ""), handler.RenewRecoveryCodes)
+	api.Post("/me/passkeys/options", handler.AskConfirmPasskey)
+	api.Post("/me/passkeys", act("account.passkey_start", ""), handler.StartPasskey)
+	api.Post("/me/passkeys/confirm", act("account.passkey_add", ""), handler.ConfirmPasskey)
+	api.Post("/me/passkeys/:id/remove", act("account.passkey_remove", ""), handler.RemovePasskey)
 
 	// Reference data for the access pages
 	api.Get("/permissions", handler.ListPermissions)
@@ -105,6 +116,9 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	users := api.Group("/users")
 	users.Get("/", manageAccess, handler.ListUsers)
 	users.Post("/", act("user.invite", ""), manageAccess, handler.CreateUser)
+	// Whether everyone needs a second factor
+	users.Get("/settings", manageAccess, handler.GetSignInSettings)
+	users.Patch("/settings", act("user.settings", ""), manageAccess, handler.UpdateSignInSettings)
 	users.Get("/:id", manageAccess, handler.GetUser)
 	users.Patch("/:id", act("user.update", "user"), manageAccess, handler.UpdateUser)
 	users.Delete("/:id", act("user.delete", "user"), manageAccess, handler.DeleteUser)

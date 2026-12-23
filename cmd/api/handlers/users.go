@@ -115,9 +115,13 @@ func setSessionCookie(c *fiber.Ctx, token string) {
 }
 
 // signIn starts a session for someone whose password is right, or asks for
-// their second factor first.
+// their second factor first; if they have none and need one, they set it up.
 func (h *Handler) signIn(c *fiber.Ctx, u *database.User) error {
-	if u.SecondFactor {
+	required, err := h.db.SecondFactorRequired()
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if u.SecondFactor || required {
 		return h.askSecondStep(c, u)
 	}
 	token, err := h.db.CreateSession(u.ID, c.Get(fiber.HeaderUserAgent))
@@ -150,7 +154,7 @@ func (h *Handler) AuthStatus(c *fiber.Ctx) error {
 
 // Login godoc
 // @Summary Sign in
-// @Description Starts a browser session (cookie), or answers 202 when the person has a second factor: /auth/code finishes. Scripts should use API keys instead.
+// @Description Starts a browser session (cookie), or answers 202 when the person has a second factor (/auth/code or /auth/passkey finishes) or has to set one up (/auth/enrol). Scripts should use API keys instead.
 // @Tags auth
 // @Accept json
 // @Produce json
@@ -190,12 +194,18 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 		return c.Status(403).JSON(fiber.Map{"error": "Your account is suspended. Ask an admin to reinstate it."})
 	}
 	c.Locals("principal", &middleware.Principal{User: u})
-	if u.SecondFactor {
-		middleware.AuditAction(c, "auth.code_asked")
-	} else {
+	err = h.signIn(c, u)
+	switch c.Response().StatusCode() {
+	case 200:
 		logger.Info(fmt.Sprintf("%s signed in from %s", u.Username, middleware.ClientIP(c)))
+	case 202:
+		if u.SecondFactor {
+			middleware.AuditAction(c, "auth.code_asked")
+		} else {
+			middleware.AuditAction(c, "auth.enrol_asked")
+		}
 	}
-	return h.signIn(c, u)
+	return err
 }
 
 // Logout godoc
@@ -240,7 +250,7 @@ func (h *Handler) GetInvite(c *fiber.Ctx) error {
 
 // AcceptInvite godoc
 // @Summary Accept an invite
-// @Description Sets the password and signs in, or answers 202 when the person has a second factor: /auth/code finishes
+// @Description Sets the password and signs in, or answers 202 as /auth/login does
 // @Tags auth
 // @Accept json
 // @Produce json
