@@ -161,7 +161,18 @@ Change one only with the reason in the notes.
   - MCP only has `list_keys`: changing keys stays out, as its security model says.
   - `/v2` answers a refused key with "log in first", since Docker needs the
     scope in that challenge; `docker login` and `/v2/token` give the reason.
-- [ ] **7. Every key has an owner.** Assign ownerless keys to a person from the UI and CLI, warn while any remain, and make `create-key` ask for an owner once users exist. Existing ownerless keys keep working. Tested on an upgraded database. <!-- step: parallel -->
+- [x] **7. Every key has an owner.** Assign ownerless keys to a person from the UI and CLI, warn while any remain, and make `create-key` ask for an owner once users exist. Existing ownerless keys keep working. Tested on an upgraded database. <!-- step: parallel -->
+  - **Notes (step 7):**
+    - `UpdateAPIKey` takes a `KeyChange` (name, owner, limits); an owner is set in its transaction, only on a key without one. `PATCH /keys/{id}` has `owner` (a username), and needs `keys.manage`.
+    - An owned key can't be moved: whoever holds it would get the new owner's access. Keep it so in step 11.
+    - The key making the request only goes to an admin (409), so a new install's only key can't lock everyone out.
+    - Assigning isn't a `new-key` event, since the key can only do less; it's in the audit log as `owner: none → name`.
+    - New alert `key-no-owner`, one per key once there are users, opened and resolved by `watchKeyOwners` (`handlers/watch.go`) within a minute. Tests that count alerts see it for "Default API key".
+    - `create-key <name> --owner <user>` is in `cmd/api/create_key.go`, audited as "command line". It needs an owner as soon as any user exists, invited ones too.
+    - With users and no keys left, a restart no longer makes a new "Default API key"; `invite` on the server is the way back in.
+    - Left as it was, so upgrades break nothing: an ownerless key calling `POST /keys` still makes an ownerless key, which gets the alert. Step 11: these have nobody to approve in the browser, so they can only count as unattended.
+    - Not fixed: the dashboard's "Review API keys" links to `#/access/keys`, a tab that doesn't exist; it should be `#/account`.
+    - An upgrade is quick to test: build v0.4.7 with `git archive`, start both binaries on the same `CONFIG_PATH`.
 - [ ] **8. Authenticator codes.** Enrol with a QR code, a second step at sign-in, single-use recovery codes, and a reset from the server's command line. The sign-in limiter covers codes. Tested: a password alone gets no session, a code can't be reused, and the reset works. [Design](security.md#second-factor) <!-- step: parallel -->
 - [ ] **9. Passkeys, and requiring a second factor.** Passkeys to sign in, several per person, named and removable; and a setting that requires a second factor for everyone, with enrolment at next sign-in. Tested in Playwright with a virtual authenticator.
 - [ ] **10. Confirm sensitive actions in the browser.** Shells, host-access deploys, grants, new keys and changes to one's own second factor ask for it again if it wasn't given in the last few minutes. Enforced by the API, not only the UI. Accounts without a second factor confirm with their password.
