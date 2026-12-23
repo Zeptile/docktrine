@@ -52,6 +52,8 @@ jobs:
           done
       - name: Which upgrade backups the installer keeps
         run: scripts/test-upgrade-backups.sh
+      - name: How the updater reads releases and removes old images
+        run: scripts/test-updater.sh
 
   # The CLI installers against a server from this commit: on Linux in
   # containers, on Windows from Git Bash and PowerShell

@@ -1723,9 +1723,28 @@ room_for_backup() {
 	done <<<"$(spare_backups)"
 }
 
+# drop_old_images: before pulling, removes the images of Docktrine's earlier
+# releases, but never the one running or the one to run. Only official ones,
+# which can be pulled again. Without --force: Docker keeps what's in use.
+drop_old_images() {
+	local ref tag n=0
+	while IFS= read -r ref; do
+		case "${ref%:*}" in
+		"$DEFAULT_IMAGE_REPO" | "$DEFAULT_IMAGE_REPO-lb" | "$DEFAULT_IMAGE_REPO-wg") ;;
+		*) continue ;;
+		esac
+		tag="${ref##*:}"
+		is_release "$tag" || continue
+		[ "$tag" != "$TARGET_VERSION" ] && [ "$tag" != "$(image_tag "$CURRENT_IMAGE")" ] || continue
+		if docker rmi "$ref" >>"$LOG_FILE" 2>&1 </dev/null; then n=$((n + 1)); fi
+	done <<<"$(docker images --format '{{.Repository}}:{{.Tag}}' 2>>"$LOG_FILE" || true)"
+	if [ "$n" -gt 0 ]; then info "Removed $n images of earlier Docktrine releases"; fi
+}
+
 upgrade() {
 	[ -f "$INSTALL_DIR/docker-compose.yml" ] || write_files
 	# Pull first: if that fails, nothing has changed
+	drop_old_images
 	pull_image "$TARGET_IMAGE"
 
 	local old="${CURRENT_VERSION:-$(image_tag "$CURRENT_IMAGE")}"
@@ -1981,11 +2000,14 @@ write_status() {
 }
 
 # releases: every release tag on GitHub, newest first, from the releases
-# feed (not rate limited like the API)
+# feed (not rate limited like the API). The feed also has releases that
+# aren't Docktrine's versions (patches-<date>): skipped, wherever they are.
 releases() {
 	curl -fsSL --connect-timeout 15 --max-time 60 "https://github.com/$GITHUB_REPO/releases.atom" |
 		grep -o '/releases/tag/[^"<]*' | sed 's|.*/releases/tag/||' | while read -r tag; do
-		is_release "$tag" && printf '%s\n' "$tag"
+		# Not "is_release && printf": with such a tag last, the loop would
+		# fail, and with pipefail the whole list
+		if is_release "$tag"; then printf '%s\n' "$tag"; fi
 	done
 }
 
