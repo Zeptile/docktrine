@@ -111,7 +111,17 @@ Change one only with the reason in the notes.
     - Trap: the CLI's `apiJSON` decodes into what you give it, and fields the answer omits keep their old value: use a fresh variable for each answer.
     - To test by hand: `axllent/mailpit` with `--smtp-require-starttls` or `--smtp-require-tls`, and the API started with `SSL_CERT_FILE` holding your test CA. Resolutions of a kind wait out the 5-minute window.
     - For the rehearsal (step 14): a real mail provider and a real monitor haven't been tried.
-- [ ] **4. Limits in the load balancer.** A handler ahead of the OWASP rules that counts requests per visitor by route and path, with off, log-only and block modes and hits in the firewall's event log. Includes trusted proxies, bounded memory, and counters that survive a config reload. Records its latency cost in the design. [Design](security.md#rate-limits) <!-- step: parallel -->
+- [x] **4. Limits in the load balancer.** A handler ahead of the OWASP rules that counts requests per visitor by route and path, with off, log-only and block modes and hits in the firewall's event log. Includes trusted proxies, bounded memory, and counters that survive a config reload. Records its latency cost in the design. [Design](security.md#rate-limits) <!-- step: parallel -->
+  - **Notes (step 4):**
+    - `lb/docktrine/limit.go` is the handler, `limitstore.go` the counters (one per visitor and limit, process-wide). Docktrine's side is `internal/lb/ratelimit.go`: `options.rate_limits` replaces `rate_limit`.
+    - Modes are `off`, `detect`, `block`, the firewall's words; "log-only" is `detect`. A limit without a mode is refused.
+    - Limits sit ahead of basic auth too, so they cover its passwords.
+    - Trusted proxies are `trusted_proxies` in the settings (API only so far). When set, address rules use `client_ip`, and X-Real-IP is the visitor; private hostnames still go by the connection.
+    - Hits are events with rule 429 (`lb.RuleRateLimit`), left out of the block preview and not excludable. They do count for the `waf-blocks` and `waf-client` alerts, so no new alert kind.
+    - Step 13: hits are logged once per 10 s per visitor and limit, 10 a second in all. Count hits for bans in the handler (where `take` refuses), never from events. A visitor is `visitorOf` (IPv4, or IPv6 /64).
+    - Step 12: left are the UI, CLI, MCP `set_route` description, `docktrine.yaml` and generated routes (nothing sets theirs yet), and trusted proxies in the UI and CLI. `docs/firewall.md` says "for now through the API": update it. The UI's route form should keep limits it doesn't know (it copies `options`), not tested.
+    - The gateway says `"rate_limits": true` in its state; without it limits aren't rendered and the plan warns.
+    - Traps: `go vet -mod=mod` in `lb/docktrine` rewrites `go.mod`; check it out again. The benchmark ran on a busy machine: trust "small", not the digits.
 - [ ] **5. What gets sent.** Add the missing sources: new admins and grants, new keys, repeated sign-in failures, failed backups, unreachable nodes, a broken audit chain. Existing alerts (firewall, CVEs, certificates, network) go through too. Choose per channel by kind and severity. A test triggers each source and sees it arrive once. (Step 1's notes call this step 4.)
 
 ## Accounts and keys
