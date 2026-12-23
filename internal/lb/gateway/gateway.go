@@ -178,6 +178,8 @@ type Manager struct {
 	localPatches bool
 	// Whether it keeps official patches in detect (staged rollouts)
 	stagedPatches bool
+	// Whether the image has rate limits (lb.RateLimitHandler)
+	rateLimits bool
 	// Virtual patch updates (patchsets.go)
 	patchUpdates patchUpdates
 	// The gateway's CPUs and memory, for the firewall's suggestion
@@ -314,7 +316,7 @@ func (m *Manager) settings() (lb.Settings, error) {
 	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
 	s.TakenPorts = m.takenKeys()
 	s.StickyKey = m.stickyKey
-	s.Traffic, s.Tiers, s.WAF = m.countsTraffic, m.tiers, m.waf
+	s.Traffic, s.Tiers, s.WAF, s.RateLimits = m.countsTraffic, m.tiers, m.waf, m.rateLimits
 	set, err := m.currentPatchSet()
 	if err != nil {
 		// The image's set rather than one that isn't what was fetched

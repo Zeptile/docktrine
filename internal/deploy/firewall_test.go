@@ -118,11 +118,12 @@ func TestBlockPreview(t *testing.T) {
 		ev(1, route, "a", 942100, true, time.Hour),
 		ev(2, route, "a", 949110, true, time.Hour),
 		ev(3, route, "b", 942100, true, 2*time.Hour),
-		ev(4, route, "c", 920350, false, time.Hour),     // logged only
-		ev(5, route, "d", 930100, true, 8*24*time.Hour), // too old
-		ev(6, route+"0", "e", 930100, true, time.Hour),  // another route
+		ev(4, route, "c", 920350, false, time.Hour),          // logged only
+		ev(5, route, "d", 930100, true, 8*24*time.Hour),      // too old
+		ev(6, route+"0", "e", 930100, true, time.Hour),       // another route
+		ev(7, route, "f", lb.RuleRateLimit, true, time.Hour), // a limit has its own mode
 	}
-	if _, err := d.db.AddWAFEvents("gw", database.WAFEventCursor{Started: now, Seq: 6}, events, nil); err != nil {
+	if _, err := d.db.AddWAFEvents("gw", database.WAFEventCursor{Started: now, Seq: 7}, events, nil); err != nil {
 		t.Fatal(err)
 	}
 
@@ -220,5 +221,28 @@ func TestExcludeFirewallRule(t *testing.T) {
 	}
 	if _, err := d.ExcludeFirewallRule(ctx, r.ID, lb.FirewallExclusion{}, false, true); err == nil {
 		t.Fatal("rule 0 was taken")
+	}
+}
+
+func TestRateLimitsOnRoute(t *testing.T) {
+	d, f, _ := moveFixture(t)
+	ctx := context.Background()
+	r := customRoute("nas.example.com", "192.168.1.20:5000")
+	r.Options.RateLimits = []lb.RateLimit{{Path: "/login", Requests: 10, Per: lb.Duration(time.Minute), Mode: lb.FirewallBlock}}
+	f.noRateLimits = true
+	p, err := d.SaveRoute(ctx, r, true)
+	if err != nil || !strings.Contains(p.Warning, RateLimitsUnused) {
+		t.Fatalf("old image: %+v %v", p, err)
+	}
+	f.noRateLimits = false
+	if p, err = d.SaveRoute(ctx, r, false); err != nil || strings.Contains(p.Warning, RateLimitsUnused) {
+		t.Fatalf("%+v %v", p, err)
+	}
+	if got, err := d.db.GetLBRoute(r.ID); err != nil || len(got.Options.RateLimits) != 1 {
+		t.Fatalf("saved %+v %v", got, err)
+	}
+	// Its events have a rule ID, but there's no rule to turn off
+	if _, err := d.ExcludeFirewallRule(ctx, r.ID, lb.FirewallExclusion{Rule: lb.RuleRateLimit}, false, true); err == nil {
+		t.Error("a rate limit was excluded like a rule")
 	}
 }

@@ -173,6 +173,9 @@ func Render(routes []Route, certs []Certificate, s Settings) ([]byte, error) {
 		"routes":       httpRoutes,
 	}
 
+	trustProxies(https, s)
+	trustProxies(plain, s)
+
 	tlsApp, err := renderTLS(certs, pinned, l4, dnsSubjects, s)
 	if err != nil {
 		return nil, err
@@ -327,7 +330,7 @@ func renderRule(rule Rule, s Settings) (obj, error) {
 	}, nil
 }
 
-// renderHandlers is the inside of a route: refusals first, then what
+// renderHandlers is the inside of a route: refusals and rate limits first, then what
 // changes the request and response, then the firewall (when the gateway's
 // image has it) and the proxy, or the redirect.
 func renderHandlers(r *Route, s Settings) ([]any, error) {
@@ -340,17 +343,28 @@ func renderHandlers(r *Route, s Settings) ([]any, error) {
 			"terminal": true,
 		})
 	}
+	// The visitor's address: with proxies to trust, from their header
+	from := "remote_ip"
+	if len(s.TrustedProxies) > 0 {
+		from = "client_ip"
+	}
 	if len(o.DenyIPs) > 0 {
-		refuse(obj{"remote_ip": obj{"ranges": o.DenyIPs}}, 403)
+		refuse(obj{from: obj{"ranges": o.DenyIPs}}, 403)
 	}
 	if len(o.AllowIPs) > 0 {
-		refuse(obj{"not": []any{obj{"remote_ip": obj{"ranges": o.AllowIPs}}}}, 403)
+		refuse(obj{"not": []any{obj{from: obj{"ranges": o.AllowIPs}}}}, 403)
 	}
 	if o.WebSockets != nil && !*o.WebSockets {
 		refuse(obj{"header": obj{"Upgrade": []string{"*"}}}, 400)
 	}
 
 	var handle []any
+	// Before basic auth, whose passwords they protect too
+	if s.RateLimits {
+		if limits := renderRateLimits(r); limits != nil {
+			handle = append(handle, limits)
+		}
+	}
 	if len(o.BasicAuth) > 0 {
 		var accounts []any
 		for _, u := range o.BasicAuth {
@@ -417,11 +431,11 @@ func renderHandlers(r *Route, s Settings) ([]any, error) {
 			"match":     obj{"headers": obj{"Content-Type": compressTypes}},
 		})
 	}
-	handle = append(handle, renderProxy(r))
+	handle = append(handle, renderProxy(r, s))
 	return append(out, obj{"handle": handle}), nil
 }
 
-func renderProxy(r *Route) obj {
+func renderProxy(r *Route, s Settings) obj {
 	o := r.Options
 	var upstreams []any
 	weighted := false
@@ -439,10 +453,14 @@ func renderProxy(r *Route) obj {
 	}
 
 	// Caddy sets X-Forwarded-For, -Proto and -Host itself, and replaces
-	// any a visitor sent, since no proxy in front of it is trusted
+	// any a visitor sent, unless it's one of the trusted proxies
+	visitor := "{http.request.remote.host}"
+	if len(s.TrustedProxies) > 0 {
+		visitor = "{http.vars.client_ip}"
+	}
 	reqHeaders := obj{
 		RouteHeader: []string{strconv.FormatInt(r.ID, 10)},
-		"X-Real-Ip": []string{"{http.request.remote.host}"},
+		"X-Real-Ip": []string{visitor},
 	}
 	for k, v := range o.RequestHeaders {
 		reqHeaders[k] = []string{v}

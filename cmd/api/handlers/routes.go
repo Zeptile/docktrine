@@ -608,7 +608,10 @@ func (h *Handler) suggestFirewall(c *fiber.Ctx, s *lb.Settings) {
 // @Description routes that don't set their own (mode, paranoia, body_limit,
 // @Description over_limit); its fields left out keep their value too.
 // @Description firewall_events is how long its events are kept: days and
-// @Description events, whichever is fewer (14 and 100,000 by default). With
+// @Description events, whichever is fewer (14 and 100,000 by default).
+// @Description trusted_proxies are the proxies in front of the gateway, as
+// @Description addresses and CIDRs: only their X-Forwarded-For says who the
+// @Description visitor is. With
 // @Description dry_run, nothing is saved: the reply is the settings as they
 // @Description would be.
 // @Tags routes
@@ -646,6 +649,8 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		// How long the firewall's events are kept; fields left out keep
 		// their value
 		FirewallEvents *lb.EventRetention `json:"firewall_events"`
+		// Proxies in front of the gateway, as addresses and CIDRs; [] is none
+		TrustedProxies *[]string `json:"trusted_proxies"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid settings: " + err.Error()})
@@ -685,6 +690,11 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		}
 		if r.Events != 0 {
 			s.FirewallEvents.Events = r.Events
+		}
+	}
+	if body.TrustedProxies != nil {
+		if s.TrustedProxies, err = lb.ParseTrustedProxies(*body.TrustedProxies); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 		}
 	}
 	if body.DNSWildcards != nil {

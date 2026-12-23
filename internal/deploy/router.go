@@ -69,6 +69,8 @@ type LoadBalancer interface {
 	NoBackups(ctx context.Context) bool
 	// Whether it's too old for the firewall
 	NoWAF(ctx context.Context) bool
+	// The gateway's image is known to be too old for rate limits
+	NoRateLimits(ctx context.Context) bool
 }
 
 // SetLoadBalancer gives deploys the load balancer to route through when

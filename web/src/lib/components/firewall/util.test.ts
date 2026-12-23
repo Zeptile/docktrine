@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LBRoute, WAFEventCount } from "$lib/api";
-import { apiFilter, bytes, describe, effective, exclusionPath, followsDefault, localPatchEvents, localPatchState, pageLink, parseBytes, readQuery, settable, writeQuery } from "./util.ts";
+import { apiFilter, bytes, describe, effective, exclusionPath, followsDefault, localPatchEvents, localPatchState, pageLink, parseBytes, readQuery, ruleLabel, settable, writeQuery } from "./util.ts";
 
 const route = (o: Partial<LBRoute> = {}): LBRoute => ({
   id: 1, name: "r", kind: "http", hostnames: ["a.example.com"], match: {}, tls: "auto", options: {}, priority: 0, source: "custom", enabled: true, created_at: "", updated_at: "",
@@ -87,4 +87,10 @@ test("finds a local patch's events by its rule range", () => {
   assert.deepEqual(localPatchEvents("LP-0001", all).map((x) => x.key), ["4000100", "4000101", "4000199"]);
   assert.deepEqual(localPatchEvents("LP-0010", all).map((x) => x.key), ["4001000"]);
   assert.deepEqual(localPatchEvents("LP-0003", all), []);
+});
+
+test("names what isn't a firewall rule", () => {
+  assert.equal(ruleLabel({ rule_id: 429 }), "Rate limit");
+  assert.equal(ruleLabel({ rule_id: 0, over_limit: "refuse" }), "Body over the limit (refused)");
+  assert.equal(ruleLabel({ rule_id: 942100 }), "942100");
 });

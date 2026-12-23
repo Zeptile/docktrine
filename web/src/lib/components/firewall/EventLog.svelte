@@ -10,7 +10,7 @@
   import Segments from "../ui/Segments.svelte";
   import { X, ChevronDown } from "lucide-svelte";
   import ExclusionForm from "./ExclusionForm.svelte";
-  import { ACTIONS, WINDOWS, apiFilter, pageLink, ruleLabel, settable, type PageFilter } from "./util";
+  import { ACTIONS, RATE_LIMIT_RULE, WINDOWS, apiFilter, pageLink, ruleLabel, settable, type PageFilter } from "./util";
 
   let { filter, onfilter, routes = [], fixedRoute, manage = false, onchange }: {
     filter: PageFilter;
@@ -28,7 +28,7 @@
   let allowing = $state<{ event: WAFEvent; route: LBRoute } | null>(null);
   // Its route, when its firewall can be changed here (not apps' routes)
   function allowable(e: WAFEvent): LBRoute | undefined {
-    if (!manage || e.rule_id < 1 || !e.route_id) return undefined;
+    if (!manage || e.rule_id < 1 || e.rule_id === RATE_LIMIT_RULE || !e.route_id) return undefined;
     const r = routes.find((r) => r.id === e.route_id);
     return r && settable(r) ? r : undefined;
   }
@@ -200,7 +200,7 @@
             <tr class="border-b last:border-0 hover:bg-muted/50 cursor-pointer" onclick={() => open(g)} data-testid="event-group">
               <td class="px-4 py-2">
                 {#if f.by === "rule"}
-                  <span class="font-mono">{g.key === "0" ? "Body over the limit" : g.key}</span>
+                  <span class="font-mono">{g.key === "0" ? "Body over the limit" : g.key === String(RATE_LIMIT_RULE) ? "Rate limit" : g.key}</span>
                   {#if g.message}<span class="block text-muted-foreground">{g.message}</span>{/if}
                 {:else if f.by === "route"}
                   {g.route_name ?? (g.key ? `Route ${g.key} (deleted)` : "No route")}
@@ -244,7 +244,7 @@
             <td class="px-4 py-2 whitespace-nowrap text-muted-foreground" title={e.time}>{timeAgo(e.time)}</td>
             <td class="px-3 py-2 whitespace-nowrap"><span class="inline-block rounded-full border px-2 py-px text-[12px] font-medium {actionClass[e.action]}">{ACTIONS[e.action]}</span></td>
             <td class="px-3 py-2 max-w-[22rem]">
-              <span class="flex items-baseline gap-2 min-w-0"><span class="font-mono shrink-0">{e.rule_id === 0 ? "body" : e.rule_id}</span><span class="truncate text-muted-foreground" title={e.message}>{e.message}</span></span>
+              <span class="flex items-baseline gap-2 min-w-0"><span class="font-mono shrink-0">{e.rule_id === 0 ? "body" : e.rule_id === RATE_LIMIT_RULE ? "limit" : e.rule_id}</span><span class="truncate text-muted-foreground" title={e.message}>{e.message}</span></span>
             </td>
             <td class="px-3 py-2 max-w-[18rem]"><span class="block truncate font-mono" title="{e.method} {e.host}{e.path}"><span class="text-muted-foreground">{e.method}</span> {e.path}</span></td>
             <td class="px-3 py-2 whitespace-nowrap font-mono">{e.client}</td>
@@ -268,7 +268,7 @@
                     <p class="text-muted-foreground">{new Date(e.time).toLocaleString()} · request <span class="font-mono">{e.request_id}</span></p>
                     {#if !fixedRoute && pageLink(e.links.route)}<p>Route <a class="text-link hover:underline" href={pageLink(e.links.route)}>{e.route_name ?? routeName(e.route_id)}</a>{#if e.app}<span class="text-muted-foreground"> · {e.app}/{e.env}</span>{/if}</p>{/if}
                     <div class="flex flex-wrap gap-1.5 pt-1">
-                      {#if e.rule_id && f.rule !== e.rule_id}<Button size="sm" variant="outline" onclick={() => set({ rule: e.rule_id })}>Only rule {e.rule_id}</Button>{/if}
+                      {#if e.rule_id && f.rule !== e.rule_id}<Button size="sm" variant="outline" onclick={() => set({ rule: e.rule_id })}>{e.rule_id === RATE_LIMIT_RULE ? "Only rate limits" : `Only rule ${e.rule_id}`}</Button>{/if}
                       {#if f.client !== e.client}<Button size="sm" variant="outline" onclick={() => set({ client: e.client })}>Only this client</Button>{/if}
                       {#if pageLink(e.links.logs)}<a class="inline-flex items-center h-8 px-2.5 rounded-md border border-input bg-card text-[13px] hover:bg-muted hover:border-foreground/30" href={pageLink(e.links.logs)}>Logs then</a>{/if}
                       {#if allowable(e)}

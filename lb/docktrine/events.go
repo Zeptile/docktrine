@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-// Event is a rule a request matched, or its body going over the limit.
+// Event is a rule a request matched, its body going over the limit, or a
+// visitor going over a rate limit.
 // A request that matches several rules makes several events, with the
 // same request ID. Only what matched is kept, cut short: never a body or
 // the other headers.
@@ -22,7 +23,7 @@ type Event struct {
 	Method    string    `json:"method"`
 	Host      string    `json:"host"`
 	Path      string    `json:"path"`
-	// 0 for a body over the limit
+	// 0 for a body over the limit, RuleRateLimit for a rate limit
 	RuleID   int    `json:"rule_id"`
 	Message  string `json:"message"`
 	Severity string `json:"severity,omitempty"`

@@ -94,7 +94,6 @@ func TestValidateRoute(t *testing.T) {
 		},
 		"plain password":      func(r *Route) { r.Options.BasicAuth = []BasicAuthUser{{Username: "me", PasswordHash: "hunter2"}} },
 		"bad ip":              func(r *Route) { r.Options.AllowIPs = []string{"10.0.0.0/33"} },
-		"rate limit":          func(r *Route) { r.Options.RateLimit = &RateLimit{Requests: 10} },
 		"negative body":       func(r *Route) { r.Options.MaxBodySize = -1 },
 		"generated, no env":   func(r *Route) { r.Source = SourceGenerated },
 		"custom with env":     func(r *Route) { r.EnvironmentID = &envID },
