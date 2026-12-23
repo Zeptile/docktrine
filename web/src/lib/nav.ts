@@ -98,6 +98,10 @@ export const NAV: NavItem[] = [
     blurb: "The private WireGuard network between nodes",
     icon: Network,
     visible: (h) => h.everywhere("network.view"),
+    pages: [
+      { href: "#/network/links", label: "Links between apps", visible: (h) => h.everywhere("network.view") },
+      { href: "#/network/devices", label: "Everyone's devices", visible: (h) => h.everywhere("network.manage") },
+    ],
   },
   {
     id: "routes",

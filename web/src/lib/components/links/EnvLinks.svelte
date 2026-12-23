@@ -8,6 +8,7 @@
   import Button from "../ui/Button.svelte";
   import LinkActions from "./LinkActions.svelte";
   import { decisionText, portsText, ref, sameRef, serviceName, stateText, unusedDecisions } from "./util";
+  import AppIcon from "../ui/AppIcon.svelte";
 
   let { app, env, spec, canDecide }: { app: string; env: string; spec?: Spec | null; canDecide: boolean } = $props();
 
@@ -95,7 +96,7 @@
         <ul class="space-y-1.5 text-sm">
           {#each uses as l (ref(l.provider))}
             <li class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0" data-link={ref(l.provider)}>
-              <a href="#/apps/{encodeURIComponent(l.provider.app)}/{encodeURIComponent(l.provider.environment)}" class="font-mono text-[13px] hover:underline break-all">{serviceName(l.provider)}</a>
+              <a href="#/apps/{encodeURIComponent(l.provider.app)}/{encodeURIComponent(l.provider.environment)}" class="font-mono text-[13px] hover:underline break-all"><AppIcon app={ref(l.provider)} class="inline size-4 -mt-0.5 mr-1.5 text-brass" />{serviceName(l.provider)}</a>
               {#if l.ports.length}<span class="text-[13px] text-muted-foreground">{portsText(l)}</span>{/if}
               <span class="text-[13px] {tone(l)}" data-testid="link-state">{stateText(l)}</span>
               {#if l.state === "pending" && l.reason === "not_allowed"}
@@ -129,7 +130,7 @@
                 {#each usedBy as l (ref(l.consumer))}
                   <tr class="border-t align-top" data-link={ref(l.consumer)}>
                     <td class="py-2 pr-4">
-                      <a href="#/apps/{encodeURIComponent(l.consumer.app)}/{encodeURIComponent(l.consumer.environment)}" class="hover:underline whitespace-nowrap">{ref(l.consumer)}</a>
+                      <a href="#/apps/{encodeURIComponent(l.consumer.app)}/{encodeURIComponent(l.consumer.environment)}" class="hover:underline whitespace-nowrap"><AppIcon app={ref(l.consumer)} class="inline size-4 -mt-0.5 mr-1.5 text-brass" />{ref(l.consumer)}</a>
                       <span class="sm:hidden block font-mono text-[12px] text-muted-foreground">{portsText(l)}</span>
                     </td>
                     <td class="py-2 pr-4 font-mono whitespace-nowrap hidden sm:table-cell">{portsText(l)}</td>

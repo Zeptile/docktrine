@@ -17,13 +17,18 @@ export function stateText(l: AppLink): string {
     case "revoked":
       return "revoked";
   }
+  return `pending: ${pendingReason(l)}`;
+}
+
+// Why a pending link doesn't work yet
+export function pendingReason(l: AppLink): string {
   switch (l.reason) {
     case "no_provider":
-      return `pending: ${ref(l.provider)} doesn't exist`;
+      return `${ref(l.provider)} doesn't exist`;
     case "no_service":
-      return `pending: ${ref(l.provider)} has no private services`;
+      return `${ref(l.provider)} has no private services`;
     default:
-      return `pending: ${ref(l.provider)} doesn't allow it yet`;
+      return `${ref(l.provider)} doesn't allow it yet`;
   }
 }
 
@@ -64,3 +69,6 @@ export function unusedDecisions(decisions: LinkDecision[], links: AppLink[]): Li
 export function portsText(l: AppLink): string {
   return l.ports.map((p) => `${p.port}/${p.protocol}${l.state === "allowed" && !p.allowed ? " (not allowed)" : ""}`).join(", ");
 }
+
+// Waiting for someone to approve it
+export const awaitsApproval = (l: AppLink) => l.state === "pending" && l.reason === "not_allowed";

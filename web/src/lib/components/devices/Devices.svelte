@@ -11,14 +11,13 @@
   import { Plus, RefreshCw, Trash2 } from "lucide-svelte";
 
   // Devices on the WireGuard network: your own (My devices), or everyone's
-  // for network.manage on the Network page, with the expiry setting.
+  // for network.manage on the Network page.
   interface Props {
     everyone?: boolean;
-    // The network's setting, on the Network page; 0: keys don't expire
-    expiryDays?: number;
-    onExpiryChanged?: () => void;
+    // Told of every list it loads
+    onload?: (devices: NetworkDevice[]) => void;
   }
-  let { everyone = false, expiryDays, onExpiryChanged }: Props = $props();
+  let { everyone = false, onload }: Props = $props();
 
   let devices = $state<NetworkDevice[] | null>(null);
   let error = $state<string | null>(null);
@@ -35,6 +34,7 @@
   async function load() {
     try {
       devices = await api.network.devices(everyone);
+      onload?.(devices);
       error = null;
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't load the devices";
@@ -101,36 +101,6 @@
       load();
     }
   }
-
-  // The expiry setting
-  let days = $state("");
-  let never = $state(false);
-  let saving = $state(false);
-  $effect(() => {
-    if (expiryDays === undefined) return;
-    never = expiryDays === 0;
-    days = String(expiryDays || 90);
-  });
-
-  async function saveExpiry(e: SubmitEvent) {
-    e.preventDefault();
-    const n = never ? 0 : Number(days);
-    if (!never && (!Number.isInteger(n) || n < 1)) {
-      toast("Days: a whole number, 1 or more", "error");
-      return;
-    }
-    saving = true;
-    try {
-      await api.network.setDeviceExpiry(n);
-      toast(n ? `New and renewed keys last ${n} days` : "Device keys don't expire any more");
-      onExpiryChanged?.();
-      load();
-    } catch (err) {
-      toast(err instanceof ApiError ? err.message : "Couldn't save", "error");
-    } finally {
-      saving = false;
-    }
-  }
 </script>
 
 {#if !everyone}
@@ -155,7 +125,7 @@
       {@const b = busy[d.id]}
       <li class="border-b last:border-0 py-3.5" data-device={d.name} data-owner={d.owner}>
         <div class="flex items-center justify-between gap-3">
-          <span class="font-medium truncate">{d.name}{#if everyone}<span class="font-normal text-muted-foreground"> · {d.owner}</span>{/if}</span>
+          <span class="font-medium truncate">{d.name}{#if everyone}<span class="font-normal text-muted-foreground">{` · ${d.owner}`}</span>{/if}</span>
           <span class="inline-flex items-center gap-2 text-sm shrink-0" data-testid="last-seen">
             <span class="light {light(d)}"></span>
             {d.last_handshake_at ? timeAgo(d.last_handshake_at) : "never seen"}<span class="sr-only">, {statusText(d)}</span>
@@ -167,7 +137,7 @@
         </p>
         <div class="mt-2 flex gap-1.5">
           {#if d.expires_at}
-            <Button size="sm" variant="outline" disabled={!!b} onclick={() => renew(d)}><RefreshCw /> {b === "renewing" ? "Renewing…" : "Renew"}</Button>
+            <Button size="sm" variant={d.expires_soon ? "outline" : "ghost"} disabled={!!b} onclick={() => renew(d)}><RefreshCw /> {b === "renewing" ? "Renewing…" : "Renew"}</Button>
           {/if}
           <Button size="sm" variant="ghost" disabled={!!b} onclick={() => remove(d)} aria-label="Remove {d.name}"><Trash2 /> {b === "removing" ? "Removing…" : "Remove"}</Button>
         </div>
@@ -213,7 +183,7 @@
             <td class="px-4 py-3">
               <div class="flex justify-end gap-1.5">
                 {#if d.expires_at}
-                  <Button size="sm" variant="outline" disabled={!!b} onclick={() => renew(d)} title="It lasts its full time again from now">
+                  <Button size="sm" variant={d.expires_soon ? "outline" : "ghost"} disabled={!!b} onclick={() => renew(d)} title="It lasts its full time again from now">
                     <RefreshCw /> {b === "renewing" ? "Renewing…" : "Renew"}
                   </Button>
                 {/if}
@@ -227,25 +197,6 @@
       </tbody>
     </table>
   </div>
-{/if}
-
-{#if everyone && expiryDays !== undefined}
-  <form class="mt-5 flex flex-wrap items-end gap-x-4 gap-y-3" onsubmit={saveExpiry} data-testid="device-expiry">
-    <div>
-      <label for="expiry-days" class="label">Device keys last</label>
-      <div class="flex items-center gap-2">
-        <input id="expiry-days" type="number" min="1" step="1" class="input w-24" bind:value={days} disabled={never} />
-        <span class="text-sm text-muted-foreground">days</span>
-      </div>
-    </div>
-    <label class="inline-flex items-center gap-2 text-sm h-10">
-      <input type="checkbox" bind:checked={never} /> Never expire
-    </label>
-    <Button type="submit" variant="outline" disabled={saving}>{saving ? "Saving…" : "Save"}</Button>
-    <p class="basis-full text-[13px] text-muted-foreground">
-      From when a device is added or renewed; owners are warned 7 days before. Turning expiry off applies to the devices that haven't expired yet too.
-    </p>
-  </form>
 {/if}
 
 <NewDevice open={adding} onclose={() => (adding = false)} onadded={load} />

@@ -20,7 +20,8 @@
   import { groups, layoutRoute, speed, thickness, volume, NARROW_ROUTE, NARROW_ROUTE_WAF, type Box, type Group, type Level } from "./diagram";
   import FlowLines, { type Line } from "./FlowLines.svelte";
   import SpotIcon from "./SpotIcon.svelte";
-  import { Users, DoorOpen, Split, Server, Box as AppIcon, CornerUpRight, ShieldCheck, ShieldAlert, ShieldOff } from "lucide-svelte";
+  import { Users, DoorOpen, Split, Server, CornerUpRight, ShieldCheck, ShieldAlert, ShieldOff } from "lucide-svelte";
+  import AppIcon from "../ui/AppIcon.svelte";
   import { targets, isL4, policy, balanceLabel, count, levelClass, health, manyErrors } from "./util";
 
   // href: a link to the route's page, where the diagram isn't on it
@@ -147,7 +148,7 @@
                     <p class="truncate font-medium" title={[s.label, s.sub].filter(Boolean).join(" ")}>{s.label}{#if s.sub}<span class="ml-1.5 font-mono font-normal text-[12px] text-muted-foreground">{s.sub}</span>{/if}</p>
                     <p class="flex items-center gap-1.5 min-w-0 text-[12px]">
                       <span class="truncate {levelClass[s.level]}" title={s.status}>{s.status}</span>
-                      {#if app && s.icon !== "lost"}<span class="flex items-center gap-1 min-w-0 text-muted-foreground" title="Runs {app}" data-testid="spot-app"><span aria-hidden="true">·</span><AppIcon class="size-3 shrink-0 text-brass/70" aria-hidden="true" /><span class="truncate">{route.app}</span></span>{/if}
+                      {#if app && s.icon !== "lost"}<span class="flex items-center gap-1 min-w-0 text-muted-foreground" title="Runs {app}" data-testid="spot-app"><span aria-hidden="true">·</span><AppIcon {app} class="size-3 text-brass" /><span class="truncate">{route.app}</span></span>{/if}
                     </p>
                   </div>
                   {#if total && s.share !== null}<span class="shrink-0 tabular-nums {s.takes ? 'font-semibold' : 'text-muted-foreground'}">{percent(s.share)}</span>{/if}

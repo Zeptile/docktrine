@@ -3,6 +3,7 @@
   import { can, canEverywhere } from "$lib/session";
   import StatusBadge from "./ui/StatusBadge.svelte";
   import { Search, CircleUser, BookOpen, Rocket, FileText, CornerDownLeft, Laptop } from "lucide-svelte";
+  import AppIcon from "./ui/AppIcon.svelte";
   import { GUIDES } from "$lib/docs";
   import { navFor, GROUPS, type Holds, type NavItem } from "$lib/nav";
 
@@ -166,6 +167,7 @@
           >
             {#if item.env}
               <span class="w-4 grid place-items-center shrink-0"><StatusBadge status={item.env.latest_deployment?.status ?? "none"} label={false} /></span>
+              <AppIcon app="{item.env.environment.app}/{item.env.environment.name}" class="ic size-4" />
               <span class="text-[15px] font-medium truncate">{item.label}</span>
             {:else}
               {#if Icon}<Icon class="ic w-4 h-4 shrink-0" />{:else}<span class="w-4"></span>{/if}

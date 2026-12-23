@@ -10,6 +10,7 @@
   import Loading from "./ui/Loading.svelte";
   import Readouts from "./ui/Readouts.svelte";
   import { Play, Square, RotateCcw, RefreshCw, Search, SquareTerminal } from "lucide-svelte";
+  import AppIcon from "./ui/AppIcon.svelte";
 
   type State = "all" | "running" | "unhealthy" | "crashed" | "stopped" | "docktrine";
   type Grouping = "owner" | "server" | "none";
@@ -304,7 +305,7 @@
               <tr class="hover:bg-plate/50 [&>td]:border-b [&>td]:border-border/70 [&:last-child>td]:border-0 [&>td]:py-1.5">
                 <td class="pl-2 pr-3"><span class="light {lights[st]} block" title={c.status}></span></td>
                 <td class="pr-4 max-w-[11rem] sm:max-w-[18rem]">
-                  <div class="font-medium truncate" title={name(c)}>{name(c)}</div>
+                  <div class="flex items-center gap-2 font-medium" title={name(c)}><AppIcon image={c.image} service={service ?? app ?? name(c)} class="size-4 text-brass" /><span class="truncate">{name(c)}</span></div>
                   <div class="text-[12px] text-muted-foreground truncate">
                     {#if env}
                       <a href="#/apps/{encodeURIComponent(app ?? '')}/{encodeURIComponent(env)}" class="engraved text-[13px] text-brass hover:underline"

@@ -1,299 +1,153 @@
 <script lang="ts">
+  // The Network page: #/network (the gateway and every node; one opens in a
+  // drawer at #/network/nodes/<node>), #/network/links[/<app>/<environment>] (which
+  // apps may open which private services) and #/network/devices (everyone's, for
+  // network.manage). Keys never reach the browser; rotating one is a button.
   import { onMount } from "svelte";
-  import { api, ApiError, type NetworkView, type NetworkMember } from "$lib/api";
-  import { bytes, timeAgo } from "$lib/format";
-  import { confirmAction } from "$lib/confirm";
-  import { toast } from "$lib/toast";
+  import { api, ApiError, type LinksView, type NetworkDevice, type NetworkView, type Server } from "$lib/api";
   import { canEverywhere } from "$lib/session";
-  import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
-  import NetworkLinks from "./links/NetworkLinks.svelte";
-  import Isolation from "./links/Isolation.svelte";
+  import Readout from "./ui/Readout.svelte";
   import Devices from "./devices/Devices.svelte";
-  import { KeyRound, LogOut, RefreshCw } from "lucide-svelte";
+  import DeviceExpiry from "./devices/DeviceExpiry.svelte";
+  import NetworkLinks from "./links/NetworkLinks.svelte";
+  import { awaitsApproval } from "./links/util";
+  import GatewayPanel from "./network/GatewayPanel.svelte";
+  import NodeDrawer from "./network/NodeDrawer.svelte";
+  import NodeTable from "./network/NodeTable.svelte";
+  import { nodeRows, type Tab } from "./network/util";
 
-  // The WireGuard network: the gateway as hub, Docktrine, and the nodes.
-  // Keys never reach the browser; rotating one is a button.
+  let { tab, item }: { tab?: string; item?: string } = $props();
+
   let view = $state<NetworkView | null>(null);
-  let error = $state<string | null>(null);
-  let loading = $state(false);
-  // What's running, by node name
-  let busy = $state<Record<string, string>>({});
+  let servers = $state<Server[] | null>(null);
+  let links = $state<LinksView | null>(null);
+  let devices = $state<NetworkDevice[] | null>(null);
+  // What couldn't load, by part: the rest still shows
+  let errors = $state<{ view?: string; servers?: string; links?: string }>({});
+
   let manage = $derived($canEverywhere("network.manage"));
+  let on = $derived(!!view?.enabled && !!view.network);
+  let active = $derived<Tab>(tab === "links" ? "links" : tab === "devices" && manage && on ? "devices" : "");
+  let tabs = $derived<{ id: Tab; label: string }[]>([
+    { id: "", label: "Nodes" },
+    { id: "links", label: "Links" },
+    ...(manage && on ? [{ id: "devices" as const, label: "Devices" }] : []),
+  ]);
+
+  let rows = $derived(nodeRows(on ? view!.members : [], servers ?? []));
+  let open = $derived(tab === "nodes" && item ? rows.find((r) => r.name === item) : undefined);
+  let members = $derived(rows.flatMap((r) => r.member ?? []));
+  let up = $derived(members.filter((m) => m.status === "up").length);
+  let isolated = $derived((servers ?? []).filter((s) => s.isolated).length);
+  let toApprove = $derived((links?.links ?? []).filter(awaitsApproval).length);
+  let online = $derived((devices ?? []).filter((d) => d.status === "up").length);
+
+  async function part<T>(key: keyof typeof errors, what: string, get: () => Promise<T>, set: (v: T) => void) {
+    try {
+      set(await get());
+      delete errors[key];
+    } catch (e) {
+      errors[key] = `Couldn't load ${what}${e instanceof ApiError ? `: ${e.message}` : ""}`;
+    }
+  }
+  const loadNodes = async () => {
+    await Promise.all([
+      part("view", "the network", api.network.get, (v) => (view = v)),
+      part("servers", "the nodes", api.servers.list, (v) => (servers = v)),
+    ]);
+  };
+  const loadLinks = () => part("links", "the links", () => api.links.list(), (v) => (links = v));
+
+  function load() {
+    loadNodes();
+    loadLinks();
+    // On its own tab, the list loads itself and says so. Without it the
+    // summary only lacks a number
+    if (manage && active !== "devices") api.network.devices(true).then((d) => (devices = d)).catch(() => {});
+  }
 
   onMount(() => {
     load();
     // Handshakes and traffic move; so does a rotation that's under way
-    const t = setInterval(() => load(true), 15000);
+    const t = setInterval(() => !document.hidden && load(), 15_000);
     return () => clearInterval(t);
   });
 
-  async function load(quiet = false) {
-    if (!quiet) loading = true;
-    try {
-      view = await api.network.get();
-      error = null;
-    } catch (e) {
-      error = e instanceof ApiError ? e.message : "Couldn't load the network";
-    } finally {
-      loading = false;
-    }
-  }
-
-  function name(m: NetworkMember) {
-    return m.server || (m.kind === "gateway" ? "Gateway" : "Docktrine");
-  }
-
-  function light(m: NetworkMember) {
-    switch (m.status) {
-      case "up":
-        return "light-live";
-      case "down":
-        return "light-failed";
-      case "asleep":
-        return "light-off";
-      default:
-        return "light-deploying";
-    }
-  }
-
-  function statusTone(m: NetworkMember) {
-    return m.status === "up" ? "text-success" : m.status === "down" ? "text-destructive" : m.status === "asleep" ? "text-muted-foreground" : "text-warning";
-  }
-
-  async function rotate(m: NetworkMember) {
-    const node = m.server!;
-    const ok = await confirmAction({
-      title: `Give ${node} a new key?`,
-      message:
-        m.status === "up"
-          ? `${node} makes a new key and switches to it, and the gateway swaps its peer. Its address and routes stay. With no handshake on the new key within two minutes, both go back to the old one.`
-          : `${node} is ${m.status}, so its agent can't be reached now. The rotation waits, and runs after its next handshake.`,
-      confirmLabel: "Rotate key",
-    });
-    if (!ok) return;
-    busy[node] = "rotating";
-    try {
-      const after = await api.network.rotate(node);
-      toast(after.rotation === "pending" ? `${node}'s key rotates after its next handshake` : `${node} has a new key`);
-    } catch (e) {
-      toast(e instanceof ApiError ? e.message : "The rotation failed", "error");
-    } finally {
-      delete busy[node];
-      load(true);
-    }
-  }
-
-  async function setIntermittent(m: NetworkMember, on: boolean) {
-    const node = m.server!;
-    busy[node] = "saving";
-    try {
-      await api.network.set(node, on);
-      toast(on ? `${node} is intermittent: asleep, not down, while it's away` : `${node} isn't intermittent any more`);
-    } catch (e) {
-      toast(e instanceof ApiError ? e.message : "Couldn't save", "error");
-    } finally {
-      delete busy[node];
-      load(true);
-    }
-  }
-
-  async function leave(m: NetworkMember) {
-    const node = m.server!;
-    const ok = await confirmAction({
-      title: `Move ${node} off the network?`,
-      message: `Docktrine checks SSH at ${node}'s old address, puts its ingress and routes back, then removes its peer from the gateway and docktrine-wg from the node.`,
-      confirmLabel: "Leave the network",
-      danger: true,
-    });
-    if (!ok) return;
-    busy[node] = "leaving";
-    try {
-      await api.network.leave(node);
-      toast(`${node} left the network`);
-    } catch (e) {
-      toast(e instanceof ApiError ? e.message : "Couldn't leave", "error");
-    } finally {
-      delete busy[node];
-      load(true);
-    }
+  function closeNode() {
+    // Going elsewhere closes the drawer too: stay there
+    if (tab === "nodes") location.hash = "#/network";
   }
 </script>
 
-<div class="flex flex-wrap items-end justify-between gap-4 mb-6">
-  <div>
-    <h1 class="engraved text-[2rem] leading-none">Network</h1>
-    <p class="text-muted-foreground mt-2 max-w-2xl">
-      Docktrine's private WireGuard network. Nodes dial out to the gateway, so they need no open port, and can change IP or sit behind NAT.
-    </p>
-  </div>
-  <Button variant="outline" size="sm" onclick={() => load()} aria-label="Refresh"><RefreshCw /> Refresh</Button>
-</div>
+<header class="mb-6">
+  <h1 class="page-title">Network</h1>
+  <p class="text-muted-foreground mt-1.5 max-w-3xl">
+    A private WireGuard network for your nodes, the services apps share, and your own devices. Nodes dial out to the gateway, so they need no open port.
+    <a href="#/docs/network" class="text-link hover:underline whitespace-nowrap">How it works</a>
+  </p>
+</header>
 
-{#if error}<div class="mb-4"><Alert kind="error">{error}</Alert></div>{/if}
+{#if errors.view}<Alert class="mb-6">{errors.view}</Alert>{/if}
 
-{#if !view && loading}
-  <Loading label="Loading the network" />
-{:else if view && !view.enabled}
-  <section class="riveted px-6 sm:px-8 py-6" data-testid="network-off">
-    <p class="font-medium">The network is off.</p>
-    <p class="text-sm text-muted-foreground mt-1">
-      Turn it on with <code class="font-mono text-[13px]">docktrine network enable --endpoint wg.example.com</code>, a public name for the gateway.
-      Nothing changes for your nodes until they join it.
-    </p>
-  </section>
-{:else if view && view.network}
-  {@const n = view.network}
-  {@const hub = view.hub}
-  <section class="riveted px-6 sm:px-8 py-5" data-testid="network-summary">
-    <dl class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-x-6 gap-y-4 text-sm">
-      <div>
-        <dt class="text-[13px] text-muted-foreground">Range</dt>
-        <dd class="font-mono text-[13px] mt-0.5">{n.cidr}</dd>
-      </div>
-      <div class="min-w-0">
-        <dt class="text-[13px] text-muted-foreground">Gateway endpoint</dt>
-        <dd class="font-mono text-[13px] mt-0.5 truncate">{n.endpoint}:{n.listen_port}/udp</dd>
-      </div>
-      <div>
-        <dt class="text-[13px] text-muted-foreground">Gateway's agent</dt>
-        <dd class="mt-0.5" data-testid="hub-state">
-          {#if hub}
-            <span class={hub.state === "running" && !hub.error ? "text-success" : "text-destructive"}>{hub.state}</span>{#if hub.mode}, {hub.mode}{/if}{#if hub.state === "running"}, {hub.in_sync ? "config applied" : "config not applied yet"}{/if}
-          {/if}
-        </dd>
-      </div>
-      <div>
-        <dt class="text-[13px] text-muted-foreground">MTU / keepalive</dt>
-        <dd class="mt-0.5 tabular-nums">{n.mtu} / {n.keepalive} s</dd>
-      </div>
-    </dl>
-    {#if hub?.error}<div class="mt-4"><Alert kind="error">{hub.error}</Alert></div>{/if}
-    {#each hub?.warnings ?? [] as w}<p class="mt-2 text-sm text-warning">{w}</p>{/each}
-    {#if view.firewall?.length}
-      <p class="mt-4 text-[13px] text-muted-foreground">
-        The gateway's firewall must let {n.listen_port}/udp in: <code class="font-mono">{view.firewall[0]}</code>
+{#if !view}
+  {#if !errors.view}<Loading label="Loading the network" />{/if}
+{:else}
+  {#if on}
+    <!-- Each one opens what it counts -->
+    <div class="riveted px-3 sm:px-4 py-2 grid grid-cols-2 {manage ? 'sm:grid-cols-4' : 'sm:grid-cols-3'} sm:divide-x mb-6" data-testid="network-summary">
+      <Readout id="up" label="Nodes up" value={up} of="of {members.length}" href="#/network" tone={members.some((m) => m.status === "down") ? "text-destructive" : members.some((m) => m.status === "stale") ? "text-warning" : ""} />
+      <Readout id="isolated" label="Nodes isolated" value={servers ? isolated : "—"} of={servers ? `of ${servers.length}` : ""} href="#/network" />
+      <Readout id="to-approve" label="Links to approve" value={links ? toApprove : "—"} href="#/network/links" tone={toApprove ? "text-warning" : ""} />
+      {#if manage}<Readout id="online" label="Devices online" value={devices ? online : "—"} of={devices ? `of ${devices.length}` : ""} href="#/network/devices" />{/if}
+    </div>
+  {:else}
+    <section class="riveted px-6 sm:px-8 py-6 mb-6" data-testid="network-off">
+      <p class="font-medium">The network is off.</p>
+      <p class="text-sm text-muted-foreground mt-1">
+        Turn it on with <code class="font-mono text-[13px]">docktrine network enable --endpoint wg.example.com</code>, a public name for the gateway.
+        Nothing changes for your nodes until they join it.
       </p>
-    {/if}
-  </section>
-
-  <section class="mt-8" aria-labelledby="members">
-    <div class="flex items-baseline justify-between gap-4 mb-3">
-      <h2 id="members" class="section-title">Members</h2>
-      <span class="text-[13px] text-muted-foreground">{view.members.length} on the network</span>
-    </div>
-    <!-- Phones: a card each -->
-    <ul class="md:hidden riveted px-4 py-1" data-testid="member-cards">
-      {#each view.members as m (m.id)}
-        <li class="border-b last:border-0 py-3.5" data-member={name(m)}>
-          <div class="flex items-start justify-between gap-3">
-            <span class="min-w-0">
-              <span class="font-medium">{name(m)}</span>
-              {#if m.kind !== "node"}<span class="text-[13px] text-muted-foreground"> · {m.kind === "gateway" ? "the hub" : "this Docktrine"}</span>{/if}
-            </span>
-            <span class="text-sm text-right shrink-0">{@render memberStatus(m)}</span>
-          </div>
-          <p class="mt-1 text-[13px] text-muted-foreground">
-            <span class="font-mono">{m.address}</span>
-            {#if m.kind !== "gateway"}
-              · <span class="whitespace-nowrap">{m.last_handshake_at ? `handshake ${timeAgo(m.last_handshake_at)}` : "no handshake yet"}</span>
-              · <span class="whitespace-nowrap">{bytes(m.rx_bytes)} / {bytes(m.tx_bytes)}</span>
-            {/if}
-            {#if m.endpoint}<span class="block font-mono">{m.endpoint}</span>{/if}
-          </p>
-          {#if manage}<div class="mt-2">{@render memberActions(m, "")}</div>{/if}
-        </li>
-      {/each}
-    </ul>
-    <div class="hidden md:block riveted relative overflow-x-auto">
-      <table class="w-full text-sm" data-testid="members">
-        <thead>
-          <tr class="text-left text-[12px] uppercase tracking-[0.1em] text-muted-foreground">
-            <th class="px-4 py-2.5 font-medium">Member</th>
-            <th class="px-4 py-2.5 font-medium">Address</th>
-            <th class="px-4 py-2.5 font-medium">Status</th>
-            <th class="px-4 py-2.5 font-medium">Last handshake</th>
-            <th class="px-4 py-2.5 font-medium">Endpoint</th>
-            <th class="px-4 py-2.5 font-medium text-right">Received / sent</th>
-            {#if manage}<th class="px-4 py-2.5 font-medium"><span class="sr-only">Actions</span></th>{/if}
-          </tr>
-        </thead>
-        <tbody>
-          {#each view.members as m (m.id)}
-            <tr class="border-t align-top" data-member={name(m)}>
-              <td class="px-4 py-3">
-                <span class="font-medium">{name(m)}</span>
-                {#if m.kind !== "node"}<span class="block text-[12px] text-muted-foreground">{m.kind === "gateway" ? "the hub" : "this Docktrine"}</span>{/if}
-              </td>
-              <td class="px-4 py-3 font-mono text-[13px]">{m.address}</td>
-              <td class="px-4 py-3" data-testid="status">
-                {@render memberStatus(m)}
-              </td>
-              <td class="px-4 py-3 whitespace-nowrap">
-                {#if m.kind === "gateway"}<span class="text-muted-foreground">—</span>
-                {:else if m.last_handshake_at}<span title={new Date(m.last_handshake_at).toLocaleString()}>{timeAgo(m.last_handshake_at)}</span>
-                {:else}<span class="text-muted-foreground">never</span>{/if}
-              </td>
-              <td class="px-4 py-3 font-mono text-[13px]">{m.endpoint || "—"}</td>
-              <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">
-                {#if m.kind === "gateway"}—{:else}{bytes(m.rx_bytes)} / {bytes(m.tx_bytes)}{/if}
-              </td>
-              {#if manage}
-                <td class="px-4 py-3">
-                  {@render memberActions(m, "justify-end")}
-                </td>
-              {/if}
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <p class="mt-3 text-[13px] text-muted-foreground">
-      Up: a handshake in the last 3 minutes; stale after that, down (an alert) after 10. Intermittent nodes are asleep instead, with no alert.
-      Move a node over from <a href="#/nodes" class="text-link hover:underline">Nodes</a>.
-    </p>
-  </section>
-{/if}
-
-{#if manage && view?.network}
-  <section class="mt-8" aria-labelledby="devices">
-    <div class="flex items-baseline justify-between gap-4 mb-3">
-      <h2 id="devices" class="section-title">Devices</h2>
-      <a href="#/devices" class="text-[13px] text-link hover:underline">Add your own</a>
-    </div>
-    <p class="text-sm text-muted-foreground mb-3 max-w-2xl">Everyone's laptops and phones. Each reaches the private services its owner may connect to.</p>
-    <Devices everyone expiryDays={view.network.device_expiry_days} onExpiryChanged={() => load(true)} />
-  </section>
-{/if}
-
-<NetworkLinks />
-<Isolation />
-
-{#snippet memberStatus(m: NetworkMember)}
-  <span class="inline-flex items-center gap-2">
-    <span class="light {light(m)}"></span>
-    <span class={statusTone(m)}>{m.status}</span>
-  </span>
-  {#if m.intermittent}<span class="block text-[12px] text-muted-foreground">intermittent</span>{/if}
-  {#if m.rotation}<span class="block text-[12px] text-warning" data-testid="rotation">key rotation {m.rotation}</span>{/if}
-  {#if m.rotation_error}<span class="block text-[12px] text-destructive max-w-xs" data-testid="rotation-error">Last rotation failed: {m.rotation_error}</span>{/if}
-{/snippet}
-
-{#snippet memberActions(m: NetworkMember, align: string)}
-  {#if m.kind === "node" && m.server}
-    {@const b = busy[m.server]}
-    <div class="flex flex-wrap {align} items-center gap-1.5">
-      <label class="inline-flex items-center gap-1.5 text-[13px] mr-1" title="Asleep, not down, while it's away; no alerts">
-        <input type="checkbox" checked={m.intermittent} disabled={!!b} onchange={(e) => setIntermittent(m, e.currentTarget.checked)} />
-        Intermittent
-      </label>
-      <Button size="sm" variant="outline" disabled={!!b || m.rotation === "switching"} onclick={() => rotate(m)}>
-        <KeyRound /> {b === "rotating" ? "Rotating…" : "Rotate key"}
-      </Button>
-      <Button size="sm" variant="ghost" disabled={!!b} onclick={() => leave(m)} title="Move back to its old address">
-        <LogOut /> {b === "leaving" ? "Leaving…" : "Leave"}
-      </Button>
-    </div>
+    </section>
   {/if}
-{/snippet}
+
+  <nav class="border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Network">
+    {#each tabs as t (t.id)}
+      {@const n = t.id === "links" ? links?.links.length : t.id === "devices" ? devices?.length : rows.length}
+      <a
+        href={t.id ? `#/network/${t.id}` : "#/network"}
+        aria-current={active === t.id ? "page" : undefined}
+        class="relative shrink-0 whitespace-nowrap py-2.5 text-sm font-medium {active === t.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}"
+      >
+        {t.label}
+        {#if n}<span class="ml-1 text-[12px] tabular-nums text-muted-foreground">{n}</span>{/if}
+        {#if active === t.id}<span class="absolute inset-x-0 bottom-0 h-[3px] bg-brass"></span>{/if}
+      </a>
+    {/each}
+  </nav>
+
+  {#if active === "links"}
+    {#if errors.links}<Alert class="mb-4">{errors.links}</Alert>{/if}
+    {#if links}<NetworkLinks view={links} app={item} onchange={loadLinks} />{:else if !errors.links}<Loading label="Loading the links" />{/if}
+  {:else if active === "devices" && view.network}
+    <p class="text-sm text-muted-foreground mb-4 max-w-3xl">
+      Everyone's laptops and phones. Each reaches the private services its owner may connect to. Add your own under <a href="#/devices" class="text-link hover:underline">My devices</a>.
+    </p>
+    <Devices everyone onload={(d) => (devices = d)} />
+    <div class="mt-6"><DeviceExpiry days={view.network.device_expiry_days} onchange={loadNodes} /></div>
+  {:else}
+    {#if on}<div class="mb-6"><GatewayPanel {view} /></div>{/if}
+    {#if errors.servers}<Alert class="mb-4">{errors.servers}</Alert>{/if}
+    {#if rows.length}
+      <NodeTable {rows} {on} />
+      <p class="mt-3 text-[13px] text-muted-foreground">Add a node, or move one onto the network, from <a href="#/nodes" class="text-link hover:underline">Nodes</a>.</p>
+    {:else if servers}
+      <p class="text-sm text-muted-foreground" data-testid="no-nodes">No nodes yet. <a href="#/nodes" class="text-link hover:underline">Add one</a></p>
+    {:else if !errors.servers}
+      <Loading label="Loading the nodes" />
+    {/if}
+  {/if}
+
+  <NodeDrawer node={open} {on} onclose={closeNode} onchange={loadNodes} />
+{/if}

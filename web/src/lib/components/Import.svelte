@@ -16,19 +16,18 @@
     ArrowLeft,
     CircleCheck,
     CircleX,
-    Container,
     Database,
     FolderOpen,
     Globe,
     Info,
     KeyRound,
-    Layers,
     LoaderCircle,
     Import as ImportIcon,
     PlugZap,
     ShieldCheck,
     TriangleAlert,
   } from "lucide-svelte";
+  import AppIcon from "./ui/AppIcon.svelte";
 
   type Step = "connect" | "review" | "apply";
 
@@ -282,7 +281,7 @@
             <div class="flex flex-wrap items-start gap-3">
               <label class="flex items-center gap-2.5 min-w-0">
                 <input type="checkbox" bind:checked={c.include} class="w-4 h-4 accent-[rgb(var(--brass))]" aria-label="Import {item.name}" />
-                {#if item.kind === "stack"}<Layers class="w-4 h-4 text-brass shrink-0" />{:else}<Container class="w-4 h-4 text-brass shrink-0" />{/if}
+                <AppIcon app={item.name} image={(item.containers ?? []).map((x) => x.image).join(",")} class="size-4 text-brass" />
                 <span id="item-{item.key}" class="font-semibold break-all">{item.name}</span>
               </label>
               <span class="text-[13px] text-muted-foreground mt-px">{item.kind} on {item.server}{#if item.kind === "stack"}, compose project <span class="font-mono">{item.project}</span>{/if}</span>
@@ -345,7 +344,7 @@
                   <p class="label">Containers</p>
                   <ul class="space-y-1">
                     {#each item.containers ?? [] as ct}
-                      <li><span class="font-mono">{ct.name}</span> <span class="text-muted-foreground">{ct.image}, {ct.state}</span></li>
+                      <li><AppIcon image={ct.image} service={ct.name} class="inline size-3.5 -mt-0.5 mr-1.5 text-muted-foreground" /><span class="font-mono">{ct.name}</span> <span class="text-muted-foreground">{ct.image}, {ct.state}</span></li>
                     {/each}
                   </ul>
                 </div>

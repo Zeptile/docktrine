@@ -3,6 +3,7 @@
   // severity. With showEnv, each row names its environment.
   import type { Finding } from "$lib/api";
   import { sevClass, epss } from "./util";
+  import AppIcon from "../ui/AppIcon.svelte";
 
   let { findings, showEnv = false }: { findings: (Finding & { app?: string; env?: string })[]; showEnv?: boolean } = $props();
 </script>
@@ -29,7 +30,7 @@
             {#if f.accepted}<span class="block text-[12px] text-warning" title="Accepted by {f.accepted.accepted_by}: {f.accepted.reason}" data-testid="finding-accepted">Risk accepted until {new Date(f.accepted.expires_at).toLocaleDateString()}</span>{/if}
           </td>
           {#if showEnv}
-            <td class="px-3 py-2 whitespace-nowrap"><a class="text-link hover:underline" href="#/apps/{encodeURIComponent(f.app ?? '')}/{encodeURIComponent(f.env ?? '')}/vulnerabilities">{f.app}/{f.env}</a></td>
+            <td class="px-3 py-2 whitespace-nowrap"><a class="text-link hover:underline" href="#/apps/{encodeURIComponent(f.app ?? '')}/{encodeURIComponent(f.env ?? '')}/vulnerabilities"><AppIcon app="{f.app}/{f.env}" class="inline size-4 -mt-0.5 mr-1.5 text-brass" />{f.app}/{f.env}</a></td>
           {/if}
           <td class="px-3 py-2 max-w-56 break-all">
             <span class="font-mono">{f.pkg_name}</span> <span class="text-muted-foreground font-mono">{f.installed_version}</span>

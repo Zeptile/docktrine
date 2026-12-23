@@ -9,12 +9,14 @@
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
-  import { Pencil, ChevronRight, FileCode } from "lucide-svelte";
+  import Readout from "./ui/Readout.svelte";
+  import { Pencil, FileCode } from "lucide-svelte";
   import EventLog from "./firewall/EventLog.svelte";
   import FirewallForm from "./firewall/FirewallForm.svelte";
   import ModeBadge from "./firewall/ModeBadge.svelte";
   import LocalPatches from "./firewall/LocalPatches.svelte";
   import PatchSet from "./firewall/PatchSet.svelte";
+  import AppIcon from "./ui/AppIcon.svelte";
   import FindingsOverview from "./findings/Overview.svelte";
   import { effective, followsDefault, inspectable, settable, readQuery, writeQuery, bytes, type PageFilter } from "./firewall/util";
   import { sourceLabel, count } from "./routes/util";
@@ -113,10 +115,10 @@
   {#if settings}
     <!-- Today at a glance; each one opens what it counts -->
     <div class="riveted px-3 sm:px-4 py-2 grid grid-cols-2 sm:grid-cols-4 sm:divide-x mb-6" data-testid="firewall-summary">
-      {@render readout("Blocked · 24h", total.blocked, events({ action: "blocked" }), total.blocked ? "text-destructive" : "", "blocked")}
-      {@render readout("Would block · 24h", would, events({ action: "would_block" }), would ? "text-warning" : "", "would-block")}
-      {@render readout("Routes blocking", modes.filter((m) => m === "block").length, "", "", "blocking", `of ${http.length}`)}
-      {@render readout("Routes not inspected", modes.filter((m) => m === "off").length, "", "", "off", `of ${http.length}`)}
+      <Readout id="blocked" label="Blocked · 24h" value={count(total.blocked)} href={events({ action: "blocked" })} tone={total.blocked ? "text-destructive" : ""} />
+      <Readout id="would-block" label="Would block · 24h" value={count(would)} href={events({ action: "would_block" })} tone={would ? "text-warning" : ""} />
+      <Readout id="blocking" label="Routes blocking" value={count(modes.filter((m) => m === "block").length)} of="of {http.length}" />
+      <Readout id="off" label="Routes not inspected" value={count(modes.filter((m) => m === "off").length)} of="of {http.length}" />
     </div>
   {/if}
 
@@ -187,7 +189,7 @@
                   {@const w = wouldBlock.get(String(r.id)) ?? 0}
                   <tr class="border-b last:border-0 hover:bg-muted/40" data-testid="firewall-route" data-route={r.name}>
                     <td class="px-4 py-2.5">
-                      <a href="#/routes/{r.id}" class="font-medium hover:text-link hover:underline">{r.name}</a>
+                      <a href="#/routes/{r.id}" class="font-medium hover:text-link hover:underline"><AppIcon app={r.app ? `${r.app}/${r.env}` : r.name} class="inline size-4 -mt-0.5 mr-1.5 text-brass" />{r.name}</a>
                       <span class="block text-[12px] text-muted-foreground">{r.app ? `${r.app}/${r.env}` : sourceLabel[r.source] ?? r.source}</span>
                     </td>
                     <td class="px-3 py-2.5 whitespace-nowrap">
@@ -240,12 +242,3 @@
 {#if settings && routes}
   <FirewallForm open={!!editing} route={editing?.route} {settings} {routes} onclose={() => (editing = null)} onsaved={() => { editing = null; load(); }} />
 {/if}
-
-{#snippet readout(label: string, n: number, href: string, tone: string, id: string, of = "")}
-  <svelte:element this={href ? "a" : "div"} href={href || undefined} class="group relative min-w-0 px-3 sm:px-5 pt-2.5 pb-3 {href ? 'hover:bg-muted/40' : ''} rounded-md" data-testid="readout-{id}">
-    <span class="flex items-center gap-1 text-[11px] uppercase tracking-[0.12em] font-medium text-muted-foreground group-hover:text-foreground whitespace-nowrap">
-      <span class="truncate">{label}</span>{#if href}<ChevronRight class="size-3 opacity-0 group-hover:opacity-100 transition-opacity" />{/if}
-    </span>
-    <span class="block font-slab font-bold text-[1.6rem] leading-tight tabular-nums {tone}">{count(n)}{#if of}<span class="text-sm font-sans font-normal text-muted-foreground ml-1.5">{of}</span>{/if}</span>
-  </svelte:element>
-{/snippet}

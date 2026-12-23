@@ -44,6 +44,7 @@
   import HostnamesInput from "./launch/HostnamesInput.svelte";
   import Preflight from "./launch/Preflight.svelte";
   import { Box, GitBranch, FileCode, X, LoaderCircle, CircleCheck, Rocket, HardDrive, MemoryStick, ExternalLink, Info, Plug } from "lucide-svelte";
+  import AppIcon from "./ui/AppIcon.svelte";
 
   interface Props {
     // Both set: configure this existing environment instead of launching
@@ -794,7 +795,7 @@
                       {preset?.id === p.id ? 'border-brass bg-brass/[0.08]' : 'border-border bg-plate/40 hover:border-brass/50'}"
                   >
                     <span class="flex flex-wrap items-baseline justify-between gap-x-2">
-                      <span class="font-semibold">{p.name}</span>
+                      <span class="flex items-center gap-2 font-semibold"><AppIcon app={p.id} image={p.image ?? ""} class="size-4 text-brass" />{p.name}</span>
                       <span class="font-mono text-[12px] text-muted-foreground shrink-0">{p.version}</span>
                     </span>
                     <span class="hidden sm:block text-[13px] text-muted-foreground mt-1 flex-1">{p.description}</span>

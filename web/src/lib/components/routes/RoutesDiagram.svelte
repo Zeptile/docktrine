@@ -6,6 +6,7 @@
   import { groups, layoutAll, pick, speed, thickness, volume, NARROW_ALL, type Box, type Level } from "./diagram";
   import FlowLines, { type Line } from "./FlowLines.svelte";
   import { DoorOpen, Server, ChevronDown, Layers, CircleCheck, CircleX, CircleAlert, CircleDashed } from "lucide-svelte";
+  import AppIcon from "../ui/AppIcon.svelte";
   import { health, isL4, count, levelClass } from "./util";
 
   type Row = { r: LBRoute; st?: RouteState; problems: string[] };
@@ -165,7 +166,7 @@
                 {@const I = icons[x.level]}
                 <a href="#/routes/{x.id}" class="{card} items-center gap-2.5 hover:border-brass focus-visible:border-brass" class:opacity-30={!bright.has(b.key)} style={at(l.routes[i])} aria-label={say(x)} title={say(x)} data-testid="diagram-route" data-id={x.id} {...hover(b.key)}>
                   <I class="size-4 shrink-0 {levelClass[x.level]}" aria-hidden="true" />
-                  <span class="min-w-0 grow"><span class="block truncate font-medium">{x.name}</span><span class="block truncate text-[12px] {x.problem ? levelClass[x.level] : 'text-muted-foreground'}">{x.text}</span></span>
+                  <span class="min-w-0 grow"><span class="flex items-center gap-1.5 font-medium"><AppIcon app={x.r.app ? `${x.r.app}/${x.r.env}` : x.r.name} class="size-3.5 text-brass" /><span class="truncate">{x.name}</span></span><span class="block truncate text-[12px] {x.problem ? levelClass[x.level] : 'text-muted-foreground'}">{x.text}</span></span>
                   <span class="shrink-0 text-[12px] tabular-nums text-muted-foreground">{amount(x)}</span>
                 </a>
               {/if}

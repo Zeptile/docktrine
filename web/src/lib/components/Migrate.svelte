@@ -8,6 +8,7 @@
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
   import { LoaderCircle, ArrowRight, ArrowLeft, Download } from "lucide-svelte";
+  import AppIcon from "./ui/AppIcon.svelte";
 
   let settings = $state<LBSettings | null>(null);
   let preview = $state<NPMImportPlan | null>(null);
@@ -208,7 +209,7 @@
                     <td class="px-3 py-2.5 font-mono text-[13px]">{i === 0 ? h.forward : ""}</td>
                     <td class="px-3 py-2.5 text-[13px]">
                       {#if i === 0}
-                        {#if h.status === "app"}app <a class="text-link hover:underline" href="#/apps/{encodeURIComponent(h.app ?? '')}/{encodeURIComponent(h.env ?? '')}">{h.app}/{h.env}</a>
+                        {#if h.status === "app"}app <a class="text-link hover:underline" href="#/apps/{encodeURIComponent(h.app ?? '')}/{encodeURIComponent(h.env ?? '')}"><AppIcon app="{h.app}/{h.env}" class="inline size-3.5 -mt-0.5 mr-1" />{h.app}/{h.env}</a>
                         {:else if h.status === "exists"}route {h.route}
                         {:else}{statusText[h.status]}{/if}
                         {#each h.flags ?? [] as f}<span class="block text-warning">{f}</span>{/each}

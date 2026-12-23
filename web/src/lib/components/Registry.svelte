@@ -17,6 +17,7 @@
   import TagTable from "./registry/TagTable.svelte";
   import { matchTags, sortTags } from "./registry/util";
   import { Sparkles, LoaderCircle, Search, Upload } from "lucide-svelte";
+  import AppIcon from "./ui/AppIcon.svelte";
 
   // The repository to show, as in #/registry/shop/worker
   let { repo: wanted }: { repo?: string } = $props();
@@ -203,7 +204,7 @@
                   {#if on}<span class="absolute inset-y-0 left-0 w-[3px] bg-brass"></span>{/if}
                   <span class="light {runningIn.has(r.name) ? 'light-live' : 'light-off'} !w-2 !h-2 mt-2" title={runningIn.has(r.name) ? "Running somewhere" : "Not running"}></span>
                   <span class="min-w-0 grow">
-                    <span class="engraved text-[16px] block truncate" title={r.name}>{r.name}</span>
+                    <span class="engraved text-[16px] block truncate" title={r.name}><AppIcon image={r.name} class="inline size-4 -mt-1 mr-1.5 text-brass" />{r.name}</span>
                     <span class="flex justify-between gap-2 text-[12.5px] text-muted-foreground tabular-nums">
                       <span class="truncate">{plural(r.tags, "tag", "tags")}{#if r.pushed_at}{` · ${timeAgo(r.pushed_at)}`}{/if}</span>
                       <span class="whitespace-nowrap">{bytes(r.size)}</span>

@@ -30,13 +30,14 @@
 
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import,
-  // #/containers, #/nodes, #/network, #/registry[/<repository>],
+  // #/containers, #/nodes, #/network[/links[/<app>/<env>]|/devices|/nodes/<node>], #/registry[/<repository>],
   // #/routes[/migrate|certificates|history|settings|<id>][?search and filters],
   // #/firewall[?filters], #/apps/<app>/<env>/logs?since=&until=,
   // #/access[/<tab>[/<item>]], #/account, #/devices, #/shell/<node>/<container>,
   // #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
-    | { page: "dashboard" | "apps" | "import" | "containers" | "nodes" | "network" | "devices" | "account" }
+    | { page: "dashboard" | "apps" | "import" | "containers" | "nodes" | "devices" | "account" }
+    | { page: "network"; tab?: string; item?: string }
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
     | { page: "registry"; repo?: string }
@@ -48,7 +49,7 @@
     | { page: "invite"; token: string }
     | { page: "docs"; doc: string; anchor?: string };
 
-  const simplePages = ["dashboard", "apps", "launch", "import", "containers", "nodes", "network", "devices", "account"] as const;
+  const simplePages = ["dashboard", "apps", "launch", "import", "containers", "nodes", "devices", "account"] as const;
 
   let route = $state<Route>(parse(location.hash));
   // Unknown until the first /me answers, so the sign-in page doesn't flash
@@ -123,6 +124,7 @@
     // #/users was the old address of the people list
     if (parts[0] === "users") return { page: "access", tab: "people", item: parts[1] || undefined };
     if (parts[0] === "access") return { page: "access", tab: parts[1] || undefined, item: parts.slice(2).join("/") || undefined };
+    if (parts[0] === "network") return { page: "network", tab: parts[1] || undefined, item: parts.slice(2).join("/") || undefined };
     if (parts[0] === "launch" && parts[1] === "image" && parts[2]) return { page: "launch", image: parts.slice(2).join("/") };
     if (parts[0] === "launch") return { page: "launch", preset: parts[1] || undefined };
     if (parts[0] === "registry") return { page: "registry", repo: parts.slice(1).join("/") || undefined };
@@ -222,7 +224,7 @@
     {:else if route.page === "nodes"}
       <ServerList />
     {:else if route.page === "network"}
-      <Network />
+      <Network tab={route.tab} item={route.item} />
     {:else if route.page === "registry"}
       <Registry repo={route.repo} />
     {:else if route.page === "routes"}

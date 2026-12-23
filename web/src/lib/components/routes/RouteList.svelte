@@ -9,6 +9,7 @@
   import TestURL from "./TestURL.svelte";
   import { Search, X, ChevronLeft, ChevronRight } from "lucide-svelte";
   import { sourceLabel, targets, to, policy, portState, portLabel, certSummary, health, manyErrors, errorRate, levelClass, count, isL4 } from "./util";
+  import AppIcon from "../ui/AppIcon.svelte";
 
   let { routes, status, certs, live, sparks, query }: {
     routes: LBRoute[];
@@ -180,6 +181,7 @@
             <div class="min-w-0">
               <div class="flex items-center gap-2 min-w-0">
                 <span title={h.title} class="shrink-0"><StatusBadge status={light[h.level]} label={false} /></span>
+                <AppIcon app={r.app ? `${r.app}/${r.env}` : r.name} class="size-4 text-brass" />
                 <a href="#/routes/{r.id}" class="font-semibold truncate after:absolute after:inset-0 focus-visible:outline-none" title={r.name}>{r.name}</a>
               </div>
               <div class="text-[12px] text-muted-foreground pl-5 md:truncate">
