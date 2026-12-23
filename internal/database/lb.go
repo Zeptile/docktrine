@@ -106,7 +106,9 @@ CREATE TABLE IF NOT EXISTS alerts (
 	message TEXT NOT NULL,
 	first_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
 	last_seen DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
-	resolved_at DATETIME
+	resolved_at DATETIME,
+	-- Happened once: resolved from the start
+	event BOOLEAN NOT NULL DEFAULT 0
 );
 CREATE UNIQUE INDEX IF NOT EXISTS alerts_open ON alerts (kind, subject) WHERE resolved_at IS NULL;
 `

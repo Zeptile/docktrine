@@ -116,18 +116,18 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 }
 
 // ListAlerts godoc
-// @Summary Open alerts, and recently resolved ones with resolved=true
+// @Summary Open alerts, and with resolved=true recently resolved ones and events
 // @Description The load balancer's alerts (certificates, the instance,
 // @Description pending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard
 // @Description network's (network-member, network-hub, network-dns) network.view; network-device
 // @Description (a device that expires within 7 days or has) its owner and network.manage. Replicas'
 // @Description (replica-down, replicas-short, replica-replace-failed)
 // @Description and image-cve (an image with a critical or exploited CVE that has a fix) are shown
-// @Description to whoever sees the environment. Any other kind is only shown
-// @Description to admins.
+// @Description to whoever sees the environment. Any other kind, such as alert-channel (a channel
+// @Description alerts don't reach), is only shown to admins. An event happened once and is never open.
 // @Tags alerts
 // @Produce json
-// @Param resolved query bool false "Include resolved alerts"
+// @Param resolved query bool false "Include resolved alerts and events"
 // @Success 200 {array} database.Alert
 // @Router /alerts [get]
 func (h *Handler) ListAlerts(c *fiber.Ctx) error {

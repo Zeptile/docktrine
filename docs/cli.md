@@ -208,7 +208,7 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `waf patch on\|off\|remove ID` | Switch a local patch on or off, or remove it: config changes. `--dry-run`. Needs `routes.manage`. |
 | `waf exclusions <route>` | The rules a route has turned off, everywhere or under a path prefix. |
 | `waf exclude <route> <rule>[:/path]` | Turn a rule off on a route, or only under a path prefix (a false positive, from its event); `--remove` turns it back on. `--dry-run`. Needs `routes.manage`. |
-| `alerts` | What's wrong right now (certificates near expiry or missing, the load balancer unreachable or refusing its config, routes waiting to load), most severe first; `--resolved` adds the ones resolved lately. |
+| `alerts` | What's wrong right now (certificates near expiry or missing, the load balancer unreachable or refusing its config, routes waiting to load), most severe first; `--resolved` adds the ones resolved lately, and events: things that happened once. |
 | `lb status\|history\|revert\|pause\|resume\|safe-mode` | Repair the load balancer from a root shell on the gateway, through its local socket, with no login. See [Routes](routes.md#when-the-load-balancer-locks-you-out). |
 | `network [status]` | The private WireGuard network: its CIDR and the gateway's endpoint, each member's address, status, last handshake, endpoint and traffic, and the gateway's agent (`docktrine-wg`). Needs `network.view`. |
 | `network enable --endpoint <name>` | Turn the network on, with the gateway as its hub: `--endpoint` is a public DNS name that points at the gateway; `--cidr` (default 10.88.0.0/16), `--port` (UDP, default 51820). Prints the ufw and firewalld commands that open the port. Needs `network.manage`. |

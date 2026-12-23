@@ -17,18 +17,18 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment. Any other kind is only shown\nto admins.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment. Any other kind, such as alert-channel (a channel\nalerts don't reach), is only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "alerts"
                 ],
-                "summary": "Open alerts, and recently resolved ones with resolved=true",
+                "summary": "Open alerts, and with resolved=true recently resolved ones and events",
                 "parameters": [
                     {
                         "type": "boolean",
-                        "description": "Include resolved alerts",
+                        "description": "Include resolved alerts and events",
                         "name": "resolved",
                         "in": "query"
                     }
@@ -5810,6 +5810,10 @@ const docTemplate = `{
         "database.Alert": {
             "type": "object",
             "properties": {
+                "event": {
+                    "description": "Something that happened once, such as a new admin: never open, and\nlisted with the resolved alerts",
+                    "type": "boolean"
+                },
                 "first_seen": {
                     "type": "string"
                 },

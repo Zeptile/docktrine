@@ -81,14 +81,15 @@ func (db *DB) DeleteLBCertificate(id int64) error {
 	return nil
 }
 
-// Alert severities.
+// Alert severities. Only events are info: an alert is something wrong.
 const (
+	AlertInfo     = "info"
 	AlertWarning  = "warning"
 	AlertCritical = "critical"
 )
 
 // Alert is a row of alerts: something wrong, from when it was first seen
-// until it resolved by itself.
+// until it resolved by itself, or an event.
 type Alert struct {
 	ID         int64      `json:"id"`
 	Kind       string     `json:"kind"`
@@ -98,16 +99,52 @@ type Alert struct {
 	FirstSeen  time.Time  `json:"first_seen"`
 	LastSeen   time.Time  `json:"last_seen"`
 	ResolvedAt *time.Time `json:"resolved_at,omitempty"`
+	// Something that happened once, such as a new admin: never open, and
+	// listed with the resolved alerts
+	Event bool `json:"event,omitempty"`
 }
 
 // OpenAlert opens an alert for kind and subject, or updates the open one:
-// its severity, message and last_seen.
+// its severity, message and last_seen. The channels hear of it when it
+// opens or gets more severe.
 func (db *DB) OpenAlert(kind, subject, severity, message string) error {
-	_, err := db.Exec(`INSERT INTO alerts (kind, subject, severity, message) VALUES (?, ?, ?, ?)
-		ON CONFLICT (kind, subject) WHERE resolved_at IS NULL DO UPDATE SET
-			severity = excluded.severity, message = excluded.message, last_seen = CURRENT_TIMESTAMP`,
-		kind, subject, severity, message)
-	return err
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	a, err := openAlert(tx, kind, subject)
+	if err != nil {
+		return err
+	}
+	change := ""
+	if a == nil {
+		change = AlertOpened
+		a = &Alert{Kind: kind, Subject: subject}
+		res, err := tx.Exec(`INSERT INTO alerts (kind, subject, severity, message) VALUES (?, ?, ?, ?)`,
+			kind, subject, severity, message)
+		if err != nil {
+			return err
+		}
+		if a.ID, err = res.LastInsertId(); err != nil {
+			return err
+		}
+	} else {
+		if severityRank(severity) > severityRank(a.Severity) {
+			change = AlertWorsened
+		}
+		if _, err := tx.Exec(`UPDATE alerts SET severity = ?, message = ?, last_seen = CURRENT_TIMESTAMP WHERE id = ?`,
+			severity, message, a.ID); err != nil {
+			return err
+		}
+	}
+	if change != "" {
+		a.Severity, a.Message = severity, message
+		if err := queueAlert(tx, change, *a); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 // ResolveAlerts resolves the open alerts of kind whose subject isn't in
@@ -117,21 +154,69 @@ func (db *DB) ResolveAlerts(kind string, keep []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = db.Exec(`UPDATE alerts SET resolved_at = CURRENT_TIMESTAMP
-		WHERE kind = ? AND resolved_at IS NULL AND subject NOT IN (SELECT value FROM json_each(?))`,
-		kind, string(keepJSON))
-	return err
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	rows, err := tx.Query(`UPDATE alerts SET resolved_at = CURRENT_TIMESTAMP
+		WHERE kind = ? AND resolved_at IS NULL AND subject NOT IN (SELECT value FROM json_each(?))
+		RETURNING id, kind, subject, severity, message`, kind, string(keepJSON))
+	if err != nil {
+		return err
+	}
+	defer rows.Close()
+	var resolved []Alert
+	for rows.Next() {
+		var a Alert
+		if err := rows.Scan(&a.ID, &a.Kind, &a.Subject, &a.Severity, &a.Message); err != nil {
+			return err
+		}
+		resolved = append(resolved, a)
+	}
+	if err := rows.Err(); err != nil {
+		return err
+	}
+	for _, a := range resolved {
+		if err := queueAlert(tx, AlertResolved, a); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+// RecordEvent records something that happened once and has nothing to
+// resolve, and tells the channels.
+func (db *DB) RecordEvent(kind, subject, severity, message string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO alerts (kind, subject, severity, message, resolved_at, event)
+		VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 1)`, kind, subject, severity, message)
+	if err != nil {
+		return err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return err
+	}
+	if err := queueAlert(tx, AlertHappened, Alert{ID: id, Kind: kind, Subject: subject, Severity: severity, Message: message}); err != nil {
+		return err
+	}
+	return tx.Commit()
 }
 
 // ListAlerts returns the open alerts, most severe and then newest first,
-// and with resolved also up to limit recently resolved ones.
+// and with resolved also up to limit recently resolved ones and events.
 func (db *DB) ListAlerts(resolved bool, limit int) ([]Alert, error) {
-	q := `SELECT id, kind, subject, severity, message, first_seen, last_seen, resolved_at FROM alerts
+	q := `SELECT id, kind, subject, severity, message, first_seen, last_seen, resolved_at, event FROM alerts
 		WHERE resolved_at IS NULL ORDER BY severity = 'critical' DESC, last_seen DESC, id DESC`
 	args := []any{}
 	if resolved {
 		q = `SELECT * FROM (` + q + `) UNION ALL SELECT * FROM (SELECT id, kind, subject, severity,
-			message, first_seen, last_seen, resolved_at FROM alerts WHERE resolved_at IS NOT NULL
+			message, first_seen, last_seen, resolved_at, event FROM alerts WHERE resolved_at IS NOT NULL
 			ORDER BY resolved_at DESC, id DESC LIMIT ?)`
 		args = append(args, limit)
 	}
@@ -144,7 +229,7 @@ func (db *DB) ListAlerts(resolved bool, limit int) ([]Alert, error) {
 	for rows.Next() {
 		var a Alert
 		var resolvedAt sql.NullTime
-		if err := rows.Scan(&a.ID, &a.Kind, &a.Subject, &a.Severity, &a.Message, &a.FirstSeen, &a.LastSeen, &resolvedAt); err != nil {
+		if err := rows.Scan(&a.ID, &a.Kind, &a.Subject, &a.Severity, &a.Message, &a.FirstSeen, &a.LastSeen, &resolvedAt, &a.Event); err != nil {
 			return nil, err
 		}
 		if resolvedAt.Valid {
