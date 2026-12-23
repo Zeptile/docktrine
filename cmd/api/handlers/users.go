@@ -17,10 +17,13 @@ import (
 // Passwords tried in loginWindow before further tries are refused until the
 // window passes: from one address, and against one account from anywhere.
 // The account's is higher, since anyone can use it up and lock its owner
-// out of signing in.
+// out of signing in. Codes come after the right password, so an account
+// gets fewer of those: with three valid at a time, 10 tries every 15
+// minutes find one in a day less than once in 300.
 const (
 	loginAttempts   = 10
 	accountAttempts = 100
+	codeAttempts    = 10
 	loginWindow     = 15 * time.Minute
 )
 
@@ -51,6 +54,15 @@ func (l *loginLimiter) recent(key string) []time.Time {
 // made at the same time count too, or refuses it. The returned func takes
 // it back, for a password that was right.
 func (l *loginLimiter) take(ip, account string) (undo func(), ok bool) {
+	return l.count(ip, "account:"+account, accountAttempts)
+}
+
+// takeCode is take for a code from an authenticator app.
+func (l *loginLimiter) takeCode(ip, account string) (undo func(), ok bool) {
+	return l.count(ip, "code:"+account, codeAttempts)
+}
+
+func (l *loginLimiter) count(ip, accountKey string, most int) (undo func(), ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	// Forget addresses that stopped trying
@@ -59,8 +71,8 @@ func (l *loginLimiter) take(ip, account string) (undo func(), ok bool) {
 			l.recent(key)
 		}
 	}
-	ipKey, accountKey := "ip:"+limitedAddress(ip), "account:"+account
-	if len(l.recent(ipKey)) >= loginAttempts || len(l.recent(accountKey)) >= accountAttempts {
+	ipKey := "ip:" + limitedAddress(ip)
+	if len(l.recent(ipKey)) >= loginAttempts || len(l.recent(accountKey)) >= most {
 		return nil, false
 	}
 	now := time.Now()
@@ -102,7 +114,12 @@ func setSessionCookie(c *fiber.Ctx, token string) {
 	})
 }
 
+// signIn starts a session for someone whose password is right, or asks for
+// their second factor first.
 func (h *Handler) signIn(c *fiber.Ctx, u *database.User) error {
+	if u.SecondFactor {
+		return h.askSecondStep(c, u)
+	}
 	token, err := h.db.CreateSession(u.ID, c.Get(fiber.HeaderUserAgent))
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
@@ -133,12 +150,13 @@ func (h *Handler) AuthStatus(c *fiber.Ctx) error {
 
 // Login godoc
 // @Summary Sign in
-// @Description Starts a browser session (cookie). Scripts should use API keys instead.
+// @Description Starts a browser session (cookie), or answers 202 when the person has a second factor: /auth/code finishes. Scripts should use API keys instead.
 // @Tags auth
 // @Accept json
 // @Produce json
 // @Param body body loginRequest true "Credentials"
 // @Success 200 {object} database.User
+// @Success 202 {object} secondStep
 // @Failure 401 {object} interface{}
 // @Failure 429 {object} interface{}
 // @Router /auth/login [post]
@@ -172,7 +190,11 @@ func (h *Handler) Login(c *fiber.Ctx) error {
 		return c.Status(403).JSON(fiber.Map{"error": "Your account is suspended. Ask an admin to reinstate it."})
 	}
 	c.Locals("principal", &middleware.Principal{User: u})
-	logger.Info(fmt.Sprintf("%s signed in from %s", u.Username, middleware.ClientIP(c)))
+	if u.SecondFactor {
+		middleware.AuditAction(c, "auth.code_asked")
+	} else {
+		logger.Info(fmt.Sprintf("%s signed in from %s", u.Username, middleware.ClientIP(c)))
+	}
 	return h.signIn(c, u)
 }
 
@@ -218,12 +240,13 @@ func (h *Handler) GetInvite(c *fiber.Ctx) error {
 
 // AcceptInvite godoc
 // @Summary Accept an invite
-// @Description Sets the password and signs in
+// @Description Sets the password and signs in, or answers 202 when the person has a second factor: /auth/code finishes
 // @Tags auth
 // @Accept json
 // @Produce json
 // @Param token path string true "Invite token"
 // @Success 200 {object} database.User
+// @Success 202 {object} secondStep
 // @Router /auth/invite/{token} [post]
 func (h *Handler) AcceptInvite(c *fiber.Ctx) error {
 	var body struct {
@@ -259,7 +282,7 @@ func (h *Handler) AcceptInvite(c *fiber.Ctx) error {
 
 // GetMe godoc
 // @Summary Who am I
-// @Description The user (if any) and role behind this request
+// @Description The user (if any) and role behind this request, and whether they have a second factor
 // @Tags auth
 // @Produce json
 // @Success 200 {object} interface{}
@@ -277,6 +300,13 @@ func (h *Handler) GetMe(c *fiber.Ctx) error {
 	if p.Key != nil {
 		result["via"] = "key"
 		result["key_name"] = p.Key.Name
+	}
+	if p.User != nil {
+		factor, err := h.db.SecondFactor(p.User.ID)
+		if err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+		result["second_factor"] = factor
 	}
 	return c.JSON(result)
 }

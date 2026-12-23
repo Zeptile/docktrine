@@ -3,6 +3,7 @@
   import { api, type AuditEvent, ApiError } from "$lib/api";
   import { verb, targetLabel } from "$lib/audit";
   import ApiKeys from "./account/ApiKeys.svelte";
+  import SecondFactor from "./account/SecondFactor.svelte";
   import GrantChip from "./access/GrantChip.svelte";
   import { timeAgo } from "$lib/format";
   import { toast } from "$lib/toast";
@@ -208,6 +209,14 @@
           {/if}
           <Button type="submit" variant="outline" disabled={savingPassword}>Change password</Button>
         </form>
+      </section>
+
+      <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4 border-t pt-10">
+        <div>
+          <h2 class="section-title">Second factor</h2>
+          <p class="text-sm text-muted-foreground mt-1">A code from your phone, asked for after your password. Changing it signs out your other browsers.</p>
+        </div>
+        <SecondFactor />
       </section>
     {/if}
   {/if}

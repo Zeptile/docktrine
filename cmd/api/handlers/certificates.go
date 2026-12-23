@@ -126,7 +126,8 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // @Description to whoever sees the environment, and so is backup-failed; node-unreachable needs
 // @Description servers.view on the node, and key-expiry (an API key that expires within 7 days or has)
 // @Description its owner or keys.manage. Any other kind, such as alert-channel (a channel
-// @Description alerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant or new-key,
+// @Description alerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key
+// @Description or second-factor-removed,
 // @Description is only shown to admins. An event happened once and is never open.
 // @Tags alerts
 // @Produce json

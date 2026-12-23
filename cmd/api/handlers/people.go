@@ -254,7 +254,7 @@ func (h *Handler) UpdateUser(c *fiber.Ctx) error {
 
 // ResetUser godoc
 // @Summary Reset a user's password
-// @Description Signs them out and returns a new invite token for choosing a password
+// @Description Signs them out and returns a new invite token for choosing a password. Their second factor stays: docktrine-api reset-2fa on the server removes it.
 // @Tags users
 // @Produce json
 // @Param id path int true "User id"

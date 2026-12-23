@@ -26,6 +26,8 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	auth := app.Group("/api/auth")
 	auth.Get("/status", handler.AuthStatus)
 	auth.Post("/login", handler.Login)
+	auth.Post("/code", handler.FinishLogin)
+	auth.Delete("/code", handler.CancelLogin)
 	auth.Post("/logout", handler.Logout)
 	auth.Get("/invite/:token", handler.GetInvite)
 	auth.Post("/invite/:token", handler.AcceptInvite)
@@ -90,6 +92,11 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	api.Get("/me", handler.GetMe)
 	api.Patch("/me", act("account.update", ""), handler.UpdateMe)
 	api.Put("/me/password", handler.ChangePassword)
+	// How its owner signs in: only from their browser session, not a key
+	api.Post("/me/totp", act("account.totp_start", ""), handler.StartTOTP)
+	api.Post("/me/totp/confirm", act("account.totp_on", ""), handler.ConfirmTOTP)
+	api.Post("/me/totp/off", act("account.totp_off", ""), handler.DisableTOTP)
+	api.Post("/me/recovery-codes", act("account.recovery_codes", ""), handler.RenewRecoveryCodes)
 
 	// Reference data for the access pages
 	api.Get("/permissions", handler.ListPermissions)

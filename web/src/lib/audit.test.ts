@@ -58,4 +58,7 @@ test("says what changed", () => {
   assert.deepEqual(detailText(event("alert.channel_add", { settings: { host: "smtp.example.com", to: "a@example.com" } })), ["email to a@example.com through smtp.example.com"]);
   assert.deepEqual(detailText(event("alert.heartbeat_set", { host: "https://m.example.com", every_minutes: 5, secrets_changed: ["url"] })), ["https://m.example.com every 5 min", "new url"]);
   assert.ok(isSensitive(event("alert.channel_update")));
+  assert.deepEqual(detailText(event("auth.login_failed", { second_step: true })), ["with a code from the authenticator app"]);
+  assert.deepEqual(detailText(event("auth.login", { second_step: true, recovery_code: true })), ["with a recovery code"]);
+  assert.ok(isSensitive(event("account.totp_off")) && isSensitive(event("user.reset_factors")));
 });

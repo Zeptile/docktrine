@@ -11,7 +11,7 @@ import (
 )
 
 // Kinds of alerts about who can do what, and about Docktrine's own upkeep.
-// The first three are events, recorded with the change itself; the others
+// The first four are events, recorded with the change itself; the others
 // are opened and resolved by the API's watch (handlers/watch.go).
 const (
 	// Someone can do everything now, or give themselves that; the subject is
@@ -23,9 +23,12 @@ const (
 	// An API key was made, renewed or allowed from more addresses; the
 	// subject is its name
 	AlertNewKey = "new-key"
+	// Someone's second factor was turned off or reset; the subject is the
+	// username
+	AlertFactorRemoved = "second-factor-removed"
 	// An API key expires soon, or has; the subject is its name
 	AlertKeyExpiry = "key-expiry"
-	// Wrong passwords from one address, or for one user from many; the
+	// Wrong passwords and codes from one address, or for one user from many; the
 	// subject is the address or "user <name>"
 	AlertSignIn = "sign-in-failures"
 	// An environment's newest backup failed; the subject is "<app>/<env>"
@@ -37,7 +40,7 @@ const (
 )
 
 // SourceAlertKinds are the kinds above.
-var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertKeyExpiry, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain}
+var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain}
 
 // gain is access that a change gives: to whom, and in a sentence.
 type gain struct{ subject, message string }
@@ -233,7 +236,7 @@ func announceLoosened(tx *sql.Tx, k *APIKey, how []string, by string) error {
 	return recordEvent(tx, AlertNewKey, k.Name, severity, whose+" "+strings.Join(how, " and ")+". Changed by "+by)
 }
 
-// FailedSignIn is wrong passwords, and sign-ins refused after too many, from
+// FailedSignIn is wrong passwords and codes, and sign-ins refused after too many, from
 // one address for one username.
 type FailedSignIn struct {
 	IP, Username string

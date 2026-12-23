@@ -94,6 +94,18 @@ func main() {
 		inviteAdmin(db, os.Args[2])
 		return
 	}
+	// For someone who lost their phone and their recovery codes
+	if len(os.Args) > 1 && os.Args[1] == "reset-2fa" {
+		if len(os.Args) != 3 {
+			fmt.Fprintln(os.Stderr, "usage: docktrine-api reset-2fa <username>")
+			os.Exit(2)
+		}
+		if err := resetSecondFactor(db, os.Args[2]); err != nil {
+			fmt.Fprintln(os.Stderr, "error:", err)
+			os.Exit(1)
+		}
+		return
+	}
 	if len(os.Args) > 1 && os.Args[1] == "create-key" {
 		if len(os.Args) != 3 {
 			fmt.Fprintln(os.Stderr, "usage: docktrine-api create-key <name>")
@@ -394,6 +406,36 @@ func inviteAdmin(db *database.DB, username string) {
 		base = "https://<docktrine host>"
 	}
 	fmt.Println(base + "/#/invite/" + token)
+	if u.SecondFactor {
+		fmt.Fprintf(os.Stderr, "They're asked for a code from their authenticator app too. If they lost it: docktrine-api reset-2fa %s\n", u.Username)
+	}
+}
+
+// resetSecondFactor makes someone's password enough again and signs them
+// out everywhere.
+func resetSecondFactor(db *database.DB, username string) error {
+	u, err := db.GetUserByUsername(username)
+	if err != nil {
+		return err
+	}
+	if u == nil {
+		return fmt.Errorf("there is no user %q", username)
+	}
+	removed, err := db.RemoveSecondFactor(u.ID, 0, "docktrine-api reset-2fa on the server")
+	if err != nil {
+		return err
+	}
+	if !removed {
+		return fmt.Errorf("%s has no second factor; nothing changed", u.Username)
+	}
+	if err := db.RecordAudit(&database.AuditEvent{
+		Actor: "command line", Via: "system", Action: "user.reset_factors",
+		Target: "user:" + u.Username, Outcome: database.AuditOK,
+	}); err != nil {
+		return fmt.Errorf("the second factor is gone, but the audit log couldn't be written: %w", err)
+	}
+	fmt.Printf("%s signs in with only their password now, and was signed out everywhere. Their API keys still work.\n", u.Username)
+	return nil
 }
 
 // startRegistryJanitor frees the space of abandoned uploads and of blobs

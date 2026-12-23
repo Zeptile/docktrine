@@ -1747,6 +1747,26 @@ export interface User {
   suspended_at?: string;
   suspended_by?: string;
   suspend_reason?: string;
+  // Asked for a code after the password
+  second_factor: boolean;
+}
+
+// A right password that isn't enough: api.auth.code finishes
+export interface SecondStep {
+  second_factor: true;
+  expires_at: string;
+}
+
+export interface SecondFactor {
+  enabled: boolean;
+  since?: string;
+  recovery_codes_left: number;
+}
+
+export interface TOTPSetup {
+  secret: string;
+  uri: string;
+  expires_at: string;
 }
 
 // A stored grant, to a user or a team
@@ -1850,6 +1870,8 @@ export interface Me {
   permissions: Permission[];
   via: "session" | "key";
   key_name?: string;
+  // Not for a key without an owner
+  second_factor?: SecondFactor;
 }
 
 export interface CreateContainerRequest {
@@ -2097,11 +2119,14 @@ export const api = {
 
   auth: {
     status: (): Promise<{ has_users: boolean }> => request("/auth/status"),
-    login: (username: string, password: string): Promise<User> =>
+    login: (username: string, password: string): Promise<User | SecondStep> =>
       request("/auth/login", json("POST", { username, password })),
+    // The second step, with a code from the app or a recovery code
+    code: (code: string): Promise<User> => request("/auth/code", json("POST", { code })),
+    cancelCode: (): Promise<void> => request("/auth/code", json("DELETE")),
     logout: (): Promise<void> => request("/auth/logout", json("POST")),
     invite: (token: string): Promise<User> => request(`/auth/invite/${enc(token)}`),
-    acceptInvite: (token: string, password: string): Promise<User> =>
+    acceptInvite: (token: string, password: string): Promise<User | SecondStep> =>
       request(`/auth/invite/${enc(token)}`, json("POST", { password })),
   },
 
@@ -2110,6 +2135,12 @@ export const api = {
     update: (display_name: string): Promise<User> => request("/me", json("PATCH", { display_name })),
     changePassword: (current: string, next: string): Promise<void> =>
       request("/me/password", json("PUT", { current, new: next })),
+    // The code is only needed when codes are on already
+    startTOTP: (password: string, code: string): Promise<TOTPSetup> => request("/me/totp", json("POST", { password, code })),
+    confirmTOTP: (code: string): Promise<{ recovery_codes: string[] }> => request("/me/totp/confirm", json("POST", { code })),
+    disableTOTP: (password: string, code: string): Promise<void> => request("/me/totp/off", json("POST", { password, code })),
+    renewRecoveryCodes: (password: string, code: string): Promise<{ recovery_codes: string[] }> =>
+      request("/me/recovery-codes", json("POST", { password, code })),
   },
 
   users: {
