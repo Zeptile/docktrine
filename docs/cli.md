@@ -181,6 +181,7 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `nodes prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |
 | `keys list\|create\|rename\|revoke` | Manage API keys. `create` takes `--expires <days\|never>` and `--allow <address>`. See [API keys](access.md#api-keys). |
 | `keys renew <name>` | Make a key last again from now, for the default time or `--expires`. |
+| `keys assign <name> <username>` | Give a key [without an owner](access.md#keys-without-an-owner) to a user. Needs `keys.manage`; asks first, `-y` doesn't. |
 | `keys allow <name> <address>...\|any` | The IP addresses and networks a key works from. |
 | `keys expiry [days\|never]` | How long new keys last (90 days by default). Setting it needs `keys.manage`. |
 | `registry` | Where the [built-in registry](server.md#built-in-registry) is and how much it holds. Logs Docker in to it with your API key if it isn't already, so `docker push` and `docker pull` work. |

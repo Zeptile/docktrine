@@ -125,7 +125,7 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // @Description and image-cve (an image with a critical or exploited CVE that has a fix) are shown
 // @Description to whoever sees the environment, and so is backup-failed; node-unreachable needs
 // @Description servers.view on the node, and key-expiry (an API key that expires within 7 days or has)
-// @Description its owner or keys.manage. Any other kind, such as alert-channel (a channel
+// @Description its owner or keys.manage; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel
 // @Description alerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key
 // @Description or second-factor-removed,
 // @Description is only shown to admins. An event happened once and is never open.
@@ -176,6 +176,8 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 			allowed = p.CanGlobally(access.NetworkManage) || p != nil && p.User != nil && p.User.Username == hub.DeviceAlertOwner(a.Subject)
 		case a.Kind == database.AlertKeyExpiry:
 			allowed = ownKeys[a.Subject] || p.CanGlobally(access.KeysManage)
+		case a.Kind == database.AlertKeyNoOwner:
+			allowed = p.CanGlobally(access.KeysManage)
 		case a.Kind == database.AlertNodeUnreachable:
 			allowed = p.Can(access.ServersView, access.Resource{Server: a.Subject})
 		case isLBAlert(a.Kind):

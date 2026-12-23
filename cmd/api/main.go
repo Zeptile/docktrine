@@ -71,7 +71,7 @@ func main() {
 	defer db.Close()
 
 	// Recovery for anyone with a shell on the server, e.g. when every key
-	// is lost: docker compose exec docktrine /app/docktrine-api create-key <name>
+	// is lost: docker compose exec docktrine /app/docktrine-api create-key <name> --owner <username>
 	// Runs before anything that assumes it is the only server process.
 	// For the updater on the host (install.sh --auto): what a restart would
 	// cut short, one "busy: " line each; nothing when it's safe
@@ -107,21 +107,10 @@ func main() {
 		return
 	}
 	if len(os.Args) > 1 && os.Args[1] == "create-key" {
-		if len(os.Args) != 3 {
-			fmt.Fprintln(os.Stderr, "usage: docktrine-api create-key <name>")
-			os.Exit(2)
+		if code := createKey(db, os.Args[2:], os.Stdout, os.Stderr); code != 0 {
+			db.Close()
+			os.Exit(code)
 		}
-		key, err := db.CreateAPIKey(os.Args[2], nil)
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "error:", err)
-			os.Exit(1)
-		}
-		until := ""
-		if key.ExpiresAt != nil {
-			until = ", until " + key.ExpiresAt.UTC().Format("2006-01-02")
-		}
-		fmt.Fprintf(os.Stderr, "Created API key %q%s. Store it now, it won't be shown again:\n", key.Name, until)
-		fmt.Println(key.Key)
 		return
 	}
 

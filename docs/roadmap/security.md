@@ -75,6 +75,11 @@ and shows them in the dashboard. This adds delivery.
   after a lost password still comes from `create-key` on the server.
 - Renewing a key or opening it to more addresses is announced like a new key.
   An assistant can list keys over MCP, but not renew or change them.
+- Keys without an owner keep working, each with an open alert once there are
+  users. Only those can be given to someone, for good: moving an owned key
+  would hand whoever holds it the new owner's access. Only `create-key` insists
+  on an owner; a key made over the API by an ownerless key still has none, so
+  that upgrades break nothing, and gets the same alert.
 
 ## Second factor
 
