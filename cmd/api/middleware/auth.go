@@ -1,6 +1,7 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"strings"
 
@@ -80,33 +81,18 @@ func Auth(db *database.DB) fiber.Handler {
 }
 
 func keyAuth(db *database.DB, c *fiber.Ctx, apiKey string) error {
-	key, err := db.AuthenticateAPIKey(apiKey)
+	p, err := CheckKey(db, c, apiKey)
+	var refused *KeyRefused
+	if errors.As(err, &refused) {
+		if refused.Principal != nil {
+			c.Locals("principal", refused.Principal)
+		}
+		Audit(c, refused.Action, refused.Target)
+		return c.Status(401).JSON(fiber.Map{"error": refused.Message})
+	}
 	if err != nil {
 		logger.Error(err, "Failed to check API key")
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to check API key"})
-	}
-	if key == nil {
-		Audit(c, "auth.key_invalid", "")
-		return c.Status(401).JSON(fiber.Map{"error": "Invalid API key"})
-	}
-	if err := db.TouchAPIKey(key.ID); err != nil {
-		logger.Warn("Failed to record API key use: " + err.Error())
-	}
-
-	p := &Principal{Key: key, Access: access.Everything()}
-	if key.UserID != nil {
-		if p.User, err = db.GetUser(*key.UserID); err != nil || p.User == nil {
-			return c.Status(401).JSON(fiber.Map{"error": "Invalid API key"})
-		}
-		if p.User.SuspendedAt != nil {
-			c.Locals("principal", p)
-			Audit(c, "auth.suspended_refused", "user:"+p.User.Username)
-			return c.Status(401).JSON(fiber.Map{"error": "This API key's owner is suspended"})
-		}
-		if p.Access, err = db.UserAccess(p.User.ID); err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": "Failed to load access"})
-		}
-		db.TouchUser(p.User.ID)
 	}
 	c.Locals("principal", p)
 	return c.Next()

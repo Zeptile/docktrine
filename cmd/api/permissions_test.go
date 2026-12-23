@@ -92,6 +92,8 @@ var endpoints = []endpoint{
 	// One's own keys; keys.manage for everyone's
 	{"GET /api/keys/", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
 	{"POST /api/keys/", "", signedIn, "yes", "yes", "yes", ""},
+	{"GET /api/keys/settings", "", signedIn, "yes", "yes", "yes", ""},
+	{"PATCH /api/keys/settings", access.KeysManage, guard, "no", "no", "no", ""},
 	{"PATCH /api/keys/:id", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
 	{"DELETE /api/keys/:id", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
 	{"GET /api/audit/", "", signedIn, "yes", "yes", "yes", "audit.view for others' events"},
@@ -284,6 +286,7 @@ var mcpTools = []struct {
 	tool, route, args string
 }{
 	{"whoami", "GET /api/me", `{}`},
+	{"list_keys", "GET /api/keys/", `{}`},
 	{"list_nodes", "GET /api/nodes/", `{}`},
 	{"node_health", "GET /api/nodes/:name/health", `{"node": "eu-1"}`},
 	{"list_containers", "GET /api/containers/", `{}`},

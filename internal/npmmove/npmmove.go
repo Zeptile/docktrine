@@ -158,7 +158,9 @@ func keyStep(out io.Writer, create bool) error {
 	if !create {
 		return nil
 	}
-	key, err := db.CreateAPIKey(KeyName, nil)
+	// Removed at the end; one a killed run leaves behind dies by itself
+	week := 7
+	key, err := db.CreateLimitedAPIKey(KeyName, nil, database.KeyLimits{ExpiresInDays: &week})
 	if err != nil {
 		return err
 	}

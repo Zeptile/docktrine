@@ -21,6 +21,7 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -206,31 +207,30 @@ func (s *Server) authenticate(c *fiber.Ctx) (*caller, int, string) {
 		return nil, fiber.StatusUnauthorized, "Send an API key as: Authorization: Bearer <key>"
 	}
 
-	k, err := s.db.AuthenticateAPIKey(key)
+	p, err := middleware.CheckKey(s.db, c, key)
+	var refused *middleware.KeyRefused
+	if errors.As(err, &refused) {
+		s.auditRefused(c, refused)
+		return nil, fiber.StatusUnauthorized, refused.Message
+	}
 	if err != nil {
 		logger.Error(err, "Failed to check API key")
 		return nil, fiber.StatusInternalServerError, "Failed to check API key"
 	}
-	if k == nil {
-		return nil, fiber.StatusUnauthorized, "Invalid API key"
-	}
+	return &caller{key: key, access: p.Access, name: p.Name(), realIP: middleware.ClientIP(c)}, 0, ""
+}
 
-	who := &caller{key: key, access: access.Everything(), name: k.Name,
-		realIP: middleware.ClientIP(c)}
-	if k.UserID != nil {
-		u, err := s.db.GetUser(*k.UserID)
-		if err != nil || u == nil {
-			return nil, fiber.StatusUnauthorized, "Invalid API key"
-		}
-		if u.SuspendedAt != nil {
-			return nil, fiber.StatusUnauthorized, "This API key's owner is suspended"
-		}
-		if who.access, err = s.db.UserAccess(u.ID); err != nil {
-			return nil, fiber.StatusInternalServerError, "Failed to load access"
-		}
-		who.name = u.Username + " (" + k.Name + ")"
+// auditRefused records a refused key, as the API's audit middleware would:
+// it doesn't cover /mcp, whose tool calls are recorded by their own routes.
+func (s *Server) auditRefused(c *fiber.Ctx, refused *middleware.KeyRefused) {
+	if refused.Principal != nil {
+		c.Locals("principal", refused.Principal)
 	}
-	return who, 0, ""
+	e := middleware.NewAuditEvent(c, refused.Action, refused.Target)
+	e.Via, e.Status, e.Outcome = "mcp", fiber.StatusUnauthorized, database.AuditDenied
+	if err := s.db.RecordAudit(e); err != nil {
+		logger.Error(err, "Failed to write the audit log")
+	}
 }
 
 func (s *Server) handle(who *caller, req *rpcRequest) (any, *rpcError) {

@@ -197,6 +197,50 @@ func TestEverySourceArrivesOnce(t *testing.T) {
 	arrives("event new-key ci-admin")
 	says("event new-key ci-admin", "warning: ", "an admin")
 
+	// Renewing or opening one up is news too; limiting it isn't
+	key := func(name string) int64 {
+		t.Helper()
+		keys, err := s.db.ListAPIKeys(nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return keys[slices.IndexFunc(keys, func(k database.APIKey) bool { return k.Name == name })].ID
+	}
+	ci := fmt.Sprintf("/api/keys/%d", key("ci"))
+	do("viewer", "PATCH", ci, `{"expires_in_days": 30, "allowed_addresses": ["203.0.113.0/24"]}`, 200)
+	arrives()
+	do("viewer", "PATCH", ci, `{"expires_in_days": 60, "allowed_addresses": ["203.0.113.7", "198.51.100.1"]}`, 200)
+	arrives("event new-key ci")
+	says("event new-key ci", "info: ", "viewer's API key was renewed until", "now works from 203.0.113.7, 198.51.100.1", "by viewer")
+	do("viewer", "PATCH", ci, `{"allowed_addresses": ["203.0.113.7"]}`, 200)
+	arrives()
+
+	// Keys about to expire: once, also when the day comes, until renewed
+	ends := func(in time.Duration) {
+		t.Helper()
+		if _, err := s.db.Exec(`UPDATE api_keys SET created_at = ?, expires_at = ? WHERE name = 'ci'`,
+			time.Now().UTC().Add(-80*24*time.Hour), time.Now().UTC().Add(in)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	ends(8 * 24 * time.Hour)
+	arrives()
+	ends(6*24*time.Hour + time.Hour)
+	arrives("opened key-expiry ci")
+	says("opened key-expiry ci", "warning: ", "viewer's API key ci expires in 6 days")
+	for who, want := range map[string]bool{"viewer": true, "admin": true, "env": false} {
+		if _, text := s.do(who, "GET", "/api/alerts", ""); strings.Contains(text, "key-expiry") != want {
+			t.Errorf("%s: %s, want the alert: %v", who, text, want)
+		}
+	}
+	ends(-time.Hour)
+	arrives()
+	do("viewer", "PATCH", ci, `{"expires_in_days": 90}`, 200)
+	arrives("event new-key ci", "resolved key-expiry ci")
+	// Made for a few days: it's meant to end
+	do("viewer", "POST", "/api/keys", `{"name": "brief", "expires_in_days": 3}`, 201)
+	arrives("event new-key brief")
+
 	// Sign-ins: 4 are nothing, 5 are. What nobody is called isn't repeated:
 	// it may be a password
 	signIn := func(ip, name string, times int) {
@@ -273,7 +317,7 @@ func TestEverySourceArrivesOnce(t *testing.T) {
 	arrives(want...)
 
 	// Who sees them on their own dashboard
-	for who, want := range map[string]string{"admin": "node-unreachable sign-in-failures", "viewer": "node-unreachable", "env": ""} {
+	for who, want := range map[string]string{"admin": "key-expiry node-unreachable sign-in-failures", "viewer": "key-expiry node-unreachable", "env": ""} {
 		_, text := s.do(who, "GET", "/api/alerts?resolved=true", "")
 		var list []database.Alert
 		if err := json.Unmarshal([]byte(text), &list); err != nil {
@@ -304,7 +348,7 @@ func TestEverySourceArrivesOnce(t *testing.T) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	for path, want := range map[string][]string{
-		"/keys":     {"event new-key ci", "event new-key ci-admin"},
+		"/keys":     {"event new-key brief", "event new-key ci", "event new-key ci", "event new-key ci", "event new-key ci-admin"},
 		"/critical": {"opened audit-chain audit log", "opened node-unreachable eu-1"},
 		"/both":     {"event new-key ci-admin"},
 	} {

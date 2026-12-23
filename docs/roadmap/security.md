@@ -68,10 +68,13 @@ and shows them in the dashboard. This adds delivery.
 
 - `expires_at` and allowed addresses on `api_keys`, both optional. The API,
   MCP and the registry each look a key up today; one shared check replaces
-  the three, so none can miss a rule.
+  the three, so none can miss a rule. Registry tokens name the key they were
+  issued to and are checked against it too.
 - The address is the one Docktrine already logs (`middleware.ClientIP`).
 - The default lifetime is a setting: 90 days unless changed. The first key
   after a lost password still comes from `create-key` on the server.
+- Renewing a key or opening it to more addresses is announced like a new key.
+  An assistant can list keys over MCP, but not renew or change them.
 
 ## Second factor
 

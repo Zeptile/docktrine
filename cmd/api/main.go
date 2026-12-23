@@ -104,7 +104,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			os.Exit(1)
 		}
-		fmt.Fprintf(os.Stderr, "Created API key %q. Store it now, it won't be shown again:\n", key.Name)
+		until := ""
+		if key.ExpiresAt != nil {
+			until = ", until " + key.ExpiresAt.UTC().Format("2006-01-02")
+		}
+		fmt.Fprintf(os.Stderr, "Created API key %q%s. Store it now, it won't be shown again:\n", key.Name, until)
 		fmt.Println(key.Key)
 		return
 	}
