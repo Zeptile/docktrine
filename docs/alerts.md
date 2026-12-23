@@ -7,7 +7,8 @@ and in MCP's `list_alerts`. A **channel** also sends them to you.
 
 ## Channels
 
-Add one under **Alert channels**, or with the CLI, which asks for the URL:
+Add one under **Alert channels**, or with the CLI, which asks for the URL. A
+channel is a webhook in one of these formats, or [email](#email):
 
 ```sh
 docktrine alerts channels add ops --format discord
@@ -24,15 +25,74 @@ docktrine alerts channels deliveries ops
 
 - **Which alerts:** all of them, or only from a severity up, or only some
   kinds (`docktrine alerts channels kinds`).
-- **Secrets:** the URL, the token and the signing key are encrypted and never
-  shown again, only the URL's server. Pointing a channel at another server
-  needs its token again.
+- **Secrets:** the URL, the token, the signing key and the mail password are
+  encrypted and never shown again, only the URL's server. Pointing a channel at
+  another server needs its token or password again.
 - **Access:** channels need the `alerts.manage` [permission](access.md#permissions),
   which admins have. A channel can be told about every app, so it isn't
   something to give for one.
 
 A new channel isn't told about alerts that are already open. Send it a test
 message instead: it goes at once, and says why if it didn't arrive.
+
+## Email
+
+Email goes through a mail server you have an account on:
+
+```sh
+docktrine alerts channels add team --email ops@example.com --email dana@example.com \
+  --smtp smtp.example.com --from docktrine@example.com --username docktrine
+```
+
+It asks for the password. Some services want an app password made for this, not
+your own.
+
+| `--security` | Usual port | |
+| --- | --- | --- |
+| `starttls` | 587 | The default. A server that doesn't offer STARTTLS gets nothing |
+| `tls` | 465 | Encrypted from the start |
+| `none` | 25 | Not encrypted: only for a relay on your own network. It can't have a username and password |
+
+- Another port goes after the server: `--smtp smtp.example.com:2525`.
+- **The certificate must be valid** for the server's name. This can't be turned
+  off.
+- **Up to 20 addresses,** in one message, so each sees the others.
+- If the server refuses only some addresses, the others get the message, and it
+  isn't sent again. The channel's recent messages, and a test, say who was left
+  out.
+- A message can arrive twice, for example when the server's answer was lost.
+  Its `Message-ID` stays the same, and many mail services drop repeats by it.
+
+## Heartbeat
+
+Docktrine can't send an alert when its own server is down, or has no network.
+The **heartbeat** covers that: Docktrine GETs a URL every few minutes, and a
+monitor somewhere else tells you when that stops. Any "dead man's switch"
+works, such as Healthchecks, or Uptime Kuma's push monitor on another machine.
+
+1. Make a check in the monitor. Have it expect a ping every 5 minutes, and wait
+   about 5 more before it raises the alarm, so a restart doesn't.
+2. Give Docktrine the check's URL, under **Alert channels** or with the CLI,
+   which asks for it:
+
+```sh
+docktrine alerts heartbeat set              # --every 10 for other minutes
+docktrine alerts heartbeat                  # how the pings go
+docktrine alerts heartbeat ping             # one now
+docktrine alerts heartbeat off
+```
+
+- **The monitor must be elsewhere,** and reach you by itself: on the same server
+  it goes down too.
+- Any 2xx answer within 15 seconds counts. A failed ping is tried again every
+  minute; after 3 in a row a `heartbeat` alert opens, and resolves when one gets
+  through.
+- Each ping is written to Docktrine's database first, so they also stop when
+  that can't be written to, for example on a full disk.
+- A ping says that Docktrine runs, not that your apps do.
+- The URL is a secret: whoever has it can ping in Docktrine's place. Only its
+  server is shown.
+- Turning it off stops the pings, so pause the check in the monitor too.
 
 ## What is sent, and when
 
@@ -47,9 +107,10 @@ message instead: it goes at once, and says why if it didn't arrive.
 - After 3 failures an `alert-channel` alert opens on the dashboard and goes
   to your other channels. It resolves when a message, or a test, gets
   through.
-- Any 2xx answer within 15 seconds counts as delivered.
+- Any 2xx answer within 15 seconds counts as delivered; for email, the mail
+  server taking the message does.
 
-Docktrine connects from the gateway, directly: `HTTP_PROXY` isn't used.
+Docktrine connects from the gateway, directly, also for the heartbeat: `HTTP_PROXY` isn't used.
 Private addresses work. Link-local and cloud metadata addresses are refused,
 and redirects aren't followed.
 

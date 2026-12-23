@@ -159,6 +159,9 @@ func main() {
 	}
 	deliverer := alerts.New(db, box.Decrypt, alerts.Senders(dashboard), alerts.Options{})
 	go deliverer.Run(context.Background())
+	// Tells a monitor elsewhere that this server is alive
+	heartbeat := alerts.NewHeartbeat(db, box.Encrypt, box.Decrypt)
+	go heartbeat.Run(context.Background())
 
 	deployCfg := deploy.ConfigFromEnv()
 	// The built-in registry, at Docktrine's own address
@@ -328,6 +331,7 @@ func main() {
 	handler.SetLoadBalancer(lbGateway)
 	handler.SetNetwork(wgHub)
 	handler.SetAlerts(deliverer)
+	handler.SetHeartbeatPinger(heartbeat)
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
 	go handler.RemoveNodeShells()
 	handler.StartAuditRetention(context.Background())

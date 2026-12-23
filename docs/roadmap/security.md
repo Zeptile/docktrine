@@ -44,8 +44,16 @@ and shows them in the dashboard. This adds delivery.
 - **A failing channel** (3 failures of a message, or one given up on) opens
   an alert in the dashboard and is announced on the other channels, never
   on itself.
+- **Email** is plain text over SMTP. With STARTTLS or TLS the certificate is
+  always checked, and STARTTLS is never skipped when it isn't offered. A
+  password is never sent unencrypted, nor to a new server or port. Refusals
+  are stored by code only: some servers repeat what they were sent.
+- **When only some addresses are refused,** the message counts as sent, with a
+  note: sending it again would repeat it to the others.
 - **Heartbeat:** a GET to a chosen URL every few minutes, for any outside
-  "dead man's switch" service.
+  "dead man's switch" service. The URL is a secret. A failed ping is tried
+  again after a minute, and 3 in a row open an alert. Each is written to the
+  database first, so the pings also stop when that breaks.
 
 ## Keys
 

@@ -874,12 +874,28 @@ export interface AlertRow {
 export type ChannelFormat = "json" | "discord" | "slack" | "ntfy";
 export type AlertSeverity = "info" | "warning" | "critical";
 
+export type MailSecurity = "starttls" | "tls" | "none";
+
+export interface Heartbeat {
+  on: boolean;
+  // The server its url is on; this and what follows only when it's on
+  host?: string;
+  every_minutes?: number;
+  last_attempt?: string;
+  last_success?: string;
+  next_ping?: string;
+  failures?: number;
+  failing: boolean;
+  last_error?: string;
+}
+
 export interface AlertChannel {
   id: number;
   name: string;
-  type: "webhook";
-  // host: the server its url is on
-  settings: { format: ChannelFormat; host: string };
+  type: "webhook" | "email";
+  // A webhook: format, and host, the server its url is on. Email: the mail
+  // server's host, port, security, username, and from and to
+  settings: Partial<Record<"host" | "port" | "from" | "to" | "username", string>> & { format?: ChannelFormat; security?: MailSecurity };
   // Empty: every kind
   kinds: string[];
   min_severity: AlertSeverity;
@@ -912,8 +928,8 @@ export interface AlertChannelList {
 
 export interface AlertChannelInput {
   name?: string;
-  type?: "webhook";
-  settings?: { format: ChannelFormat };
+  type?: AlertChannel["type"];
+  settings?: AlertChannel["settings"];
   secrets?: Record<string, string>;
   kinds?: string[];
   min_severity?: AlertSeverity;
@@ -2033,6 +2049,13 @@ export const api = {
     // Resolves with how it went: a refused message isn't an error here
     test: (id: number): Promise<AlertDelivery> => request(`/alerts/channels/${id}/test`, { method: "POST" }),
     deliveries: (id: number): Promise<AlertDelivery[]> => request(`/alerts/channels/${id}/deliveries`),
+  },
+  // Saving and pinging resolve with how the ping went, in last_error
+  heartbeat: {
+    get: (): Promise<Heartbeat> => request("/alerts/heartbeat"),
+    save: (h: { url?: string; every_minutes?: number }): Promise<Heartbeat> => request("/alerts/heartbeat", json("PUT", h)),
+    ping: (): Promise<Heartbeat> => request("/alerts/heartbeat/ping", { method: "POST" }),
+    off: (): Promise<void> => request("/alerts/heartbeat", { method: "DELETE" }),
   },
   alerts: (resolved = false): Promise<AlertRow[]> => request(`/alerts${resolved ? "?resolved=true" : ""}`),
 

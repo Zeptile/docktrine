@@ -12,13 +12,18 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 )
 
-// TypeWebhook is the type of channel that POSTs to a URL.
-const TypeWebhook = "webhook"
+// Types of channel.
+const (
+	// POSTs to a URL
+	TypeWebhook = "webhook"
+	// Writes to addresses, over SMTP
+	TypeEmail = "email"
+)
 
 // Senders are the types of channel this version has. dashboard is
 // Docktrine's own address, for links in messages; empty leaves them out.
 func Senders(dashboard string) map[string]Sender {
-	return map[string]Sender{TypeWebhook: NewWebhook(dashboard)}
+	return map[string]Sender{TypeWebhook: NewWebhook(dashboard), TypeEmail: NewEmail(dashboard)}
 }
 
 // Prepare checks a channel's settings and secrets before they're saved, and
@@ -28,17 +33,20 @@ func Prepare(typ string, settings, secrets map[string]string) (made map[string]s
 	switch typ {
 	case TypeWebhook:
 		return prepareWebhook(settings, secrets)
+	case TypeEmail:
+		return nil, prepareEmail(settings, secrets)
 	case "":
-		return nil, errors.New("type is required: webhook")
+		return nil, errors.New("type is required: webhook or email")
 	}
-	return nil, fmt.Errorf("unknown type %q: use webhook", typ)
+	return nil, fmt.Errorf("unknown type %q: use webhook or email", typ)
 }
 
 // MergeSecrets applies changes to a channel's saved secrets: an empty value
 // removes one, and what isn't named stays. A secret that's sent along can't
 // be pointed at another server without giving it again, or whoever may edit
-// a channel could read it that way.
-func MergeSecrets(typ string, saved, changes map[string]string) (map[string]string, error) {
+// a channel could read it that way. settings are the channel's before and
+// after the change.
+func MergeSecrets(typ string, before, after, saved, changes map[string]string) (map[string]string, error) {
 	out := maps.Clone(saved)
 	if out == nil {
 		out = map[string]string{}
@@ -53,6 +61,13 @@ func MergeSecrets(typ string, saved, changes map[string]string) (map[string]stri
 	if typ == TypeWebhook && saved["token"] != "" && origin(out["url"]) != origin(saved["url"]) {
 		if _, given := changes["token"]; !given {
 			return nil, errors.New("the new url is on another server: give the token again, or an empty one to remove it")
+		}
+	}
+	if _, given := changes["password"]; typ == TypeEmail && saved["password"] != "" && !given {
+		if strings.TrimSpace(after["username"]) == "" {
+			delete(out, "password")
+		} else if !strings.EqualFold(before["host"], after["host"]) || before["port"] != after["port"] {
+			return nil, errors.New("that's another mail server or port: give the password again")
 		}
 	}
 	return out, nil

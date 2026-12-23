@@ -448,6 +448,13 @@ func (db *DB) FinishAlertAttempt(id int64, reason string, giveUp bool, now time.
 	return err
 }
 
+// NoteAlertDelivery says what went wrong with a message that was sent, such
+// as an address the mail server refused.
+func (db *DB) NoteAlertDelivery(id int64, note string) error {
+	_, err := db.Exec(`UPDATE alert_deliveries SET last_error = ? WHERE id = ? AND status = ?`, truncate(note, 500), id, DeliverySent)
+	return err
+}
+
 // RecordAlertTest records a test message once it was sent, or failed for
 // reason. One that got through shows the channel works, so what it's still
 // owed is tried again at once.
