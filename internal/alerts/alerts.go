@@ -14,6 +14,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/google/uuid"
 )
 
 // Message is what a channel sends: one change, or the summary of a burst
@@ -201,20 +202,53 @@ func (d *Deliverer) deliver(ctx context.Context, c database.AlertChannel) error 
 	return nil
 }
 
+// Test sends a channel a test message now, also one that's off, and returns
+// how it went. It isn't tried again.
+func (d *Deliverer) Test(ctx context.Context, c database.AlertChannel) (*database.AlertDelivery, error) {
+	at := d.now().UTC()
+	m := Message{ID: uuid.NewString(), Kind: database.AlertTest, At: at, Changes: []database.AlertChange{{
+		Change: database.AlertHappened, Kind: database.AlertTest, Subject: c.Name, Severity: database.AlertInfo,
+		Message: "This is a test. Docktrine's alerts reach this channel.", At: at,
+	}}}
+	reason := ""
+	if err := d.send(ctx, c, m); err != nil {
+		if reason = err.Error(); reason == "" {
+			reason = "unknown error"
+		}
+	}
+	return d.db.RecordAlertTest(c.ID, m.ID, reason, at, d.now())
+}
+
+// Failing returns the channels messages don't get through to, by ID, with
+// a delivery that shows it.
+func (d *Deliverer) Failing() (map[int64]database.AlertDelivery, error) {
+	return d.db.FailingAlertChannels(d.opts.FailAfter)
+}
+
+// Secrets decrypts a channel's secrets.
+func (d *Deliverer) Secrets(c database.AlertChannel) (map[string]string, error) {
+	secrets := map[string]string{}
+	if len(c.Secrets) == 0 {
+		return secrets, nil
+	}
+	plain, err := d.decrypt(c.Secrets)
+	if err == nil {
+		err = json.Unmarshal([]byte(plain), &secrets)
+	}
+	if err != nil {
+		return nil, errors.New("its secrets can't be read: save them again")
+	}
+	return secrets, nil
+}
+
 func (d *Deliverer) send(ctx context.Context, c database.AlertChannel, m Message) error {
 	sender := d.senders[c.Type]
 	if sender == nil {
 		return fmt.Errorf("this version can't send to channels of type %q", c.Type)
 	}
-	secrets := map[string]string{}
-	if len(c.Secrets) > 0 {
-		plain, err := d.decrypt(c.Secrets)
-		if err == nil {
-			err = json.Unmarshal([]byte(plain), &secrets)
-		}
-		if err != nil {
-			return errors.New("its secrets can't be read: save them again")
-		}
+	secrets, err := d.Secrets(c)
+	if err != nil {
+		return err
 	}
 	ctx, cancel := context.WithTimeout(ctx, d.opts.Timeout)
 	defer cancel()
@@ -260,7 +294,7 @@ func latest(changes []database.AlertChange) []database.AlertChange {
 // failing opens an alert for each channel that keeps failing, and resolves
 // those of the channels that work again, or are off or gone.
 func (d *Deliverer) failing(channels []database.AlertChannel) error {
-	bad, err := d.db.FailingAlertChannels(d.opts.FailAfter)
+	bad, err := d.Failing()
 	if err != nil {
 		return err
 	}

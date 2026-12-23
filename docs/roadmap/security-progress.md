@@ -81,7 +81,23 @@ Change one only with the reason in the notes.
     these. Kinds not decided on in `ListAlerts` are for admins only, so step 4
     decides who sees its own.
   - The web UI shows neither `alert-channel` nor events yet.
-- [ ] **2. Webhooks.** Signed generic webhook, and the Discord, Slack and ntfy formats. Channels with a test button and recent deliveries in the API, CLI, MCP and UI. Tested against a local listener that checks the signature, refuses and times out.
+- [x] **2. Webhooks.** Signed generic webhook, and the Discord, Slack and ntfy formats. Channels with a test button and recent deliveries in the API, CLI, MCP and UI. Tested against a local listener that checks the signature, refuses and times out.
+  - `internal/alerts`: `channels.go` has what every type shares (`Senders`,
+    `Prepare`, `MergeSecrets`, titles and cutting to a size), `webhook.go` the
+    formats. Email is a new `Type…` in `Senders` and `Prepare`; the API's
+    body is already generic (`settings` and `secrets` by name).
+  - The MCP tools, the CLI's `add` and the UI's form assume a webhook: email
+    has to extend them.
+  - New global permission `alerts.manage`. A custom role with every
+    permission doesn't get it by itself, so it stops counting as admin.
+  - A saved secret that's sent out mustn't follow a channel to another
+    server: `MergeSecrets` asks for ntfy's token again. SMTP's password needs
+    the same.
+  - Steps 4 and 5: a new kind of alert also goes in `alertKinds`
+    (`cmd/api/handlers/alert_channels.go`), or channels can't choose it.
+  - Trap: cobra commands sharing a flag variable overwrite each other's
+    default; a test now covers `alerts`. The load balancer's and network's
+    checks resolve made-up alerts, so seed manual tests just before looking.
 - [ ] **3. Email and heartbeat.** SMTP channel with TLS, and a URL pinged on a schedule so an outside monitor notices a dead server. Tested with a local mail catcher and listener. <!-- step: parallel -->
 - [ ] **4. Limits in the load balancer.** A handler ahead of the OWASP rules that counts requests per visitor by route and path, with off, log-only and block modes and hits in the firewall's event log. Includes trusted proxies, bounded memory, and counters that survive a config reload. Records its latency cost in the design. [Design](security.md#rate-limits) <!-- step: parallel -->
 - [ ] **5. What gets sent.** Add the missing sources: new admins and grants, new keys, repeated sign-in failures, failed backups, unreachable nodes, a broken audit chain. Existing alerts (firewall, CVEs, certificates, network) go through too. Choose per channel by kind and severity. A test triggers each source and sees it arrive once. (Step 1's notes call this step 4.)

@@ -267,6 +267,15 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	firewall.Delete("/local-patches/:id", act("firewall.patch.remove", ""), manageRoutes, handler.RemoveLocalPatch)
 	// Each kind of alert is filtered by the permission it needs
 	api.Get("/alerts", handler.ListAlerts)
+	// Channels hear of every kind of alert, so managing them is one
+	// permission for all of them
+	channels := api.Group("/alerts/channels")
+	channels.Get("/", need(access.AlertsManage), handler.ListAlertChannels)
+	channels.Post("/", act("alert.channel_add", ""), need(access.AlertsManage), handler.AddAlertChannel)
+	channels.Patch("/:id", act("alert.channel_update", "channel"), need(access.AlertsManage), handler.UpdateAlertChannel)
+	channels.Delete("/:id", act("alert.channel_remove", "channel"), need(access.AlertsManage), handler.RemoveAlertChannel)
+	channels.Post("/:id/test", act("alert.channel_test", "channel"), need(access.AlertsManage), handler.TestAlertChannel)
+	channels.Get("/:id/deliveries", need(access.AlertsManage), handler.ListAlertDeliveries)
 	// The WireGuard network
 	network := api.Group("/network")
 	network.Get("/", need(access.NetworkView), handler.GetNetwork)

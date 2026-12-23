@@ -14,6 +14,7 @@ import (
 
 	"github.com/Zeptile/docktrine/cmd/api/handlers"
 	"github.com/Zeptile/docktrine/internal/access"
+	"github.com/Zeptile/docktrine/internal/alerts"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/lb"
@@ -241,6 +242,12 @@ var endpoints = []endpoint{
 	{"DELETE /api/lb/certificates/:id", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/firewall/candidates/skips", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/firewall/candidates/skips/:cve", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"GET /api/alerts/channels/", access.AlertsManage, guard, "no", "no", "no", "channels hear of every app"},
+	{"POST /api/alerts/channels/", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"PATCH /api/alerts/channels/:id", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/alerts/channels/:id", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"POST /api/alerts/channels/:id/test", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"GET /api/alerts/channels/:id/deliveries", access.AlertsManage, guard, "no", "no", "no", ""},
 	{"GET /api/firewall/local-patches", access.RoutesView, guard, "no", "no", "no", "says what an install runs"},
 	{"POST /api/firewall/local-patches/test", access.RoutesManage, guard, "no", "no", "no", "runs on the gateway"},
 	{"POST /api/firewall/local-patches", access.RoutesManage, guard, "no", "no", "no", ""},
@@ -355,6 +362,12 @@ var mcpTools = []struct {
 	{"preview_npm_import", "GET /api/lb/import", `{}`},
 	{"import_from_npm", "POST /api/lb/import", `{}`},
 	{"list_alerts", "GET /api/alerts", `{}`},
+	{"list_alert_channels", "GET /api/alerts/channels/", `{}`},
+	{"add_alert_channel", "POST /api/alerts/channels/", `{"name": "ops", "format": "json", "url": "https://alerts.example.com/hook"}`},
+	{"update_alert_channel", "PATCH /api/alerts/channels/:id", `{"id": 1, "enabled": false}`},
+	{"remove_alert_channel", "DELETE /api/alerts/channels/:id", `{"id": 1, "confirm": "1"}`},
+	{"test_alert_channel", "POST /api/alerts/channels/:id/test", `{"id": 1}`},
+	{"list_alert_deliveries", "GET /api/alerts/channels/:id/deliveries", `{"id": 1}`},
 	{"list_certificates", "GET /api/lb/certificates", `{}`},
 	{"lb_status", "GET /api/lb/status", `{}`},
 	{"lb_history", "GET /api/lb/history", `{}`},
@@ -495,6 +508,7 @@ func newServer(t *testing.T) *server {
 	d.SetLoadBalancer(m)
 	h := handlers.NewHandler(db, d, box)
 	h.SetLoadBalancer(m)
+	h.SetAlerts(alerts.New(db, box.Decrypt, alerts.Senders(""), alerts.Options{}))
 
 	s.app = fiber.New()
 	s.app.Use("/api", func(c *fiber.Ctx) error {

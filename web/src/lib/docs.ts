@@ -35,6 +35,7 @@ const GROUPS: { group: string; items: Omit<Guide, "group">[] }[] = [
     group: "Teams & automation",
     items: [
       { slug: "access", path: "docs/access.md", title: "Access & audit log", blurb: "Roles, scoped grants, teams, API keys" },
+      { slug: "alerts", path: "docs/alerts.md", title: "Alerts", blurb: "Webhooks, Discord, Slack and ntfy; checking signatures" },
       { slug: "routes", path: "docs/routes.md", title: "Routes & load balancer", blurb: "Custom routes, TCP and UDP, troubleshooting" },
       { slug: "firewall", path: "docs/firewall.md", title: "Web application firewall", blurb: "Detect and block attacks, read events, false positives" },
       { slug: "network", path: "docs/network.md", title: "Private network", blurb: "WireGuard, private services, your devices, docktrine connect" },

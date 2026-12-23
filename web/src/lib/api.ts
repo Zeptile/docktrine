@@ -870,6 +870,56 @@ export interface AlertRow {
   resolved_at?: string;
 }
 
+// A channel alerts are sent to. Its secrets' values are never returned
+export type ChannelFormat = "json" | "discord" | "slack" | "ntfy";
+export type AlertSeverity = "info" | "warning" | "critical";
+
+export interface AlertChannel {
+  id: number;
+  name: string;
+  type: "webhook";
+  // host: the server its url is on
+  settings: { format: ChannelFormat; host: string };
+  // Empty: every kind
+  kinds: string[];
+  min_severity: AlertSeverity;
+  enabled: boolean;
+  secrets_set: string[];
+  failing: boolean;
+  last_delivery?: AlertDelivery;
+  // Secrets Docktrine made, in the answer to a save only
+  new_secrets?: Record<string, string>;
+}
+
+export interface AlertDelivery {
+  id: number;
+  message_id: string;
+  kind: string;
+  title: string;
+  status: "pending" | "sent" | "failed" | "cancelled";
+  attempts: number;
+  failures: number;
+  last_error?: string;
+  created_at: string;
+  next_attempt: string;
+  finished_at?: string;
+}
+
+export interface AlertChannelList {
+  channels: AlertChannel[];
+  kinds: { kind: string; description: string }[];
+}
+
+export interface AlertChannelInput {
+  name?: string;
+  type?: "webhook";
+  settings?: { format: ChannelFormat };
+  secrets?: Record<string, string>;
+  kinds?: string[];
+  min_severity?: AlertSeverity;
+  enabled?: boolean;
+}
+
 // The private WireGuard network (no keys: they never leave the API)
 export type MemberStatus = "joining" | "up" | "stale" | "down" | "asleep" | "leaving";
 
@@ -1596,7 +1646,7 @@ export type Permission =
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage"
   | "registry.pull" | "registry.push" | "registry.delete"
-  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "docktrine.update"
+  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "alerts.manage" | "docktrine.update"
   | "routes.view" | "routes.manage" | "network.route" | "network.view" | "network.manage";
 
 // Updates of Docktrine itself, through the installer's updater on the host
@@ -1975,6 +2025,15 @@ export const api = {
       request("/network", json("PATCH", { device_expiry_days: days })),
   },
 
+  alertChannels: {
+    list: (): Promise<AlertChannelList> => request("/alerts/channels"),
+    add: (c: AlertChannelInput): Promise<AlertChannel> => request("/alerts/channels", json("POST", c)),
+    update: (id: number, c: AlertChannelInput): Promise<AlertChannel> => request(`/alerts/channels/${id}`, json("PATCH", c)),
+    remove: (id: number): Promise<void> => request(`/alerts/channels/${id}`, { method: "DELETE" }),
+    // Resolves with how it went: a refused message isn't an error here
+    test: (id: number): Promise<AlertDelivery> => request(`/alerts/channels/${id}/test`, { method: "POST" }),
+    deliveries: (id: number): Promise<AlertDelivery[]> => request(`/alerts/channels/${id}/deliveries`),
+  },
   alerts: (resolved = false): Promise<AlertRow[]> => request(`/alerts${resolved ? "?resolved=true" : ""}`),
 
   lb: {

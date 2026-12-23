@@ -35,6 +35,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `audit.view` | Search and export the whole audit log |
 | `import.run` | [Import from Portainer](import-portainer.md) |
 | `dashboard.view` | The [dashboard](dashboard.md) |
+| `alerts.manage` | Add, change, test and remove [alert channels](alerts.md#channels), which can be told about every app, route and node |
 | `docktrine.update` | See and [install](../deploy/README.md#automatic-updates) new Docktrine releases |
 
 The ones from `routes.view` down (the load balancer, the network and

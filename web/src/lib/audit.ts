@@ -107,6 +107,10 @@ const verbs: Record<string, string> = {
   "registry.gc": "freed unused space in the registry",
   "import.analyze": "looked at what to import from",
   "import.apply": "started an import,",
+  "alert.channel_add": "added the alert channel",
+  "alert.channel_update": "changed the alert channel",
+  "alert.channel_remove": "removed the alert channel",
+  "alert.channel_test": "sent a test message to the alert channel",
   "system.update_request": "asked for a Docktrine update",
   "launch.inspect_stack": "inspected a compose stack",
   "launch.preflight": "ran launch checks",
@@ -161,6 +165,7 @@ export const categoryGroups = [
   {
     label: "Docktrine",
     items: [
+      { id: "alert.", label: "Alert channels" },
       { id: "import.", label: "Imports" },
       { id: "system.", label: "Updates" },
       { id: "audit.", label: "Audit log" },
@@ -185,9 +190,9 @@ export function targetKind(target: string): string {
 // A dry run: checked, and nothing changed
 export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
-// Changes to who may do what, where visitors are sent, and the network
-// between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation"];
+// Changes to who may do what, where visitors and alerts are sent, and the
+// network between the nodes. Kinds listed whole, so a new action in one counts
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation", "alert.channel_add", "alert.channel_update", "alert.channel_remove"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {
@@ -262,6 +267,12 @@ export function detailText(e: AuditEvent): string[] {
   if (e.action === "server.join_create" && d.name) out.push(`for ${d.name}`);
   if (typeof d.freed_bytes === "number") out.push(`freed ${formatMB(d.freed_bytes)}`);
   if (typeof d.duration_seconds === "number") out.push(`for ${formatSeconds(d.duration_seconds)}`);
+  if (e.action.startsWith("alert.channel_")) {
+    if (isFields(d.settings) && d.settings.host) out.push(`${d.settings.format} to ${d.settings.host}`);
+    if (d.enabled === false) out.push("turned off");
+    if (Array.isArray(d.secrets_changed)) out.push(`new ${d.secrets_changed.join(", ")}`);
+    if (d.result) out.push(`${d.result}`);
+  }
   if (d.missing_permission) out.push(`lacked ${d.missing_permission}`);
   if (d.error) out.push(String(d.error));
   return out;

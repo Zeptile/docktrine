@@ -8,6 +8,7 @@ import (
 	"strconv"
 
 	"github.com/Zeptile/docktrine/internal/access"
+	"github.com/Zeptile/docktrine/internal/alerts"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -113,6 +114,34 @@ func (a *args) segment(name string, required bool) string {
 	return s
 }
 
+// channel reads what adding and changing an alert channel have in common.
+func (a *args) channel() map[string]any {
+	body := map[string]any{}
+	for _, k := range []string{"name", "min_severity"} {
+		if v := a.str(k); v != "" {
+			body[k] = v
+		}
+	}
+	secrets := map[string]string{}
+	for _, k := range []string{"url", "token", "signing_key"} {
+		if v := a.str(k); v != "" {
+			secrets[k] = v
+		}
+	}
+	if len(secrets) > 0 {
+		body["secrets"] = secrets
+	}
+	if v, ok := a.m["kinds"]; ok && v != nil {
+		if _, ok := v.([]any); !ok {
+			a.fail("kinds must be a list")
+		}
+		body["kinds"] = v
+	}
+	return body
+}
+
+var severityProp = map[string]any{"type": "string", "enum": []string{"info", "warning", "critical"}, "description": "The least severe alerts it wants; info is everything"}
+
 func (a *args) id(name string) string {
 	n, ok := a.integer(name)
 	if !ok {
@@ -187,7 +216,10 @@ func (a *args) serverQuery() url.Values {
 func str(desc string) map[string]any  { return map[string]any{"type": "string", "description": desc} }
 func num(desc string) map[string]any  { return map[string]any{"type": "integer", "description": desc} }
 func flag(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
-func obj(desc string) map[string]any  { return map[string]any{"type": "object", "description": desc} }
+func list(desc string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": desc}
+}
+func obj(desc string) map[string]any { return map[string]any{"type": "object", "description": desc} }
 
 var (
 	appProp     = str("App name")
@@ -1230,7 +1262,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), and a channel alerts don't reach (alert-channel; admins only). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), and a channel alerts don't reach (alert-channel; admins only, see list_alert_channels). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts, and events: things that happened once and were never open")},
 		Build: func(a *args) request {
@@ -1239,6 +1271,108 @@ var tools = []tool{
 				q.Set("resolved", "true")
 			}
 			return request{method: "GET", path: "/api/alerts", query: q}
+		},
+	},
+	{
+		Name: "list_alert_channels", Title: "List alert channels",
+		Description: "Where alerts are sent. Each channel: id, name, type (webhook), settings (format: json, discord, slack or ntfy; host, the server it posts to), kinds (empty: all) and min_severity (info, warning, critical) of the alerts it wants, enabled, secrets_set (the names of its secrets; values are never returned), failing (messages don't get through) and last_delivery (status sent, pending, failed or cancelled; title, last_error). kinds at the top lists every kind of alert a channel can choose, with a description.",
+		Permission:  access.AlertsManage, ReadOnly: true, Idempotent: true,
+		Build: func(*args) request { return request{method: "GET", path: "/api/alerts/channels"} },
+	},
+	{
+		Name: "add_alert_channel", Title: "Add an alert channel",
+		Description: "Send alerts to a webhook: a message when one opens, gets more severe or resolves, and for things that happen once; bursts of a kind become one summary. format json posts Docktrine's own JSON, signed with HMAC-SHA256 (a signing key is made when none is given, and returned in new_secrets this once: give it to the user for their receiver; docs/alerts.md has how to check it). discord and slack take those services' incoming webhook URL (slack also Mattermost and Rocket.Chat), ntfy a topic's URL. Alerts name apps, hostnames, nodes and addresses, and go wherever the url points: use only one the user gave. Alerts already open aren't sent: test_alert_channel after adding.",
+		Permission:  access.AlertsManage, OpenWorld: true,
+		Properties: map[string]any{
+			"name":         str("A name for it, like ops"),
+			"format":       map[string]any{"type": "string", "enum": alerts.Formats, "description": "What it posts"},
+			"url":          str("Where to post, http or https. Kept secret"),
+			"token":        str("ntfy only: an access token, for a protected topic"),
+			"signing_key":  str("json only: your own signing key, 16 characters or more"),
+			"kinds":        list("Only these kinds of alert (list_alert_channels has them); all when left out"),
+			"min_severity": severityProp,
+		},
+		Required: []string{"name", "format", "url"},
+		Build: func(a *args) request {
+			body := a.channel()
+			body["type"], body["settings"] = "webhook", map[string]string{"format": a.str("format")}
+			return request{method: "POST", path: "/api/alerts/channels", body: body}
+		},
+	},
+	{
+		Name: "update_alert_channel", Title: "Change an alert channel",
+		Description: "Change a channel (id from list_alert_channels); what's left out stays. Its format can't change: add another. A url on another server needs ntfy's token again. enabled=false stops it and drops what it hasn't been sent; true starts it again. new_signing_key makes a new key for a json channel, returned in new_secrets this once: its receiver refuses messages until it has it.",
+		Permission:  access.AlertsManage, Idempotent: true, OpenWorld: true,
+		Properties: map[string]any{
+			"id":              num("The channel's id"),
+			"name":            str("A new name"),
+			"url":             str("Where to post instead"),
+			"token":           str("ntfy only: a new access token"),
+			"signing_key":     str("json only: your own signing key, 16 characters or more"),
+			"new_signing_key": flag("json only: make a new signing key"),
+			"kinds":           list("Only these kinds of alert; [] for all"),
+			"min_severity":    severityProp,
+			"enabled":         flag("On or off"),
+		},
+		Required: []string{"id"},
+		Build: func(a *args) request {
+			body := a.channel()
+			if _, ok := a.m["enabled"]; ok {
+				body["enabled"] = a.boolean("enabled")
+			}
+			if a.boolean("new_signing_key") {
+				secrets, _ := body["secrets"].(map[string]string)
+				if secrets["signing_key"] != "" {
+					a.fail("give signing_key or new_signing_key, not both")
+				}
+				if secrets == nil {
+					secrets = map[string]string{}
+				}
+				secrets["signing_key"] = ""
+				body["secrets"] = secrets
+			}
+			return request{method: "PATCH", path: "/api/alerts/channels/" + a.id("id"), body: body}
+		},
+	},
+	{
+		Name: "remove_alert_channel", Title: "Remove an alert channel",
+		Description: "Remove a channel (id from list_alert_channels), its deliveries and what it hasn't been sent. To only stop it, update_alert_channel with enabled=false.",
+		Permission:  access.AlertsManage, Destructive: true,
+		Properties: map[string]any{
+			"id":      num("The channel's id"),
+			"confirm": str("Must repeat the channel's id, to confirm"),
+		},
+		Required: []string{"id", "confirm"},
+		Build: func(a *args) request {
+			id := a.id("id")
+			a.confirm(id)
+			return request{method: "DELETE", path: "/api/alerts/channels/" + id}
+		},
+	},
+	{
+		Name: "test_alert_channel", Title: "Send an alert channel a test message",
+		Description: "Post a test message to a channel now (also one that's off) and wait for the answer. Returns the delivery: status sent, or failed with last_error. One that gets through also retries what the channel is still owed.",
+		Permission:  access.AlertsManage, OpenWorld: true,
+		Properties: map[string]any{"id": num("The channel's id, from list_alert_channels")}, Required: []string{"id"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/alerts/channels/" + a.id("id") + "/test"}
+		},
+	},
+	{
+		Name: "list_alert_deliveries", Title: "List an alert channel's messages",
+		Description: "A channel's recent messages, newest first: title, kind, status (pending: waiting for its next attempt; sent; failed: given up on after a day; cancelled: the channel was turned off), attempts, last_error, next_attempt and finished_at.",
+		Permission:  access.AlertsManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"id":    num("The channel's id, from list_alert_channels"),
+			"limit": num("How many; 20 if left out, 100 at most"),
+		},
+		Required: []string{"id"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if n, ok := a.integer("limit"); ok {
+				q.Set("limit", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/alerts/channels/" + a.id("id") + "/deliveries", query: q}
 		},
 	},
 	{

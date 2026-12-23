@@ -34,6 +34,7 @@ go test ./...
 | --- | --- |
 | `cmd/api` | HTTP API (Fiber) and the UI's static files |
 | `cmd/cli` | The `docktrine` CLI (Cobra) |
+| `internal/alerts` | Sends alerts to channels: grouping, retries, formats |
 | `internal/manifest` | `docktrine.yaml` parsing and resolution |
 | `internal/deploy` | Deploy engine: single-image swaps, compose, ingress, previews |
 | `internal/catalog` | Known apps for the launch form |
