@@ -27,6 +27,15 @@ and shows them in the dashboard. This adds delivery.
   heard of the alert, whatever their filter: its severity may have dropped
   since. Things that happen once, such as a new
   admin, are events: sent, listed, never "open".
+- **Access and keys** are events, recorded in the transaction of the change.
+  A new admin is whoever gains access management everywhere, however: a
+  grant, a team, a changed role. That's one event, not a grant's too.
+- **Sign-ins, backups and the audit log** are worked out from the database,
+  every minute (the log hourly), so a restart neither misses nor repeats one.
+  Usernames nobody has aren't sent on: they may be mistyped passwords. At
+  most 20 addresses get an alert each; the rest share one.
+- **Nodes** are read by the dashboard's sampler: two failures in a row, 5
+  minutes apart, open an alert.
 - **Bursts are grouped.** The first message goes at once; later ones of the
   same kind within a window (5 minutes) become one summary, with each
   subject once, as it is by then. They also wait while a message of that

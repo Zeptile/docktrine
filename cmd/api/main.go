@@ -337,6 +337,7 @@ func main() {
 	handler.StartAuditRetention(context.Background())
 	handler.StartWAFCandidates(context.Background())
 	handler.StartSampler(context.Background())
+	handler.StartWatch(context.Background())
 
 	mountAPI(app, db, handler)
 

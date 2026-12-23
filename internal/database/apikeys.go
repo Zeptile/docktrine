@@ -134,6 +134,10 @@ func (db *DB) ListAPIKeys(userID *int64) ([]APIKey, error) {
 // CreateAPIKey makes a key for a user, or an admin key without an owner
 // when userID is nil.
 func (db *DB) CreateAPIKey(name string, userID *int64) (*NewAPIKey, error) {
+	return db.createAPIKey(name, userID, true)
+}
+
+func (db *DB) createAPIKey(name string, userID *int64, announce bool) (*NewAPIKey, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("name is required")
@@ -143,7 +147,12 @@ func (db *DB) CreateAPIKey(name string, userID *int64) (*NewAPIKey, error) {
 		return nil, err
 	}
 
-	result, err := db.Exec(`
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	result, err := tx.Exec(`
 		INSERT INTO api_keys (name, key_hash, prefix, user_id) VALUES (?, ?, ?, ?)`,
 		name, hashAPIKey(key), displayPrefix(key), userID)
 	if isUniqueViolation(err, "api_keys.name") {
@@ -155,6 +164,14 @@ func (db *DB) CreateAPIKey(name string, userID *int64) (*NewAPIKey, error) {
 
 	id, err := result.LastInsertId()
 	if err != nil {
+		return nil, err
+	}
+	if announce {
+		if err := announceKey(tx, name, userID); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
 		return nil, err
 	}
 	created, err := db.GetAPIKey(id)

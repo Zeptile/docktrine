@@ -68,7 +68,7 @@ func TestCustomRoles(t *testing.T) {
 	}
 
 	// Changing the role changes everyone who holds it
-	if _, err := db.UpdateRole(r.ID, "secret-keeper", "", []access.Permission{access.AppsView}); err != nil {
+	if _, err := db.UpdateRole(r.ID, "secret-keeper", "", []access.Permission{access.AppsView}, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if set, _ := db.UserAccess(u.ID); set.Can(access.SecretsWrite, prod) {
@@ -82,7 +82,7 @@ func TestCustomRoles(t *testing.T) {
 	if roles[0].Name != "viewer" || roles[2].Name != "admin" || !roles[2].Builtin {
 		t.Errorf("built-ins first, in rank order: %+v", roles[:3])
 	}
-	if _, err := db.UpdateRole(roles[0].ID, "viewer", "", []access.Permission{access.UsersManage}); !errors.Is(err, ErrBuiltinRole) {
+	if _, err := db.UpdateRole(roles[0].ID, "viewer", "", []access.Permission{access.UsersManage}, "test"); !errors.Is(err, ErrBuiltinRole) {
 		t.Errorf("editing a built-in: %v", err)
 	}
 }
@@ -226,7 +226,7 @@ func TestNewPermissionsSinceARoleWasSaved(t *testing.T) {
 	} else if set, _ := db.UserAccess(u.ID); set.CanAnywhere(access.NetworkRoute) {
 		t.Error("a new permission was granted")
 	}
-	if _, err := db.UpdateRole(r.ID, "releases", "", r.Permissions); err != nil {
+	if _, err := db.UpdateRole(r.ID, "releases", "", r.Permissions, "test"); err != nil {
 		t.Fatal(err)
 	}
 	if got := now(r.ID); len(got) > 0 {
