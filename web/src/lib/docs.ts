@@ -34,10 +34,10 @@ const GROUPS: { group: string; items: Omit<Guide, "group">[] }[] = [
   {
     group: "Teams & automation",
     items: [
-      { slug: "access", path: "docs/access.md", title: "Access & audit log", blurb: "Roles, scoped grants, teams, API keys" },
+      { slug: "access", path: "docs/access.md", title: "Access & audit log", blurb: "Roles, scoped grants, teams, passkeys and codes, API keys" },
       { slug: "alerts", path: "docs/alerts.md", title: "Alerts", blurb: "Webhooks, Discord, Slack, ntfy and email; the heartbeat; checking signatures" },
       { slug: "routes", path: "docs/routes.md", title: "Routes & load balancer", blurb: "Custom routes, TCP and UDP, troubleshooting" },
-      { slug: "firewall", path: "docs/firewall.md", title: "Web application firewall", blurb: "Detect and block attacks, read events, false positives" },
+      { slug: "firewall", path: "docs/firewall.md", title: "Web application firewall", blurb: "Detect and block attacks, read events, false positives, rate limits, bans" },
       { slug: "network", path: "docs/network.md", title: "Private network", blurb: "WireGuard, private services, your devices, docktrine connect" },
       { slug: "mcp", path: "docs/mcp.md", title: "AI assistants (MCP)", blurb: "Run Docktrine from Claude Code and others" },
     ],
@@ -52,6 +52,7 @@ const GROUPS: { group: string; items: Omit<Guide, "group">[] }[] = [
       { slug: "roadmap", path: "docs/roadmap.md", title: "What's next", blurb: "The next milestones and why in that order" },
       { slug: "load-balancer", path: "docs/roadmap/load-balancer.md", title: "Load balancer (built)", blurb: "Why it exists and the decisions behind it" },
       { slug: "waf", path: "docs/roadmap/waf.md", title: "Web application firewall (built)", blurb: "Why it exists and the decisions behind it" },
+      { slug: "security", path: "docs/roadmap/security.md", title: "Security (built)", blurb: "Alerts, second factor, approvals, limits and bans: why, and the decisions" },
       { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases", blurb: "Replicas, snapshots and hostnames, like RDS" },
       { slug: "blob-storage", path: "docs/roadmap/blob-storage.md", title: "Blob storage", blurb: "Object storage spread across your nodes" },
       { slug: "static-hosting", path: "docs/roadmap/static-hosting.md", title: "Static hosting and CDN", blurb: "Sites served from blob storage, like CloudFront" },

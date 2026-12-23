@@ -241,4 +241,14 @@ Change one only with the reason in the notes.
 
 ## Wrap-up
 
-- [ ] **14. Rehearsal and docs.** Upgrade a database from the last release and check nothing changed, then run the design's scenarios end to end. Finish the docs, update the roadmap and its diagram, and cut the design doc to why and decisions.
+- [x] **14. Rehearsal and docs.** Upgrade a database from the last release and check nothing changed, then run the design's scenarios end to end. Finish the docs, update the roadmap and its diagram, and cut the design doc to why and decisions.
+  - **Notes (step 14):**
+    - Rehearsed v0.4.7 to this branch on the real images: an app on a node, custom routes, three people, keys with and without an owner. The Caddy config is identical, visitors get the same answers, old sessions, keys, registry tokens and the old CLI go on. New in the data: only empty tables, new columns, and one `key-no-owner` alert per ownerless key (its dashboard says so, no channel does).
+    - The design's six scenarios passed. Turning bans on behind an unlisted CDN bans everyone, as expected; listing the proxy lets it through at once, though its ban stays in the list until it runs out.
+    - Decided: security is milestone 4 in the roadmap and databases move to 5, and so on. The graphic keeps five cards, so blob storage went under "and more".
+    - The design doc keeps its section names: code comments and this checklist link to them.
+    - For the release notes: turn unattended off for keys on laptops and with assistants, give ownerless keys an owner, and list a CDN before turning on limits or bans.
+    - Not tried: a real mail provider, a real heartbeat monitor, a passkey on a real device.
+    - Trap: Docktrine opens a TCP route's port in the host's own iptables, even in a test beside a private network. Delete the route before removing the containers, and `DOCKTRINE_WG_IMAGE` must exist.
+    - Trap: `waf` commands take a route's name or ID, not its hostname. `go test -mod=mod` in `lb/docktrine` rewrites `go.mod`: check it out again.
+    - Screenshots: the real UI with Playwright answering `/api` from made-up data, 1440x967 at a scale of 2560/1440.

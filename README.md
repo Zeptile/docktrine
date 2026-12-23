@@ -74,6 +74,13 @@ docktrine rollback prod
 - **[Web application firewall](docs/firewall.md)** on every HTTP route:
   the OWASP Core Rule Set in detect or block, virtual patches for known
   CVEs, an event log you can act on, and image scanning with deploy holds.
+- **[Rate limits](docs/firewall.md#rate-limits) and [bans](docs/firewall.md#bans)**
+  per visitor, with a preset for sign-in pages.
+- **[Alerts](docs/alerts.md)** to a webhook, Discord, Slack, ntfy or email, and a
+  heartbeat for when the server itself is down.
+- **[Passkeys and one-time codes](docs/access.md#second-factor)**, and API keys
+  that expire and [ask you](docs/access.md#approving-what-a-key-does) before a
+  sensitive action.
 - **[Replicas](docs/manifest.md#replicas)** across nodes, with health checks
   and failover when a node goes away.
 - **[Private network](docs/network.md)** (WireGuard) between the gateway and
@@ -199,14 +206,14 @@ reload, see [Development](docs/development.md).
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg">
-    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a built-in load balancer, a web application firewall with an event log, and private services with dial-in from your devices, then managed databases with replicas and snapshots (next), blob storage spread across nodes, static hosting with a CDN, and a compute queue" width="100%">
+    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a built-in load balancer, a web application firewall with an event log, private services with dial-in from your devices, and security with passkeys, alerts, rate limits and bans, then managed databases with replicas and snapshots (next), blob storage spread across nodes, static hosting with a CDN, and a compute queue" width="100%">
   </picture>
 </p>
 
 The [load balancer](docs/roadmap/load-balancer.md), the
-[web application firewall](docs/roadmap/waf.md) and
-[private services with dial-in](docs/roadmap/private-network.md) have
-shipped. Next:
+[web application firewall](docs/roadmap/waf.md),
+[private services with dial-in](docs/roadmap/private-network.md) and
+[security](docs/roadmap/security.md) have shipped. Next:
 [managed databases](docs/roadmap/managed-databases.md), then
 [blob storage](docs/roadmap/blob-storage.md),
 [static hosting](docs/roadmap/static-hosting.md) and a
@@ -229,11 +236,11 @@ and under **Docs** in the web UI.
 | --- | --- |
 | [Deploys, backups and shells](docs/operations.md) | How deploys work, backups and restores |
 | [Routes and the load balancer](docs/routes.md) | Custom routes, TCP and UDP, certificates, troubleshooting |
-| [The firewall](docs/firewall.md) | Detect and block, exclusions, virtual patches, image scanning |
+| [The firewall](docs/firewall.md) | Detect and block, exclusions, virtual patches, rate limits, bans, image scanning |
 | [Private network](docs/network.md) | WireGuard, private services, isolation, your devices, `docktrine connect` |
 | [Dashboard](docs/dashboard.md) | What needs attention, usage and disk projections |
 | [Alerts](docs/alerts.md) | Webhooks, Discord, Slack, ntfy and email; the heartbeat; checking signatures |
-| [Access and audit log](docs/access.md) | Roles, scoped grants, teams, API keys |
+| [Access and audit log](docs/access.md) | Roles, scoped grants, teams, passkeys and codes, API keys |
 | [MCP server](docs/mcp.md) | Running Docktrine from Claude Code and other assistants |
 | [Server configuration](docs/server.md) | Environment variables, the built-in registry |
 | [Migrating an existing install](docs/migrating.md) | From Nginx Proxy Manager or SSH tunnels |
