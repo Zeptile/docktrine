@@ -255,6 +255,9 @@ func (db *DB) migrate() error {
 		{"lb_settings", "firewall_events", `TEXT NOT NULL DEFAULT '{}'`},
 		// Proxies in front of the gateway: none, as before
 		{"lb_settings", "trusted_proxies", "TEXT NOT NULL DEFAULT '[]'"},
+		// Sessions from before this confirm before their first sensitive
+		// action
+		{"sessions", "confirmed_at", "DATETIME"},
 		// Things that happened once, among the alerts
 		{"alerts", "event", "BOOLEAN NOT NULL DEFAULT 0"},
 	}

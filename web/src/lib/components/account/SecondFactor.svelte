@@ -1,8 +1,9 @@
 <script lang="ts">
-  import { api, ApiError, type Confirm, type Passkey, type TOTPSetup } from "$lib/api";
+  import { api, ApiError, type Passkey, type TOTPSetup } from "$lib/api";
   import { me, loadMe } from "$lib/session";
-  import { askPasskey, createPasskey, passkeysWork, PasskeyError, type PasskeyOptions } from "$lib/passkeys";
+  import { createPasskey, passkeysWork, PasskeyError, type PasskeyOptions } from "$lib/passkeys";
   import { toast } from "$lib/toast";
+  import { confirmAction } from "$lib/confirm";
   import { timeAgo } from "$lib/format";
   import Button from "../ui/Button.svelte";
   import Alert from "../ui/Alert.svelte";
@@ -11,22 +12,9 @@
   import RecoveryCodes from "./RecoveryCodes.svelte";
   import { Fingerprint, Plus, ShieldCheck, Smartphone, Trash2 } from "lucide-svelte";
 
-  type Action = "on" | "move" | "renew" | "off" | "add" | "remove";
-  const actions: Record<Action, { title: string; button: string; note?: string }> = {
-    on: { title: "Set up authenticator codes", button: "Continue" },
-    move: { title: "Move to another app", button: "Continue", note: "The app you use now keeps working until the new one is set up." },
-    renew: { title: "Make new recovery codes", button: "Make new codes", note: "The ones you have stop working." },
-    off: { title: "Turn off authenticator codes", button: "Turn off" },
-    add: { title: "Add a passkey", button: "Continue" },
-    remove: { title: "Remove", button: "Remove" },
-  };
-
-  let action = $state<Action | null>(null);
-  // The one being removed
-  let target = $state<Passkey | null>(null);
-  let password = $state("");
-  let code = $state("");
   let setup = $state<TOTPSetup | null>(null);
+  // Moving to another app, not setting up the first
+  let moving = $state(false);
   let options = $state<PasskeyOptions | null>(null);
   let codes = $state<string[]>([]);
   let error = $state<string | null>(null);
@@ -35,27 +23,13 @@
   let factor = $derived($me?.second_factor);
   const canPasskey = passkeysWork();
   const here = (p: Passkey) => p.hostname === location.hostname;
-  let passkeyHere = $derived(canPasskey && !!factor?.passkeys.some(here));
   let factors = $derived((factor?.passkeys.length ?? 0) + (factor?.codes ? 1 : 0));
-  let danger = $derived(action === "off" || action === "remove");
-  // Removing the only one
-  let last = $derived(danger && factors === 1);
-  // The API refuses that while everyone needs one
+  // The API refuses to remove the only one while everyone needs one
   let stuck = $derived(!!factor?.required && factors === 1);
 
-  function start(a: Action, p: Passkey | null = null) {
-    action = a;
-    target = p;
-    reset();
-  }
-  function reset() {
-    password = code = "";
-    error = null;
-    setup = options = null;
-  }
   function close() {
-    action = target = null;
-    reset();
+    setup = options = null;
+    error = null;
   }
 
   async function run(fn: () => Promise<void>) {
@@ -70,41 +44,39 @@
     }
   }
 
-  async function perform(who: Confirm) {
-    switch (action) {
-      case "off":
-        await api.me.disableTOTP(who);
-        close();
-        toast("Authenticator codes are off. Your other sessions were signed out.");
-        break;
-      case "remove": {
-        const name = target!.name;
-        await api.me.removePasskey(target!.id, who);
-        close();
-        toast(`Removed ${name}. Your other sessions were signed out. You can delete it from the device that holds it too.`);
-        break;
-      }
-      case "renew":
-        codes = (await api.me.renewRecoveryCodes(who)).recovery_codes;
-        close();
-        break;
-      case "add":
-        options = await api.me.startPasskey(who);
-        password = code = "";
-        return;
-      default:
-        setup = await api.me.startTOTP(who);
-        password = code = "";
-        return;
-    }
-    await loadMe();
-  }
+  const startApp = () =>
+    run(async () => {
+      moving = !!factor?.codes;
+      setup = await api.me.startTOTP();
+    });
+  const startPasskey = () => run(async () => void (options = await api.me.startPasskey()));
 
-  function withPassword(e: SubmitEvent) {
-    e.preventDefault();
-    run(() => perform({ password, code }));
+  // Said before removing one
+  const after = () => (factors === 1 ? "Your password will be enough to sign in. Admins get an alert if a channel is set up for it. " : "") + "Your other sessions are signed out.";
+
+  async function turnOff() {
+    if (!(await confirmAction({ title: "Turn off authenticator codes?", message: after(), confirmLabel: "Turn off", danger: true }))) return;
+    await run(async () => {
+      await api.me.disableTOTP();
+      toast("Authenticator codes are off. Your other sessions were signed out.");
+      await loadMe();
+    });
   }
-  const withPasskey = () => run(async () => perform({ passkey: await askPasskey(await api.me.passkeyOptions()) }));
+  async function remove(p: Passkey) {
+    if (!(await confirmAction({ title: `Remove ${p.name}?`, message: after(), confirmLabel: "Remove", danger: true }))) return;
+    await run(async () => {
+      await api.me.removePasskey(p.id);
+      toast(`Removed ${p.name}. Your other sessions were signed out. You can delete it from the device that holds it too.`);
+      await loadMe();
+    });
+  }
+  async function renew() {
+    if (!(await confirmAction({ title: "Make new recovery codes?", message: "The ones you have stop working. Your other sessions are signed out.", confirmLabel: "Make new codes" }))) return;
+    await run(async () => {
+      codes = (await api.me.renewRecoveryCodes()).recovery_codes;
+      await loadMe();
+    });
+  }
 
   const confirmApp = (c: string) =>
     run(async () => {
@@ -126,44 +98,9 @@
   {#if codes.length}
     <RecoveryCodes {codes} username={$me?.user?.username} ondone={() => (codes = [])} />
   {:else if setup}
-    <NewApp {setup} {busy} {error} button={action === "move" ? "Use this app" : "Turn on"} onconfirm={confirmApp} oncancel={close} />
+    <NewApp {setup} {busy} {error} button={moving ? "Use this app" : "Turn on"} onconfirm={confirmApp} oncancel={close} />
   {:else if options}
     <NewPasskey {busy} {error} oncreate={confirmPasskey} oncancel={close} />
-  {:else if action}
-    <form class="space-y-4" onsubmit={withPassword}>
-      <div>
-        <h3 class="font-semibold break-words">{actions[action].title}{target ? ` ${target.name}` : ""}</h3>
-        {#if last}
-          <p class="text-sm text-muted-foreground mt-1">Your password will be enough to sign in. Admins get an alert if a channel is set up for it.</p>
-        {:else if actions[action].note}
-          <p class="text-sm text-muted-foreground mt-1">{actions[action].note}</p>
-        {/if}
-      </div>
-      {#if passkeyHere}
-        <Button variant={danger ? "destructive" : "default"} disabled={busy} onclick={withPasskey}><Fingerprint /> {actions[action].button} with a passkey</Button>
-        <p class="text-sm text-muted-foreground">Or with your password:</p>
-      {/if}
-      <input type="text" autocomplete="username" value={$me?.user?.username} hidden />
-      <div>
-        <label for="factor-password" class="label">Your password</label>
-        <!-- svelte-ignore a11y_autofocus -->
-        <input id="factor-password" type="password" bind:value={password} required autofocus={!passkeyHere} autocomplete="current-password" class="input" />
-      </div>
-      {#if factor?.enabled}
-        <div>
-          <label for="factor-code" class="label">{factor.codes ? "Code from the app you use now" : "Recovery code"}</label>
-          <input id="factor-code" bind:value={code} required autocomplete="one-time-code" autocapitalize="none" spellcheck="false" class="input font-mono" aria-describedby="factor-code-help" />
-          <p id="factor-code-help" class="hint">
-            {factor.codes ? "Or a recovery code. If you just used a code, wait for the next one." : "One of those you saved. Each works once."}
-          </p>
-        </div>
-      {/if}
-      {#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
-      <div class="flex gap-2">
-        <Button type="submit" variant={passkeyHere ? "outline" : danger ? "destructive" : "default"} disabled={busy}>{actions[action].button}</Button>
-        <Button variant="ghost" onclick={close}>Cancel</Button>
-      </div>
-    </form>
   {:else if factor}
     {#if factor.enabled}
       <p class="text-sm flex items-start gap-2">
@@ -184,6 +121,7 @@
       {/if}
     {/if}
 
+    {#if error}<p class="text-sm text-destructive" role="alert">{error}</p>{/if}
     <ul class="divide-y border-y" data-testid="factors">
       {#each factor.passkeys as p (p.id)}
         <li class="flex items-center gap-3 py-2.5">
@@ -195,7 +133,7 @@
             </p>
           </div>
           {#if !stuck}
-            <Button variant="ghost" size="icon" class="hover:text-destructive" aria-label="Remove {p.name}" title="Remove" onclick={() => start("remove", p)}><Trash2 /></Button>
+            <Button variant="ghost" size="icon" class="hover:text-destructive" aria-label="Remove {p.name}" title="Remove" disabled={busy} onclick={() => remove(p)}><Trash2 /></Button>
           {/if}
         </li>
       {/each}
@@ -207,18 +145,18 @@
         </div>
         {#if factor.codes}
           <div class="flex flex-wrap gap-1">
-            <Button variant="ghost" size="sm" onclick={() => start("move")}>Move to another app</Button>
-            {#if !stuck}<Button variant="ghost" size="sm" class="hover:text-destructive" onclick={() => start("off")}>Turn off</Button>{/if}
+            <Button variant="ghost" size="sm" disabled={busy} onclick={startApp}>Move to another app</Button>
+            {#if !stuck}<Button variant="ghost" size="sm" class="hover:text-destructive" disabled={busy} onclick={turnOff}>Turn off</Button>{/if}
           </div>
         {:else}
-          <Button variant="outline" size="sm" onclick={() => start("on")}>Set up<span class="sr-only"> authenticator codes</span></Button>
+          <Button variant="outline" size="sm" disabled={busy} onclick={startApp}>Set up<span class="sr-only"> authenticator codes</span></Button>
         {/if}
       </li>
     </ul>
 
     <div class="flex flex-wrap gap-2">
-      {#if canPasskey}<Button variant="outline" onclick={() => start("add")}><Plus /> Add a passkey</Button>{/if}
-      {#if factor.enabled}<Button variant="outline" onclick={() => start("renew")}>New recovery codes</Button>{/if}
+      {#if canPasskey}<Button variant="outline" disabled={busy} onclick={startPasskey}><Plus /> Add a passkey</Button>{/if}
+      {#if factor.enabled}<Button variant="outline" disabled={busy} onclick={renew}>New recovery codes</Button>{/if}
     </div>
     <p class="hint">
       {#if canPasskey}

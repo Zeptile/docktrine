@@ -642,7 +642,7 @@ func syncStack(ctx context.Context, cli *client.Client, root, dir string) error 
 // directory on the node. The stack's own containers can write there, so a
 // symlink one of them left could turn ./data/x into any path of the node's.
 // A container that swaps one in between this and the mount isn't caught.
-func checkNodeLinks(ctx context.Context, cli *client.Client, dir string, resolved []byte) error {
+func checkNodeLinks(ctx context.Context, cli *client.Client, t target, dir string, resolved []byte) error {
 	var doc map[string]any
 	if err := json.Unmarshal(resolved, &doc); err != nil {
 		return err
@@ -677,7 +677,7 @@ func checkNodeLinks(ctx context.Context, cli *client.Client, dir string, resolve
 		case res.StatusCode == 0:
 			return nil
 		case res.StatusCode >= 10 && int(res.StatusCode)-10 < len(sources):
-			return hostAccessError([]string{fmt.Sprintf("mounts %s, where a symlink leads out of the stack's own files", sources[res.StatusCode-10])})
+			return t.hostAccessError([]string{fmt.Sprintf("mounts %s, where a symlink leads out of the stack's own files", sources[res.StatusCode-10])})
 		}
 		return fmt.Errorf("checking the stack's files on the node exited with %d", res.StatusCode)
 	case err := <-errs:

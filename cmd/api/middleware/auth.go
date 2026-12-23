@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
@@ -25,6 +26,10 @@ type Principal struct {
 	SessionID int64
 	Key       *database.APIKey
 	Access    *access.Set
+	// A browser session whose person didn't prove lately that it's them
+	// (database.ConfirmationLifetime): sensitive actions ask first. Never
+	// set for an API key.
+	Unconfirmed bool
 }
 
 func (p *Principal) UserID() *int64 {
@@ -118,8 +123,34 @@ func sessionAuth(db *database.DB, c *fiber.Ctx, token string) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to load access"})
 	}
-	c.Locals("principal", &Principal{User: user, SessionID: session.ID, Access: set})
+	c.Locals("principal", &Principal{User: user, SessionID: session.ID, Access: set, Unconfirmed: !session.Confirmed(time.Now())})
 	return c.Next()
+}
+
+// Confirmed is for sensitive actions: it asks for the person's password or
+// second factor again (POST /me/confirm) when they didn't give it lately.
+// It goes after the permission check, so it only asks who may do it.
+func Confirmed(c *fiber.Ctx) error {
+	if p := GetPrincipal(c); p == nil || p.Unconfirmed {
+		return AskConfirm(c, "")
+	}
+	return c.Next()
+}
+
+// AskConfirm answers a request that waits for its person to confirm that
+// it's them, because of reason if there's more to say. Clients tell it from
+// other refusals by confirm, and send the request again after that.
+func AskConfirm(c *fiber.Ctx, reason string) error {
+	message := "Confirm that it's you first"
+	if reason != "" {
+		message += ": " + reason
+	}
+	if action, _ := c.Locals(localAction).(string); action != "" {
+		AuditDetail(c, "for", action)
+	}
+	AuditAction(c, "auth.confirm_asked")
+	c.Locals(localOutcome, database.AuditOK)
+	return c.Status(403).JSON(fiber.Map{"error": message, "confirm": true, "reason": reason})
 }
 
 // Resolver says what resource a request touches. It may answer the request

@@ -6,6 +6,9 @@ const verbs: Record<string, string> = {
   "auth.login_failed": "failed to sign in",
   "auth.login_blocked": "was blocked from signing in (too many attempts)",
   "auth.code_asked": "was asked for a code",
+  "auth.confirm": "confirmed it's them",
+  "auth.confirm_asked": "was asked to confirm it's them",
+  "auth.confirm_failed": "failed to confirm it's them",
   "auth.enrol_asked": "was asked to set up a second factor",
   "auth.enrol": "failed to set up a second factor to sign in",
   "auth.logout": "signed out",
@@ -262,6 +265,7 @@ export function detailText(e: AuditEvent): string[] {
   if (typeof d.passkey === "string") out.push(e.action.startsWith("auth.") ? `with the passkey ${d.passkey}` : d.passkey);
   if (typeof d.enrolled === "string") out.push(`set up ${d.enrolled === "passkey" ? "a passkey" : d.enrolled}`);
   if (typeof d.second_factor_required === "boolean") out.push(d.second_factor_required ? "everyone needs a second factor" : "a second factor is optional");
+  if (typeof d.for === "string") out.push(`first, for: ${verb(d.for)}`);
   if (d.user) out.push(`member: ${d.user}`);
   // A live grant: its consumer, and what it had before and has now
   if (typeof d.consumer === "string") out.push(`consumer: ${d.consumer}`);

@@ -23,6 +23,7 @@
   import Header from "./lib/components/Header.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
+  import ConfirmIdentity from "./lib/components/account/ConfirmIdentity.svelte";
   import Toaster from "./lib/components/ui/Toaster.svelte";
   import { me, canEverywhere, loadMe } from "./lib/session";
   import { folded } from "./lib/layout";
@@ -255,4 +256,5 @@
 {/if}
 
 <ConfirmDialog />
+<ConfirmIdentity />
 <Toaster />

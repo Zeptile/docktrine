@@ -1,4 +1,5 @@
 import { learn } from "./appKind";
+import { confirmIdentity } from "./identity";
 import type { PasskeyCredential, PasskeyOptions } from "./passkeys";
 
 const API_BASE = "/api";
@@ -1773,8 +1774,8 @@ export interface Passkey {
   last_used_at?: string;
 }
 
-// Who changes a second factor: the password, with a code if there is a
-// second factor; or an answer from one of their passkeys
+// Proof that it's them: the password, with a code if there is a second
+// factor; or an answer from one of their passkeys
 export type Confirm = { password: string; code: string } | { passkey: PasskeyCredential };
 
 export interface SecondFactor {
@@ -1927,7 +1928,8 @@ class ApiError extends Error {
 
 async function request<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  confirmed = false
 ): Promise<T> {
   const response = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
@@ -1947,6 +1949,11 @@ async function request<T>(
     const error = await response
       .json()
       .catch(() => ({ error: response.statusText }));
+    // A sensitive action: once they confirm that it's them, it goes again
+    if (response.status === 403 && error.confirm && !confirmed) {
+      if (await confirmIdentity(error.reason ?? "")) return request(endpoint, options, true);
+      throw new ApiError(403, "Cancelled: this needs you to confirm that it's you");
+    }
     throw new ApiError(response.status, error.error || response.statusText);
   }
 
@@ -1990,14 +1997,17 @@ export function openShell(target: ShellTarget, size: { cols: number; rows: numbe
 
 // A failed WebSocket handshake hides its status from the page. Asking the
 // same URL over plain HTTP gets the reason; 426 means access is fine and
-// the failure was elsewhere.
-export async function shellRefusal(target: ShellTarget): Promise<string | null> {
+// the failure was elsewhere. "again" once they confirmed that it's them.
+export async function shellRefusal(target: ShellTarget): Promise<{ again: boolean; message?: string } | null> {
   try {
     const response = await fetch(shellPath(target, { cols: 80, rows: 24 }), { headers: headers() });
     if (response.status === 426) return null;
     if (response.status === 401) window.dispatchEvent(new Event("docktrine:unauthorized"));
     const body = await response.json().catch(() => ({}));
-    return body.error || response.statusText;
+    if (response.status === 403 && body.confirm) {
+      return (await confirmIdentity("")) ? { again: true } : { again: false, message: "A shell needs you to confirm that it's you." };
+    }
+    return { again: false, message: body.error || response.statusText };
   } catch {
     return null;
   }
@@ -2172,18 +2182,19 @@ export const api = {
     update: (display_name: string): Promise<User> => request("/me", json("PATCH", { display_name })),
     changePassword: (current: string, next: string): Promise<void> =>
       request("/me/password", json("PUT", { current, new: next })),
-    // The code is only needed when there's a second factor already
-    startTOTP: (who: Confirm): Promise<TOTPSetup> => request("/me/totp", json("POST", who)),
+    // Lets sensitive actions through for a while; request() asks for it
+    confirm: (who: Confirm): Promise<{ confirmed_until: string }> => request("/me/confirm", json("POST", who)),
+    startTOTP: (): Promise<TOTPSetup> => request("/me/totp", json("POST")),
     confirmTOTP: (code: string): Promise<{ recovery_codes: string[] }> => request("/me/totp/confirm", json("POST", { code })),
-    disableTOTP: (who: Confirm): Promise<void> => request("/me/totp/off", json("POST", who)),
-    renewRecoveryCodes: (who: Confirm): Promise<{ recovery_codes: string[] }> => request("/me/recovery-codes", json("POST", who)),
+    disableTOTP: (): Promise<void> => request("/me/totp/off", json("POST")),
+    renewRecoveryCodes: (): Promise<{ recovery_codes: string[] }> => request("/me/recovery-codes", json("POST")),
     // For a Confirm with a passkey
     passkeyOptions: (): Promise<PasskeyOptions> => request("/me/passkeys/options", json("POST")),
-    startPasskey: (who: Confirm): Promise<PasskeyOptions> => request("/me/passkeys", json("POST", who)),
+    startPasskey: (): Promise<PasskeyOptions> => request("/me/passkeys", json("POST")),
     // Recovery codes come with the first second factor, else none
     confirmPasskey: (name: string, credential: PasskeyCredential): Promise<{ recovery_codes: string[] }> =>
       request("/me/passkeys/confirm", json("POST", { name, credential })),
-    removePasskey: (id: number, who: Confirm): Promise<void> => request(`/me/passkeys/${id}/remove`, json("POST", who)),
+    removePasskey: (id: number): Promise<void> => request(`/me/passkeys/${id}/remove`, json("POST")),
   },
 
   users: {

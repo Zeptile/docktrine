@@ -147,7 +147,7 @@ func with(credential string, kv ...string) string {
 func (b *browser) addPasskey(name string, confirm string) (*device, []string) {
 	b.s.t.Helper()
 	d := newDevice(b.s.t, "https://example.com")
-	text := b.want(200, `"userVerification":"required"`, "POST", "/api/me/passkeys", confirm)
+	text := b.confirming(200, `"userVerification":"required"`, "/api/me/passkeys", confirm)
 	return d, recovery(b.s.t, b.want(200, "recovery_codes", "POST", "/api/me/passkeys/confirm", with(d.create(text), "name", name)))
 }
 
@@ -182,13 +182,13 @@ func TestPasskeySignsIn(t *testing.T) {
 	owner, other := s.browser("203.0.113.41"), s.browser("203.0.113.42")
 	owner.login(200)
 	other.login(200)
-	owner.want(400, "Wrong password", "POST", "/api/me/passkeys", body("password", "nope"))
+	owner.confirming(400, "Wrong password", "/api/me/passkeys", body("password", "nope"))
 	laptop, codes := owner.addPasskey(" Laptop ", body("password", password))
 	if len(codes) != database.RecoveryCodes || other.signedIn() || !owner.signedIn() {
 		t.Errorf("%d recovery codes; other sessions should end, and only those", len(codes))
 	}
 	// A second one takes a passkey or a code, and brings no new codes
-	owner.want(400, "use a passkey", "POST", "/api/me/passkeys", body("password", password, "code", "123456"))
+	owner.confirming(400, "use a passkey", "/api/me/passkeys", body("password", password, "code", "123456"))
 	phone, more := owner.addPasskey("Phone", owner.confirmWith(laptop))
 	if len(more) != 0 {
 		t.Errorf("new recovery codes for the second: %v", more)
@@ -238,15 +238,15 @@ func TestPasskeySignsIn(t *testing.T) {
 	remove := func(i int) string {
 		return fmt.Sprintf("/api/me/passkeys/%d/remove", me.SecondFactor.Passkeys[i].ID)
 	}
-	owner.want(400, "", "POST", remove(0), body("password", password))
-	owner.want(404, "", "POST", "/api/me/passkeys/999/remove", owner.confirmWith(laptop))
-	owner.want(204, "", "POST", remove(0), owner.confirmWith(laptop))
+	owner.confirming(400, "", remove(0), body("password", password))
+	owner.confirming(404, "", "/api/me/passkeys/999/remove", owner.confirmWith(laptop))
+	owner.confirming(204, "", remove(0), owner.confirmWith(laptop))
 	if b.signedIn() || !owner.signedIn() {
 		t.Error("removing one should end the other sessions")
 	}
 	b.passkey(401, "isn't known", laptop)
 	b.login(202)
-	owner.want(204, "", "POST", remove(1), body("password", password, "code", codes[1]))
+	owner.confirming(204, "", remove(1), body("password", password, "code", codes[1]))
 	b.login(200)
 	if n := s.events(database.AlertFactorRemoved); n != 2 {
 		t.Errorf("%d alerts about removing them, want 2", n)
@@ -332,10 +332,10 @@ func TestPasskeyRefusals(t *testing.T) {
 
 	// An answer to a sign-in doesn't confirm a change, nor someone else's
 	d.counter++
-	owner.want(400, "too long", "POST", "/api/me/recovery-codes", `{"passkey":`+d.get(owner.ask())+"}")
-	owner.want(400, "wasn't accepted", "POST", "/api/me/recovery-codes", owner.confirmWith(theirs))
+	owner.confirming(400, "too long", "/api/me/recovery-codes", `{"passkey":`+d.get(owner.ask())+"}")
+	owner.confirming(400, "wasn't accepted", "/api/me/recovery-codes", owner.confirmWith(theirs))
 	d.counter++
-	owner.want(200, "", "POST", "/api/me/recovery-codes", owner.confirmWith(d))
+	owner.confirming(200, "", "/api/me/recovery-codes", owner.confirmWith(d))
 	// The second step after finn's password isn't gus's passkey
 	step := s.browser("203.0.113.84")
 	step.login(202)
@@ -344,7 +344,7 @@ func TestPasskeyRefusals(t *testing.T) {
 	// Adding: the same checks, and one passkey belongs to one person
 	add := func(want int, has string, d *device) {
 		t.Helper()
-		text := gus.want(200, "excludeCredentials", "POST", "/api/me/passkeys", gus.confirmWith(theirs))
+		text := gus.confirming(200, "excludeCredentials", "/api/me/passkeys", gus.confirmWith(theirs))
 		gus.want(want, has, "POST", "/api/me/passkeys/confirm", with(d.create(text), "name", "New"))
 	}
 	add(400, "", newDevice(t, "https://app.example.com"))
@@ -354,7 +354,7 @@ func TestPasskeyRefusals(t *testing.T) {
 	stolen := newDevice(t, "https://example.com")
 	stolen.id = d.id
 	add(409, "already added", stolen)
-	text := gus.want(200, "", "POST", "/api/me/passkeys", gus.confirmWith(theirs))
+	text := gus.confirming(200, "", "/api/me/passkeys", gus.confirmWith(theirs))
 	gus.want(400, "name", "POST", "/api/me/passkeys/confirm", with(newDevice(t, "https://example.com").create(text), "name", " "))
 
 	// Suspended, or with a password an admin reset
@@ -436,7 +436,7 @@ func TestRequiredSecondFactor(t *testing.T) {
 	}
 	// Someone else who had only the password is out
 	thief.want(410, "", "POST", "/api/auth/enrol/passkey", "")
-	b.want(409, "needs a second factor here", "POST", "/api/me/totp/off", body("password", password, "code", app.code()))
+	b.confirming(409, "needs a second factor here", "/api/me/totp/off", body("password", password, "code", app.code()))
 	b.want(200, `"enabled":true`, "GET", "/api/me", "")
 
 	// With a passkey, from an invite
@@ -454,7 +454,7 @@ func TestRequiredSecondFactor(t *testing.T) {
 	s.browser("203.0.113.94").passkey(200, "ivo", d)
 	var id int64
 	s.db.QueryRow(`SELECT id FROM passkeys`).Scan(&id)
-	ivo.want(409, "", "POST", fmt.Sprintf("/api/me/passkeys/%d/remove", id), ivo.confirmWith(d))
+	ivo.confirming(409, "", fmt.Sprintf("/api/me/passkeys/%d/remove", id), ivo.confirmWith(d))
 
 	// The reset still works, and the next sign-in sets up a new one
 	if err := resetSecondFactor(s.db, "ivo"); err != nil {

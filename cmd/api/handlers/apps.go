@@ -450,7 +450,7 @@ func (h *Handler) deployAccess(p *middleware.Principal, app, env string) deploy.
 			return p.Can(perm, access.Resource{App: app, Env: env, Server: server})
 		}
 	}
-	return deploy.Access{Deploy: can(access.AppsDeploy), Host: can(access.AppsDeployHost), Pull: h.pullAccess(p, app, env)}
+	return deploy.Access{Deploy: can(access.AppsDeploy), Host: can(access.AppsDeployHost), Unconfirmed: p.Unconfirmed, Pull: h.pullAccess(p, app, env)}
 }
 
 // pullAccess says which repositories of the built-in registry a principal

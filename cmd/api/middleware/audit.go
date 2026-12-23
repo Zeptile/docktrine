@@ -23,6 +23,8 @@ const (
 	localActor  = "audit_actor"
 	localForce  = "audit_force"
 	localSkip   = "audit_skip"
+	// Instead of what the status says
+	localOutcome = "audit_outcome"
 )
 
 // Act names the action of a route for the audit log. The target is built
@@ -224,6 +226,9 @@ func Auditor(db *database.DB) fiber.Handler {
 			e.Outcome = database.AuditFailed
 		default:
 			e.Outcome = database.AuditOK
+		}
+		if outcome, _ := c.Locals(localOutcome).(string); outcome != "" {
+			e.Outcome = outcome
 		}
 		if d, ok := c.Locals(localDetail).(map[string]any); ok {
 			e.Detail = d

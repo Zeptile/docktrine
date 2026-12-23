@@ -4,11 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
+	"path/filepath"
 	"slices"
 	"sort"
 	"strings"
+	"time"
 
+	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/mount"
@@ -31,6 +36,122 @@ func hostAccessError(reasons []string) error {
 	return fmt.Errorf("%w (the apps.deploy_host permission), since it %s. Ask an admin to deploy it, or to grant you \"Deploy with host access\"",
 		ErrHostAccess, strings.Join(reasons, "; "))
 }
+
+// ErrUnconfirmed marks a deploy with host access by someone who may, but
+// has to confirm that it's them first.
+var ErrUnconfirmed = errors.New("confirm that it's you first")
+
+func unconfirmedError(reason string) error {
+	return fmt.Errorf("%w: this deploy reaches past its own containers, since it %s", ErrUnconfirmed, reason)
+}
+
+// hostAccessError refuses host access, saying what would allow it.
+func (t target) hostAccessError(reasons []string) error {
+	if t.unconfirmed {
+		return unconfirmedError(strings.Join(reasons, "; "))
+	}
+	return hostAccessError(reasons)
+}
+
+// checkConfirmed asks whoever has to confirm that it's them before a deploy
+// with host access starts, rather than let it fail later. It resolves a
+// stack as the deploy will. That isn't the last word: the deploy itself runs
+// without host access until they confirm, whatever changed in between.
+func (d *Deployer) checkConfirmed(spec *manifest.Spec, by Access) error {
+	if !by.Unconfirmed {
+		return nil
+	}
+	server, err := d.db.ResolveServer(spec.Node)
+	if err != nil {
+		// start says so
+		return nil
+	}
+	// It wouldn't help them
+	if by.Host != nil && !by.Host(server.Name) {
+		return nil
+	}
+	if reasons := specHostAccess(spec); len(reasons) > 0 {
+		return unconfirmedError(strings.Join(reasons, "; "))
+	}
+	env, err := d.db.GetEnvironment(spec.App, spec.Environment)
+	if err != nil {
+		return err
+	}
+	t := target{server: server, spec: spec}
+	if env != nil {
+		t.adoption = env.Adoption
+		// Only the deploy finds some of it, on the node. When that's how the
+		// last one failed, don't let this one fail the same way
+		last, err := d.db.ListDeployments(env.ID, 1)
+		if err != nil {
+			return err
+		}
+		if len(last) > 0 && last[0].Status == database.DeploymentFailed && strings.Contains(last[0].Message, ErrUnconfirmed.Error()) {
+			return fmt.Errorf("%w: the last deploy turned out to reach past its own containers", ErrUnconfirmed)
+		}
+	}
+	if spec.Compose == "" && spec.Source == nil {
+		return nil
+	}
+	reasons, err := d.stackHostAccess(t)
+	if err != nil {
+		// The deploy will say what's wrong with it
+		logger.Warn(fmt.Sprintf("Couldn't tell whether %s/%s needs host access: %v", spec.App, spec.Environment, err))
+		return fmt.Errorf("%w: it couldn't be told whether this deploy reaches the node", ErrUnconfirmed)
+	}
+	if len(reasons) > 0 {
+		return unconfirmedError(strings.Join(reasons, "; "))
+	}
+	return nil
+}
+
+// stackHostAccess resolves a stack, and returns what it asks of the node.
+func (d *Deployer) stackHostAccess(t target) ([]string, error) {
+	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
+	defer cancel()
+	work, err := os.MkdirTemp("", "docktrine-check-")
+	if err != nil {
+		return nil, err
+	}
+	defer os.RemoveAll(work)
+	root := filepath.Join(work, "project")
+	if err := os.MkdirAll(root, 0700); err != nil {
+		return nil, err
+	}
+	if t.env, err = d.environmentVariables(t.spec); err != nil {
+		return nil, err
+	}
+	composePath, _, err := stackFiles(ctx, t.spec, root, quiet{})
+	if err != nil {
+		return nil, err
+	}
+	env, err := stackEnv(t, root, composePath)
+	if err != nil {
+		return nil, err
+	}
+	if err := os.WriteFile(filepath.Join(filepath.Dir(composePath), ".env"), env, 0600); err != nil {
+		return nil, err
+	}
+	own, environ := t.composeCommand(work, composePath)
+	doc, err := composeConfig(ctx, environ, own)
+	if err != nil {
+		return nil, err
+	}
+	cli, err := connect(t.server)
+	if err != nil {
+		return nil, err
+	}
+	defer cli.Close()
+	stackRoot := ""
+	if t.spec.Source != nil {
+		stackRoot = root
+	}
+	return composeHostAccessOf(ctx, cli, t, doc, stackRoot), nil
+}
+
+type quiet struct{}
+
+func (quiet) Printf(string, ...any) {}
 
 // specHostAccess is what the spec itself asks for, before any compose file
 // is read: setup commands, which run with the node's Docker socket, and

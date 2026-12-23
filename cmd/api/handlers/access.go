@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
@@ -152,8 +153,11 @@ func hostAccessOn(c *fiber.Ctx, env *database.Environment) bool {
 }
 
 // deployRefused answers a deploy that didn't start: 403 when it needs host
-// access the principal lacks, 400 otherwise.
+// access the principal lacks or has to confirm first, 400 otherwise.
 func deployRefused(c *fiber.Ctx, err error) error {
+	if errors.Is(err, deploy.ErrUnconfirmed) {
+		return middleware.AskConfirm(c, strings.TrimPrefix(err.Error(), deploy.ErrUnconfirmed.Error()+": "))
+	}
 	if errors.Is(err, deploy.ErrHostAccess) {
 		c.Locals("audit_permission", string(access.AppsDeployHost))
 		return c.Status(403).JSON(fiber.Map{"error": err.Error(), "permission": access.AppsDeployHost})

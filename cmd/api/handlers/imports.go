@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"net/url"
+	"slices"
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
@@ -68,7 +69,13 @@ func (h *Handler) ApplyImport(c *fiber.Ctx) error {
 	if err := c.BodyParser(&req); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
-	run, err := h.importer.Apply(req, createdBy(c), middleware.GetPrincipal(c).CanGlobally(access.AppsDeployHost))
+	p := middleware.GetPrincipal(c)
+	hostAccess := p.CanGlobally(access.AppsDeployHost)
+	redeploys := slices.ContainsFunc(req.Items, func(s importer.Selection) bool { return s.Mode == importer.ModeRedeploy })
+	if redeploys && hostAccess && p.Unconfirmed {
+		return middleware.AskConfirm(c, "this deploys what you import, which may reach the node")
+	}
+	run, err := h.importer.Apply(req, createdBy(c), hostAccess)
 	if err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}

@@ -39,39 +39,22 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return err
 	}
-	composePath := filepath.Join(root, "docker-compose.yml")
-	compose := t.spec.Compose
-
-	if src := t.spec.Source; src != nil {
-		log.Printf("Fetching %s%s", src.Repo, refSuffix(src))
-		commit, dropped, err := fetchRepo(ctx, src, root)
-		if err != nil {
-			return err
-		}
-		if len(dropped) > 0 {
-			log.Printf("Left out symlinks that lead out of the repository: %s", strings.Join(dropped, ", "))
-		}
-		file, err := findComposeFile(root, src.Path)
-		if err != nil {
-			return err
-		}
-		log.Printf("Using %s at %s", file, commit[:min(12, len(commit))])
-		// Redeploying or rolling back to this deployment runs this commit
-		if src.Commit != commit {
-			src.Commit = commit
-			if err := d.db.UpdateDeploymentSpec(t.deploymentID, src.Label(), t.spec); err != nil {
-				return err
-			}
-		}
-		composePath = filepath.Join(root, filepath.FromSlash(file))
-		data, err := os.ReadFile(composePath)
-		if err != nil {
-			return err
-		}
-		compose = string(data)
-	} else if err := os.WriteFile(composePath, []byte(compose), 0600); err != nil {
+	composePath, commit, err := stackFiles(ctx, t.spec, root, log)
+	if err != nil {
 		return err
 	}
+	// Redeploying or rolling back to this deployment runs this commit
+	if src := t.spec.Source; src != nil && src.Commit != commit {
+		src.Commit = commit
+		if err := d.db.UpdateDeploymentSpec(t.deploymentID, src.Label(), t.spec); err != nil {
+			return err
+		}
+	}
+	data, err := os.ReadFile(composePath)
+	if err != nil {
+		return err
+	}
+	compose := string(data)
 	projectDir := filepath.Dir(composePath)
 
 	services, err := composeServices(compose)
@@ -110,20 +93,10 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		return err
 	}
 
-	// The repository's own .env stays as written, since its values may
-	// refer to each other; values set in Docktrine follow it, and the last
-	// assignment of a key wins
-	env, err := os.ReadFile(filepath.Join(projectDir, ".env"))
-	if err != nil && !os.IsNotExist(err) {
+	env, err := stackEnv(t, root, composePath)
+	if err != nil {
 		return err
 	}
-	if len(env) > 0 {
-		env = append(env, []byte("\n# Set in Docktrine\n")...)
-	}
-	if err := checkLocalFiles(root, composePath, t.env, string(env)); err != nil {
-		return err
-	}
-	env = append(env, dotenv(t.env)...)
 
 	logins, err := d.dockerConfigJSON(t.pull)
 	if err != nil {
@@ -143,20 +116,8 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		}
 	}
 
-	own := []string{"compose",
-		"--project-name", t.project(),
-		"--project-directory", projectDir,
-		"-f", composePath,
-	}
+	own, environ := t.composeCommand(work, composePath)
 	base := append(append([]string{}, own...), "-f", filepath.Join(work, "docktrine.override.yml"))
-	environ := toolEnviron(
-		"DOCKER_HOST="+t.server.Host,
-		"DOCKER_CONFIG="+filepath.Join(work, "config"),
-		// Not the stack's .env to choose: it could name any file here
-		"COMPOSE_ENV_FILES="+filepath.Join(projectDir, ".env"),
-		"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false",
-		"COMPOSE_EXPERIMENTAL_OCI_REMOTE=false",
-	)
 
 	cli, err := connect(t.server)
 	if err != nil {
@@ -182,7 +143,7 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		}
 		reasons := composeHostAccessOf(ctx, cli, t, doc, stackRoot)
 		if reasons = append(specHostAccess(t.spec), reasons...); len(reasons) > 0 {
-			return hostAccessError(reasons)
+			return t.hostAccessError(reasons)
 		}
 	}
 
@@ -243,7 +204,7 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 			return err
 		}
 		if !t.hostAccess {
-			if err := checkNodeLinks(ctx, cli, nodeDir, resolved); err != nil {
+			if err := checkNodeLinks(ctx, cli, t, nodeDir, resolved); err != nil {
 				return err
 			}
 		}
@@ -626,4 +587,65 @@ func composeImages(ctx context.Context, environ, base []string) ([]heldImage, er
 		out = append(out, heldImage{ref: ref, services: []string{name}})
 	}
 	return out, nil
+}
+
+// stackFiles puts a stack's files in root: the checkout of one from Git, or
+// just the compose file. It returns the path of the compose file, and the
+// commit when there is one.
+func stackFiles(ctx context.Context, spec *manifest.Spec, root string, log printer) (composePath, commit string, err error) {
+	src := spec.Source
+	if src == nil {
+		composePath = filepath.Join(root, "docker-compose.yml")
+		return composePath, "", os.WriteFile(composePath, []byte(spec.Compose), 0600)
+	}
+	log.Printf("Fetching %s%s", src.Repo, refSuffix(src))
+	commit, dropped, err := fetchRepo(ctx, src, root)
+	if err != nil {
+		return "", "", err
+	}
+	if len(dropped) > 0 {
+		log.Printf("Left out symlinks that lead out of the repository: %s", strings.Join(dropped, ", "))
+	}
+	file, err := findComposeFile(root, src.Path)
+	if err != nil {
+		return "", "", err
+	}
+	log.Printf("Using %s at %s", file, commit[:min(12, len(commit))])
+	return filepath.Join(root, filepath.FromSlash(file)), commit, nil
+}
+
+// stackEnv is what a stack's .env holds. The repository's own stays as
+// written, since its values may refer to each other; values set in Docktrine
+// follow it, and the last assignment of a key wins.
+func stackEnv(t target, root, composePath string) ([]byte, error) {
+	env, err := os.ReadFile(filepath.Join(filepath.Dir(composePath), ".env"))
+	if err != nil && !os.IsNotExist(err) {
+		return nil, err
+	}
+	if len(env) > 0 {
+		env = append(env, []byte("\n# Set in Docktrine\n")...)
+	}
+	if err := checkLocalFiles(root, composePath, t.env, string(env)); err != nil {
+		return nil, err
+	}
+	return append(env, dotenv(t.env)...), nil
+}
+
+// composeCommand is how docker compose runs on the stack as it was written,
+// without Docktrine's override, and the environment it runs in.
+func (t target) composeCommand(work, composePath string) (own, environ []string) {
+	projectDir := filepath.Dir(composePath)
+	own = []string{"compose",
+		"--project-name", t.project(),
+		"--project-directory", projectDir,
+		"-f", composePath,
+	}
+	return own, toolEnviron(
+		"DOCKER_HOST="+t.server.Host,
+		"DOCKER_CONFIG="+filepath.Join(work, "config"),
+		// Not the stack's .env to choose: it could name any file here
+		"COMPOSE_ENV_FILES="+filepath.Join(projectDir, ".env"),
+		"COMPOSE_EXPERIMENTAL_GIT_REMOTE=false",
+		"COMPOSE_EXPERIMENTAL_OCI_REMOTE=false",
+	)
 }
