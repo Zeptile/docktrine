@@ -1,4 +1,6 @@
 import { learn } from "./appKind";
+import { confirmIdentity } from "./identity";
+import type { PasskeyCredential, PasskeyOptions } from "./passkeys";
 
 const API_BASE = "/api";
 const API_KEY_STORAGE = "docktrine.apiKey";
@@ -261,6 +263,15 @@ export interface IsolationResult {
 export type BackupPolicy = "setup" | "upgrade" | "never";
 
 // The load balancer (docs/routes.md)
+// The most requests one visitor makes to a path in some time (Go's "1m0s")
+export interface RateLimit {
+  path?: string;
+  methods?: string[];
+  requests: number;
+  per: string;
+  mode: FirewallMode;
+}
+
 export interface LBRoute {
   id: number;
   name: string;
@@ -283,6 +294,8 @@ export interface LBRoute {
     basic_auth?: { username: string; password?: string }[];
     allow_ips?: string[];
     deny_ips?: string[];
+    // http: most requests per visitor; per is "1m"
+    rate_limits?: RateLimit[];
     // tcp and udp
     proxy_protocol?: "off" | "v1" | "v2";
     // tcp and udp: only on the WireGuard network, at the gateway's private address
@@ -535,7 +548,7 @@ export interface WAFEvent {
   method: string;
   host: string;
   path: string;
-  // 0: a body over the limit
+  // 0: a body over the limit, 429: a rate limit, 403: a new ban
   rule_id: number;
   message: string;
   severity?: string;
@@ -820,6 +833,47 @@ export interface LBSettings {
   // A body limit for the gateway's CPUs and memory, never applied by itself
   firewall_suggestion?: { bytes: number; cpus: number; memory_bytes: number; reason: string };
   firewall_events: { days?: number; events?: number };
+  // Proxies in front of the gateway, whose X-Forwarded-For counts
+  trusted_proxies: string[];
+  bans: BanSettings;
+}
+
+// When visitors who keep being refused are banned; times like "10m0s"
+export interface BanSettings {
+  enabled: boolean;
+  hits: number;
+  window: string;
+  first: string;
+  longest: string;
+  // Never refused: addresses and CIDRs
+  allow: string[];
+  own_hostnames: boolean;
+}
+
+// GET /firewall/bans: those that aren't over, the latest first
+export interface BanList {
+  settings: BanSettings;
+  // Why nobody is banned although bans are on
+  unused?: string;
+  bans: Ban[];
+  total: number;
+}
+
+export interface Ban {
+  // An IPv4 address, or an IPv6 /64
+  address: string;
+  since: string;
+  until: string;
+  // 0 for a manual one
+  count: number;
+  reason: string;
+  route_id?: number;
+  route_name?: string;
+  request_id: string;
+  manual: boolean;
+  created_by?: string;
+  // The gateway doesn't have it yet
+  pending: boolean;
 }
 
 // PATCH /lb/settings: dns_token is write-only ("" removes it), and
@@ -868,6 +922,72 @@ export interface AlertRow {
   first_seen: string;
   last_seen: string;
   resolved_at?: string;
+}
+
+// A channel alerts are sent to. Its secrets' values are never returned
+export type ChannelFormat = "json" | "discord" | "slack" | "ntfy";
+export type AlertSeverity = "info" | "warning" | "critical";
+
+export type MailSecurity = "starttls" | "tls" | "none";
+
+export interface Heartbeat {
+  on: boolean;
+  // The server its url is on; this and what follows only when it's on
+  host?: string;
+  every_minutes?: number;
+  last_attempt?: string;
+  last_success?: string;
+  next_ping?: string;
+  failures?: number;
+  failing: boolean;
+  last_error?: string;
+}
+
+export interface AlertChannel {
+  id: number;
+  name: string;
+  type: "webhook" | "email";
+  // A webhook: format, and host, the server its url is on. Email: the mail
+  // server's host, port, security, username, and from and to
+  settings: Partial<Record<"host" | "port" | "from" | "to" | "username", string>> & { format?: ChannelFormat; security?: MailSecurity };
+  // Empty: every kind
+  kinds: string[];
+  min_severity: AlertSeverity;
+  enabled: boolean;
+  secrets_set: string[];
+  failing: boolean;
+  last_delivery?: AlertDelivery;
+  // Secrets Docktrine made, in the answer to a save only
+  new_secrets?: Record<string, string>;
+}
+
+export interface AlertDelivery {
+  id: number;
+  message_id: string;
+  kind: string;
+  title: string;
+  status: "pending" | "sent" | "failed" | "cancelled";
+  attempts: number;
+  failures: number;
+  last_error?: string;
+  created_at: string;
+  next_attempt: string;
+  finished_at?: string;
+}
+
+export interface AlertChannelList {
+  channels: AlertChannel[];
+  kinds: { kind: string; description: string }[];
+}
+
+export interface AlertChannelInput {
+  name?: string;
+  type?: AlertChannel["type"];
+  settings?: AlertChannel["settings"];
+  secrets?: Record<string, string>;
+  kinds?: string[];
+  min_severity?: AlertSeverity;
+  enabled?: boolean;
 }
 
 // The private WireGuard network (no keys: they never leave the API)
@@ -1240,6 +1360,9 @@ export interface EnvironmentDetail {
     from: "docktrine.yaml" | "default";
     // The gateway's image has no firewall yet
     unused?: boolean;
+    // docktrine.yaml's http.rate_limits, and whether the image has none yet
+    rate_limits?: RateLimit[];
+    rate_limits_unused?: boolean;
   };
   containers?: ContainerStatus[];
   containers_error?: string;
@@ -1402,12 +1525,52 @@ export interface ApiKeyInfo {
   prefix: string;
   created_at: string;
   last_used_at?: string | null;
-  // Keys without an owner act as admin
+  // Keys without an owner, made before there were users, can do everything
   user_id: number | null;
   owner: string;
   // The key this browser is signed in with
   current: boolean;
+  // Null: it doesn't expire
+  expires_at: string | null;
+  expired: boolean;
+  // Within 7 days, or it has
+  expires_soon: boolean;
+  // IP addresses and networks it works from; empty: any
+  allowed_addresses: string[];
+  // Sensitive actions don't wait for the owner's approval, for CI
+  unattended: boolean;
 }
+
+export interface ApiKeyLimits {
+  // From now; 0: it doesn't expire. Left out: the default for a new key
+  expires_in_days?: number;
+  allowed_addresses?: string[];
+  unattended?: boolean;
+}
+
+// A sensitive request made with an API key, waiting for its owner
+export interface ApprovalState {
+  id: string;
+  status: "waiting" | "approved" | "denied" | "used" | "expired";
+  expires_at: string;
+}
+
+export interface Approval extends ApprovalState {
+  key: string;
+  // The address it came from
+  from: string;
+  // What it does, in words, and why that's sensitive
+  title: string;
+  reason: string;
+  method: string;
+  path: string;
+  // Null without one, and once it was used or denied
+  body: unknown;
+  created_at: string;
+}
+
+// owner: the username to give a key without an owner to, for good
+export type ApiKeyChange = ApiKeyLimits & { name?: string; owner?: string };
 
 // The built-in registry
 export interface RegistryUsage {
@@ -1596,7 +1759,7 @@ export type Permission =
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage"
   | "registry.pull" | "registry.push" | "registry.delete"
-  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "docktrine.update"
+  | "users.manage" | "keys.manage" | "audit.view" | "import.run" | "dashboard.view" | "alerts.manage" | "docktrine.update"
   | "routes.view" | "routes.manage" | "network.route" | "network.view" | "network.manage";
 
 // Updates of Docktrine itself, through the installer's updater on the host
@@ -1662,6 +1825,49 @@ export interface User {
   suspended_at?: string;
   suspended_by?: string;
   suspend_reason?: string;
+  // Has a passkey or authenticator codes: the password isn't enough
+  second_factor: boolean;
+}
+
+// A right password that isn't enough: api.auth.code or passkey finishes, or
+// api.auth.enrol for someone without a second factor who needs one
+export interface SecondStep {
+  second_factor: boolean;
+  codes: boolean;
+  // Some work at this hostname
+  passkeys: boolean;
+  // Where theirs work, when none do here
+  passkey_hosts?: string[];
+  expires_at: string;
+}
+
+export interface Passkey {
+  id: number;
+  name: string;
+  hostname: string;
+  created_at: string;
+  last_used_at?: string;
+}
+
+// Proof that it's them: the password, with a code if there is a second
+// factor; or an answer from one of their passkeys
+export type Confirm = { password: string; code: string } | { passkey: PasskeyCredential };
+
+export interface SecondFactor {
+  // Codes, a passkey or both
+  enabled: boolean;
+  codes: boolean;
+  since?: string;
+  passkeys: Passkey[];
+  // Everyone needs one here
+  required: boolean;
+  recovery_codes_left: number;
+}
+
+export interface TOTPSetup {
+  secret: string;
+  uri: string;
+  expires_at: string;
 }
 
 // A stored grant, to a user or a team
@@ -1765,6 +1971,8 @@ export interface Me {
   permissions: Permission[];
   via: "session" | "key";
   key_name?: string;
+  // Not for a key without an owner
+  second_factor?: SecondFactor;
 }
 
 export interface CreateContainerRequest {
@@ -1795,7 +2003,8 @@ class ApiError extends Error {
 
 async function request<T>(
   endpoint: string,
-  options: RequestInit = {}
+  options: RequestInit = {},
+  confirmed = false
 ): Promise<T> {
   const response = await fetch(`${API_BASE}${endpoint}`, {
     ...options,
@@ -1815,6 +2024,11 @@ async function request<T>(
     const error = await response
       .json()
       .catch(() => ({ error: response.statusText }));
+    // A sensitive action: once they confirm that it's them, it goes again
+    if (response.status === 403 && error.confirm && !confirmed) {
+      if (await confirmIdentity(error.reason ?? "")) return request(endpoint, options, true);
+      throw new ApiError(403, "Cancelled: this needs you to confirm that it's you");
+    }
     throw new ApiError(response.status, error.error || response.statusText);
   }
 
@@ -1858,14 +2072,17 @@ export function openShell(target: ShellTarget, size: { cols: number; rows: numbe
 
 // A failed WebSocket handshake hides its status from the page. Asking the
 // same URL over plain HTTP gets the reason; 426 means access is fine and
-// the failure was elsewhere.
-export async function shellRefusal(target: ShellTarget): Promise<string | null> {
+// the failure was elsewhere. "again" once they confirmed that it's them.
+export async function shellRefusal(target: ShellTarget): Promise<{ again: boolean; message?: string } | null> {
   try {
     const response = await fetch(shellPath(target, { cols: 80, rows: 24 }), { headers: headers() });
     if (response.status === 426) return null;
     if (response.status === 401) window.dispatchEvent(new Event("docktrine:unauthorized"));
     const body = await response.json().catch(() => ({}));
-    return body.error || response.statusText;
+    if (response.status === 403 && body.confirm) {
+      return (await confirmIdentity("")) ? { again: true } : { again: false, message: "A shell needs you to confirm that it's you." };
+    }
+    return { again: false, message: body.error || response.statusText };
   } catch {
     return null;
   }
@@ -1914,6 +2131,9 @@ export const api = {
     // null follows the default entirely
     setFirewall: (id: number, f: Firewall | null, dryRun = false): Promise<RoutePlan> =>
       request(`/routes/${id}/firewall${dryRun ? "?dry_run=true" : ""}`, json("PUT", f)),
+    // Replaces the route's limits; [] is none
+    setRateLimits: (id: number, limits: RateLimit[], dryRun = false): Promise<RoutePlan> =>
+      request(`/routes/${id}/rate-limits${dryRun ? "?dry_run=true" : ""}`, json("PUT", { rate_limits: limits })),
     // Turns a rule off on the route, or under a path prefix; or back on
     exclude: (id: number, e: FirewallExclusion, remove = false, dryRun = false): Promise<RoutePlan> =>
       request(`/routes/${id}/firewall/exclusions${dryRun ? "?dry_run=true" : ""}`, json(remove ? "DELETE" : "POST", e)),
@@ -1924,6 +2144,11 @@ export const api = {
       request(`/firewall/events?${wafQuery(f, { ...(before ? { before: String(before) } : {}), limit: String(limit) })}`),
     counts: (by: WAFGroupBy, f: WAFEventFilter, limit = 50): Promise<{ by: WAFGroupBy; groups: WAFEventCount[] }> =>
       request(`/firewall/events/counts?${wafQuery(f, { by, limit: String(limit) })}`),
+    bans: (q = "", limit = 200): Promise<BanList> => request(`/firewall/bans?${new URLSearchParams({ ...(q ? { q } : {}), limit: String(limit) })}`),
+    addBan: (address: string, length: string, reason: string): Promise<Ban> => request("/firewall/bans", json("POST", { address, for: length, reason })),
+    // Every one without an address
+    liftBans: (address?: string): Promise<{ lifted: number; pending: boolean }> =>
+      request(`/firewall/bans?${new URLSearchParams(address ? { address } : { all: "true" })}`, json("DELETE")),
     patches: (): Promise<WAFPatch[]> => request("/firewall/patches"),
     localPatches: (): Promise<LocalPatch[]> => request<{ patches: LocalPatch[] }>("/firewall/local-patches").then((l) => l.patches),
     setLocalPatch: (id: string, enabled: boolean, dryRun = false): Promise<LocalPatchPlan> =>
@@ -1975,6 +2200,22 @@ export const api = {
       request("/network", json("PATCH", { device_expiry_days: days })),
   },
 
+  alertChannels: {
+    list: (): Promise<AlertChannelList> => request("/alerts/channels"),
+    add: (c: AlertChannelInput): Promise<AlertChannel> => request("/alerts/channels", json("POST", c)),
+    update: (id: number, c: AlertChannelInput): Promise<AlertChannel> => request(`/alerts/channels/${id}`, json("PATCH", c)),
+    remove: (id: number): Promise<void> => request(`/alerts/channels/${id}`, { method: "DELETE" }),
+    // Resolves with how it went: a refused message isn't an error here
+    test: (id: number): Promise<AlertDelivery> => request(`/alerts/channels/${id}/test`, { method: "POST" }),
+    deliveries: (id: number): Promise<AlertDelivery[]> => request(`/alerts/channels/${id}/deliveries`),
+  },
+  // Saving and pinging resolve with how the ping went, in last_error
+  heartbeat: {
+    get: (): Promise<Heartbeat> => request("/alerts/heartbeat"),
+    save: (h: { url?: string; every_minutes?: number }): Promise<Heartbeat> => request("/alerts/heartbeat", json("PUT", h)),
+    ping: (): Promise<Heartbeat> => request("/alerts/heartbeat/ping", { method: "POST" }),
+    off: (): Promise<void> => request("/alerts/heartbeat", { method: "DELETE" }),
+  },
   alerts: (resolved = false): Promise<AlertRow[]> => request(`/alerts${resolved ? "?resolved=true" : ""}`),
 
   lb: {
@@ -1996,11 +2237,26 @@ export const api = {
 
   auth: {
     status: (): Promise<{ has_users: boolean }> => request("/auth/status"),
-    login: (username: string, password: string): Promise<User> =>
+    login: (username: string, password: string): Promise<User | SecondStep> =>
       request("/auth/login", json("POST", { username, password })),
+    // The second step, with a code from the app or a recovery code
+    code: (code: string): Promise<User> => request("/auth/code", json("POST", { code })),
+    // Any passkey for this hostname, or with pending only those of who gave
+    // their password
+    passkeyOptions: (pending = false): Promise<PasskeyOptions> => request("/auth/passkey/options", json("POST", { pending })),
+    passkey: (credential: PasskeyCredential): Promise<User> => request("/auth/passkey", json("POST", { credential })),
+    // Setting up a second factor to finish signing in; the confirms sign in
+    enrol: {
+      startTOTP: (): Promise<TOTPSetup> => request("/auth/enrol/totp", json("POST")),
+      confirmTOTP: (code: string): Promise<{ recovery_codes: string[] }> => request("/auth/enrol/totp/confirm", json("POST", { code })),
+      startPasskey: (): Promise<PasskeyOptions> => request("/auth/enrol/passkey", json("POST")),
+      confirmPasskey: (name: string, credential: PasskeyCredential): Promise<{ recovery_codes: string[] }> =>
+        request("/auth/enrol/passkey/confirm", json("POST", { name, credential })),
+    },
+    cancelCode: (): Promise<void> => request("/auth/code", json("DELETE")),
     logout: (): Promise<void> => request("/auth/logout", json("POST")),
     invite: (token: string): Promise<User> => request(`/auth/invite/${enc(token)}`),
-    acceptInvite: (token: string, password: string): Promise<User> =>
+    acceptInvite: (token: string, password: string): Promise<User | SecondStep> =>
       request(`/auth/invite/${enc(token)}`, json("POST", { password })),
   },
 
@@ -2009,10 +2265,26 @@ export const api = {
     update: (display_name: string): Promise<User> => request("/me", json("PATCH", { display_name })),
     changePassword: (current: string, next: string): Promise<void> =>
       request("/me/password", json("PUT", { current, new: next })),
+    // Lets sensitive actions through for a while; request() asks for it
+    confirm: (who: Confirm): Promise<{ confirmed_until: string }> => request("/me/confirm", json("POST", who)),
+    startTOTP: (): Promise<TOTPSetup> => request("/me/totp", json("POST")),
+    confirmTOTP: (code: string): Promise<{ recovery_codes: string[] }> => request("/me/totp/confirm", json("POST", { code })),
+    disableTOTP: (): Promise<void> => request("/me/totp/off", json("POST")),
+    renewRecoveryCodes: (): Promise<{ recovery_codes: string[] }> => request("/me/recovery-codes", json("POST")),
+    // For a Confirm with a passkey
+    passkeyOptions: (): Promise<PasskeyOptions> => request("/me/passkeys/options", json("POST")),
+    startPasskey: (): Promise<PasskeyOptions> => request("/me/passkeys", json("POST")),
+    // Recovery codes come with the first second factor, else none
+    confirmPasskey: (name: string, credential: PasskeyCredential): Promise<{ recovery_codes: string[] }> =>
+      request("/me/passkeys/confirm", json("POST", { name, credential })),
+    removePasskey: (id: number): Promise<void> => request(`/me/passkeys/${id}/remove`, json("POST")),
   },
 
   users: {
     list: (): Promise<UserView[]> => request("/users"),
+    settings: (): Promise<{ second_factor_required: boolean }> => request("/users/settings"),
+    updateSettings: (second_factor_required: boolean): Promise<{ second_factor_required: boolean }> =>
+      request("/users/settings", json("PATCH", { second_factor_required })),
     get: (id: number): Promise<UserView> => request(`/users/${id}`),
     // The token goes in the invite link: /#/invite/<token>
     create: (u: {
@@ -2376,14 +2648,25 @@ export const api = {
     list: (): Promise<ApiKeyInfo[]> => request("/keys"),
 
     // The response is the only time the full key is available
-    create: (name: string): Promise<ApiKeyInfo & { key: string }> =>
-      request("/keys", { method: "POST", body: JSON.stringify({ name }) }),
+    create: (name: string, limits: ApiKeyLimits = {}): Promise<ApiKeyInfo & { key: string }> =>
+      request("/keys", json("POST", { name, ...limits })),
 
-    rename: (id: number, name: string): Promise<{ message: string }> =>
-      request(`/keys/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+    update: (id: number, change: ApiKeyChange): Promise<ApiKeyInfo> => request(`/keys/${id}`, json("PATCH", change)),
+
+    // How many days new keys last by default; 0: they don't expire
+    settings: (): Promise<{ expiry_days: number }> => request("/keys/settings"),
+    setDefaultExpiry: (expiry_days: number): Promise<{ expiry_days: number }> =>
+      request("/keys/settings", json("PATCH", { expiry_days })),
 
     revoke: (id: number): Promise<{ message: string }> =>
       request(`/keys/${id}`, { method: "DELETE" }),
+  },
+
+  // Requests of one's API keys: only their owner, signed in, sees them
+  approvals: {
+    get: (id: string): Promise<Approval> => request(`/approvals/${enc(id)}`),
+    approve: (id: string): Promise<ApprovalState> => request(`/approvals/${enc(id)}/approve`, { method: "POST" }),
+    deny: (id: string): Promise<ApprovalState> => request(`/approvals/${enc(id)}/deny`, { method: "POST" }),
   },
 
   // Taking over what Portainer runs; needs import.run

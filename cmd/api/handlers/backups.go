@@ -111,6 +111,11 @@ func (h *Handler) RestoreBackup(c *fiber.Ctx) error {
 	}
 	p := middleware.GetPrincipal(c)
 	hostAccess := p.Can(access.AppsDeployHost, access.Resource{Server: b.Server, App: b.App, Env: b.Environment})
+	// Before the data is replaced: a redeploy refused after that would leave
+	// the environment stopped
+	if body.Redeploy && hostAccess && p.Unconfirmed {
+		return middleware.AskConfirm(c, "this deploys what ran when the backup was taken, which may reach the node")
+	}
 	res, err := h.deployer.Restore(b, body.Redeploy, createdBy(c), hostAccess, h.pullAccess(p, b.App, b.Environment))
 	if errors.Is(err, deploy.ErrHostAccess) || errors.Is(err, deploy.ErrImageAccess) {
 		return deployRefused(c, err)

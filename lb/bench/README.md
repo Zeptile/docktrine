@@ -309,6 +309,30 @@ core):
   one-CPU gateway. The body limit Docktrine suggests has to come from the
   CPUs first, memory second.
 
+## Rate limits
+
+What rate limits (`docktrine_limit`) cost, measured on 2026-12-23 with
+[`bench-limits.sh`](bench-limits.sh) (`ROUNDS=8`) on the same machine, which
+was also running other work: read the differences as "small", not to the
+digit. Three limits that match every request, the proxy on two cores.
+
+| GETs, 2,000 a second, 64 connections | Without | With 3 limits |
+| --- | --- | --- |
+| p50 (mean of 8 runs; they ranged over) | 0.67 ms (0.25 to 1.40) | 0.55 ms (0.32 to 1.44) |
+| p99 (mean of 8 runs) | 12.8 ms | 10.8 ms |
+| CPU a request | 85.1 us | 87.0 us |
+
+The handler alone, from `BenchmarkLimit` in `lb/docktrine/`, with the store
+full of other visitors:
+
+| | One core | 8 cores, all the same visitor |
+| --- | --- | --- |
+| 1 limit | 0.10 us | 0.16 us |
+| 3 limits | 0.18 us | 0.39 us |
+
+The full store (131,072 counters) takes 17.5 MiB of heap
+(`BenchmarkLimitMemory`).
+
 ## Private services
 
 What the [design](../../docs/roadmap/private-network.md) rests on, measured.

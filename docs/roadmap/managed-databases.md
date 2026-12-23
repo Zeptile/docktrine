@@ -1,4 +1,4 @@
-# Milestone 4: Managed databases
+# Milestone 5: Managed databases
 
 **Status:** planned · **Depends on:** [load balancer](load-balancer.md)
 

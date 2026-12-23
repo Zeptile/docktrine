@@ -1,8 +1,10 @@
 package middleware
 
 import (
+	"errors"
 	"fmt"
 	"strings"
+	"time"
 
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
@@ -24,6 +26,11 @@ type Principal struct {
 	SessionID int64
 	Key       *database.APIKey
 	Access    *access.Set
+	// A browser session whose person didn't prove lately that it's them
+	// (database.ConfirmationLifetime), or an API key whose owner didn't
+	// approve this request: sensitive actions ask first. Never set for an
+	// unattended key.
+	Unconfirmed bool
 }
 
 func (p *Principal) UserID() *int64 {
@@ -80,35 +87,24 @@ func Auth(db *database.DB) fiber.Handler {
 }
 
 func keyAuth(db *database.DB, c *fiber.Ctx, apiKey string) error {
-	key, err := db.AuthenticateAPIKey(apiKey)
+	p, err := CheckKey(db, c, apiKey)
+	var refused *KeyRefused
+	if errors.As(err, &refused) {
+		if refused.Principal != nil {
+			c.Locals("principal", refused.Principal)
+		}
+		Audit(c, refused.Action, refused.Target)
+		return c.Status(401).JSON(fiber.Map{"error": refused.Message})
+	}
 	if err != nil {
 		logger.Error(err, "Failed to check API key")
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to check API key"})
 	}
-	if key == nil {
-		Audit(c, "auth.key_invalid", "")
-		return c.Status(401).JSON(fiber.Map{"error": "Invalid API key"})
-	}
-	if err := db.TouchAPIKey(key.ID); err != nil {
-		logger.Warn("Failed to record API key use: " + err.Error())
-	}
-
-	p := &Principal{Key: key, Access: access.Everything()}
-	if key.UserID != nil {
-		if p.User, err = db.GetUser(*key.UserID); err != nil || p.User == nil {
-			return c.Status(401).JSON(fiber.Map{"error": "Invalid API key"})
-		}
-		if p.User.SuspendedAt != nil {
-			c.Locals("principal", p)
-			Audit(c, "auth.suspended_refused", "user:"+p.User.Username)
-			return c.Status(401).JSON(fiber.Map{"error": "This API key's owner is suspended"})
-		}
-		if p.Access, err = db.UserAccess(p.User.ID); err != nil {
-			return c.Status(500).JSON(fiber.Map{"error": "Failed to load access"})
-		}
-		db.TouchUser(p.User.ID)
-	}
 	c.Locals("principal", p)
+	if err := useApproval(db, c, p); err != nil {
+		logger.Error(err, "Failed to check approvals")
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to check approvals"})
+	}
 	return c.Next()
 }
 
@@ -132,8 +128,38 @@ func sessionAuth(db *database.DB, c *fiber.Ctx, token string) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to load access"})
 	}
-	c.Locals("principal", &Principal{User: user, SessionID: session.ID, Access: set})
+	c.Locals("principal", &Principal{User: user, SessionID: session.ID, Access: set, Unconfirmed: !session.Confirmed(time.Now())})
 	return c.Next()
+}
+
+// Confirmed is for sensitive actions: it asks for the person's password or
+// second factor again (POST /me/confirm) when they didn't give it lately.
+// It goes after the permission check, so it only asks who may do it.
+func Confirmed(c *fiber.Ctx) error {
+	if p := GetPrincipal(c); p == nil || p.Unconfirmed {
+		return AskConfirm(c, "")
+	}
+	return c.Next()
+}
+
+// AskConfirm answers a request that waits for its person to confirm that
+// it's them, because of reason if there's more to say. Clients tell it from
+// other refusals by confirm, and send the request again after that. With an
+// API key it's the key's owner who approves the request (askApproval).
+func AskConfirm(c *fiber.Ctx, reason string) error {
+	if p := GetPrincipal(c); p != nil && p.Key != nil {
+		return askApproval(c, p, reason)
+	}
+	message := "Confirm that it's you first"
+	if reason != "" {
+		message += ": " + reason
+	}
+	if action, _ := c.Locals(localAction).(string); action != "" {
+		AuditDetail(c, "for", action)
+	}
+	AuditAction(c, "auth.confirm_asked")
+	c.Locals(localOutcome, database.AuditOK)
+	return c.Status(403).JSON(fiber.Map{"error": message, "confirm": true, "reason": reason})
 }
 
 // Resolver says what resource a request touches. It may answer the request

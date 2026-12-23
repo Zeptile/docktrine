@@ -27,7 +27,8 @@ type WAFEvent struct {
 	Method string `json:"method"`
 	Host   string `json:"host"`
 	Path   string `json:"path"`
-	// 0 for a body over the limit
+	// 0 for a body over the limit, RuleRateLimit for a rate limit, RuleBan
+	// for a visitor that just got banned
 	RuleID   int    `json:"rule_id"`
 	Message  string `json:"message"`
 	Severity string `json:"severity,omitempty"`

@@ -52,10 +52,11 @@ func TestAccessDayAndAttention(t *testing.T) {
 		{At: now.Add(-2 * time.Hour), Actor: "jonas", Via: "session", Action: "env.destroy", Outcome: database.AuditDenied},
 	}
 	for i := 0; i < 7; i++ {
-		events = append(events, database.AuditEvent{At: now.Add(-3 * time.Hour), Actor: "admin", Via: "anonymous", IP: "45.155.204.17", Action: "auth.login", Outcome: database.AuditFailed})
+		events = append(events, database.AuditEvent{At: now.Add(-3 * time.Hour), Actor: "admin", Via: "anonymous", IP: "45.155.204.17", Action: "auth.login_failed", Outcome: database.AuditDenied})
 	}
+	events = append(events, database.AuditEvent{At: now, Actor: "maya", Via: "anonymous", Action: "auth.login", Outcome: database.AuditOK})
 	a := accessDay(events, now)
-	if a.Actions != 1 || a.Actors != 1 || a.Denied != 1 || a.BadSignIns != 7 || a.Hours[23].Actions != 0 || a.Hours[22].Actions != 1 || a.Hours[20].BadSignIns != 7 {
+	if a.Actions != 2 || a.Actors != 1 || a.Denied != 1 || a.BadSignIns != 7 || a.Hours[23].Actions != 1 || a.Hours[22].Actions != 1 || a.Hours[20].BadSignIns != 7 {
 		t.Errorf("%+v", a)
 	}
 

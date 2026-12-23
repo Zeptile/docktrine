@@ -289,7 +289,10 @@ func refusedError(reason string) error {
 	if reason != "" {
 		msg += " (" + reason + ")"
 	}
-	msg += ". It may have been revoked.\n"
+	msg += ".\n"
+	if reason == "" || reason == "Invalid API key" {
+		msg = strings.TrimSuffix(msg, "\n") + " It may have been revoked.\n"
+	}
 	switch keySource {
 	case fromKeyFlag, fromKeyEnv:
 		// A login wouldn't help while this one wins

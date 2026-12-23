@@ -14,7 +14,7 @@
 // Add an entry when its page exists, not before.
 import type { Component } from "svelte";
 import type { Permission } from "./api";
-import { LayoutDashboard, Boxes, Container, Server, Package, Waypoints, Users, Network, ShieldHalf } from "lucide-svelte";
+import { LayoutDashboard, Boxes, Container, Server, Package, Waypoints, Users, Network, ShieldHalf, BellRing } from "lucide-svelte";
 
 // What the signed-in person holds: anywhere, or on every scope
 export interface Holds {
@@ -147,6 +147,15 @@ export const NAV: NavItem[] = [
     icon: Users,
     visible: (h) => h.everywhere("users.manage") || h.everywhere("audit.view"),
     pages: [{ href: "#/access/audit", label: "Audit log", visible: (h) => h.everywhere("audit.view") }],
+  },
+  {
+    id: "alerts",
+    group: "admin",
+    label: "Alert channels",
+    href: "#/alerts",
+    blurb: "Where alerts are sent: webhooks, Discord, Slack, ntfy, email, and the heartbeat",
+    icon: BellRing,
+    visible: (h) => h.everywhere("alerts.manage"),
   },
 ];
 

@@ -4,8 +4,10 @@
 # (TestAgainstCaddy, TestAgainstCaddyL4 for tcp and udp routes, whose
 # echo servers run in the test's own container, "tester", and
 # TestAgainstCaddyFailover and TestAgainstCaddyBackups, which kill and
-# restart backends through Docker's socket, and TestAgainstCaddyFirewall). Needs Docker and Go; touches nothing but the
-# containers, volume and network it creates (all named lb-render-*).
+# restart backends through Docker's socket, TestAgainstCaddyFirewall, and
+# TestAgainstCaddyRateLimits and TestAgainstCaddyBans). Needs Docker and Go;
+# touches nothing but the containers, volume and network it creates (all
+# named lb-render-*).
 #
 #   lb/test-render.sh                 # builds docktrine-lb:render first
 #   lb/test-render.sh IMAGE           # tests an image that already exists

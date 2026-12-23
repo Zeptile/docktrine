@@ -43,17 +43,24 @@ func percent(used, total int64) float64 {
 const usageScript = `head -1 /proc/stat; sleep 1; head -1 /proc/stat; cat /proc/loadavg; ` +
 	`grep -E '^(MemTotal|MemAvailable):' /proc/meminfo; df -Pk /data | tail -1`
 
+// UnreachableError is a node whose Docker doesn't answer, as opposed to one
+// that couldn't be measured.
+type UnreachableError struct{ Err error }
+
+func (e *UnreachableError) Error() string { return e.Err.Error() }
+func (e *UnreachableError) Unwrap() error { return e.Err }
+
 // MeasureServer reads a server's CPU, memory and disk use, with a
 // short-lived helper container.
 func MeasureServer(ctx context.Context, server *database.Server) (*Usage, error) {
 	cli, err := docker.Connect(server)
 	if err != nil {
-		return nil, err
+		return nil, &UnreachableError{err}
 	}
 	defer cli.Close()
 	info, err := cli.Info(ctx)
 	if err != nil {
-		return nil, err
+		return nil, &UnreachableError{err}
 	}
 	root := info.DockerRootDir
 	if root == "" {

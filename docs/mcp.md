@@ -35,15 +35,17 @@ only sees the tools its key has permission for:
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
 | `apps.destroy` | `destroy_environment` |
 | `servers.manage` | `install_ingress`, `prune_node`, `label_node`, `isolation_report` (who talks to whom on a node outside declared links, and the `private:` and `uses:` lines that would declare them), `set_isolation` ([isolation](network.md#isolation) on or off) |
-| `routes.view` | `lb_status`, `lb_history`, `list_certificates`, `list_patch_candidates` ([patch candidates](firewall.md#patch-candidates): CVEs a virtual patch could be written for, with their advisories, versions, scores, templates and rules), `list_local_patches` ([local patches](firewall.md#local-patches) and the next free ID); and `list_routes`, `routes_state` and the like show every route, not only those of the key's apps |
-| `routes.manage` | `skip_patch_candidate` (leave a CVE out of the candidates, or put it back), `test_firewall_patch` (run a patch on the gateway with its tests and the ordinary-traffic corpus, nothing applied), `add_firewall_patch` (test it and add it to this install, in detect first: a config change), `set_local_patch` (on, off or remove), `set_route`, `set_route_firewall` (a route's [firewall](firewall.md): mode, paranoia, body limit, exclusions, virtual patches off), `add_firewall_exclusion` and `remove_firewall_exclusion` (one rule off on a route, or under a path, from an event), `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_revert` (see [Routes](routes.md)) |
+| `routes.view` | `lb_status`, `lb_history`, `list_certificates`, `list_patch_candidates` ([patch candidates](firewall.md#patch-candidates): CVEs a virtual patch could be written for, with their advisories, versions, scores, templates and rules), `list_local_patches` ([local patches](firewall.md#local-patches) and the next free ID), `list_bans` (the visitors [banned](firewall.md#bans) now, by address or the request ID they were shown); and `list_routes`, `routes_state` and the like show every route, not only those of the key's apps |
+| `routes.manage` | `skip_patch_candidate` (leave a CVE out of the candidates, or put it back), `test_firewall_patch` (run a patch on the gateway with its tests and the ordinary-traffic corpus, nothing applied), `add_firewall_patch` (test it and add it to this install, in detect first: a config change), `set_local_patch` (on, off or remove), `set_route`, `set_route_firewall` (a route's [firewall](firewall.md): mode, paranoia, body limit, exclusions, virtual patches off), `set_route_rate_limits` (its [rate limits](firewall.md#rate-limits), with a preset for sign-in pages), `add_ban` and `lift_ban` ([ban](firewall.md#bans) an address for some time; ask the user first), `add_firewall_exclusion` and `remove_firewall_exclusion` (one rule off on a route, or under a path, from an event), `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_revert` (see [Routes](routes.md)) |
 | `network.view` | `list_network`: the private WireGuard network, its members and the gateway's agent (no keys) |
 | `network.manage` | `join_network` (move a node onto the network, its ingress and app routes with it), `remove_member` (move it back; `confirm` is the node's name), `set_member` (mark a node intermittent: asleep, not down, while it's away), `rotate_keys` (a new key for a node, falling back to the old one with no handshake; `confirm` is the node's name) |
 | `network.route` | on top of `routes.manage`, what sends visitors to the WireGuard network: `set_route`, `move_hostname`, `import_from_npm` and `lb_revert` ([details](access.md#routing-to-the-private-network)) |
 | any | `list_devices`, `add_device`, `renew_device`, `remove_device` ([your devices](network.md#your-devices); `add_device` takes a public key made on the device, so the private key stays there; `remove_device`'s `confirm` is its id; `list_devices` with `all` needs `network.manage`), `list_private_services` (what your devices and `docktrine connect` reach, from `apps.connect`) |
-| any | `list_alerts`: what's wrong right now; the load balancer's alerts (certificates, the instance, pending routes, the firewall's `waf-blocks` and `waf-client`) only with `routes.view`, the network's (`network-member`, `network-hub`) only with `network.view`, replicas' (`replica-down`, `replicas-short`, `replica-replace-failed`) for environments the key can see, and any other kind only for admins |
+| `alerts.manage` | `list_alert_channels`, `add_alert_channel`, `update_alert_channel`, `remove_alert_channel` (`confirm` is its id), `test_alert_channel` and `list_alert_deliveries`: [where alerts are sent](alerts.md); `get_heartbeat` and `set_heartbeat` (`action`: `set`, `ping` or `off`): [the heartbeat](alerts.md#heartbeat). A channel's URL, token and password are never returned, nor is the heartbeat's URL; a signing key Docktrine makes is, once |
+| any | `list_keys`: your API keys (everyone's with `keys.manage`), when each [expires](access.md#expiry-and-allowed-addresses) and the addresses it works from; never the keys |
+| any | `list_alerts`: what's wrong right now; the load balancer's alerts (certificates, the instance, pending routes, the firewall's `waf-blocks` and `waf-client`) only with `routes.view`, the network's (`network-member`, `network-hub`) only with `network.view`, replicas' (`replica-down`, `replicas-short`, `replica-replace-failed`) and `backup-failed` for environments the key can see, `node-unreachable` with `servers.view` on the node, `key-expiry` for the key's owner or with `keys.manage`, `key-no-owner` with `keys.manage`, and any other kind only for admins |
 
-Tools that change routing (`set_route`, `set_route_firewall`, the exclusion tools, `delete_route`,
+Tools that change routing (`set_route`, `set_route_firewall`, `set_route_rate_limits`, the exclusion tools, `delete_route`,
 `move_hostname`, `import_from_npm`) take `dry_run`, which returns exactly what would change,
 and `delete_route` needs `confirm` set to the route's name.
 
@@ -61,7 +63,12 @@ access, invite a user with only the grants it needs and make its key there.
 - **Confirmation for what can't be undone**: `destroy_environment`,
   `restore_backup` and `delete_backup` need `confirm` set to `"<app>/<env>"`,
   and clients ask before running them.
-- **Left out**: shells, users, API keys, adding nodes and raw containers.
+- **Approval for what's sensitive**: a deploy with host access, say, does nothing
+  and returns a link for the key's owner to
+  [approve](access.md#approving-what-a-key-does). The same call then goes through,
+  once. Don't give an assistant an unattended key, which skips this.
+- **Left out**: shells, users, making or changing API keys (an assistant could
+  renew its own), adding nodes and raw containers.
   Use the UI or CLI for those. Devices are in: their keys are made on your
   own machine, and only the public key goes to Docktrine.
 - **Write-only secrets**: `list_secrets` returns names only.

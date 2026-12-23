@@ -488,6 +488,8 @@ func (w *WAF) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhttp.
 
 	if blocked {
 		if interruption != nil {
+			// Not a body over the limit: large isn't hostile
+			banHit(r, client)
 			status := interruption.Status
 			if status == 0 {
 				status = http.StatusForbidden

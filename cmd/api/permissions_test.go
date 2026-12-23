@@ -14,6 +14,7 @@ import (
 
 	"github.com/Zeptile/docktrine/cmd/api/handlers"
 	"github.com/Zeptile/docktrine/internal/access"
+	"github.com/Zeptile/docktrine/internal/alerts"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/lb"
@@ -63,6 +64,14 @@ var endpoints = []endpoint{
 	// Before signing in
 	{"GET /api/auth/status", "", public, "yes", "yes", "yes", ""},
 	{"POST /api/auth/login", "", public, "yes", "yes", "yes", ""},
+	{"POST /api/auth/code", "", public, "yes", "yes", "yes", "a pending sign-in's cookie"},
+	{"DELETE /api/auth/code", "", public, "yes", "yes", "yes", ""},
+	{"POST /api/auth/passkey/options", "", public, "yes", "yes", "yes", ""},
+	{"POST /api/auth/passkey", "", public, "yes", "yes", "yes", "the passkey, and the cookie with its challenge"},
+	{"POST /api/auth/enrol/totp", "", public, "yes", "yes", "yes", "a pending sign-in's cookie"},
+	{"POST /api/auth/enrol/totp/confirm", "", public, "yes", "yes", "yes", "a pending sign-in's cookie"},
+	{"POST /api/auth/enrol/passkey", "", public, "yes", "yes", "yes", "a pending sign-in's cookie"},
+	{"POST /api/auth/enrol/passkey/confirm", "", public, "yes", "yes", "yes", "a pending sign-in's cookie"},
 	{"POST /api/auth/logout", "", public, "yes", "yes", "yes", ""},
 	{"GET /api/auth/invite/:token", "", public, "yes", "yes", "yes", "the invite's token"},
 	{"POST /api/auth/invite/:token", "", public, "yes", "yes", "yes", "the invite's token"},
@@ -83,6 +92,15 @@ var endpoints = []endpoint{
 	{"GET /api/me", "", signedIn, "yes", "yes", "yes", ""},
 	{"PATCH /api/me", "", signedIn, "yes", "yes", "yes", ""},
 	{"PUT /api/me/password", "", signedIn, "yes", "yes", "yes", ""},
+	{"POST /api/me/confirm", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
+	{"POST /api/me/totp", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
+	{"POST /api/me/totp/confirm", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
+	{"POST /api/me/totp/off", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
+	{"POST /api/me/recovery-codes", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
+	{"POST /api/me/passkeys/options", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
+	{"POST /api/me/passkeys", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
+	{"POST /api/me/passkeys/confirm", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
+	{"POST /api/me/passkeys/:id/remove", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
 	{"GET /api/permissions", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/roles", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/config", "", signedIn, "yes", "yes", "yes", ""},
@@ -91,8 +109,13 @@ var endpoints = []endpoint{
 	// One's own keys; keys.manage for everyone's
 	{"GET /api/keys/", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
 	{"POST /api/keys/", "", signedIn, "yes", "yes", "yes", ""},
+	{"GET /api/keys/settings", "", signedIn, "yes", "yes", "yes", ""},
+	{"PATCH /api/keys/settings", access.KeysManage, guard, "no", "no", "no", ""},
 	{"PATCH /api/keys/:id", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
 	{"DELETE /api/keys/:id", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
+	{"GET /api/approvals/:id", "", signedIn, "own", "own", "own", "the key that asked, and its owner's browser session"},
+	{"POST /api/approvals/:id/approve", "", signedIn, "yes", "yes", "yes", "the browser session of the key's owner, not a key"},
+	{"POST /api/approvals/:id/deny", "", signedIn, "yes", "yes", "yes", "the browser session of the key's owner, not a key"},
 	{"GET /api/audit/", "", signedIn, "yes", "yes", "yes", "audit.view for others' events"},
 	{"GET /api/audit/export", "", signedIn, "yes", "yes", "yes", "audit.view for others' events"},
 
@@ -102,6 +125,8 @@ var endpoints = []endpoint{
 	{"GET /api/dashboard", access.DashboardView, guard, "no", "no", "no", ""},
 	{"GET /api/users/", access.UsersManage, guard, "no", "no", "no", ""},
 	{"POST /api/users/", access.UsersManage, guard, "no", "no", "no", ""},
+	{"GET /api/users/settings", access.UsersManage, guard, "no", "no", "no", ""},
+	{"PATCH /api/users/settings", access.UsersManage, guard, "no", "no", "no", "a browser session, not a key"},
 	{"GET /api/users/:id", access.UsersManage, guard, "no", "no", "no", ""},
 	{"PATCH /api/users/:id", access.UsersManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/users/:id", access.UsersManage, guard, "no", "no", "no", ""},
@@ -216,6 +241,7 @@ var endpoints = []endpoint{
 	{"PUT /api/routes/:id", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
 	{"DELETE /api/routes/:id", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"PUT /api/routes/:id/firewall", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"PUT /api/routes/:id/rate-limits", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/routes/:id/firewall/exclusions", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/routes/:id/firewall/exclusions", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/routes/move", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
@@ -227,6 +253,9 @@ var endpoints = []endpoint{
 	{"GET /api/lb/history", access.RoutesView, guard, "no", "no", "no", ""},
 	{"GET /api/lb/settings", access.RoutesView, guard, "no", "no", "no", "the DNS token is never shown"},
 	{"GET /api/lb/certificates", access.RoutesView, guard, "no", "no", "no", "keys are never shown"},
+	{"GET /api/firewall/bans", access.RoutesView, guard, "no", "no", "no", "the whole gateway's visitors"},
+	{"POST /api/firewall/bans", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/firewall/bans", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"GET /api/firewall/candidates", access.RoutesView, guard, "no", "no", "no", "open data, but which CVEs are skipped says what an install runs"},
 	// The whole config, with basic auth's password hashes
 	{"GET /api/lb/history/:id", access.RoutesManage, guard, "no", "no", "no", ""},
@@ -241,6 +270,16 @@ var endpoints = []endpoint{
 	{"DELETE /api/lb/certificates/:id", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/firewall/candidates/skips", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/firewall/candidates/skips/:cve", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"GET /api/alerts/channels/", access.AlertsManage, guard, "no", "no", "no", "channels hear of every app"},
+	{"POST /api/alerts/channels/", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"PATCH /api/alerts/channels/:id", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/alerts/channels/:id", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"POST /api/alerts/channels/:id/test", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"GET /api/alerts/channels/:id/deliveries", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"GET /api/alerts/heartbeat/", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"PUT /api/alerts/heartbeat/", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/alerts/heartbeat/", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"POST /api/alerts/heartbeat/ping", access.AlertsManage, guard, "no", "no", "no", ""},
 	{"GET /api/firewall/local-patches", access.RoutesView, guard, "no", "no", "no", "says what an install runs"},
 	{"POST /api/firewall/local-patches/test", access.RoutesManage, guard, "no", "no", "no", "runs on the gateway"},
 	{"POST /api/firewall/local-patches", access.RoutesManage, guard, "no", "no", "no", ""},
@@ -273,6 +312,7 @@ var mcpTools = []struct {
 	tool, route, args string
 }{
 	{"whoami", "GET /api/me", `{}`},
+	{"list_keys", "GET /api/keys/", `{}`},
 	{"list_nodes", "GET /api/nodes/", `{}`},
 	{"node_health", "GET /api/nodes/:name/health", `{"node": "eu-1"}`},
 	{"list_containers", "GET /api/containers/", `{}`},
@@ -348,6 +388,10 @@ var mcpTools = []struct {
 	// Offered to deployers, who may change it; reading needs less
 	{"set_route_balancing", "PATCH /api/routes/:id/balancing", `{"id": 1, "settings": {}, "dry_run": true}`},
 	{"set_route_firewall", "PUT /api/routes/:id/firewall", `{"id": 3, "firewall": {"mode": "detect"}, "dry_run": true}`},
+	{"set_route_rate_limits", "PUT /api/routes/:id/rate-limits", `{"id": 3, "rate_limits": [{"preset": "sign-in"}], "dry_run": true}`},
+	{"list_bans", "GET /api/firewall/bans", `{}`},
+	{"add_ban", "POST /api/firewall/bans", `{"address": "203.0.113.9", "for": "24h", "reason": "scraper"}`},
+	{"lift_ban", "DELETE /api/firewall/bans", `{"address": "203.0.113.9"}`},
 	{"add_firewall_exclusion", "POST /api/routes/:id/firewall/exclusions", `{"id": 3, "rule": 942100, "path": "/search", "dry_run": true}`},
 	{"remove_firewall_exclusion", "DELETE /api/routes/:id/firewall/exclusions", `{"id": 3, "rule": 942100}`},
 	{"delete_route", "DELETE /api/routes/:id", `{"id": 3, "confirm": "nas"}`},
@@ -355,6 +399,17 @@ var mcpTools = []struct {
 	{"preview_npm_import", "GET /api/lb/import", `{}`},
 	{"import_from_npm", "POST /api/lb/import", `{}`},
 	{"list_alerts", "GET /api/alerts", `{}`},
+	{"list_alert_channels", "GET /api/alerts/channels/", `{}`},
+	{"add_alert_channel", "POST /api/alerts/channels/", `{"name": "ops", "format": "json", "url": "https://alerts.example.com/hook"}`},
+	{"update_alert_channel", "PATCH /api/alerts/channels/:id", `{"id": 1, "enabled": false}`},
+	{"remove_alert_channel", "DELETE /api/alerts/channels/:id", `{"id": 1, "confirm": "1"}`},
+	{"test_alert_channel", "POST /api/alerts/channels/:id/test", `{"id": 1}`},
+	{"add_alert_channel", "POST /api/alerts/channels/", `{"name": "team", "format": "email", "smtp_host": "smtp.example.com", "from": "docktrine@example.com", "to": "ops@example.com"}`},
+	{"get_heartbeat", "GET /api/alerts/heartbeat/", `{}`},
+	{"set_heartbeat", "PUT /api/alerts/heartbeat/", `{"action": "set", "url": "https://monitor.example.com/ping"}`},
+	{"set_heartbeat", "POST /api/alerts/heartbeat/ping", `{"action": "ping"}`},
+	{"set_heartbeat", "DELETE /api/alerts/heartbeat/", `{"action": "off"}`},
+	{"list_alert_deliveries", "GET /api/alerts/channels/:id/deliveries", `{"id": 1}`},
 	{"list_certificates", "GET /api/lb/certificates", `{}`},
 	{"lb_status", "GET /api/lb/status", `{}`},
 	{"lb_history", "GET /api/lb/history", `{}`},
@@ -389,7 +444,9 @@ type server struct {
 	app  *fiber.App
 	db   *database.DB
 	keys map[string]string
-	npm  []map[string]any
+	// What the API's background work is called on
+	handler *handlers.Handler
+	npm     []map[string]any
 	// The route that answered the last request to /api
 	last string
 }
@@ -480,7 +537,9 @@ func newServer(t *testing.T) *server {
 	} {
 		u, _, err := db.CreateUser(who.name, "", []database.NewGrant{{Role: who.role, Scope: who.scope}}, nil, "test")
 		must(err)
-		k, err := db.CreateAPIKey(who.name, &u.ID)
+		// Approvals have their own tests
+		unattended := true
+		k, err := db.CreateLimitedAPIKey(who.name, &u.ID, database.KeyLimits{Unattended: &unattended})
 		must(err)
 		s.keys[who.name] = k.Key
 	}
@@ -495,7 +554,10 @@ func newServer(t *testing.T) *server {
 	d.SetLoadBalancer(m)
 	h := handlers.NewHandler(db, d, box)
 	h.SetLoadBalancer(m)
+	h.SetAlerts(alerts.New(db, box.Decrypt, alerts.Senders(""), alerts.Options{}))
+	h.SetHeartbeatPinger(alerts.NewHeartbeat(db, box.Encrypt, box.Decrypt))
 
+	s.handler = h
 	s.app = fiber.New()
 	s.app.Use("/api", func(c *fiber.Ctx) error {
 		err := c.Next()

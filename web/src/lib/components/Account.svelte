@@ -1,16 +1,17 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, type ApiKeyInfo, type AuditEvent, ApiError } from "$lib/api";
+  import { api, type AuditEvent, ApiError } from "$lib/api";
   import { verb, targetLabel } from "$lib/audit";
+  import ApiKeys from "./account/ApiKeys.svelte";
+  import SecondFactor from "./account/SecondFactor.svelte";
   import GrantChip from "./access/GrantChip.svelte";
   import { timeAgo } from "$lib/format";
-  import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
   import { me, canEverywhere, loadMe } from "$lib/session";
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import BuildInfo from "./ui/BuildInfo.svelte";
-  import { Plus, Trash2, Pencil, Copy, Check } from "lucide-svelte";
+  import { Copy, Check } from "lucide-svelte";
 
   let error = $state<string | null>(null);
 
@@ -25,18 +26,11 @@
   let savingPassword = $state(false);
   let passwordError = $state<string | null>(null);
 
-  // API keys
-  let keys = $state<ApiKeyInfo[]>([]);
-  let keysLoaded = $state(false);
-  let newKey = $state("");
-  let creating = $state(false);
+  // The API key just made, shown once
   let created = $state<{ name: string; key: string } | null>(null);
-  let copied = $state(false);
-  let renaming = $state<number | null>(null);
-  let renameValue = $state("");
 
   let user = $derived($me?.user ?? null);
-  // Admins see everyone's keys, grouped by owner
+  // Admins see everyone's keys
   let showOwners = $derived($canEverywhere("keys.manage"));
 
   // Your own recent sign-ins and changes
@@ -99,19 +93,9 @@
   }
 
   onMount(() => {
-    loadKeys();
     api.version().then((v) => (serverVersion = v.version), () => {});
     if ($me?.user) api.audit.list({ actor_id: $me.user.id, limit: 10 }).then((r) => (activity = r.events), () => {});
   });
-
-  async function loadKeys() {
-    try {
-      keys = await api.keys.list();
-      keysLoaded = true;
-    } catch (e) {
-      error = e instanceof ApiError ? e.message : "Couldn't load API keys";
-    }
-  }
 
   async function saveName(e: SubmitEvent) {
     e.preventDefault();
@@ -144,66 +128,6 @@
       passwordError = e instanceof ApiError ? e.message : "Couldn't change the password";
     } finally {
       savingPassword = false;
-    }
-  }
-
-  async function createKey(e: SubmitEvent) {
-    e.preventDefault();
-    creating = true;
-    error = null;
-    copied = false;
-    try {
-      const k = await api.keys.create(newKey.trim());
-      created = { name: k.name, key: k.key };
-      newKey = "";
-      await loadKeys();
-    } catch (e) {
-      error = e instanceof ApiError ? e.message : "Couldn't create the API key";
-    } finally {
-      creating = false;
-    }
-  }
-
-  async function copyKey() {
-    if (!created) return;
-    try {
-      await navigator.clipboard.writeText(created.key);
-      copied = true;
-    } catch {
-      // Clipboard blocked; the key stays selectable on screen
-    }
-  }
-
-  async function saveRename(k: ApiKeyInfo) {
-    error = null;
-    try {
-      await api.keys.rename(k.id, renameValue.trim());
-      renaming = null;
-      toast(`Renamed to ${renameValue.trim()}`);
-      await loadKeys();
-    } catch (e) {
-      error = e instanceof ApiError ? e.message : "Couldn't rename the API key";
-    }
-  }
-
-  async function revoke(k: ApiKeyInfo) {
-    const ok = await confirmAction({
-      title: `Revoke ${k.name}?`,
-      message: k.current
-        ? "It's the key this browser is signed in with, so you'll be signed out."
-        : `Anything using ${k.prefix}… stops working right away. This can't be undone.`,
-      confirmLabel: "Revoke key",
-      danger: true,
-    });
-    if (!ok) return;
-    error = null;
-    try {
-      await api.keys.revoke(k.id);
-      toast(`${k.name} revoked`);
-      // Revoking our own key signs us out on the next request
-      await loadKeys();
-    } catch (e) {
-      error = e instanceof ApiError ? e.message : "Couldn't revoke the API key";
     }
   }
 </script>
@@ -286,6 +210,14 @@
           <Button type="submit" variant="outline" disabled={savingPassword}>Change password</Button>
         </form>
       </section>
+
+      <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4 border-t pt-10">
+        <div>
+          <h2 class="section-title">Second factor</h2>
+          <p class="text-sm text-muted-foreground mt-1">A passkey or a code from your phone, so that a stolen password isn't enough. Changing it signs out your other browsers.</p>
+        </div>
+        <SecondFactor />
+      </section>
     {/if}
   {/if}
 
@@ -296,94 +228,7 @@
         For the CLI, CI and AI assistants. A key acts with {user ? "your" : "its owner's"} access{showOwners ? "; you see everyone's" : ""}.
       </p>
     </div>
-    <div class="min-w-0 space-y-6">
-      {#if created}
-        <div class="rounded-lg border-2 border-success/60 p-5">
-          <h3 class="font-semibold">Key {created.name} created</h3>
-          <p class="text-sm text-muted-foreground mt-1 mb-4">Copy it now. It can't be shown again.</p>
-          <div class="flex flex-wrap gap-2">
-            <input readonly value={created.key} aria-label="New API key" class="input font-mono text-[13px] flex-1 min-w-64" onfocus={(e) => e.currentTarget.select()} />
-            <Button onclick={copyKey}>
-              {#if copied}<Check /> Copied{:else}<Copy /> Copy key{/if}
-            </Button>
-            <Button variant="ghost" onclick={() => (created = null)}>Done</Button>
-          </div>
-        </div>
-      {/if}
-
-      <form class="flex flex-wrap items-end gap-3 max-w-lg" onsubmit={createKey}>
-        <div class="flex-1 min-w-56">
-          <label for="key-name" class="label">New key for</label>
-          <input id="key-name" bind:value={newKey} required class="input" placeholder="laptop, ci, …" autocomplete="off" />
-        </div>
-        <Button type="submit" disabled={creating || !newKey.trim()}><Plus /> Create key</Button>
-      </form>
-
-      {#if keysLoaded && keys.length === 0}
-        <p class="text-sm text-muted-foreground">No keys yet.</p>
-      {:else if keysLoaded}
-        <ul class="riveted px-5 py-1.5">
-          {#each keys as k (k.id)}
-            <li class="border-b last:border-0 py-3 px-1 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
-              {#if renaming === k.id}
-                <form
-                  class="flex flex-wrap gap-2"
-                  onsubmit={(e) => {
-                    e.preventDefault();
-                    saveRename(k);
-                  }}
-                >
-                  <!-- svelte-ignore a11y_autofocus -->
-                  <input
-                    bind:value={renameValue}
-                    required
-                    autofocus
-                    aria-label="New name"
-                    class="input h-8 w-56"
-                    onkeydown={(e) => e.key === "Escape" && (renaming = null)}
-                  />
-                  <Button size="sm" type="submit">Save</Button>
-                  <Button size="sm" variant="ghost" type="button" onclick={() => (renaming = null)}>Cancel</Button>
-                </form>
-              {:else}
-                <div class="min-w-0">
-                  <div class="font-medium truncate flex items-center gap-2">
-                    {k.name}
-                    {#if k.current}
-                      <span class="text-xs font-normal text-brass">this browser</span>
-                    {/if}
-                  </div>
-                  <div class="text-[13px] text-muted-foreground">
-                    <span class="font-mono text-[12px]">{k.prefix}…</span>{#if showOwners}, {k.owner || "no owner, acts as admin"}{/if}
-                  </div>
-                </div>
-              {/if}
-              <div class="flex items-center gap-2 shrink-0 ml-auto">
-                <span class="text-[13px] text-muted-foreground text-right leading-snug">
-                  created {timeAgo(k.created_at)}<br />
-                  {k.last_used_at ? `used ${timeAgo(k.last_used_at)}` : "never used"}
-                </span>
-                <Button
-                  size="sm"
-                  variant="ghost"
-                  title="Rename"
-                  aria-label="Rename {k.name}"
-                  onclick={() => {
-                    renaming = k.id;
-                    renameValue = k.name;
-                  }}
-                >
-                  <Pencil />
-                </Button>
-                <Button size="sm" variant="ghost" class="hover:text-destructive" title="Revoke" aria-label="Revoke {k.name}" onclick={() => revoke(k)}>
-                  <Trash2 />
-                </Button>
-              </div>
-            </li>
-          {/each}
-        </ul>
-      {/if}
-    </div>
+    <ApiKeys bind:created />
   </section>
   <section class="grid md:grid-cols-[14rem_minmax(0,1fr)] gap-x-10 gap-y-4 border-t pt-10">
     <div>

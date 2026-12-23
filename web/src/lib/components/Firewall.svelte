@@ -1,6 +1,7 @@
 <script lang="ts">
   // The Firewall page: #/firewall (the default, each HTTP route's mode and
-  // the virtual patches), #/firewall/events[?filters] and #/firewall/images.
+  // the virtual patches), #/firewall/events[?filters],
+  // #/firewall/bans and #/firewall/images.
   // Changes go through FirewallForm, which checks them first. Without
   // routes.view, only the events of one's apps.
   import { onMount } from "svelte";
@@ -10,8 +11,12 @@
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
   import Readout from "./ui/Readout.svelte";
-  import { Pencil, FileCode } from "lucide-svelte";
+  import { Pencil, FileCode, Gauge } from "lucide-svelte";
+  import Bans from "./firewall/Bans.svelte";
   import EventLog from "./firewall/EventLog.svelte";
+  import LimitsForm from "./firewall/LimitsForm.svelte";
+  import ProxiesForm from "./firewall/ProxiesForm.svelte";
+  import { MODE_TEXT, describeLimit } from "./firewall/limits";
   import FirewallForm from "./firewall/FirewallForm.svelte";
   import ModeBadge from "./firewall/ModeBadge.svelte";
   import LocalPatches from "./firewall/LocalPatches.svelte";
@@ -34,16 +39,22 @@
   // The form: the default (null route) or a route
   let editing = $state<{ route?: LBRoute } | null>(null);
 
+  // The rate limits' form, and the trusted proxies'
+  let limiting = $state<LBRoute | null>(null);
+  let proxies = $state(false);
+
   // Old links (#/firewall?route=…) are the events'
   const EVENT_KEYS = ["route", "rule", "client", "action", "window", "by"];
   let active = $derived(
-    tab === "events" || tab === "images" ? tab
+    tab === "events" || tab === "images" || tab === "bans" && view ? tab
     : !tab && [...new URLSearchParams(query).keys()].some((k) => EVENT_KEYS.includes(k)) ? "events"
     : "",
   );
   let tabs = $derived([
     { id: "", label: "Overview" },
     { id: "events", label: "Events" },
+    // The whole gateway's
+    ...(view ? [{ id: "bans", label: "Bans" }] : []),
     { id: "images", label: "Vulnerable images" },
   ]);
 
@@ -143,6 +154,8 @@
         <p class="text-[13px] text-muted-foreground mt-3">Kept {settings.firewall_events.days ?? 14} days, or the last {(settings.firewall_events.events ?? 100_000).toLocaleString()} events, whichever is fewer.</p>
       {/if}
     </section>
+  {:else if active === "bans" && settings}
+    <Bans {settings} {manage} onchange={load} />
   {:else if active === "images"}
     <FindingsOverview />
   {:else}
@@ -166,6 +179,19 @@
         </div>
       </section>
 
+      <section class="mb-8" aria-labelledby="fw-proxies-title">
+        <div class="riveted px-4 sm:px-6 py-4 flex flex-wrap items-center gap-x-5 gap-y-3" data-testid="trusted-proxies">
+          <div class="min-w-0 grow">
+            <h2 class="text-sm font-semibold" id="fw-proxies-title">Trusted proxies</h2>
+            <p class="text-[13px] text-muted-foreground mt-1">
+              {#if settings.trusted_proxies?.length}Visitors who come through <span class="font-mono break-words">{settings.trusted_proxies.join(", ")}</span> are told apart by X-Forwarded-For.
+              {:else}None: a visitor is whoever connects to the gateway. With a CDN in front of it, list the CDN's addresses, or its visitors share one rate limit.{/if}
+            </p>
+          </div>
+          {#if manage}<Button size="sm" variant="outline" onclick={() => (proxies = true)} aria-label="Change the trusted proxies"><Pencil /> Change</Button>{/if}
+        </div>
+      </section>
+
       <section class="mb-8" aria-labelledby="fw-routes-title">
         <h2 class="section-title mb-3" id="fw-routes-title">Routes</h2>
         {#if !http.length}
@@ -178,6 +204,7 @@
                   <th class="font-medium px-4 py-2.5">Route</th>
                   <th class="font-medium px-3 py-2.5">Mode</th>
                   <th class="font-medium px-3 py-2.5">Settings</th>
+                  <th class="font-medium px-3 py-2.5">Rate limits</th>
                   <th class="font-medium px-3 py-2.5 w-56">Last 24 hours</th>
                   <th class="px-3 py-2.5"><span class="sr-only">Change</span></th>
                 </tr>
@@ -203,6 +230,11 @@
                         {#if fw.patches_off?.length}<span class="whitespace-nowrap"> · {fw.patches_off.length} patch{fw.patches_off.length === 1 ? "" : "es"} off</span>{/if}
                       {/if}
                     </td>
+                    <td class="px-3 py-2.5 text-muted-foreground" data-testid="route-limits">
+                      {#each r.options.rate_limits ?? [] as l}
+                        <span class="block whitespace-nowrap {l.mode === 'off' ? 'line-through' : ''}" title={l.mode === "off" ? "Off" : `More is ${MODE_TEXT[l.mode]}`}>{describeLimit(l)}{l.mode === "detect" ? " (log)" : ""}</span>
+                      {:else}none{/each}
+                    </td>
                     <td class="px-3 py-2.5">
                       {#if c}
                         <a class="group flex items-center gap-2.5" href={events({ route: r.id })} title="{c.events} events: {c.blocked} blocked, {w} would have been">
@@ -220,9 +252,10 @@
                     </td>
                     <td class="px-3 py-2.5 text-right whitespace-nowrap">
                       {#if manage && settable(r)}
+                        <Button size="sm" variant="ghost" onclick={() => (limiting = r)} aria-label="Change the rate limits of {r.name}"><Gauge /> Limits</Button>
                         <Button size="sm" variant="ghost" onclick={() => (editing = { route: r })} aria-label="Change the firewall of {r.name}"><Pencil /> Change</Button>
                       {:else if r.source === "generated"}
-                        <span class="inline-flex items-center gap-1 text-[12px] text-muted-foreground" title="Set in the app's docktrine.yaml (http.firewall), applied on deploy"><FileCode class="size-3.5" /> docktrine.yaml</span>
+                        <span class="inline-flex items-center gap-1 text-[12px] text-muted-foreground" title="Set in the app's docktrine.yaml (http.firewall and http.rate_limits), applied on deploy"><FileCode class="size-3.5" /> docktrine.yaml</span>
                       {/if}
                     </td>
                   </tr>
@@ -241,4 +274,6 @@
 
 {#if settings && routes}
   <FirewallForm open={!!editing} route={editing?.route} {settings} {routes} onclose={() => (editing = null)} onsaved={() => { editing = null; load(); }} />
+  <LimitsForm open={!!limiting} route={limiting ?? undefined} {settings} onclose={() => (limiting = null)} onsaved={() => { limiting = null; load(); }} />
+  <ProxiesForm open={proxies} {settings} onclose={() => (proxies = false)} onsaved={() => { proxies = false; load(); }} />
 {/if}

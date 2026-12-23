@@ -26,6 +26,15 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	auth := app.Group("/api/auth")
 	auth.Get("/status", handler.AuthStatus)
 	auth.Post("/login", handler.Login)
+	auth.Post("/code", handler.FinishLogin)
+	auth.Delete("/code", handler.CancelLogin)
+	auth.Post("/passkey/options", handler.PasskeyOptions)
+	auth.Post("/passkey", handler.PasskeyLogin)
+	// Where everyone needs a second factor, who has none sets one up here
+	auth.Post("/enrol/totp", handler.EnrolStartTOTP)
+	auth.Post("/enrol/totp/confirm", handler.EnrolConfirmTOTP)
+	auth.Post("/enrol/passkey", handler.EnrolStartPasskey)
+	auth.Post("/enrol/passkey/confirm", handler.EnrolConfirmPasskey)
 	auth.Post("/logout", handler.Logout)
 	auth.Get("/invite/:token", handler.GetInvite)
 	auth.Post("/invite/:token", handler.AcceptInvite)
@@ -67,6 +76,11 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// internal/access for the model.
 	act := middleware.Act
 	need := middleware.Need
+	// Sensitive actions, for who proved lately that it's them. Those that
+	// depend on the body ask in their handler: deploys with host access,
+	// containers with volumes, imports and changed keys
+	confirmed := middleware.Confirmed
+	browser := handlers.BrowserOnly
 	onEnv := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.EnvResource) }
 	onAppPath := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.AppPathResource) }
 	onServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ServerResource) }
@@ -90,6 +104,17 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	api.Get("/me", handler.GetMe)
 	api.Patch("/me", act("account.update", ""), handler.UpdateMe)
 	api.Put("/me/password", handler.ChangePassword)
+	// Proving that it's them, before a sensitive action
+	api.Post("/me/confirm", act("auth.confirm", ""), handler.ConfirmMe)
+	// How its owner signs in: only from their browser session, not a key
+	api.Post("/me/totp", act("account.totp_start", ""), browser, confirmed, handler.StartTOTP)
+	api.Post("/me/totp/confirm", act("account.totp_on", ""), handler.ConfirmTOTP)
+	api.Post("/me/totp/off", act("account.totp_off", ""), browser, confirmed, handler.DisableTOTP)
+	api.Post("/me/recovery-codes", act("account.recovery_codes", ""), browser, confirmed, handler.RenewRecoveryCodes)
+	api.Post("/me/passkeys/options", handler.AskConfirmPasskey)
+	api.Post("/me/passkeys", act("account.passkey_start", ""), browser, confirmed, handler.StartPasskey)
+	api.Post("/me/passkeys/confirm", act("account.passkey_add", ""), handler.ConfirmPasskey)
+	api.Post("/me/passkeys/:id/remove", act("account.passkey_remove", ""), browser, confirmed, handler.RemovePasskey)
 
 	// Reference data for the access pages
 	api.Get("/permissions", handler.ListPermissions)
@@ -97,14 +122,17 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 
 	users := api.Group("/users")
 	users.Get("/", manageAccess, handler.ListUsers)
-	users.Post("/", act("user.invite", ""), manageAccess, handler.CreateUser)
+	users.Post("/", act("user.invite", ""), manageAccess, confirmed, handler.CreateUser)
+	// Whether everyone needs a second factor
+	users.Get("/settings", manageAccess, handler.GetSignInSettings)
+	users.Patch("/settings", act("user.settings", ""), manageAccess, browser, confirmed, handler.UpdateSignInSettings)
 	users.Get("/:id", manageAccess, handler.GetUser)
 	users.Patch("/:id", act("user.update", "user"), manageAccess, handler.UpdateUser)
 	users.Delete("/:id", act("user.delete", "user"), manageAccess, handler.DeleteUser)
-	users.Post("/:id/reset", act("user.reset_password", "user"), manageAccess, handler.ResetUser)
+	users.Post("/:id/reset", act("user.reset_password", "user"), manageAccess, confirmed, handler.ResetUser)
 	users.Post("/:id/suspend", act("user.suspend", "user"), manageAccess, handler.SuspendUser)
-	users.Post("/:id/reinstate", act("user.reinstate", "user"), manageAccess, handler.ReinstateUser)
-	users.Post("/:id/grants", act("grant.add", "user"), manageAccess, handler.AddUserGrant)
+	users.Post("/:id/reinstate", act("user.reinstate", "user"), manageAccess, confirmed, handler.ReinstateUser)
+	users.Post("/:id/grants", act("grant.add", "user"), manageAccess, confirmed, handler.AddUserGrant)
 	api.Delete("/grants/:id", act("grant.remove", ""), manageAccess, handler.DeleteGrant)
 
 	teams := api.Group("/teams")
@@ -112,13 +140,13 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	teams.Post("/", act("team.create", ""), manageAccess, handler.CreateTeam)
 	teams.Patch("/:id", act("team.update", "team"), manageAccess, handler.UpdateTeam)
 	teams.Delete("/:id", act("team.delete", "team"), manageAccess, handler.DeleteTeam)
-	teams.Post("/:id/members", act("team.member_add", "team"), manageAccess, handler.AddTeamMember)
+	teams.Post("/:id/members", act("team.member_add", "team"), manageAccess, confirmed, handler.AddTeamMember)
 	teams.Delete("/:id/members/:user", act("team.member_remove", "team"), manageAccess, handler.RemoveTeamMember)
-	teams.Post("/:id/grants", act("grant.add", "team"), manageAccess, handler.AddTeamGrant)
+	teams.Post("/:id/grants", act("grant.add", "team"), manageAccess, confirmed, handler.AddTeamGrant)
 
 	roles := api.Group("/roles")
 	roles.Post("/", act("role.create", ""), manageAccess, handler.CreateRole)
-	roles.Put("/:id", act("role.update", "role"), manageAccess, handler.UpdateRole)
+	roles.Put("/:id", act("role.update", "role"), manageAccess, confirmed, handler.UpdateRole)
 	roles.Delete("/:id", act("role.delete", "role"), manageAccess, handler.DeleteRole)
 
 	// Everyone can read their own events; audit.view reads everyone's
@@ -141,7 +169,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	containers.Post("/create", act("container.create", ""), onQueryServer(access.ContainersCreate), handler.CreateContainer)
 	// A WebSocket; the socket handler checks the permission again, on the
 	// container's app as well as its node
-	containers.Get("/:id/shell", onContainer(access.ContainersShell), handler.ShellUpgrade, handler.ContainerShell())
+	containers.Get("/:id/shell", act("shell.container_open", "container"), onContainer(access.ContainersShell), confirmed, handler.ShellUpgrade, handler.ContainerShell())
 
 	// Nodes are the machines that run the apps. /servers is the old name,
 	// kept so existing clients and scripts keep working.
@@ -189,9 +217,18 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// Everyone manages their own keys; keys.manage manages all of them
 	keys := api.Group("/keys")
 	keys.Get("/", handler.ListAPIKeys)
-	keys.Post("/", act("key.create", ""), handler.CreateAPIKey)
-	keys.Patch("/:id", act("key.rename", "key"), handler.RenameAPIKey)
+	keys.Post("/", act("key.create", ""), confirmed, handler.CreateAPIKey)
+	// How long new keys last by default
+	keys.Get("/settings", handler.GetKeySettings)
+	keys.Patch("/settings", act("key.settings", ""), need(access.KeysManage), handler.UpdateKeySettings)
+	keys.Patch("/:id", act("key.update", "key"), handler.UpdateAPIKey)
 	keys.Delete("/:id", act("key.revoke", "key"), handler.RevokeAPIKey)
+
+	// What a key asked for and its owner approves, in the browser. The key
+	// only learns what became of it
+	api.Get("/approvals/:id", handler.GetApproval)
+	api.Post("/approvals/:id/approve", act("approval.approve", ""), handler.ApproveRequest)
+	api.Post("/approvals/:id/deny", act("approval.deny", ""), handler.DenyRequest)
 
 	deployments := api.Group("/deployments")
 	deployments.Get("/", handler.ListDeployments)
@@ -238,6 +275,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	routes.Put("/:id", act("route.update", "route"), manageRoutes, handler.SaveRoute)
 	// Docktrine's own routes too, which SaveRoute refuses
 	routes.Put("/:id/firewall", act("route.firewall", "route"), manageRoutes, handler.SetRouteFirewall)
+	routes.Put("/:id/rate-limits", act("route.rate_limits", "route"), manageRoutes, handler.SetRouteRateLimits)
 	routes.Post("/:id/firewall/exclusions", act("route.firewall.exclude", "route"), manageRoutes, handler.AddFirewallExclusion)
 	routes.Delete("/:id/firewall/exclusions", act("route.firewall.include", "route"), manageRoutes, handler.RemoveFirewallExclusion)
 	routes.Delete("/:id", act("route.delete", "route"), manageRoutes, handler.DeleteRoute)
@@ -245,6 +283,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	firewall := api.Group("/firewall")
 	firewall.Get("/events", handler.ListWAFEvents)
 	firewall.Get("/events/counts", handler.CountWAFEvents)
+	// Bans are the whole gateway's
+	firewall.Get("/bans", viewRoutes, handler.ListBans)
+	firewall.Post("/bans", act("firewall.ban.add", ""), manageRoutes, handler.AddBan)
+	firewall.Delete("/bans", act("firewall.ban.lift", ""), manageRoutes, handler.LiftBans)
 	firewall.Get("/patches", handler.ListWAFPatches)
 	// Holding an official patch in its staged rollout
 	firewall.Put("/patches/:id/hold", act("firewall.patch.hold", ""), manageRoutes, handler.HoldWAFPatch)
@@ -267,6 +309,21 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	firewall.Delete("/local-patches/:id", act("firewall.patch.remove", ""), manageRoutes, handler.RemoveLocalPatch)
 	// Each kind of alert is filtered by the permission it needs
 	api.Get("/alerts", handler.ListAlerts)
+	// Channels hear of every kind of alert, so managing them is one
+	// permission for all of them. Changing one is sensitive: an intruder
+	// would silence them first
+	channels := api.Group("/alerts/channels")
+	channels.Get("/", need(access.AlertsManage), handler.ListAlertChannels)
+	channels.Post("/", act("alert.channel_add", ""), need(access.AlertsManage), handler.AddAlertChannel)
+	channels.Patch("/:id", act("alert.channel_update", "channel"), need(access.AlertsManage), confirmed, handler.UpdateAlertChannel)
+	channels.Delete("/:id", act("alert.channel_remove", "channel"), need(access.AlertsManage), confirmed, handler.RemoveAlertChannel)
+	channels.Post("/:id/test", act("alert.channel_test", "channel"), need(access.AlertsManage), handler.TestAlertChannel)
+	channels.Get("/:id/deliveries", need(access.AlertsManage), handler.ListAlertDeliveries)
+	heartbeat := api.Group("/alerts/heartbeat")
+	heartbeat.Get("/", need(access.AlertsManage), handler.GetHeartbeat)
+	heartbeat.Put("/", act("alert.heartbeat_set", ""), need(access.AlertsManage), handler.SetHeartbeat)
+	heartbeat.Delete("/", act("alert.heartbeat_off", ""), need(access.AlertsManage), confirmed, handler.RemoveHeartbeat)
+	heartbeat.Post("/ping", act("alert.heartbeat_ping", ""), need(access.AlertsManage), handler.PingHeartbeat)
 	// The WireGuard network
 	network := api.Group("/network")
 	network.Get("/", need(access.NetworkView), handler.GetNetwork)

@@ -24,6 +24,7 @@ type wafSettings struct {
 	Firewall           lb.Firewall             `json:"firewall"`
 	FirewallSuggestion *lb.BodyLimitSuggestion `json:"firewall_suggestion"`
 	FirewallEvents     lb.EventRetention       `json:"firewall_events"`
+	TrustedProxies     []string                `json:"trusted_proxies"`
 }
 
 type wafEvent struct {
@@ -107,6 +108,9 @@ docs/firewall.md.
   docktrine waf set nas.example.com --mode block --dry-run
   docktrine waf exclude nas.example.com 942100:/search
   docktrine waf exclusions nas.example.com        # the rules it turned off
+  docktrine waf limit nas.example.com --sign-in   # 10 tries a minute per visitor on POST /login
+  docktrine waf limits                            # every route's rate limits
+  docktrine waf bans                              # who's refused for now, and when that is
   docktrine waf set nas.example.com --reset       # follow the default again
   docktrine waf set --mode detect --paranoia 2    # the default`,
 	Args: cobra.NoArgs,
@@ -172,6 +176,8 @@ A load balancer config change: --dry-run first, docktrine lb history to undo.
 			"signed set Docktrine fetched (it looks every 6 hours). --check looks for a newer one now and applies it."}
 	patchList.Flags().BoolVar(&wafCheck, "check", false, "Look for a newer signed set now, and apply it")
 	wafCmd.AddCommand(status, events, set, exclusions, exclude, patchList, wafCandidatesCmd(), wafPatchCmd(), wafFindingsCmd(), wafScanCmd(), wafHoldCmd(), wafAcceptCmd())
+	wafCmd.AddCommand(wafLimitCmds()...)
+	wafCmd.AddCommand(wafBanCmds()...)
 	rootCmd.AddCommand(wafCmd)
 }
 
@@ -315,14 +321,18 @@ func wafStatus() error {
 	if sg := s.FirewallSuggestion; sg != nil {
 		fmt.Printf("Suggested body limit for the gateway: %s\n", sg.Reason)
 	}
-	fmt.Printf("Events kept: %d days or %d events, whichever is fewer\n\n", s.FirewallEvents.Days, s.FirewallEvents.Events)
+	fmt.Printf("Events kept: %d days or %d events, whichever is fewer\n", s.FirewallEvents.Days, s.FirewallEvents.Events)
+	if len(s.TrustedProxies) > 0 {
+		fmt.Printf("Trusted proxies: %s\n", strings.Join(s.TrustedProxies, ", "))
+	}
+	fmt.Println()
 
 	byRoute := map[string][2]int{}
 	for _, g := range counts.Groups {
 		byRoute[g.Key] = [2]int{g.Events, g.Blocked}
 	}
 	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(w, "ID\tNAME\tSOURCE\tMODE\tPARANOIA\tBODY LIMIT\tEXCLUSIONS\tEVENTS 24H\tBLOCKED")
+	fmt.Fprintln(w, "ID\tNAME\tSOURCE\tMODE\tPARANOIA\tBODY LIMIT\tEXCLUSIONS\tLIMITS\tEVENTS 24H\tBLOCKED")
 	for _, r := range routes {
 		if r.Kind != lb.KindHTTP {
 			continue
@@ -344,7 +354,7 @@ func wafStatus() error {
 			ex = "-"
 		}
 		c := byRoute[strconv.FormatInt(r.ID, 10)]
-		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%d\t%s\t%s\t%d\t%d\n", r.ID, r.Name, r.Source, mode, f.Paranoia, formatBytes(f.BodyLimit), ex, c[0], c[1])
+		fmt.Fprintf(w, "%d\t%s\t%s\t%s\t%d\t%s\t%s\t%d\t%d\t%d\n", r.ID, r.Name, r.Source, mode, f.Paranoia, formatBytes(f.BodyLimit), ex, len(r.Options.RateLimits), c[0], c[1])
 	}
 	return w.Flush()
 }

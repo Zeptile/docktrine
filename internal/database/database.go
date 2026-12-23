@@ -85,8 +85,24 @@ func NewDatabaseConnection() (*DB, error) {
 		return nil, err
 	}
 
-	if keyCount == 0 {
-		apiKey, err := database.CreateAPIKey("Default API key", nil)
+	users, err := database.CountUsers()
+	if err != nil {
+		return nil, err
+	}
+
+	// Once there are users they make their own keys, and "invite" on the
+	// server lets one back in
+	if keyCount == 0 && users == 0 {
+		// Not news on a new install; it is when every key was revoked
+		var used bool
+		if err := database.QueryRow("SELECT EXISTS (SELECT 1 FROM audit_events)").Scan(&used); err != nil {
+			return nil, err
+		}
+		announce := announceKey
+		if !used {
+			announce = nil
+		}
+		apiKey, err := database.createAPIKey("Default API key", nil, KeyLimits{}, announce)
 		if err != nil {
 			return nil, err
 		}
@@ -94,7 +110,7 @@ func NewDatabaseConnection() (*DB, error) {
 		if err := os.WriteFile(keyPath, []byte(apiKey.Key+"\n"), 0600); err != nil {
 			return nil, err
 		}
-		logger.Info("Created default API key, saved to " + keyPath + " (delete the file once you have it)")
+		logger.Info("Created default API key, saved to " + keyPath + " (delete the file once you have it)" + expiresNote(apiKey.ExpiresAt))
 	}
 
 	return database, nil
@@ -112,7 +128,10 @@ func (db *DB) createTables() error {
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		)`,
 		usersTables,
+		secondFactorTables,
 		apiKeysTable,
+		approvalsTable,
+		`CREATE TABLE IF NOT EXISTS docktrine_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 		accessTables,
 		auditTable,
 		`CREATE TABLE IF NOT EXISTS apps (
@@ -169,7 +188,10 @@ func (db *DB) createTables() error {
 		samplesIndex,
 		routeTrafficTable,
 		lbTables,
+		alertDeliveryTables,
+		heartbeatTable,
 		wafEventTables,
+		banTables,
 		wafCandidateTables,
 		patchSetsTable,
 		localPatchesTable,
@@ -197,6 +219,9 @@ func (db *DB) migrate() error {
 		{"servers", "ingress_host", "TEXT"},
 		{"servers", "ingress_port", "INTEGER"},
 		{"api_keys", "user_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE"},
+		// Keys made before these existed don't expire, and work anywhere
+		{"api_keys", "expires_at", "DATETIME"},
+		{"api_keys", "allowed_addresses", "TEXT NOT NULL DEFAULT '[]'"},
 		{"users", "suspended_at", "DATETIME"},
 		{"users", "suspended_by", "TEXT"},
 		{"users", "suspend_reason", "TEXT"},
@@ -230,6 +255,17 @@ func (db *DB) migrate() error {
 		{"lb_settings", "firewall", `TEXT NOT NULL DEFAULT '{"mode":"off"}'`},
 		// How long its events are kept
 		{"lb_settings", "firewall_events", `TEXT NOT NULL DEFAULT '{}'`},
+		// Proxies in front of the gateway: none, as before
+		{"lb_settings", "trusted_proxies", "TEXT NOT NULL DEFAULT '[]'"},
+		// Bans: off, as before
+		{"lb_settings", "bans", "TEXT NOT NULL DEFAULT '{}'"},
+		// Sessions from before this confirm before their first sensitive
+		// action
+		{"sessions", "confirmed_at", "DATETIME"},
+		// Keys from before this don't wait for approval
+		{"api_keys", "unattended", "BOOLEAN NOT NULL DEFAULT 1"},
+		// Things that happened once, among the alerts
+		{"alerts", "event", "BOOLEAN NOT NULL DEFAULT 0"},
 	}
 
 	for _, col := range columns {

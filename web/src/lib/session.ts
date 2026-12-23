@@ -1,5 +1,5 @@
 import { writable, derived, get } from "svelte/store";
-import { api, auth, type Me, type Permission } from "./api";
+import { api, auth, type Me, type Permission, type SecondStep, type User } from "./api";
 import { can as canOn, canAnywhere, canGlobally, type Resource } from "./access";
 
 // Who is signed in; null before loading and when signed out
@@ -24,6 +24,9 @@ export async function loadMe(): Promise<Me | null> {
     return null;
   }
 }
+
+// Whether signing in still needs a second factor: that answer has no user in it
+export const needsMore = (r: User | SecondStep): r is SecondStep => !("id" in r);
 
 export async function signOut() {
   if (get(me)?.via === "session") {

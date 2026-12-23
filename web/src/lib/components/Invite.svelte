@@ -1,9 +1,10 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, auth, ApiError, type User } from "$lib/api";
-  import { loadMe } from "$lib/session";
+  import { api, auth, ApiError, type SecondStep as Step, type User } from "$lib/api";
+  import { loadMe, needsMore } from "$lib/session";
   import Button from "./ui/Button.svelte";
   import Logo from "./ui/Logo.svelte";
+  import SecondStep from "./account/SecondStep.svelte";
 
   let { token }: { token: string } = $props();
 
@@ -13,6 +14,8 @@
   let confirm = $state("");
   let error = $state<string | null>(null);
   let busy = $state(false);
+  // The password is set, and isn't enough
+  let step = $state<Step | null>(null);
 
   onMount(async () => {
     try {
@@ -21,6 +24,13 @@
       invalid = e instanceof ApiError ? e.message : "Couldn't reach the Docktrine API";
     }
   });
+
+  async function enter() {
+    // The session replaces any key this browser was using
+    auth.clearKey();
+    await loadMe();
+    location.hash = "#/apps";
+  }
 
   async function submit(e: SubmitEvent) {
     e.preventDefault();
@@ -31,11 +41,9 @@
     busy = true;
     error = null;
     try {
-      await api.auth.acceptInvite(token, password);
-      // The session replaces any key this browser was using
-      auth.clearKey();
-      await loadMe();
-      location.hash = "#/apps";
+      const answer = await api.auth.acceptInvite(token, password);
+      if (needsMore(answer)) step = answer;
+      else await enter();
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't set the password";
     } finally {
@@ -54,6 +62,10 @@
           <h1 class="font-slab text-2xl font-bold mt-4">This link doesn't work</h1>
           <p class="text-sm text-muted-foreground mt-2">{invalid}</p>
           <a href="#/apps" class="inline-block mt-6 text-sm text-link hover:underline">Go to sign in</a>
+        {:else if step}
+          <h1 class="font-slab text-2xl font-bold mt-4">Password set</h1>
+          <p class="text-sm text-muted-foreground mt-2 mb-7">One more step before you're in.</p>
+          <SecondStep {step} username={user?.username ?? ""} onfinish={enter} oncancel={() => (location.hash = "#/apps")} />
         {:else if user}
           <h1 class="font-slab text-2xl font-bold mt-4">
             Welcome aboard, {user.display_name || user.username}

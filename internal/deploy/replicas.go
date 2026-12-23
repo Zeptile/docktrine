@@ -376,7 +376,7 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	var done []Placed
 	for _, p := range order {
 		t := target{server: run.servers[p.Server], spec: spec, deploymentID: dep.ID, env: vars,
-			skipBackup: true, adoption: env.Adoption, hostAccess: opts.hostAccess, pull: opts.by.Pull, appPorts: run.ports[p.Server], holdEnv: env.ID}
+			skipBackup: true, adoption: env.Adoption, hostAccess: opts.hostAccess, unconfirmed: opts.unconfirmed, pull: opts.by.Pull, appPorts: run.ports[p.Server], holdEnv: env.ID}
 		err := run.replica(ctx, p, t)
 		if err != nil && p.Extra {
 			// Extra capacity: the keeper tries it again
@@ -795,8 +795,9 @@ func (r *replicaRun) rollback(done []Placed) {
 		r.log.Printf("Rolling back replica %d on %s to deployment #%d", p.Ordinal, p.Server, r.prev.ID)
 		vars, err := r.d.environmentVariables(r.prev.Spec)
 		if err == nil {
+			// What it goes back to was confirmed when it was deployed
 			t := target{server: r.servers[p.Server], spec: r.prev.Spec, deploymentID: r.prev.ID, env: vars,
-				skipBackup: true, adoption: r.env.Adoption, hostAccess: r.opts.hostAccess, appPorts: r.ports[p.Server]}
+				skipBackup: true, adoption: r.env.Adoption, hostAccess: r.opts.hostAccess || r.opts.unconfirmed, appPorts: r.ports[p.Server]}
 			prevRun := *r
 			prevRun.dep = r.prev
 			if !r.compose() && r.d.onDeployment(ctx, t) {

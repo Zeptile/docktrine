@@ -13,6 +13,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/lb"
 )
 
 // LocalSocketName is the local admin socket, in Docktrine's data
@@ -34,6 +35,8 @@ func LocalSocketPath() string {
 //	POST /pause
 //	POST /resume
 //	POST /safe-mode
+//	GET  /bans
+//	POST /unban?address=<a> (all=true for every one)
 func (m *Manager) ServeLocal(ctx context.Context, path string) error {
 	// A socket left by a server that didn't stop cleanly
 	if err := os.Remove(path); err != nil && !errors.Is(err, os.ErrNotExist) {
@@ -115,5 +118,26 @@ func (m *Manager) localHandler() http.Handler {
 		}
 		return m.Status(ctx)
 	}, instance))
+	mux.HandleFunc("GET /bans", func(w http.ResponseWriter, r *http.Request) {
+		list, _, err := m.Bans(r.Context(), "", 0)
+		out := []lb.Ban{}
+		for _, b := range list {
+			out = append(out, b.Ban)
+		}
+		reply(w, out, err)
+	})
+	mux.HandleFunc("POST /unban", func(w http.ResponseWriter, r *http.Request) {
+		address, target := "", "every ban"
+		if r.URL.Query().Get("all") != "true" {
+			var err error
+			if address, err = lb.ParseBanAddress(r.URL.Query().Get("address")); err != nil {
+				reply(w, nil, err)
+				return
+			}
+			target = address
+		}
+		act("firewall.ban.lift", func(ctx context.Context) (any, error) { return m.LiftBans(ctx, address) },
+			func() string { return target })(w, r)
+	})
 	return mux
 }

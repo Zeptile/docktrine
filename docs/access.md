@@ -31,10 +31,11 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `network.view` | See the [WireGuard network](network.md) and its members |
 | `network.manage` | Turn the network on and off, move nodes onto it and off it, rotate keys, see and remove everyone's devices and set how long their keys last |
 | `users.manage` | Manage people, teams, roles and grants |
-| `keys.manage` | See and revoke everyone's API keys |
+| `keys.manage` | See, renew, limit and revoke everyone's API keys, and set how long new ones last |
 | `audit.view` | Search and export the whole audit log |
 | `import.run` | [Import from Portainer](import-portainer.md) |
 | `dashboard.view` | The [dashboard](dashboard.md) |
+| `alerts.manage` | Set the [heartbeat](alerts.md#heartbeat), and add, change, test and remove [alert channels](alerts.md#channels), which can be told about every app, route and node |
 | `docktrine.update` | See and [install](../deploy/README.md#automatic-updates) new Docktrine releases |
 
 The ones from `routes.view` down (the load balancer, the network and
@@ -191,12 +192,195 @@ Docktrine always keeps at least one active admin and refuses changes that
 would leave none. If everyone is locked out, `docktrine-api invite
 <username>` on the server makes that person an admin and prints an invite.
 
+## Second factor
+
+With a second factor, a stolen password isn't enough to sign in. There are
+two kinds, and you can have both. Everyone sets up their own under
+**Account → Second factor**:
+
+- A **passkey** signs you in with a fingerprint, face or PIN, on a computer, a
+  phone, a security key or in a password manager. It counts as both factors:
+  **Sign in with a passkey** asks for no username or password. Add several,
+  each with a name, so that losing one device doesn't matter.
+- **Authenticator codes** come from an app on your phone or in your password
+  manager, and are asked for after your password. Scan the QR code, then enter
+  the code the app shows.
+
+The first one you set up comes with ten **recovery codes**. They're shown once,
+and each signs you in once, after your password, if you lose the rest.
+
+- **Passkeys need HTTPS and a hostname.** Where Docktrine is opened by its
+  address, use codes. A passkey belongs to the hostname it was made on: after
+  moving Docktrine to another one, sign in with a code or recovery code and
+  add new ones. Before a move, check that everyone has one or the other.
+- **Each code works once,** and 10 wrong ones in 15 minutes, for one account
+  or from one address, stop further tries for a while. A recovery code or
+  passkey still works when it's the account's tries that ran out.
+- **Changing anything here** [asks for it again](#confirming-that-its-you),
+  and signs out your other browsers.
+- **API keys aren't asked for a second factor,** and can't change these
+  settings. `docktrine whoami` says whether you have one.
+- **A new password doesn't skip it:** after **Reset password** or
+  `docktrine-api invite`, the link still ends with the second factor. Until
+  the new password is chosen, passkeys don't sign in either.
+- For codes, the server's and the phone's clocks must agree within 30 seconds.
+
+### Requiring one for everyone
+
+Whoever manages access everywhere can choose **Require it** under **Access →
+People**, signed in to the web UI (an API key can't). From then on:
+
+- Someone without a second factor sets one up at their next sign-in, before
+  they get in. New people do it right after choosing their password.
+- Sessions go on, for up to 30 days. To make someone set it up now, suspend
+  and reinstate them: that signs them out.
+- Nobody can remove their last one.
+- API keys keep working.
+
+Whoever knows the password of someone without a second factor could set up
+their own first, so choose this early. Making it optional again sends a
+`second-factor-removed` [alert](alerts.md#security-and-upkeep).
+
+### Locked out
+
+Whoever has a shell on the server can remove someone's passkeys, codes and
+recovery codes. It signs them out everywhere, is written to the audit log, and
+sends the same alert:
+
+```sh
+docker compose exec docktrine /app/docktrine-api reset-2fa alex
+```
+
+If everyone needs a second factor, they set up a new one after their password.
+
+The secrets of authenticator apps are encrypted with the server's
+[secret key](server.md), like app secrets. If that key is lost, only passkeys,
+recovery codes and `reset-2fa` work.
+
+## Confirming that it's you
+
+Someone at your unlocked browser, or with a copy of its session, shouldn't be
+able to do lasting harm. So in the web UI some actions ask for your passkey, or
+your password and a code, when you didn't sign in or confirm in the last 5
+minutes. Without a second factor, your password is enough. They are:
+
+- opening a **shell** in a container,
+- **deploys with host access** (what needs `apps.deploy_host`), creating a
+  container with volumes, and imports or restores that deploy again,
+- **giving access**: grants, invites, password resets, reinstating someone,
+  adding to a team, changing a role, and whether everyone needs a second factor,
+- **new API keys**, and changing a key's owner, expiry or addresses,
+- changing or removing an **alert channel** or the heartbeat, since an intruder
+  would silence those first,
+- your own **second factor**.
+
+The API enforces it, not only the page. Taking access away and stopping apps
+never ask. With an API key, the key's owner
+[approves the request](#approving-what-a-key-does) instead.
+
+What a compose stack reaches is worked out before its deploy starts. Now and
+then only the deploy finds out, on the node: it then fails before changing the
+app, saying so, and deploying again asks.
+
 ## API keys
 
 A key acts with its owner's access. To give a script or assistant less
 access than you have, invite a user with only the grants it needs and make
-the key under that user. Keys made with `docktrine-api create-key` have no
-owner and can do everything.
+the key under that user.
+
+### Keys without an owner
+
+Keys made before there were users, such as a new install's first one, have no
+owner. They can do everything, and the audit log can't say who used them. They
+keep working, but once there are users, each one is a warning on the Account
+page and in `docktrine keys list`, and a `key-no-owner`
+[alert](alerts.md#security-and-upkeep), until you give it to someone or revoke
+it:
+
+```sh
+docktrine keys assign ci alex
+```
+
+The same is under **Account → API keys → Assign**, with `keys.manage`.
+
+- From then on the key does what its owner can, no more: check that their
+  access covers what uses it. The key itself stays the same.
+- Suspending or removing the owner stops the key. For CI, assign it to a user
+  made for that.
+- It can't be undone, and a key that has an owner can't move to someone else:
+  make them a new one.
+- The key you're using can only go to an admin, so you don't lock yourself out.
+
+On the server, `docktrine-api create-key <name>` needs `--owner <username>` once
+there are users.
+
+### Expiry and allowed addresses
+
+A key can stop working after a time, and can work from some addresses only:
+
+```sh
+docktrine keys create ci --expires 30 --allow 203.0.113.0/24
+docktrine keys renew ci                  # the default lifetime again, from now
+docktrine keys renew ci --expires never
+docktrine keys allow ci 203.0.113.7 2001:db8::/32   # replaces the list
+docktrine keys allow ci any
+```
+
+The same is under **Account → API keys**. The API, the
+[MCP server](mcp.md) and the registry refuse an expired key, and one used from
+another address, with a message that says why; the audit log has them as
+`auth.key_expired` and `auth.key_address`. A registry token Docker got with the
+key stops working with it.
+
+- **New keys last 90 days** unless you choose otherwise. `docktrine keys
+  expiry 30` (or `never`) changes that default, with `keys.manage`. Keys that
+  already exist don't change; those from before this existed don't expire.
+- That includes `create-key` and the first key of a new install. If every key
+  expired and nobody has a password, make a new one with
+  [`create-key`](../deploy/README.md#users-and-api-keys) on the server.
+- **Before a key expires**, its owner and whoever has `keys.manage` see a
+  `key-expiry` [alert](alerts.md#security-and-upkeep) from 7 days ahead, until
+  it's renewed or revoked. Keys made for 7 days or less don't warn.
+- An expired key works again once it's renewed, unchanged.
+- **The address** is the one the audit log shows for the key's requests. From
+  behind a VPN or the private network that isn't your public one, so look
+  there first. You can't shut out the key you're using.
+
+### Approving what a key does
+
+The [sensitive actions](#confirming-that-its-you) made with an API key wait for
+its owner. The CLI prints a link and waits; an assistant gets the link over
+[MCP](mcp.md) and shows it to you. The page says what the request does, why it's
+sensitive and everything it sends. Approve it there, signed in as the key's
+owner and confirming that it's you: the CLI goes on by itself, and the assistant
+tries again.
+
+- An approval is for that exact request, made with that key, and works once.
+  Anything changed asks again. It lapses 10 minutes after the request.
+- Only the key's owner can give it: not an admin, and not an API key.
+- It covers the request, not what a branch, image tag or secret it names holds by
+  the time it runs. Pin a commit or digest where that matters.
+- Denying one refuses the same request until it would have lapsed. A key can
+  have 10 requests waiting.
+- Your own second factor, and whether everyone needs one, can't be changed with a
+  key at all.
+
+Nobody is there to approve what CI does, so make its key **unattended**:
+
+```sh
+docktrine keys create ci --unattended
+docktrine keys unattended ci          # an existing key; --off to ask again
+```
+
+The same is under **Account → API keys**, and `create-key` on the server takes
+`--unattended`. Making a key unattended is itself a sensitive action. Keys from
+before approvals existed are unattended, so nothing that uses them changes: turn
+it off for those on laptops and with assistants. A key without an owner is always
+unattended, and stays so when it's given one.
+
+For other API clients: the answer is a 403 with `approval` (`id`, `url`,
+`expires_at`). Read `GET /api/approvals/{id}` with the same key until `status` is
+`approved`, then send the same request again.
 
 ## Audit log
 
@@ -204,8 +388,10 @@ It records:
 
 - **Changes**: every request that changes something, from the browser, a
   key or the [MCP server](mcp.md),
-- **Security events**: sign-ins (and failures), password changes, refused
-  keys, suspended accounts trying,
+- **Security events**: sign-ins (and failures), password and
+  [second factor](#second-factor) changes,
+  [confirmations](#confirming-that-its-you), asked for and failed, [approvals](#approving-what-a-key-does), refused
+  keys (unknown, expired or from another address), suspended accounts trying,
 - **Refusals**, with the missing permission,
 - **Shells**: who opened one, where and for how long.
 
@@ -226,7 +412,8 @@ People without `audit.view` see their own events on their Account page.
 
 Each entry includes a hash of the one before it, so editing or deleting one
 breaks the chain. **Verify integrity** (or `GET /api/audit/verify`) names the
-first entry that doesn't match.
+first entry that doesn't match. Docktrine also checks every hour, and opens an
+`audit-chain` [alert](alerts.md#security-and-upkeep) when one doesn't.
 
 ### Retention
 

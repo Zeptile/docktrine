@@ -208,6 +208,14 @@ func TestFirewallOnlyWhenTheImageCan(t *testing.T) {
 	check("old image", false)
 	c.state.WAF = true
 	check("updated", true)
+	if !m.NoRateLimits(ctx) || m.rateLimits {
+		t.Error("an image with the firewall only was taken to have rate limits")
+	}
+	c.state.RateLimits, m.traffic.at = true, time.Time{}
+	m.detectImage(ctx)
+	if m.NoRateLimits(ctx) || !m.rateLimits {
+		t.Error("an image that says it has rate limits was called too old")
+	}
 	c.old = true
 	check("an even older image", false)
 	c.down, m.traffic.at = true, time.Time{}

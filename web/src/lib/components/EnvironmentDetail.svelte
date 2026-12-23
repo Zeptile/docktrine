@@ -39,6 +39,7 @@
     SquareTerminal,
   } from "lucide-svelte";
   import AppIcon from "./ui/AppIcon.svelte";
+  import { MODE_TEXT, describeLimit } from "./firewall/limits";
   import { describe as describeFirewall } from "./firewall/util";
 
   export let app: string;
@@ -369,6 +370,13 @@
             <span class="text-muted-foreground">{fw.from === "docktrine.yaml" ? "from docktrine.yaml" : "the default"}{fw.unused ? "; the gateway's image has none yet" : ""}</span>
             {#if fw.firewall.mode !== "off"}<a href="#/firewall/events?route={fw.route_id}" class="text-link hover:underline">Events</a>{/if}
           </p>
+          {#if fw.rate_limits?.length}
+            <p class="text-[13px] mt-1.5" data-testid="env-rate-limits" title="Set by docktrine.yaml's http.rate_limits, applied on each deploy">
+              <span class="text-muted-foreground">Rate limits</span>
+              {#each fw.rate_limits as l, i}{i ? "; " : ""}{describeLimit(l)} <span class="text-muted-foreground">({MODE_TEXT[l.mode]})</span>{/each}
+              {#if fw.rate_limits_unused}<span class="text-muted-foreground">the gateway's image has none yet</span>{/if}
+            </p>
+          {/if}
         {/if}
         {#if current?.spec?.publish?.length}
           <p class="text-[13px] text-muted-foreground mt-3 mb-1">Ports on {environment?.server}</p>

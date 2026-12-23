@@ -42,6 +42,9 @@ type User struct {
 	SuspendedBy   string     `json:"suspended_by,omitempty"`
 	SuspendReason string     `json:"suspend_reason,omitempty"`
 
+	// Has authenticator codes or a passkey: the password alone isn't enough
+	SecondFactor bool `json:"second_factor"`
+
 	passwordHash string
 }
 
@@ -55,13 +58,14 @@ func (u *User) Name() string {
 
 const userColumns = `id, username, display_name, created_at, last_seen_at,
 	COALESCE(password_hash, ''), invite_expires_at, suspended_at,
-	COALESCE(suspended_by, ''), COALESCE(suspend_reason, '')`
+	COALESCE(suspended_by, ''), COALESCE(suspend_reason, ''),
+	` + hasFactorSQL
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var lastSeen, inviteExpires, suspended sql.NullTime
 	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.CreatedAt, &lastSeen,
-		&u.passwordHash, &inviteExpires, &suspended, &u.SuspendedBy, &u.SuspendReason); err != nil {
+		&u.passwordHash, &inviteExpires, &suspended, &u.SuspendedBy, &u.SuspendReason, &u.SecondFactor); err != nil {
 		return nil, err
 	}
 	if suspended.Valid {
@@ -155,15 +159,43 @@ func (db *DB) CreateUser(username, displayName string, grants []NewGrant, teams 
 	if err != nil {
 		return nil, "", err
 	}
-	for _, g := range grants {
-		if _, err := addGrant(tx, &id, nil, g, by); err != nil {
-			return nil, "", err
+	err = announceAccess(tx, by, func() ([]gain, error) {
+		for _, g := range grants {
+			if _, err := addGrant(tx, &id, nil, g, by); err != nil {
+				return nil, err
+			}
 		}
-	}
-	for _, team := range teams {
-		if err := addTeamMember(tx, team, id); err != nil {
-			return nil, "", err
+		// All of a new user's access is one event
+		all := gain{subject: username}
+		if len(grants) > 0 {
+			g, err := grantGain(tx, &id, nil, grants)
+			if err != nil {
+				return nil, err
+			}
+			all.message = g.message
 		}
+		for _, team := range teams {
+			if err := addTeamMember(tx, team, id); err != nil {
+				return nil, err
+			}
+			g, ok, err := teamGain(tx, team, id)
+			if err != nil {
+				return nil, err
+			}
+			if ok && all.message != "" {
+				all.message += "; "
+			}
+			if ok {
+				all.message += g.message
+			}
+		}
+		if all.message == "" {
+			return nil, nil
+		}
+		return []gain{all}, nil
+	})
+	if err != nil {
+		return nil, "", err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, "", err
@@ -194,7 +226,7 @@ func (db *DB) ResetUserPassword(id int64) (string, error) {
 	if n, _ := result.RowsAffected(); n == 0 {
 		return "", sql.ErrNoRows
 	}
-	if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+	if err := endSessions(tx, id, 0); err != nil {
 		return "", err
 	}
 	return token, tx.Commit()
@@ -273,8 +305,7 @@ func (db *DB) ChangePassword(id int64, current, next string, keepSession int64) 
 	if _, err := db.Exec(`UPDATE users SET password_hash = ? WHERE id = ?`, hash, id); err != nil {
 		return err
 	}
-	_, err = db.Exec(`DELETE FROM sessions WHERE user_id = ? AND id != ?`, id, keepSession)
-	return err
+	return endSessions(db, id, keepSession)
 }
 
 // UpdateUser changes a user's display name. Returns false if no user has
@@ -307,8 +338,7 @@ func (db *DB) SuspendUser(id int64, by, reason string) (bool, error) {
 			return nil
 		}
 		found = true
-		_, err = tx.Exec(`DELETE FROM sessions WHERE user_id = ?`, id)
-		return err
+		return endSessions(tx, id, 0)
 	})
 	return found, err
 }
@@ -354,10 +384,36 @@ type Session struct {
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 	UserAgent string    `json:"user_agent"`
+	// When the person last proved that it's them, by signing in or
+	// confirming; nil for sessions from before that was recorded
+	ConfirmedAt *time.Time `json:"confirmed_at,omitempty"`
+}
+
+// ConfirmationLifetime is how long signing in, or confirming, is enough for
+// sensitive actions.
+const ConfirmationLifetime = 5 * time.Minute
+
+// Confirmed says whether the person proved that it's them lately.
+func (s *Session) Confirmed(now time.Time) bool {
+	return s.ConfirmedAt != nil && now.Sub(*s.ConfirmedAt) < ConfirmationLifetime
+}
+
+// ConfirmSession records that a session's person just proved that it's them.
+func (db *DB) ConfirmSession(id int64) error {
+	_, err := db.Exec(`UPDATE sessions SET confirmed_at = ? WHERE id = ?`, time.Now().UTC(), id)
+	return err
 }
 
 // CreateSession signs a user in and returns the session token for the cookie.
 func (db *DB) CreateSession(userID int64, userAgent string) (string, error) {
+	token, err := createSession(db, userID, userAgent)
+	if err != nil {
+		return "", err
+	}
+	return token, db.TouchUser(userID)
+}
+
+func createSession(db execer, userID int64, userAgent string) (string, error) {
 	token, err := randomToken("")
 	if err != nil {
 		return "", err
@@ -366,27 +422,28 @@ func (db *DB) CreateSession(userID int64, userAgent string) (string, error) {
 		userAgent = userAgent[:200]
 	}
 	_, err = db.Exec(`
-		INSERT INTO sessions (user_id, token_hash, expires_at, user_agent) VALUES (?, ?, ?, ?)`,
-		userID, hashToken(token), time.Now().Add(SessionLifetime), userAgent)
-	if err != nil {
-		return "", err
-	}
-	return token, db.TouchUser(userID)
+		INSERT INTO sessions (user_id, token_hash, expires_at, user_agent, confirmed_at) VALUES (?, ?, ?, ?, ?)`,
+		userID, hashToken(token), time.Now().Add(SessionLifetime), userAgent, time.Now().UTC())
+	return token, err
 }
 
 // AuthenticateSession returns the session and user for a cookie token, or
 // nils if it is unknown or expired.
 func (db *DB) AuthenticateSession(token string) (*Session, *User, error) {
 	var s Session
+	var confirmed sql.NullTime
 	err := db.QueryRow(`
-		SELECT id, user_id, created_at, expires_at, COALESCE(user_agent, '') FROM sessions
+		SELECT id, user_id, created_at, expires_at, COALESCE(user_agent, ''), confirmed_at FROM sessions
 		WHERE token_hash = ? AND expires_at > ?`, hashToken(token), time.Now()).
-		Scan(&s.ID, &s.UserID, &s.CreatedAt, &s.ExpiresAt, &s.UserAgent)
+		Scan(&s.ID, &s.UserID, &s.CreatedAt, &s.ExpiresAt, &s.UserAgent, &confirmed)
 	if err == sql.ErrNoRows {
 		return nil, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	if confirmed.Valid {
+		s.ConfirmedAt = &confirmed.Time
 	}
 	u, err := db.GetUser(s.UserID)
 	if err != nil || u == nil || u.SuspendedAt != nil {
@@ -423,5 +480,6 @@ CREATE TABLE IF NOT EXISTS sessions (
 	token_hash TEXT UNIQUE NOT NULL,
 	user_agent TEXT,
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-	expires_at DATETIME NOT NULL
+	expires_at DATETIME NOT NULL,
+	confirmed_at DATETIME
 )`

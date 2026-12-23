@@ -499,6 +499,9 @@ func printRoutePlan(p *routePlan) error {
 	if !r.Firewall.IsZero() || (p.Before != nil && !p.Before.Firewall.IsZero()) {
 		fmt.Printf("  Firewall: %s\n", ownFirewall(r.Firewall))
 	}
+	if was := p.Before; len(r.Options.RateLimits) > 0 || (was != nil && len(was.Options.RateLimits) > 0) {
+		fmt.Printf("  Rate limits: %s\n", lb.DescribeRateLimits(r.Options.RateLimits))
+	}
 	if bp := p.BlockPreview; bp != nil {
 		fmt.Printf("  Block mode would have refused %d request(s) in the last 7 days\n", bp.Requests)
 		for i, rule := range bp.Rules {

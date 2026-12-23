@@ -154,6 +154,27 @@ default, and so does each field it leaves out.
 - Preview environments take theirs from the `preview` environment, like
   every other key.
 
+## Rate limits
+
+`http.rate_limits` caps the requests one visitor makes to the environment's
+hostnames, by path, whether the firewall is on or not. More get a `429`.
+Each deploy applies them, like the firewall; without the key there are none.
+
+```yaml
+    http:
+      rate_limits:
+        - preset: sign-in            # POST /login, 10 a minute, block
+        - { preset: sign-in, path: /admin/login, requests: 5 }   # what's given wins
+        - path: /api                 # a prefix; every path when left out
+          methods: [GET, POST]       # every method when left out
+          requests: 300              # from one visitor
+          per: 1m                    # in this time, 1s to 24h
+          mode: detect               # off, detect (log only) or block
+```
+
+Who counts as a visitor, and what to do behind a CDN, is in
+[Rate limits](firewall.md#rate-limits).
+
 ## Replicas
 
 `replicas: 3` runs the environment on three nodes, one replica on each. The

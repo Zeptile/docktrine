@@ -23,6 +23,7 @@ type fakeLB struct {
 	applied, pushed []string
 	noBackups       bool
 	noWAF           bool
+	noRateLimits    bool
 }
 
 func (f *fakeLB) Apply(_ context.Context, cause string) (bool, error) {
@@ -35,8 +36,9 @@ func (f *fakeLB) Apply(_ context.Context, cause string) (bool, error) {
 func (f *fakeLB) Push(cause string)   { f.pushed = append(f.pushed, cause) }
 func (f *fakeLB) SyncedAt() time.Time { return f.synced }
 
-func (f *fakeLB) NoBackups(context.Context) bool { return f.noBackups }
-func (f *fakeLB) NoWAF(context.Context) bool     { return f.noWAF }
+func (f *fakeLB) NoBackups(context.Context) bool    { return f.noBackups }
+func (f *fakeLB) NoWAF(context.Context) bool        { return f.noWAF }
+func (f *fakeLB) NoRateLimits(context.Context) bool { return f.noRateLimits }
 
 func routerFixture(t *testing.T) (*Deployer, *fakeLB, routing) {
 	t.Helper()

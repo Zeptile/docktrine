@@ -1,4 +1,4 @@
-# Milestone 7: Compute queue
+# Milestone 8: Compute queue
 
 **Status:** planned · **Depends on:** [load balancer](load-balancer.md)
 (WireGuard network, scheduler, intermittent nodes),
@@ -20,7 +20,7 @@ capacity, because a job that's interrupted just runs again.
   at night, could take work but can't hold an app that has to stay up.
 - **It reuses what milestone 1 builds.** The scheduler, the WireGuard
   network, node labels and intermittent nodes are all there already.
-  Milestone 4 adds somewhere to put inputs and outputs.
+  Milestone 6 adds somewhere to put inputs and outputs.
 
 ## Goals
 

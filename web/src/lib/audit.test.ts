@@ -52,4 +52,18 @@ test("says what changed", () => {
   assert.ok(isSensitive(event("link.approve")));
   assert.deepEqual(detailText(event("server.isolation", { before: "off", after: "on" })), ["off → on"]);
   assert.ok(isSensitive(event("server.isolation")));
+  const settings = { format: "slack", host: "https://a.example.com" };
+  assert.deepEqual(detailText(event("alert.channel_update", { settings, enabled: false, secrets_changed: ["url"] })), ["slack to https://a.example.com", "turned off", "new url"]);
+  assert.deepEqual(detailText(event("alert.channel_test", { result: "failed" })), ["failed"]);
+  assert.deepEqual(detailText(event("alert.channel_add", { settings: { host: "smtp.example.com", to: "a@example.com" } })), ["email to a@example.com through smtp.example.com"]);
+  assert.deepEqual(detailText(event("alert.heartbeat_set", { host: "https://m.example.com", every_minutes: 5, secrets_changed: ["url"] })), ["https://m.example.com every 5 min", "new url"]);
+  assert.ok(isSensitive(event("alert.channel_update")));
+  assert.deepEqual(detailText(event("auth.login_failed", { second_step: true })), ["with a code from the authenticator app"]);
+  assert.deepEqual(detailText(event("auth.login", { second_step: true, recovery_code: true })), ["with a recovery code"]);
+  assert.deepEqual(detailText(event("auth.login", { passkey: "Laptop" })), ["with the passkey Laptop"]);
+  assert.deepEqual(detailText(event("account.passkey_remove", { passkey: "Laptop" })), ["Laptop"]);
+  assert.deepEqual(detailText(event("auth.login", { enrolled: "passkey" })), ["set up a passkey"]);
+  assert.deepEqual(detailText(event("user.settings", { second_factor_required: false })), ["a second factor is optional"]);
+  assert.ok(isSensitive(event("user.settings")) && isSensitive(event("account.passkey_remove")));
+  assert.ok(isSensitive(event("account.totp_off")) && isSensitive(event("user.reset_factors")));
 });

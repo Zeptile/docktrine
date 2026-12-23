@@ -129,6 +129,11 @@ routes take theirs from `docktrine.yaml` (`http.firewall`, see
 [The firewall](manifest.md#the-firewall)). The modes, settings, events and
 false positives are in [Web application firewall](firewall.md).
 
+**Rate limits** (in the route's form, or `rate_limits` in `options`) cap the requests per visitor, by
+path, with or without the firewall: see [Rate limits](firewall.md#rate-limits).
+With a CDN in front of the gateway, tell it so:
+[Behind a CDN or another proxy](firewall.md#behind-a-cdn-or-another-proxy).
+
 ### Several backends: health checks and balancing
 
 A route with several backends balances them round robin (weighted, with

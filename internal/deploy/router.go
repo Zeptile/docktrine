@@ -69,6 +69,8 @@ type LoadBalancer interface {
 	NoBackups(ctx context.Context) bool
 	// Whether it's too old for the firewall
 	NoWAF(ctx context.Context) bool
+	// The gateway's image is known to be too old for rate limits
+	NoRateLimits(ctx context.Context) bool
 }
 
 // SetLoadBalancer gives deploys the load balancer to route through when
@@ -330,6 +332,7 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 	if len(routes) > 0 {
 		added = lb.AddedHostnames(existing, &routes[0])
 		l.d.logFirewallChange(ctx, r.log, existing, &routes[0])
+		l.d.logRateLimitChange(ctx, r.log, existing, &routes[0])
 	}
 	routes = append(routes, r.l4...)
 	nodes := changedNodePorts(existing, routes)

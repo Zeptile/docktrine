@@ -103,8 +103,6 @@ logging.
 
 Not part of this milestone, and not scheduled.
 
-- **Rate limiting and blocking client addresses**, on the firewall or the
-  load balancer's own settings.
 - **Ranking patch candidates by this install's own findings**, so CVEs in
   images it runs come first.
 - **Capping inspections in flight** at the gateway's CPUs, so large text

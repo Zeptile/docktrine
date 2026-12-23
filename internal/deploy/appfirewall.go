@@ -58,6 +58,25 @@ func (d *Deployer) logFirewallChange(ctx context.Context, log *deployLog, existi
 	}
 }
 
+// logRateLimitChange writes to a deploy's log what the deploy changes in
+// the rate limits of its HTTP route (docktrine.yaml's http.rate_limits).
+func (d *Deployer) logRateLimitChange(ctx context.Context, log *deployLog, existing []lb.Route, after *lb.Route) {
+	var was []lb.RateLimit
+	for i := range existing {
+		if existing[i].Kind == lb.KindHTTP {
+			was = existing[i].Options.RateLimits
+		}
+	}
+	from, to := lb.DescribeRateLimits(was), lb.DescribeRateLimits(after.Options.RateLimits)
+	if from == to {
+		return
+	}
+	log.Printf("Rate limits: %s; before: %s", to, from)
+	if w := d.rateLimitsUnused(ctx, after); w != "" {
+		log.Printf("Rate limits: %s", w)
+	}
+}
+
 // DescribeFirewall is an effective firewall in words: "block, paranoia 2,
 // 2 exclusions".
 func DescribeFirewall(f lb.Firewall) string {
@@ -124,6 +143,10 @@ type EnvironmentFirewall struct {
 	From string `json:"from" enums:"docktrine.yaml,default"`
 	// The gateway's image has no firewall, so it doesn't run
 	Unused bool `json:"unused,omitempty"`
+	// docktrine.yaml's http.rate_limits, which run with the firewall off too
+	RateLimits []lb.RateLimit `json:"rate_limits,omitempty"`
+	// The gateway's image has no rate limits, so they don't run
+	RateLimitsUnused bool `json:"rate_limits_unused,omitempty"`
 }
 
 // EnvironmentFirewall is the firewall of env's route on the load
@@ -141,6 +164,8 @@ func (d *Deployer) EnvironmentFirewall(ctx context.Context, env *database.Enviro
 	if !r.Firewall.IsZero() {
 		out.From = "docktrine.yaml"
 	}
+	out.RateLimits = r.Options.RateLimits
+	out.RateLimitsUnused = d.rateLimitsUnused(ctx, r) != ""
 	out.Unused = out.Firewall.Mode != lb.FirewallOff && d.lb != nil && d.lb.NoWAF(ctx)
 	return out, nil
 }

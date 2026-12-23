@@ -48,6 +48,7 @@ const (
 	AuditView       Permission = "audit.view"
 	ImportRun       Permission = "import.run"
 	DashboardView   Permission = "dashboard.view"
+	AlertsManage    Permission = "alerts.manage"
 	DocktrineUpdate Permission = "docktrine.update"
 
 	// The load balancer, read-only: every route, with its state and
@@ -113,9 +114,10 @@ var Catalog = []Info{
 	{NetworkManage, "Network", "Manage the network", "Turn the private WireGuard network on and off, move nodes onto it and off it, rotate keys", true, ""},
 
 	{UsersManage, "Administration", "Manage access", "Invite, suspend and remove users; manage teams, roles and grants", true, ""},
-	{KeysManage, "Administration", "Manage all API keys", "See and revoke every user's API keys", true, ""},
+	{KeysManage, "Administration", "Manage all API keys", "See, renew, limit and revoke every user's API keys, and set how long new ones last", true, ""},
 	{AuditView, "Administration", "Read the audit log", "Search and export the access audit log", true, ""},
 	{DashboardView, "Administration", "See the dashboard", "See every node, deploy, backup and sign-in at a glance, with usage history", true, ""},
+	{AlertsManage, "Administration", "Manage alert channels", "Choose where alerts are sent, such as a webhook, Discord, Slack or email, and set the heartbeat. A channel can be told about every app, route and node", true, ""},
 	{DocktrineUpdate, "Administration", "Update Docktrine", "See whether a new Docktrine release is out and install it now", true, ""},
 	{ImportRun, "Administration", "Import from other tools", "Read another tool such as Portainer and take over what it runs, on any node", true, ""},
 }

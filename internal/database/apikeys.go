@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"database/sql"
 	"encoding/hex"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -20,7 +21,9 @@ const (
 
 var (
 	ErrAPIKeyNameTaken = errors.New("an API key with this name already exists")
-	ErrLastAPIKey      = errors.New("can't revoke the last API key while nobody can sign in with a password")
+	ErrLastAPIKey      = errors.New("can't revoke the last working API key while nobody can sign in with a password")
+	ErrAPIKeyHasOwner  = errors.New("this API key already has an owner; make a new key for someone else")
+	ErrKeyOwnerNeeded  = errors.New("people use this Docktrine, so a new API key needs an owner")
 )
 
 type APIKey struct {
@@ -30,9 +33,16 @@ type APIKey struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 	// Keys act with their owner's role; keys without an owner (made before
-	// there were users, or with create-key) act as admin
+	// there were users) act as admin
 	UserID *int64 `json:"user_id"`
 	Owner  string `json:"owner"`
+	// nil: it doesn't expire
+	ExpiresAt *time.Time `json:"expires_at"`
+	// Addresses and networks (CIDR) it works from; empty: any
+	AllowedAddresses []string `json:"allowed_addresses"`
+	// Sensitive actions don't wait for the owner's approval: for CI. Always
+	// so for a key without an owner, who'd have to give it
+	Unattended bool `json:"unattended"`
 }
 
 // NewAPIKey is returned on creation only, with the key in clear.
@@ -72,14 +82,22 @@ func displayPrefix(key string) string {
 }
 
 const apiKeySelect = `SELECT k.id, k.name, k.prefix, k.created_at, k.last_used_at, k.user_id,
-	COALESCE(u.username, '') FROM api_keys k LEFT JOIN users u ON u.id = k.user_id`
+	COALESCE(u.username, ''), k.expires_at, k.allowed_addresses, k.unattended FROM api_keys k LEFT JOIN users u ON u.id = k.user_id`
 
 func scanAPIKey(row interface{ Scan(...any) error }) (*APIKey, error) {
 	var k APIKey
 	var lastUsed sql.NullTime
 	var userID sql.NullInt64
-	if err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.CreatedAt, &lastUsed, &userID, &k.Owner); err != nil {
+	var expires sql.NullTime
+	var allowed string
+	if err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.CreatedAt, &lastUsed, &userID, &k.Owner, &expires, &allowed, &k.Unattended); err != nil {
 		return nil, err
+	}
+	if err := json.Unmarshal([]byte(allowed), &k.AllowedAddresses); err != nil {
+		return nil, fmt.Errorf("the allowed addresses of API key %d: %w", k.ID, err)
+	}
+	if expires.Valid {
+		k.ExpiresAt = &expires.Time
 	}
 	if lastUsed.Valid {
 		k.LastUsedAt = &lastUsed.Time
@@ -99,6 +117,8 @@ func (db *DB) GetAPIKey(id int64) (*APIKey, error) {
 }
 
 // AuthenticateAPIKey returns the key matching a presented secret, or nil.
+// It only looks the key up: middleware.CheckKey also applies its expiry,
+// its addresses and its owner's suspension, and is what requests go through.
 func (db *DB) AuthenticateAPIKey(key string) (*APIKey, error) {
 	k, err := scanAPIKey(db.QueryRow(apiKeySelect+` WHERE k.key_hash = ?`, hashAPIKey(key)))
 	if err == sql.ErrNoRows {
@@ -132,8 +152,56 @@ func (db *DB) ListAPIKeys(userID *int64) ([]APIKey, error) {
 }
 
 // CreateAPIKey makes a key for a user, or an admin key without an owner
-// when userID is nil.
+// when userID is nil. It lasts the default lifetime.
 func (db *DB) CreateAPIKey(name string, userID *int64) (*NewAPIKey, error) {
+	return db.CreateLimitedAPIKey(name, userID, KeyLimits{})
+}
+
+// CreateLimitedAPIKey is CreateAPIKey with limits of the key's own.
+func (db *DB) CreateLimitedAPIKey(name string, userID *int64, limits KeyLimits) (*NewAPIKey, error) {
+	return db.createAPIKey(name, userID, limits, announceKey)
+}
+
+// CreateKeyOnServer makes a key from the server's command line, for the
+// user with this username. Without one it's an admin key without an owner,
+// which can only be made while there are no users: ErrKeyOwnerNeeded. An
+// unattended key doesn't wait for its owner's approval.
+func (db *DB) CreateKeyOnServer(name, owner string, unattended bool) (*NewAPIKey, error) {
+	if strings.TrimSpace(owner) == "" {
+		if n, err := db.CountUsers(); err != nil {
+			return nil, err
+		} else if n > 0 {
+			return nil, ErrKeyOwnerNeeded
+		}
+		return db.CreateAPIKey(name, nil)
+	}
+	u, err := keyOwner(db, owner)
+	if err != nil {
+		return nil, err
+	}
+	return db.createAPIKey(name, &u.ID, KeyLimits{Unattended: &unattended}, announceServerKey)
+}
+
+// keyOwner is the user to give a key to. A suspended one's keys are refused.
+func keyOwner(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, username string) (*User, error) {
+	username = strings.ToLower(strings.TrimSpace(username))
+	u, err := scanUser(q.QueryRow(`SELECT `+userColumns+` FROM users WHERE username = ?`, username))
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("no user is called %q", username)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if u.SuspendedAt != nil {
+		return nil, fmt.Errorf("%s is suspended, so the key wouldn't work", u.Username)
+	}
+	return u, nil
+}
+
+// createAPIKey makes a key; announce, unless nil, records the event.
+func (db *DB) createAPIKey(name string, userID *int64, limits KeyLimits, announce func(tx *sql.Tx, name string, userID *int64) error) (*NewAPIKey, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("name is required")
@@ -142,10 +210,38 @@ func (db *DB) CreateAPIKey(name string, userID *int64) (*NewAPIKey, error) {
 	if err != nil {
 		return nil, err
 	}
+	allowed := []string{}
+	if limits.AllowedAddresses != nil {
+		if allowed, err = ParseAllowedAddresses(*limits.AllowedAddresses); err != nil {
+			return nil, err
+		}
+	}
+	allowedJSON, err := json.Marshal(allowed)
+	if err != nil {
+		return nil, err
+	}
 
-	result, err := db.Exec(`
-		INSERT INTO api_keys (name, key_hash, prefix, user_id) VALUES (?, ?, ?, ?)`,
-		name, hashAPIKey(key), displayPrefix(key), userID)
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	days := limits.ExpiresInDays
+	if days == nil {
+		d, err := keyExpiryDays(tx)
+		if err != nil {
+			return nil, err
+		}
+		days = &d
+	}
+	expires, err := keyExpiry(*days, time.Now())
+	if err != nil {
+		return nil, err
+	}
+	unattended := userID == nil || limits.Unattended != nil && *limits.Unattended
+	result, err := tx.Exec(`
+		INSERT INTO api_keys (name, key_hash, prefix, user_id, expires_at, allowed_addresses, unattended) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		name, hashAPIKey(key), displayPrefix(key), userID, expires, string(allowedJSON), unattended)
 	if isUniqueViolation(err, "api_keys.name") {
 		return nil, ErrAPIKeyNameTaken
 	}
@@ -157,6 +253,14 @@ func (db *DB) CreateAPIKey(name string, userID *int64) (*NewAPIKey, error) {
 	if err != nil {
 		return nil, err
 	}
+	if announce != nil {
+		if err := announce(tx, name, userID); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
 	created, err := db.GetAPIKey(id)
 	if err != nil {
 		return nil, err
@@ -164,26 +268,9 @@ func (db *DB) CreateAPIKey(name string, userID *int64) (*NewAPIKey, error) {
 	return &NewAPIKey{APIKey: *created, Key: key}, nil
 }
 
-// RenameAPIKey returns false if no key has this ID.
-func (db *DB) RenameAPIKey(id int64, name string) (bool, error) {
-	name = strings.TrimSpace(name)
-	if name == "" {
-		return false, fmt.Errorf("name is required")
-	}
-	result, err := db.Exec(`UPDATE api_keys SET name = ? WHERE id = ?`, name, id)
-	if isUniqueViolation(err, "api_keys.name") {
-		return false, ErrAPIKeyNameTaken
-	}
-	if err != nil {
-		return false, err
-	}
-	n, err := result.RowsAffected()
-	return n > 0, err
-}
-
 // RevokeAPIKey deletes a key. While nobody can sign in with a password it
-// refuses to delete the last key, so the API can't lock everyone out.
-// Returns false if no key has this ID.
+// refuses to delete the last one that works, so the API can't lock everyone
+// out. Returns false if no key has this ID.
 func (db *DB) RevokeAPIKey(id int64) (bool, error) {
 	tx, err := db.Begin()
 	if err != nil {
@@ -191,20 +278,23 @@ func (db *DB) RevokeAPIKey(id int64) (bool, error) {
 	}
 	defer tx.Rollback()
 
-	var exists, total, passwords int
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE id = ?`, id).Scan(&exists); err != nil {
-		return false, err
-	}
-	if exists == 0 {
+	now := time.Now().UTC()
+	var working bool
+	err = tx.QueryRow(`SELECT expires_at IS NULL OR expires_at > ? FROM api_keys WHERE id = ?`, now, id).Scan(&working)
+	if err == sql.ErrNoRows {
 		return false, nil
 	}
-	if err := tx.QueryRow(`SELECT COUNT(*) FROM api_keys`).Scan(&total); err != nil {
+	if err != nil {
+		return false, err
+	}
+	var others, passwords int
+	if err := tx.QueryRow(`SELECT COUNT(*) FROM api_keys WHERE id != ? AND (expires_at IS NULL OR expires_at > ?)`, id, now).Scan(&others); err != nil {
 		return false, err
 	}
 	if err := tx.QueryRow(`SELECT COUNT(*) FROM users WHERE password_hash IS NOT NULL`).Scan(&passwords); err != nil {
 		return false, err
 	}
-	if total <= 1 && passwords == 0 {
+	if working && others == 0 && passwords == 0 {
 		return false, ErrLastAPIKey
 	}
 	if _, err := tx.Exec(`DELETE FROM api_keys WHERE id = ?`, id); err != nil {
@@ -311,5 +401,11 @@ const apiKeysTable = `CREATE TABLE IF NOT EXISTS api_keys (
 	prefix TEXT NOT NULL,
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 	last_used_at DATETIME,
-	user_id INTEGER REFERENCES users(id) ON DELETE CASCADE
+	user_id INTEGER REFERENCES users(id) ON DELETE CASCADE,
+	-- NULL: it doesn't expire
+	expires_at DATETIME,
+	-- JSON: addresses and networks; empty: any
+	allowed_addresses TEXT NOT NULL DEFAULT '[]',
+	-- Doesn't wait for its owner to approve sensitive actions
+	unattended BOOLEAN NOT NULL DEFAULT 1
 )`

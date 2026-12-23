@@ -8,6 +8,8 @@
   import EventLog from "./EventLog.svelte";
   import ExclusionForm from "./ExclusionForm.svelte";
   import FirewallForm from "./FirewallForm.svelte";
+  import LimitsForm from "./LimitsForm.svelte";
+  import { MODE_TEXT, describeLimit } from "./limits";
   import ModeBadge from "./ModeBadge.svelte";
   import { bytes, describe, effective, followsDefault, settable, type PageFilter } from "./util";
 
@@ -21,6 +23,8 @@
   } = $props();
 
   let editing = $state(false);
+  let limiting = $state(false);
+  let limits = $derived(route.options.rate_limits ?? []);
   // The exclusion being removed
   let removing = $state<FirewallExclusion | null>(null);
   let exclusions = $derived(route.firewall?.exclusions ?? []);
@@ -45,6 +49,16 @@
       </p>
     </div>
     {#if manage && settings && settable(route)}<Button size="sm" variant="outline" onclick={() => (editing = true)}><Pencil /> Change</Button>{/if}
+  </div>
+  <div class="riveted px-4 sm:px-6 py-4 mb-4 flex flex-wrap items-center gap-x-5 gap-y-3" data-testid="route-rate-limits">
+    <div class="min-w-0 grow text-sm">
+      <h3 class="font-semibold">Rate limits</h3>
+      {#each limits as l}
+        <p class="mt-1"><span class="font-mono text-[13px]">{describeLimit(l)}</span> <span class="text-muted-foreground">{l.mode === "off" ? "(off)" : `more is ${MODE_TEXT[l.mode]}`}</span></p>
+      {:else}<p class="text-[13px] text-muted-foreground mt-1">None: a visitor can make any number of requests.</p>{/each}
+      {#if route.source === "generated"}<p class="text-[13px] text-muted-foreground mt-1.5">Set in the app's docktrine.yaml (http.rate_limits), applied on deploy.</p>{/if}
+    </div>
+    {#if manage && settings && settable(route)}<Button size="sm" variant="outline" onclick={() => (limiting = true)} aria-label="Change the rate limits"><Pencil /> Change</Button>{/if}
   </div>
   {#if exclusions.length}
     <div class="mb-4" data-testid="exclusions">
@@ -74,4 +88,5 @@
 
 {#if manage && settings && settable(route)}
   <FirewallForm open={editing} {route} {settings} {routes} onclose={() => (editing = false)} onsaved={() => { editing = false; onchange(); }} />
+  <LimitsForm open={limiting} {route} {settings} onclose={() => (limiting = false)} onsaved={() => { limiting = false; onchange(); }} />
 {/if}

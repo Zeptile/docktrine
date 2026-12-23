@@ -21,6 +21,7 @@ package mcp
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -45,7 +46,11 @@ deployment or backup with an ID; poll get_deployment or list_backups for the
 outcome. Secrets are write-only: their values are never returned, and changes
 apply on the next deploy. What you may do depends on the API key owner's access:
 roles (viewer, deployer, admin or custom) granted everywhere or only on some
-servers, apps or environments; whoami tells you which.`
+servers, apps or environments; whoami tells you which.
+Something sensitive, such as a deploy that reaches the node itself, may need
+the key's owner to approve it: the tool then does nothing and returns a link.
+Show the user the link, wait until they say they approved it, and call the
+tool again with exactly the same arguments.`
 
 // Server answers MCP requests. Tool calls go through the app's own HTTP
 // server, in process, so they pass through exactly the same middleware as
@@ -103,6 +108,8 @@ type caller struct {
 	name   string
 	// For logs on the requests a tool call makes
 	realIP string
+	// The address the client uses, for links
+	host, scheme string
 }
 
 // Handler serves POST /mcp. Other methods get 405: the server never opens
@@ -206,31 +213,31 @@ func (s *Server) authenticate(c *fiber.Ctx) (*caller, int, string) {
 		return nil, fiber.StatusUnauthorized, "Send an API key as: Authorization: Bearer <key>"
 	}
 
-	k, err := s.db.AuthenticateAPIKey(key)
+	p, err := middleware.CheckKey(s.db, c, key)
+	var refused *middleware.KeyRefused
+	if errors.As(err, &refused) {
+		s.auditRefused(c, refused)
+		return nil, fiber.StatusUnauthorized, refused.Message
+	}
 	if err != nil {
 		logger.Error(err, "Failed to check API key")
 		return nil, fiber.StatusInternalServerError, "Failed to check API key"
 	}
-	if k == nil {
-		return nil, fiber.StatusUnauthorized, "Invalid API key"
-	}
+	return &caller{key: key, access: p.Access, name: p.Name(), realIP: middleware.ClientIP(c),
+		host: strings.Clone(c.Hostname()), scheme: strings.Clone(c.Protocol())}, 0, ""
+}
 
-	who := &caller{key: key, access: access.Everything(), name: k.Name,
-		realIP: middleware.ClientIP(c)}
-	if k.UserID != nil {
-		u, err := s.db.GetUser(*k.UserID)
-		if err != nil || u == nil {
-			return nil, fiber.StatusUnauthorized, "Invalid API key"
-		}
-		if u.SuspendedAt != nil {
-			return nil, fiber.StatusUnauthorized, "This API key's owner is suspended"
-		}
-		if who.access, err = s.db.UserAccess(u.ID); err != nil {
-			return nil, fiber.StatusInternalServerError, "Failed to load access"
-		}
-		who.name = u.Username + " (" + k.Name + ")"
+// auditRefused records a refused key, as the API's audit middleware would:
+// it doesn't cover /mcp, whose tool calls are recorded by their own routes.
+func (s *Server) auditRefused(c *fiber.Ctx, refused *middleware.KeyRefused) {
+	if refused.Principal != nil {
+		c.Locals("principal", refused.Principal)
 	}
-	return who, 0, ""
+	e := middleware.NewAuditEvent(c, refused.Action, refused.Target)
+	e.Via, e.Status, e.Outcome = "mcp", fiber.StatusUnauthorized, database.AuditDenied
+	if err := s.db.RecordAudit(e); err != nil {
+		logger.Error(err, "Failed to write the audit log")
+	}
 }
 
 func (s *Server) handle(who *caller, req *rpcRequest) (any, *rpcError) {
@@ -316,9 +323,14 @@ func (s *Server) call(who *caller, t *tool, arguments map[string]any) fiber.Map 
 	}
 	if status >= 400 {
 		var e struct {
-			Error string `json:"error"`
+			Error    string               `json:"error"`
+			Approval *middleware.Approval `json:"approval"`
 		}
 		if json.Unmarshal(body, &e) == nil && e.Error != "" {
+			if e.Approval != nil && e.Approval.URL != "" {
+				return toolError(fmt.Sprintf("Nothing was done yet: %s\nApprove it here: %s\nGive the user this link. Once they approved it, before %s, call %s again with exactly the same arguments. It works once.",
+					e.Approval.Why, e.Approval.URL, e.Approval.ExpiresAt.UTC().Format("15:04 UTC"), t.Name))
+			}
 			return toolError(fmt.Sprintf("%s (HTTP %d)", e.Error, status))
 		}
 		return toolError(fmt.Sprintf("HTTP %d: %s", status, truncate(body)))
@@ -359,6 +371,8 @@ func (s *Server) dispatch(who *caller, r request) (int, []byte, error) {
 	req.Header.SetMethod(r.method)
 	req.Header.Set("X-API-Key", who.key)
 	req.Header.Set("X-Real-IP", who.realIP)
+	req.Header.Set("X-Forwarded-Host", who.host)
+	req.Header.Set("X-Forwarded-Proto", who.scheme)
 	req.Header.Set("User-Agent", "docktrine-mcp")
 	if r.body != nil {
 		data, err := json.Marshal(r.body)

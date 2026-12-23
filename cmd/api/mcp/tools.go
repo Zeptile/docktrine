@@ -2,12 +2,15 @@ package mcp
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"github.com/Zeptile/docktrine/internal/access"
+	"github.com/Zeptile/docktrine/internal/alerts"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -113,6 +116,60 @@ func (a *args) segment(name string, required bool) string {
 	return s
 }
 
+// channel reads what adding and changing an alert channel have in common.
+func (a *args) channel() map[string]any {
+	body := map[string]any{}
+	for _, k := range []string{"name", "min_severity"} {
+		if v := a.str(k); v != "" {
+			body[k] = v
+		}
+	}
+	secrets := map[string]string{}
+	for _, k := range []string{"url", "token", "signing_key", "password"} {
+		if v := a.str(k); v != "" {
+			secrets[k] = v
+		}
+	}
+	settings := map[string]string{}
+	for arg, k := range map[string]string{"smtp_host": "host", "security": "security", "from": "from", "to": "to", "username": "username"} {
+		if v := a.str(arg); v != "" {
+			settings[k] = v
+		}
+	}
+	if n, ok := a.integer("smtp_port"); ok {
+		settings["port"] = strconv.FormatInt(n, 10)
+	}
+	if len(settings) > 0 {
+		body["settings"] = settings
+	}
+	if len(secrets) > 0 {
+		body["secrets"] = secrets
+	}
+	if v, ok := a.m["kinds"]; ok && v != nil {
+		if _, ok := v.([]any); !ok {
+			a.fail("kinds must be a list")
+		}
+		body["kinds"] = v
+	}
+	return body
+}
+
+var severityProp = map[string]any{"type": "string", "enum": []string{"info", "warning", "critical"}, "description": "The least severe alerts it wants; info is everything"}
+
+// emailProps are the settings of an email channel.
+func emailProps(more map[string]any) map[string]any {
+	maps.Copy(more, map[string]any{
+		"to":        str("email only: who to write to, addresses separated by commas"),
+		"from":      str("email only: the address messages come from, one the mail server sends for"),
+		"smtp_host": str("email only: the mail server, like smtp.example.com"),
+		"smtp_port": num("email only: 587 if left out, 465 with security tls"),
+		"security":  map[string]any{"type": "string", "enum": alerts.Securities, "description": "email only: starttls (the default), tls from the start, or none for a local relay without a password"},
+		"username":  str("email only: to sign in to the mail server"),
+		"password":  str("email only: goes with username. Kept secret"),
+	})
+	return more
+}
+
 func (a *args) id(name string) string {
 	n, ok := a.integer(name)
 	if !ok {
@@ -187,7 +244,10 @@ func (a *args) serverQuery() url.Values {
 func str(desc string) map[string]any  { return map[string]any{"type": "string", "description": desc} }
 func num(desc string) map[string]any  { return map[string]any{"type": "integer", "description": desc} }
 func flag(desc string) map[string]any { return map[string]any{"type": "boolean", "description": desc} }
-func obj(desc string) map[string]any  { return map[string]any{"type": "object", "description": desc} }
+func list(desc string) map[string]any {
+	return map[string]any{"type": "array", "items": map[string]any{"type": "string"}, "description": desc}
+}
+func obj(desc string) map[string]any { return map[string]any{"type": "object", "description": desc} }
 
 var (
 	appProp     = str("App name")
@@ -209,9 +269,15 @@ var tools = []tool{
 
 	{
 		Name: "whoami", Title: "Who am I",
-		Description: "The user this API key acts as, and their access: grants of roles (viewer reads; deployer also deploys and manages apps, containers, secrets and backups; admin also manages nodes and access, or custom roles) on scopes (everywhere, a node, an app, or one environment).",
+		Description: "The user this API key acts as, and their access: grants of roles (viewer reads; deployer also deploys and manages apps, containers, secrets and backups; admin also manages nodes and access, or custom roles) on scopes (everywhere, a node, an app, or one environment). second_factor says whether signing in to the web UI takes them a passkey or a code besides their password, and whether everyone needs that here (required); both only change in a browser.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/me"} },
+	},
+	{
+		Name: "list_keys", Title: "List API keys",
+		Description: "Your API keys, or everyone's with keys.manage: name, prefix, owner (empty: the key has none and can do everything; someone should assign or revoke it), when each was last used, when it expires (expires_at; expires_soon within 7 days, expired once it's refused) and the addresses it works from (allowed_addresses; empty is any). unattended keys do sensitive actions without waiting for their owner's approval. current marks the key you're using: tell the user in time when it's about to expire. Never the keys themselves. Making, renewing, assigning and revoking keys is for people: in the web UI's Account page, or docktrine keys.",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/keys"} },
 	},
 	{
 		Name: "list_nodes", Title: "List nodes",
@@ -407,7 +473,7 @@ var tools = []tool{
 	},
 	{
 		Name: "deploy", Title: "Deploy",
-		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny, firewall: {mode: off|detect|block, paranoia: 1-4, body_limit: \"256KB\", over_limit: {uploads, others: pass|refuse}, exclusions: [{rule, path}]}} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
+		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny, firewall: {mode: off|detect|block, paranoia: 1-4, body_limit: \"256KB\", over_limit: {uploads, others: pass|refuse}, exclusions: [{rule, path}]}, rate_limits: [{preset: sign-in, path, methods, requests, per: \"1m\", mode: off|detect|block}]} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
 		Permission:  access.AppsDeploy, OpenWorld: true,
 		Properties: map[string]any{"spec": obj("The environment spec")}, Required: []string{"spec"},
 		Build: func(a *args) request {
@@ -790,7 +856,7 @@ var tools = []tool{
 	},
 	{
 		Name: "firewall_events", Title: "Firewall events",
-		Description: "What the web application firewall (Coraza and the OWASP Core Rule Set, on HTTP routes) matched, newest first: time, route (route_id, route_name, app and env for an app's route), client, method, host, path, rule_id (0: a body over the body limit, with over_limit pass or refuse), message, the variable and value that matched, and action: blocked, would_block (the route is in detect; block would have refused it) or logged (scored, not enough to block). links.logs is the environment's logs a minute either side (get_logs takes since and until). Pages with before (the reply's before; null at the end). With by (rule, route or client), returns counts instead: events, blocked, requests (a request matching several rules counts once), first and last, and the rule's message. Only the events of routes the key can see. Times are RFC 3339. Events are kept 14 days or 100,000 by default. To quiet a false positive, add_firewall_exclusion.",
+		Description: "What the web application firewall (Coraza and the OWASP Core Rule Set, on HTTP routes) matched, newest first: time, route (route_id, route_name, app and env for an app's route), client, method, host, path, rule_id (0: a body over the body limit, with over_limit pass or refuse; 429: one of the route's own rate limits, and 403: its visitor got banned, see list_bans; neither is a firewall rule), message, the variable and value that matched, and action: blocked, would_block (the route is in detect; block would have refused it) or logged (scored, not enough to block). links.logs is the environment's logs a minute either side (get_logs takes since and until). Pages with before (the reply's before; null at the end). With by (rule, route or client), returns counts instead: events, blocked, requests (a request matching several rules counts once), first and last, and the rule's message. Only the events of routes the key can see. Times are RFC 3339. Events are kept 14 days or 100,000 by default. To quiet a false positive, add_firewall_exclusion.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{
 			"route":  num("Only this route's events (ID from list_routes)"),
@@ -852,7 +918,7 @@ var tools = []tool{
 	},
 	{
 		Name: "set_route", Title: "Create or change a route",
-		Description: `Create a custom route (no id) or replace a custom or imported one (id). An HTTP route: {name, hostnames, backends: [{address: "host:port", weight, backup}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips}, priority, enabled}. Several backends (any kind): weights balance round robin; options.health checks each backend ({path: "/healthz", interval: "2s", timeout: "2s", fall: 2, rise: 2, status: "2xx"} for http, which needs path for active checks; {port} for tcp, which dials each backend, or that port; udp has no checks), options.balance (round_robin by default, least_conn, random_two, or first: the first healthy backend takes everything), options.sticky (off, cookie for http, client_ip), options.retries ({methods: [GET, HEAD, OPTIONS] by default, http only; duration: "5s"}; not udp), options.max_requests (http: in flight per backend) and options.close_if_unhealthy (tcp with health). Weights work only with round_robin and without sticky client_ip. backup: true on a backend (http and tcp) keeps it for when every main backend, those without it, is down; traffic returns by itself. Use it when several main backends share the traffic, or for a spare that must only serve in an outage, like a status page or a smaller machine; use balance: first instead when one backend at a time should take everything, in the order of the list. Backups need at least one main backend and options.health to take over quickly, and are refused with balance first, sticky, weights and udp. An update replaces the whole route: send each backend's backup back, or it becomes a main one. Any of these also turns on passive checks (a backend failing 3 requests, 1 tcp connection, is out for 30s) and retries of connections that never got through; a route with none of them is balanced round robin with no checks. A TCP or UDP route takes a port on the gateway: {kind: "tcp"|"udp", listen_port, name (default tcp-<port>), backends, tls (tcp: none by default, passthrough, auto or certificate:<id>, the last three with SNI hostnames; udp: none), options: {allow_ips, deny_ips, proxy_protocol: off|v1|v2, idle_timeout (udp, e.g. "2m", default 60s), starttls: postgres, alpn, private}, enabled}. private: true keeps the port on the WireGuard network only: closed to the internet, reached by nodes' containers at the gateway's private address (10.88.0.1 by default); it needs the network on, allow_ips must be inside it, it can't use 443 or share a port with a public route, and it's the way for one node's apps to reach a database or service on another. TLS for tcp: passthrough hands the still-encrypted connection to the backend, chosen by SNI; auto (a certificate Caddy gets by HTTP-01 on port 80, so the hostname's DNS must point at the gateway) and certificate:<id> (uploaded, see list_certificates) end TLS on the gateway and send plain TCP to the backend. A Postgres backend needs starttls: postgres (clients ask for TLS in plain text first; ALPN postgresql is offered for it) and takes its port alone. A terminating route alone on a port (not 443) answers clients that send no SNI too. On 443, tcp routes are chosen by SNI before HTTP routes, and a hostname can't be on both. proxy_protocol sends the visitor's address to the backend (v1 tcp only, v2 tcp and udp); only for backends that expect it (nginx, HAProxy, Traefik, many mail and game servers; not Postgres, MySQL or Redis). One route per port and protocol, except tcp routes chosen by SNI; reserved ports (SSH, 80, Docktrine's, Docker's, the WireGuard port, 443 except by SNI) are refused. The gateway opens and closes the port in its own firewall (the plan's open_ports and close_ports), a private one from the WireGuard network only; a cloud provider's firewall is the user's. Every change to the load balancer restarts UDP sessions (clients get a new source port). Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port; on the WireGuard network, Docktrine's address and nodes' SSH). Backends on the WireGuard network (see list_network) also need the network.route permission. Use dry_run first: it returns exactly what would change, which certificates Caddy would request and which gateway ports open or close. Changes public traffic: ask the user before running it for real.`,
+		Description: `Create a custom route (no id) or replace a custom or imported one (id). An HTTP route: {name, hostnames, backends: [{address: "host:port", weight, backup}], tls: auto|none|certificate:<id>, match: {path_prefixes, methods, headers}, options: {websockets, max_body_size, response_timeout, h2c, hsts, compression, request_headers, response_headers, redirect: {to, keep_path, code}, basic_auth: [{username, password}], allow_ips, deny_ips, rate_limits (as set_route_rate_limits, which changes only them)}, priority, enabled}. Several backends (any kind): weights balance round robin; options.health checks each backend ({path: "/healthz", interval: "2s", timeout: "2s", fall: 2, rise: 2, status: "2xx"} for http, which needs path for active checks; {port} for tcp, which dials each backend, or that port; udp has no checks), options.balance (round_robin by default, least_conn, random_two, or first: the first healthy backend takes everything), options.sticky (off, cookie for http, client_ip), options.retries ({methods: [GET, HEAD, OPTIONS] by default, http only; duration: "5s"}; not udp), options.max_requests (http: in flight per backend) and options.close_if_unhealthy (tcp with health). Weights work only with round_robin and without sticky client_ip. backup: true on a backend (http and tcp) keeps it for when every main backend, those without it, is down; traffic returns by itself. Use it when several main backends share the traffic, or for a spare that must only serve in an outage, like a status page or a smaller machine; use balance: first instead when one backend at a time should take everything, in the order of the list. Backups need at least one main backend and options.health to take over quickly, and are refused with balance first, sticky, weights and udp. An update replaces the whole route: send each backend's backup back, or it becomes a main one. Any of these also turns on passive checks (a backend failing 3 requests, 1 tcp connection, is out for 30s) and retries of connections that never got through; a route with none of them is balanced round robin with no checks. A TCP or UDP route takes a port on the gateway: {kind: "tcp"|"udp", listen_port, name (default tcp-<port>), backends, tls (tcp: none by default, passthrough, auto or certificate:<id>, the last three with SNI hostnames; udp: none), options: {allow_ips, deny_ips, proxy_protocol: off|v1|v2, idle_timeout (udp, e.g. "2m", default 60s), starttls: postgres, alpn, private}, enabled}. private: true keeps the port on the WireGuard network only: closed to the internet, reached by nodes' containers at the gateway's private address (10.88.0.1 by default); it needs the network on, allow_ips must be inside it, it can't use 443 or share a port with a public route, and it's the way for one node's apps to reach a database or service on another. TLS for tcp: passthrough hands the still-encrypted connection to the backend, chosen by SNI; auto (a certificate Caddy gets by HTTP-01 on port 80, so the hostname's DNS must point at the gateway) and certificate:<id> (uploaded, see list_certificates) end TLS on the gateway and send plain TCP to the backend. A Postgres backend needs starttls: postgres (clients ask for TLS in plain text first; ALPN postgresql is offered for it) and takes its port alone. A terminating route alone on a port (not 443) answers clients that send no SNI too. On 443, tcp routes are chosen by SNI before HTTP routes, and a hostname can't be on both. proxy_protocol sends the visitor's address to the backend (v1 tcp only, v2 tcp and udp); only for backends that expect it (nginx, HAProxy, Traefik, many mail and game servers; not Postgres, MySQL or Redis). One route per port and protocol, except tcp routes chosen by SNI; reserved ports (SSH, 80, Docktrine's, Docker's, the WireGuard port, 443 except by SNI) are refused. The gateway opens and closes the port in its own firewall (the plan's open_ports and close_ports), a private one from the WireGuard network only; a cloud provider's firewall is the user's. Every change to the load balancer restarts UDP sessions (clients get a new source port). Without enabled, a new route is on and a replaced one keeps its state. Generated and system routes can't be changed here. Some backends are always refused (Docker and admin sockets, metadata addresses, the gateway's SSH and Docktrine's port; on the WireGuard network, Docktrine's address and nodes' SSH). Backends on the WireGuard network (see list_network) also need the network.route permission. Use dry_run first: it returns exactly what would change, which certificates Caddy would request and which gateway ports open or close. Changes public traffic: ask the user before running it for real.`,
 		Permission:  access.RoutesManage,
 		Properties: map[string]any{
 			"id":      num("The route to replace; leave out to create one"),
@@ -1148,6 +1214,77 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "set_route_rate_limits", Title: "Change a route's rate limits",
+		Description: `Limit how many requests one visitor (an IPv4 address, or an IPv6 /64) makes to an HTTP route (id from list_routes; get_route shows its limits now, options.rate_limits). rate_limits replaces the whole list, so send the ones to keep back; [] removes them all. Each: {path: a prefix, "/login" is /login and /login/... (left out: every path), methods: ["POST"] (left out: every method), requests: 1 to 1000000, per: "1s" to "24h", mode: off|detect|block}. preset: "sign-in" fills in what's left out for a sign-in page: POST /login, 10 a minute, block; give path when the app's form posts elsewhere (look at the app: /api/auth/login, /wp-login.php, ...). block answers 429 with Retry-After; detect only logs (firewall_events, rule_id 429). A limit's mode is its own: it works with the route's firewall off. People behind one office or mobile network share an address: leave room, or start in detect. Behind a CDN or another proxy, visitors share the proxy's address until an admin lists it in the load balancer's trusted_proxies (docktrine waf proxies). Works on custom, imported and Docktrine's own routes; not apps' routes (set http.rate_limits in their docktrine.yaml and deploy), nor tcp and udp routes. A load balancer config change (lb_history, lb_revert). Use dry_run first: it returns the route before and after. Changes public traffic: ask the user before running it for real.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"id":          num("Route ID"),
+			"rate_limits": map[string]any{"type": "array", "items": map[string]any{"type": "object"}, "description": "Every limit the route has from now on; [] for none"},
+			"dry_run":     flag("Only say what would change"),
+		},
+		Required: []string{"id", "rate_limits"},
+		Build: func(a *args) request {
+			limits, ok := a.m["rate_limits"].([]any)
+			if !ok {
+				a.fail("rate_limits must be a list of limits; [] removes them all")
+			}
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			}
+			return request{method: "PUT", path: "/api/routes/" + a.id("id") + "/rate-limits", query: q, body: map[string]any{"rate_limits": limits}}
+		},
+	},
+	{
+		Name: "list_bans", Title: "Banned visitors",
+		Description: `The visitors the gateway refuses for now on every app's hostname (403), the latest first: address (an IPv4 address, or an IPv6 /64), since, until, count (bans in a row; each is twice as long as the last), reason, the route whose refusals led to it, request_id (what the visitor was shown), manual and created_by for one someone made, and pending when the gateway doesn't have it yet. settings says when a visitor is banned: hits requests refused by rate limits or firewall rules in window, for first at first, up to longest; allow is never refused, and own_hostnames says whether Docktrine's own hostnames refuse too. Nobody is banned while settings.enabled is false; an admin turns bans on and edits the allowlist (the Firewall page, or docktrine waf ban-settings). firewall_events with client says what an address did. For someone who can't reach an app, look here with q: their address, or the request ID on the page they got.`,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"q":     str("Only this address, or the request ID a refused visitor was shown"),
+			"limit": num("At most this many, 1 to 1000; 200 if left out"),
+		},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if v := a.str("q"); v != "" {
+				q.Set("q", v)
+			}
+			if n, ok := a.integer("limit"); ok {
+				q.Set("limit", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/firewall/bans", query: q}
+		},
+	},
+	{
+		Name: "add_ban", Title: "Ban a visitor",
+		Description: `Refuse one address on every hostname bans apply to, for some time, in place of the ban it has. An IPv6 address stands for its /64; networks aren't taken (a route's deny_ips take those). Many people can share an address (an office, a mobile network): look at firewall_events with client first, and ask the user before banning. Refused for private addresses, trusted proxies, the allowlist, the caller's own address, and while bans are off. lift_ban undoes it.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"address": str("An IPv4 or IPv6 address"),
+			"for":     str("How long, 1m to 8760h: 24h if left out"),
+			"reason":  str("Why, for whoever reads the list"),
+		},
+		Required: []string{"address"},
+		Build: func(a *args) request {
+			body := map[string]any{"address": a.str("address")}
+			for _, k := range []string{"for", "reason"} {
+				if v := a.str(k); v != "" {
+					body[k] = v
+				}
+			}
+			return request{method: "POST", path: "/api/firewall/bans", body: body}
+		},
+	},
+	{
+		Name: "lift_ban", Title: "Lift a ban",
+		Description: `Let a banned address in again, at once. It starts from nothing: its next ban is a first one. If it keeps being banned by mistake, find out what refuses it (firewall_events with client) and fix that, or have an admin put it on the allowlist. pending in the reply: the gateway doesn't answer, and lifts it once it does.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{"address": str("The banned address, or any in its IPv6 /64")},
+		Required:   []string{"address"},
+		Build: func(a *args) request {
+			return request{method: "DELETE", path: "/api/firewall/bans", query: url.Values{"address": {a.str("address")}}}
+		},
+	},
+	{
 		Name: "add_firewall_exclusion", Title: "Turn a firewall rule off on a route",
 		Description: `Quiet a false positive: turn one firewall rule off on an HTTP route, everywhere on it or only under a path prefix, keeping the rest of the route's firewall. Take route_id, rule_id and path from the event in firewall_events (rule 0, a body over the limit, isn't a rule: change body_limit with set_route_firewall). Prefer a path, the narrowest prefix the legitimate requests share, over the whole route. get_route lists the route's exclusions (firewall.exclusions); remove_firewall_exclusion undoes one. Not on apps' routes, which follow the default. A load balancer config change (lb_history, lb_revert). Use dry_run first; ask the user before running it for real.`,
 		Permission:  access.RoutesManage, Idempotent: true,
@@ -1230,15 +1367,172 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), a channel alerts don't reach (alert-channel; admins only, see list_alert_channels), and a heartbeat that doesn't reach its monitor (heartbeat; admins only, see get_heartbeat), a node whose Docker doesn't answer (node-unreachable; needs servers.view on the node), an environment whose latest backup failed (backup-failed; needs apps.view on it), an API key that expires within 7 days or has (key-expiry; its owner or keys.manage), an API key without an owner (key-no-owner; needs keys.manage), repeated failed sign-ins from one address or for one user (sign-in-failures; admins only) and an audit log that was changed outside Docktrine (audit-chain; admins only). With resolved, admins also see the events new-admin, new-grant, new-key and second-factor-removed. Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
-		Properties: map[string]any{"resolved": flag("Include recently resolved alerts")},
+		Properties: map[string]any{"resolved": flag("Include recently resolved alerts, and events: things that happened once and were never open")},
 		Build: func(a *args) request {
 			q := url.Values{}
 			if a.boolean("resolved") {
 				q.Set("resolved", "true")
 			}
 			return request{method: "GET", path: "/api/alerts", query: q}
+		},
+	},
+	{
+		Name: "list_alert_channels", Title: "List alert channels",
+		Description: "Where alerts are sent. Each channel: id, name, type (webhook or email), settings (webhook: format json, discord, slack or ntfy, and host, the server it posts to; email: host, port, security, from, to, username), kinds (empty: all) and min_severity (info, warning, critical) of the alerts it wants, enabled, secrets_set (the names of its secrets; values are never returned), failing (messages don't get through) and last_delivery (status sent, pending, failed or cancelled; title, last_error). kinds at the top lists every kind of alert a channel can choose, with a description.",
+		Permission:  access.AlertsManage, ReadOnly: true, Idempotent: true,
+		Build: func(*args) request { return request{method: "GET", path: "/api/alerts/channels"} },
+	},
+	{
+		Name: "add_alert_channel", Title: "Add an alert channel",
+		Description: "Send alerts to a webhook or by email: a message when one opens, gets more severe or resolves, and for things that happen once; bursts of a kind become one summary. format json posts Docktrine's own JSON, signed with HMAC-SHA256 (a signing key is made when none is given, and returned in new_secrets this once: give it to the user for their receiver; docs/alerts.md has how to check it). discord and slack take those services' incoming webhook URL (slack also Mattermost and Rocket.Chat), ntfy a topic's URL; those four need url. email needs to, from and smtp_host. Alerts name apps, hostnames, nodes and addresses, and go wherever the url or to points: use only what the user gave. Alerts already open aren't sent: test_alert_channel after adding.",
+		Permission:  access.AlertsManage, OpenWorld: true,
+		Properties: emailProps(map[string]any{
+			"name":         str("A name for it, like ops"),
+			"format":       map[string]any{"type": "string", "enum": append(slices.Clone(alerts.Formats), "email"), "description": "What it posts, or email"},
+			"url":          str("Not for email: where to post, http or https. Kept secret"),
+			"token":        str("ntfy only: an access token, for a protected topic"),
+			"signing_key":  str("json only: your own signing key, 16 characters or more"),
+			"kinds":        list("Only these kinds of alert (list_alert_channels has them); all when left out"),
+			"min_severity": severityProp,
+		}),
+		Required: []string{"name", "format"},
+		Build: func(a *args) request {
+			body := a.channel()
+			if body["type"] = alerts.TypeEmail; a.str("format") != "email" {
+				settings, _ := body["settings"].(map[string]string)
+				if len(settings) > 0 {
+					a.fail("to, from, smtp_host, smtp_port, security and username are only for the format email")
+				}
+				body["type"], body["settings"] = alerts.TypeWebhook, map[string]string{"format": a.str("format")}
+			}
+			return request{method: "POST", path: "/api/alerts/channels", body: body}
+		},
+	},
+	{
+		Name: "update_alert_channel", Title: "Change an alert channel",
+		Description: "Change a channel (id from list_alert_channels); what's left out stays. Its format can't change: add another. A url on another server needs ntfy's token again, and another smtp_host or smtp_port the password. enabled=false stops it and drops what it hasn't been sent; true starts it again. new_signing_key makes a new key for a json channel, returned in new_secrets this once: its receiver refuses messages until it has it.",
+		Permission:  access.AlertsManage, Idempotent: true, OpenWorld: true,
+		Properties: emailProps(map[string]any{
+			"id":              num("The channel's id"),
+			"name":            str("A new name"),
+			"url":             str("Where to post instead"),
+			"token":           str("ntfy only: a new access token"),
+			"signing_key":     str("json only: your own signing key, 16 characters or more"),
+			"new_signing_key": flag("json only: make a new signing key"),
+			"kinds":           list("Only these kinds of alert; [] for all"),
+			"min_severity":    severityProp,
+			"enabled":         flag("On or off"),
+			"no_sign_in":      flag("email only: forget the username and password"),
+		}),
+		Required: []string{"id"},
+		Build: func(a *args) request {
+			body := a.channel()
+			if a.boolean("no_sign_in") {
+				settings, _ := body["settings"].(map[string]string)
+				if a.str("username") != "" || a.str("password") != "" {
+					a.fail("give no_sign_in, or username and password")
+				}
+				if settings == nil {
+					settings = map[string]string{}
+				}
+				settings["username"] = ""
+				body["settings"] = settings
+			}
+			if _, ok := a.m["enabled"]; ok {
+				body["enabled"] = a.boolean("enabled")
+			}
+			if a.boolean("new_signing_key") {
+				secrets, _ := body["secrets"].(map[string]string)
+				if secrets["signing_key"] != "" {
+					a.fail("give signing_key or new_signing_key, not both")
+				}
+				if secrets == nil {
+					secrets = map[string]string{}
+				}
+				secrets["signing_key"] = ""
+				body["secrets"] = secrets
+			}
+			return request{method: "PATCH", path: "/api/alerts/channels/" + a.id("id"), body: body}
+		},
+	},
+	{
+		Name: "remove_alert_channel", Title: "Remove an alert channel",
+		Description: "Remove a channel (id from list_alert_channels), its deliveries and what it hasn't been sent. To only stop it, update_alert_channel with enabled=false.",
+		Permission:  access.AlertsManage, Destructive: true,
+		Properties: map[string]any{
+			"id":      num("The channel's id"),
+			"confirm": str("Must repeat the channel's id, to confirm"),
+		},
+		Required: []string{"id", "confirm"},
+		Build: func(a *args) request {
+			id := a.id("id")
+			a.confirm(id)
+			return request{method: "DELETE", path: "/api/alerts/channels/" + id}
+		},
+	},
+	{
+		Name: "test_alert_channel", Title: "Send an alert channel a test message",
+		Description: "Send a test message to a channel now (also one that's off) and wait for the answer. Returns the delivery: status sent (last_error then names addresses the mail server refused), or failed with last_error. One that gets through also retries what the channel is still owed.",
+		Permission:  access.AlertsManage, OpenWorld: true,
+		Properties: map[string]any{"id": num("The channel's id, from list_alert_channels")}, Required: []string{"id"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: "/api/alerts/channels/" + a.id("id") + "/test"}
+		},
+	},
+	{
+		Name: "list_alert_deliveries", Title: "List an alert channel's messages",
+		Description: "A channel's recent messages, newest first: title, kind, status (pending: waiting for its next attempt; sent; failed: given up on after a day; cancelled: the channel was turned off), attempts, last_error, next_attempt and finished_at.",
+		Permission:  access.AlertsManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"id":    num("The channel's id, from list_alert_channels"),
+			"limit": num("How many; 20 if left out, 100 at most"),
+		},
+		Required: []string{"id"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if n, ok := a.integer("limit"); ok {
+				q.Set("limit", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/alerts/channels/" + a.id("id") + "/deliveries", query: q}
+		},
+	},
+	{
+		Name: "get_heartbeat", Title: "Heartbeat status",
+		Description: "The heartbeat: a URL Docktrine pings on a schedule, so that a monitor outside notices when this server is gone. on, host (only the url's server: the rest is secret), every_minutes, last_success, last_attempt, next_ping, failures in a row, failing (three or more; also a heartbeat alert) and last_error.",
+		Permission:  access.AlertsManage, ReadOnly: true, Idempotent: true,
+		Build: func(*args) request { return request{method: "GET", path: "/api/alerts/heartbeat"} },
+	},
+	{
+		Name: "set_heartbeat", Title: "Set, ping or turn off the heartbeat",
+		Description: "action set saves the url (one the user gave, from a dead man's switch service such as Healthchecks or an Uptime Kuma push monitor) and every_minutes, what's left out staying as it is, and pings it at once; ping only pings it now; off stops the pings and forgets the url, after which the monitor will report the server as down unless it's paused there. set and ping return the heartbeat: last_error is empty when the ping got through.",
+		Permission:  access.AlertsManage, Idempotent: true, OpenWorld: true,
+		Properties: map[string]any{
+			"action":        map[string]any{"type": "string", "enum": []string{"set", "ping", "off"}, "description": "set, ping or off"},
+			"url":           str("set: what to GET, http or https. Kept secret"),
+			"every_minutes": num("set: 1 to 1440; 5 at first"),
+		},
+		Required: []string{"action"},
+		Build: func(a *args) request {
+			const path = "/api/alerts/heartbeat"
+			switch a.str("action") {
+			case "set":
+				body := map[string]any{}
+				if v := a.str("url"); v != "" {
+					body["url"] = v
+				}
+				if n, ok := a.integer("every_minutes"); ok {
+					body["every_minutes"] = n
+				}
+				return request{method: "PUT", path: path, body: body}
+			case "ping":
+				return request{method: "POST", path: path + "/ping"}
+			case "off":
+				return request{method: "DELETE", path: path}
+			}
+			a.fail("action must be set, ping or off")
+			return request{}
 		},
 	},
 	{

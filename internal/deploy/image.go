@@ -285,7 +285,7 @@ func ensureVolumes(ctx context.Context, cli *client.Client, t target) ([]string,
 			// alike
 			if v, err := cli.VolumeInspect(ctx, source); err == nil &&
 				(v.Labels[LabelApp] != t.spec.App || v.Labels[LabelEnv] != t.spec.Environment) && !t.hostAccess {
-				return nil, hostAccessError([]string{fmt.Sprintf("uses the volume %s, which isn't this environment's", source)})
+				return nil, t.hostAccessError([]string{fmt.Sprintf("uses the volume %s, which isn't this environment's", source)})
 			}
 			_, err := cli.VolumeCreate(ctx, volume.CreateOptions{
 				Name: source,

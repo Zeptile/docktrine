@@ -243,6 +243,53 @@ func (h *Handler) SetRouteFirewall(c *fiber.Ctx) error {
 	return c.JSON(redactPlan(plan))
 }
 
+// SetRouteRateLimits godoc
+// @Summary Change a route's rate limits
+// @Description Replaces the route's rate limits, keeping everything else; []
+// @Description removes them. Each is path (a prefix; none is every path),
+// @Description methods, requests, per (1s to 24h) and mode (off, detect or
+// @Description block), counted per visitor. preset: "sign-in" fills in what's
+// @Description left out: POST /login, 10 a minute, block. Works on
+// @Description Docktrine's own routes too; not on routes from deploys
+// @Description (docktrine.yaml's http.rate_limits sets theirs), nor tcp and
+// @Description udp routes. With dry_run, nothing changes: the reply is the
+// @Description plan.
+// @Tags routes
+// @Accept json
+// @Produce json
+// @Param id path int true "Route ID"
+// @Param dry_run query bool false "Only say what would change"
+// @Param limits body RouteRateLimits true "The route's rate limits"
+// @Success 200 {object} deploy.RoutePlan
+// @Router /routes/{id}/rate-limits [put]
+func (h *Handler) SetRouteRateLimits(c *fiber.Ctx) error {
+	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid route ID"})
+	}
+	var body RouteRateLimits
+	dec := json.NewDecoder(strings.NewReader(string(c.Body())))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid rate limits: " + err.Error()})
+	}
+	// Left out isn't "none": a typo mustn't remove them
+	if body.RateLimits == nil {
+		return c.Status(400).JSON(fiber.Map{"error": "rate_limits is needed; [] removes the route's limits"})
+	}
+	plan, err := h.deployer.SetRouteRateLimits(c.UserContext(), id, body.RateLimits, c.QueryBool("dry_run"))
+	if err != nil {
+		return routeError(c, err)
+	}
+	h.auditRoute(c, plan)
+	return c.JSON(redactPlan(plan))
+}
+
+// RouteRateLimits is the body of PUT /routes/{id}/rate-limits.
+type RouteRateLimits struct {
+	RateLimits []lb.RateLimit `json:"rate_limits"`
+}
+
 // AddFirewallExclusion godoc
 // @Summary Turn a firewall rule off on a route
 // @Description Turns a rule off on the route, everywhere or only under a
@@ -608,7 +655,12 @@ func (h *Handler) suggestFirewall(c *fiber.Ctx, s *lb.Settings) {
 // @Description routes that don't set their own (mode, paranoia, body_limit,
 // @Description over_limit); its fields left out keep their value too.
 // @Description firewall_events is how long its events are kept: days and
-// @Description events, whichever is fewer (14 and 100,000 by default). With
+// @Description events, whichever is fewer (14 and 100,000 by default).
+// @Description trusted_proxies are the proxies in front of the gateway, as
+// @Description addresses and CIDRs: only their X-Forwarded-For says who the
+// @Description visitor is. bans are temporary bans of visitors who keep
+// @Description being refused (enabled, hits, window, first, longest, allow,
+// @Description own_hostnames); its fields left out keep their value. With
 // @Description dry_run, nothing is saved: the reply is the settings as they
 // @Description would be.
 // @Tags routes
@@ -646,6 +698,10 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		// How long the firewall's events are kept; fields left out keep
 		// their value
 		FirewallEvents *lb.EventRetention `json:"firewall_events"`
+		// Proxies in front of the gateway, as addresses and CIDRs; [] is none
+		TrustedProxies *[]string `json:"trusted_proxies"`
+		// Merged into the current settings, field by field
+		Bans json.RawMessage `json:"bans" swaggertype:"object"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid settings: " + err.Error()})
@@ -685,6 +741,26 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		}
 		if r.Events != 0 {
 			s.FirewallEvents.Events = r.Events
+		}
+	}
+	if body.TrustedProxies != nil {
+		if s.TrustedProxies, err = lb.ParseTrustedProxies(*body.TrustedProxies); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
+	if len(body.Bans) > 0 && string(body.Bans) != "null" {
+		dec := json.NewDecoder(strings.NewReader(string(body.Bans)))
+		dec.DisallowUnknownFields()
+		// Not into the list "before" shares
+		s.Bans.Allow = slices.Clone(s.Bans.Allow)
+		if err := dec.Decode(&s.Bans); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": "invalid bans: " + err.Error()})
+		}
+		if err := s.Bans.Validate(); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+		if s.Bans.Allow, err = lb.ParseBanAllow(s.Bans.Allow); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 		}
 	}
 	if body.DNSWildcards != nil {

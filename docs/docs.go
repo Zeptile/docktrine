@@ -17,18 +17,18 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment. Any other kind is only shown\nto admins.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "alerts"
                 ],
-                "summary": "Open alerts, and recently resolved ones with resolved=true",
+                "summary": "Open alerts, and with resolved=true recently resolved ones and events",
                 "parameters": [
                     {
                         "type": "boolean",
-                        "description": "Include resolved alerts",
+                        "description": "Include resolved alerts and events",
                         "name": "resolved",
                         "in": "query"
                     }
@@ -42,6 +42,382 @@ const docTemplate = `{
                                 "$ref": "#/definitions/database.Alert"
                             }
                         }
+                    }
+                }
+            }
+        },
+        "/alerts/channels": {
+            "get": {
+                "description": "Each channel with its settings, its filter, the names of its secrets (never their values; a webhook's host is where its url points), whether messages get through, and the last one. kinds are the kinds of alert a channel can choose from. Needs alerts.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Where alerts are sent",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertChannelList"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "An email channel: name, type email, settings host, port (587, or 465 with tls), security (starttls or tls; none only without a password), from, to and username, and secrets.password. A webhook: name, type webhook, settings.format (json, discord, slack or ntfy) and secrets.url. The json format is signed with secrets.signing_key; when it's left out one is made and returned in new_secrets, this once. It's told of what happens from now on, not of alerts already open: test it with POST /alerts/channels/{id}/test. Needs alerts.manage.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Add a channel",
+                "parameters": [
+                    {
+                        "description": "The channel",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertChannelBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertChannelSaved"
+                        }
+                    }
+                }
+            }
+        },
+        "/alerts/channels/{id}": {
+            "delete": {
+                "description": "With its deliveries and what it hasn't been sent. It gets a last message, unless it's off. A sensitive action. Needs alerts.manage.",
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Remove a channel",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Channel ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            },
+            "patch": {
+                "description": "Only the fields given change; its type and format can't. Turning it off drops what it hasn't been sent; any other change retries that at once. A url on another server needs the token again, and another mail server or port the password. An empty signing_key makes a new one, returned in new_secrets this once. Unless only its name changes, where it went until now gets a last message. A sensitive action. Needs alerts.manage.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Change a channel",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Channel ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertChannelBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertChannelSaved"
+                        }
+                    }
+                }
+            }
+        },
+        "/alerts/channels/{id}/deliveries": {
+            "get": {
+                "description": "Newest first: what each was about, its status (pending, sent, failed: given up on, cancelled: the channel was turned off), attempts, the last error and when the next attempt is. Kept for 30 days. Needs alerts.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "A channel's recent messages",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Channel ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "How many: 20 if left out, 100 at most",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.AlertDeliveryView"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/alerts/channels/{id}/test": {
+            "post": {
+                "description": "Sends it now, also to a channel that's off, and waits for the answer (15 seconds at most). Returns the delivery: status sent (last_error then names addresses the mail server refused), or failed with last_error. It isn't tried again. One that gets through also retries what the channel is still owed. Needs alerts.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Send a channel a test message",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Channel ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertDeliveryView"
+                        }
+                    }
+                }
+            }
+        },
+        "/alerts/heartbeat": {
+            "get": {
+                "description": "A URL Docktrine pings on a schedule, so that a monitor outside notices when this server is gone. Shows its server (the rest of the url is secret), the schedule and how the last pings went. Needs alerts.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "The heartbeat",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HeartbeatView"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Saves the url to GET and every_minutes, and pings it at once: last_error in the answer is empty when that got through. It's saved either way, and tried again every minute. Changing it is a sensitive action. Needs alerts.manage.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Turn the heartbeat on, or change it",
+                "parameters": [
+                    {
+                        "description": "What to change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HeartbeatBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HeartbeatView"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Forgets the url. The monitor will report this server as down unless it's paused there. A sensitive action. Needs alerts.manage.",
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Turn the heartbeat off",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/alerts/heartbeat/ping": {
+            "post": {
+                "description": "Waits for the answer (15 seconds at most). last_error is empty when it got through. Needs alerts.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Ping the heartbeat's url now",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HeartbeatView"
+                        }
+                    }
+                }
+            }
+        },
+        "/approvals/{id}": {
+            "get": {
+                "description": "A sensitive request made with an API key answers 403 with approval: {id, url, expires_at}, and does nothing. The key's owner sees here what it would do, and the key only whether it's approved. Then the same request goes through, once.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "keys"
+                ],
+                "summary": "Get a request that waits for approval",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Approval ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.approvalView"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/approvals/{id}/approve": {
+            "post": {
+                "description": "Only from the key's owner's browser session, which confirms first (/me/confirm). It then goes through once, unchanged, until it lapses 10 minutes after it was made.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "keys"
+                ],
+                "summary": "Approve a request made with one of your API keys",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Approval ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.approvalStatus"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/approvals/{id}/deny": {
+            "post": {
+                "description": "The same request can't be asked for again until it would have lapsed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "keys"
+                ],
+                "summary": "Deny a request made with one of your API keys",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Approval ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.approvalStatus"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
                     }
                 }
             }
@@ -1108,6 +1484,217 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/code": {
+            "post": {
+                "description": "The second step, after /auth/login or an invite answered 202: a code from the person's authenticator app, or one of their recovery codes. Each works once.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Finish signing in with a code",
+                "parameters": [
+                    {
+                        "description": "Code",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.codeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.User"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "The sign-in expired: start with the password again",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Cancel a sign-in that waits for a code",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/auth/enrol/passkey": {
+            "post": {
+                "description": "After /auth/login or an invite answered 202 with second_factor false. As /me/passkeys.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Add a passkey to sign in",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "400": {
+                        "description": "Not opened at a hostname",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/auth/enrol/passkey/confirm": {
+            "post": {
+                "description": "Starts the browser session, and returns recovery codes, shown once.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Finish adding a passkey and sign in",
+                "parameters": [
+                    {
+                        "description": "Its name, and the browser's answer",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.newPasskeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.recoveryCodes"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/auth/enrol/totp": {
+            "post": {
+                "description": "After /auth/login or an invite answered 202 with second_factor false. As /me/totp.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Set up authenticator codes to sign in",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.totpSetup"
+                        }
+                    },
+                    "409": {
+                        "description": "They have a second factor",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "The sign-in expired: start with the password again",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/auth/enrol/totp/confirm": {
+            "post": {
+                "description": "Takes a code from the new app, starts the browser session, and returns recovery codes, shown once.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Turn on authenticator codes and sign in",
+                "parameters": [
+                    {
+                        "description": "Code",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.codeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.recoveryCodes"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "Gone",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/auth/invite/{token}": {
             "get": {
                 "description": "Who an invite link is for. No authentication needed.",
@@ -1141,7 +1728,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Sets the password and signs in",
+                "description": "Sets the password and signs in, or answers 202 as /auth/login does",
                 "consumes": [
                     "application/json"
                 ],
@@ -1167,13 +1754,19 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/database.User"
                         }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.secondStep"
+                        }
                     }
                 }
             }
         },
         "/auth/login": {
             "post": {
-                "description": "Starts a browser session (cookie). Scripts should use API keys instead.",
+                "description": "Starts a browser session (cookie), or answers 202 when the person has a second factor (/auth/code or /auth/passkey finishes) or has to set one up (/auth/enrol). Scripts should use API keys instead.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1202,6 +1795,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/database.User"
                         }
                     },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.secondStep"
+                        }
+                    },
                     "401": {
                         "description": "Unauthorized",
                         "schema": {}
@@ -1223,6 +1822,91 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/auth/passkey": {
+            "post": {
+                "description": "Starts a browser session. The passkey checked its owner's fingerprint, face or PIN, so it's both factors: no password or code is asked for.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Sign in with a passkey",
+                "parameters": [
+                    {
+                        "description": "The browser's answer to /auth/passkey/options",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.passkeyLoginRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.User"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/auth/passkey/options": {
+            "post": {
+                "description": "Returns the options for navigator.credentials.get, and a cookie with the challenge. No username or password is needed. With pending it's the second step after a password, and only takes that person's passkeys.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Start signing in with a passkey",
+                "parameters": [
+                    {
+                        "description": "Options",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.passkeyOptionsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "400": {
+                        "description": "Not opened at a hostname",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "The sign-in expired: start with the password again",
+                        "schema": {}
                     }
                 }
             }
@@ -1608,7 +2292,7 @@ const docTemplate = `{
         },
         "/containers/{id}/shell": {
             "get": {
-                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself.",
+                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself. In a browser session it asks to confirm first (/me/confirm).",
                 "tags": [
                     "containers"
                 ],
@@ -1808,6 +2492,104 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {}
+                    }
+                }
+            }
+        },
+        "/firewall/bans": {
+            "get": {
+                "description": "The latest first, with the settings that ban them (change them with PATCH /lb/settings, bans). While bans are off, those there are aren't enforced.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "The visitors banned now",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only this address, or the request ID a refused visitor was shown",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "At most this many, 1 to 1000 (200)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BanList"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Refuses an address on every HTTP route that bans apply to, for some time, in place of the ban it has. An IPv6 address stands for its /64. Bans have to be on. Private addresses, trusted proxies, the allowlist and the address this is called from can't be banned.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Ban a visitor",
+                "parameters": [
+                    {
+                        "description": "address, for (a duration: 1m to 8760h, 24h by default) and reason",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BanView"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "The address starts from nothing: its next ban is a first one. To keep it from being banned again, put it on the allowlist (bans.allow in PATCH /lb/settings).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Lift a ban, or all of them",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The banned address, or any in its /64",
+                        "name": "address",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Every ban, instead of an address",
+                        "name": "all",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gateway.Lifted"
+                        }
                     }
                 }
             }
@@ -2814,7 +3596,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "The key is in the response only; store it right away. It acts with its creator's role.",
+                "description": "The key is in the response only; store it right away. It acts with its creator's role.\nIt expires after expires_in_days, or after the default (90 days unless changed) when that's left out; 0: never.\nWith allowed_addresses it's refused from anywhere else. Both hold for the API, MCP and the registry.\nIts owner approves each sensitive action in the browser, unless it's unattended.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2827,12 +3609,12 @@ const docTemplate = `{
                 "summary": "Create an API key",
                 "parameters": [
                     {
-                        "description": "Who or what uses the key, e.g. alex-laptop or ci",
+                        "description": "Who or what uses the key, e.g. alex-laptop or ci, and its limits",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.apiKeyNameRequest"
+                            "$ref": "#/definitions/handlers.apiKeyRequest"
                         }
                     }
                 ],
@@ -2845,6 +3627,65 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/keys/settings": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "keys"
+                ],
+                "summary": "How long new API keys last by default",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.apiKeySettings"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "expiry_days: 90 unless changed; 0: new keys don't expire. Keys that exist don't change, and each new key can say otherwise.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "keys"
+                ],
+                "summary": "Change how long new API keys last by default",
+                "parameters": [
+                    {
+                        "description": "The default",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.apiKeySettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.apiKeySettings"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {}
                     }
                 }
@@ -2881,7 +3722,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Deployments already made keep the old name in their history",
+                "description": "Send only what changes. expires_in_days counts from now and brings an expired key back; 0: it doesn't expire.\nallowed_addresses replaces the list. The key making the request can't be cut off from its own address.\nowner gives a key without an owner to a user, for good; it then acts with their access. The key making the\nrequest can only be given to an admin.\nunattended: whether its sensitive actions skip the owner's approval; a key without an owner always does.\nDeployments already made keep the old name in their history.",
                 "consumes": [
                     "application/json"
                 ],
@@ -2891,7 +3732,7 @@ const docTemplate = `{
                 "tags": [
                     "keys"
                 ],
-                "summary": "Rename an API key",
+                "summary": "Rename or renew an API key, give it an owner, or change where it works from",
                 "parameters": [
                     {
                         "type": "integer",
@@ -2901,18 +3742,32 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "New name",
+                        "description": "What to change",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.apiKeyNameRequest"
+                            "$ref": "#/definitions/handlers.apiKeyChange"
                         }
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.apiKeyResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {}
                     }
                 }
@@ -3173,7 +4028,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Fields left out keep their value. Setting npm_http and\nnpm_https starts the migration; router lb sends new deploys\nthrough the load balancer. firewall is the default for HTTP\nroutes that don't set their own (mode, paranoia, body_limit,\nover_limit); its fields left out keep their value too.\nfirewall_events is how long its events are kept: days and\nevents, whichever is fewer (14 and 100,000 by default). With\ndry_run, nothing is saved: the reply is the settings as they\nwould be.",
+                "description": "Fields left out keep their value. Setting npm_http and\nnpm_https starts the migration; router lb sends new deploys\nthrough the load balancer. firewall is the default for HTTP\nroutes that don't set their own (mode, paranoia, body_limit,\nover_limit); its fields left out keep their value too.\nfirewall_events is how long its events are kept: days and\nevents, whichever is fewer (14 and 100,000 by default).\ntrusted_proxies are the proxies in front of the gateway, as\naddresses and CIDRs: only their X-Forwarded-For says who the\nvisitor is. bans are temporary bans of visitors who keep\nbeing refused (enabled, hits, window, first, longest, allow,\nown_hostnames); its fields left out keep their value. With\ndry_run, nothing is saved: the reply is the settings as they\nwould be.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3257,7 +4112,7 @@ const docTemplate = `{
         },
         "/me": {
             "get": {
-                "description": "The user (if any) and role behind this request",
+                "description": "The user (if any) and role behind this request, and whether they have a second factor",
                 "produces": [
                     "application/json"
                 ],
@@ -3293,6 +4148,179 @@ const docTemplate = `{
                 }
             }
         },
+        "/me/confirm": {
+            "post": {
+                "description": "Sensitive actions answer 403 with \"confirm\": true in a browser session whose person didn't sign in or confirm in the last 5 minutes. After this they work again: repeat the request. Takes the password, with a code when there's a second factor, or a passkey. API keys aren't asked.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Confirm that it's you",
+                "parameters": [
+                    {
+                        "description": "Password and code, or a passkey",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.confirmRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.confirmation"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/passkeys": {
+            "post": {
+                "description": "Returns the options for navigator.credentials.create; /me/passkeys/confirm takes what it returns. Needs a browser session, and asks to confirm (/me/confirm).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Add a passkey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Confirm first",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/passkeys/confirm": {
+            "post": {
+                "description": "Signs out the person's other sessions. The first second factor someone adds comes with recovery codes, shown once; otherwise the list is empty.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Finish adding a passkey",
+                "parameters": [
+                    {
+                        "description": "Its name, and the browser's answer",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.newPasskeyRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.recoveryCodes"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/passkeys/options": {
+            "post": {
+                "description": "Returns the options for navigator.credentials.get. What it returns goes in passkey, instead of a password and code, to /me/confirm.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Start confirming with a passkey",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {}
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/passkeys/{id}/remove": {
+            "post": {
+                "description": "Signs out the person's other sessions, and sends an alert. Refused for the last second factor while one is required. Asks to confirm (/me/confirm).",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Remove a passkey",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Passkey id",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Confirm first",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/me/password": {
             "put": {
                 "description": "Signs out your other sessions",
@@ -3306,6 +4334,139 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/me/recovery-codes": {
+            "post": {
+                "description": "Ten new ones, shown once; the old ones stop working. Needs a browser session, and asks to confirm (/me/confirm). Signs out the person's other sessions.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Make new recovery codes",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.recoveryCodes"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Confirm first",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/totp": {
+            "post": {
+                "description": "Returns a new secret for an authenticator app. It counts once /me/totp/confirm gets a code from it; until then nothing changes. Needs a browser session, and asks to confirm (/me/confirm).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Set up authenticator codes",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.totpSetup"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Confirm first",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/totp/confirm": {
+            "post": {
+                "description": "Takes a code from the app that was just set up, and returns new recovery codes, shown once. Signs out the person's other sessions.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Turn on authenticator codes",
+                "parameters": [
+                    {
+                        "description": "Code",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.codeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.recoveryCodes"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/totp/off": {
+            "post": {
+                "description": "Without a passkey, the password is enough again: refused while a second factor is required. Needs a browser session, and asks to confirm (/me/confirm); signs out the person's other sessions, and sends an alert.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Turn off authenticator codes",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Confirm first",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
                     }
                 }
             }
@@ -4853,6 +6014,53 @@ const docTemplate = `{
                 }
             }
         },
+        "/routes/{id}/rate-limits": {
+            "put": {
+                "description": "Replaces the route's rate limits, keeping everything else; []\nremoves them. Each is path (a prefix; none is every path),\nmethods, requests, per (1s to 24h) and mode (off, detect or\nblock), counted per visitor. preset: \"sign-in\" fills in what's\nleft out: POST /login, 10 a minute, block. Works on\nDocktrine's own routes too; not on routes from deploys\n(docktrine.yaml's http.rate_limits sets theirs), nor tcp and\nudp routes. With dry_run, nothing changes: the reply is the\nplan.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Change a route's rate limits",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    },
+                    {
+                        "description": "The route's rate limits",
+                        "name": "limits",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RouteRateLimits"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.RoutePlan"
+                        }
+                    }
+                }
+            }
+        },
         "/routes/{id}/traffic": {
             "get": {
                 "description": "Requests, errors and latency per step (5 minutes up to a\nday, an hour up to a week, else 4 hours), kept for 30 days;\nconnections for tcp and udp routes.",
@@ -5239,6 +6447,69 @@ const docTemplate = `{
                 }
             }
         },
+        "/users/settings": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Whether everyone needs a second factor",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.signInSettings"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    }
+                }
+            },
+            "patch": {
+                "description": "Who has none sets one up at their next sign-in; sessions they have go on, and API keys aren't affected. Not requiring it any more sends an alert. Needs a browser session: an API key can't change how people sign in.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "users"
+                ],
+                "summary": "Change whether everyone needs a second factor",
+                "parameters": [
+                    {
+                        "description": "The setting",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.signInSettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.signInSettings"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/users/{id}": {
             "get": {
                 "produces": [
@@ -5388,7 +6659,7 @@ const docTemplate = `{
         },
         "/users/{id}/reset": {
             "post": {
-                "description": "Signs them out and returns a new invite token for choosing a password",
+                "description": "Signs them out and returns a new invite token for choosing a password. Their second factor stays: docktrine-api reset-2fa on the server removes it.",
                 "produces": [
                     "application/json"
                 ],
@@ -5595,6 +6866,7 @@ const docTemplate = `{
                 "audit.view",
                 "import.run",
                 "dashboard.view",
+                "alerts.manage",
                 "docktrine.update",
                 "routes.view",
                 "routes.manage",
@@ -5624,6 +6896,7 @@ const docTemplate = `{
                 "AuditView",
                 "ImportRun",
                 "DashboardView",
+                "AlertsManage",
                 "DocktrineUpdate",
                 "RoutesView",
                 "RoutesManage",
@@ -5810,6 +7083,10 @@ const docTemplate = `{
         "database.Alert": {
             "type": "object",
             "properties": {
+                "event": {
+                    "description": "Something that happened once, such as a new admin: never open, and\nlisted with the resolved alerts",
+                    "type": "boolean"
+                },
                 "first_seen": {
                     "type": "string"
                 },
@@ -6297,7 +7574,18 @@ const docTemplate = `{
         "database.NewAPIKey": {
             "type": "object",
             "properties": {
+                "allowed_addresses": {
+                    "description": "Addresses and networks (CIDR) it works from; empty: any",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "description": "nil: it doesn't expire",
                     "type": "string"
                 },
                 "id": {
@@ -6318,8 +7606,12 @@ const docTemplate = `{
                 "prefix": {
                     "type": "string"
                 },
+                "unattended": {
+                    "description": "Sensitive actions don't wait for the owner's approval: for CI. Always\nso for a key without an owner, who'd have to give it",
+                    "type": "boolean"
+                },
                 "user_id": {
-                    "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users, or with create-key) act as admin",
+                    "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users) act as admin",
                     "type": "integer"
                 }
             }
@@ -6686,6 +7978,10 @@ const docTemplate = `{
                 },
                 "last_seen_at": {
                     "type": "string"
+                },
+                "second_factor": {
+                    "description": "Has authenticator codes or a passkey: the password alone isn't enough",
+                    "type": "boolean"
                 },
                 "suspend_reason": {
                     "type": "string"
@@ -7754,6 +9050,18 @@ const docTemplate = `{
                 }
             }
         },
+        "gateway.Lifted": {
+            "type": "object",
+            "properties": {
+                "lifted": {
+                    "type": "integer"
+                },
+                "pending": {
+                    "description": "The gateway didn't take it yet and still refuses them; it gets it\nwithin seconds of answering",
+                    "type": "boolean"
+                }
+            }
+        },
         "gateway.LocalPatchPlan": {
             "type": "object",
             "properties": {
@@ -8083,6 +9391,230 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.AlertChannelBody": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "kinds": {
+                    "description": "Empty: all of them",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "min_severity": {
+                    "description": "info, warning or critical",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "secrets": {
+                    "description": "Never returned. A webhook has url, token (ntfy's access token) and\nsigning_key (json; made here when left out); an email channel has\npassword. An empty value removes one, and an empty signing_key makes\na new one",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "settings": {
+                    "description": "A webhook has format: json (the default, signed), discord, slack or\nntfy; it can't change. An email channel has host, port, security\n(starttls, the default; tls; none), from, to (addresses separated by\ncommas) and username. An empty value removes one",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "type": {
+                    "description": "Add only: webhook or email",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.AlertChannelList": {
+            "type": "object",
+            "properties": {
+                "channels": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.AlertChannelView"
+                    }
+                },
+                "kinds": {
+                    "description": "The kinds a channel can choose from",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.AlertKind"
+                    }
+                }
+            }
+        },
+        "handlers.AlertChannelSaved": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "failing": {
+                    "description": "Messages don't get through",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kinds": {
+                    "description": "Alert kinds it wants; empty is all",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "last_delivery": {
+                    "$ref": "#/definitions/handlers.AlertDeliveryView"
+                },
+                "min_severity": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "new_secrets": {
+                    "description": "Secrets Docktrine made, shown this once",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "secrets_set": {
+                    "description": "The names of its secrets",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "settings": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.AlertChannelView": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "failing": {
+                    "description": "Messages don't get through",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kinds": {
+                    "description": "Alert kinds it wants; empty is all",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "last_delivery": {
+                    "$ref": "#/definitions/handlers.AlertDeliveryView"
+                },
+                "min_severity": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "secrets_set": {
+                    "description": "The names of its secrets",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "settings": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.AlertDeliveryView": {
+            "type": "object",
+            "properties": {
+                "attempts": {
+                    "type": "integer"
+                },
+                "channel_id": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "failures": {
+                    "type": "integer"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "message_id": {
+                    "type": "string"
+                },
+                "next_attempt": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "description": "What it was about",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.AlertKind": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.Attention": {
             "type": "object",
             "properties": {
@@ -8103,6 +9635,72 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.BanList": {
+            "type": "object",
+            "properties": {
+                "bans": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.BanView"
+                    }
+                },
+                "settings": {
+                    "$ref": "#/definitions/lb.BanSettings"
+                },
+                "total": {
+                    "description": "How many there are, more than limit's too",
+                    "type": "integer"
+                },
+                "unused": {
+                    "description": "Why nobody is banned although bans are on",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.BanView": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "An IPv4 address, or an IPv6 /64",
+                    "type": "string"
+                },
+                "count": {
+                    "description": "How many it had in a row, this one included; 0 for a manual one",
+                    "type": "integer"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "manual": {
+                    "description": "Someone made it, and who",
+                    "type": "boolean"
+                },
+                "pending": {
+                    "description": "The gateway doesn't have it yet; it gets it once it answers",
+                    "type": "boolean"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "description": "What refused visitors are shown, and the ban's event has",
+                    "type": "string"
+                },
+                "route_id": {
+                    "description": "The route whose refusal made it, and its name when it still exists",
+                    "type": "integer"
+                },
+                "route_name": {
+                    "type": "string"
+                },
+                "since": {
+                    "type": "string"
+                },
+                "until": {
                     "type": "string"
                 }
             }
@@ -8688,6 +10286,52 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.HeartbeatBody": {
+            "type": "object",
+            "properties": {
+                "every_minutes": {
+                    "description": "1 to 1440; 5 at first",
+                    "type": "integer"
+                },
+                "url": {
+                    "description": "What to GET. Never returned",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.HeartbeatView": {
+            "type": "object",
+            "properties": {
+                "every_minutes": {
+                    "type": "integer"
+                },
+                "failing": {
+                    "description": "Pings don't get through: three or more in a row",
+                    "type": "boolean"
+                },
+                "failures": {
+                    "type": "integer"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "last_attempt": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "last_success": {
+                    "type": "string"
+                },
+                "next_ping": {
+                    "type": "string"
+                },
+                "on": {
+                    "type": "boolean"
+                }
+            }
+        },
         "handlers.HoldView": {
             "type": "object",
             "properties": {
@@ -9103,6 +10747,17 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                }
+            }
+        },
+        "handlers.RouteRateLimits": {
+            "type": "object",
+            "properties": {
+                "rate_limits": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.RateLimit"
                     }
                 }
             }
@@ -9583,7 +11238,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "rule_id": {
-                    "description": "0 for a body over the limit",
+                    "description": "0 for a body over the limit, 429 for a rate limit",
                     "type": "integer"
                 },
                 "severity": {
@@ -9657,22 +11312,83 @@ const docTemplate = `{
                 }
             }
         },
-        "handlers.apiKeyNameRequest": {
+        "handlers.apiKeyChange": {
             "type": "object",
             "properties": {
+                "allowed_addresses": {
+                    "description": "Replaces the list; empty: any address",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "expires_in_days": {
+                    "description": "Renews the key: how many days it lasts from now; 0: it doesn't expire",
+                    "type": "integer"
+                },
                 "name": {
                     "type": "string"
+                },
+                "owner": {
+                    "description": "The username of the key's owner, for a key without one: from then on\nit can do what they can, instead of everything. Needs keys.manage",
+                    "type": "string"
+                },
+                "unattended": {
+                    "description": "Whether sensitive actions skip the owner's approval",
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.apiKeyRequest": {
+            "type": "object",
+            "properties": {
+                "allowed_addresses": {
+                    "description": "The IP addresses and networks (203.0.113.0/24) it works from; empty\nor left out: any",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "expires_in_days": {
+                    "description": "How many days it lasts from now; 0: it doesn't expire. Left out: the\ndefault for a new key (GET /keys/settings)",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "unattended": {
+                    "description": "Sensitive actions don't wait for the owner's approval: for CI",
+                    "type": "boolean"
                 }
             }
         },
         "handlers.apiKeyResponse": {
             "type": "object",
             "properties": {
+                "allowed_addresses": {
+                    "description": "Addresses and networks (CIDR) it works from; empty: any",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "created_at": {
                     "type": "string"
                 },
                 "current": {
                     "description": "Current marks the key that made this request",
+                    "type": "boolean"
+                },
+                "expired": {
+                    "description": "Refused since expires_at",
+                    "type": "boolean"
+                },
+                "expires_at": {
+                    "description": "nil: it doesn't expire",
+                    "type": "string"
+                },
+                "expires_soon": {
+                    "description": "Expires within 7 days, or has: time to renew it",
                     "type": "boolean"
                 },
                 "id": {
@@ -9690,9 +11406,113 @@ const docTemplate = `{
                 "prefix": {
                     "type": "string"
                 },
+                "unattended": {
+                    "description": "Sensitive actions don't wait for the owner's approval: for CI. Always\nso for a key without an owner, who'd have to give it",
+                    "type": "boolean"
+                },
                 "user_id": {
-                    "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users, or with create-key) act as admin",
+                    "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users) act as admin",
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.apiKeySettings": {
+            "type": "object",
+            "properties": {
+                "expiry_days": {
+                    "description": "How many days new keys last unless they say; 0: they don't expire",
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.approvalStatus": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "waiting, approved, denied, used or expired",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.approvalView": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "object"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "key": {
+                    "description": "The name of the key that asks, and from which address it did",
+                    "type": "string"
+                },
+                "method": {
+                    "description": "The request itself. The body is gone once it was used or denied",
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "waiting, approved, denied, used or expired",
+                    "type": "string"
+                },
+                "title": {
+                    "description": "What it does, in words, and why that's sensitive",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.codeRequest": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "From the authenticator app, or a recovery code",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.confirmRequest": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Needed when there's a second factor: from the authenticator app, or a\nrecovery code",
+                    "type": "string"
+                },
+                "passkey": {
+                    "description": "Instead of both: what a passkey answered to /me/passkeys/options",
+                    "type": "object"
+                },
+                "password": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.confirmation": {
+            "type": "object",
+            "properties": {
+                "confirmed_until": {
+                    "description": "Until when sensitive actions don't ask again",
+                    "type": "string"
                 }
             }
         },
@@ -9761,6 +11581,10 @@ const docTemplate = `{
                 },
                 "last_seen_at": {
                     "type": "string"
+                },
+                "second_factor": {
+                    "description": "Has authenticator codes or a passkey: the password alone isn't enough",
+                    "type": "boolean"
                 },
                 "summary": {
                     "description": "The broadest built-in role held everywhere, \"custom\" or \"none\"",
@@ -9893,6 +11717,49 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.newPasskeyRequest": {
+            "type": "object",
+            "properties": {
+                "credential": {
+                    "description": "What navigator.credentials.create returned, as JSON",
+                    "type": "object"
+                },
+                "name": {
+                    "description": "What to call it, like \"Laptop\"",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.passkeyLoginRequest": {
+            "type": "object",
+            "properties": {
+                "credential": {
+                    "description": "What navigator.credentials.get returned, as JSON",
+                    "type": "object"
+                }
+            }
+        },
+        "handlers.passkeyOptionsRequest": {
+            "type": "object",
+            "properties": {
+                "pending": {
+                    "description": "After the password: only passkeys of who is signing in",
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.recoveryCodes": {
+            "type": "object",
+            "properties": {
+                "recovery_codes": {
+                    "description": "Shown once: only their hashes are kept",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handlers.roleRequest": {
             "type": "object",
             "properties": {
@@ -9910,11 +11777,45 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.secondStep": {
+            "type": "object",
+            "properties": {
+                "codes": {
+                    "description": "Which of theirs work here; recovery codes always do",
+                    "type": "boolean"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "passkey_hosts": {
+                    "description": "Where else they have passkeys, when none work at this hostname",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "passkeys": {
+                    "type": "boolean"
+                },
+                "second_factor": {
+                    "description": "They have one: /auth/code or /auth/passkey finishes. If not they need\none here, and /auth/enrol sets it up",
+                    "type": "boolean"
+                }
+            }
+        },
         "handlers.setMemberRequest": {
             "type": "object",
             "properties": {
                 "intermittent": {
                     "description": "A machine that sleeps or shuts down: asleep instead of stale or\ndown while it's away, and no alerts",
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.signInSettings": {
+            "type": "object",
+            "properties": {
+                "second_factor_required": {
                     "type": "boolean"
                 }
             }
@@ -9955,6 +11856,22 @@ const docTemplate = `{
                     }
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.totpSetup": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string"
+                },
+                "secret": {
+                    "description": "To type into an app that can't scan",
+                    "type": "string"
+                },
+                "uri": {
+                    "description": "What the QR code holds",
                     "type": "string"
                 }
             }
@@ -10025,6 +11942,10 @@ const docTemplate = `{
                 },
                 "last_seen_at": {
                     "type": "string"
+                },
+                "second_factor": {
+                    "description": "Has authenticator codes or a passkey: the password alone isn't enough",
+                    "type": "boolean"
                 },
                 "summary": {
                     "description": "The broadest built-in role held everywhere, \"custom\" or \"none\"",
@@ -10677,6 +12598,41 @@ const docTemplate = `{
                 }
             }
         },
+        "lb.BanSettings": {
+            "type": "object",
+            "properties": {
+                "allow": {
+                    "description": "Addresses and CIDRs that are never refused. Private addresses, the\nWireGuard network's and trusted proxies never are either",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "first": {
+                    "type": "string",
+                    "example": "10m0s"
+                },
+                "hits": {
+                    "type": "integer",
+                    "example": 20
+                },
+                "longest": {
+                    "type": "string",
+                    "example": "24h0m0s"
+                },
+                "own_hostnames": {
+                    "description": "Docktrine's own hostnames too (its UI and registry). Off, so a wrong\nban doesn't lock an admin out",
+                    "type": "boolean"
+                },
+                "window": {
+                    "type": "string",
+                    "example": "10m0s"
+                }
+            }
+        },
         "lb.BasicAuthUser": {
             "type": "object",
             "properties": {
@@ -10952,13 +12908,12 @@ const docTemplate = `{
                     "description": "Sends the visitor's address to the backends: off (or empty), v1\n(tcp only) or v2",
                     "type": "string"
                 },
-                "rate_limit": {
-                    "description": "Not in the docktrine-lb image yet (it needs a Caddy plugin), so a\nroute with one is refused",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/lb.RateLimit"
-                        }
-                    ]
+                "rate_limits": {
+                    "description": "Most requests per visitor, by path (ratelimit.go). Every one that\nmatches a request counts it",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.RateLimit"
+                    }
                 },
                 "redirect": {
                     "description": "Answer with a redirect instead of proxying; the route then has no\nbackends",
@@ -11043,9 +12998,37 @@ const docTemplate = `{
         "lb.RateLimit": {
             "type": "object",
             "properties": {
+                "methods": {
+                    "description": "Upper case. None is every method",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "mode": {
+                    "description": "off, detect (logged, never refused) or block",
+                    "type": "string",
+                    "enum": [
+                        "off",
+                        "detect",
+                        "block"
+                    ]
+                },
+                "path": {
+                    "description": "A prefix, as in Match: \"/api\" is /api and /api/..., not /apix.\nEmpty is every path",
+                    "type": "string"
+                },
                 "per": {
+                    "description": "1s to 24h",
                     "type": "string",
                     "example": "1m"
+                },
+                "preset": {
+                    "description": "sign-in fills in what's left out: POST /login, 10 a minute, block.\nNot stored: a saved limit has the values",
+                    "type": "string",
+                    "enum": [
+                        "sign-in"
+                    ]
                 },
                 "requests": {
                     "type": "integer"
@@ -11211,6 +13194,14 @@ const docTemplate = `{
                     "description": "Gateway ports apps may take for tcp and udp routes, as ports and\nranges (\"5432,6379,27000-27100\"); only admins set it. Empty: none.",
                     "type": "string"
                 },
+                "bans": {
+                    "description": "Temporary bans of visitors who keep being refused; off by default",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.BanSettings"
+                        }
+                    ]
+                },
                 "default_certificate_id": {
                     "type": "integer"
                 },
@@ -11268,6 +13259,13 @@ const docTemplate = `{
                 },
                 "router": {
                     "type": "string"
+                },
+                "trusted_proxies": {
+                    "description": "Proxies in front of the gateway (a CDN), as addresses and CIDRs:\nonly their X-Forwarded-For says who the visitor is, for rate limits,\naddress rules, the firewall's events and the backends. Empty: the\nvisitor is always the connection's address",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "unknown_host": {
                     "type": "string"
@@ -11349,7 +13347,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "rule_id": {
-                    "description": "0 for a body over the limit",
+                    "description": "0 for a body over the limit, RuleRateLimit for a rate limit, RuleBan\nfor a visitor that just got banned",
                     "type": "integer"
                 },
                 "seq": {
@@ -11652,6 +13650,13 @@ const docTemplate = `{
                     "description": "Private hostnames: answered only to the devices on the WireGuard\nnetwork whose owner may connect to the environment; to everyone\nelse they look unknown",
                     "type": "boolean"
                 },
+                "rate_limits": {
+                    "description": "Most requests per visitor, by path (docs/firewall.md, \"Rate limits\")",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/manifest.RateLimit"
+                    }
+                },
                 "retries": {
                     "$ref": "#/definitions/manifest.Retries"
                 },
@@ -11724,6 +13729,37 @@ const docTemplate = `{
                 },
                 "target": {
                     "description": "The container's port; port when empty",
+                    "type": "integer"
+                }
+            }
+        },
+        "manifest.RateLimit": {
+            "type": "object",
+            "properties": {
+                "methods": {
+                    "description": "Every method when empty",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "mode": {
+                    "description": "off, detect or block",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "A path prefix; every path when empty",
+                    "type": "string"
+                },
+                "per": {
+                    "description": "1s to 24h",
+                    "type": "string"
+                },
+                "preset": {
+                    "description": "sign-in: POST /login, 10 a minute, block, for what's left out",
+                    "type": "string"
+                },
+                "requests": {
                     "type": "integer"
                 }
             }

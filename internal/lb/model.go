@@ -143,9 +143,9 @@ type Options struct {
 	// first.
 	AllowIPs []string `json:"allow_ips,omitempty"`
 	DenyIPs  []string `json:"deny_ips,omitempty"`
-	// Not in the docktrine-lb image yet (it needs a Caddy plugin), so a
-	// route with one is refused
-	RateLimit *RateLimit `json:"rate_limit,omitempty"`
+	// Most requests per visitor, by path (ratelimit.go). Every one that
+	// matches a request counts it
+	RateLimits []RateLimit `json:"rate_limits,omitempty"`
 
 	// The rest are for tcp and udp routes only.
 
@@ -231,12 +231,6 @@ type BasicAuthUser struct {
 	// Only on the way in: the API hashes it into PasswordHash on save, and
 	// it's never stored or returned
 	Password string `json:"password,omitempty"`
-}
-
-// RateLimit caps requests per visitor address.
-type RateLimit struct {
-	Requests int      `json:"requests"`
-	Per      Duration `json:"per" swaggertype:"string" example:"1m"`
 }
 
 // Duration is a time.Duration that reads and writes as "60s" in JSON.
@@ -352,6 +346,15 @@ type Settings struct {
 	// How long the firewall's events are kept in Docktrine's database
 	FirewallEvents EventRetention `json:"firewall_events"`
 
+	// Proxies in front of the gateway (a CDN), as addresses and CIDRs:
+	// only their X-Forwarded-For says who the visitor is, for rate limits,
+	// address rules, the firewall's events and the backends. Empty: the
+	// visitor is always the connection's address
+	TrustedProxies []string `json:"trusted_proxies"`
+
+	// Temporary bans of visitors who keep being refused; off by default
+	Bans BanSettings `json:"bans"`
+
 	// Not stored: an ACME directory to use instead of ACMECA's, and a PEM
 	// file of roots to trust for it, as the docktrine-lb container sees it.
 	// For tests against Pebble (DOCKTRINE_LB_ACME_DIRECTORY and
@@ -377,6 +380,12 @@ type Settings struct {
 	// Not stored: the gateway's image has the firewall (docktrine_waf).
 	// Without it, routes render with the firewall off
 	WAF bool `json:"-"`
+	// Not stored: the gateway's image has rate limits (docktrine_limit).
+	// Without them, routes render without theirs
+	RateLimits bool `json:"-"`
+	// Not stored: the gateway's image has bans (docktrine_ban). Without
+	// them, nobody is banned
+	CanBan bool `json:"-"`
 	// Not stored: the virtual patch set to push, newer than the image's,
 	// when its image takes one (docktrine_patches); nil keeps the image's.
 	// Rendered only when a route has the firewall on.
@@ -410,6 +419,8 @@ func DefaultSettings() Settings {
 		NoSNIDefault:   NoSNIReject,
 		Firewall:       Firewall{Mode: FirewallDetect},
 		FirewallEvents: EventRetention{}.WithDefaults(),
+		TrustedProxies: []string{},
+		Bans:           BanSettings{}.WithDefaults(),
 	}
 }
 

@@ -111,7 +111,37 @@ func handleError(resp *http.Response) error {
 	return nil
 }
 
+// makeRequest sends a request with the key. A sensitive one waits here until
+// the key's owner approves it in the browser.
 func makeRequest(method, url string, body io.Reader) (*http.Response, error) {
+	var data []byte
+	if body != nil {
+		var err error
+		if data, err = io.ReadAll(body); err != nil {
+			return nil, err
+		}
+	}
+	resp, err := sendRequest(method, url, data)
+	if err != nil {
+		return nil, err
+	}
+	approved, err := waitForApproval(resp)
+	if err != nil {
+		resp.Body.Close()
+		return nil, err
+	}
+	if !approved {
+		return resp, nil
+	}
+	resp.Body.Close()
+	return sendRequest(method, url, data)
+}
+
+func sendRequest(method, url string, data []byte) (*http.Response, error) {
+	var body io.Reader
+	if data != nil {
+		body = bytes.NewReader(data)
+	}
 	req, err := http.NewRequest(method, url, body)
 	if err != nil {
 		return nil, err

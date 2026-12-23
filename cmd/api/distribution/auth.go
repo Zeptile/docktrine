@@ -2,6 +2,7 @@ package distribution
 
 import (
 	"encoding/base64"
+	"errors"
 	"fmt"
 	"net"
 	"net/url"
@@ -93,41 +94,51 @@ func (e errLogin) Error() string { return string(e) }
 // what it's given on disk, and a key can be revoked on its own.
 func (s *Server) login(c *fiber.Ctx, user, password string) (*identity, error) {
 	if registry.IsToken(password) {
-		claims, err := s.signer.Verify(password)
-		if err != nil {
-			return nil, errLogin(err.Error())
-		}
-		return &identity{claims: claims}, nil
+		return s.verify(c, password)
 	}
 	if !strings.HasPrefix(password, "dkt_") {
 		return nil, errLogin("log in with a Docktrine API key as the password; create one under Account or with `docktrine keys create`")
 	}
-	key, err := s.db.AuthenticateAPIKey(password)
+	p, err := middleware.CheckKey(s.db, c, password)
 	if err != nil {
-		return nil, err
+		return nil, s.refused(c, err, user)
 	}
-	if key == nil {
-		s.audit(c, nil, "auth.key_invalid", "", 401, map[string]any{"username": user})
-		return nil, errLogin("that API key doesn't exist or was revoked")
+	return &identity{user: p.User, key: p.Key, access: p.Access}, nil
+}
+
+// refused records why a key was refused, and returns it for the person
+// logging in; other errors come back as they are.
+func (s *Server) refused(c *fiber.Ctx, err error, user string) error {
+	var refused *middleware.KeyRefused
+	if !errors.As(err, &refused) {
+		return err
 	}
-	id := &identity{key: key, access: access.Everything()}
-	if key.UserID != nil {
-		if id.user, err = s.db.GetUser(*key.UserID); err != nil || id.user == nil {
-			return nil, errLogin("that API key doesn't exist or was revoked")
+	if refused.Principal == nil {
+		var detail map[string]any
+		if user != "" {
+			detail = map[string]any{"username": user}
 		}
-		if id.user.SuspendedAt != nil {
-			s.audit(c, id, "auth.suspended_refused", "user:"+id.user.Username, 401, nil)
-			return nil, errLogin("this API key's owner is suspended")
-		}
-		if id.access, err = s.db.UserAccess(id.user.ID); err != nil {
-			return nil, err
-		}
-		s.db.TouchUser(id.user.ID)
+		s.audit(c, nil, refused.Action, refused.Target, 401, detail)
+		return errLogin("that API key doesn't exist or was revoked")
 	}
-	if err := s.db.TouchAPIKey(key.ID); err != nil {
-		logger.Warn("Failed to record API key use: " + err.Error())
+	id := &identity{user: refused.Principal.User, key: refused.Principal.Key}
+	s.audit(c, id, refused.Action, refused.Target, 401, nil)
+	return errLogin(refused.Message)
+}
+
+// verify reads one of Docktrine's tokens. One issued to an API key only
+// works while the key does, and from where it does.
+func (s *Server) verify(c *fiber.Ctx, token string) (*identity, error) {
+	claims, err := s.signer.Verify(token)
+	if err != nil {
+		return nil, errLogin(err.Error())
 	}
-	return id, nil
+	if claims.KeyID != 0 {
+		if _, err := middleware.CheckKeyID(s.db, c, claims.KeyID); err != nil {
+			return nil, s.refused(c, err, "")
+		}
+	}
+	return &identity{claims: claims}, nil
 }
 
 // authenticate finds who a /v2 request comes from; nil without
@@ -135,11 +146,11 @@ func (s *Server) login(c *fiber.Ctx, user, password string) (*identity, error) {
 func (s *Server) authenticate(c *fiber.Ctx) (*identity, error) {
 	header := c.Get(fiber.HeaderAuthorization)
 	if scheme, token, ok := strings.Cut(header, " "); ok && strings.EqualFold(scheme, "bearer") {
-		claims, err := s.signer.Verify(strings.TrimSpace(token))
-		if err != nil {
-			return nil, s.challenge(c, "", "", "invalid_token", err.Error())
+		id, err := s.verify(c, strings.TrimSpace(token))
+		if msg, refused := err.(errLogin); refused {
+			return nil, s.challenge(c, "", "", "invalid_token", string(msg))
 		}
-		return &identity{claims: claims}, nil
+		return id, err
 	}
 	if user, password, ok := basicCredentials(c); ok {
 		id, err := s.login(c, user, password)
@@ -261,7 +272,7 @@ func (s *Server) Token(c *fiber.Ctx) error {
 			claims.UserID, claims.Username = id.user.ID, id.user.Username
 		}
 		if id.key != nil {
-			claims.KeyName = id.key.Name
+			claims.KeyID, claims.KeyName = id.key.ID, id.key.Name
 		}
 	}
 

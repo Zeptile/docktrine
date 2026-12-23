@@ -116,18 +116,22 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 }
 
 // ListAlerts godoc
-// @Summary Open alerts, and recently resolved ones with resolved=true
+// @Summary Open alerts, and with resolved=true recently resolved ones and events
 // @Description The load balancer's alerts (certificates, the instance,
 // @Description pending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard
 // @Description network's (network-member, network-hub, network-dns) network.view; network-device
 // @Description (a device that expires within 7 days or has) its owner and network.manage. Replicas'
 // @Description (replica-down, replicas-short, replica-replace-failed)
 // @Description and image-cve (an image with a critical or exploited CVE that has a fix) are shown
-// @Description to whoever sees the environment. Any other kind is only shown
-// @Description to admins.
+// @Description to whoever sees the environment, and so is backup-failed; node-unreachable needs
+// @Description servers.view on the node, and key-expiry (an API key that expires within 7 days or has)
+// @Description its owner or keys.manage; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel
+// @Description alerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key
+// @Description or second-factor-removed,
+// @Description is only shown to admins. An event happened once and is never open.
 // @Tags alerts
 // @Produce json
-// @Param resolved query bool false "Include resolved alerts"
+// @Param resolved query bool false "Include resolved alerts and events"
 // @Success 200 {array} database.Alert
 // @Router /alerts [get]
 func (h *Handler) ListAlerts(c *fiber.Ctx) error {
@@ -139,6 +143,14 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 	lbAlerts, networkAlerts := p.CanGlobally(access.RoutesView), p.CanGlobally(access.NetworkView)
 	admin := p != nil && p.Access.Admin()
 	out := []database.Alert{}
+	// Whose keys are about to expire is theirs to know, and whoever
+	// manages everyone's
+	ownKeys := map[string]bool{}
+	if keys, err := h.db.ListAPIKeys(ownKeysOnly(c)); err == nil {
+		for _, k := range keys {
+			ownKeys[k.Name] = true
+		}
+	}
 	servers := map[string]string{}
 	if envs, err := h.db.ListEnvironments(); err == nil {
 		for _, e := range envs {
@@ -147,7 +159,7 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 	}
 	for _, a := range alerts {
 		app, env, ok := deploy.AlertEnvironment(a.Kind, a.Subject)
-		if a.Kind == deploy.AlertImageCVE {
+		if a.Kind == deploy.AlertImageCVE || a.Kind == database.AlertBackupFailed {
 			app, env, ok = strings.Cut(a.Subject, "/")
 		}
 		if ok {
@@ -162,6 +174,12 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 		case a.Kind == hub.AlertDevice:
 			// The device's owner, and whoever manages everyone's
 			allowed = p.CanGlobally(access.NetworkManage) || p != nil && p.User != nil && p.User.Username == hub.DeviceAlertOwner(a.Subject)
+		case a.Kind == database.AlertKeyExpiry:
+			allowed = ownKeys[a.Subject] || p.CanGlobally(access.KeysManage)
+		case a.Kind == database.AlertKeyNoOwner:
+			allowed = p.CanGlobally(access.KeysManage)
+		case a.Kind == database.AlertNodeUnreachable:
+			allowed = p.Can(access.ServersView, access.Resource{Server: a.Subject})
 		case isLBAlert(a.Kind):
 			allowed = lbAlerts
 		case isNetworkAlert(a.Kind):

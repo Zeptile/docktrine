@@ -5,17 +5,35 @@ const verbs: Record<string, string> = {
   "auth.login": "signed in",
   "auth.login_failed": "failed to sign in",
   "auth.login_blocked": "was blocked from signing in (too many attempts)",
+  "auth.code_asked": "was asked for a code",
+  "auth.confirm": "confirmed it's them",
+  "auth.confirm_asked": "was asked to confirm it's them",
+  "auth.approval_asked": "asked for approval with an API key",
+  "auth.confirm_failed": "failed to confirm it's them",
+  "auth.enrol_asked": "was asked to set up a second factor",
+  "auth.enrol": "failed to set up a second factor to sign in",
   "auth.logout": "signed out",
   "auth.invite_accept": "accepted their invite",
   "auth.key_invalid": "used an invalid API key",
+  "auth.key_expired": "was refused: expired API key",
+  "auth.key_address": "was refused: API key used from another address",
   "auth.suspended_refused": "was refused: suspended",
   "account.update": "changed their name",
   "account.password_change": "changed their password",
+  "account.totp_start": "started setting up authenticator codes",
+  "account.totp_on": "turned on authenticator codes",
+  "account.totp_off": "turned off authenticator codes",
+  "account.passkey_start": "started adding a passkey",
+  "account.passkey_add": "added a passkey",
+  "account.passkey_remove": "removed a passkey",
+  "account.recovery_codes": "made new recovery codes",
   "user.invite": "invited",
   "user.admin_invite": "made an admin invite for",
   "user.update": "renamed",
+  "user.settings": "changed how everyone signs in",
   "user.delete": "removed",
   "user.reset_password": "reset the password of",
+  "user.reset_factors": "removed the second factor of",
   "user.suspend": "suspended",
   "user.reinstate": "reinstated",
   "grant.add": "granted access to",
@@ -30,7 +48,11 @@ const verbs: Record<string, string> = {
   "role.delete": "deleted",
   "key.create": "created an API key",
   "key.rename": "renamed",
+  "key.update": "changed the API key",
+  "key.settings": "changed how long new API keys last",
   "key.revoke": "revoked",
+  "approval.approve": "approved a request of",
+  "approval.deny": "denied a request of",
   "env.deploy": "deployed",
   "env.rollback": "rolled back",
   "env.update": "updated",
@@ -74,7 +96,10 @@ const verbs: Record<string, string> = {
   "route.firewall": "changed the firewall of",
   "route.firewall.exclude": "turned a firewall rule off on",
   "route.firewall.include": "turned a firewall rule back on for",
+  "route.rate_limits": "changed the rate limits of",
   "route.move": "moved the hostname",
+  "firewall.ban.add": "banned",
+  "firewall.ban.lift": "lifted the ban of",
   "firewall.candidate.skip": "skipped the patch candidate",
   "firewall.candidate.unskip": "put back the patch candidate",
   "firewall.patch.test": "tested the virtual patch",
@@ -107,6 +132,13 @@ const verbs: Record<string, string> = {
   "registry.gc": "freed unused space in the registry",
   "import.analyze": "looked at what to import from",
   "import.apply": "started an import,",
+  "alert.channel_add": "added the alert channel",
+  "alert.channel_update": "changed the alert channel",
+  "alert.channel_remove": "removed the alert channel",
+  "alert.channel_test": "sent a test message to the alert channel",
+  "alert.heartbeat_set": "set the heartbeat",
+  "alert.heartbeat_off": "turned the heartbeat off",
+  "alert.heartbeat_ping": "pinged the heartbeat",
   "system.update_request": "asked for a Docktrine update",
   "launch.inspect_stack": "inspected a compose stack",
   "launch.preflight": "ran launch checks",
@@ -128,6 +160,7 @@ export const categoryGroups = [
     items: [
       { id: "auth.", label: "Sign-ins" },
       { id: "account.", label: "Own account" },
+      { id: "approval.", label: "Approvals" },
       { id: "user.", label: "Users" },
       { id: "grant.", label: "Grants" },
       { id: "team.", label: "Teams" },
@@ -161,6 +194,7 @@ export const categoryGroups = [
   {
     label: "Docktrine",
     items: [
+      { id: "alert.", label: "Alert channels" },
       { id: "import.", label: "Imports" },
       { id: "system.", label: "Updates" },
       { id: "audit.", label: "Audit log" },
@@ -185,9 +219,9 @@ export function targetKind(target: string): string {
 // A dry run: checked, and nothing changed
 export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
-// Changes to who may do what, where visitors are sent, and the network
-// between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation"];
+// Changes to who may do what, where visitors and alerts are sent, and the
+// network between the nodes. Kinds listed whole, so a new action in one counts
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "account.passkey_remove", "user.reset_factors", "user.settings"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {
@@ -234,6 +268,12 @@ export function detailText(e: AuditEvent): string[] {
   if (isDryRun(e)) out.push("only checked, nothing changed");
   if (d.role && d.scope) out.push(`${d.role} ${d.scope === "*" ? "everywhere" : `on ${String(d.scope).replace(/^server:/, "node:")}`}`);
   if (Array.isArray(d.keys) && d.keys.length) out.push(`${e.action === "route.balancing" ? "settings" : "keys"}: ${d.keys.join(", ")}`);
+  if (e.action.startsWith("auth.login") && d.second_step) out.push(d.recovery_code ? "with a recovery code" : "with a code from the authenticator app");
+  if (typeof d.passkey === "string") out.push(e.action.startsWith("auth.") ? `with the passkey ${d.passkey}` : d.passkey);
+  if (typeof d.enrolled === "string") out.push(`set up ${d.enrolled === "passkey" ? "a passkey" : d.enrolled}`);
+  if (typeof d.second_factor_required === "boolean") out.push(d.second_factor_required ? "everyone needs a second factor" : "a second factor is optional");
+  if (typeof d.for === "string") out.push(`${e.action === "auth.confirm_asked" ? "first, for" : "for"}: ${verb(d.for)}`);
+  if (typeof d.approved_by === "string") out.push(`approved by ${d.approved_by}`);
   if (d.user) out.push(`member: ${d.user}`);
   // A live grant: its consumer, and what it had before and has now
   if (typeof d.consumer === "string") out.push(`consumer: ${d.consumer}`);
@@ -258,10 +298,26 @@ export function detailText(e: AuditEvent): string[] {
   if (e.action.startsWith("network.") && d.address) out.push(`address ${d.address}`);
   if (typeof d.intermittent === "boolean") out.push(d.intermittent ? "may be offline at times" : "expected to stay online");
   if (e.action === "network.rotate" && d.result && d.result !== "rotated") out.push(`result: ${d.result}`);
+  if (e.action.startsWith("key.")) {
+    if (typeof d.expires === "string") out.push(`expires: ${d.expires}`);
+    if (typeof d.allowed_addresses === "string") out.push(`works from: ${d.allowed_addresses}`);
+    if (typeof d.unattended === "boolean") out.push(d.unattended ? "unattended" : "asks for approval");
+    if (typeof d.expiry_days === "string") out.push(`days (0: no end) ${d.expiry_days}`);
+  }
   if (e.action === "network.settings" && typeof d.device_expiry_days === "string") out.push(`device expiry (days) ${d.device_expiry_days}`);
   if (e.action === "server.join_create" && d.name) out.push(`for ${d.name}`);
   if (typeof d.freed_bytes === "number") out.push(`freed ${formatMB(d.freed_bytes)}`);
   if (typeof d.duration_seconds === "number") out.push(`for ${formatSeconds(d.duration_seconds)}`);
+  if (e.action.startsWith("alert.channel_")) {
+    if (isFields(d.settings) && d.settings.host) out.push(d.settings.format ? `${d.settings.format} to ${d.settings.host}` : `email to ${d.settings.to} through ${d.settings.host}`);
+    if (d.enabled === false) out.push("turned off");
+    if (Array.isArray(d.secrets_changed)) out.push(`new ${d.secrets_changed.join(", ")}`);
+    if (d.result) out.push(`${d.result}`);
+  }
+  if (e.action.startsWith("alert.heartbeat_") && d.host) {
+    out.push(`${d.host} every ${d.every_minutes} min`);
+    if (Array.isArray(d.secrets_changed)) out.push("new url");
+  }
   if (d.missing_permission) out.push(`lacked ${d.missing_permission}`);
   if (d.error) out.push(String(d.error));
   return out;

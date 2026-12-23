@@ -23,14 +23,14 @@ CARDS = [
   ["OWASP rules on every route", "Patches for known CVEs", "Image scanning for CVEs", "Event log of what it blocked"]),
  ("net", "Private network", "Shipped", "Apps and people, by name",
   ["private: and uses: in the YAML", "Enforced on every node", "Dial in from your devices", "docktrine connect"]),
+ ("sec", "Security", "Shipped", "Accounts, alerts and limits",
+  ["Passkeys and one-time codes", "Approve what a key does", "Alerts by webhook and email", "Rate limits and bans"]),
  ("db", "Managed databases", "Next", "Like RDS, on your own nodes",
   ["Replicas across nodes", "Snapshots and restores", "Stable hostnames", "Config and tuning in the UI"]),
- ("blob", "Blob storage", "Planned", "S3-style storage on your nodes",
-  ["S3-compatible API", "Sharded across nodes", "Replication and self-repair", "Built to never lose data"]),
 ]
 # Later milestones only get an "and more" where the timeline trails off
 N = len(CARDS)
-DONE, NEXT = 3, 3  # cards before DONE have shipped; NEXT is the one in progress
+DONE, NEXT = 4, 4  # cards before DONE have shipped; NEXT is the one in progress
 X0, GAP = 40, 24
 LW = 178  # the "today" point at the start of the timeline, before the cards
 TODAY = ["Apps and stacks", "Zero-downtime deploys", "Backups and shells", "MCP for agents"]
@@ -108,6 +108,27 @@ def illo(kind, px, py, pw, ph, c):
         o.append(f'<circle cx="{sx}" cy="{cy+5}" r="3.4" fill="{c["on"]}"/>')
         o.append(flow(f"M{sx+20} {cy}H{px+pw-76}", c, "1.2s"))
         o.append(cyl(px+pw-48, cy-16, 22, 7, 34, c, c["tile"], 1.8))
+    elif kind == "sec":
+        # someone signs in past a passkey; whatever looks wrong rings a bell
+        kx = cx - 8
+        ux = px + 18
+        o.append(f'<rect x="{ux}" y="{cy-32}" width="56" height="64" rx="9" fill="{c["tile"]}" stroke="{c["tileline"]}" stroke-width="1.5"/>')
+        o.append(f'<circle cx="{ux+28}" cy="{cy-15}" r="7" fill="{c["gold"]}"/>')
+        o.append(f'<path d="M{ux+15} {cy+5}a13 10 0 0 1 26 0z" fill="{c["gold"]}"/>')
+        o.append(f'<rect x="{ux+9}" y="{cy+13}" width="38" height="10" rx="5" fill="{c["pill"]}"/>')
+        for k in range(4):
+            o.append(f'<circle cx="{ux+17+k*7.5}" cy="{cy+18}" r="1.9" fill="{c["deep"]}"/>')
+        o.append(flow(f"M{ux+60} {cy}H{kx-28}", c, "1.4s"))
+        o.append(f'<circle cx="{kx}" cy="{cy}" r="28" fill="{c["gold"]}" opacity=".16"><animate attributeName="r" values="22;30;22" dur="2.4s" repeatCount="indefinite"/></circle>')
+        o.append(f'<circle cx="{kx}" cy="{cy}" r="21" fill="{c["gold"]}"/>')
+        o.append(f'<circle cx="{kx-6}" cy="{cy}" r="5.5" fill="none" stroke="{c["on"]}" stroke-width="2.6"/>')
+        o.append(f'<path d="M{kx} {cy}h12v5M{kx+7} {cy}v4" fill="none" stroke="{c["on"]}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>')
+        bx = px + pw - 46
+        o.append(flow(f"M{kx+26} {cy}H{bx-28}", c, "1.4s"))
+        o.append(f'<rect x="{bx-24}" y="{cy-26}" width="50" height="52" rx="10" fill="{c["tile"]}" stroke="{c["tileline"]}" stroke-width="1.5"/>')
+        o.append(f'<path d="M{bx-12} {cy+8}c4-4 3-9 3-13a10 10 0 0 1 20 0c0 4-1 9 3 13z" fill="{c["gold"]}"/>')
+        o.append(f'<path d="M{bx-3} {cy+13}a4.5 4.5 0 0 0 8 0" fill="none" stroke="{c["gold"]}" stroke-width="2.4" stroke-linecap="round"/>')
+        o.append(f'<circle cx="{bx+22}" cy="{cy-24}" r="7" fill="{c["deep"]}"><animate attributeName="opacity" values="1;.35;1" dur="2s" repeatCount="indefinite"/></circle>')
     elif kind == "db":
         o.append(flow(f"M{cx-30} {cy-4}C{cx+2} {cy-4} {cx+10} {cy-26} {cx+38} {cy-26}", c, "1.8s"))
         o.append(flow(f"M{cx-30} {cy+8}C{cx+2} {cy+8} {cx+10} {cy+28} {cx+38} {cy+28}", c, "1.8s"))
@@ -200,7 +221,7 @@ def svg(theme):
     c = T[theme]
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif">',
      '<title id="t">Docktrine roadmap</title>',
-     '<desc id="d">Shipped today: apps and Compose stacks, nodes over SSH, zero-downtime deploys, backups, shells and MCP. Milestone 1, shipped: a built-in TCP, UDP and HTTP load balancer that replaces Nginx Proxy Manager. Milestone 2, shipped: a web application firewall in the load balancer, with OWASP rules, patches for known CVEs, image scanning and an event log. Milestone 3, shipped: private services, where apps declare what they offer and use and reach each other by name, and people dial in from their own devices. Milestone 4, next: managed databases with replicas, snapshots and stable hostnames. Milestone 5: blob storage with an S3-compatible API, sharded and replicated across nodes. And more after that: static hosting with a CDN, and a compute queue.</desc>',
+     '<desc id="d">Shipped today: apps and Compose stacks, nodes over SSH, zero-downtime deploys, backups, shells and MCP. Milestone 1, shipped: a built-in TCP, UDP and HTTP load balancer that replaces Nginx Proxy Manager. Milestone 2, shipped: a web application firewall in the load balancer, with OWASP rules, patches for known CVEs, image scanning and an event log. Milestone 3, shipped: private services, where apps declare what they offer and use and reach each other by name, and people dial in from their own devices. Milestone 4, shipped: security, with passkeys and one-time codes, approvals for what an API key does, alerts by webhook and email, and rate limits and bans. Milestone 5, next: managed databases with replicas, snapshots and stable hostnames. And more after that: blob storage, static hosting with a CDN, and a compute queue.</desc>',
      '<defs>',
      f'<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["bg1"]}"/><stop offset="1" stop-color="{c["bg2"]}"/></linearGradient>',
      f'<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["card1"]}"/><stop offset="1" stop-color="{c["card2"]}"/></linearGradient>',
@@ -225,7 +246,8 @@ def svg(theme):
     o.append(f'<text x="{X0+73}" y="91" font-size="15" fill="{c["sub"]}">From deploying apps to running the whole platform, on your own nodes.</text>')
     # legend
     lx = W - X0
-    items = [("Planned", "hollow"), ("Next", "next"), ("Shipped", "done")]
+    items = [("Next", "next"), ("Shipped", "done")]
+    if any(card[2] == "Planned" for card in CARDS): items.insert(0, ("Planned", "hollow"))
     for label, kind in items:
         tw = 7.6*len(label)
         o.append(f'<text x="{lx}" y="70" font-size="13" font-weight="600" fill="{c["sub"]}" text-anchor="end">{label}</text>')

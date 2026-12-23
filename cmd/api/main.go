@@ -17,6 +17,7 @@ import (
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/docs"
 	"github.com/Zeptile/docktrine/internal/access"
+	"github.com/Zeptile/docktrine/internal/alerts"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
@@ -70,7 +71,7 @@ func main() {
 	defer db.Close()
 
 	// Recovery for anyone with a shell on the server, e.g. when every key
-	// is lost: docker compose exec docktrine /app/docktrine-api create-key <name>
+	// is lost: docker compose exec docktrine /app/docktrine-api create-key <name> --owner <username>
 	// Runs before anything that assumes it is the only server process.
 	// For the updater on the host (install.sh --auto): what a restart would
 	// cut short, one "busy: " line each; nothing when it's safe
@@ -93,18 +94,23 @@ func main() {
 		inviteAdmin(db, os.Args[2])
 		return
 	}
-	if len(os.Args) > 1 && os.Args[1] == "create-key" {
+	// For someone who lost their phone and their recovery codes
+	if len(os.Args) > 1 && os.Args[1] == "reset-2fa" {
 		if len(os.Args) != 3 {
-			fmt.Fprintln(os.Stderr, "usage: docktrine-api create-key <name>")
+			fmt.Fprintln(os.Stderr, "usage: docktrine-api reset-2fa <username>")
 			os.Exit(2)
 		}
-		key, err := db.CreateAPIKey(os.Args[2], nil)
-		if err != nil {
+		if err := resetSecondFactor(db, os.Args[2]); err != nil {
 			fmt.Fprintln(os.Stderr, "error:", err)
 			os.Exit(1)
 		}
-		fmt.Fprintf(os.Stderr, "Created API key %q. Store it now, it won't be shown again:\n", key.Name)
-		fmt.Println(key.Key)
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == "create-key" {
+		if code := createKey(db, os.Args[2:], os.Stdout, os.Stderr); code != 0 {
+			db.Close()
+			os.Exit(code)
+		}
 		return
 	}
 
@@ -150,6 +156,17 @@ func main() {
 	if port == "" {
 		port = "3000"
 	}
+
+	// Sends alerts to the channels
+	dashboard := handlers.PublicURL()
+	if !handlers.ValidPublicURL(dashboard) {
+		dashboard = ""
+	}
+	deliverer := alerts.New(db, box.Decrypt, alerts.Senders(dashboard), alerts.Options{})
+	go deliverer.Run(context.Background())
+	// Tells a monitor elsewhere that this server is alive
+	heartbeat := alerts.NewHeartbeat(db, box.Encrypt, box.Decrypt)
+	go heartbeat.Run(context.Background())
 
 	deployCfg := deploy.ConfigFromEnv()
 	// The built-in registry, at Docktrine's own address
@@ -318,11 +335,14 @@ func main() {
 	handler.SetScanner(scanner)
 	handler.SetLoadBalancer(lbGateway)
 	handler.SetNetwork(wgHub)
+	handler.SetAlerts(deliverer)
+	handler.SetHeartbeatPinger(heartbeat)
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
 	go handler.RemoveNodeShells()
 	handler.StartAuditRetention(context.Background())
 	handler.StartWAFCandidates(context.Background())
 	handler.StartSampler(context.Background())
+	handler.StartWatch(context.Background())
 
 	mountAPI(app, db, handler)
 
@@ -375,6 +395,40 @@ func inviteAdmin(db *database.DB, username string) {
 		base = "https://<docktrine host>"
 	}
 	fmt.Println(base + "/#/invite/" + token)
+	if u.SecondFactor {
+		fmt.Fprintf(os.Stderr, "They're asked for their second factor too. If they lost it: docktrine-api reset-2fa %s\n", u.Username)
+	}
+}
+
+// resetSecondFactor makes someone's password enough again and signs them
+// out everywhere.
+func resetSecondFactor(db *database.DB, username string) error {
+	u, err := db.GetUserByUsername(username)
+	if err != nil {
+		return err
+	}
+	if u == nil {
+		return fmt.Errorf("there is no user %q", username)
+	}
+	removed, err := db.RemoveSecondFactor(u.ID, "docktrine-api reset-2fa on the server")
+	if err != nil {
+		return err
+	}
+	if !removed {
+		return fmt.Errorf("%s has no second factor; nothing changed", u.Username)
+	}
+	if err := db.RecordAudit(&database.AuditEvent{
+		Actor: "command line", Via: "system", Action: "user.reset_factors",
+		Target: "user:" + u.Username, Outcome: database.AuditOK,
+	}); err != nil {
+		return fmt.Errorf("the second factor is gone, but the audit log couldn't be written: %w", err)
+	}
+	next := "signs in with only their password now"
+	if required, err := db.SecondFactorRequired(); err == nil && required {
+		next = "sets up a new one after their password"
+	}
+	fmt.Printf("%s %s, and was signed out everywhere. Their API keys still work.\n", u.Username, next)
+	return nil
 }
 
 // startRegistryJanitor frees the space of abandoned uploads and of blobs
