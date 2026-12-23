@@ -275,7 +275,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_keys", Title: "List API keys",
-		Description: "Your API keys, or everyone's with keys.manage: name, prefix, owner (empty: the key has none and can do everything; someone should assign or revoke it), when each was last used, when it expires (expires_at; expires_soon within 7 days, expired once it's refused) and the addresses it works from (allowed_addresses; empty is any). current marks the key you're using: tell the user in time when it's about to expire. Never the keys themselves. Making, renewing, assigning and revoking keys is for people: in the web UI's Account page, or docktrine keys.",
+		Description: "Your API keys, or everyone's with keys.manage: name, prefix, owner (empty: the key has none and can do everything; someone should assign or revoke it), when each was last used, when it expires (expires_at; expires_soon within 7 days, expired once it's refused) and the addresses it works from (allowed_addresses; empty is any). unattended keys do sensitive actions without waiting for their owner's approval. current marks the key you're using: tell the user in time when it's about to expire. Never the keys themselves. Making, renewing, assigning and revoking keys is for people: in the web UI's Account page, or docktrine keys.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/keys"} },
 	},

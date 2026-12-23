@@ -204,7 +204,16 @@ Change one only with the reason in the notes.
     - Step 11: `checkConfirmed` and `AskConfirm` are where a key's approval fits, and the table in `confirm_test.go` lists the requests it has to cover. The CLI and MCP don't know `confirm: true` yet.
     - Audit: `auth.confirm_asked` (outcome ok, `for` says which action), `auth.confirm`, `auth.confirm_failed`, which counts for `sign-in-failures`.
     - Tests: `browser.wait()` lets a session's confirmation lapse, `confirming()` goes through the whole exchange. A button in a form needs `type="button"`, or clicking the passkey one also submits the password.
-- [ ] **11. Approvals for the CLI and MCP.** The same actions with a key wait for its owner to approve that exact action in the browser; the CLI waits, MCP returns the link. Unattended keys skip it. Tested: an approval can't be reused, changed or given by someone else. [Design](security.md#approvals-for-keys)
+- [x] **11. Approvals for the CLI and MCP.** The same actions with a key wait for its owner to approve that exact action in the browser; the CLI waits, MCP returns the link. Unattended keys skip it. Tested: an approval can't be reused, changed or given by someone else. [Design](security.md#approvals-for-keys)
+  - **Notes (step 11):**
+    - `middleware.AskConfirm` answers a key with `approval` (never `confirm`): `middleware/approval.go`, `database/approvals.go`, `handlers/approvals.go`. A new sensitive route only needs `confirmed` or `AskConfirm`, a title in `approvalTitle` and a line in `TestKeysWaitForApproval`.
+    - An approval is spent when the key's repeated request is authenticated (`useApproval`), so also when that request then fails. Only the REST path spends one; `CheckKey` alone (MCP's own check, the registry) doesn't.
+    - Decided: `KeyLimits.Unattended` nil means a new key asks if it has an owner. `create-key --owner` asks too, with `--unattended` to skip it. A key keeps being unattended when it's given an owner.
+    - Decided: a denied request can't be asked for again until it lapses; 10 waiting per key. Approving covers the request, not what a branch or tag holds when it runs (in the docs).
+    - Routes for a browser session only need `browser` before `confirmed`, or a key is offered an approval that can't help.
+    - Trap: never put `db` itself in `c.Locals`. fasthttp closes any value with a `Close` when the request ends, and the database with it.
+    - Tests: keys of the API fixture are unattended; `person.key()` makes one that asks, `s.asks()` returns the approval's ID. Links use `DOCKTRINE_URL`: point it at Vite when testing.
+    - Step 14: existing keys stay unattended after the upgrade, so the release notes should say to turn that off for laptops and assistants.
 
 ## Rate limits
 

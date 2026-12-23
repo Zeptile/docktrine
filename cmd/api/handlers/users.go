@@ -310,6 +310,7 @@ func (h *Handler) GetMe(c *fiber.Ctx) error {
 	if p.Key != nil {
 		result["via"] = "key"
 		result["key_name"] = p.Key.Name
+		result["unattended"] = p.Key.Unattended
 	}
 	if p.User != nil {
 		factor, err := h.db.SecondFactor(p.User.ID)

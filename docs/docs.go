@@ -311,6 +311,117 @@ const docTemplate = `{
                 }
             }
         },
+        "/approvals/{id}": {
+            "get": {
+                "description": "A sensitive request made with an API key answers 403 with approval: {id, url, expires_at}, and does nothing. The key's owner sees here what it would do, and the key only whether it's approved. Then the same request goes through, once.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "keys"
+                ],
+                "summary": "Get a request that waits for approval",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Approval ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.approvalView"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/approvals/{id}/approve": {
+            "post": {
+                "description": "Only from the key's owner's browser session, which confirms first (/me/confirm). It then goes through once, unchanged, until it lapses 10 minutes after it was made.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "keys"
+                ],
+                "summary": "Approve a request made with one of your API keys",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Approval ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.approvalStatus"
+                        }
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/approvals/{id}/deny": {
+            "post": {
+                "description": "The same request can't be asked for again until it would have lapsed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "keys"
+                ],
+                "summary": "Deny a request made with one of your API keys",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Approval ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.approvalStatus"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/apps": {
             "get": {
                 "description": "Every deployed environment with its latest deployment",
@@ -3387,7 +3498,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "The key is in the response only; store it right away. It acts with its creator's role.\nIt expires after expires_in_days, or after the default (90 days unless changed) when that's left out; 0: never.\nWith allowed_addresses it's refused from anywhere else. Both hold for the API, MCP and the registry.",
+                "description": "The key is in the response only; store it right away. It acts with its creator's role.\nIt expires after expires_in_days, or after the default (90 days unless changed) when that's left out; 0: never.\nWith allowed_addresses it's refused from anywhere else. Both hold for the API, MCP and the registry.\nIts owner approves each sensitive action in the browser, unless it's unattended.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3513,7 +3624,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Send only what changes. expires_in_days counts from now and brings an expired key back; 0: it doesn't expire.\nallowed_addresses replaces the list. The key making the request can't be cut off from its own address.\nowner gives a key without an owner to a user, for good; it then acts with their access. The key making the\nrequest can only be given to an admin.\nDeployments already made keep the old name in their history.",
+                "description": "Send only what changes. expires_in_days counts from now and brings an expired key back; 0: it doesn't expire.\nallowed_addresses replaces the list. The key making the request can't be cut off from its own address.\nowner gives a key without an owner to a user, for good; it then acts with their access. The key making the\nrequest can only be given to an admin.\nunattended: whether its sensitive actions skip the owner's approval; a key without an owner always does.\nDeployments already made keep the old name in their history.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7350,6 +7461,10 @@ const docTemplate = `{
                 "prefix": {
                     "type": "string"
                 },
+                "unattended": {
+                    "description": "Sensitive actions don't wait for the owner's approval: for CI. Always\nso for a key without an owner, who'd have to give it",
+                    "type": "boolean"
+                },
                 "user_id": {
                     "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users) act as admin",
                     "type": "integer"
@@ -10983,6 +11098,10 @@ const docTemplate = `{
                 "owner": {
                     "description": "The username of the key's owner, for a key without one: from then on\nit can do what they can, instead of everything. Needs keys.manage",
                     "type": "string"
+                },
+                "unattended": {
+                    "description": "Whether sensitive actions skip the owner's approval",
+                    "type": "boolean"
                 }
             }
         },
@@ -11002,6 +11121,10 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "unattended": {
+                    "description": "Sensitive actions don't wait for the owner's approval: for CI",
+                    "type": "boolean"
                 }
             }
         },
@@ -11049,6 +11172,10 @@ const docTemplate = `{
                 "prefix": {
                     "type": "string"
                 },
+                "unattended": {
+                    "description": "Sensitive actions don't wait for the owner's approval: for CI. Always\nso for a key without an owner, who'd have to give it",
+                    "type": "boolean"
+                },
                 "user_id": {
                     "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users) act as admin",
                     "type": "integer"
@@ -11061,6 +11188,63 @@ const docTemplate = `{
                 "expiry_days": {
                     "description": "How many days new keys last unless they say; 0: they don't expire",
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.approvalStatus": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "waiting, approved, denied, used or expired",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.approvalView": {
+            "type": "object",
+            "properties": {
+                "body": {
+                    "type": "object"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "type": "string"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "key": {
+                    "description": "The name of the key that asks, and from which address it did",
+                    "type": "string"
+                },
+                "method": {
+                    "description": "The request itself. The body is gone once it was used or denied",
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "waiting, approved, denied, used or expired",
+                    "type": "string"
+                },
+                "title": {
+                    "description": "What it does, in words, and why that's sensitive",
+                    "type": "string"
                 }
             }
         },

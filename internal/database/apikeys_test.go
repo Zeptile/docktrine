@@ -250,7 +250,7 @@ func TestRevokeCountsWorkingKeys(t *testing.T) {
 // Keys from before limits existed keep working, without end, from anywhere.
 func TestUpgradeLeavesKeysAlone(t *testing.T) {
 	db, _ := openTestDB(t)
-	for _, q := range []string{`ALTER TABLE api_keys DROP COLUMN expires_at`, `ALTER TABLE api_keys DROP COLUMN allowed_addresses`} {
+	for _, q := range []string{`ALTER TABLE api_keys DROP COLUMN expires_at`, `ALTER TABLE api_keys DROP COLUMN allowed_addresses`, `ALTER TABLE api_keys DROP COLUMN unattended`, `DROP TABLE approvals`} {
 		if _, err := db.Exec(q); err != nil {
 			t.Fatal(err)
 		}
@@ -262,7 +262,7 @@ func TestUpgradeLeavesKeysAlone(t *testing.T) {
 	}
 	defer again.Close()
 	keys, err := again.ListAPIKeys(nil)
-	if err != nil || len(keys) != 1 || keys[0].ExpiresAt != nil || len(keys[0].AllowedAddresses) != 0 || !keys[0].AllowedFrom("203.0.113.9") {
+	if err != nil || len(keys) != 1 || keys[0].ExpiresAt != nil || len(keys[0].AllowedAddresses) != 0 || !keys[0].Unattended || !keys[0].AllowedFrom("203.0.113.9") {
 		t.Errorf("%+v, %v", keys, err)
 	}
 }
@@ -298,7 +298,7 @@ func TestUpgradedKeysGetOwners(t *testing.T) {
 	defer func() { db.Close() }()
 
 	// No users yet: create-key needs no owner
-	if _, err := db.CreateKeyOnServer("spare", ""); err != nil {
+	if _, err := db.CreateKeyOnServer("spare", "", false); err != nil {
 		t.Error(err)
 	}
 	alex, _, err := db.CreateUser("alex", "", []NewGrant{{Role: "deployer", Scope: "app:shop"}}, nil, "test")
@@ -312,15 +312,15 @@ func TestUpgradedKeysGetOwners(t *testing.T) {
 	if _, err := db.Exec(`UPDATE users SET suspended_at = CURRENT_TIMESTAMP WHERE id = ?`, sam.ID); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.CreateKeyOnServer("more", " "); !errors.Is(err, ErrKeyOwnerNeeded) {
+	if _, err := db.CreateKeyOnServer("more", " ", false); !errors.Is(err, ErrKeyOwnerNeeded) {
 		t.Errorf("a key without an owner although there are users: %v", err)
 	}
 	for _, owner := range []string{"nobody", "sam"} {
-		if _, err := db.CreateKeyOnServer("more", owner); err == nil {
+		if _, err := db.CreateKeyOnServer("more", owner, false); err == nil {
 			t.Errorf("made a key for %s", owner)
 		}
 	}
-	if k, err := db.CreateKeyOnServer("more", "Alex"); err != nil || k.Owner != "alex" {
+	if k, err := db.CreateKeyOnServer("more", "Alex", false); err != nil || k.Owner != "alex" || k.Unattended {
 		t.Errorf("%+v %v", k, err)
 	}
 

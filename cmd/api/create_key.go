@@ -9,14 +9,14 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 )
 
-const createKeyUsage = "usage: docktrine-api create-key <name> [--owner <username>]"
+const createKeyUsage = "usage: docktrine-api create-key <name> [--owner <username>] [--unattended]"
 
 // createKey is "docktrine-api create-key": it prints a new API key, alone
 // on out, and returns the exit code. Once there are users the key needs one
-// as its owner.
+// as its owner, who approves its sensitive actions unless it's unattended.
 func createKey(db *database.DB, args []string, out, errOut io.Writer) int {
 	var names []string
-	owner := ""
+	owner, unattended := "", false
 	for i := 0; i < len(args); i++ {
 		value, inline := strings.CutPrefix(args[i], "--owner=")
 		switch {
@@ -25,6 +25,8 @@ func createKey(db *database.DB, args []string, out, errOut io.Writer) int {
 		case args[i] == "--owner" && i+1 < len(args):
 			i++
 			owner = args[i]
+		case args[i] == "--unattended":
+			unattended = true
 		case strings.HasPrefix(args[i], "-"):
 			fmt.Fprintln(errOut, createKeyUsage)
 			return 2
@@ -37,7 +39,7 @@ func createKey(db *database.DB, args []string, out, errOut io.Writer) int {
 		return 2
 	}
 
-	key, err := db.CreateKeyOnServer(names[0], owner)
+	key, err := db.CreateKeyOnServer(names[0], owner, unattended)
 	if errors.Is(err, database.ErrKeyOwnerNeeded) {
 		fmt.Fprintf(errOut, "error: %s: add --owner <username>.\n", err)
 		if users, err := db.ListUsers(); err == nil {
@@ -61,6 +63,7 @@ func createKey(db *database.DB, args []string, out, errOut io.Writer) int {
 	if key.Owner != "" {
 		whose = " for " + key.Owner
 		detail["owner"] = key.Owner
+		detail["unattended"] = key.Unattended
 	}
 	if key.ExpiresAt != nil {
 		until = ", until " + key.ExpiresAt.UTC().Format("2006-01-02")

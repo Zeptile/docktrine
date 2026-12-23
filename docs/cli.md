@@ -179,10 +179,11 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `nodes ingress <name>` | Install or update the node's Traefik. `--port` (default 8880), `--bind`. |
 | `nodes isolation <node> [on\|off]` | Without `on` or `off`, samples the node's connections (`--seconds`, 10) and lists the apps that talk outside declared links, with the [`private:` and `uses:`](manifest.md#private-services) lines that would declare them, and the environments to deploy again first. `on` takes the node's apps off the network they share, with no restart; `off` puts them back. New nodes start with it on. |
 | `nodes prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |
-| `keys list\|create\|rename\|revoke` | Manage API keys. `create` takes `--expires <days\|never>` and `--allow <address>`. See [API keys](access.md#api-keys). |
+| `keys list\|create\|rename\|revoke` | Manage API keys. `create` takes `--expires <days\|never>` `--allow <address>` and `--unattended`. See [API keys](access.md#api-keys). |
 | `keys renew <name>` | Make a key last again from now, for the default time or `--expires`. |
 | `keys assign <name> <username>` | Give a key [without an owner](access.md#keys-without-an-owner) to a user. Needs `keys.manage`; asks first, `-y` doesn't. |
 | `keys allow <name> <address>...\|any` | The IP addresses and networks a key works from. |
+| `keys unattended <name>` | Let a key do sensitive actions without its owner's [approval](access.md#approving-what-a-key-does), for CI. `--off` makes it ask again. |
 | `keys expiry [days\|never]` | How long new keys last (90 days by default). Setting it needs `keys.manage`. |
 | `registry` | Where the [built-in registry](server.md#built-in-registry) is and how much it holds. Logs Docker in to it with your API key if it isn't already, so `docker push` and `docker pull` work. |
 | `registry ls` | Repositories, with their size and last push. |

@@ -359,6 +359,15 @@ func (h *Handler) confirmPerson(c *fiber.Ctx, u *database.User, body confirmRequ
 	return nil
 }
 
+// BrowserOnly is browserSession for a route that asks to confirm: a key is
+// told that it can't, rather than to wait for an approval that won't help.
+func BrowserOnly(c *fiber.Ctx) error {
+	if _, ok, err := browserSession(c); !ok {
+		return err
+	}
+	return c.Next()
+}
+
 // browserSession refuses API keys: one that leaked must not be able to
 // change how its owner signs in.
 func browserSession(c *fiber.Ctx) (*middleware.Principal, bool, error) {

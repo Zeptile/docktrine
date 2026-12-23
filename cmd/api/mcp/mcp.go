@@ -46,7 +46,11 @@ deployment or backup with an ID; poll get_deployment or list_backups for the
 outcome. Secrets are write-only: their values are never returned, and changes
 apply on the next deploy. What you may do depends on the API key owner's access:
 roles (viewer, deployer, admin or custom) granted everywhere or only on some
-servers, apps or environments; whoami tells you which.`
+servers, apps or environments; whoami tells you which.
+Something sensitive, such as a deploy that reaches the node itself, may need
+the key's owner to approve it: the tool then does nothing and returns a link.
+Show the user the link, wait until they say they approved it, and call the
+tool again with exactly the same arguments.`
 
 // Server answers MCP requests. Tool calls go through the app's own HTTP
 // server, in process, so they pass through exactly the same middleware as
@@ -104,6 +108,8 @@ type caller struct {
 	name   string
 	// For logs on the requests a tool call makes
 	realIP string
+	// The address the client uses, for links
+	host, scheme string
 }
 
 // Handler serves POST /mcp. Other methods get 405: the server never opens
@@ -217,7 +223,8 @@ func (s *Server) authenticate(c *fiber.Ctx) (*caller, int, string) {
 		logger.Error(err, "Failed to check API key")
 		return nil, fiber.StatusInternalServerError, "Failed to check API key"
 	}
-	return &caller{key: key, access: p.Access, name: p.Name(), realIP: middleware.ClientIP(c)}, 0, ""
+	return &caller{key: key, access: p.Access, name: p.Name(), realIP: middleware.ClientIP(c),
+		host: strings.Clone(c.Hostname()), scheme: strings.Clone(c.Protocol())}, 0, ""
 }
 
 // auditRefused records a refused key, as the API's audit middleware would:
@@ -316,9 +323,14 @@ func (s *Server) call(who *caller, t *tool, arguments map[string]any) fiber.Map 
 	}
 	if status >= 400 {
 		var e struct {
-			Error string `json:"error"`
+			Error    string               `json:"error"`
+			Approval *middleware.Approval `json:"approval"`
 		}
 		if json.Unmarshal(body, &e) == nil && e.Error != "" {
+			if e.Approval != nil && e.Approval.URL != "" {
+				return toolError(fmt.Sprintf("Nothing was done yet: %s\nApprove it here: %s\nGive the user this link. Once they approved it, before %s, call %s again with exactly the same arguments. It works once.",
+					e.Approval.Why, e.Approval.URL, e.Approval.ExpiresAt.UTC().Format("15:04 UTC"), t.Name))
+			}
 			return toolError(fmt.Sprintf("%s (HTTP %d)", e.Error, status))
 		}
 		return toolError(fmt.Sprintf("HTTP %d: %s", status, truncate(body)))
@@ -359,6 +371,8 @@ func (s *Server) dispatch(who *caller, r request) (int, []byte, error) {
 	req.Header.SetMethod(r.method)
 	req.Header.Set("X-API-Key", who.key)
 	req.Header.Set("X-Real-IP", who.realIP)
+	req.Header.Set("X-Forwarded-Host", who.host)
+	req.Header.Set("X-Forwarded-Proto", who.scheme)
 	req.Header.Set("User-Agent", "docktrine-mcp")
 	if r.body != nil {
 		data, err := json.Marshal(r.body)

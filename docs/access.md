@@ -273,7 +273,8 @@ minutes. Without a second factor, your password is enough. They are:
 - your own **second factor**.
 
 The API enforces it, not only the page. Taking access away and stopping things
-never ask. **API keys aren't asked,** so the CLI, MCP and CI work as before.
+never ask. With an API key, the key's owner
+[approves the request](#approving-what-a-key-does) instead.
 
 What a compose stack reaches is worked out before its deploy starts. Now and
 then only the deploy finds out, on the node: it then fails before changing the
@@ -343,6 +344,42 @@ key stops working with it.
   behind a VPN or the private network that isn't your public one, so look
   there first. You can't shut out the key you're using.
 
+### Approving what a key does
+
+The [sensitive actions](#confirming-that-its-you) made with an API key wait for
+its owner. The CLI prints a link and waits; an assistant gets the link over
+[MCP](mcp.md) and shows it to you. The page says what the request does, why it's
+sensitive and everything it sends. Approve it there, signed in as the key's
+owner and confirming that it's you: the CLI goes on by itself, and the assistant
+tries again.
+
+- An approval is for that exact request, made with that key, and works once.
+  Anything changed asks again. It lapses 10 minutes after the request.
+- Only the key's owner can give it: not an admin, and not an API key.
+- It covers the request, not what a branch, image tag or secret it names holds by
+  the time it runs. Pin a commit or digest where that matters.
+- Denying one refuses the same request until it would have lapsed. A key can
+  have 10 requests waiting.
+- Your own second factor, and whether everyone needs one, can't be changed with a
+  key at all.
+
+Nobody is there to approve what CI does, so make its key **unattended**:
+
+```sh
+docktrine keys create ci --unattended
+docktrine keys unattended ci          # an existing key; --off to ask again
+```
+
+The same is under **Account → API keys**, and `create-key` on the server takes
+`--unattended`. Making a key unattended is itself a sensitive action. Keys from
+before approvals existed are unattended, so nothing that uses them changes: turn
+it off for those on laptops and with assistants. A key without an owner is always
+unattended, and stays so when it's given one.
+
+For other API clients: the answer is a 403 with `approval` (`id`, `url`,
+`expires_at`). Read `GET /api/approvals/{id}` with the same key until `status` is
+`approved`, then send the same request again.
+
 ## Audit log
 
 It records:
@@ -351,7 +388,7 @@ It records:
   key or the [MCP server](mcp.md),
 - **Security events**: sign-ins (and failures), password and
   [second factor](#second-factor) changes,
-  [confirmations](#confirming-that-its-you), asked for and failed, refused
+  [confirmations](#confirming-that-its-you), asked for and failed, [approvals](#approving-what-a-key-does), refused
   keys (unknown, expired or from another address), suspended accounts trying,
 - **Refusals**, with the missing permission,
 - **Shells**: who opened one, where and for how long.

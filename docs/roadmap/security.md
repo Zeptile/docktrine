@@ -136,7 +136,7 @@ and shows them in the dashboard. This adds delivery.
   between, or only shows on the node, is refused there.
 - Wrong answers count towards the sign-in limits and the `sign-in-failures`
   alert.
-- API keys aren't asked: they get approvals (next).
+- API keys get approvals instead (next).
 
 ## Approvals for keys
 
@@ -144,14 +144,23 @@ A key can't tap a passkey, so its owner does, in the browser.
 
 - A sensitive request made with a key answers with an approval link and
   does nothing. The approval is bound to the key, the method, the path and a
-  hash of the body, works once, and lapses after ten minutes.
+  hash of the body, works once, and lapses after ten minutes. The query and the
+  content type count too, and only JSON without repeated fields can be approved:
+  the page and the handler must read the same thing.
+- It covers the request, not what a branch or tag it names holds when it runs.
+- Repeating a request that waits gives the same link, a denied one is refused
+  until it lapses, and a key has at most 10 waiting. The request goes from the
+  database once it's used or denied.
+- The key only learns the state of its approval. What only a browser session may
+  change (one's second factor, the sign-in setting) stays refused.
 - The page shows what will run, in words. Only the key's owner can approve,
   after confirming as in step 10.
 - The CLI waits and repeats the request. MCP returns the link, and the agent
   tries again.
 - **Unattended keys** skip this, for CI. Making one is itself a sensitive
   action, and the keys list marks them. Keys that exist at the upgrade are
-  unattended, so no pipeline breaks.
+  unattended, so no pipeline breaks. So are keys without an owner, who would
+  have to approve.
 
 ## Rate limits
 

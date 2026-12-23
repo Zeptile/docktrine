@@ -63,6 +63,10 @@ access, invite a user with only the grants it needs and make its key there.
 - **Confirmation for what can't be undone**: `destroy_environment`,
   `restore_backup` and `delete_backup` need `confirm` set to `"<app>/<env>"`,
   and clients ask before running them.
+- **Approval for what's sensitive**: a deploy with host access, say, does nothing
+  and returns a link for the key's owner to
+  [approve](access.md#approving-what-a-key-does). The same call then goes through,
+  once. Don't give an assistant an unattended key, which skips this.
 - **Left out**: shells, users, making or changing API keys (an assistant could
   renew its own), adding nodes and raw containers.
   Use the UI or CLI for those. Devices are in: their keys are made on your

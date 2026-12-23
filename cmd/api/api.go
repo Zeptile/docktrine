@@ -80,6 +80,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// depend on the body ask in their handler: deploys with host access,
 	// containers with volumes, imports and changed keys
 	confirmed := middleware.Confirmed
+	browser := handlers.BrowserOnly
 	onEnv := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.EnvResource) }
 	onAppPath := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.AppPathResource) }
 	onServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ServerResource) }
@@ -106,14 +107,14 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// Proving that it's them, before a sensitive action
 	api.Post("/me/confirm", act("auth.confirm", ""), handler.ConfirmMe)
 	// How its owner signs in: only from their browser session, not a key
-	api.Post("/me/totp", act("account.totp_start", ""), confirmed, handler.StartTOTP)
+	api.Post("/me/totp", act("account.totp_start", ""), browser, confirmed, handler.StartTOTP)
 	api.Post("/me/totp/confirm", act("account.totp_on", ""), handler.ConfirmTOTP)
-	api.Post("/me/totp/off", act("account.totp_off", ""), confirmed, handler.DisableTOTP)
-	api.Post("/me/recovery-codes", act("account.recovery_codes", ""), confirmed, handler.RenewRecoveryCodes)
+	api.Post("/me/totp/off", act("account.totp_off", ""), browser, confirmed, handler.DisableTOTP)
+	api.Post("/me/recovery-codes", act("account.recovery_codes", ""), browser, confirmed, handler.RenewRecoveryCodes)
 	api.Post("/me/passkeys/options", handler.AskConfirmPasskey)
-	api.Post("/me/passkeys", act("account.passkey_start", ""), confirmed, handler.StartPasskey)
+	api.Post("/me/passkeys", act("account.passkey_start", ""), browser, confirmed, handler.StartPasskey)
 	api.Post("/me/passkeys/confirm", act("account.passkey_add", ""), handler.ConfirmPasskey)
-	api.Post("/me/passkeys/:id/remove", act("account.passkey_remove", ""), confirmed, handler.RemovePasskey)
+	api.Post("/me/passkeys/:id/remove", act("account.passkey_remove", ""), browser, confirmed, handler.RemovePasskey)
 
 	// Reference data for the access pages
 	api.Get("/permissions", handler.ListPermissions)
@@ -124,7 +125,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	users.Post("/", act("user.invite", ""), manageAccess, confirmed, handler.CreateUser)
 	// Whether everyone needs a second factor
 	users.Get("/settings", manageAccess, handler.GetSignInSettings)
-	users.Patch("/settings", act("user.settings", ""), manageAccess, confirmed, handler.UpdateSignInSettings)
+	users.Patch("/settings", act("user.settings", ""), manageAccess, browser, confirmed, handler.UpdateSignInSettings)
 	users.Get("/:id", manageAccess, handler.GetUser)
 	users.Patch("/:id", act("user.update", "user"), manageAccess, handler.UpdateUser)
 	users.Delete("/:id", act("user.delete", "user"), manageAccess, handler.DeleteUser)
@@ -222,6 +223,12 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	keys.Patch("/settings", act("key.settings", ""), need(access.KeysManage), handler.UpdateKeySettings)
 	keys.Patch("/:id", act("key.update", "key"), handler.UpdateAPIKey)
 	keys.Delete("/:id", act("key.revoke", "key"), handler.RevokeAPIKey)
+
+	// What a key asked for and its owner approves, in the browser. The key
+	// only learns what became of it
+	api.Get("/approvals/:id", handler.GetApproval)
+	api.Post("/approvals/:id/approve", act("approval.approve", ""), handler.ApproveRequest)
+	api.Post("/approvals/:id/deny", act("approval.deny", ""), handler.DenyRequest)
 
 	deployments := api.Group("/deployments")
 	deployments.Get("/", handler.ListDeployments)

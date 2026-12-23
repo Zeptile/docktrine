@@ -113,6 +113,9 @@ var endpoints = []endpoint{
 	{"PATCH /api/keys/settings", access.KeysManage, guard, "no", "no", "no", ""},
 	{"PATCH /api/keys/:id", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
 	{"DELETE /api/keys/:id", "", signedIn, "yes", "yes", "yes", "keys.manage for others' keys"},
+	{"GET /api/approvals/:id", "", signedIn, "own", "own", "own", "the key that asked, and its owner's browser session"},
+	{"POST /api/approvals/:id/approve", "", signedIn, "yes", "yes", "yes", "the browser session of the key's owner, not a key"},
+	{"POST /api/approvals/:id/deny", "", signedIn, "yes", "yes", "yes", "the browser session of the key's owner, not a key"},
 	{"GET /api/audit/", "", signedIn, "yes", "yes", "yes", "audit.view for others' events"},
 	{"GET /api/audit/export", "", signedIn, "yes", "yes", "yes", "audit.view for others' events"},
 
@@ -526,7 +529,9 @@ func newServer(t *testing.T) *server {
 	} {
 		u, _, err := db.CreateUser(who.name, "", []database.NewGrant{{Role: who.role, Scope: who.scope}}, nil, "test")
 		must(err)
-		k, err := db.CreateAPIKey(who.name, &u.ID)
+		// Approvals have their own tests
+		unattended := true
+		k, err := db.CreateLimitedAPIKey(who.name, &u.ID, database.KeyLimits{Unattended: &unattended})
 		must(err)
 		s.keys[who.name] = k.Key
 	}

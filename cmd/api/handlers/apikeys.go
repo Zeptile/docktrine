@@ -39,6 +39,8 @@ type apiKeyRequest struct {
 	// The IP addresses and networks (203.0.113.0/24) it works from; empty
 	// or left out: any
 	AllowedAddresses *[]string `json:"allowed_addresses"`
+	// Sensitive actions don't wait for the owner's approval: for CI
+	Unattended *bool `json:"unattended"`
 }
 
 type apiKeyChange struct {
@@ -50,6 +52,8 @@ type apiKeyChange struct {
 	ExpiresInDays *int `json:"expires_in_days"`
 	// Replaces the list; empty: any address
 	AllowedAddresses *[]string `json:"allowed_addresses"`
+	// Whether sensitive actions skip the owner's approval
+	Unattended *bool `json:"unattended"`
 }
 
 type apiKeySettings struct {
@@ -134,6 +138,7 @@ func (h *Handler) ListAPIKeys(c *fiber.Ctx) error {
 // @Description The key is in the response only; store it right away. It acts with its creator's role.
 // @Description It expires after expires_in_days, or after the default (90 days unless changed) when that's left out; 0: never.
 // @Description With allowed_addresses it's refused from anywhere else. Both hold for the API, MCP and the registry.
+// @Description Its owner approves each sensitive action in the browser, unless it's unattended.
 // @Tags keys
 // @Accept json
 // @Produce json
@@ -149,7 +154,7 @@ func (h *Handler) CreateAPIKey(c *fiber.Ctx) error {
 	middleware.AuditTarget(c, "key:"+body.Name)
 
 	key, err := h.db.CreateLimitedAPIKey(body.Name, middleware.GetPrincipal(c).UserID(),
-		database.KeyLimits{ExpiresInDays: body.ExpiresInDays, AllowedAddresses: body.AllowedAddresses})
+		database.KeyLimits{ExpiresInDays: body.ExpiresInDays, AllowedAddresses: body.AllowedAddresses, Unattended: body.Unattended})
 	if errors.Is(err, database.ErrAPIKeyNameTaken) {
 		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -158,6 +163,7 @@ func (h *Handler) CreateAPIKey(c *fiber.Ctx) error {
 	}
 	middleware.AuditDetail(c, "expires", expiryText(key.ExpiresAt))
 	middleware.AuditDetail(c, "allowed_addresses", addressesText(key.AllowedAddresses))
+	middleware.AuditDetail(c, "unattended", key.Unattended)
 	logger.Info(fmt.Sprintf("API key %q (%s) created by %s", key.Name, key.Prefix, createdBy(c)))
 	return c.Status(201).JSON(key)
 }
@@ -168,6 +174,7 @@ func (h *Handler) CreateAPIKey(c *fiber.Ctx) error {
 // @Description allowed_addresses replaces the list. The key making the request can't be cut off from its own address.
 // @Description owner gives a key without an owner to a user, for good; it then acts with their access. The key making the
 // @Description request can only be given to an admin.
+// @Description unattended: whether its sensitive actions skip the owner's approval; a key without an owner always does.
 // @Description Deployments already made keep the old name in their history.
 // @Tags keys
 // @Accept json
@@ -188,12 +195,15 @@ func (h *Handler) UpdateAPIKey(c *fiber.Ctx) error {
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
-	if body.Name == nil && body.Owner == nil && body.ExpiresInDays == nil && body.AllowedAddresses == nil {
-		return c.Status(400).JSON(fiber.Map{"error": "give what to change: name, owner, expires_in_days or allowed_addresses"})
+	if body.Name == nil && body.Owner == nil && body.ExpiresInDays == nil && body.AllowedAddresses == nil && body.Unattended == nil {
+		return c.Status(400).JSON(fiber.Map{"error": "give what to change: name, owner, expires_in_days, allowed_addresses or unattended"})
 	}
 	// Any of these can make a key that leaked work, or work for longer
 	if (body.Owner != nil || body.ExpiresInDays != nil || body.AllowedAddresses != nil) && middleware.GetPrincipal(c).Unconfirmed {
 		return middleware.AskConfirm(c, "this can make an API key work again, for longer or from elsewhere")
+	}
+	if body.Unattended != nil && *body.Unattended && !key.Unattended && middleware.GetPrincipal(c).Unconfirmed {
+		return middleware.AskConfirm(c, "the key won't wait for approval of sensitive actions any more")
 	}
 	if body.AllowedAddresses != nil {
 		allowed, err := database.ParseAllowedAddresses(*body.AllowedAddresses)
@@ -214,7 +224,7 @@ func (h *Handler) UpdateAPIKey(c *fiber.Ctx) error {
 	}
 
 	updated, err := h.db.UpdateAPIKey(key.ID, database.KeyChange{Name: body.Name, Owner: body.Owner,
-		KeyLimits: database.KeyLimits{ExpiresInDays: body.ExpiresInDays, AllowedAddresses: body.AllowedAddresses}}, createdBy(c))
+		KeyLimits: database.KeyLimits{ExpiresInDays: body.ExpiresInDays, AllowedAddresses: body.AllowedAddresses, Unattended: body.Unattended}}, createdBy(c))
 	if errors.Is(err, database.ErrAPIKeyNameTaken) || errors.Is(err, database.ErrAPIKeyHasOwner) {
 		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
 	}
@@ -235,6 +245,9 @@ func (h *Handler) UpdateAPIKey(c *fiber.Ctx) error {
 	}
 	if body.AllowedAddresses != nil {
 		middleware.AuditDetail(c, "allowed_addresses", addressesText(key.AllowedAddresses)+" → "+addressesText(updated.AllowedAddresses))
+	}
+	if updated.Unattended != key.Unattended {
+		middleware.AuditDetail(c, "unattended", updated.Unattended)
 	}
 	return c.JSON(keyResponse(c, *updated))
 }

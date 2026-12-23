@@ -1486,12 +1486,36 @@ export interface ApiKeyInfo {
   expires_soon: boolean;
   // IP addresses and networks it works from; empty: any
   allowed_addresses: string[];
+  // Sensitive actions don't wait for the owner's approval, for CI
+  unattended: boolean;
 }
 
 export interface ApiKeyLimits {
   // From now; 0: it doesn't expire. Left out: the default for a new key
   expires_in_days?: number;
   allowed_addresses?: string[];
+  unattended?: boolean;
+}
+
+// A sensitive request made with an API key, waiting for its owner
+export interface ApprovalState {
+  id: string;
+  status: "waiting" | "approved" | "denied" | "used" | "expired";
+  expires_at: string;
+}
+
+export interface Approval extends ApprovalState {
+  key: string;
+  // The address it came from
+  from: string;
+  // What it does, in words, and why that's sensitive
+  title: string;
+  reason: string;
+  method: string;
+  path: string;
+  // Null without one, and once it was used or denied
+  body: unknown;
+  created_at: string;
 }
 
 // owner: the username to give a key without an owner to, for good
@@ -2577,6 +2601,13 @@ export const api = {
 
     revoke: (id: number): Promise<{ message: string }> =>
       request(`/keys/${id}`, { method: "DELETE" }),
+  },
+
+  // Requests of one's API keys: only their owner, signed in, sees them
+  approvals: {
+    get: (id: string): Promise<Approval> => request(`/approvals/${enc(id)}`),
+    approve: (id: string): Promise<ApprovalState> => request(`/approvals/${enc(id)}/approve`, { method: "POST" }),
+    deny: (id: string): Promise<ApprovalState> => request(`/approvals/${enc(id)}/deny`, { method: "POST" }),
   },
 
   // Taking over what Portainer runs; needs import.run

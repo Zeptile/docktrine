@@ -74,6 +74,8 @@ func checkKey(db *database.DB, c *fiber.Ctx, key *database.APIKey) (*Principal, 
 		return nil, &KeyRefused{Message: "This API key can't be used from " + address,
 			Action: "auth.key_address", Target: "key:" + key.Name, Principal: p}
 	}
+	// Its owner approves sensitive actions one by one, unless it's unattended
+	p.Unconfirmed = p.User != nil && !key.Unattended
 	p.Access = access.Everything()
 	if p.User != nil {
 		var err error
