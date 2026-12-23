@@ -5916,6 +5916,53 @@ const docTemplate = `{
                 }
             }
         },
+        "/routes/{id}/rate-limits": {
+            "put": {
+                "description": "Replaces the route's rate limits, keeping everything else; []\nremoves them. Each is path (a prefix; none is every path),\nmethods, requests, per (1s to 24h) and mode (off, detect or\nblock), counted per visitor. preset: \"sign-in\" fills in what's\nleft out: POST /login, 10 a minute, block. Works on\nDocktrine's own routes too; not on routes from deploys\n(docktrine.yaml's http.rate_limits sets theirs), nor tcp and\nudp routes. With dry_run, nothing changes: the reply is the\nplan.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "routes"
+                ],
+                "summary": "Change a route's rate limits",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Route ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what would change",
+                        "name": "dry_run",
+                        "in": "query"
+                    },
+                    {
+                        "description": "The route's rate limits",
+                        "name": "limits",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.RouteRateLimits"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.RoutePlan"
+                        }
+                    }
+                }
+            }
+        },
         "/routes/{id}/traffic": {
             "get": {
                 "description": "Requests, errors and latency per step (5 minutes up to a\nday, an hour up to a week, else 4 hours), kept for 30 days;\nconnections for tcp and udp routes.",
@@ -10528,6 +10575,17 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.RouteRateLimits": {
+            "type": "object",
+            "properties": {
+                "rate_limits": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.RateLimit"
+                    }
+                }
+            }
+        },
         "handlers.RouteSparkline": {
             "type": "object",
             "properties": {
@@ -12754,6 +12812,13 @@ const docTemplate = `{
                     "type": "string",
                     "example": "1m"
                 },
+                "preset": {
+                    "description": "sign-in fills in what's left out: POST /login, 10 a minute, block.\nNot stored: a saved limit has the values",
+                    "type": "string",
+                    "enum": [
+                        "sign-in"
+                    ]
+                },
                 "requests": {
                     "type": "integer"
                 }
@@ -13366,6 +13431,13 @@ const docTemplate = `{
                     "description": "Private hostnames: answered only to the devices on the WireGuard\nnetwork whose owner may connect to the environment; to everyone\nelse they look unknown",
                     "type": "boolean"
                 },
+                "rate_limits": {
+                    "description": "Most requests per visitor, by path (docs/firewall.md, \"Rate limits\")",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/manifest.RateLimit"
+                    }
+                },
                 "retries": {
                     "$ref": "#/definitions/manifest.Retries"
                 },
@@ -13438,6 +13510,37 @@ const docTemplate = `{
                 },
                 "target": {
                     "description": "The container's port; port when empty",
+                    "type": "integer"
+                }
+            }
+        },
+        "manifest.RateLimit": {
+            "type": "object",
+            "properties": {
+                "methods": {
+                    "description": "Every method when empty",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "mode": {
+                    "description": "off, detect or block",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "A path prefix; every path when empty",
+                    "type": "string"
+                },
+                "per": {
+                    "description": "1s to 24h",
+                    "type": "string"
+                },
+                "preset": {
+                    "description": "sign-in: POST /login, 10 a minute, block, for what's left out",
+                    "type": "string"
+                },
+                "requests": {
                     "type": "integer"
                 }
             }

@@ -241,6 +241,7 @@ var endpoints = []endpoint{
 	{"PUT /api/routes/:id", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
 	{"DELETE /api/routes/:id", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"PUT /api/routes/:id/firewall", access.RoutesManage, guard, "no", "no", "no", ""},
+	{"PUT /api/routes/:id/rate-limits", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/routes/:id/firewall/exclusions", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"DELETE /api/routes/:id/firewall/exclusions", access.RoutesManage, guard, "no", "no", "no", ""},
 	{"POST /api/routes/move", access.RoutesManage, guard, "no", "no", "no", "network.route to the WireGuard network"},
@@ -384,6 +385,7 @@ var mcpTools = []struct {
 	// Offered to deployers, who may change it; reading needs less
 	{"set_route_balancing", "PATCH /api/routes/:id/balancing", `{"id": 1, "settings": {}, "dry_run": true}`},
 	{"set_route_firewall", "PUT /api/routes/:id/firewall", `{"id": 3, "firewall": {"mode": "detect"}, "dry_run": true}`},
+	{"set_route_rate_limits", "PUT /api/routes/:id/rate-limits", `{"id": 3, "rate_limits": [{"preset": "sign-in"}], "dry_run": true}`},
 	{"add_firewall_exclusion", "POST /api/routes/:id/firewall/exclusions", `{"id": 3, "rule": 942100, "path": "/search", "dry_run": true}`},
 	{"remove_firewall_exclusion", "DELETE /api/routes/:id/firewall/exclusions", `{"id": 3, "rule": 942100}`},
 	{"delete_route", "DELETE /api/routes/:id", `{"id": 3, "confirm": "nas"}`},

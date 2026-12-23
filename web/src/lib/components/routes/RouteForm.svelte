@@ -8,6 +8,8 @@
   import Alert from "../ui/Alert.svelte";
   import Drawer from "../ui/Drawer.svelte";
   import { LoaderCircle } from "lucide-svelte";
+  import RateLimitFields from "../firewall/RateLimitFields.svelte";
+  import { fromRows, toRows, type LimitRow } from "../firewall/limits";
   import { isL4, terminates, lines, targets, to, backupProblem, inNetwork } from "./util";
 
   let { open, route, certs, closed = "", onclose, onsaved }: {
@@ -43,6 +45,7 @@
     hadAuth: boolean;
     allowIPs: string;
     priority: number;
+    limits: LimitRow[];
   };
   let form = $state<Form | null>(null);
   let editing = $state<LBRoute | null>(null);
@@ -97,6 +100,7 @@
       hadAuth: !!auth,
       allowIPs: r?.options.allow_ips?.join("\n") ?? "",
       priority: r?.priority ?? 0,
+      limits: toRows(r?.options.rate_limits),
     };
   }
 
@@ -107,7 +111,7 @@
     const l4 = isL4(f);
     if (l4) {
       // HTTP's options don't apply
-      for (const k of ["websockets", "hsts", "basic_auth", "max_body_size", "response_timeout", "compression", "redirect"]) delete options[k];
+      for (const k of ["websockets", "hsts", "basic_auth", "max_body_size", "response_timeout", "compression", "redirect", "rate_limits"]) delete options[k];
       options.idle_timeout = f.kind === "udp" && f.idleTimeout.trim() ? f.idleTimeout.trim() : undefined;
       options.proxy_protocol = f.proxyProtocol === "off" ? undefined : (f.proxyProtocol as "v1" | "v2");
       options.private = f.private || undefined;
@@ -118,6 +122,9 @@
     } else {
       options.websockets = f.websockets ? undefined : false;
       options.hsts = f.hsts ? undefined : false;
+      const limits = fromRows(f.limits);
+      // submit() stops at a row that doesn't add up
+      options.rate_limits = typeof limits !== "string" && limits.length ? limits : undefined;
       options.basic_auth = f.authUser ? [{ username: f.authUser, password: f.authPassword || undefined }] : undefined;
       for (const k of ["proxy_protocol", "idle_timeout", "starttls", "alpn", "private"]) delete options[k];
     }
@@ -161,8 +168,13 @@
   // First a dry run, shown in the form; then the same route for real
   async function submit() {
     if (!form || problem || refused) return;
-    saving = true;
     formError = null;
+    const limits = form.kind === "http" ? fromRows(form.limits) : [];
+    if (typeof limits === "string") {
+      formError = limits;
+      return;
+    }
+    saving = true;
     try {
       const dry = !plan;
       const p = await api.routes.save(toRoute(form), dry);
@@ -303,6 +315,10 @@
             placeholder={form.hadAuth ? "Unchanged" : ""} />
         </div>
       </div>
+      <fieldset>
+        <legend class="label">Rate limits (optional)</legend>
+        <RateLimitFields bind:rows={form.limits} onchange={() => (plan = null)} />
+      </fieldset>
       {/if}
       <div>
         <label class="label" for="r-allow">Only from these addresses (optional)</label>
@@ -325,7 +341,7 @@
             {#if plan.certificates?.length}<br />Caddy requests certificates for {plan.certificates.join(", ")}.{/if}
             {#if plan.open_ports?.length}<br />The gateway opens {plan.open_ports.join(", ")} in its firewall.{/if}
             {#if plan.close_ports?.length}<br />The gateway closes {plan.close_ports.join(", ")}.{/if}
-            {#if plan.warning && plan.route?.backends.some((b) => b.backup)}<br />Note: {plan.warning}.{/if}
+            {#if plan.warning && (plan.route?.backends.some((b) => b.backup) || plan.route?.options.rate_limits?.length)}<br />Note: {plan.warning}.{/if}
             {#if plan.route && !plan.route.enabled}<br />It's off: nothing is served until it's enabled.{/if}
           </div>
         </Alert>

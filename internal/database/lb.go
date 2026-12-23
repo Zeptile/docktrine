@@ -468,7 +468,7 @@ func (db *DB) SetBalancingRoutes(environmentID int64, routes []lb.Route, c *Bala
 }
 
 // ReplaceLBSystemRoutes makes the system routes exactly routes, as
-// Docktrine does at startup, keeping the firewall settings each had.
+// Docktrine does at startup, keeping the firewall settings and rate limits each had.
 func (db *DB) ReplaceLBSystemRoutes(routes []lb.Route) error {
 	for i := range routes {
 		if routes[i].Source != lb.SourceSystem {
@@ -479,12 +479,15 @@ func (db *DB) ReplaceLBSystemRoutes(routes []lb.Route) error {
 	if err != nil {
 		return err
 	}
-	// Their firewall is the admin's to set (SetLBRouteFirewall); it stays
+	// Their firewall and rate limits are the admin's to set; they stay
 	// with the route's name
 	for i := range routes {
 		for _, c := range current {
 			if c.Name == routes[i].Name && routes[i].Firewall == nil {
 				routes[i].Firewall = c.Firewall
+			}
+			if c.Name == routes[i].Name && routes[i].Options.RateLimits == nil {
+				routes[i].Options.RateLimits = c.Options.RateLimits
 			}
 		}
 	}

@@ -246,3 +246,82 @@ func TestRateLimitsOnRoute(t *testing.T) {
 		t.Error("a rate limit was excluded like a rule")
 	}
 }
+
+func TestSetRouteRateLimits(t *testing.T) {
+	d, f, rt := moveFixture(t)
+	ctx := context.Background()
+	r := customRoute("nas.example.com", "192.168.1.20:5000")
+	r.Firewall = &lb.Firewall{Mode: lb.FirewallOff}
+	r.Options.DenyIPs = []string{"203.0.113.9"}
+	if _, err := d.SaveRoute(ctx, r, false); err != nil {
+		t.Fatal(err)
+	}
+	f.applied = nil
+	preset := []lb.RateLimit{{Preset: lb.PresetSignIn}}
+
+	f.noRateLimits = true
+	p, err := d.SetRouteRateLimits(ctx, r.ID, preset, true)
+	if err != nil || p.Action != "update" || !p.DryRun || !strings.Contains(p.Warning, RateLimitsUnused) {
+		t.Fatalf("dry run on an old image: %+v %v", p, err)
+	}
+	f.noRateLimits = false
+	if saved, _ := d.db.GetLBRoute(r.ID); len(saved.Options.RateLimits) != 0 || len(f.applied) != 0 {
+		t.Fatalf("dry run changed something: %+v %v", saved.Options, f.applied)
+	}
+	if p, err = d.SetRouteRateLimits(ctx, r.ID, preset, false); err != nil || !p.Loaded || p.Warning != "" {
+		t.Fatalf("set %+v %v", p, err)
+	}
+	// Only the limits changed, and what's stored is the values
+	saved, _ := d.db.GetLBRoute(r.ID)
+	if lb.DescribeRateLimits(saved.Options.RateLimits) != "POST /login: 10 in 1m, block" || saved.Options.RateLimits[0].Preset != "" ||
+		len(saved.Options.DenyIPs) != 1 || saved.Firewall == nil || saved.Firewall.Mode != lb.FirewallOff {
+		t.Fatalf("saved %+v %+v", saved.Options, saved.Firewall)
+	}
+	if p, err := d.SetRouteRateLimits(ctx, r.ID, preset, false); err != nil || p.Action != "none" {
+		t.Fatalf("again %+v %v", p, err)
+	}
+	if _, err := d.SetRouteRateLimits(ctx, r.ID, []lb.RateLimit{}, false); err != nil {
+		t.Fatal(err)
+	}
+	if saved, _ := d.db.GetLBRoute(r.ID); len(saved.Options.RateLimits) != 0 {
+		t.Fatalf("removed, but %+v", saved.Options.RateLimits)
+	}
+
+	// Docktrine's own keep theirs when it starts again
+	system := func() []lb.Route { return lb.SystemRoutes("docktrine.example.com", "", "172.17.0.1:3000") }
+	if err := d.db.ReplaceLBSystemRoutes(system()); err != nil {
+		t.Fatal(err)
+	}
+	own, _ := d.db.ListLBSystemRoutes()
+	if _, err := d.SetRouteRateLimits(ctx, own[0].ID, preset, false); err != nil {
+		t.Fatal(err)
+	}
+	if err := d.db.ReplaceLBSystemRoutes(system()); err != nil {
+		t.Fatal(err)
+	}
+	if own, _ = d.db.ListLBSystemRoutes(); len(own[0].Options.RateLimits) != 1 {
+		t.Fatalf("after a start: %+v", own[0].Options)
+	}
+
+	// Routes from deploys, tcp routes, no route
+	gen := &lb.Route{Name: "notes dev", Kind: lb.KindHTTP, Hostnames: []string{"gen.example.com"},
+		Backends: []lb.Backend{{Address: "10.0.0.12:8000"}}, TLS: lb.TLSAuto,
+		Source: lb.SourceGenerated, EnvironmentID: &rt.env.ID, Enabled: true}
+	if err := d.db.SaveLBRoute(gen); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SetRouteRateLimits(ctx, gen.ID, preset, true); err == nil || !strings.Contains(err.Error(), "http.rate_limits") {
+		t.Errorf("generated: %v", err)
+	}
+	tcp := &lb.Route{Name: "pg", Kind: lb.KindTCP, ListenPort: 15432, Enabled: true,
+		Backends: []lb.Backend{{Address: "192.168.1.20:5432"}}}
+	if _, err := d.SaveRoute(ctx, tcp, false); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := d.SetRouteRateLimits(ctx, tcp.ID, preset, true); err == nil {
+		t.Error("a tcp route took a limit")
+	}
+	if _, err := d.SetRouteRateLimits(ctx, 9999, preset, true); err == nil {
+		t.Error("no such route, no error")
+	}
+}

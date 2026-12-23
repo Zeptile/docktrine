@@ -96,6 +96,7 @@ const verbs: Record<string, string> = {
   "route.firewall": "changed the firewall of",
   "route.firewall.exclude": "turned a firewall rule off on",
   "route.firewall.include": "turned a firewall rule back on for",
+  "route.rate_limits": "changed the rate limits of",
   "route.move": "moved the hostname",
   "firewall.candidate.skip": "skipped the patch candidate",
   "firewall.candidate.unskip": "put back the patch candidate",

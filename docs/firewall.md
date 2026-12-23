@@ -477,11 +477,34 @@ Other ways out:
 A route can limit how many requests one visitor makes, on all of it or only
 under a path: a sign-in page, say, against password guessing. The gateway
 counts them before anything that costs more (basic auth, the firewall, your
-app). For now limits are set through the API, on custom and imported routes
-(`PUT /api/routes/{id}`, in `options`):
+app).
+
+**A sign-in page** has a preset: `POST` to `/login`, 10 a minute, `block`.
+Opening the page isn't counted, only sending the form. Give the path the
+app's form sends to when it isn't `/login` (your browser's network tab shows
+it), and change any of the rest.
+
+| Where | How |
+| --- | --- |
+| Firewall page | **Limits** on a route, then **Limit a sign-in page** or **Add a limit**. **Check** shows the result before **Apply**. |
+| Route form | The same rows, under **Rate limits**. |
+| `docktrine.yaml` | [`http.rate_limits`](manifest.md#rate-limits), the only way for an app's route: each deploy writes them. |
+| CLI | `docktrine waf limit`, below. |
+| MCP | `set_route_rate_limits`, or `rate_limits` in `set_route`'s `options`. |
+| API | `PUT /api/routes/{id}/rate-limits`, or `rate_limits` in the route's `options`. |
+
+```sh
+docktrine waf limit nas.example.com --sign-in --dry-run
+docktrine waf limit nas.example.com /api/auth/login --sign-in
+docktrine waf limit nas.example.com /api --requests 300 --per 1m --mode detect
+docktrine waf limit nas.example.com /api --remove
+docktrine waf limits                      # every route's
+```
+
+In JSON, `{"preset": "sign-in"}` is the preset, and each limit has:
 
 ```json
-"rate_limits": [{"path": "/login", "methods": ["POST"], "requests": 10, "per": "1m", "mode": "block"}]
+{"rate_limits": [{"path": "/login", "methods": ["POST"], "requests": 10, "per": "1m", "mode": "block"}]}
 ```
 
 - `path` is a prefix (`/login` is `/login` and `/login/...`, in any case);
@@ -519,13 +542,18 @@ would share one rate limit. List the proxy's addresses, and the gateway
 takes the visitor's from `X-Forwarded-For`:
 
 ```sh
-curl -X PATCH "$DOCKTRINE_API_URL/api/lb/settings" -H "X-API-Key: $DOCKTRINE_API_KEY" \
-  -H 'Content-Type: application/json' -d '{"trusted_proxies": ["203.0.113.0/24"]}'
+docktrine waf proxies 203.0.113.0/24 --dry-run   # the whole list, not one more
+docktrine waf proxies 203.0.113.0/24
+docktrine waf proxies                            # the list now
 ```
+
+Or **Trusted proxies** on the Firewall page, or `trusted_proxies` in
+`PATCH /api/lb/settings`.
 
 The answer is the same everywhere: rate limits, the firewall's events,
 routes' allowed and denied addresses, and what the backends get
-(`X-Forwarded-For`, `X-Real-IP`). `[]` trusts no one, the default.
+(`X-Forwarded-For`, `X-Real-IP`). No one is trusted by default;
+`docktrine waf proxies --none` goes back to that.
 
 - The header counts only on connections from a listed address, and is read
   from the right, up to the first address that isn't listed: what a visitor

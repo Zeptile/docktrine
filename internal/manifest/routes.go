@@ -33,10 +33,53 @@ type HTTPOptions struct {
 	// The web application firewall on the route; the load balancer's
 	// default when unset
 	Firewall *FirewallOptions `yaml:"firewall,omitempty" json:"firewall,omitempty"`
+	// Most requests per visitor, by path (docs/firewall.md, "Rate limits")
+	RateLimits []RateLimit `yaml:"rate_limits,omitempty" json:"rate_limits,omitempty"`
 	// Private hostnames: answered only to the devices on the WireGuard
 	// network whose owner may connect to the environment; to everyone
 	// else they look unknown
 	Private bool `yaml:"private,omitempty" json:"private,omitempty"`
+}
+
+// RateLimit is the most requests one visitor can make to a path in some
+// time.
+type RateLimit struct {
+	// sign-in: POST /login, 10 a minute, block, for what's left out
+	Preset string `yaml:"preset,omitempty" json:"preset,omitempty"`
+	// A path prefix; every path when empty
+	Path string `yaml:"path,omitempty" json:"path,omitempty"`
+	// Every method when empty
+	Methods  []string `yaml:"methods,omitempty" json:"methods,omitempty"`
+	Requests int      `yaml:"requests,omitempty" json:"requests,omitempty"`
+	// 1s to 24h
+	Per string `yaml:"per,omitempty" json:"per,omitempty"`
+	// off, detect or block
+	Mode string `yaml:"mode,omitempty" json:"mode,omitempty"`
+}
+
+// LBRateLimits are the rate limits as the load balancer takes them,
+// checked as a route's would be.
+func (h *HTTPOptions) LBRateLimits() ([]lb.RateLimit, error) {
+	if h == nil || len(h.RateLimits) == 0 {
+		return nil, nil
+	}
+	var out []lb.RateLimit
+	for i, l := range h.RateLimits {
+		x := lb.RateLimit{Preset: l.Preset, Path: l.Path, Methods: l.Methods, Requests: l.Requests, Mode: l.Mode}
+		if l.Per != "" {
+			d, err := time.ParseDuration(l.Per)
+			if err != nil {
+				return nil, fmt.Errorf("http.rate_limits[%d].per: %q isn't a duration like 1m or 24h", i, l.Per)
+			}
+			x.Per = lb.Duration(d)
+		}
+		out = append(out, x)
+	}
+	out, err := lb.ValidateRateLimits(out)
+	if err != nil {
+		return nil, fmt.Errorf("http.rate_limits: %w", err)
+	}
+	return out, nil
 }
 
 // FirewallOptions are the route's firewall settings (docs/firewall.md).
@@ -189,6 +232,9 @@ func (h *HTTPOptions) Validate() error {
 		return err
 	}
 	if _, err := h.Firewall.LB(); err != nil {
+		return err
+	}
+	if _, err := h.LBRateLimits(); err != nil {
 		return err
 	}
 	return h.validatePolicy()

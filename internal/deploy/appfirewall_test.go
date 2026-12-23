@@ -127,3 +127,44 @@ func TestEnvironmentFirewallWithoutRoute(t *testing.T) {
 		t.Errorf("%+v %v", ef, err)
 	}
 }
+
+func TestDeployAppliesRateLimits(t *testing.T) {
+	d, f, r := routerFixture(t)
+	ctx := context.Background()
+	spec := *r.spec
+	spec.HTTP = &manifest.HTTPOptions{RateLimits: []manifest.RateLimit{{Preset: "sign-in", Path: "/signin"},
+		{Path: "/api", Requests: 300, Per: "1m", Mode: "detect"}}}
+	log, err := deployRoutes(t, d, r, &spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := "POST /signin: 10 in 1m, block; /api: 300 in 1m, detect"
+	ef, err := d.EnvironmentFirewall(ctx, r.env)
+	if err != nil || lb.DescribeRateLimits(ef.RateLimits) != want || ef.RateLimitsUnused {
+		t.Fatalf("environment %+v %v", ef, err)
+	}
+	if !strings.Contains(log, "Rate limits: "+want+"; before: none") {
+		t.Errorf("log %q", log)
+	}
+	if log, _ = deployRoutes(t, d, r, &spec); strings.Contains(log, "Rate limits") {
+		t.Errorf("unchanged, but logged %q", log)
+	}
+	// Refused before anything changes
+	bad := spec
+	bad.HTTP = &manifest.HTTPOptions{RateLimits: []manifest.RateLimit{{Path: "/api", Requests: 300, Per: "1m"}}}
+	if _, err := deployRoutes(t, d, r, &bad); err == nil || !strings.Contains(err.Error(), "http.rate_limits") {
+		t.Errorf("no mode: %v", err)
+	}
+	// An old image says so; and a deploy without them takes them away
+	f.noRateLimits = true
+	if ef, _ := d.EnvironmentFirewall(ctx, r.env); !ef.RateLimitsUnused {
+		t.Error("an old image isn't mentioned")
+	}
+	spec.HTTP = nil
+	if log, err = deployRoutes(t, d, r, &spec); err != nil || !strings.Contains(log, "Rate limits: none; before: "+want) {
+		t.Errorf("log %q %v", log, err)
+	}
+	if route, _ := d.EnvironmentRoute(r.env); len(route.Options.RateLimits) != 0 {
+		t.Errorf("still limited: %+v", route.Options)
+	}
+}
