@@ -231,6 +231,8 @@ func (db *DB) migrate() error {
 		{"lb_settings", "firewall", `TEXT NOT NULL DEFAULT '{"mode":"off"}'`},
 		// How long its events are kept
 		{"lb_settings", "firewall_events", `TEXT NOT NULL DEFAULT '{}'`},
+		// Proxies in front of the gateway: none, as before
+		{"lb_settings", "trusted_proxies", "TEXT NOT NULL DEFAULT '[]'"},
 		// Things that happened once, among the alerts
 		{"alerts", "event", "BOOLEAN NOT NULL DEFAULT 0"},
 	}

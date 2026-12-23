@@ -3354,7 +3354,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Fields left out keep their value. Setting npm_http and\nnpm_https starts the migration; router lb sends new deploys\nthrough the load balancer. firewall is the default for HTTP\nroutes that don't set their own (mode, paranoia, body_limit,\nover_limit); its fields left out keep their value too.\nfirewall_events is how long its events are kept: days and\nevents, whichever is fewer (14 and 100,000 by default). With\ndry_run, nothing is saved: the reply is the settings as they\nwould be.",
+                "description": "Fields left out keep their value. Setting npm_http and\nnpm_https starts the migration; router lb sends new deploys\nthrough the load balancer. firewall is the default for HTTP\nroutes that don't set their own (mode, paranoia, body_limit,\nover_limit); its fields left out keep their value too.\nfirewall_events is how long its events are kept: days and\nevents, whichever is fewer (14 and 100,000 by default).\ntrusted_proxies are the proxies in front of the gateway, as\naddresses and CIDRs: only their X-Forwarded-For says who the\nvisitor is. With\ndry_run, nothing is saved: the reply is the settings as they\nwould be.",
                 "consumes": [
                     "application/json"
                 ],
@@ -9994,7 +9994,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "rule_id": {
-                    "description": "0 for a body over the limit",
+                    "description": "0 for a body over the limit, 429 for a rate limit",
                     "type": "integer"
                 },
                 "severity": {
@@ -11363,13 +11363,12 @@ const docTemplate = `{
                     "description": "Sends the visitor's address to the backends: off (or empty), v1\n(tcp only) or v2",
                     "type": "string"
                 },
-                "rate_limit": {
-                    "description": "Not in the docktrine-lb image yet (it needs a Caddy plugin), so a\nroute with one is refused",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/lb.RateLimit"
-                        }
-                    ]
+                "rate_limits": {
+                    "description": "Most requests per visitor, by path (ratelimit.go). Every one that\nmatches a request counts it",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/lb.RateLimit"
+                    }
                 },
                 "redirect": {
                     "description": "Answer with a redirect instead of proxying; the route then has no\nbackends",
@@ -11454,7 +11453,28 @@ const docTemplate = `{
         "lb.RateLimit": {
             "type": "object",
             "properties": {
+                "methods": {
+                    "description": "Upper case. None is every method",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "mode": {
+                    "description": "off, detect (logged, never refused) or block",
+                    "type": "string",
+                    "enum": [
+                        "off",
+                        "detect",
+                        "block"
+                    ]
+                },
+                "path": {
+                    "description": "A prefix, as in Match: \"/api\" is /api and /api/..., not /apix.\nEmpty is every path",
+                    "type": "string"
+                },
                 "per": {
+                    "description": "1s to 24h",
                     "type": "string",
                     "example": "1m"
                 },
@@ -11680,6 +11700,13 @@ const docTemplate = `{
                 "router": {
                     "type": "string"
                 },
+                "trusted_proxies": {
+                    "description": "Proxies in front of the gateway (a CDN), as addresses and CIDRs:\nonly their X-Forwarded-For says who the visitor is, for rate limits,\naddress rules, the firewall's events and the backends. Empty: the\nvisitor is always the connection's address",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "unknown_host": {
                     "type": "string"
                 }
@@ -11760,7 +11787,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "rule_id": {
-                    "description": "0 for a body over the limit",
+                    "description": "0 for a body over the limit, RuleRateLimit for a rate limit",
                     "type": "integer"
                 },
                 "seq": {

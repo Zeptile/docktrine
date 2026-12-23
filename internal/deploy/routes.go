@@ -135,6 +135,9 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 			warnings = append(warnings, "without health checks, the backups only take over once requests to the main backends have failed: set health to notice sooner")
 		}
 	}
+	if len(r.Options.RateLimits) > 0 && d.lb != nil && d.lb.NoRateLimits(ctx) {
+		warnings = append(warnings, RateLimitsUnused)
+	}
 	warnings = append(warnings, d.firewallPlan(ctx, p, r, settings)...)
 	p.Warning = strings.Join(warnings, "; ")
 	if before != nil && sameRoute(*before, *r) {
@@ -157,6 +160,10 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 // FirewallUnused is what a route with its firewall on says while the
 // gateway's image is too old for it.
 const FirewallUnused = "the load balancer's image has no firewall, so the route runs without it until it's updated to this version's"
+
+// RateLimitsUnused is what a route with rate limits says while the
+// gateway's image is too old for them.
+const RateLimitsUnused = "the load balancer's image has no rate limits, so the route runs without them until it's updated to this version's"
 
 // firewallPlan puts what the route's firewall will be into the plan, and
 // says when it won't run.
@@ -199,7 +206,9 @@ type BlockPreview struct {
 
 func (d *Deployer) blockPreview(route int64, now time.Time) (*BlockPreview, error) {
 	since := now.AddDate(0, 0, -BlockPreviewDays).UTC()
-	f := database.WAFEventFilter{RouteID: &route, Action: lb.ActionWouldBlock, Since: since}
+	// Rate limits have a mode of their own
+	limits := lb.RuleRateLimit
+	f := database.WAFEventFilter{RouteID: &route, Action: lb.ActionWouldBlock, Since: since, NotRule: &limits}
 	bp := &BlockPreview{Since: since, Rules: []database.WAFEventCount{}}
 	total, err := d.db.CountWAFEvents(f, database.WAFByRoute, 1)
 	if err != nil || len(total) == 0 {
@@ -277,6 +286,8 @@ func (d *Deployer) ExcludeFirewallRule(ctx context.Context, id int64, e lb.Firew
 			return nil, fmt.Errorf("route %q has no exclusion of rule %d%s", r.Name, e.Rule, underPath(e.Path))
 		}
 		f.Exclusions = slices.Delete(f.Exclusions, i, i+1)
+	} else if e.Rule == lb.RuleRateLimit {
+		return nil, fmt.Errorf("rule %d is a rate limit, not a firewall rule: change the route's rate_limits", e.Rule)
 	} else if !slices.Contains(f.Exclusions, e) {
 		f.Exclusions = append(f.Exclusions, e)
 	}

@@ -10,6 +10,7 @@
 #   - the admin API answers on the Unix socket and never on TCP, even after
 #     a config with no admin block is loaded
 #   - an HTTP route and a layer-4 (TCP) route are loaded and served
+#   - a rate limit refuses with 429, and its counters survive a reload
 #   - after a restart the config is resumed and both routes still serve
 set -euo pipefail
 
@@ -87,12 +88,13 @@ grep -qx 'layer4.handlers.proxy' <<<"$mods" || fail "layer4.handlers.proxy missi
 grep -qx 'dns.providers.cloudflare' <<<"$mods" || fail "dns.providers.cloudflare missing"
 grep -qx 'http.reverse_proxy.upstreams.docktrine' <<<"$mods" || fail "http.reverse_proxy.upstreams.docktrine missing"
 grep -qx 'http.handlers.docktrine_traffic' <<<"$mods" || fail "http.handlers.docktrine_traffic missing"
+grep -qx 'http.handlers.docktrine_limit' <<<"$mods" || fail "http.handlers.docktrine_limit missing"
 grep -qx 'admin.api.docktrine' <<<"$mods" || fail "admin.api.docktrine missing"
 for m in http.reverse_proxy layer4.proxy; do
 	grep -qx "$m.selection_policies.docktrine_tiers" <<<"$mods" || fail "$m.selection_policies.docktrine_tiers missing"
 done
 grep -qx 'layer4.proxy.selection_policies.docktrine_random_choose' <<<"$mods" || fail "layer4.proxy.selection_policies.docktrine_random_choose missing"
-pass "modules: layer4, layer4.handlers.proxy, dns.providers.cloudflare, docktrine upstreams, traffic, admin, tiers and random_choose"
+pass "modules: layer4, layer4.handlers.proxy, dns.providers.cloudflare, docktrine upstreams, traffic, limit, admin, tiers and random_choose"
 echo "     $(docker run --rm --entrypoint caddy "$image" version)"
 
 # 2. Backend: a static page on :80
@@ -117,7 +119,10 @@ config='{
           "automatic_https": {"disable": true},
           "routes": [{
             "match": [{"host": ["smoke.test"]}],
-            "handle": [{"handler": "reverse_proxy", "upstreams": [{"dial": "backend:80"}]}],
+            "handle": [
+              {"handler": "docktrine_limit", "route": "1", "limits": [{"path": "/login", "requests": 2, "per": "1h", "mode": "block"}]},
+              {"handler": "reverse_proxy", "upstreams": [{"dial": "backend:80"}]}
+            ],
             "terminal": true
           }]
         }
@@ -153,6 +158,20 @@ check_routes() {
 	pass "layer-4 route served ($1)"
 }
 check_routes "after load"
+
+# The rate limit: two requests to /login, then 429, also after the config is
+# loaded again; other paths go on
+login() {
+	docker run --rm --network $net "$curl_image" -s -o /dev/null -w '%{http_code} ' --max-time 5 \
+		-H 'Host: smoke.test' "http://$p-lb:8080/login?[1-$1]"
+}
+codes=$(login 4)
+[ "$codes" = "404 404 429 429 " ] || fail "rate limit: got '$codes'"
+admin -X POST -H 'Content-Type: application/json' -H 'Cache-Control: must-revalidate' -d "$config" http://lb/load >/dev/null
+codes=$(login 1)
+[ "$codes" = "429 " ] || fail "rate limit after a reload: got '$codes'"
+pass "rate limit refuses past 2 requests, and a reload doesn't reset it"
+check_routes "after the limit"
 
 # 5. Restart: the config comes back from the autosave in /data
 docker restart $p-lb >/dev/null

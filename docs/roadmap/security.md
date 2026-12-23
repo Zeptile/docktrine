@@ -92,14 +92,33 @@ A key can't tap a passkey, so its owner does, in the browser.
   bans are shared. It runs before the OWASP rules: a flood is refused before
   the costly inspection.
 - **A limit** is a path prefix, optional methods, a number of requests, a
-  period and a mode. Routes have a list; every matching limit counts. The
-  unused `rate_limit` option in the route model is replaced.
+  period and a mode (off, detect, block: the firewall's words). Routes have
+  a list, `rate_limits` in their options; every matching limit counts.
+- **Ahead of basic auth too,** so it also slows guessing those passwords.
 - **A visitor** is an IPv4 address, or an IPv6 /64.
 - **Trusted proxies:** `X-Forwarded-For` counts only from addresses an admin
   listed. The firewall's events and address rules use the same answer.
+  The header is read from the right, so what a visitor wrote in it doesn't
+  count, and the gateway refuses to trust networks wider than /8 (IPv6:
+  /16). Private hostnames still go by the connection's address.
+- **Counting** is a sliding window made of two fixed ones: small, and exact
+  enough. A steady flow is held to the limit; two bursts in a row can pass
+  up to twice as many. Refused requests don't count, so whoever waits
+  gets through; those who don't are for bans.
 - **Refusals** are a 429 with `Retry-After`.
-- **Memory is bounded,** with the oldest counters dropped first, and counters
-  live outside the config, so a reload doesn't reset them.
+- **Hits are events with rule 429** in the firewall's log. One visitor over
+  one limit makes an event every 10 seconds, with how many requests it
+  stands for, and all of them 10 a second: a flood must not push the
+  firewall's other events out. Bans have to count hits in the handler, not
+  from the events.
+- **Memory is bounded** at 131,072 counters (18 MiB), with the least recently
+  used dropped first, and counters live outside the config, so a reload
+  doesn't reset them. A restart does.
+- **It costs next to nothing:** 0.1 us and no allocation for one limit, 0.2 us for
+  three, with the store full. On a gateway at 2,000 requests a second, three
+  limits added about 2 us of CPU to a request's 85 and no latency that
+  stands out of the noise; the firewall adds about 400 us
+  ([measurements](../../lb/bench/README.md#rate-limits)).
 - `max_requests` stays a load balancer setting: it protects a backend's
   capacity and doesn't judge visitors.
 

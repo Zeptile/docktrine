@@ -314,7 +314,7 @@ path, the rule and its message, what matched (the variable, like
   Rule Set adds up a score; one low-severity match isn't enough).
 
 Rule `0` is a body past the limit, with what happened to it (`pass` or
-`refuse`). Nothing else of a request (headers, cookies, the body) is kept.
+`refuse`), and rule `429` a [rate limit](#rate-limits). Nothing else of a request (headers, cookies, the body) is kept.
 
 ```sh
 docktrine waf events                             # the newest 50
@@ -471,6 +471,69 @@ Other ways out:
   limit, or `--others pass` on that route.
 - Something only machines call (webhooks, a registry): leave that route off.
 - A route that's still noisy at paranoia 2 or more: go back to 1.
+
+## Rate limits
+
+A route can limit how many requests one visitor makes, on all of it or only
+under a path: a sign-in page, say, against password guessing. The gateway
+counts them before anything that costs more (basic auth, the firewall, your
+app). For now limits are set through the API, on custom and imported routes
+(`PUT /api/routes/{id}`, in `options`):
+
+```json
+"rate_limits": [{"path": "/login", "methods": ["POST"], "requests": 10, "per": "1m", "mode": "block"}]
+```
+
+- `path` is a prefix (`/login` is `/login` and `/login/...`, in any case);
+  none is every path. `methods`: none is every method.
+- `requests` (1 to 1,000,000) in any `per` (`1s` to `24h`), per visitor.
+- `mode`: `off`, `detect` (only logged) or `block`. It's the limit's own:
+  limits work where the firewall is off.
+- A route takes up to 20, and every one that matches a request counts it.
+
+**Who a visitor is:** an IPv4 address, or an IPv6 /64, which is what one
+subscriber gets. People behind the same office or mobile network share an
+address, so start in `detect` and leave room.
+
+**What a limited visitor sees:** a `429` with `Retry-After`, in seconds, and
+the same page or JSON as a blocked request. Refused requests don't count, so
+someone who waits gets through. The count is an estimate over the last
+`per`: over time it holds visitors to the limit, but two bursts in a row can
+pass up to twice as many.
+
+**Events** are in the firewall's log as rule `429`. A visitor who stays over
+a limit makes one every 10 seconds, saying how many requests it stands for,
+so a flood doesn't push the other events out. A request ID shown to a
+visitor is the one of their last event.
+
+Counts are kept in the gateway's memory: they go on through config changes
+and start again when it restarts. There's room for 131,072 (one per visitor
+and limit, 18 MiB); past that, the ones unused the longest go first. A
+gateway on an older image runs routes without their limits, and saving one
+says so.
+
+## Behind a CDN or another proxy
+
+Behind a proxy, every request comes from the proxy's address: its visitors
+would share one rate limit. List the proxy's addresses, and the gateway
+takes the visitor's from `X-Forwarded-For`:
+
+```sh
+curl -X PATCH "$DOCKTRINE_API_URL/api/lb/settings" -H "X-API-Key: $DOCKTRINE_API_KEY" \
+  -H 'Content-Type: application/json' -d '{"trusted_proxies": ["203.0.113.0/24"]}'
+```
+
+The answer is the same everywhere: rate limits, the firewall's events,
+routes' allowed and denied addresses, and what the backends get
+(`X-Forwarded-For`, `X-Real-IP`). `[]` trusts no one, the default.
+
+- The header counts only on connections from a listed address, and is read
+  from the right, up to the first address that isn't listed: what a visitor
+  put in it themselves is ignored.
+- List only the proxy's own addresses. Anyone in the list can claim to be
+  any visitor, so networks wider than /8 (IPv6: /16) are refused.
+- Private hostnames still go by the connection's address, whatever the
+  header says.
 
 ## When the firewall gets in the way
 

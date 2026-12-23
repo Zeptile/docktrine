@@ -67,7 +67,8 @@ context. It adds:
 - `GET /docktrine/state`: those counters, every backend's health and requests
   in flight, and what caddy-l4 counts. Docktrine only puts the handler in a
   config when the image answers this. `"waf": true` says the image has the
-  firewall.
+  firewall, and `"rate_limits": true` that it has `docktrine_limit`.
+- `http.handlers.docktrine_limit`, rate limits (below).
 - `http.handlers.docktrine_waf`, the firewall (below), and
   `GET /docktrine/waf/events?after=<seq>&limit=<n>` on the admin socket.
 - Its own active health checks (Caddy runs none for dynamic upstreams), and
@@ -131,6 +132,32 @@ out of the ring) and `started`: a new value means the gateway restarted and
 
 What it costs (CPU and memory, by request and body): [bench/README.md](bench/README.md#the-firewall).
 
+## Rate limits
+
+`docktrine_limit` counts a route's requests per visitor, ahead of basic auth
+and the firewall:
+
+```json
+{"handler": "docktrine_limit", "route": "12", "limits": [
+  {"path": "/login", "methods": ["POST"], "requests": 10, "per": "1m", "mode": "block"}]}
+```
+
+- Every limit that matches counts the request; past one in `block` the
+  answer is a 429 with `Retry-After`. `detect` only logs.
+- A visitor is Caddy's client address (so trusted proxies count): IPv4, or
+  the /64 of an IPv6 one.
+- A sliding window made of two fixed ones. Refused requests don't count.
+- Paths are compared decoded, cleaned (`//`, `.`, `..`, `;parameters`) and in
+  any case.
+- Counters belong to the process, not the config: a limit with the same
+  route, path, methods, time and mode goes on after a load, also when its
+  number of requests changed. At most 131,072, in 16 shards; the least
+  recently used go first.
+- Hits are events with rule 429, in the firewall's ring: one every 10 s for
+  each visitor and limit, 10 a second in all (after a burst of 100).
+
+What they cost: [bench/README.md](bench/README.md#rate-limits).
+
 ## Build and test
 
 ```sh
@@ -159,5 +186,6 @@ precedence, forwarded headers, basic auth, refused configs, failover, backup
 backends, and the docktrine module: backends added, drained, removed and
 weighed under load with a WebSocket and a TCP connection open on other
 routes, then a backend killed and the gateway restarted with no pushes; the
-firewall in detect, block and off, an exclusion and the body limit). It
+firewall in detect, block and off, an exclusion and the body limit; rate
+limits by path, through a reload and behind a trusted proxy). It
 needs Go, uses only things named `lb-render-*`, and isn't in CI yet.

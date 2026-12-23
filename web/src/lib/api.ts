@@ -283,6 +283,8 @@ export interface LBRoute {
     basic_auth?: { username: string; password?: string }[];
     allow_ips?: string[];
     deny_ips?: string[];
+    // http: most requests per visitor; per is "1m"
+    rate_limits?: { path?: string; methods?: string[]; requests: number; per: string; mode: "off" | "detect" | "block" }[];
     // tcp and udp
     proxy_protocol?: "off" | "v1" | "v2";
     // tcp and udp: only on the WireGuard network, at the gateway's private address
@@ -535,7 +537,7 @@ export interface WAFEvent {
   method: string;
   host: string;
   path: string;
-  // 0: a body over the limit
+  // 0: a body over the limit, 429: a rate limit
   rule_id: number;
   message: string;
   severity?: string;
@@ -820,6 +822,8 @@ export interface LBSettings {
   // A body limit for the gateway's CPUs and memory, never applied by itself
   firewall_suggestion?: { bytes: number; cpus: number; memory_bytes: number; reason: string };
   firewall_events: { days?: number; events?: number };
+  // Proxies in front of the gateway, whose X-Forwarded-For counts
+  trusted_proxies: string[];
 }
 
 // PATCH /lb/settings: dns_token is write-only ("" removes it), and

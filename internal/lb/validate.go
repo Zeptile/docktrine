@@ -245,7 +245,7 @@ func validateL4(r *Route) error {
 	o := &r.Options
 	if o.WebSockets != nil || o.MaxBodySize != 0 || o.ResponseTimeout != 0 || o.H2C || o.HSTS != nil ||
 		o.Compression != nil || len(o.RequestHeaders) > 0 || len(o.ResponseHeaders) > 0 || o.Redirect != nil ||
-		len(o.BasicAuth) > 0 || o.RateLimit != nil {
+		len(o.BasicAuth) > 0 || len(o.RateLimits) > 0 {
 		return fmt.Errorf("a %s route takes only proxy_protocol, idle_timeout, starttls, alpn, allow_ips, deny_ips, private and the balancing options", k)
 	}
 	if o.Private && r.ListenPort == 443 {
@@ -580,10 +580,7 @@ func validateOptions(o *Options) error {
 			}
 		}
 	}
-	if o.RateLimit != nil {
-		return fmt.Errorf("rate limits aren't supported by the load balancer yet")
-	}
-	return nil
+	return validateRateLimits(o)
 }
 
 func parsePrefix(s string) (netip.Prefix, error) {
@@ -687,6 +684,9 @@ func certCovers(domains []string, h string) bool {
 // ValidateSettings checks lb_settings before they're saved.
 func ValidateSettings(s Settings) error {
 	if err := s.FirewallEvents.Validate(); err != nil {
+		return err
+	}
+	if err := validateTrustedProxies(s.TrustedProxies); err != nil {
 		return err
 	}
 	switch s.Router {

@@ -33,6 +33,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"strconv"
 	"strings"
 	"time"
 
@@ -158,6 +159,16 @@ func render(rs []lb.Route) ([]byte, error) {
 	s.Router = lb.RouterLB
 	// NO_TRAFFIC=1 leaves counting out, to compare
 	s.Traffic = os.Getenv("NO_TRAFFIC") == ""
+	// LIMITS=N gives every route N rate limits no benchmark reaches
+	if n, _ := strconv.Atoi(os.Getenv("LIMITS")); n > 0 {
+		s.RateLimits = true
+		for i := range rs {
+			for j := range n {
+				rs[i].Options.RateLimits = append(rs[i].Options.RateLimits, lb.RateLimit{Path: "/products",
+					Requests: 1_000_000, Per: lb.Duration(time.Duration(j+1) * time.Minute), Mode: lb.FirewallBlock})
+			}
+		}
+	}
 	config, err := lb.Render(rs, nil, s)
 	if err != nil {
 		return nil, err

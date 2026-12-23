@@ -69,7 +69,7 @@ type WAFEvent struct {
 	Method        string `json:"method"`
 	Host          string `json:"host"`
 	Path          string `json:"path"`
-	// 0 for a body over the limit
+	// 0 for a body over the limit, 429 for a rate limit
 	RuleID   int    `json:"rule_id"`
 	Message  string `json:"message"`
 	Severity string `json:"severity,omitempty"`
@@ -167,9 +167,11 @@ type WAFEventFilter struct {
 	RouteID       *int64
 	EnvironmentID *int64
 	RuleID        *int
-	Client        string
-	Action        string
-	Since, Until  time.Time
+	// All but this rule's
+	NotRule      *int
+	Client       string
+	Action       string
+	Since, Until time.Time
 	// Only the events of these routes, when Restrict: what the caller may see
 	Restrict bool
 	Routes   []int64
@@ -186,6 +188,9 @@ func (f WAFEventFilter) where() (string, []any) {
 	}
 	if f.RuleID != nil {
 		conds, args = append(conds, "rule_id = ?"), append(args, *f.RuleID)
+	}
+	if f.NotRule != nil {
+		conds, args = append(conds, "rule_id != ?"), append(args, *f.NotRule)
 	}
 	if f.Client != "" {
 		conds, args = append(conds, "client = ?"), append(args, f.Client)

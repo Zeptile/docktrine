@@ -48,6 +48,8 @@ type GatewayState struct {
 	// The image takes docktrine_patches' detect: official patches in
 	// their staged rollout, logged only
 	StagedPatches bool `json:"staged_patches"`
+	// The image has rate limits (docktrine_limit); older ones don't say
+	RateLimits bool `json:"rate_limits"`
 }
 
 // RouteCounters are an HTTP route's, since Since.
@@ -225,6 +227,9 @@ type LiveState struct {
 	// The gateway answered, and its image has no firewall: routes run
 	// without it
 	NoWAF bool
+	// The gateway answered, and its image has no rate limits: routes run
+	// without theirs
+	NoRateLimits bool
 	// How much of the window was measured: less just after a start
 	Window time.Duration
 	Routes map[int64]LiveTraffic
