@@ -10,6 +10,7 @@
   import { can, canEverywhere } from "$lib/session";
   import { updateSummary } from "$lib/updates";
   import { GitBranch, Clock, Search, ExternalLink, Rocket, ArrowUpCircle, TerminalSquare, ChevronRight } from "lucide-svelte";
+  import AppIcon from "./ui/AppIcon.svelte";
 
   type State = "all" | "failed" | "deploying" | "live" | "idle" | "previews";
   type Grouping = "app" | "server";
@@ -290,7 +291,7 @@
               {@const h = health(c)}
               <li class="grid grid-cols-[auto_minmax(0,9rem)_minmax(0,1fr)_auto] sm:grid-cols-[auto_minmax(0,10rem)_minmax(0,1fr)_auto_auto] items-center gap-x-3 py-1.5 text-[13px]">
                 <span class="light light-{h} !w-2 !h-2 {h === 'live' ? '!animate-none' : ''}"></span>
-                <span class="font-medium truncate" title={c.name.replace(/^\//, "")}>{label(c)}</span>
+                <span class="flex items-center gap-2 min-w-0 font-medium" title={c.name.replace(/^\//, "")}><AppIcon image={c.image} service={label(c)} class="size-3.5 text-muted-foreground" /><span class="truncate">{label(c)}</span></span>
                 <span class="font-mono text-[12px] text-muted-foreground truncate" title={c.image}>{shortImage(c.image)}</span>
                 <span class="hidden sm:block text-[12px] whitespace-nowrap {h === 'failed' ? 'text-destructive' : 'text-muted-foreground'}">{containerNote(c)}</span>
                 {#if c.state.Running && $can("containers.shell", { server: env.server, app: env.app, env: env.name })}
@@ -335,7 +336,7 @@
 {#snippet envName(item: AppSummary, withApp: boolean)}
   {@const env = item.environment}
   <span class="flex items-center gap-1.5 min-w-0">
-    {#if withApp}<span class="engraved text-muted-foreground truncate">{env.app}/</span>{/if}
+    {#if withApp}<AppIcon app="{env.app}/{env.name}" class="size-4 text-brass" /><span class="engraved text-muted-foreground truncate">{env.app}/</span>{/if}
     <span class="engraved text-[16px] truncate">{env.name}</span>
     {#if env.is_preview}
       <GitBranch class="w-3.5 h-3.5 shrink-0 text-muted-foreground" aria-label="Preview of {env.branch}" />
@@ -440,6 +441,7 @@ docktrine deploy dev</pre>
       {#each groups as group (group.title)}
         <section aria-label={group.title}>
           <h2 class="flex items-baseline gap-2 px-4 sm:px-5 pt-3 pb-1.5 border-b-2 border-border">
+            {#if grouping === "app"}<AppIcon app={group.title} class="size-4 self-center text-brass" />{/if}
             <span class="engraved text-[1.1rem]">{group.title}</span>
             <span class="text-[12px] text-muted-foreground">{group.envs.length}</span>
           </h2>

@@ -38,6 +38,7 @@
     SlidersHorizontal,
     SquareTerminal,
   } from "lucide-svelte";
+  import AppIcon from "./ui/AppIcon.svelte";
   import { describe as describeFirewall } from "./firewall/util";
 
   export let app: string;
@@ -246,7 +247,7 @@
 <header class="riveted px-6 py-6 sm:px-8 flex flex-wrap items-center gap-x-7 gap-y-4">
   <Gauge status={latest?.status ?? "none"} size={124} sweep class="shrink-0" />
   <div class="min-w-0 flex-1 basis-60">
-    <a href="#/apps" class="engraved text-lg text-muted-foreground hover:text-brass">{app} /</a>
+    <a href="#/apps" class="engraved text-lg text-muted-foreground hover:text-brass inline-flex items-center gap-2"><AppIcon {app} image={(current ?? latest)?.image ?? ""} class="size-5 text-brass" />{app} /</a>
     <h1 class="font-slab font-bold text-[2.25rem] sm:text-[3rem] leading-none mt-0.5 [overflow-wrap:anywhere] flex flex-wrap items-center gap-x-5 gap-y-2">
       {env}
       {#if latest && isRunning(latest)}
@@ -392,6 +393,7 @@
             {#each detail.containers as c (c.id)}
               <li class="flex items-center gap-2.5 min-w-0">
                 <StatusBadge status={containerStatus(c.state)} label={false} />
+                <AppIcon image={c.image} service={c.service ?? app} class="size-4 text-muted-foreground" />
                 <span class="truncate" title={c.image}>{c.service ?? c.name}</span>
                 <span class="ml-auto text-xs text-muted-foreground shrink-0">{c.status}</span>
                 {#if $can("containers.shell", res) && c.state === "running"}

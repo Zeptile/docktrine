@@ -14,6 +14,7 @@
   import {
     RefreshCw, ArrowRight, ArrowUpCircle, ExternalLink, Eraser, Archive, ScrollText, Server, KeyRound, RotateCcw, Waypoints, ShieldHalf,
   } from "lucide-svelte";
+  import AppIcon from "./ui/AppIcon.svelte";
 
   let dash = $state<Dashboard | null>(null);
   let apps = $state<AppSummary[]>([]);
@@ -828,7 +829,7 @@
                 <span class="light {dep.status === 'failed' ? 'light-failed' : dep.status === 'succeeded' ? 'light-live' : 'light-deploying'}"></span>
               </span>
               <span class="min-w-0 truncate">
-                <span class="engraved text-[16px] group-hover:text-brass">{dep.app}/{dep.environment}</span>
+                <AppIcon app="{dep.app}/{dep.environment}" class="inline size-4 -mt-1 mr-1 text-brass" /><span class="engraved text-[16px] group-hover:text-brass">{dep.app}/{dep.environment}</span>
                 {#if dep.status === "failed"}<span class="text-sm text-destructive">failed</span>
                 {:else if dep.status !== "succeeded"}<span class="text-sm text-warning">deploying</span>{/if}
                 {#if dep.created_by}<span class="hidden sm:inline text-sm text-muted-foreground">by {dep.created_by}</span>{/if}
@@ -856,7 +857,7 @@
           {@const imgs = newImages(u)}
           <li class="border-b last:border-0 py-3">
             <div class="flex items-baseline justify-between gap-3">
-              <a href="#/apps/{a.environment.app}/{a.environment.name}" class="engraved text-[16px] hover:text-brass truncate">{a.environment.app}/{a.environment.name}</a>
+              <a href="#/apps/{a.environment.app}/{a.environment.name}" class="engraved text-[16px] hover:text-brass truncate"><AppIcon app="{a.environment.app}/{a.environment.name}" class="inline size-4 -mt-1 mr-1.5 text-brass" />{a.environment.app}/{a.environment.name}</a>
               <span class="text-[12px] text-muted-foreground whitespace-nowrap">
                 {#if u.git?.update}{u.git.ref_kind === "tag" ? "tag" : "branch"}{#if u.git.behind}, {u.git.behind} {u.git.behind === 1 ? "commit" : "commits"}{/if}{:else}{imgs.length === 1 ? "image" : `${imgs.length} images`}{/if}
               </span>
@@ -892,8 +893,7 @@
           <thead>
             <tr class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
               <th class="font-medium py-2 pr-3">Environment</th>
-              <th class="font-medium py-2 pr-3 text-right w-[5.5rem] hidden sm:table-cell">Last good</th>
-              <th class="font-medium py-2 text-right w-[4.5rem] sm:w-[7.5rem]">Size</th>
+              <th class="font-medium py-2 text-right w-[4.5rem] 2xl:w-[7.5rem]">Size</th>
             </tr>
           </thead>
           <tbody class="[&>tr>td]:border-t [&>tr>td]:py-2.5">
@@ -902,19 +902,16 @@
                 <td class="pr-3">
                   <span class="flex items-center gap-2.5 min-w-0">
                     <span class="light {stale(b.last_good) ? 'light-failed' : 'light-live'} !w-2 !h-2"></span>
-                    <a href="#/apps/{b.app}/{b.environment}/backups" class="engraved text-[15px] truncate hover:text-brass" title="{b.app}/{b.environment}">{b.app}/{b.environment}</a>
+                    <a href="#/apps/{b.app}/{b.environment}/backups" class="engraved text-[15px] truncate hover:text-brass" title="{b.app}/{b.environment}"><AppIcon app="{b.app}/{b.environment}" class="inline size-4 -mt-1 mr-1.5 text-brass" />{b.app}/{b.environment}</a>
                   </span>
-                  <span class="sm:hidden block ml-[1.125rem] text-[12px] {stale(b.last_good) ? 'text-destructive font-medium' : 'text-muted-foreground'}">
+                  <span class="block ml-[1.125rem] text-[12px] {stale(b.last_good) ? 'text-destructive font-medium' : 'text-muted-foreground'}">
                     {b.last_good ? `last good ${timeAgo(b.last_good)}` : "never backed up"}
                   </span>
-                </td>
-                <td class="pr-3 text-right whitespace-nowrap hidden sm:table-cell {stale(b.last_good) ? 'text-destructive font-medium' : 'text-muted-foreground'}">
-                  {b.last_good ? timeAgo(b.last_good) : "never"}
                 </td>
                 <td class="text-right tabular-nums text-muted-foreground whitespace-nowrap">
                   <span class="inline-flex items-center gap-2 justify-end">
                     {bytes(b.size)}
-                    <span class="hidden sm:block w-12 h-1.5 rounded-full bg-foreground/10">
+                    <span class="hidden 2xl:block w-12 h-1.5 rounded-full bg-foreground/10">
                       <span class="block h-full rounded-full bg-muted-foreground/70" style="width:{Math.max(3, (b.size / backupMax) * 100)}%"></span>
                     </span>
                   </span>

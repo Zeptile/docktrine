@@ -1,5 +1,6 @@
 <script lang="ts">
   import { onMount } from "svelte";
+  import { nodeHref } from "./network/util";
   import { api, type Server, type ServerHealth, type NodeJoin, type NetworkView, ApiError } from "$lib/api";
   import { bytes } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
@@ -471,7 +472,7 @@
                     {#if nm}
                       <span class={nm.status === "up" ? "text-success" : nm.status === "down" ? "text-destructive" : nm.status === "asleep" ? "text-muted-foreground" : "text-warning"}>{nm.status}</span>
                       at <span class="font-mono text-[13px]">{nm.address}</span>{#if nm.intermittent}, intermittent{/if}
-                      · <a href="#/network" class="text-link hover:underline">Network</a>
+                      · <a href={nodeHref(server.name)} class="text-link hover:underline">Network</a>
                     {:else}
                       <span class="text-muted-foreground">not on the network</span>
                     {/if}

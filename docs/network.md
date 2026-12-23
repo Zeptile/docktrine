@@ -15,13 +15,15 @@ so they need no open port, and they can change IP or sit behind NAT. On it:
   installed ([below](#docktrine-connect)), and reach what their access
   allows.
 
-The **Network** page shows every member with its address, status, last
-handshake, endpoint and traffic, every link between apps, each node's
-isolation and everyone's devices; `docktrine network` shows the members.
+The **Network** page has three tabs. **Nodes** shows the gateway and every
+node with its address, status, last handshake, traffic and whether its apps
+are isolated; a node opens to change any of it. **Links** shows which apps
+may open which private services, and **Devices** everyone's devices.
+`docktrine network` shows the members.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-dark.png">
-  <img src="assets/screenshots/network-light.png" alt="The Network page: the range, the gateway agent, every member with its status, last handshake and traffic, and everyone's devices">
+  <img src="assets/screenshots/network-light.png" alt="The Network page: a summary, the gateway, and every node with its status, traffic and whether its apps are isolated">
 </picture>
 
 Statuses: **up** (a handshake in the last 3 minutes), **stale** (3 to 10),
@@ -183,16 +185,24 @@ environments:
   access applies within seconds, restarts nothing, and cuts the
   connections it closes.
 <picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-links-dark.png">
-  <img src="assets/screenshots/network-links-light.png" alt="Links and Isolation on the Network page: two apps allowed to use the analytics service, one pending its approval, one revoked, and each node's isolation with its report and switch">
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-links-all-dark.png">
+  <img src="assets/screenshots/network-links-all-light.png" alt="Every app and link at once: each app is a gear with an icon for what it runs, lines with arrows show who opens what, and links that are pending or revoked are dashed">
 </picture>
 
 - **Links** are allowed (both sides agree), pending (`uses` without the
   provider's `allow`: the deploy log warns, connections are refused) or
-  revoked. An environment's page shows its private services, what it uses
-  and who uses it; the Network page shows every link. Whoever may deploy
-  the provider can approve or revoke a consumer there, with `docktrine
-  links approve|revoke|lift`, or from MCP, with no deploy.
+  revoked. An environment's page shows its private services, what it uses and
+  who uses it. The Network page's **Links** tab shows every app and link at
+  once; click an app to put it in the centre, with what opens it on the left
+  and what it opens on the right, and **Show all** to go back. Whoever may
+  deploy the provider can approve or revoke a consumer there, with
+  `docktrine links approve|revoke|lift`, or from MCP,
+  with no deploy.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-links-dark.png">
+  <img src="assets/screenshots/network-links-light.png" alt="Links on the Network page: analytics in the centre, the three apps that open it on the left, one of them waiting for approval, the wiki it opens on the right, and the other apps further out">
+</picture>
 
 The nodes' agents must be as new as the gateway. Docktrine upgrades each
 one the next time it pushes the node its config, keeping its key and
@@ -209,7 +219,8 @@ can reach each other's containers directly, around the rules above. With
 the ingress), and only declared links pass. New nodes start with it on;
 nodes from before it are off, so an upgrade breaks nothing.
 
-To turn it on for a node, on the Network page or from the CLI:
+To turn it on for a node, open it on the Network page (**Check the
+traffic**, then **Turn on**), or from the CLI:
 
 1. `docktrine nodes isolation <node>` samples the node's connections for
    10 seconds (`--seconds`) and lists the apps that talk outside declared
@@ -219,6 +230,11 @@ To turn it on for a node, on the Network page or from the CLI:
 2. Add those lines and deploy, then run the report again until it's empty.
 3. `docktrine nodes isolation <node> on`. Nothing restarts. `off` puts the
    apps back on the shared network, also without a restart.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-node-dark.png">
+  <img src="assets/screenshots/network-node-light.png" alt="A node opened on the Network page: its connection, and isolation with a traffic check that found two connections outside declared links and the docktrine.yaml lines to add">
+</picture>
 
 Containers on the host's network, or deployed with [host
 access](access.md#host-access), aren't covered either way.
@@ -253,11 +269,11 @@ psql "postgres://shop@prod.shop-db.internal:5432/shop"
   reach, says no such name for any other `.internal` one, and passes the
   rest on to its own resolver. `--no-dns` leaves that out, for those who
   would rather use addresses: `GET /api/network/services` lists them.
-- **Expiry:** keys last 90 days, a setting on the Network page (`docktrine
-  network devices expiry 30`, or `off`); a new length applies from each
-  device's next renewal. You're warned 7 days before, by an alert;
-  **Renew** (`devices renew`) makes the same config last another period,
-  even once it has expired.
+- **Expiry:** keys last 90 days, a setting on the Network page's Devices tab
+  (`docktrine network devices expiry 30`, or `off`); a new length applies from
+  each device's next renewal. You're warned 7 days before, by an alert;
+  **Renew** (`devices renew`) makes the same config last another period, even
+  once it has expired.
 - **Last seen** is the device's last handshake.
 - **Removing** a device (`devices remove`) stops its config for good.
   Suspending a user cuts their devices off until they're reinstated;
@@ -289,8 +305,8 @@ answer, it uses the address Docktrine listed.
 ## Rotating a node's key
 
 Each member makes its own key; Docktrine only ever sees public keys.
-`docktrine network rotate <node>` (or **Rotate key** on the Network page,
-or MCP `rotate_keys`) gives a node a new one:
+`docktrine network rotate <node>` (or **Rotate key** in the node's panel on
+the Network page, or MCP `rotate_keys`) gives a node a new one:
 
 1. The node's agent makes the new key next to the old one.
 2. The gateway swaps the node's peer to the new key (same address, same

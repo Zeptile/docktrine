@@ -19,12 +19,17 @@
     if (open && !dialog.open) dialog.showModal();
     if (!open && dialog.open) dialog.close();
   });
+
+  // The event comes a moment after closing: opened again by then, it's stale
+  function closed() {
+    if (!dialog.open) onclose();
+  }
 </script>
 
 <!-- A panel from the right edge, over a dimmed page -->
 <dialog
   bind:this={dialog}
-  onclose={onclose}
+  onclose={closed}
   onclick={(e) => e.target === dialog && onclose()}
   aria-label={title}
   class="drawer m-0 ml-auto h-dvh max-h-dvh w-[min(40rem,100vw)] max-w-none border-l bg-background text-foreground p-0 shadow-2xl

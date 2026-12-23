@@ -10,6 +10,7 @@
   import HoldPanel from "./HoldPanel.svelte";
   import ScannerPanel from "./ScannerPanel.svelte";
   import { countsLine, feedsLine } from "./util";
+  import AppIcon from "../ui/AppIcon.svelte";
 
   let { app, env, server }: { app: string; env: string; server?: string } = $props();
 
@@ -62,7 +63,7 @@
       <ul class="riveted divide-y text-[13px]" data-testid="finding-images">
         {#each data.images as img}
           <li class="px-4 py-2 flex flex-wrap items-baseline justify-between gap-x-4">
-            <span>{#if img.service}<span class="font-medium">{img.service}</span>&nbsp;·&nbsp;{/if}<span class="font-mono">{img.image}</span></span>
+            <span><AppIcon image={img.image} service={img.service} class="inline size-3.5 -mt-0.5 mr-1.5 text-muted-foreground" />{#if img.service}<span class="font-medium">{img.service}</span>&nbsp;·&nbsp;{/if}<span class="font-mono">{img.image}</span></span>
             <span class="text-muted-foreground">
               {imageState(img)}{#if img.scan?.scanned_at}: {img.scan.critical} critical, {img.scan.high} high{/if}
             </span>

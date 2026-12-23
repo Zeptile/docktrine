@@ -1,3 +1,5 @@
+import { learn } from "./appKind";
+
 const API_BASE = "/api";
 const API_KEY_STORAGE = "docktrine.apiKey";
 
@@ -2199,7 +2201,7 @@ export const api = {
   },
 
   apps: {
-    list: (): Promise<AppSummary[]> => request("/apps"),
+    list: (): Promise<AppSummary[]> => request<AppSummary[]>("/apps").then(learn),
 
     get: (app: string, env: string): Promise<EnvironmentDetail> =>
       request(`/apps/${enc(app)}/${enc(env)}`),

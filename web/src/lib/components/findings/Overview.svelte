@@ -8,6 +8,7 @@
   import ScannerPanel from "./ScannerPanel.svelte";
   import FindingsTable from "./FindingsTable.svelte";
   import { feedsLine } from "./util";
+  import AppIcon from "../ui/AppIcon.svelte";
 
   let data = $state<FindingsOverview | null>(null);
   let error = $state<string | null>(null);
@@ -53,7 +54,7 @@
             {#each data.environments as e (e.app + "/" + e.env)}
               <tr class="border-b last:border-0" data-testid="findings-env" data-env="{e.app}/{e.env}">
                 <td class="px-4 py-2">
-                  <a class="text-link hover:underline" href="#/apps/{encodeURIComponent(e.app)}/{encodeURIComponent(e.env)}/vulnerabilities">{e.app}/{e.env}</a>
+                  <a class="text-link hover:underline" href="#/apps/{encodeURIComponent(e.app)}/{encodeURIComponent(e.env)}/vulnerabilities"><AppIcon app="{e.app}/{e.env}" class="inline size-4 -mt-0.5 mr-1.5 text-brass" />{e.app}/{e.env}</a>
                   <span class="block text-[12px] text-muted-foreground">{e.scanned} of {e.images} {e.images === 1 ? "image" : "images"} scanned</span>
                 </td>
                 <td class="px-3 py-2 text-right tabular-nums {e.counts.critical ? 'text-destructive' : 'text-muted-foreground'}">{e.counts.critical}</td>

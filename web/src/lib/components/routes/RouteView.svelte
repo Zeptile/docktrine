@@ -10,6 +10,7 @@
   import Alert from "../ui/Alert.svelte";
   import StatusBadge from "../ui/StatusBadge.svelte";
   import { Pencil, Trash2, Power, ArrowLeft } from "lucide-svelte";
+  import AppIcon from "../ui/AppIcon.svelte";
   import RouteDiagram from "./RouteDiagram.svelte";
   import TrafficChart from "./TrafficChart.svelte";
   import BalancingSection from "./BalancingSection.svelte";
@@ -126,7 +127,7 @@
     </h1>
     <p class="text-muted-foreground mt-1.5 text-sm">
       {#if route.source === "generated" && route.app}
-        The route of app <a href="#/apps/{encodeURIComponent(route.app)}/{encodeURIComponent(route.env ?? '')}" class="text-link hover:underline">{route.app}/{route.env}</a>, from its deploys.
+        The route of app <a href="#/apps/{encodeURIComponent(route.app)}/{encodeURIComponent(route.env ?? '')}" class="text-link hover:underline"><AppIcon app="{route.app}/{route.env}" class="inline size-4 -mt-0.5 mr-1" />{route.app}/{route.env}</a>, from its deploys.
       {:else if route.source === "system"}Docktrine's own route.
       {:else}A {sourceLabel[route.source]} route.{/if}
       {route.kind.toUpperCase()}, {route.enabled ? "on" : "off"}.
