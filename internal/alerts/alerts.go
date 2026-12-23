@@ -245,6 +245,22 @@ func (d *Deliverer) Test(ctx context.Context, c database.AlertChannel) (*databas
 	return d.db.RecordAlertTest(c.ID, m.ID, reason, at, d.now())
 }
 
+// Farewell tells where a channel went that it was changed or removed, so
+// that nobody silences it unnoticed. c is the channel as it was. It's tried
+// once, in the background: nothing waits for a server that may be gone.
+func (d *Deliverer) Farewell(c database.AlertChannel, message string) {
+	at := d.now().UTC()
+	m := Message{ID: uuid.NewString(), Kind: database.AlertChannelChanged, At: at, Changes: []database.AlertChange{{
+		Change: database.AlertHappened, Kind: database.AlertChannelChanged, Subject: c.Name, Severity: database.AlertWarning,
+		Message: message, At: at,
+	}}}
+	go func() {
+		if err := d.send(context.Background(), c, m); err != nil {
+			logger.Warn("Alert channel " + c.Name + " wasn't told that it changed: " + err.Error())
+		}
+	}()
+}
+
 // Failing returns the channels messages don't get through to, by ID, with
 // a delivery that shows it.
 func (d *Deliverer) Failing() (map[int64]database.AlertDelivery, error) {

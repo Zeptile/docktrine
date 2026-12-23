@@ -5,8 +5,10 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/handlers"
 	"github.com/Zeptile/docktrine/internal/alerts"
@@ -191,5 +193,79 @@ func TestHeartbeat(t *testing.T) {
 	log, _ := json.Marshal(events)
 	if strings.Contains(string(log), "hidden-path") || !strings.Contains(string(log), `"alert.heartbeat_set"`) || !strings.Contains(string(log), `"alert.heartbeat_off"`) {
 		t.Errorf("audit %s", log)
+	}
+}
+
+// alerting sets up a channel and a heartbeat that reach nobody, and returns
+// the channel's path.
+func (s *server) alerting() string {
+	s.t.Helper()
+	quiet := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+	s.t.Cleanup(quiet.Close)
+	if code, text := s.do("admin", "PUT", "/api/alerts/heartbeat", `{"url":"`+quiet.URL+`","every_minutes":5}`); code != 200 {
+		s.t.Fatal(code, text)
+	}
+	code, text := s.do("admin", "POST", "/api/alerts/channels", `{"name":"ops","type":"webhook","secrets":{"url":"`+quiet.URL+`"}}`)
+	var ch handlers.AlertChannelSaved
+	if err := json.Unmarshal([]byte(text), &ch); code != 201 || err != nil {
+		s.t.Fatal(code, text)
+	}
+	return "/api/alerts/channels/" + strconv.FormatInt(ch.ID, 10)
+}
+
+// Whoever silences a channel is named where it went until then.
+func TestChangedChannelsSayGoodbye(t *testing.T) {
+	s := newServer(t)
+	got := make(chan alerts.Payload, 10)
+	hook := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var p alerts.Payload
+		json.NewDecoder(r.Body).Decode(&p)
+		got <- p
+	}))
+	defer hook.Close()
+	elsewhere := httptest.NewServer(http.HandlerFunc(func(http.ResponseWriter, *http.Request) { t.Error("told the new address") }))
+	defer elsewhere.Close()
+	path := ""
+	add := func(name string) {
+		t.Helper()
+		var ch handlers.AlertChannelSaved
+		code, text := s.do("admin", "POST", "/api/alerts/channels", `{"name":"`+name+`","type":"webhook","secrets":{"url":"`+hook.URL+`"}}`)
+		if err := json.Unmarshal([]byte(text), &ch); code != 201 || err != nil {
+			t.Fatal(code, text)
+		}
+		path = "/api/alerts/channels/" + strconv.FormatInt(ch.ID, 10)
+	}
+	hears := func(want string) {
+		t.Helper()
+		select {
+		case p := <-got:
+			if p.Kind != database.AlertChannelChanged || p.Title != "Alert channel changed" || len(p.Changes) != 1 || !strings.Contains(p.Changes[0].Message, want) {
+				t.Errorf("%+v, want %q", p, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Errorf("nothing said %q", want)
+		}
+	}
+	do := func(method, body string, want int) {
+		t.Helper()
+		if code, text := s.do("admin", method, path, body); code != want {
+			t.Fatal(code, text)
+		}
+	}
+	add("a")
+	do("PATCH", `{"min_severity":"critical"}`, 200)
+	hears("changed which alerts")
+	do("PATCH", `{"name":"b"}`, 200) // says nothing: the next one is the next change's
+	do("PATCH", `{"enabled":false}`, 200)
+	hears("turned this channel off")
+	do("DELETE", "", 204) // it was off
+	add("c")
+	do("PATCH", `{"secrets":{"url":"`+elsewhere.URL+`"}}`, 200)
+	hears("changed where")
+	add("d")
+	do("DELETE", "", 204)
+	hears("removed this channel")
+	if len(got) != 0 {
+		t.Errorf("and also %+v", <-got)
 	}
 }

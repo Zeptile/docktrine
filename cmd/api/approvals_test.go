@@ -69,6 +69,7 @@ func TestKeysWaitForApproval(t *testing.T) {
 	b := s.browser("203.0.113.141")
 	b.login(200)
 	user := fmt.Sprintf("/api/users/%d", other.id)
+	channel := s.alerting()
 	for _, r := range []struct{ method, path, body, title string }{
 		{"POST", "/api/users/", `{"username":"new","grants":[{"role":"admin","scope":"*"}]}`, "Invite new as admin everywhere"},
 		{"POST", user + "/reset", "", "Reset the password of pim"},
@@ -83,6 +84,11 @@ func TestKeysWaitForApproval(t *testing.T) {
 		{"GET", "/api/containers/shop-web/shell?server=eu-1", "", "Open a shell in the container shop-web on eu-1"},
 		{"POST", "/api/containers/create?server=eu-1", `{"image":"nginx","volumes":["/:/host"]}`, "Create a container from nginx on eu-1"},
 		{"POST", "/api/import/portainer/apply", `{"plan_id":"x","items":[{"key":"a","mode":"redeploy"}]}`, "Import 1 from Portainer, and deploy 1 of them again"},
+		{"PATCH", channel, `{"enabled":false}`, "Turn off the alert channel ops"},
+		{"PATCH", channel, `{"kinds":["new-key"]}`, "Change the alert channel ops"},
+		{"DELETE", channel, "", "Remove the alert channel ops"},
+		{"PUT", "/api/alerts/heartbeat", `{"every_minutes":60}`, "Change the heartbeat"},
+		{"DELETE", "/api/alerts/heartbeat", "", "Turn the heartbeat off"},
 		{"POST", "/api/deployments", `{"app":"risky","environment":"production","node":"eu-1","image":"nginx","port":80,"volumes":["/etc:/x"]}`, "Deploy risky/production on eu-1"},
 	} {
 		id := s.asks("ora-laptop", r.method, r.path, r.body)

@@ -100,7 +100,7 @@ const docTemplate = `{
         },
         "/alerts/channels/{id}": {
             "delete": {
-                "description": "With its deliveries and what it hasn't been sent. Needs alerts.manage.",
+                "description": "With its deliveries and what it hasn't been sent. It gets a last message, unless it's off. A sensitive action. Needs alerts.manage.",
                 "tags": [
                     "alerts"
                 ],
@@ -121,7 +121,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Only the fields given change; its type and format can't. Turning it off drops what it hasn't been sent; any other change retries that at once. A url on another server needs the token again, and another mail server or port the password. An empty signing_key makes a new one, returned in new_secrets this once. Needs alerts.manage.",
+                "description": "Only the fields given change; its type and format can't. Turning it off drops what it hasn't been sent; any other change retries that at once. A url on another server needs the token again, and another mail server or port the password. An empty signing_key makes a new one, returned in new_secrets this once. Unless only its name changes, where it went until now gets a last message. A sensitive action. Needs alerts.manage.",
                 "consumes": [
                     "application/json"
                 ],
@@ -247,7 +247,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "Saves the url to GET and every_minutes, and pings it at once: last_error in the answer is empty when that got through. It's saved either way, and tried again every minute. Needs alerts.manage.",
+                "description": "Saves the url to GET and every_minutes, and pings it at once: last_error in the answer is empty when that got through. It's saved either way, and tried again every minute. Changing it is a sensitive action. Needs alerts.manage.",
                 "consumes": [
                     "application/json"
                 ],
@@ -279,7 +279,7 @@ const docTemplate = `{
                 }
             },
             "delete": {
-                "description": "Forgets the url. The monitor will report this server as down unless it's paused there. Needs alerts.manage.",
+                "description": "Forgets the url. The monitor will report this server as down unless it's paused there. A sensitive action. Needs alerts.manage.",
                 "tags": [
                     "alerts"
                 ],

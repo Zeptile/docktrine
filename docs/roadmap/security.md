@@ -53,6 +53,10 @@ rather than reported as they happen, for the same reason.
   Link-local and cloud metadata ones are refused; private ones aren't, since
   many receivers are there.
 
+- **Silencing alerts is sensitive.** An intruder would start there, so changing
+  a channel or the heartbeat needs confirming, and the channel's old address
+  hears of it.
+
 The **heartbeat** covers what a queue can't: a dead server. Each ping is
 written to the database first, so the pings also stop when that breaks.
 

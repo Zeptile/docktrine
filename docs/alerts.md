@@ -67,6 +67,13 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 A new channel isn't told about alerts that are already open. Send it a test
 message instead: it goes at once, and says why if it didn't arrive.
 
+### When a channel changes
+
+Changing or removing a channel, or the heartbeat, is a
+[sensitive action](access.md#confirming-that-its-you). Where the channel went
+until then also gets a last message saying who did it, unless only its name
+changed or it was off. That message is tried once.
+
 ## Email
 
 Email goes through a mail server you have an account on:

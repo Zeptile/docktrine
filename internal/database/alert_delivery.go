@@ -94,6 +94,10 @@ const (
 // and a failed one opens none: whoever asked for it sees the answer.
 const AlertTest = "test"
 
+// AlertChannelChanged is the kind of the last message to where a channel
+// went, when someone removes it or changes what it's sent.
+const AlertChannelChanged = "channel-changed"
+
 // AlertRank orders severities; an unknown one counts as critical, so
 // that no filter hides it.
 func AlertRank(s string) int {

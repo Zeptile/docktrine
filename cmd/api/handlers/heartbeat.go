@@ -62,7 +62,7 @@ func (h *Handler) GetHeartbeat(c *fiber.Ctx) error {
 
 // SetHeartbeat godoc
 // @Summary Turn the heartbeat on, or change it
-// @Description Saves the url to GET and every_minutes, and pings it at once: last_error in the answer is empty when that got through. It's saved either way, and tried again every minute. Needs alerts.manage.
+// @Description Saves the url to GET and every_minutes, and pings it at once: last_error in the answer is empty when that got through. It's saved either way, and tried again every minute. Changing it is a sensitive action. Needs alerts.manage.
 // @Tags alerts
 // @Accept json
 // @Produce json
@@ -75,6 +75,16 @@ func (h *Handler) SetHeartbeat(c *fiber.Ctx) error {
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&b); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid body: " + err.Error()})
+	}
+	// Setting the first one takes nothing away
+	if middleware.GetPrincipal(c).Unconfirmed {
+		old, err := h.db.GetHeartbeat()
+		if err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+		if old != nil {
+			return middleware.AskConfirm(c, "")
+		}
 	}
 	every := 0
 	if b.EveryMinutes != nil {
@@ -115,7 +125,7 @@ func (h *Handler) pingHeartbeat(c *fiber.Ctx) error {
 
 // RemoveHeartbeat godoc
 // @Summary Turn the heartbeat off
-// @Description Forgets the url. The monitor will report this server as down unless it's paused there. Needs alerts.manage.
+// @Description Forgets the url. The monitor will report this server as down unless it's paused there. A sensitive action. Needs alerts.manage.
 // @Tags alerts
 // @Success 204
 // @Router /alerts/heartbeat [delete]

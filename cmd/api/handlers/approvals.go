@@ -243,6 +243,25 @@ func (h *Handler) approvalTitle(a *database.Approval) string {
 			title += ": " + strings.Join(changes, ", ")
 		}
 		return title
+	case "alert.channel_update", "alert.channel_remove":
+		name := "#" + part(3)
+		id, _ := strconv.ParseInt(part(3), 10, 64)
+		if ch, err := h.db.GetAlertChannel(id); err == nil {
+			name = ch.Name
+		}
+		if a.Action == "alert.channel_remove" {
+			return "Remove the alert channel " + name
+		}
+		var b AlertChannelBody
+		read(&b)
+		if b.Enabled != nil && !*b.Enabled {
+			return "Turn off the alert channel " + name
+		}
+		return "Change the alert channel " + name
+	case "alert.heartbeat_set":
+		return "Change the heartbeat"
+	case "alert.heartbeat_off":
+		return "Turn the heartbeat off"
 	case "shell.container_open":
 		return "Open a shell in the container " + part(2) + on
 	case "container.create":

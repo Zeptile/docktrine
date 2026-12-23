@@ -310,18 +310,19 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// Each kind of alert is filtered by the permission it needs
 	api.Get("/alerts", handler.ListAlerts)
 	// Channels hear of every kind of alert, so managing them is one
-	// permission for all of them
+	// permission for all of them. Changing one is sensitive: an intruder
+	// would silence them first
 	channels := api.Group("/alerts/channels")
 	channels.Get("/", need(access.AlertsManage), handler.ListAlertChannels)
 	channels.Post("/", act("alert.channel_add", ""), need(access.AlertsManage), handler.AddAlertChannel)
-	channels.Patch("/:id", act("alert.channel_update", "channel"), need(access.AlertsManage), handler.UpdateAlertChannel)
-	channels.Delete("/:id", act("alert.channel_remove", "channel"), need(access.AlertsManage), handler.RemoveAlertChannel)
+	channels.Patch("/:id", act("alert.channel_update", "channel"), need(access.AlertsManage), confirmed, handler.UpdateAlertChannel)
+	channels.Delete("/:id", act("alert.channel_remove", "channel"), need(access.AlertsManage), confirmed, handler.RemoveAlertChannel)
 	channels.Post("/:id/test", act("alert.channel_test", "channel"), need(access.AlertsManage), handler.TestAlertChannel)
 	channels.Get("/:id/deliveries", need(access.AlertsManage), handler.ListAlertDeliveries)
 	heartbeat := api.Group("/alerts/heartbeat")
 	heartbeat.Get("/", need(access.AlertsManage), handler.GetHeartbeat)
 	heartbeat.Put("/", act("alert.heartbeat_set", ""), need(access.AlertsManage), handler.SetHeartbeat)
-	heartbeat.Delete("/", act("alert.heartbeat_off", ""), need(access.AlertsManage), handler.RemoveHeartbeat)
+	heartbeat.Delete("/", act("alert.heartbeat_off", ""), need(access.AlertsManage), confirmed, handler.RemoveHeartbeat)
 	heartbeat.Post("/ping", act("alert.heartbeat_ping", ""), need(access.AlertsManage), handler.PingHeartbeat)
 	// The WireGuard network
 	network := api.Group("/network")

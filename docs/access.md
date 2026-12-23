@@ -270,9 +270,11 @@ minutes. Without a second factor, your password is enough. They are:
 - **giving access**: grants, invites, password resets, reinstating someone,
   adding to a team, changing a role, and whether everyone needs a second factor,
 - **new API keys**, and changing a key's owner, expiry or addresses,
+- changing or removing an **alert channel** or the heartbeat, since an intruder
+  would silence those first,
 - your own **second factor**.
 
-The API enforces it, not only the page. Taking access away and stopping things
+The API enforces it, not only the page. Taking access away and stopping apps
 never ask. With an API key, the key's owner
 [approves the request](#approving-what-a-key-does) instead.
 

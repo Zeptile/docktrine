@@ -201,7 +201,7 @@ func (h *Handler) AddAlertChannel(c *fiber.Ctx) error {
 
 // UpdateAlertChannel godoc
 // @Summary Change a channel
-// @Description Only the fields given change; its type and format can't. Turning it off drops what it hasn't been sent; any other change retries that at once. A url on another server needs the token again, and another mail server or port the password. An empty signing_key makes a new one, returned in new_secrets this once. Needs alerts.manage.
+// @Description Only the fields given change; its type and format can't. Turning it off drops what it hasn't been sent; any other change retries that at once. A url on another server needs the token again, and another mail server or port the password. An empty signing_key makes a new one, returned in new_secrets this once. Unless only its name changes, where it went until now gets a last message. A sensitive action. Needs alerts.manage.
 // @Tags alerts
 // @Accept json
 // @Produce json
@@ -236,6 +236,7 @@ func readChannelBody(c *fiber.Ctx) (*AlertChannelBody, error) {
 
 // saveChannel applies b to a channel, a new one when it has no ID.
 func (h *Handler) saveChannel(c *fiber.Ctx, ch *database.AlertChannel, b *AlertChannelBody) error {
+	was := *ch
 	bad := func(err error) error { return c.Status(400).JSON(fiber.Map{"error": err.Error()}) }
 	if ch.Settings == nil {
 		ch.Settings = map[string]string{}
@@ -305,6 +306,8 @@ func (h *Handler) saveChannel(c *fiber.Ctx, ch *database.AlertChannel, b *AlertC
 		middleware.AuditDetail(c, "secrets_changed", slices.Sorted(maps.Keys(b.Secrets)))
 	}
 
+	h.tellChanged(c, was, *ch, len(b.Secrets) > 0)
+
 	failing, err := h.alerts.Failing()
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
@@ -316,9 +319,29 @@ func (h *Handler) saveChannel(c *fiber.Ctx, ch *database.AlertChannel, b *AlertC
 	return c.Status(status).JSON(AlertChannelSaved{AlertChannelView: v, NewSecrets: made})
 }
 
+// tellChanged sends a last message to where a channel went, when a change
+// means it may hear less from now on, or nothing.
+func (h *Handler) tellChanged(c *fiber.Ctx, was, is database.AlertChannel, secrets bool) {
+	if was.ID == 0 || !was.Enabled {
+		return
+	}
+	what := ""
+	switch {
+	case !is.Enabled:
+		what = "turned this channel off: no more alerts come here."
+	case secrets || !maps.Equal(was.Settings, is.Settings):
+		what = "changed where or how this channel sends alerts. They may not come here any more."
+	case !slices.Equal(was.Kinds, is.Kinds) || was.MinSeverity != is.MinSeverity:
+		what = "changed which alerts this channel sends."
+	default:
+		return
+	}
+	h.alerts.Farewell(was, middleware.GetPrincipal(c).Name()+" "+what)
+}
+
 // RemoveAlertChannel godoc
 // @Summary Remove a channel
-// @Description With its deliveries and what it hasn't been sent. Needs alerts.manage.
+// @Description With its deliveries and what it hasn't been sent. It gets a last message, unless it's off. A sensitive action. Needs alerts.manage.
 // @Tags alerts
 // @Param id path int true "Channel ID"
 // @Success 204
@@ -330,6 +353,9 @@ func (h *Handler) RemoveAlertChannel(c *fiber.Ctx) error {
 	}
 	if err := h.db.DeleteAlertChannel(ch.ID); err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if ch.Enabled {
+		h.alerts.Farewell(*ch, middleware.GetPrincipal(c).Name()+" removed this channel: no more alerts come here.")
 	}
 	return c.SendStatus(204)
 }
