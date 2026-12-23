@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant or new-key,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant or new-key,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -3205,7 +3205,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Send only what changes. expires_in_days counts from now and brings an expired key back; 0: it doesn't expire.\nallowed_addresses replaces the list. The key making the request can't be cut off from its own address.\nDeployments already made keep the old name in their history.",
+                "description": "Send only what changes. expires_in_days counts from now and brings an expired key back; 0: it doesn't expire.\nallowed_addresses replaces the list. The key making the request can't be cut off from its own address.\nowner gives a key without an owner to a user, for good; it then acts with their access. The key making the\nrequest can only be given to an admin.\nDeployments already made keep the old name in their history.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3215,7 +3215,7 @@ const docTemplate = `{
                 "tags": [
                     "keys"
                 ],
-                "summary": "Rename or renew an API key, or change where it works from",
+                "summary": "Rename or renew an API key, give it an owner, or change where it works from",
                 "parameters": [
                     {
                         "type": "integer",
@@ -6674,7 +6674,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "user_id": {
-                    "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users, or with create-key) act as admin",
+                    "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users) act as admin",
                     "type": "integer"
                 }
             }
@@ -10298,6 +10298,10 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "owner": {
+                    "description": "The username of the key's owner, for a key without one: from then on\nit can do what they can, instead of everything. Needs keys.manage",
+                    "type": "string"
                 }
             }
         },
@@ -10365,7 +10369,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "user_id": {
-                    "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users, or with create-key) act as admin",
+                    "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users) act as admin",
                     "type": "integer"
                 }
             }

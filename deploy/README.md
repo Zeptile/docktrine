@@ -249,11 +249,13 @@ on a scope (everywhere, a node, an app or an environment). See
 [Access and auditing](../docs/access.md).
 
 Everyone creates their own API keys, which act with their owner's access.
-Keys made before there were users have no owner and can do everything.
+Keys made before there were users have no owner and can do everything: once
+you've invited yourself, [give them one](../docs/access.md#keys-without-an-owner).
 
 ```sh
 docktrine keys create alex-laptop   # prints the key once
 docktrine keys list
+docktrine keys assign ci alex       # a key without an owner is alex's now
 docktrine keys renew alex-laptop    # new keys last 90 days by default
 docktrine keys revoke alex-laptop
 ```
@@ -262,11 +264,12 @@ A key can also be limited to some addresses: see
 [Expiry and allowed addresses](../docs/access.md#expiry-and-allowed-addresses).
 
 Keys are stored hashed. Locked out? From the install directory on the
-gateway, get a fresh admin invite or an admin key:
+gateway, get a fresh admin invite, or a key for someone who's an admin (leave
+out `--owner` while there are no users):
 
 ```sh
 docker compose exec docktrine /app/docktrine-api invite alex
-docker compose exec docktrine /app/docktrine-api create-key alex
+docker compose exec docktrine /app/docktrine-api create-key rescue --owner alex
 ```
 
 ## Load balancer

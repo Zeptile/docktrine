@@ -43,6 +43,7 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 | `new-grant` | A user or team was given any other role, someone joined a team that has one, or a role in use allows more | info |
 | `new-key` | An API key was made, renewed for longer or allowed from more addresses. A warning if it can do everything or manage everyone's access | info or warning |
 | `key-expiry` | An API key [expires](access.md#expiry-and-allowed-addresses) within 7 days, or has. Resolves when it's renewed or revoked | warning |
+| `key-no-owner` | An API key has [no owner](access.md#keys-without-an-owner) though there are users, so it can do everything. Resolves when it's assigned or revoked | warning |
 | `sign-in-failures` | 5 wrong passwords from one address in 15 minutes, or 20 for one user from several. Resolves after 15 quiet minutes | warning |
 | `backup-failed` | An environment's latest backup failed. Resolves when one succeeds | warning |
 | `node-unreachable` | A node's Docker didn't answer twice in a row, 5 minutes apart. Not for nodes marked [intermittent](network.md) | critical |
@@ -60,7 +61,7 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 - A node on the private network that goes down can raise both
   `node-unreachable` and `network-member`.
 - Only admins see these in Docktrine, except `key-expiry` (the key's owner, and
-  `keys.manage`), `backup-failed` (whoever sees the environment) and `node-unreachable` (`servers.view` on the node).
+  `keys.manage`), `key-no-owner` (`keys.manage`), `backup-failed` (whoever sees the environment) and `node-unreachable` (`servers.view` on the node).
 
 A new channel isn't told about alerts that are already open. Send it a test
 message instead: it goes at once, and says why if it didn't arrive.

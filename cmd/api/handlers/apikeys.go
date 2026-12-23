@@ -43,6 +43,9 @@ type apiKeyRequest struct {
 
 type apiKeyChange struct {
 	Name *string `json:"name"`
+	// The username of the key's owner, for a key without one: from then on
+	// it can do what they can, instead of everything. Needs keys.manage
+	Owner *string `json:"owner"`
 	// Renews the key: how many days it lasts from now; 0: it doesn't expire
 	ExpiresInDays *int `json:"expires_in_days"`
 	// Replaces the list; empty: any address
@@ -160,9 +163,11 @@ func (h *Handler) CreateAPIKey(c *fiber.Ctx) error {
 }
 
 // UpdateAPIKey godoc
-// @Summary Rename or renew an API key, or change where it works from
+// @Summary Rename or renew an API key, give it an owner, or change where it works from
 // @Description Send only what changes. expires_in_days counts from now and brings an expired key back; 0: it doesn't expire.
 // @Description allowed_addresses replaces the list. The key making the request can't be cut off from its own address.
+// @Description owner gives a key without an owner to a user, for good; it then acts with their access. The key making the
+// @Description request can only be given to an admin.
 // @Description Deployments already made keep the old name in their history.
 // @Tags keys
 // @Accept json
@@ -183,8 +188,8 @@ func (h *Handler) UpdateAPIKey(c *fiber.Ctx) error {
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
-	if body.Name == nil && body.ExpiresInDays == nil && body.AllowedAddresses == nil {
-		return c.Status(400).JSON(fiber.Map{"error": "give what to change: name, expires_in_days or allowed_addresses"})
+	if body.Name == nil && body.Owner == nil && body.ExpiresInDays == nil && body.AllowedAddresses == nil {
+		return c.Status(400).JSON(fiber.Map{"error": "give what to change: name, owner, expires_in_days or allowed_addresses"})
 	}
 	if body.AllowedAddresses != nil {
 		allowed, err := database.ParseAllowedAddresses(*body.AllowedAddresses)
@@ -197,10 +202,16 @@ func (h *Handler) UpdateAPIKey(c *fiber.Ctx) error {
 			return c.Status(409).JSON(fiber.Map{"error": "this is the key you're using, from " + address + ", which the list leaves out"})
 		}
 	}
+	// Otherwise a new install's only key could lock everyone out
+	if body.Owner != nil && key.UserID == nil && keyResponse(c, *key).Current {
+		if err := h.checkCurrentKeyOwner(*body.Owner); err != nil {
+			return c.Status(409).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
 
-	updated, err := h.db.UpdateAPIKey(key.ID, body.Name,
-		database.KeyLimits{ExpiresInDays: body.ExpiresInDays, AllowedAddresses: body.AllowedAddresses}, createdBy(c))
-	if errors.Is(err, database.ErrAPIKeyNameTaken) {
+	updated, err := h.db.UpdateAPIKey(key.ID, database.KeyChange{Name: body.Name, Owner: body.Owner,
+		KeyLimits: database.KeyLimits{ExpiresInDays: body.ExpiresInDays, AllowedAddresses: body.AllowedAddresses}}, createdBy(c))
+	if errors.Is(err, database.ErrAPIKeyNameTaken) || errors.Is(err, database.ErrAPIKeyHasOwner) {
 		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
 	}
 	if err != nil {
@@ -208,6 +219,9 @@ func (h *Handler) UpdateAPIKey(c *fiber.Ctx) error {
 	}
 	if updated == nil {
 		return c.Status(404).JSON(fiber.Map{"error": "API key not found"})
+	}
+	if updated.Owner != key.Owner {
+		middleware.AuditDetail(c, "owner", "none → "+updated.Owner)
 	}
 	if updated.Name != key.Name {
 		middleware.AuditDetail(c, "renamed_to", updated.Name)
@@ -219,6 +233,23 @@ func (h *Handler) UpdateAPIKey(c *fiber.Ctx) error {
 		middleware.AuditDetail(c, "allowed_addresses", addressesText(key.AllowedAddresses)+" → "+addressesText(updated.AllowedAddresses))
 	}
 	return c.JSON(keyResponse(c, *updated))
+}
+
+// checkCurrentKeyOwner refuses to give the key making the request to a user
+// who isn't an admin. Nobody by that name is for UpdateAPIKey to say.
+func (h *Handler) checkCurrentKeyOwner(username string) error {
+	u, err := h.db.GetUserByUsername(username)
+	if err != nil || u == nil {
+		return err
+	}
+	a, err := h.db.UserAccess(u.ID)
+	if err != nil {
+		return err
+	}
+	if !a.Admin() {
+		return fmt.Errorf("this is the key you're using, and %s isn't an admin: you'd lose access. Make them one first, or sign in as someone else", u.Username)
+	}
+	return nil
 }
 
 // GetKeySettings godoc

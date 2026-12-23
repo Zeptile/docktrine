@@ -51,3 +51,28 @@ func TestKeyLimits(t *testing.T) {
 		t.Errorf("sent:\n%q\nwant:\n%q", sent, want)
 	}
 }
+
+func TestAssignKey(t *testing.T) {
+	setHome(t.TempDir(), t.Setenv)
+	var sent []string
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == "GET" {
+			w.Write([]byte(`[{"id": 7, "name": "ci"}, {"id": 8, "name": "laptop", "owner": "sam"}]`))
+			return
+		}
+		body, _ := io.ReadAll(r.Body)
+		sent = append(sent, r.Method+" "+r.URL.Path+" "+string(body))
+		w.Write([]byte(`{"id": 7, "name": "ci", "owner": "alex"}`))
+	}))
+	defer srv.Close()
+	t.Setenv("DOCKTRINE_API_URL", srv.URL)
+	t.Setenv("DOCKTRINE_API_KEY", "k")
+
+	mustRun(t, "", "keys", "assign", "ci", "alex", "--yes")
+	if _, err := run(t, "", "keys", "assign", "laptop", "alex", "--yes"); err == nil {
+		t.Error("assigned a key that has an owner")
+	}
+	if want := []string{`PATCH /api/keys/7 {"owner":"alex"}`}; !slices.Equal(sent, want) {
+		t.Errorf("sent %q, want %q", sent, want)
+	}
+}

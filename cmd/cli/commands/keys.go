@@ -106,6 +106,25 @@ func defaultKeyDays() (int, error) {
 	return s.ExpiryDays, err
 }
 
+// warnOwnerless says so when keys have no owner though there's someone to
+// give them to. On stderr: the list may go to a script.
+func warnOwnerless(n int) {
+	if n == 0 {
+		return
+	}
+	var status struct {
+		HasUsers bool `json:"has_users"`
+	}
+	if err := apiJSON("GET", "/auth/status", nil, &status); err != nil || !status.HasUsers {
+		return
+	}
+	has := "1 key has"
+	if n > 1 {
+		has = fmt.Sprintf("%d keys have", n)
+	}
+	fmt.Fprintf(os.Stderr, "\nWarning: %s no owner and can do everything. Give each to someone: docktrine keys assign <name> <username>\n", has)
+}
+
 func init() {
 	keysCmd := &cobra.Command{
 		Use:   "keys",
@@ -115,6 +134,9 @@ history shows the key's name, and a key can be revoked on its own.
 A key acts with the access of the user who created it (their roles,
 everywhere or on some servers, apps or environments). Users with the
 keys.manage permission see and manage everyone's keys.
+
+Keys made before there were users have no owner: they can do everything.
+They keep working, but give each to someone (docktrine keys assign).
 
 A new key lasts 90 days unless you say otherwise or that default was
 changed (docktrine keys expiry), and can be limited to some addresses. An
@@ -133,6 +155,7 @@ registry.`,
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 			fmt.Fprintln(w, "ID\tNAME\tOWNER\tKEY\tCREATED\tLAST USED\tEXPIRES\tFROM")
+			ownerless := 0
 			for _, k := range keys {
 				name := k.Name
 				if k.Current {
@@ -144,12 +167,17 @@ registry.`,
 				}
 				owner := k.Owner
 				if owner == "" {
-					owner = "(admin key)"
+					owner = "(none: can do everything)"
+					ownerless++
 				}
 				fmt.Fprintf(w, "%d\t%s\t%s\t%s…\t%s\t%s\t%s\t%s\n", k.ID, name, owner, k.Prefix, ago(k.CreatedAt), lastUsed,
 					k.expiry(), k.addresses())
 			}
-			return w.Flush()
+			if err := w.Flush(); err != nil {
+				return err
+			}
+			warnOwnerless(ownerless)
+			return nil
 		},
 	}
 
@@ -203,6 +231,38 @@ registry.`,
 		fmt.Printf("%s: %s.\n", updated.Name, updated.limitsText())
 		return nil
 	}
+
+	assignKeyCmd := &cobra.Command{
+		Use:   "assign <name|id> <username>",
+		Short: "Give an API key without an owner to a user (keys.manage)",
+		Long: `Gives a key that has no owner, made before there were users, to someone.
+From then on it can do what they can, instead of everything, and it stops
+working when they're suspended or removed. What uses the key needs no
+change. This can't be undone, and a key that has an owner can't be given to
+someone else: make them a new one.`,
+		Example: "  docktrine keys assign ci alex",
+		Args:    cobra.ExactArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			k, err := findKey(args[0])
+			if err != nil {
+				return err
+			}
+			if k.Owner != "" {
+				return fmt.Errorf("%q already has an owner, %s: make a new key for someone else", k.Name, k.Owner)
+			}
+			yes, _ := cmd.Flags().GetBool("yes")
+			if !yes && !confirm(fmt.Sprintf("Give API key %q (%s…) to %s? It will only do what they can, and this can't be undone.", k.Name, k.Prefix, args[1])) {
+				return fmt.Errorf("cancelled")
+			}
+			var updated apiKeyInfo
+			if err := apiJSON("PATCH", fmt.Sprintf("/keys/%d", k.ID), map[string]string{"owner": args[1]}, &updated); err != nil {
+				return err
+			}
+			fmt.Printf("%s belongs to %s now, and can do what they can.\n", updated.Name, updated.Owner)
+			return nil
+		},
+	}
+	assignKeyCmd.Flags().BoolP("yes", "y", false, "Don't ask for confirmation")
 
 	var renewExpires string
 	renewKeyCmd := &cobra.Command{
@@ -308,6 +368,6 @@ address is the one the audit log shows for the key's requests.`,
 	}
 	revokeKeyCmd.Flags().BoolP("yes", "y", false, "Don't ask for confirmation")
 
-	keysCmd.AddCommand(listKeysCmd, createKeyCmd, renewKeyCmd, allowKeyCmd, expiryKeyCmd, renameKeyCmd, revokeKeyCmd)
+	keysCmd.AddCommand(listKeysCmd, createKeyCmd, assignKeyCmd, renewKeyCmd, allowKeyCmd, expiryKeyCmd, renameKeyCmd, revokeKeyCmd)
 	rootCmd.AddCommand(keysCmd)
 }

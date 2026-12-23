@@ -1472,7 +1472,7 @@ export interface ApiKeyInfo {
   prefix: string;
   created_at: string;
   last_used_at?: string | null;
-  // Keys without an owner act as admin
+  // Keys without an owner, made before there were users, can do everything
   user_id: number | null;
   owner: string;
   // The key this browser is signed in with
@@ -1492,7 +1492,8 @@ export interface ApiKeyLimits {
   allowed_addresses?: string[];
 }
 
-export type ApiKeyChange = ApiKeyLimits & { name?: string };
+// owner: the username to give a key without an owner to, for good
+export type ApiKeyChange = ApiKeyLimits & { name?: string; owner?: string };
 
 // The built-in registry
 export interface RegistryUsage {

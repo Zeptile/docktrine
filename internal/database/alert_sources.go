@@ -25,6 +25,9 @@ const (
 	AlertNewKey = "new-key"
 	// An API key expires soon, or has; the subject is its name
 	AlertKeyExpiry = "key-expiry"
+	// An API key without an owner, once there are users; the subject is its
+	// name
+	AlertKeyNoOwner = "key-no-owner"
 	// Wrong passwords from one address, or for one user from many; the
 	// subject is the address or "user <name>"
 	AlertSignIn = "sign-in-failures"
@@ -37,7 +40,7 @@ const (
 )
 
 // SourceAlertKinds are the kinds above.
-var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertKeyExpiry, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain}
+var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain}
 
 // gain is access that a change gives: to whom, and in a sentence.
 type gain struct{ subject, message string }
@@ -194,6 +197,16 @@ func roleGain(tx *sql.Tx, id int64, name string, before, after []access.Permissi
 // announceKey records the event of a new API key. One that can do
 // everything, or give itself that, is a warning.
 func announceKey(tx *sql.Tx, name string, userID *int64) error {
+	return announceKeyMade(tx, name, userID, false)
+}
+
+// announceServerKey is announceKey for one made on the server's command
+// line, which its owner may know nothing about.
+func announceServerKey(tx *sql.Tx, name string, userID *int64) error {
+	return announceKeyMade(tx, name, userID, true)
+}
+
+func announceKeyMade(tx *sql.Tx, name string, userID *int64, onServer bool) error {
 	if userID == nil {
 		return recordEvent(tx, AlertNewKey, name, AlertWarning, "An API key was made that has no owner, so it can do everything")
 	}
@@ -212,6 +225,9 @@ func announceKey(tx *sql.Tx, name string, userID *int64) error {
 		if all[*userID].Admin() {
 			msg = owner + ", an admin, made an API key, which can do everything"
 		}
+	}
+	if onServer {
+		msg = strings.Replace(msg, " made an API key,", " was given an API key, made on the server's command line,", 1)
 	}
 	return recordEvent(tx, AlertNewKey, name, severity, msg)
 }

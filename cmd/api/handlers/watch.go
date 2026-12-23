@@ -15,7 +15,8 @@ import (
 )
 
 // The watch opens and resolves the alerts nothing else looks after: failed
-// sign-ins, failed backups, API keys about to expire, unreachable nodes and the audit log's hashes.
+// sign-ins, failed backups, API keys that expire or have no owner, unreachable nodes and
+// the audit log's hashes.
 // Each is worked out from the database, so a restart neither misses nor
 // repeats one. Design: docs/roadmap/security.md, "Alerts".
 
@@ -67,7 +68,7 @@ func (h *Handler) StartWatch(ctx context.Context) {
 
 // Watch updates the alerts about failed sign-ins, backups and API keys.
 func (h *Handler) Watch(now time.Time) error {
-	return errors.Join(h.watchSignIns(now), h.watchBackups(), h.watchKeys(now))
+	return errors.Join(h.watchSignIns(now), h.watchBackups(), h.watchKeys(now), h.watchKeyOwners())
 }
 
 // watchKeys warns before an API key expires, and once it has: renewing or
@@ -105,6 +106,33 @@ func (h *Handler) watchKeys(now time.Time) error {
 		}
 	}
 	return h.db.ResolveAlerts(database.AlertKeyExpiry, keep)
+}
+
+// watchKeyOwners warns about each API key without an owner, once there are
+// users to give it to: assigning or revoking it resolves the alert.
+func (h *Handler) watchKeyOwners() error {
+	users, err := h.db.CountUsers()
+	if err != nil {
+		return err
+	}
+	keep := []string{}
+	if users > 0 {
+		keys, err := h.db.ListAPIKeys(nil)
+		if err != nil {
+			return err
+		}
+		for _, k := range keys {
+			if k.UserID != nil {
+				continue
+			}
+			keep = append(keep, k.Name)
+			if err := h.db.OpenAlert(database.AlertKeyNoOwner, k.Name, database.AlertWarning,
+				"The API key "+k.Name+" has no owner, so it can do everything and nobody answers for it. Give it one (docktrine keys assign), or revoke it"); err != nil {
+				return err
+			}
+		}
+	}
+	return h.db.ResolveAlerts(database.AlertKeyNoOwner, keep)
 }
 
 func (h *Handler) openSubjects(kind string) (map[string]bool, error) {
