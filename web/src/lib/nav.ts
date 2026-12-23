@@ -153,7 +153,7 @@ export const NAV: NavItem[] = [
     group: "admin",
     label: "Alert channels",
     href: "#/alerts",
-    blurb: "Where alerts are sent: webhooks, Discord, Slack, ntfy",
+    blurb: "Where alerts are sent: webhooks, Discord, Slack, ntfy, email, and the heartbeat",
     icon: BellRing,
     visible: (h) => h.everywhere("alerts.manage"),
   },

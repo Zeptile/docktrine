@@ -98,7 +98,19 @@ Change one only with the reason in the notes.
   - Trap: cobra commands sharing a flag variable overwrite each other's
     default; a test now covers `alerts`. The load balancer's and network's
     checks resolve made-up alerts, so seed manual tests just before looking.
-- [ ] **3. Email and heartbeat.** SMTP channel with TLS, and a URL pinged on a schedule so an outside monitor notices a dead server. Tested with a local mail catcher and listener. <!-- step: parallel -->
+- [x] **3. Email and heartbeat.** SMTP channel with TLS, and a URL pinged on a schedule so an outside monitor notices a dead server. Tested with a local mail catcher and listener. <!-- step: parallel -->
+  - **Notes (step 3):**
+    - `internal/alerts/email.go` is the SMTP sender, `heartbeat.go` the pinger, with its one row in `internal/database/heartbeat.go`. Tables are only added, and nothing changes until a channel or the heartbeat is set.
+    - `MergeSecrets` now also takes the settings before and after: a password doesn't follow a channel to another server or port.
+    - SMTP refusals are stored by code only: servers may repeat what they were sent, a password included.
+    - When only some addresses are refused, the sender returns a `PartlyError`: the delivery is `sent` with a `last_error`. Don't read `last_error` as "it failed".
+    - STARTTLS is never skipped and there is no switch for self-signed certificates. `security: none` can't have a password.
+    - The heartbeat isn't a channel: `/api/alerts/heartbeat` (PUT saves and pings at once), under `alerts.manage`. 3 failures in a row open a `heartbeat` alert (warning; only admins see it on the dashboard).
+    - A ping is written to the database before it's sent, so pings stop when the database can't be written to. It says nothing about apps.
+    - In the CLI and MCP, email is a "format" (`--email`, `format: email`); in the API it's the type `email`.
+    - Trap: the CLI's `apiJSON` decodes into what you give it, and fields the answer omits keep their old value: use a fresh variable for each answer.
+    - To test by hand: `axllent/mailpit` with `--smtp-require-starttls` or `--smtp-require-tls`, and the API started with `SSL_CERT_FILE` holding your test CA. Resolutions of a kind wait out the 5-minute window.
+    - For the rehearsal (step 14): a real mail provider and a real monitor haven't been tried.
 - [ ] **4. Limits in the load balancer.** A handler ahead of the OWASP rules that counts requests per visitor by route and path, with off, log-only and block modes and hits in the firewall's event log. Includes trusted proxies, bounded memory, and counters that survive a config reload. Records its latency cost in the design. [Design](security.md#rate-limits) <!-- step: parallel -->
 - [ ] **5. What gets sent.** Add the missing sources: new admins and grants, new keys, repeated sign-in failures, failed backups, unreachable nodes, a broken audit chain. Existing alerts (firewall, CVEs, certificates, network) go through too. Choose per channel by kind and severity. A test triggers each source and sees it arrive once. (Step 1's notes call this step 4.)
 

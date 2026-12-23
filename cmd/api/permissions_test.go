@@ -248,6 +248,10 @@ var endpoints = []endpoint{
 	{"DELETE /api/alerts/channels/:id", access.AlertsManage, guard, "no", "no", "no", ""},
 	{"POST /api/alerts/channels/:id/test", access.AlertsManage, guard, "no", "no", "no", ""},
 	{"GET /api/alerts/channels/:id/deliveries", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"GET /api/alerts/heartbeat/", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"PUT /api/alerts/heartbeat/", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/alerts/heartbeat/", access.AlertsManage, guard, "no", "no", "no", ""},
+	{"POST /api/alerts/heartbeat/ping", access.AlertsManage, guard, "no", "no", "no", ""},
 	{"GET /api/firewall/local-patches", access.RoutesView, guard, "no", "no", "no", "says what an install runs"},
 	{"POST /api/firewall/local-patches/test", access.RoutesManage, guard, "no", "no", "no", "runs on the gateway"},
 	{"POST /api/firewall/local-patches", access.RoutesManage, guard, "no", "no", "no", ""},
@@ -367,6 +371,11 @@ var mcpTools = []struct {
 	{"update_alert_channel", "PATCH /api/alerts/channels/:id", `{"id": 1, "enabled": false}`},
 	{"remove_alert_channel", "DELETE /api/alerts/channels/:id", `{"id": 1, "confirm": "1"}`},
 	{"test_alert_channel", "POST /api/alerts/channels/:id/test", `{"id": 1}`},
+	{"add_alert_channel", "POST /api/alerts/channels/", `{"name": "team", "format": "email", "smtp_host": "smtp.example.com", "from": "docktrine@example.com", "to": "ops@example.com"}`},
+	{"get_heartbeat", "GET /api/alerts/heartbeat/", `{}`},
+	{"set_heartbeat", "PUT /api/alerts/heartbeat/", `{"action": "set", "url": "https://monitor.example.com/ping"}`},
+	{"set_heartbeat", "POST /api/alerts/heartbeat/ping", `{"action": "ping"}`},
+	{"set_heartbeat", "DELETE /api/alerts/heartbeat/", `{"action": "off"}`},
 	{"list_alert_deliveries", "GET /api/alerts/channels/:id/deliveries", `{"id": 1}`},
 	{"list_certificates", "GET /api/lb/certificates", `{}`},
 	{"lb_status", "GET /api/lb/status", `{}`},
@@ -509,6 +518,7 @@ func newServer(t *testing.T) *server {
 	h := handlers.NewHandler(db, d, box)
 	h.SetLoadBalancer(m)
 	h.SetAlerts(alerts.New(db, box.Decrypt, alerts.Senders(""), alerts.Options{}))
+	h.SetHeartbeatPinger(alerts.NewHeartbeat(db, box.Encrypt, box.Decrypt))
 
 	s.app = fiber.New()
 	s.app.Use("/api", func(c *fiber.Ctx) error {

@@ -128,7 +128,7 @@ func TestEveryAlertKindCanBeChosen(t *testing.T) {
 		}
 		has[k.Kind] = true
 	}
-	kinds := append([]string{deploy.AlertImageCVE, hub.AlertDevice, database.AlertChannelFailing}, deploy.AlertKinds...)
+	kinds := append([]string{deploy.AlertImageCVE, hub.AlertDevice, database.AlertHeartbeat, database.AlertChannelFailing}, deploy.AlertKinds...)
 	kinds = append(append(kinds, gateway.AlertKinds...), hub.AlertKinds...)
 	for _, k := range kinds {
 		if !has[k] {
@@ -137,5 +137,59 @@ func TestEveryAlertKindCanBeChosen(t *testing.T) {
 	}
 	if len(has) != len(kinds) {
 		t.Errorf("%d kinds listed, %d exist", len(has), len(kinds))
+	}
+}
+
+func TestEmailChannel(t *testing.T) {
+	s := newServer(t)
+	call := func(method, path, body string, want int, has string) string {
+		t.Helper()
+		code, text := s.do("admin", method, "/api/alerts/channels"+path, body)
+		if code != want || !strings.Contains(text, has) || strings.Contains(text, "hidden-password") {
+			t.Fatalf("%s %s: %d %s, want %d with %q", method, path, code, text, want, has)
+		}
+		return text
+	}
+	call("POST", "", `{"name": "team", "type": "email", "settings": {"host": "127.0.0.1", "port": "1", "from": "d@example.com", "to": "a@example.com", "username": "d"}, "secrets": {"password": "hidden-password"}}`, 201, `"security":"starttls"`)
+	// One setting, the rest staying
+	call("PATCH", "/1", `{"settings": {"to": "b@example.com"}}`, 200, `"username":"d"`)
+	call("PATCH", "/1", `{"settings": {"host": "evil.example.com"}}`, 400, "password again")
+	call("GET", "", "", 200, `"host":"127.0.0.1"`)
+	call("POST", "/1/test", "", 200, "refused the connection")
+	if text := call("PATCH", "/1", `{"settings": {"username": ""}}`, 200, `"secrets_set":[]`); strings.Contains(text, "username") {
+		t.Errorf("after removing the username: %s", text)
+	}
+}
+
+func TestHeartbeat(t *testing.T) {
+	s := newServer(t)
+	status := 200
+	monitor := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(status) }))
+	defer monitor.Close()
+	call := func(method, path, body string, want int, has string) {
+		t.Helper()
+		code, text := s.do("admin", method, "/api/alerts/heartbeat"+path, body)
+		if code != want || !strings.Contains(text, has) || strings.Contains(text, "hidden-path") {
+			t.Errorf("%s %s: %d %s, want %d with %q", method, path, code, text, want, has)
+		}
+	}
+	call("GET", "", "", 200, `{"on":false,"failing":false}`)
+	call("POST", "/ping", "", 404, "is off")
+	call("PUT", "", `{"every_minutes": 5}`, 400, "is off")
+	call("PUT", "", `{"url": "`+monitor.URL+`/hidden-path", "every_minutes": 0}`, 400, "every_minutes")
+	call("PUT", "", `{"url": "`+monitor.URL+`/hidden-path"}`, 200, `"every_minutes":5,`)
+	call("GET", "", "", 200, `"last_success"`)
+	status = 500
+	call("PUT", "", `{"every_minutes": 10}`, 200, "answered 500")
+	call("DELETE", "", "", 204, "")
+	call("GET", "", "", 200, `"on":false`)
+
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 50})
+	if err != nil {
+		t.Fatal(err)
+	}
+	log, _ := json.Marshal(events)
+	if strings.Contains(string(log), "hidden-path") || !strings.Contains(string(log), `"alert.heartbeat_set"`) || !strings.Contains(string(log), `"alert.heartbeat_off"`) {
+		t.Errorf("audit %s", log)
 	}
 }

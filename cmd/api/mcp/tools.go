@@ -2,9 +2,11 @@ package mcp
 
 import (
 	"fmt"
+	"maps"
 	"math"
 	"net/url"
 	"regexp"
+	"slices"
 	"strconv"
 
 	"github.com/Zeptile/docktrine/internal/access"
@@ -123,10 +125,22 @@ func (a *args) channel() map[string]any {
 		}
 	}
 	secrets := map[string]string{}
-	for _, k := range []string{"url", "token", "signing_key"} {
+	for _, k := range []string{"url", "token", "signing_key", "password"} {
 		if v := a.str(k); v != "" {
 			secrets[k] = v
 		}
+	}
+	settings := map[string]string{}
+	for arg, k := range map[string]string{"smtp_host": "host", "security": "security", "from": "from", "to": "to", "username": "username"} {
+		if v := a.str(arg); v != "" {
+			settings[k] = v
+		}
+	}
+	if n, ok := a.integer("smtp_port"); ok {
+		settings["port"] = strconv.FormatInt(n, 10)
+	}
+	if len(settings) > 0 {
+		body["settings"] = settings
 	}
 	if len(secrets) > 0 {
 		body["secrets"] = secrets
@@ -141,6 +155,20 @@ func (a *args) channel() map[string]any {
 }
 
 var severityProp = map[string]any{"type": "string", "enum": []string{"info", "warning", "critical"}, "description": "The least severe alerts it wants; info is everything"}
+
+// emailProps are the settings of an email channel.
+func emailProps(more map[string]any) map[string]any {
+	maps.Copy(more, map[string]any{
+		"to":        str("email only: who to write to, addresses separated by commas"),
+		"from":      str("email only: the address messages come from, one the mail server sends for"),
+		"smtp_host": str("email only: the mail server, like smtp.example.com"),
+		"smtp_port": num("email only: 587 if left out, 465 with security tls"),
+		"security":  map[string]any{"type": "string", "enum": alerts.Securities, "description": "email only: starttls (the default), tls from the start, or none for a local relay without a password"},
+		"username":  str("email only: to sign in to the mail server"),
+		"password":  str("email only: goes with username. Kept secret"),
+	})
+	return more
+}
 
 func (a *args) id(name string) string {
 	n, ok := a.integer(name)
@@ -1262,7 +1290,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), and a channel alerts don't reach (alert-channel; admins only, see list_alert_channels). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), a channel alerts don't reach (alert-channel; admins only, see list_alert_channels), and a heartbeat that doesn't reach its monitor (heartbeat; admins only, see get_heartbeat). Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts, and events: things that happened once and were never open")},
 		Build: func(a *args) request {
@@ -1275,35 +1303,41 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alert_channels", Title: "List alert channels",
-		Description: "Where alerts are sent. Each channel: id, name, type (webhook), settings (format: json, discord, slack or ntfy; host, the server it posts to), kinds (empty: all) and min_severity (info, warning, critical) of the alerts it wants, enabled, secrets_set (the names of its secrets; values are never returned), failing (messages don't get through) and last_delivery (status sent, pending, failed or cancelled; title, last_error). kinds at the top lists every kind of alert a channel can choose, with a description.",
+		Description: "Where alerts are sent. Each channel: id, name, type (webhook or email), settings (webhook: format json, discord, slack or ntfy, and host, the server it posts to; email: host, port, security, from, to, username), kinds (empty: all) and min_severity (info, warning, critical) of the alerts it wants, enabled, secrets_set (the names of its secrets; values are never returned), failing (messages don't get through) and last_delivery (status sent, pending, failed or cancelled; title, last_error). kinds at the top lists every kind of alert a channel can choose, with a description.",
 		Permission:  access.AlertsManage, ReadOnly: true, Idempotent: true,
 		Build: func(*args) request { return request{method: "GET", path: "/api/alerts/channels"} },
 	},
 	{
 		Name: "add_alert_channel", Title: "Add an alert channel",
-		Description: "Send alerts to a webhook: a message when one opens, gets more severe or resolves, and for things that happen once; bursts of a kind become one summary. format json posts Docktrine's own JSON, signed with HMAC-SHA256 (a signing key is made when none is given, and returned in new_secrets this once: give it to the user for their receiver; docs/alerts.md has how to check it). discord and slack take those services' incoming webhook URL (slack also Mattermost and Rocket.Chat), ntfy a topic's URL. Alerts name apps, hostnames, nodes and addresses, and go wherever the url points: use only one the user gave. Alerts already open aren't sent: test_alert_channel after adding.",
+		Description: "Send alerts to a webhook or by email: a message when one opens, gets more severe or resolves, and for things that happen once; bursts of a kind become one summary. format json posts Docktrine's own JSON, signed with HMAC-SHA256 (a signing key is made when none is given, and returned in new_secrets this once: give it to the user for their receiver; docs/alerts.md has how to check it). discord and slack take those services' incoming webhook URL (slack also Mattermost and Rocket.Chat), ntfy a topic's URL; those four need url. email needs to, from and smtp_host. Alerts name apps, hostnames, nodes and addresses, and go wherever the url or to points: use only what the user gave. Alerts already open aren't sent: test_alert_channel after adding.",
 		Permission:  access.AlertsManage, OpenWorld: true,
-		Properties: map[string]any{
+		Properties: emailProps(map[string]any{
 			"name":         str("A name for it, like ops"),
-			"format":       map[string]any{"type": "string", "enum": alerts.Formats, "description": "What it posts"},
-			"url":          str("Where to post, http or https. Kept secret"),
+			"format":       map[string]any{"type": "string", "enum": append(slices.Clone(alerts.Formats), "email"), "description": "What it posts, or email"},
+			"url":          str("Not for email: where to post, http or https. Kept secret"),
 			"token":        str("ntfy only: an access token, for a protected topic"),
 			"signing_key":  str("json only: your own signing key, 16 characters or more"),
 			"kinds":        list("Only these kinds of alert (list_alert_channels has them); all when left out"),
 			"min_severity": severityProp,
-		},
-		Required: []string{"name", "format", "url"},
+		}),
+		Required: []string{"name", "format"},
 		Build: func(a *args) request {
 			body := a.channel()
-			body["type"], body["settings"] = "webhook", map[string]string{"format": a.str("format")}
+			if body["type"] = alerts.TypeEmail; a.str("format") != "email" {
+				settings, _ := body["settings"].(map[string]string)
+				if len(settings) > 0 {
+					a.fail("to, from, smtp_host, smtp_port, security and username are only for the format email")
+				}
+				body["type"], body["settings"] = alerts.TypeWebhook, map[string]string{"format": a.str("format")}
+			}
 			return request{method: "POST", path: "/api/alerts/channels", body: body}
 		},
 	},
 	{
 		Name: "update_alert_channel", Title: "Change an alert channel",
-		Description: "Change a channel (id from list_alert_channels); what's left out stays. Its format can't change: add another. A url on another server needs ntfy's token again. enabled=false stops it and drops what it hasn't been sent; true starts it again. new_signing_key makes a new key for a json channel, returned in new_secrets this once: its receiver refuses messages until it has it.",
+		Description: "Change a channel (id from list_alert_channels); what's left out stays. Its format can't change: add another. A url on another server needs ntfy's token again, and another smtp_host or smtp_port the password. enabled=false stops it and drops what it hasn't been sent; true starts it again. new_signing_key makes a new key for a json channel, returned in new_secrets this once: its receiver refuses messages until it has it.",
 		Permission:  access.AlertsManage, Idempotent: true, OpenWorld: true,
-		Properties: map[string]any{
+		Properties: emailProps(map[string]any{
 			"id":              num("The channel's id"),
 			"name":            str("A new name"),
 			"url":             str("Where to post instead"),
@@ -1313,10 +1347,22 @@ var tools = []tool{
 			"kinds":           list("Only these kinds of alert; [] for all"),
 			"min_severity":    severityProp,
 			"enabled":         flag("On or off"),
-		},
+			"no_sign_in":      flag("email only: forget the username and password"),
+		}),
 		Required: []string{"id"},
 		Build: func(a *args) request {
 			body := a.channel()
+			if a.boolean("no_sign_in") {
+				settings, _ := body["settings"].(map[string]string)
+				if a.str("username") != "" || a.str("password") != "" {
+					a.fail("give no_sign_in, or username and password")
+				}
+				if settings == nil {
+					settings = map[string]string{}
+				}
+				settings["username"] = ""
+				body["settings"] = settings
+			}
 			if _, ok := a.m["enabled"]; ok {
 				body["enabled"] = a.boolean("enabled")
 			}
@@ -1351,7 +1397,7 @@ var tools = []tool{
 	},
 	{
 		Name: "test_alert_channel", Title: "Send an alert channel a test message",
-		Description: "Post a test message to a channel now (also one that's off) and wait for the answer. Returns the delivery: status sent, or failed with last_error. One that gets through also retries what the channel is still owed.",
+		Description: "Send a test message to a channel now (also one that's off) and wait for the answer. Returns the delivery: status sent (last_error then names addresses the mail server refused), or failed with last_error. One that gets through also retries what the channel is still owed.",
 		Permission:  access.AlertsManage, OpenWorld: true,
 		Properties: map[string]any{"id": num("The channel's id, from list_alert_channels")}, Required: []string{"id"},
 		Build: func(a *args) request {
@@ -1373,6 +1419,43 @@ var tools = []tool{
 				q.Set("limit", strconv.FormatInt(n, 10))
 			}
 			return request{method: "GET", path: "/api/alerts/channels/" + a.id("id") + "/deliveries", query: q}
+		},
+	},
+	{
+		Name: "get_heartbeat", Title: "Heartbeat status",
+		Description: "The heartbeat: a URL Docktrine pings on a schedule, so that a monitor outside notices when this server is gone. on, host (only the url's server: the rest is secret), every_minutes, last_success, last_attempt, next_ping, failures in a row, failing (three or more; also a heartbeat alert) and last_error.",
+		Permission:  access.AlertsManage, ReadOnly: true, Idempotent: true,
+		Build: func(*args) request { return request{method: "GET", path: "/api/alerts/heartbeat"} },
+	},
+	{
+		Name: "set_heartbeat", Title: "Set, ping or turn off the heartbeat",
+		Description: "action set saves the url (one the user gave, from a dead man's switch service such as Healthchecks or an Uptime Kuma push monitor) and every_minutes, what's left out staying as it is, and pings it at once; ping only pings it now; off stops the pings and forgets the url, after which the monitor will report the server as down unless it's paused there. set and ping return the heartbeat: last_error is empty when the ping got through.",
+		Permission:  access.AlertsManage, Idempotent: true, OpenWorld: true,
+		Properties: map[string]any{
+			"action":        map[string]any{"type": "string", "enum": []string{"set", "ping", "off"}, "description": "set, ping or off"},
+			"url":           str("set: what to GET, http or https. Kept secret"),
+			"every_minutes": num("set: 1 to 1440; 5 at first"),
+		},
+		Required: []string{"action"},
+		Build: func(a *args) request {
+			const path = "/api/alerts/heartbeat"
+			switch a.str("action") {
+			case "set":
+				body := map[string]any{}
+				if v := a.str("url"); v != "" {
+					body["url"] = v
+				}
+				if n, ok := a.integer("every_minutes"); ok {
+					body["every_minutes"] = n
+				}
+				return request{method: "PUT", path: path, body: body}
+			case "ping":
+				return request{method: "POST", path: path + "/ping"}
+			case "off":
+				return request{method: "DELETE", path: path}
+			}
+			a.fail("action must be set, ping or off")
+			return request{}
 		},
 	},
 	{

@@ -55,5 +55,7 @@ test("says what changed", () => {
   const settings = { format: "slack", host: "https://a.example.com" };
   assert.deepEqual(detailText(event("alert.channel_update", { settings, enabled: false, secrets_changed: ["url"] })), ["slack to https://a.example.com", "turned off", "new url"]);
   assert.deepEqual(detailText(event("alert.channel_test", { result: "failed" })), ["failed"]);
+  assert.deepEqual(detailText(event("alert.channel_add", { settings: { host: "smtp.example.com", to: "a@example.com" } })), ["email to a@example.com through smtp.example.com"]);
+  assert.deepEqual(detailText(event("alert.heartbeat_set", { host: "https://m.example.com", every_minutes: 5, secrets_changed: ["url"] })), ["https://m.example.com every 5 min", "new url"]);
   assert.ok(isSensitive(event("alert.channel_update")));
 });

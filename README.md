@@ -232,7 +232,7 @@ and under **Docs** in the web UI.
 | [The firewall](docs/firewall.md) | Detect and block, exclusions, virtual patches, image scanning |
 | [Private network](docs/network.md) | WireGuard, private services, isolation, your devices, `docktrine connect` |
 | [Dashboard](docs/dashboard.md) | What needs attention, usage and disk projections |
-| [Alerts](docs/alerts.md) | Webhooks, Discord, Slack and ntfy; checking signatures |
+| [Alerts](docs/alerts.md) | Webhooks, Discord, Slack, ntfy and email; the heartbeat; checking signatures |
 | [Access and audit log](docs/access.md) | Roles, scoped grants, teams, API keys |
 | [MCP server](docs/mcp.md) | Running Docktrine from Claude Code and other assistants |
 | [Server configuration](docs/server.md) | Environment variables, the built-in registry |

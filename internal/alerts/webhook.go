@@ -151,8 +151,10 @@ type Webhook struct {
 	now       func() time.Time
 }
 
-func NewWebhook(dashboard string) *Webhook {
-	dialer := &net.Dialer{
+// newDialer connects to what a channel or the heartbeat names, but not to
+// addresses only this machine can reach.
+func newDialer() *net.Dialer {
+	return &net.Dialer{
 		// The address it's about to connect to, whatever the name says
 		Control: func(_, address string, _ syscall.RawConn) error {
 			a, err := netip.ParseAddrPort(address)
@@ -162,16 +164,23 @@ func NewWebhook(dashboard string) *Webhook {
 			return nil
 		},
 	}
-	return &Webhook{dashboard: dashboard, now: time.Now, client: &http.Client{
+}
+
+func newClient() *http.Client {
+	return &http.Client{
 		Transport: &http.Transport{
-			// No proxy: it would connect where the check above can't see
-			DialContext: dialer.DialContext,
+			// No proxy: it would connect where newDialer's check can't see
+			DialContext: newDialer().DialContext,
 			// The name is looked up again for each message
 			DisableKeepAlives:      true,
 			MaxResponseHeaderBytes: 64 << 10,
 		},
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
-	}}
+	}
+}
+
+func NewWebhook(dashboard string) *Webhook {
+	return &Webhook{dashboard: dashboard, now: time.Now, client: newClient()}
 }
 
 func (w *Webhook) Send(ctx context.Context, c database.AlertChannel, secrets map[string]string, m Message) error {
@@ -212,9 +221,9 @@ func answer(status int) error {
 	case status >= 300 && status < 400:
 		what += ": redirects aren't followed, so use the address it ends up at"
 	case status == 401 || status == 403:
-		what += ": check its url, and its token or signing key"
+		what += ": check its url, and any token or signing key"
 	case status == 404 || status == 410:
-		what += ": the webhook may have been deleted, or its url is wrong"
+		what += ": it may have been deleted, or its url is wrong"
 	}
 	return errors.New(strings.TrimSpace(what))
 }

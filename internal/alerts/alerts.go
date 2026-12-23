@@ -36,6 +36,12 @@ type Sender interface {
 	Send(ctx context.Context, c database.AlertChannel, secrets map[string]string, m Message) error
 }
 
+// PartlyError is a message that was sent, but not to everyone: it isn't
+// tried again, which would repeat it to those who have it.
+type PartlyError struct{ Reason string }
+
+func (e *PartlyError) Error() string { return e.Reason }
+
 // EncryptSecrets makes the Secrets of a channel.
 func EncryptSecrets(encrypt func(string) ([]byte, error), secrets map[string]string) ([]byte, error) {
 	b, err := json.Marshal(secrets)
@@ -189,6 +195,16 @@ func (d *Deliverer) deliver(ctx context.Context, c database.AlertChannel) error 
 			return nil
 		}
 		reason, giveUp := "", false
+		var partly *PartlyError
+		if errors.As(err, &partly) {
+			if err := d.db.FinishAlertAttempt(del.ID, "", false, d.now()); err != nil {
+				return err
+			}
+			if err := d.db.NoteAlertDelivery(del.ID, partly.Reason); err != nil {
+				return err
+			}
+			continue
+		}
 		if err != nil {
 			if reason = err.Error(); reason == "" {
 				reason = "unknown error"
@@ -211,7 +227,17 @@ func (d *Deliverer) Test(ctx context.Context, c database.AlertChannel) (*databas
 		Message: "This is a test. Docktrine's alerts reach this channel.", At: at,
 	}}}
 	reason := ""
-	if err := d.send(ctx, c, m); err != nil {
+	err := d.send(ctx, c, m)
+	var partly *PartlyError
+	if errors.As(err, &partly) {
+		del, err := d.db.RecordAlertTest(c.ID, m.ID, "", at, d.now())
+		if err != nil {
+			return nil, err
+		}
+		del.LastError = partly.Reason
+		return del, d.db.NoteAlertDelivery(del.ID, partly.Reason)
+	}
+	if err != nil {
 		if reason = err.Error(); reason == "" {
 			reason = "unknown error"
 		}
