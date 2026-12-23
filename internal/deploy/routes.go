@@ -315,6 +315,8 @@ func (d *Deployer) ExcludeFirewallRule(ctx context.Context, id int64, e lb.Firew
 		f.Exclusions = slices.Delete(f.Exclusions, i, i+1)
 	} else if e.Rule == lb.RuleRateLimit {
 		return nil, fmt.Errorf("rule %d is a rate limit, not a firewall rule: change the route's rate_limits", e.Rule)
+	} else if e.Rule == lb.RuleBan {
+		return nil, fmt.Errorf("rule %d is a ban, not a firewall rule: lift it, or put the address on the bans' allowlist", e.Rule)
 	} else if !slices.Contains(f.Exclusions, e) {
 		f.Exclusions = append(f.Exclusions, e)
 	}

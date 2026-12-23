@@ -2496,6 +2496,104 @@ const docTemplate = `{
                 }
             }
         },
+        "/firewall/bans": {
+            "get": {
+                "description": "The latest first, with the settings that ban them (change them with PATCH /lb/settings, bans). While bans are off, those there are aren't enforced.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "The visitors banned now",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Only this address, or the request ID a refused visitor was shown",
+                        "name": "q",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "At most this many, 1 to 1000 (200)",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BanList"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Refuses an address on every HTTP route that bans apply to, for some time, in place of the ban it has. An IPv6 address stands for its /64. Bans have to be on. Private addresses, trusted proxies, the allowlist and the address this is called from can't be banned.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Ban a visitor",
+                "parameters": [
+                    {
+                        "description": "address, for (a duration: 1m to 8760h, 24h by default) and reason",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "type": "object"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.BanView"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "The address starts from nothing: its next ban is a first one. To keep it from being banned again, put it on the allowlist (bans.allow in PATCH /lb/settings).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "firewall"
+                ],
+                "summary": "Lift a ban, or all of them",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "The banned address, or any in its /64",
+                        "name": "address",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Every ban, instead of an address",
+                        "name": "all",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/gateway.Lifted"
+                        }
+                    }
+                }
+            }
+        },
         "/firewall/candidates": {
             "get": {
                 "description": "CVEs a virtual patch could be written for, built once a day from open data: exploited in the wild (CISA KEV) or likely to be soon (EPSS), reachable over HTTP in self-hosted software (a nuclei HTTP template or an Emerging Threats HTTP rule names it), with affected packages from OSV. Each has its advisories, versions, scores, and the templates and rules found with their licences. Those a patch covers and those skipped are left out. Empty before the first build, and on installs that can't reach the feeds.",
@@ -3930,7 +4028,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Fields left out keep their value. Setting npm_http and\nnpm_https starts the migration; router lb sends new deploys\nthrough the load balancer. firewall is the default for HTTP\nroutes that don't set their own (mode, paranoia, body_limit,\nover_limit); its fields left out keep their value too.\nfirewall_events is how long its events are kept: days and\nevents, whichever is fewer (14 and 100,000 by default).\ntrusted_proxies are the proxies in front of the gateway, as\naddresses and CIDRs: only their X-Forwarded-For says who the\nvisitor is. With\ndry_run, nothing is saved: the reply is the settings as they\nwould be.",
+                "description": "Fields left out keep their value. Setting npm_http and\nnpm_https starts the migration; router lb sends new deploys\nthrough the load balancer. firewall is the default for HTTP\nroutes that don't set their own (mode, paranoia, body_limit,\nover_limit); its fields left out keep their value too.\nfirewall_events is how long its events are kept: days and\nevents, whichever is fewer (14 and 100,000 by default).\ntrusted_proxies are the proxies in front of the gateway, as\naddresses and CIDRs: only their X-Forwarded-For says who the\nvisitor is. bans are temporary bans of visitors who keep\nbeing refused (enabled, hits, window, first, longest, allow,\nown_hostnames); its fields left out keep their value. With\ndry_run, nothing is saved: the reply is the settings as they\nwould be.",
                 "consumes": [
                     "application/json"
                 ],
@@ -8952,6 +9050,18 @@ const docTemplate = `{
                 }
             }
         },
+        "gateway.Lifted": {
+            "type": "object",
+            "properties": {
+                "lifted": {
+                    "type": "integer"
+                },
+                "pending": {
+                    "description": "The gateway didn't take it yet and still refuses them; it gets it\nwithin seconds of answering",
+                    "type": "boolean"
+                }
+            }
+        },
         "gateway.LocalPatchPlan": {
             "type": "object",
             "properties": {
@@ -9525,6 +9635,72 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.BanList": {
+            "type": "object",
+            "properties": {
+                "bans": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.BanView"
+                    }
+                },
+                "settings": {
+                    "$ref": "#/definitions/lb.BanSettings"
+                },
+                "total": {
+                    "description": "How many there are, more than limit's too",
+                    "type": "integer"
+                },
+                "unused": {
+                    "description": "Why nobody is banned although bans are on",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.BanView": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "An IPv4 address, or an IPv6 /64",
+                    "type": "string"
+                },
+                "count": {
+                    "description": "How many it had in a row, this one included; 0 for a manual one",
+                    "type": "integer"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "manual": {
+                    "description": "Someone made it, and who",
+                    "type": "boolean"
+                },
+                "pending": {
+                    "description": "The gateway doesn't have it yet; it gets it once it answers",
+                    "type": "boolean"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "request_id": {
+                    "description": "What refused visitors are shown, and the ban's event has",
+                    "type": "string"
+                },
+                "route_id": {
+                    "description": "The route whose refusal made it, and its name when it still exists",
+                    "type": "integer"
+                },
+                "route_name": {
+                    "type": "string"
+                },
+                "since": {
+                    "type": "string"
+                },
+                "until": {
                     "type": "string"
                 }
             }
@@ -12422,6 +12598,41 @@ const docTemplate = `{
                 }
             }
         },
+        "lb.BanSettings": {
+            "type": "object",
+            "properties": {
+                "allow": {
+                    "description": "Addresses and CIDRs that are never refused. Private addresses, the\nWireGuard network's and trusted proxies never are either",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "first": {
+                    "type": "string",
+                    "example": "10m0s"
+                },
+                "hits": {
+                    "type": "integer",
+                    "example": 20
+                },
+                "longest": {
+                    "type": "string",
+                    "example": "24h0m0s"
+                },
+                "own_hostnames": {
+                    "description": "Docktrine's own hostnames too (its UI and registry). Off, so a wrong\nban doesn't lock an admin out",
+                    "type": "boolean"
+                },
+                "window": {
+                    "type": "string",
+                    "example": "10m0s"
+                }
+            }
+        },
         "lb.BasicAuthUser": {
             "type": "object",
             "properties": {
@@ -12983,6 +13194,14 @@ const docTemplate = `{
                     "description": "Gateway ports apps may take for tcp and udp routes, as ports and\nranges (\"5432,6379,27000-27100\"); only admins set it. Empty: none.",
                     "type": "string"
                 },
+                "bans": {
+                    "description": "Temporary bans of visitors who keep being refused; off by default",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/lb.BanSettings"
+                        }
+                    ]
+                },
                 "default_certificate_id": {
                     "type": "integer"
                 },
@@ -13128,7 +13347,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "rule_id": {
-                    "description": "0 for a body over the limit, RuleRateLimit for a rate limit",
+                    "description": "0 for a body over the limit, RuleRateLimit for a rate limit, RuleBan\nfor a visitor that just got banned",
                     "type": "integer"
                 },
                 "seq": {

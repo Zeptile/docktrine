@@ -82,10 +82,13 @@ export const ACTIONS: Record<WAFEvent["action"], string> = {
 // The rule ID of a rate limit's events: a route's own limit, with its own
 // mode, so no firewall rule to turn off
 export const RATE_LIMIT_RULE = 429;
+// And a new ban's: the request that made it
+export const BAN_RULE = 403;
 
 export function ruleLabel(e: Pick<WAFEvent, "rule_id" | "over_limit">): string {
   if (e.rule_id === 0) return e.over_limit === "refuse" ? "Body over the limit (refused)" : "Body over the limit";
   if (e.rule_id === RATE_LIMIT_RULE) return "Rate limit";
+  if (e.rule_id === BAN_RULE) return "Ban";
   return String(e.rule_id);
 }
 

@@ -112,7 +112,7 @@
       if (/^\d+$/.test(sub)) return { page: "routes", id: Number(sub) };
       return { page: "routes", tab: sub || undefined, query: query || undefined };
     }
-    // #/firewall[/events|/images][?filters]
+    // #/firewall[/events|/bans|/images][?filters]
     if (/^#\/?firewall(\/|\?|$)/.test(hash)) {
       const [path, query] = hash.split("?");
       return { page: "firewall", tab: path.replace(/^#\/?firewall\/?/, "").split("/")[0] || undefined, query: query || undefined };

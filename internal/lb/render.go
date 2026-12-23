@@ -336,6 +336,10 @@ func renderRule(rule Rule, s Settings) (obj, error) {
 func renderHandlers(r *Route, s Settings) ([]any, error) {
 	o := r.Options
 	var out []any
+	// The banned get nothing, not even the other refusals
+	if ban := renderBan(r, s); ban != nil {
+		out = append(out, obj{"handle": []any{ban}})
+	}
 	refuse := func(m obj, status int) {
 		out = append(out, obj{
 			"match":    []any{m},

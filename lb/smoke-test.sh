@@ -11,6 +11,8 @@
 #     a config with no admin block is loaded
 #   - an HTTP route and a layer-4 (TCP) route are loaded and served
 #   - a rate limit refuses with 429, and its counters survive a reload
+#   - refusals ban a public address, not a private one; a ban lifts, and is
+#     enforced again once it's given back after a restart
 #   - after a restart the config is resumed and both routes still serve
 set -euo pipefail
 
@@ -89,12 +91,13 @@ grep -qx 'dns.providers.cloudflare' <<<"$mods" || fail "dns.providers.cloudflare
 grep -qx 'http.reverse_proxy.upstreams.docktrine' <<<"$mods" || fail "http.reverse_proxy.upstreams.docktrine missing"
 grep -qx 'http.handlers.docktrine_traffic' <<<"$mods" || fail "http.handlers.docktrine_traffic missing"
 grep -qx 'http.handlers.docktrine_limit' <<<"$mods" || fail "http.handlers.docktrine_limit missing"
+grep -qx 'http.handlers.docktrine_ban' <<<"$mods" || fail "http.handlers.docktrine_ban missing"
 grep -qx 'admin.api.docktrine' <<<"$mods" || fail "admin.api.docktrine missing"
 for m in http.reverse_proxy layer4.proxy; do
 	grep -qx "$m.selection_policies.docktrine_tiers" <<<"$mods" || fail "$m.selection_policies.docktrine_tiers missing"
 done
 grep -qx 'layer4.proxy.selection_policies.docktrine_random_choose' <<<"$mods" || fail "layer4.proxy.selection_policies.docktrine_random_choose missing"
-pass "modules: layer4, layer4.handlers.proxy, dns.providers.cloudflare, docktrine upstreams, traffic, limit, admin, tiers and random_choose"
+pass "modules: layer4, layer4.handlers.proxy, dns.providers.cloudflare, docktrine upstreams, traffic, limit, ban, admin, tiers and random_choose"
 echo "     $(docker run --rm --entrypoint caddy "$image" version)"
 
 # 2. Backend: a static page on :80
@@ -117,9 +120,12 @@ config='{
         "smoke": {
           "listen": [":8080"],
           "automatic_https": {"disable": true},
+          "trusted_proxies": {"source": "static", "ranges": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]},
+          "client_ip_headers": ["X-Forwarded-For"],
           "routes": [{
             "match": [{"host": ["smoke.test"]}],
             "handle": [
+              {"handler": "docktrine_ban", "route": "1"},
               {"handler": "docktrine_limit", "route": "1", "limits": [{"path": "/login", "requests": 2, "per": "1h", "mode": "block"}]},
               {"handler": "reverse_proxy", "upstreams": [{"dial": "backend:80"}]}
             ],
@@ -173,6 +179,26 @@ codes=$(login 1)
 pass "rate limit refuses past 2 requests, and a reload doesn't reset it"
 check_routes "after the limit"
 
+# Bans: 3 refused requests (on top of the 2 let through) ban a visitor on
+# every path. X-Forwarded-For says who it is, as behind a trusted proxy.
+from() {
+	docker run --rm --network $net "$curl_image" -s -o /dev/null -w '%{http_code} ' --max-time 5 \
+		-H 'Host: smoke.test' -H "X-Forwarded-For: $1" "http://$p-lb:8080$2"
+}
+admin -X PUT -H 'Content-Type: application/json' http://lb/docktrine/bans -d \
+	'{"policy": {"hash": "smoke", "enabled": true, "hits": 3, "window": "10m", "first": "10m", "longest": "24h", "never": ["203.0.113.8/32"]}}'
+codes=$(from 203.0.113.7 '/login?[1-6]')$(from 203.0.113.7 /)
+[ "$codes" = "404 404 429 429 429 403 403 " ] || fail "ban: got '$codes'"
+for ip in 203.0.113.8 10.1.2.3; do
+	codes=$(from $ip '/login?[1-8]')$(from $ip /)
+	[ "$codes" = "404 404 429 429 429 429 429 429 200 " ] || fail "$ip must never be banned: got '$codes'"
+done
+bans=$(admin http://lb/docktrine/bans)
+[[ "$bans" == *'"address":"203.0.113.7"'* && "$bans" != *203.0.113.8* && "$bans" != *10.1.2.3* ]] || fail "bans listed: $bans"
+admin -X DELETE 'http://lb/docktrine/bans?address=203.0.113.7'
+[ "$(from 203.0.113.7 /)" = "200 " ] || fail "still refused after the ban was lifted"
+pass "refusals ban a public address everywhere, not a private or an allowed one, and lifting lets it in"
+
 # 5. Restart: the config comes back from the autosave in /data
 docker restart $p-lb >/dev/null
 wait_socket
@@ -181,6 +207,13 @@ wait_socket
 pass "config resumed after restart"
 no_tcp_admin "after restart"
 check_routes "after restart"
+# The bans went with the process; Docktrine gives them back
+[ "$(from 203.0.113.7 /)" = "200 " ] || fail "nobody should be banned before the bans are given back"
+printf '%s' "$bans" | sed 's/^{.*"bans":\(\[.*\]\),"more":false}$/{"policy":{"hash":"smoke","enabled":true,"hits":3,"window":"10m","first":"10m","longest":"24h","never":[]},"bans":\1}/' |
+	docker run -i --rm --network none --user 0 -v $sock_vol:/run/docktrine-lb "$curl_image" \
+		-sS --fail-with-body --unix-socket /run/docktrine-lb/admin.sock -X PUT -H 'Content-Type: application/json' --data-binary @- http://lb/docktrine/bans
+[ "$(from 203.0.113.7 /)$(from 203.0.113.9 /)" = "403 200 " ] || fail "a ban given back isn't enforced"
+pass "a ban given back after a restart is enforced"
 
 # 6. A new container on the same volumes (an upgrade is a container swap)
 docker rm -f $p-lb >/dev/null

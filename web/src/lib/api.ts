@@ -548,7 +548,7 @@ export interface WAFEvent {
   method: string;
   host: string;
   path: string;
-  // 0: a body over the limit, 429: a rate limit
+  // 0: a body over the limit, 429: a rate limit, 403: a new ban
   rule_id: number;
   message: string;
   severity?: string;
@@ -835,6 +835,45 @@ export interface LBSettings {
   firewall_events: { days?: number; events?: number };
   // Proxies in front of the gateway, whose X-Forwarded-For counts
   trusted_proxies: string[];
+  bans: BanSettings;
+}
+
+// When visitors who keep being refused are banned; times like "10m0s"
+export interface BanSettings {
+  enabled: boolean;
+  hits: number;
+  window: string;
+  first: string;
+  longest: string;
+  // Never refused: addresses and CIDRs
+  allow: string[];
+  own_hostnames: boolean;
+}
+
+// GET /firewall/bans: those that aren't over, the latest first
+export interface BanList {
+  settings: BanSettings;
+  // Why nobody is banned although bans are on
+  unused?: string;
+  bans: Ban[];
+  total: number;
+}
+
+export interface Ban {
+  // An IPv4 address, or an IPv6 /64
+  address: string;
+  since: string;
+  until: string;
+  // 0 for a manual one
+  count: number;
+  reason: string;
+  route_id?: number;
+  route_name?: string;
+  request_id: string;
+  manual: boolean;
+  created_by?: string;
+  // The gateway doesn't have it yet
+  pending: boolean;
 }
 
 // PATCH /lb/settings: dns_token is write-only ("" removes it), and
@@ -2105,6 +2144,11 @@ export const api = {
       request(`/firewall/events?${wafQuery(f, { ...(before ? { before: String(before) } : {}), limit: String(limit) })}`),
     counts: (by: WAFGroupBy, f: WAFEventFilter, limit = 50): Promise<{ by: WAFGroupBy; groups: WAFEventCount[] }> =>
       request(`/firewall/events/counts?${wafQuery(f, { by, limit: String(limit) })}`),
+    bans: (q = "", limit = 200): Promise<BanList> => request(`/firewall/bans?${new URLSearchParams({ ...(q ? { q } : {}), limit: String(limit) })}`),
+    addBan: (address: string, length: string, reason: string): Promise<Ban> => request("/firewall/bans", json("POST", { address, for: length, reason })),
+    // Every one without an address
+    liftBans: (address?: string): Promise<{ lifted: number; pending: boolean }> =>
+      request(`/firewall/bans?${new URLSearchParams(address ? { address } : { all: "true" })}`, json("DELETE")),
     patches: (): Promise<WAFPatch[]> => request("/firewall/patches"),
     localPatches: (): Promise<LocalPatch[]> => request<{ patches: LocalPatch[] }>("/firewall/local-patches").then((l) => l.patches),
     setLocalPatch: (id: string, enabled: boolean, dryRun = false): Promise<LocalPatchPlan> =>

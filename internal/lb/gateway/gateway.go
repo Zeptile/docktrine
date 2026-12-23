@@ -180,6 +180,10 @@ type Manager struct {
 	stagedPatches bool
 	// Whether the image has rate limits (lb.RateLimitHandler)
 	rateLimits bool
+	// Whether the image has bans (lb.BanHandler)
+	canBan bool
+	// What Docktrine knows of the gateway's bans (bans.go)
+	bans banSync
 	// Virtual patch updates (patchsets.go)
 	patchUpdates patchUpdates
 	// The gateway's CPUs and memory, for the firewall's suggestion
@@ -316,7 +320,7 @@ func (m *Manager) settings() (lb.Settings, error) {
 	s.ACMEDirectory, s.ACMERoots = m.opts.ACMEDirectory, m.opts.ACMERoots
 	s.TakenPorts = m.takenKeys()
 	s.StickyKey = m.stickyKey
-	s.Traffic, s.Tiers, s.WAF, s.RateLimits = m.countsTraffic, m.tiers, m.waf, m.rateLimits
+	s.Traffic, s.Tiers, s.WAF, s.RateLimits, s.CanBan = m.countsTraffic, m.tiers, m.waf, m.rateLimits, m.canBan
 	set, err := m.currentPatchSet()
 	if err != nil {
 		// The image's set rather than one that isn't what was fetched
@@ -359,6 +363,8 @@ func (m *Manager) certificates() ([]lb.Certificate, error) {
 func (m *Manager) render(s lb.Settings, safe bool) ([]byte, error) {
 	if safe {
 		s.SelfSignedFallback = true
+		// Whoever repairs things must get in
+		s.CanBan = false
 	}
 	routes, err := m.routes(safe)
 	if err != nil {
@@ -539,6 +545,11 @@ func (m *Manager) Reconcile(ctx context.Context, cause string) error {
 	}
 	if err := m.syncPrivate(ctx); err != nil && loadErr == nil {
 		return err
+	}
+	// A gateway that just started has none
+	if err := m.SyncBans(ctx); err != nil && ctx.Err() == nil {
+		// No reason to call the routes not live
+		logger.Warn("Load balancer: bans: " + err.Error())
 	}
 	return loadErr
 }

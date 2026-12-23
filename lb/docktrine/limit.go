@@ -217,6 +217,7 @@ func (l *Limit) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhtt
 	if !refused {
 		return next.ServeHTTP(rw, r)
 	}
+	banHit(r, client)
 	// Whole seconds, rounded up: a client that waits them gets through
 	seconds := strconv.FormatInt(int64((wait+time.Second-1)/time.Second), 10)
 	rw.Header().Set("Retry-After", seconds)

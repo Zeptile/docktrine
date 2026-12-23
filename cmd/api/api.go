@@ -283,6 +283,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	firewall := api.Group("/firewall")
 	firewall.Get("/events", handler.ListWAFEvents)
 	firewall.Get("/events/counts", handler.CountWAFEvents)
+	// Bans are the whole gateway's
+	firewall.Get("/bans", viewRoutes, handler.ListBans)
+	firewall.Post("/bans", act("firewall.ban.add", ""), manageRoutes, handler.AddBan)
+	firewall.Delete("/bans", act("firewall.ban.lift", ""), manageRoutes, handler.LiftBans)
 	firewall.Get("/patches", handler.ListWAFPatches)
 	// Holding an official patch in its staged rollout
 	firewall.Put("/patches/:id/hold", act("firewall.patch.hold", ""), manageRoutes, handler.HoldWAFPatch)

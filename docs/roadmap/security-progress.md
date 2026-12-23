@@ -227,7 +227,17 @@ Change one only with the reason in the notes.
     - Step 13: bans fit in the same places (the panels on the Firewall page, `waf`, and `RouteFirewall.svelte`). 10 a minute is still 14,400 guesses a day: slow guessing is for bans.
     - Tests: a real gateway needs no host ports: run the API in a container beside it with `DOCKTRINE_LB_NETWORK` and the `docktrine-lb-admin` volume, Pebble for certificates, and `ingress_host` set to that network's gateway address.
     - Step 14: the docs' screenshots of the Firewall page predate the limits column and the trusted proxies.
-- [ ] **13. Temporary bans.** Addresses that keep hitting limits or firewall blocks are refused for a while, longer each time, with an allowlist. Off until turned on. List, add and lift bans in the API, CLI, MCP and UI; they survive a gateway restart. [Design](security.md#bans)
+- [x] **13. Temporary bans.** Addresses that keep hitting limits or firewall blocks are refused for a while, longer each time, with an allowlist. Off until turned on. List, add and lift bans in the API, CLI, MCP and UI; they survive a gateway restart. [Design](security.md#bans)
+  - **Notes (step 13):**
+    - Gateway: `lb/docktrine/ban.go` (`banHit` is called where the limit and the firewall refuse). Docktrine: `internal/lb/bans.go`, `gateway/bans.go` (`SyncBans`, every 10 s and at each reconcile), `database/bans.go`, `handlers/bans.go`. Settings are `bans` in the load balancer's settings.
+    - Decided: no state file on the gateway, so if it restarts while Docktrine is down, nobody is banned until Docktrine is back. After a `docker restart` of the gateway alone, bans were back in 8 s.
+    - Decided: bodies over the inspection limit (413) don't count; a lifted ban is forgotten, its count too; a ban is one visitor, never a network (`deny_ips` takes those); no new alert kind.
+    - Whoever stays just under a limit is never refused, so never banned. The docs suggest a second limit (100 in 24 h); the sign-in preset doesn't add one.
+    - MCP has no tool for the settings, as for trusted proxies: `list_bans` only shows them.
+    - Trap: private addresses are never banned, so a local test needs trusted proxies and an `X-Forwarded-For` with a public address, or nothing happens.
+    - Trap: `Manager.bans.mu` is taken after `Manager.mu`, never before.
+    - Tests: routes with `tls: none` need no Pebble. A static API build (`-tags netgo,osusergo -ldflags '-linkmode external -extldflags "-static"'`) runs in plain Alpine beside the gateway.
+    - Step 14: rehearse turning bans on behind a CDN that isn't in the trusted proxies (all visitors get banned together), and the Firewall page's screenshots now lack the Bans tab.
 
 ## Wrap-up
 

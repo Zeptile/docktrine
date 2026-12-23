@@ -100,7 +100,7 @@ type taken struct {
 // take counts a request, unless it's over the limit: refused ones don't
 // count, so a visitor who slows down gets through again.
 func (s *limitStore) take(k limitKey, limit int, per time.Duration) taken {
-	sh := &s.shards[(k.limit^k.visitor^k.visitor>>32)*0x9e3779b97f4a7c15>>60]
+	sh := s.shard(k)
 	sh.mu.Lock()
 	defer sh.mu.Unlock()
 	now := s.now()
@@ -140,6 +140,20 @@ func (s *limitStore) take(k limitKey, limit int, per time.Duration) taken {
 	}
 	t.id = c.id
 	return t
+}
+
+// reset starts a counter again.
+func (s *limitStore) reset(k limitKey) {
+	sh := s.shard(k)
+	sh.mu.Lock()
+	defer sh.mu.Unlock()
+	if i, ok := sh.index[k]; ok {
+		sh.entries[i].cur, sh.entries[i].prev = 0, 0
+	}
+}
+
+func (s *limitStore) shard(k limitKey) *limitShard {
+	return &s.shards[(k.limit^k.visitor^k.visitor>>32)*0x9e3779b97f4a7c15>>60]
 }
 
 // fraction is how far into a window the one before it, which counted n,

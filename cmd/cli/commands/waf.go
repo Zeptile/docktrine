@@ -110,6 +110,7 @@ docs/firewall.md.
   docktrine waf exclusions nas.example.com        # the rules it turned off
   docktrine waf limit nas.example.com --sign-in   # 10 tries a minute per visitor on POST /login
   docktrine waf limits                            # every route's rate limits
+  docktrine waf bans                              # who's refused for now, and when that is
   docktrine waf set nas.example.com --reset       # follow the default again
   docktrine waf set --mode detect --paranoia 2    # the default`,
 	Args: cobra.NoArgs,
@@ -176,6 +177,7 @@ A load balancer config change: --dry-run first, docktrine lb history to undo.
 	patchList.Flags().BoolVar(&wafCheck, "check", false, "Look for a newer signed set now, and apply it")
 	wafCmd.AddCommand(status, events, set, exclusions, exclude, patchList, wafCandidatesCmd(), wafPatchCmd(), wafFindingsCmd(), wafScanCmd(), wafHoldCmd(), wafAcceptCmd())
 	wafCmd.AddCommand(wafLimitCmds()...)
+	wafCmd.AddCommand(wafBanCmds()...)
 	rootCmd.AddCommand(wafCmd)
 }
 

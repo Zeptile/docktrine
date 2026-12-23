@@ -195,40 +195,16 @@ const (
 // ParseTrustedProxies checks a list of addresses and CIDRs, and returns
 // it as CIDRs, sorted, each once.
 func ParseTrustedProxies(list []string) ([]string, error) {
-	var out []netip.Prefix
-	for _, s := range list {
-		s = strings.TrimSpace(s)
-		if s == "" {
-			continue
+	return parseNetworks("trusted_proxies", list, maxTrustedProxies, func(p netip.Prefix, s string) error {
+		least := minTrustedPrefixV6
+		if p.Addr().Is4() {
+			least = minTrustedPrefixV4
 		}
-		p, err := parsePrefix(s)
-		if err != nil {
-			return nil, fmt.Errorf("trusted_proxies: %w", err)
+		if p.Bits() < least {
+			return fmt.Errorf("%s is too wide (/%d at most): anyone in it can claim any address", s, least)
 		}
-		if a := p.Addr(); a.Is4In6() || strings.Contains(s, "%") {
-			return nil, fmt.Errorf("trusted_proxies: write %q as a plain IPv4 or IPv6 network", s)
-		}
-		if least := map[bool]int{true: minTrustedPrefixV4, false: minTrustedPrefixV6}[p.Addr().Is4()]; p.Bits() < least {
-			return nil, fmt.Errorf("trusted_proxies: %s is too wide (/%d at most): anyone in it can claim any address", s, least)
-		}
-		if !slices.Contains(out, p) {
-			out = append(out, p)
-		}
-	}
-	if len(out) > maxTrustedProxies {
-		return nil, fmt.Errorf("trusted_proxies: at most %d, not %d", maxTrustedProxies, len(out))
-	}
-	slices.SortFunc(out, func(a, b netip.Prefix) int {
-		if c := a.Addr().Compare(b.Addr()); c != 0 {
-			return c
-		}
-		return a.Bits() - b.Bits()
+		return nil
 	})
-	names := []string{}
-	for _, p := range out {
-		names = append(names, p.String())
-	}
-	return names, nil
 }
 
 func validateTrustedProxies(list []string) error {

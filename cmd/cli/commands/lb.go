@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/spf13/cobra"
 )
@@ -40,13 +41,47 @@ Run them as root (the socket is mode 0600).
   docktrine lb revert 41        # load version 41 again, and pause
   docktrine lb pause            # keep what runs now; route changes wait
   docktrine lb resume           # load what the routes say again
-  docktrine lb safe-mode        # only Docktrine and the registry, then pause`,
+  docktrine lb safe-mode        # only Docktrine and the registry, then pause
+  docktrine lb bans             # the visitors banned now
+  docktrine lb unban 203.0.113.9   # lift a ban, or --all of them`,
 }
 
 func init() {
 	lbCmd.PersistentFlags().StringVar(&lbSocket, "socket", "", "Docktrine's local admin socket (default $DOCKTRINE_LB_SOCKET or "+defaultLBSocket+")")
 	lbCmd.PersistentFlags().BoolVar(&lbJSON, "json", false, "Print the raw JSON")
+	unban := &cobra.Command{Use: "unban [address]", Short: "Lift a visitor's ban, or --all of them", Args: cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			q, err := unbanQuery(args)
+			if err != nil {
+				return err
+			}
+			var l banLifted
+			if err := lbCall("POST", "/unban?"+q, &l); err != nil {
+				return err
+			}
+			printLifted(l)
+			return nil
+		}}
+	unban.Flags().BoolVar(&wafBan.all, "all", false, "Lift every ban")
 	lbCmd.AddCommand(
+		&cobra.Command{Use: "bans", Short: "List the visitors banned now", Args: cobra.NoArgs,
+			RunE: func(cmd *cobra.Command, args []string) error {
+				var bans []lb.Ban
+				if err := lbCall("GET", "/bans", &bans); err != nil {
+					return err
+				}
+				if len(bans) == 0 {
+					fmt.Println("Nobody is banned.")
+					return nil
+				}
+				w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+				fmt.Fprintln(w, "ADDRESS\tUNTIL\tREASON\tREQUEST ID")
+				for _, b := range bans {
+					fmt.Fprintf(w, "%s\t%s\t%s\t%s\n", b.Address, b.Until.Local().Format("2006-01-02 15:04"), orDash(b.Reason), b.RequestID)
+				}
+				return w.Flush()
+			}},
+		unban,
 		&cobra.Command{Use: "status", Short: "Show the load balancer's state", Args: cobra.NoArgs,
 			RunE: func(cmd *cobra.Command, args []string) error {
 				var st gateway.Status

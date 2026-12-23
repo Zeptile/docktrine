@@ -856,7 +856,7 @@ var tools = []tool{
 	},
 	{
 		Name: "firewall_events", Title: "Firewall events",
-		Description: "What the web application firewall (Coraza and the OWASP Core Rule Set, on HTTP routes) matched, newest first: time, route (route_id, route_name, app and env for an app's route), client, method, host, path, rule_id (0: a body over the body limit, with over_limit pass or refuse; 429: one of the route's own rate limits, not a firewall rule), message, the variable and value that matched, and action: blocked, would_block (the route is in detect; block would have refused it) or logged (scored, not enough to block). links.logs is the environment's logs a minute either side (get_logs takes since and until). Pages with before (the reply's before; null at the end). With by (rule, route or client), returns counts instead: events, blocked, requests (a request matching several rules counts once), first and last, and the rule's message. Only the events of routes the key can see. Times are RFC 3339. Events are kept 14 days or 100,000 by default. To quiet a false positive, add_firewall_exclusion.",
+		Description: "What the web application firewall (Coraza and the OWASP Core Rule Set, on HTTP routes) matched, newest first: time, route (route_id, route_name, app and env for an app's route), client, method, host, path, rule_id (0: a body over the body limit, with over_limit pass or refuse; 429: one of the route's own rate limits, and 403: its visitor got banned, see list_bans; neither is a firewall rule), message, the variable and value that matched, and action: blocked, would_block (the route is in detect; block would have refused it) or logged (scored, not enough to block). links.logs is the environment's logs a minute either side (get_logs takes since and until). Pages with before (the reply's before; null at the end). With by (rule, route or client), returns counts instead: events, blocked, requests (a request matching several rules counts once), first and last, and the rule's message. Only the events of routes the key can see. Times are RFC 3339. Events are kept 14 days or 100,000 by default. To quiet a false positive, add_firewall_exclusion.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{
 			"route":  num("Only this route's events (ID from list_routes)"),
@@ -1233,6 +1233,55 @@ var tools = []tool{
 				q.Set("dry_run", "true")
 			}
 			return request{method: "PUT", path: "/api/routes/" + a.id("id") + "/rate-limits", query: q, body: map[string]any{"rate_limits": limits}}
+		},
+	},
+	{
+		Name: "list_bans", Title: "Banned visitors",
+		Description: `The visitors the gateway refuses for now on every app's hostname (403), the latest first: address (an IPv4 address, or an IPv6 /64), since, until, count (bans in a row; each is twice as long as the last), reason, the route whose refusals led to it, request_id (what the visitor was shown), manual and created_by for one someone made, and pending when the gateway doesn't have it yet. settings says when a visitor is banned: hits requests refused by rate limits or firewall rules in window, for first at first, up to longest; allow is never refused, and own_hostnames says whether Docktrine's own hostnames refuse too. Nobody is banned while settings.enabled is false; an admin turns bans on and edits the allowlist (the Firewall page, or docktrine waf ban-settings). firewall_events with client says what an address did. For someone who can't reach an app, look here with q: their address, or the request ID on the page they got.`,
+		Permission:  access.RoutesView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{
+			"q":     str("Only this address, or the request ID a refused visitor was shown"),
+			"limit": num("At most this many, 1 to 1000; 200 if left out"),
+		},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if v := a.str("q"); v != "" {
+				q.Set("q", v)
+			}
+			if n, ok := a.integer("limit"); ok {
+				q.Set("limit", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/firewall/bans", query: q}
+		},
+	},
+	{
+		Name: "add_ban", Title: "Ban a visitor",
+		Description: `Refuse one address on every hostname bans apply to, for some time, in place of the ban it has. An IPv6 address stands for its /64; networks aren't taken (a route's deny_ips take those). Many people can share an address (an office, a mobile network): look at firewall_events with client first, and ask the user before banning. Refused for private addresses, trusted proxies, the allowlist, the caller's own address, and while bans are off. lift_ban undoes it.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{
+			"address": str("An IPv4 or IPv6 address"),
+			"for":     str("How long, 1m to 8760h: 24h if left out"),
+			"reason":  str("Why, for whoever reads the list"),
+		},
+		Required: []string{"address"},
+		Build: func(a *args) request {
+			body := map[string]any{"address": a.str("address")}
+			for _, k := range []string{"for", "reason"} {
+				if v := a.str(k); v != "" {
+					body[k] = v
+				}
+			}
+			return request{method: "POST", path: "/api/firewall/bans", body: body}
+		},
+	},
+	{
+		Name: "lift_ban", Title: "Lift a ban",
+		Description: `Let a banned address in again, at once. It starts from nothing: its next ban is a first one. If it keeps being banned by mistake, find out what refuses it (firewall_events with client) and fix that, or have an admin put it on the allowlist. pending in the reply: the gateway doesn't answer, and lifts it once it does.`,
+		Permission:  access.RoutesManage, Idempotent: true,
+		Properties: map[string]any{"address": str("The banned address, or any in its IPv6 /64")},
+		Required:   []string{"address"},
+		Build: func(a *args) request {
+			return request{method: "DELETE", path: "/api/firewall/bans", query: url.Values{"address": {a.str("address")}}}
 		},
 	},
 	{
