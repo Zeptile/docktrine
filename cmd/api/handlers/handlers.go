@@ -46,6 +46,8 @@ type Handler struct {
 	network *hub.Manager
 	// Delivers alerts to the channels
 	alerts *alerts.Deliverer
+	// Pings a monitor elsewhere
+	heartbeat *alerts.Heartbeat
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {

@@ -12,7 +12,8 @@
   import Drawer from "./ui/Drawer.svelte";
   import Loading from "./ui/Loading.svelte";
   import ChannelForm from "./alerts/ChannelForm.svelte";
-  import { channelState, deliveryText, filterText, formatLabel, type ChannelState } from "./alerts/util";
+  import HeartbeatPanel from "./alerts/HeartbeatPanel.svelte";
+  import { channelLabel, channelState, channelTarget, deliveryText, filterText, type ChannelState } from "./alerts/util";
   import { Check, ChevronRight, Copy, KeyRound, Pencil, Plus, Power, Send, Trash2 } from "lucide-svelte";
 
   let data = $state<AlertChannelList | null>(null);
@@ -98,7 +99,8 @@
     busy = "test";
     try {
       const d = await api.alertChannels.test(c.id);
-      if (d.status === "sent") toast(`${c.name} took the test message`);
+      if (d.status === "sent" && d.last_error) toast(`${c.name} took the test message, but ${d.last_error}`, "error");
+      else if (d.status === "sent") toast(`${c.name} took the test message`);
       else toast(`The test message didn't reach ${c.name}: ${d.last_error}`, "error");
     } catch (e) {
       toast(message(e, "Couldn't send the test message"), "error");
@@ -112,7 +114,7 @@
     const ask = {
       on: null,
       off: { title: `Turn off ${c.name}?`, message: "It's told nothing while it's off, and what it hasn't been sent yet is dropped.", confirmLabel: "Turn off" },
-      remove: { title: `Remove ${c.name}?`, message: "Its URL, its list of messages and what it hasn't been sent yet are deleted. To only stop it, turn it off.", confirmLabel: "Remove", danger: true },
+      remove: { title: `Remove ${c.name}?`, message: "Its settings, its list of messages and what it hasn't been sent yet are deleted. To only stop it, turn it off.", confirmLabel: "Remove", danger: true },
       key: { title: "Make a new signing key?", message: "The old one stops at once: the receiver refuses messages until it has the new key. They're retried for a day.", confirmLabel: "Make a new key" },
     }[what];
     if (ask && !(await confirmAction(ask))) return;
@@ -177,7 +179,7 @@
   {:else if !data.channels.length}
     <div class="riveted px-6 py-10 text-center" data-testid="channels-empty">
       <p class="font-slab text-lg font-semibold">Alerts only show on the dashboard</p>
-      <p class="text-sm text-muted-foreground mt-1 mb-5 max-w-md mx-auto">Add a channel to hear about them in Discord, Slack, ntfy or your own webhook.</p>
+      <p class="text-sm text-muted-foreground mt-1 mb-5 max-w-md mx-auto">Add a channel to hear about them in Discord, Slack, ntfy, your mailbox or your own webhook.</p>
       <Button onclick={() => (adding = true)}><Plus /> Add a channel</Button>
     </div>
   {:else}
@@ -189,7 +191,7 @@
             <span class="light {look[s].light}" aria-hidden="true"></span>
             <span class="min-w-0 grow">
               <span class="block font-medium truncate {c.enabled ? '' : 'text-muted-foreground'}">{c.name}</span>
-              <span class="block text-[13px] text-muted-foreground truncate">{formatLabel(c.settings.format)} · {c.settings.host.replace(/^https?:\/\//, "")}</span>
+              <span class="block text-[13px] text-muted-foreground truncate">{channelLabel(c)} · {channelTarget(c).replace(/^https?:\/\//, "")}</span>
               <span class="block sm:hidden text-[13px] mt-0.5 {s === 'failing' ? 'text-destructive' : 'text-muted-foreground'}">{look[s].label}</span>
             </span>
             <span class="hidden md:block w-56 shrink-0 text-[13px] text-muted-foreground truncate">{filterText(c)}</span>
@@ -203,12 +205,13 @@
       {/each}
     </ul>
   {/if}
+  <HeartbeatPanel />
 {/if}
 
 <Drawer
   open={adding || !!selected}
   title={adding ? "Add a channel" : (selected?.name ?? "")}
-  subtitle={adding ? "Alerts already open aren't sent to it" : selected ? `${formatLabel(selected.settings.format)} · ${selected.settings.host}` : ""}
+  subtitle={adding ? "Alerts already open aren't sent to it" : selected ? `${channelLabel(selected)} · ${channelTarget(selected)}` : ""}
   onclose={close}
   footer={actions}
 >
@@ -234,6 +237,12 @@
         <dd class="flex items-center gap-2.5"><span class="light {look[s].light}" aria-hidden="true"></span><span class={s === "failing" ? "text-destructive font-medium" : ""}>{look[s].label}</span></dd>
         <dt class="text-muted-foreground">Told about</dt>
         <dd>{#if c.kinds.length}{c.min_severity === "info" ? "Only" : `${filterText({ ...c, kinds: [] })}, of`} <span class="font-mono text-[13px]">{c.kinds.join(", ")}</span>{:else}{filterText(c)}{/if}</dd>
+        {#if c.type === "email"}
+          <dt class="text-muted-foreground">Mail server</dt>
+          <dd class="break-words min-w-0"><span class="font-mono text-[13px]">{c.settings.host}:{c.settings.port}</span>, {c.settings.security === "none" ? "not encrypted" : "encrypted"}</dd>
+          <dt class="text-muted-foreground">From</dt>
+          <dd class="break-words min-w-0">{c.settings.from}</dd>
+        {/if}
       </dl>
 
       <div class="flex flex-wrap gap-2">

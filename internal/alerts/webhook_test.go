@@ -383,16 +383,16 @@ func TestPrepareAndMerge(t *testing.T) {
 	}
 
 	saved := m{"url": "https://ntfy.example.com/a", "token": "tk"}
-	if _, err := MergeSecrets(TypeWebhook, saved, m{"url": "https://evil.example.com/a"}); err == nil {
+	if _, err := MergeSecrets(TypeWebhook, nil, nil, saved, m{"url": "https://evil.example.com/a"}); err == nil {
 		t.Error("the token went to another server")
 	}
-	if _, err := MergeSecrets(TypeWebhook, saved, m{"url": "http://ntfy.example.com/a"}); err == nil {
+	if _, err := MergeSecrets(TypeWebhook, nil, nil, saved, m{"url": "http://ntfy.example.com/a"}); err == nil {
 		t.Error("the token went out unencrypted")
 	}
-	if got, err := MergeSecrets(TypeWebhook, saved, m{"url": "https://ntfy.example.com/b"}); err != nil || got["token"] != "tk" {
+	if got, err := MergeSecrets(TypeWebhook, nil, nil, saved, m{"url": "https://ntfy.example.com/b"}); err != nil || got["token"] != "tk" {
 		t.Errorf("same server: %v, %v", got, err)
 	}
-	if got, err := MergeSecrets(TypeWebhook, saved, m{"url": "https://other.example.com/a", "token": ""}); err != nil || got["token"] != "" {
+	if got, err := MergeSecrets(TypeWebhook, nil, nil, saved, m{"url": "https://other.example.com/a", "token": ""}); err != nil || got["token"] != "" {
 		t.Errorf("without the token: %v, %v", got, err)
 	}
 	if saved["token"] != "tk" {

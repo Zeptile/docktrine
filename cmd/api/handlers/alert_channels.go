@@ -46,6 +46,7 @@ var alertKinds = []AlertKind{
 	{hub.AlertHub, "The gateway's WireGuard agent isn't working"},
 	{hub.AlertDNS, "The private network's DNS doesn't answer devices"},
 	{hub.AlertDevice, "A device's key expires soon, or has"},
+	{database.AlertHeartbeat, "The heartbeat doesn't reach its monitor"},
 	{database.AlertChannelFailing, "Another channel can't be reached"},
 }
 
@@ -78,14 +79,17 @@ type AlertChannelList struct {
 // left out stay as they are.
 type AlertChannelBody struct {
 	Name *string `json:"name,omitempty"`
-	// Add only: webhook
+	// Add only: webhook or email
 	Type string `json:"type,omitempty"`
-	// Add only. A webhook has format: json (the default, signed), discord,
-	// slack or ntfy
+	// A webhook has format: json (the default, signed), discord, slack or
+	// ntfy; it can't change. An email channel has host, port, security
+	// (starttls, the default; tls; none), from, to (addresses separated by
+	// commas) and username. An empty value removes one
 	Settings map[string]string `json:"settings,omitempty"`
 	// Never returned. A webhook has url, token (ntfy's access token) and
-	// signing_key (json; made here when left out). An empty value removes
-	// one, and an empty signing_key makes a new one
+	// signing_key (json; made here when left out); an email channel has
+	// password. An empty value removes one, and an empty signing_key makes
+	// a new one
 	Secrets map[string]string `json:"secrets,omitempty"`
 	// Empty: all of them
 	Kinds *[]string `json:"kinds,omitempty"`
@@ -143,7 +147,7 @@ func (h *Handler) alertChannel(c *fiber.Ctx) (*database.AlertChannel, error) {
 
 // ListAlertChannels godoc
 // @Summary Where alerts are sent
-// @Description Each channel with its settings, its filter, the names of its secrets (never their values; host is where its url points), whether messages get through, and the last one. kinds are the kinds of alert a channel can choose from. Needs alerts.manage.
+// @Description Each channel with its settings, its filter, the names of its secrets (never their values; a webhook's host is where its url points), whether messages get through, and the last one. kinds are the kinds of alert a channel can choose from. Needs alerts.manage.
 // @Tags alerts
 // @Produce json
 // @Success 200 {object} AlertChannelList
@@ -170,7 +174,7 @@ func (h *Handler) ListAlertChannels(c *fiber.Ctx) error {
 
 // AddAlertChannel godoc
 // @Summary Add a channel
-// @Description A webhook: name, type webhook, settings.format (json, discord, slack or ntfy) and secrets.url. The json format is signed with secrets.signing_key; when it's left out one is made and returned in new_secrets, this once. It's told of what happens from now on, not of alerts already open: test it with POST /alerts/channels/{id}/test. Needs alerts.manage.
+// @Description An email channel: name, type email, settings host, port (587, or 465 with tls), security (starttls or tls; none only without a password), from, to and username, and secrets.password. A webhook: name, type webhook, settings.format (json, discord, slack or ntfy) and secrets.url. The json format is signed with secrets.signing_key; when it's left out one is made and returned in new_secrets, this once. It's told of what happens from now on, not of alerts already open: test it with POST /alerts/channels/{id}/test. Needs alerts.manage.
 // @Tags alerts
 // @Accept json
 // @Produce json
@@ -187,7 +191,7 @@ func (h *Handler) AddAlertChannel(c *fiber.Ctx) error {
 
 // UpdateAlertChannel godoc
 // @Summary Change a channel
-// @Description Only the fields given change; its type and format can't. Turning it off drops what it hasn't been sent; any other change retries that at once. A url on another server needs the token again. An empty signing_key makes a new one, returned in new_secrets this once. Needs alerts.manage.
+// @Description Only the fields given change; its type and format can't. Turning it off drops what it hasn't been sent; any other change retries that at once. A url on another server needs the token again, and another mail server or port the password. An empty signing_key makes a new one, returned in new_secrets this once. Needs alerts.manage.
 // @Tags alerts
 // @Accept json
 // @Produce json
@@ -207,7 +211,6 @@ func (h *Handler) UpdateAlertChannel(c *fiber.Ctx) error {
 	if b.Type != "" && b.Type != ch.Type || b.Settings["format"] != "" && b.Settings["format"] != ch.Settings["format"] {
 		return c.Status(400).JSON(fiber.Map{"error": "a channel's type and format can't change: add another channel"})
 	}
-	maps.Copy(ch.Settings, b.Settings)
 	return h.saveChannel(c, ch, b)
 }
 
@@ -252,7 +255,10 @@ func (h *Handler) saveChannel(c *fiber.Ctx, ch *database.AlertChannel, b *AlertC
 
 	// Unreadable secrets are replaced: Prepare asks for what's needed
 	saved, _ := h.alerts.Secrets(*ch)
-	secrets, err := alerts.MergeSecrets(ch.Type, saved, b.Secrets)
+	before := ch.Settings
+	ch.Settings = maps.Clone(before)
+	maps.Copy(ch.Settings, b.Settings)
+	secrets, err := alerts.MergeSecrets(ch.Type, before, ch.Settings, saved, b.Secrets)
 	if err != nil {
 		return bad(err)
 	}
@@ -320,7 +326,7 @@ func (h *Handler) RemoveAlertChannel(c *fiber.Ctx) error {
 
 // TestAlertChannel godoc
 // @Summary Send a channel a test message
-// @Description Sends it now, also to a channel that's off, and waits for the answer (15 seconds at most). Returns the delivery: status sent, or failed with last_error. It isn't tried again. One that gets through also retries what the channel is still owed. Needs alerts.manage.
+// @Description Sends it now, also to a channel that's off, and waits for the answer (15 seconds at most). Returns the delivery: status sent (last_error then names addresses the mail server refused), or failed with last_error. It isn't tried again. One that gets through also retries what the channel is still owed. Needs alerts.manage.
 // @Tags alerts
 // @Produce json
 // @Param id path int true "Channel ID"

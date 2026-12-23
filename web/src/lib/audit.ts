@@ -111,6 +111,9 @@ const verbs: Record<string, string> = {
   "alert.channel_update": "changed the alert channel",
   "alert.channel_remove": "removed the alert channel",
   "alert.channel_test": "sent a test message to the alert channel",
+  "alert.heartbeat_set": "set the heartbeat",
+  "alert.heartbeat_off": "turned the heartbeat off",
+  "alert.heartbeat_ping": "pinged the heartbeat",
   "system.update_request": "asked for a Docktrine update",
   "launch.inspect_stack": "inspected a compose stack",
   "launch.preflight": "ran launch checks",
@@ -192,7 +195,7 @@ export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
 // Changes to who may do what, where visitors and alerts are sent, and the
 // network between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation", "alert.channel_add", "alert.channel_update", "alert.channel_remove"];
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {
@@ -268,10 +271,14 @@ export function detailText(e: AuditEvent): string[] {
   if (typeof d.freed_bytes === "number") out.push(`freed ${formatMB(d.freed_bytes)}`);
   if (typeof d.duration_seconds === "number") out.push(`for ${formatSeconds(d.duration_seconds)}`);
   if (e.action.startsWith("alert.channel_")) {
-    if (isFields(d.settings) && d.settings.host) out.push(`${d.settings.format} to ${d.settings.host}`);
+    if (isFields(d.settings) && d.settings.host) out.push(d.settings.format ? `${d.settings.format} to ${d.settings.host}` : `email to ${d.settings.to} through ${d.settings.host}`);
     if (d.enabled === false) out.push("turned off");
     if (Array.isArray(d.secrets_changed)) out.push(`new ${d.secrets_changed.join(", ")}`);
     if (d.result) out.push(`${d.result}`);
+  }
+  if (e.action.startsWith("alert.heartbeat_") && d.host) {
+    out.push(`${d.host} every ${d.every_minutes} min`);
+    if (Array.isArray(d.secrets_changed)) out.push("new url");
   }
   if (d.missing_permission) out.push(`lacked ${d.missing_permission}`);
   if (d.error) out.push(String(d.error));

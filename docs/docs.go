@@ -48,7 +48,7 @@ const docTemplate = `{
         },
         "/alerts/channels": {
             "get": {
-                "description": "Each channel with its settings, its filter, the names of its secrets (never their values; host is where its url points), whether messages get through, and the last one. kinds are the kinds of alert a channel can choose from. Needs alerts.manage.",
+                "description": "Each channel with its settings, its filter, the names of its secrets (never their values; a webhook's host is where its url points), whether messages get through, and the last one. kinds are the kinds of alert a channel can choose from. Needs alerts.manage.",
                 "produces": [
                     "application/json"
                 ],
@@ -66,7 +66,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "A webhook: name, type webhook, settings.format (json, discord, slack or ntfy) and secrets.url. The json format is signed with secrets.signing_key; when it's left out one is made and returned in new_secrets, this once. It's told of what happens from now on, not of alerts already open: test it with POST /alerts/channels/{id}/test. Needs alerts.manage.",
+                "description": "An email channel: name, type email, settings host, port (587, or 465 with tls), security (starttls or tls; none only without a password), from, to and username, and secrets.password. A webhook: name, type webhook, settings.format (json, discord, slack or ntfy) and secrets.url. The json format is signed with secrets.signing_key; when it's left out one is made and returned in new_secrets, this once. It's told of what happens from now on, not of alerts already open: test it with POST /alerts/channels/{id}/test. Needs alerts.manage.",
                 "consumes": [
                     "application/json"
                 ],
@@ -121,7 +121,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Only the fields given change; its type and format can't. Turning it off drops what it hasn't been sent; any other change retries that at once. A url on another server needs the token again. An empty signing_key makes a new one, returned in new_secrets this once. Needs alerts.manage.",
+                "description": "Only the fields given change; its type and format can't. Turning it off drops what it hasn't been sent; any other change retries that at once. A url on another server needs the token again, and another mail server or port the password. An empty signing_key makes a new one, returned in new_secrets this once. Needs alerts.manage.",
                 "consumes": [
                     "application/json"
                 ],
@@ -200,7 +200,7 @@ const docTemplate = `{
         },
         "/alerts/channels/{id}/test": {
             "post": {
-                "description": "Sends it now, also to a channel that's off, and waits for the answer (15 seconds at most). Returns the delivery: status sent, or failed with last_error. It isn't tried again. One that gets through also retries what the channel is still owed. Needs alerts.manage.",
+                "description": "Sends it now, also to a channel that's off, and waits for the answer (15 seconds at most). Returns the delivery: status sent (last_error then names addresses the mail server refused), or failed with last_error. It isn't tried again. One that gets through also retries what the channel is still owed. Needs alerts.manage.",
                 "produces": [
                     "application/json"
                 ],
@@ -222,6 +222,90 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/handlers.AlertDeliveryView"
+                        }
+                    }
+                }
+            }
+        },
+        "/alerts/heartbeat": {
+            "get": {
+                "description": "A URL Docktrine pings on a schedule, so that a monitor outside notices when this server is gone. Shows its server (the rest of the url is secret), the schedule and how the last pings went. Needs alerts.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "The heartbeat",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HeartbeatView"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Saves the url to GET and every_minutes, and pings it at once: last_error in the answer is empty when that got through. It's saved either way, and tried again every minute. Needs alerts.manage.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Turn the heartbeat on, or change it",
+                "parameters": [
+                    {
+                        "description": "What to change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HeartbeatBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HeartbeatView"
+                        }
+                    }
+                }
+            },
+            "delete": {
+                "description": "Forgets the url. The monitor will report this server as down unless it's paused there. Needs alerts.manage.",
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Turn the heartbeat off",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/alerts/heartbeat/ping": {
+            "post": {
+                "description": "Waits for the answer (15 seconds at most). last_error is empty when it got through. Needs alerts.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Ping the heartbeat's url now",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.HeartbeatView"
                         }
                     }
                 }
@@ -8291,21 +8375,21 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "secrets": {
-                    "description": "Never returned. A webhook has url, token (ntfy's access token) and\nsigning_key (json; made here when left out). An empty value removes\none, and an empty signing_key makes a new one",
+                    "description": "Never returned. A webhook has url, token (ntfy's access token) and\nsigning_key (json; made here when left out); an email channel has\npassword. An empty value removes one, and an empty signing_key makes\na new one",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
                     }
                 },
                 "settings": {
-                    "description": "Add only. A webhook has format: json (the default, signed), discord,\nslack or ntfy",
+                    "description": "A webhook has format: json (the default, signed), discord, slack or\nntfy; it can't change. An email channel has host, port, security\n(starttls, the default; tls; none), from, to (addresses separated by\ncommas) and username. An empty value removes one",
                     "type": "object",
                     "additionalProperties": {
                         "type": "string"
                     }
                 },
                 "type": {
-                    "description": "Add only: webhook",
+                    "description": "Add only: webhook or email",
                     "type": "string"
                 }
             }
@@ -9095,6 +9179,52 @@ const docTemplate = `{
                 },
                 "scanning": {
                     "description": "False when image scanning is off, or there's no built-in registry",
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.HeartbeatBody": {
+            "type": "object",
+            "properties": {
+                "every_minutes": {
+                    "description": "1 to 1440; 5 at first",
+                    "type": "integer"
+                },
+                "url": {
+                    "description": "What to GET. Never returned",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.HeartbeatView": {
+            "type": "object",
+            "properties": {
+                "every_minutes": {
+                    "type": "integer"
+                },
+                "failing": {
+                    "description": "Pings don't get through: three or more in a row",
+                    "type": "boolean"
+                },
+                "failures": {
+                    "type": "integer"
+                },
+                "host": {
+                    "type": "string"
+                },
+                "last_attempt": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "last_success": {
+                    "type": "string"
+                },
+                "next_ping": {
+                    "type": "string"
+                },
+                "on": {
                     "type": "boolean"
                 }
             }

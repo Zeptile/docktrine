@@ -276,6 +276,11 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	channels.Delete("/:id", act("alert.channel_remove", "channel"), need(access.AlertsManage), handler.RemoveAlertChannel)
 	channels.Post("/:id/test", act("alert.channel_test", "channel"), need(access.AlertsManage), handler.TestAlertChannel)
 	channels.Get("/:id/deliveries", need(access.AlertsManage), handler.ListAlertDeliveries)
+	heartbeat := api.Group("/alerts/heartbeat")
+	heartbeat.Get("/", need(access.AlertsManage), handler.GetHeartbeat)
+	heartbeat.Put("/", act("alert.heartbeat_set", ""), need(access.AlertsManage), handler.SetHeartbeat)
+	heartbeat.Delete("/", act("alert.heartbeat_off", ""), need(access.AlertsManage), handler.RemoveHeartbeat)
+	heartbeat.Post("/ping", act("alert.heartbeat_ping", ""), need(access.AlertsManage), handler.PingHeartbeat)
 	// The WireGuard network
 	network := api.Group("/network")
 	network.Get("/", need(access.NetworkView), handler.GetNetwork)
