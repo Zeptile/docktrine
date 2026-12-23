@@ -270,7 +270,7 @@ func (h *Handler) CancelLogin(c *fiber.Ctx) error {
 	return c.SendStatus(204)
 }
 
-type factorRequest struct {
+type confirmRequest struct {
 	Password string `json:"password"`
 	// Needed when there's a second factor: from the authenticator app, or a
 	// recovery code
@@ -279,48 +279,84 @@ type factorRequest struct {
 	Passkey json.RawMessage `json:"passkey" swaggertype:"object"`
 }
 
-// confirmPerson checks that whoever changes a second factor is the person,
-// not just someone at their browser: their password, and a code when they
-// have a second factor; or one of their passkeys. It answers the request itself when it returns false.
-func (h *Handler) confirmPerson(c *fiber.Ctx) (*middleware.Principal, bool, error) {
+type confirmation struct {
+	// Until when sensitive actions don't ask again
+	ConfirmedUntil time.Time `json:"confirmed_until"`
+}
+
+// ConfirmMe godoc
+// @Summary Confirm that it's you
+// @Description Sensitive actions answer 403 with "confirm": true in a browser session whose person didn't sign in or confirm in the last 5 minutes. After this they work again: repeat the request. Takes the password, with a code when there's a second factor, or a passkey. API keys aren't asked.
+// @Tags auth
+// @Accept json
+// @Produce json
+// @Param body body confirmRequest true "Password and code, or a passkey"
+// @Success 200 {object} confirmation
+// @Failure 400 {object} interface{}
+// @Failure 429 {object} interface{}
+// @Router /me/confirm [post]
+func (h *Handler) ConfirmMe(c *fiber.Ctx) error {
 	p, ok, err := browserSession(c)
 	if !ok {
-		return nil, false, err
+		return err
 	}
-	var body factorRequest
+	var body confirmRequest
 	if err := c.BodyParser(&body); err != nil {
-		return nil, false, c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
+		return c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
 	}
+	if err := h.confirmPerson(c, p.User, body); err != nil {
+		var refused *codeRefused
+		if errors.As(err, &refused) {
+			// Counts for the alert about failed sign-ins: it may be someone
+			// guessing at a browser that isn't theirs
+			middleware.AuditAction(c, "auth.confirm_failed")
+		}
+		return refuse(c, err)
+	}
+	until := time.Now().UTC().Add(database.ConfirmationLifetime)
+	if err := h.db.ConfirmSession(p.SessionID); err != nil {
+		return refuse(c, err)
+	}
+	return c.JSON(confirmation{until})
+}
+
+// confirmPerson checks that whoever is at a session's browser is its person:
+// their password, and a code when they have a second factor; or one of their
+// passkeys. The error is a *codeRefused when what they gave is wrong.
+func (h *Handler) confirmPerson(c *fiber.Ctx, u *database.User, body confirmRequest) error {
 	if len(body.Passkey) > 0 && string(body.Passkey) != "null" {
-		used, err := h.checkPasskey(c, toConfirm, body.Passkey, p.User.ID)
-		if err == nil {
-			err = h.db.UsePasskey(used.passkey, used.after, used.challenge)
-		}
+		used, err := h.checkPasskey(c, toConfirm, body.Passkey, u.ID)
 		if err != nil {
-			return nil, false, refuse(c, err)
+			return err
 		}
+		if err := h.db.UsePasskey(used.passkey, used.after, used.challenge); err != nil {
+			return err
+		}
+		middleware.AuditDetail(c, "passkey", used.passkey.Name)
 		clearCeremonyCookie(c)
-		return p, true, nil
+		return nil
 	}
-	undo, ok := logins.take(middleware.ClientIP(c), strings.ToLower(p.User.Username))
+	undo, ok := logins.take(middleware.ClientIP(c), strings.ToLower(u.Username))
 	if !ok {
-		return nil, false, c.Status(429).JSON(fiber.Map{"error": "Too many attempts; try again in 15 minutes"})
+		return &codeRefused{"Too many attempts; try again in 15 minutes", true}
 	}
-	u, err := h.db.CheckPassword(p.User.Username, body.Password)
+	u, err := h.db.CheckPassword(u.Username, body.Password)
 	if err != nil {
-		return nil, false, c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return err
 	}
 	if u == nil {
-		// Not 401: the session is fine
-		return nil, false, c.Status(400).JSON(fiber.Map{"error": "Wrong password"})
+		// 400 like the rest, not 401: the session is fine
+		return &codeRefused{message: "Wrong password"}
 	}
 	undo()
 	if u.SecondFactor {
-		if _, err := h.useCode(c, u, body.Code); err != nil {
-			return nil, false, refuse(c, err)
+		recovery, err := h.useCode(c, u, body.Code)
+		if recovery {
+			middleware.AuditDetail(c, "recovery_code", true)
 		}
+		return err
 	}
-	return p, true, nil
+	return nil
 }
 
 // browserSession refuses API keys: one that leaked must not be able to
@@ -348,17 +384,16 @@ type recoveryCodes struct {
 
 // StartTOTP godoc
 // @Summary Set up authenticator codes
-// @Description Returns a new secret for an authenticator app. It counts once /me/totp/confirm gets a code from it; until then nothing changes. Needs a browser session, the password, and a code when codes are already on (to move to another app).
+// @Description Returns a new secret for an authenticator app. It counts once /me/totp/confirm gets a code from it; until then nothing changes. Needs a browser session, and asks to confirm (/me/confirm).
 // @Tags auth
 // @Accept json
 // @Produce json
-// @Param body body factorRequest true "Password and code, or a passkey"
 // @Success 200 {object} totpSetup
 // @Failure 400 {object} interface{}
-// @Failure 429 {object} interface{}
+// @Failure 403 {object} interface{} "Confirm first"
 // @Router /me/totp [post]
 func (h *Handler) StartTOTP(c *fiber.Ctx) error {
-	p, ok, err := h.confirmPerson(c)
+	p, ok, err := browserSession(c)
 	if !ok {
 		return err
 	}
@@ -447,17 +482,16 @@ func (h *Handler) checkNewTOTP(c *fiber.Ctx, u *database.User) (encrypted []byte
 
 // DisableTOTP godoc
 // @Summary Turn off authenticator codes
-// @Description Without a passkey, the password is enough again: refused while a second factor is required. Needs a browser session, and the password and a code or a passkey; signs out the person's other sessions, and sends an alert.
+// @Description Without a passkey, the password is enough again: refused while a second factor is required. Needs a browser session, and asks to confirm (/me/confirm); signs out the person's other sessions, and sends an alert.
 // @Tags auth
 // @Accept json
-// @Param body body factorRequest true "Password and code, or a passkey"
 // @Success 204
 // @Failure 400 {object} interface{}
 // @Failure 409 {object} interface{}
-// @Failure 429 {object} interface{}
+// @Failure 403 {object} interface{} "Confirm first"
 // @Router /me/totp/off [post]
 func (h *Handler) DisableTOTP(c *fiber.Ctx) error {
-	p, ok, err := h.confirmPerson(c)
+	p, ok, err := browserSession(c)
 	if !ok {
 		return err
 	}
@@ -470,17 +504,16 @@ func (h *Handler) DisableTOTP(c *fiber.Ctx) error {
 
 // RenewRecoveryCodes godoc
 // @Summary Make new recovery codes
-// @Description Ten new ones, shown once; the old ones stop working. Needs a browser session, the password and a code. Signs out the person's other sessions.
+// @Description Ten new ones, shown once; the old ones stop working. Needs a browser session, and asks to confirm (/me/confirm). Signs out the person's other sessions.
 // @Tags auth
 // @Accept json
 // @Produce json
-// @Param body body factorRequest true "Password and code, or a passkey"
 // @Success 200 {object} recoveryCodes
 // @Failure 400 {object} interface{}
-// @Failure 429 {object} interface{}
+// @Failure 403 {object} interface{} "Confirm first"
 // @Router /me/recovery-codes [post]
 func (h *Handler) RenewRecoveryCodes(c *fiber.Ctx) error {
-	p, ok, err := h.confirmPerson(c)
+	p, ok, err := browserSession(c)
 	if !ok {
 		return err
 	}

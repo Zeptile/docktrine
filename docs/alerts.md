@@ -45,7 +45,7 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 | `second-factor-removed` | Someone removed a passkey or their authenticator codes, `reset-2fa` on the server removed their [second factor](access.md#second-factor), or not everyone needs one any more | warning |
 | `key-expiry` | An API key [expires](access.md#expiry-and-allowed-addresses) within 7 days, or has. Resolves when it's renewed or revoked | warning |
 | `key-no-owner` | An API key has [no owner](access.md#keys-without-an-owner) though there are users, so it can do everything. Resolves when it's assigned or revoked | warning |
-| `sign-in-failures` | 5 wrong passwords or codes from one address in 15 minutes, or 20 for one user from several. Resolves after 15 quiet minutes | warning |
+| `sign-in-failures` | 5 wrong passwords or codes, signing in or [confirming](access.md#confirming-that-its-you), from one address in 15 minutes, or 20 for one user from several. Resolves after 15 quiet minutes | warning |
 | `backup-failed` | An environment's latest backup failed. Resolves when one succeeds | warning |
 | `node-unreachable` | A node's Docker didn't answer twice in a row, 5 minutes apart. Not for nodes marked [intermittent](network.md) | critical |
 | `audit-chain` | The [audit log](access.md#integrity) was changed outside Docktrine. Checked every hour | critical |

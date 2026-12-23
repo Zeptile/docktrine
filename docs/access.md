@@ -216,8 +216,8 @@ and each signs you in once, after your password, if you lose the rest.
 - **Each code works once,** and 10 wrong ones in 15 minutes, for one account
   or from one address, stop further tries for a while. A recovery code or
   passkey still works when it's the account's tries that ran out.
-- **Changing anything here** takes a passkey, or your password and a code. It
-  signs out your other browsers.
+- **Changing anything here** [asks for it again](#confirming-that-its-you),
+  and signs out your other browsers.
 - **API keys aren't asked for a second factor,** and can't change these
   settings. `docktrine whoami` says whether you have one.
 - **A new password doesn't skip it:** after **Reset password** or
@@ -256,6 +256,28 @@ If everyone needs a second factor, they set up a new one after their password.
 The secrets of authenticator apps are encrypted with the server's
 [secret key](server.md), like app secrets. If that key is lost, only passkeys,
 recovery codes and `reset-2fa` work.
+
+## Confirming that it's you
+
+Someone at your unlocked browser, or with a copy of its session, shouldn't be
+able to do lasting harm. So in the web UI some actions ask for your passkey, or
+your password and a code, when you didn't sign in or confirm in the last 5
+minutes. Without a second factor, your password is enough. They are:
+
+- opening a **shell** in a container,
+- **deploys with host access** (what needs `apps.deploy_host`), creating a
+  container with volumes, and imports or restores that deploy again,
+- **giving access**: grants, invites, password resets, reinstating someone,
+  adding to a team, changing a role, and whether everyone needs a second factor,
+- **new API keys**, and changing a key's owner, expiry or addresses,
+- your own **second factor**.
+
+The API enforces it, not only the page. Taking access away and stopping things
+never ask. **API keys aren't asked,** so the CLI, MCP and CI work as before.
+
+What a compose stack reaches is worked out before its deploy starts. Now and
+then only the deploy finds out, on the node: it then fails before changing the
+app, saying so, and deploying again asks.
 
 ## API keys
 
@@ -328,7 +350,8 @@ It records:
 - **Changes**: every request that changes something, from the browser, a
   key or the [MCP server](mcp.md),
 - **Security events**: sign-ins (and failures), password and
-  [second factor](#second-factor) changes, refused
+  [second factor](#second-factor) changes,
+  [confirmations](#confirming-that-its-you), asked for and failed, refused
   keys (unknown, expired or from another address), suspended accounts trying,
 - **Refusals**, with the missing permission,
 - **Shells**: who opened one, where and for how long.

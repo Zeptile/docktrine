@@ -298,6 +298,8 @@ func (h *Handler) CreateContainer(c *fiber.Ctx) error {
 				"error":      fmt.Sprintf("A container with volumes reaches the node itself, so it needs the %q permission on %s", access.AppsDeployHost, server.Name),
 				"permission": access.AppsDeployHost,
 			})
+		} else if p.Unconfirmed {
+			return middleware.AskConfirm(c, "a container with volumes reaches the node itself")
 		}
 	}
 

@@ -142,11 +142,41 @@ func body(kv ...string) string {
 	return string(out)
 }
 
+// wait lets this session's last confirmation lapse.
+func (b *browser) wait() {
+	b.s.t.Helper()
+	session, _, err := b.s.db.AuthenticateSession(b.cookies["docktrine_session"].Value)
+	if err != nil || session == nil {
+		b.s.t.Fatal(session, err)
+	}
+	if _, err := b.s.db.Exec(`UPDATE sessions SET confirmed_at = ? WHERE id = ?`,
+		time.Now().UTC().Add(-database.ConfirmationLifetime), session.ID); err != nil {
+		b.s.t.Fatal(err)
+	}
+}
+
+// confirming posts to a path that asks to confirm first, confirms with who,
+// and posts again. want and has are about the last answer: the confirmation
+// when that's refused.
+func (b *browser) confirming(want int, has, path, who string) string {
+	b.s.t.Helper()
+	b.wait()
+	b.want(403, `"confirm":true`, "POST", path, "")
+	code, text := b.do("POST", "/api/me/confirm", who)
+	if code == 200 {
+		code, text = b.do("POST", path, "")
+	}
+	if code != want || !strings.Contains(text, has) {
+		b.s.t.Fatalf("%s after confirming: %d %s, want %d with %q", path, code, text, want, has)
+	}
+	return text
+}
+
 // enrol turns on authenticator codes for the browser's user.
 func (b *browser) enrol(code string) (phone, []string) {
 	b.s.t.Helper()
 	var setup struct{ Secret, URI string }
-	json.Unmarshal([]byte(b.want(200, "otpauth://totp/", "POST", "/api/me/totp", body("password", password, "code", code))), &setup)
+	json.Unmarshal([]byte(b.confirming(200, "otpauth://totp/", "/api/me/totp", body("password", password, "code", code))), &setup)
 	if !strings.Contains(setup.URI, "secret="+setup.Secret) {
 		b.s.t.Fatalf("%+v", setup)
 	}
@@ -169,7 +199,7 @@ func TestPasswordAloneGetsNoSession(t *testing.T) {
 	// As before without a second factor
 	owner.login(200)
 	other.login(200)
-	owner.want(400, "Wrong password", "POST", "/api/me/totp", body("password", "not the password"))
+	owner.confirming(400, "Wrong password", "/api/me/totp", body("password", "not the password"))
 	p, _ := owner.enrol("")
 	owner.want(200, `"second_factor":{"enabled":true`, "GET", "/api/me", "")
 	if !owner.signedIn() || other.signedIn() {
@@ -274,7 +304,7 @@ func TestRecoveryCodes(t *testing.T) {
 	s := newServer(t).person("ben")
 	owner := s.browser("203.0.113.11")
 	owner.login(200)
-	owner.want(400, "Set up a second factor first", "POST", "/api/me/recovery-codes", body("password", password))
+	owner.confirming(400, "Set up a second factor first", "/api/me/recovery-codes", body("password", password))
 	p, codes := owner.enrol("")
 
 	lost := s.browser("203.0.113.12")
@@ -286,21 +316,21 @@ func TestRecoveryCodes(t *testing.T) {
 	lost.want(401, "", "POST", "/api/auth/code", body("code", "aaaa-aaaa-aaaa-aaaa"))
 
 	// New ones, and moving to another app, need the password and a code
-	owner.want(400, "", "POST", "/api/me/recovery-codes", body("password", password))
-	owner.want(400, "Wrong password", "POST", "/api/me/recovery-codes", body("password", "x", "code", p.code()))
+	owner.confirming(400, "", "/api/me/recovery-codes", body("password", password))
+	owner.confirming(400, "Wrong password", "/api/me/recovery-codes", body("password", "x", "code", p.code()))
 	var fresh struct {
 		RecoveryCodes []string `json:"recovery_codes"`
 	}
-	json.Unmarshal([]byte(owner.want(200, "", "POST", "/api/me/recovery-codes", body("password", password, "code", p.code()))), &fresh)
+	json.Unmarshal([]byte(owner.confirming(200, "", "/api/me/recovery-codes", body("password", password, "code", p.code()))), &fresh)
 	if len(fresh.RecoveryCodes) != 10 || slices.Contains(fresh.RecoveryCodes, codes[1]) {
 		t.Fatalf("%v", fresh)
 	}
 	lost.login(202)
 	lost.want(401, "", "POST", "/api/auth/code", body("code", codes[1]))
 
-	owner.want(400, "", "POST", "/api/me/totp", body("password", password))
+	owner.confirming(400, "", "/api/me/totp", body("password", password))
 	// Until the new app is confirmed, the old one keeps working
-	owner.want(200, "", "POST", "/api/me/totp", body("password", password, "code", p.code()))
+	owner.confirming(200, "", "/api/me/totp", body("password", password, "code", p.code()))
 	lost.want(200, "", "POST", "/api/auth/code", body("code", p.code()))
 	moved, _ := owner.enrol(fresh.RecoveryCodes[1])
 	if lost.signedIn() || !owner.signedIn() {
@@ -311,8 +341,8 @@ func TestRecoveryCodes(t *testing.T) {
 	lost.want(401, "", "POST", "/api/auth/code", body("code", fresh.RecoveryCodes[2]))
 	lost.want(200, "", "POST", "/api/auth/code", body("code", moved.code()))
 
-	owner.want(400, "", "POST", "/api/me/totp/off", body("password", password))
-	owner.want(204, "", "POST", "/api/me/totp/off", body("password", password, "code", moved.code()))
+	owner.confirming(400, "", "/api/me/totp/off", body("password", password))
+	owner.confirming(204, "", "/api/me/totp/off", body("password", password, "code", moved.code()))
 	if lost.signedIn() || !owner.signedIn() {
 		t.Error("turning it off should end the other sessions")
 	}
@@ -432,7 +462,7 @@ func TestResetSecondFactor(t *testing.T) {
 // A key that leaked can't change how its owner signs in.
 func TestKeysCannotChangeSecondFactor(t *testing.T) {
 	s := newServer(t)
-	for _, path := range []string{"totp", "totp/confirm", "totp/off", "recovery-codes"} {
+	for _, path := range []string{"confirm", "totp", "totp/confirm", "totp/off", "recovery-codes"} {
 		if code, text := s.do("viewer", "POST", "/api/me/"+path, body("password", password)); code != 400 || !strings.Contains(text, "an API key can't") {
 			t.Errorf("%s: %d %s", path, code, text)
 		}

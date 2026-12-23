@@ -112,10 +112,31 @@ and shows them in the dashboard. This adds delivery.
   on.
 - `docktrine-api reset-2fa <user>` on the server removes a person's factors
   and sessions. It is audited and sends an alert.
-- Changing or removing a factor takes a passkey, or the password and a code,
-  and ends the person's other sessions. Removing one sends an alert.
+- Changing or removing a factor is a sensitive action (below), and ends the
+  person's other sessions. Removing one sends an alert.
 - API keys sign in without a code and can't change factors, so the CLI and MCP
   only show whether someone has one.
+
+## Confirming sensitive actions
+
+- A session remembers when its person last proved that it's them: at sign-in,
+  or with a passkey, or the password and a code (the password alone for whoever
+  has no second factor). That holds for 5 minutes, for that session only, and
+  for any sensitive action.
+- After that the API answers 403 with `"confirm": true` and a reason, and does
+  nothing. `POST /me/confirm` takes the proof, then the same request works. The
+  permission is checked first, so nobody confirms for nothing.
+- Sensitive is what gives someone lasting access or reaches a node: shells,
+  host access, grants and what amounts to them (invites, resets, reinstating,
+  team members, changed roles, requiring a second factor), new keys and wider
+  ones, and one's own second factor. Taking access away isn't.
+- Whether a stack needs host access is worked out before its deploy starts, by
+  resolving it as the deploy does; if that can't be told, it asks. The deploy
+  itself runs without host access until its person confirms, so what changes in
+  between, or only shows on the node, is refused there.
+- Wrong answers count towards the sign-in limits and the `sign-in-failures`
+  alert.
+- API keys aren't asked: they get approvals (next).
 
 ## Approvals for keys
 

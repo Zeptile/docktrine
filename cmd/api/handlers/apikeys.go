@@ -191,6 +191,10 @@ func (h *Handler) UpdateAPIKey(c *fiber.Ctx) error {
 	if body.Name == nil && body.Owner == nil && body.ExpiresInDays == nil && body.AllowedAddresses == nil {
 		return c.Status(400).JSON(fiber.Map{"error": "give what to change: name, owner, expires_in_days or allowed_addresses"})
 	}
+	// Any of these can make a key that leaked work, or work for longer
+	if (body.Owner != nil || body.ExpiresInDays != nil || body.AllowedAddresses != nil) && middleware.GetPrincipal(c).Unconfirmed {
+		return middleware.AskConfirm(c, "this can make an API key work again, for longer or from elsewhere")
+	}
 	if body.AllowedAddresses != nil {
 		allowed, err := database.ParseAllowedAddresses(*body.AllowedAddresses)
 		if err != nil {

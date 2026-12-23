@@ -160,6 +160,9 @@ type Access struct {
 	Deploy func(server string) bool
 	// Use host access there (apps.deploy_host)
 	Host func(server string) bool
+	// They didn't confirm lately that it's them: host access is refused
+	// with ErrUnconfirmed even where Host allows it
+	Unconfirmed bool
 	// Pull a repository of the built-in registry (registry.pull), on any node
 	Pull func(repo string) bool
 }
@@ -177,6 +180,8 @@ func (d *Deployer) environmentReplicas(app, env string) ([]database.Replica, err
 type startOptions struct {
 	// The deployer may use host access
 	hostAccess bool
+	// They would if they had confirmed that it's them (Access.Unconfirmed)
+	unconfirmed bool
 	// Redeploying what a restored backup was taken with: the data is
 	// already what the deployment expects
 	skipBackup bool
@@ -197,6 +202,9 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 		return nil, err
 	}
 	if err := d.CheckPull(opts.by.Pull, append(rawComposeImages(spec.Compose), spec.Image)...); err != nil {
+		return nil, err
+	}
+	if err := d.checkConfirmed(spec, opts.by); err != nil {
 		return nil, err
 	}
 	// Held while scheduling too, so two deploys don't place replicas from
@@ -238,9 +246,12 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 			opts.hostAccess = opts.by.Host(server.Name)
 		}
 	}
+	if opts.by.Unconfirmed {
+		opts.hostAccess, opts.unconfirmed = false, opts.hostAccess
+	}
 	if reasons := specHostAccess(spec); len(reasons) > 0 {
 		if !opts.hostAccess {
-			return nil, hostAccessError(reasons)
+			return nil, target{unconfirmed: opts.unconfirmed}.hostAccessError(reasons)
 		}
 		if opts.schedule != nil && opts.by.Host != nil {
 			// Lost replicas only move where they may use host access too
@@ -390,7 +401,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 
-	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, pull: opts.by.Pull, holdEnv: env.ID}
+	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, unconfirmed: opts.unconfirmed, pull: opts.by.Pull, holdEnv: env.ID}
 	log.Printf("Deploying %s/%s to %s", spec.App, spec.Environment, server.Name)
 	d.logUses(spec, log)
 
@@ -469,6 +480,8 @@ type target struct {
 	adoption *database.Adoption
 	// Whoever deploys may use host access
 	hostAccess bool
+	// They hold it, but have to confirm that it's them first
+	unconfirmed bool
 	// The repositories whoever deploys may pull; nil for all, as when
 	// Docktrine starts again what was allowed when it was deployed
 	pull func(repo string) bool

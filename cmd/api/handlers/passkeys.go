@@ -472,8 +472,8 @@ func (h *Handler) PasskeyLogin(c *fiber.Ctx) error {
 }
 
 // AskConfirmPasskey godoc
-// @Summary Start confirming a change with a passkey
-// @Description Returns the options for navigator.credentials.get. What it returns goes in passkey, instead of a password and code, in the request to confirm.
+// @Summary Start confirming with a passkey
+// @Description Returns the options for navigator.credentials.get. What it returns goes in passkey, instead of a password and code, to /me/confirm.
 // @Tags auth
 // @Produce json
 // @Success 200 {object} interface{}
@@ -491,17 +491,16 @@ func (h *Handler) AskConfirmPasskey(c *fiber.Ctx) error {
 
 // StartPasskey godoc
 // @Summary Add a passkey
-// @Description Returns the options for navigator.credentials.create; /me/passkeys/confirm takes what it returns. Needs a browser session, and the password with a code if there's a second factor, or another passkey.
+// @Description Returns the options for navigator.credentials.create; /me/passkeys/confirm takes what it returns. Needs a browser session, and asks to confirm (/me/confirm).
 // @Tags auth
 // @Accept json
 // @Produce json
-// @Param body body factorRequest true "Password and code, or a passkey"
 // @Success 200 {object} interface{}
 // @Failure 400 {object} interface{}
-// @Failure 429 {object} interface{}
+// @Failure 403 {object} interface{} "Confirm first"
 // @Router /me/passkeys [post]
 func (h *Handler) StartPasskey(c *fiber.Ctx) error {
-	p, ok, err := h.confirmPerson(c)
+	p, ok, err := browserSession(c)
 	if !ok {
 		return err
 	}
@@ -539,19 +538,18 @@ func (h *Handler) ConfirmPasskey(c *fiber.Ctx) error {
 
 // RemovePasskey godoc
 // @Summary Remove a passkey
-// @Description Signs out the person's other sessions, and sends an alert. Refused for the last second factor while one is required.
+// @Description Signs out the person's other sessions, and sends an alert. Refused for the last second factor while one is required. Asks to confirm (/me/confirm).
 // @Tags auth
 // @Accept json
 // @Param id path int true "Passkey id"
-// @Param body body factorRequest true "Password and code, or a passkey"
 // @Success 204
 // @Failure 400 {object} interface{}
 // @Failure 404 {object} interface{}
 // @Failure 409 {object} interface{}
-// @Failure 429 {object} interface{}
+// @Failure 403 {object} interface{} "Confirm first"
 // @Router /me/passkeys/{id}/remove [post]
 func (h *Handler) RemovePasskey(c *fiber.Ctx) error {
-	p, ok, err := h.confirmPerson(c)
+	p, ok, err := browserSession(c)
 	if !ok {
 		return err
 	}

@@ -76,6 +76,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// internal/access for the model.
 	act := middleware.Act
 	need := middleware.Need
+	// Sensitive actions, for who proved lately that it's them. Those that
+	// depend on the body ask in their handler: deploys with host access,
+	// containers with volumes, imports and changed keys
+	confirmed := middleware.Confirmed
 	onEnv := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.EnvResource) }
 	onAppPath := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.AppPathResource) }
 	onServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ServerResource) }
@@ -99,15 +103,17 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	api.Get("/me", handler.GetMe)
 	api.Patch("/me", act("account.update", ""), handler.UpdateMe)
 	api.Put("/me/password", handler.ChangePassword)
+	// Proving that it's them, before a sensitive action
+	api.Post("/me/confirm", act("auth.confirm", ""), handler.ConfirmMe)
 	// How its owner signs in: only from their browser session, not a key
-	api.Post("/me/totp", act("account.totp_start", ""), handler.StartTOTP)
+	api.Post("/me/totp", act("account.totp_start", ""), confirmed, handler.StartTOTP)
 	api.Post("/me/totp/confirm", act("account.totp_on", ""), handler.ConfirmTOTP)
-	api.Post("/me/totp/off", act("account.totp_off", ""), handler.DisableTOTP)
-	api.Post("/me/recovery-codes", act("account.recovery_codes", ""), handler.RenewRecoveryCodes)
+	api.Post("/me/totp/off", act("account.totp_off", ""), confirmed, handler.DisableTOTP)
+	api.Post("/me/recovery-codes", act("account.recovery_codes", ""), confirmed, handler.RenewRecoveryCodes)
 	api.Post("/me/passkeys/options", handler.AskConfirmPasskey)
-	api.Post("/me/passkeys", act("account.passkey_start", ""), handler.StartPasskey)
+	api.Post("/me/passkeys", act("account.passkey_start", ""), confirmed, handler.StartPasskey)
 	api.Post("/me/passkeys/confirm", act("account.passkey_add", ""), handler.ConfirmPasskey)
-	api.Post("/me/passkeys/:id/remove", act("account.passkey_remove", ""), handler.RemovePasskey)
+	api.Post("/me/passkeys/:id/remove", act("account.passkey_remove", ""), confirmed, handler.RemovePasskey)
 
 	// Reference data for the access pages
 	api.Get("/permissions", handler.ListPermissions)
@@ -115,17 +121,17 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 
 	users := api.Group("/users")
 	users.Get("/", manageAccess, handler.ListUsers)
-	users.Post("/", act("user.invite", ""), manageAccess, handler.CreateUser)
+	users.Post("/", act("user.invite", ""), manageAccess, confirmed, handler.CreateUser)
 	// Whether everyone needs a second factor
 	users.Get("/settings", manageAccess, handler.GetSignInSettings)
-	users.Patch("/settings", act("user.settings", ""), manageAccess, handler.UpdateSignInSettings)
+	users.Patch("/settings", act("user.settings", ""), manageAccess, confirmed, handler.UpdateSignInSettings)
 	users.Get("/:id", manageAccess, handler.GetUser)
 	users.Patch("/:id", act("user.update", "user"), manageAccess, handler.UpdateUser)
 	users.Delete("/:id", act("user.delete", "user"), manageAccess, handler.DeleteUser)
-	users.Post("/:id/reset", act("user.reset_password", "user"), manageAccess, handler.ResetUser)
+	users.Post("/:id/reset", act("user.reset_password", "user"), manageAccess, confirmed, handler.ResetUser)
 	users.Post("/:id/suspend", act("user.suspend", "user"), manageAccess, handler.SuspendUser)
-	users.Post("/:id/reinstate", act("user.reinstate", "user"), manageAccess, handler.ReinstateUser)
-	users.Post("/:id/grants", act("grant.add", "user"), manageAccess, handler.AddUserGrant)
+	users.Post("/:id/reinstate", act("user.reinstate", "user"), manageAccess, confirmed, handler.ReinstateUser)
+	users.Post("/:id/grants", act("grant.add", "user"), manageAccess, confirmed, handler.AddUserGrant)
 	api.Delete("/grants/:id", act("grant.remove", ""), manageAccess, handler.DeleteGrant)
 
 	teams := api.Group("/teams")
@@ -133,13 +139,13 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	teams.Post("/", act("team.create", ""), manageAccess, handler.CreateTeam)
 	teams.Patch("/:id", act("team.update", "team"), manageAccess, handler.UpdateTeam)
 	teams.Delete("/:id", act("team.delete", "team"), manageAccess, handler.DeleteTeam)
-	teams.Post("/:id/members", act("team.member_add", "team"), manageAccess, handler.AddTeamMember)
+	teams.Post("/:id/members", act("team.member_add", "team"), manageAccess, confirmed, handler.AddTeamMember)
 	teams.Delete("/:id/members/:user", act("team.member_remove", "team"), manageAccess, handler.RemoveTeamMember)
-	teams.Post("/:id/grants", act("grant.add", "team"), manageAccess, handler.AddTeamGrant)
+	teams.Post("/:id/grants", act("grant.add", "team"), manageAccess, confirmed, handler.AddTeamGrant)
 
 	roles := api.Group("/roles")
 	roles.Post("/", act("role.create", ""), manageAccess, handler.CreateRole)
-	roles.Put("/:id", act("role.update", "role"), manageAccess, handler.UpdateRole)
+	roles.Put("/:id", act("role.update", "role"), manageAccess, confirmed, handler.UpdateRole)
 	roles.Delete("/:id", act("role.delete", "role"), manageAccess, handler.DeleteRole)
 
 	// Everyone can read their own events; audit.view reads everyone's
@@ -162,7 +168,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	containers.Post("/create", act("container.create", ""), onQueryServer(access.ContainersCreate), handler.CreateContainer)
 	// A WebSocket; the socket handler checks the permission again, on the
 	// container's app as well as its node
-	containers.Get("/:id/shell", onContainer(access.ContainersShell), handler.ShellUpgrade, handler.ContainerShell())
+	containers.Get("/:id/shell", act("shell.container_open", "container"), onContainer(access.ContainersShell), confirmed, handler.ShellUpgrade, handler.ContainerShell())
 
 	// Nodes are the machines that run the apps. /servers is the old name,
 	// kept so existing clients and scripts keep working.
@@ -210,7 +216,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	// Everyone manages their own keys; keys.manage manages all of them
 	keys := api.Group("/keys")
 	keys.Get("/", handler.ListAPIKeys)
-	keys.Post("/", act("key.create", ""), handler.CreateAPIKey)
+	keys.Post("/", act("key.create", ""), confirmed, handler.CreateAPIKey)
 	// How long new keys last by default
 	keys.Get("/settings", handler.GetKeySettings)
 	keys.Patch("/settings", act("key.settings", ""), need(access.KeysManage), handler.UpdateKeySettings)

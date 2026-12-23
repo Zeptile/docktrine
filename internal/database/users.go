@@ -384,6 +384,24 @@ type Session struct {
 	CreatedAt time.Time `json:"created_at"`
 	ExpiresAt time.Time `json:"expires_at"`
 	UserAgent string    `json:"user_agent"`
+	// When the person last proved that it's them, by signing in or
+	// confirming; nil for sessions from before that was recorded
+	ConfirmedAt *time.Time `json:"confirmed_at,omitempty"`
+}
+
+// ConfirmationLifetime is how long signing in, or confirming, is enough for
+// sensitive actions.
+const ConfirmationLifetime = 5 * time.Minute
+
+// Confirmed says whether the person proved that it's them lately.
+func (s *Session) Confirmed(now time.Time) bool {
+	return s.ConfirmedAt != nil && now.Sub(*s.ConfirmedAt) < ConfirmationLifetime
+}
+
+// ConfirmSession records that a session's person just proved that it's them.
+func (db *DB) ConfirmSession(id int64) error {
+	_, err := db.Exec(`UPDATE sessions SET confirmed_at = ? WHERE id = ?`, time.Now().UTC(), id)
+	return err
 }
 
 // CreateSession signs a user in and returns the session token for the cookie.
@@ -404,8 +422,8 @@ func createSession(db execer, userID int64, userAgent string) (string, error) {
 		userAgent = userAgent[:200]
 	}
 	_, err = db.Exec(`
-		INSERT INTO sessions (user_id, token_hash, expires_at, user_agent) VALUES (?, ?, ?, ?)`,
-		userID, hashToken(token), time.Now().Add(SessionLifetime), userAgent)
+		INSERT INTO sessions (user_id, token_hash, expires_at, user_agent, confirmed_at) VALUES (?, ?, ?, ?, ?)`,
+		userID, hashToken(token), time.Now().Add(SessionLifetime), userAgent, time.Now().UTC())
 	return token, err
 }
 
@@ -413,15 +431,19 @@ func createSession(db execer, userID int64, userAgent string) (string, error) {
 // nils if it is unknown or expired.
 func (db *DB) AuthenticateSession(token string) (*Session, *User, error) {
 	var s Session
+	var confirmed sql.NullTime
 	err := db.QueryRow(`
-		SELECT id, user_id, created_at, expires_at, COALESCE(user_agent, '') FROM sessions
+		SELECT id, user_id, created_at, expires_at, COALESCE(user_agent, ''), confirmed_at FROM sessions
 		WHERE token_hash = ? AND expires_at > ?`, hashToken(token), time.Now()).
-		Scan(&s.ID, &s.UserID, &s.CreatedAt, &s.ExpiresAt, &s.UserAgent)
+		Scan(&s.ID, &s.UserID, &s.CreatedAt, &s.ExpiresAt, &s.UserAgent, &confirmed)
 	if err == sql.ErrNoRows {
 		return nil, nil, nil
 	}
 	if err != nil {
 		return nil, nil, err
+	}
+	if confirmed.Valid {
+		s.ConfirmedAt = &confirmed.Time
 	}
 	u, err := db.GetUser(s.UserID)
 	if err != nil || u == nil || u.SuspendedAt != nil {
@@ -458,5 +480,6 @@ CREATE TABLE IF NOT EXISTS sessions (
 	token_hash TEXT UNIQUE NOT NULL,
 	user_agent TEXT,
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
-	expires_at DATETIME NOT NULL
+	expires_at DATETIME NOT NULL,
+	confirmed_at DATETIME
 )`

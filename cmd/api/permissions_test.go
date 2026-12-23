@@ -92,6 +92,7 @@ var endpoints = []endpoint{
 	{"GET /api/me", "", signedIn, "yes", "yes", "yes", ""},
 	{"PATCH /api/me", "", signedIn, "yes", "yes", "yes", ""},
 	{"PUT /api/me/password", "", signedIn, "yes", "yes", "yes", ""},
+	{"POST /api/me/confirm", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
 	{"POST /api/me/totp", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
 	{"POST /api/me/totp/confirm", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},
 	{"POST /api/me/totp/off", "", signedIn, "yes", "yes", "yes", "a browser session, not a key"},

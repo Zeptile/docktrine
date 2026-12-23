@@ -2181,7 +2181,7 @@ const docTemplate = `{
         },
         "/containers/{id}/shell": {
             "get": {
-                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself.",
+                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself. In a browser session it asks to confirm first (/me/confirm).",
                 "tags": [
                     "containers"
                 ],
@@ -3939,9 +3939,51 @@ const docTemplate = `{
                 }
             }
         },
+        "/me/confirm": {
+            "post": {
+                "description": "Sensitive actions answer 403 with \"confirm\": true in a browser session whose person didn't sign in or confirm in the last 5 minutes. After this they work again: repeat the request. Takes the password, with a code when there's a second factor, or a passkey. API keys aren't asked.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Confirm that it's you",
+                "parameters": [
+                    {
+                        "description": "Password and code, or a passkey",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.confirmRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.confirmation"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/me/passkeys": {
             "post": {
-                "description": "Returns the options for navigator.credentials.create; /me/passkeys/confirm takes what it returns. Needs a browser session, and the password with a code if there's a second factor, or another passkey.",
+                "description": "Returns the options for navigator.credentials.create; /me/passkeys/confirm takes what it returns. Needs a browser session, and asks to confirm (/me/confirm).",
                 "consumes": [
                     "application/json"
                 ],
@@ -3952,17 +3994,6 @@ const docTemplate = `{
                     "auth"
                 ],
                 "summary": "Add a passkey",
-                "parameters": [
-                    {
-                        "description": "Password and code, or a passkey",
-                        "name": "body",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/handlers.factorRequest"
-                        }
-                    }
-                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -3972,8 +4003,8 @@ const docTemplate = `{
                         "description": "Bad Request",
                         "schema": {}
                     },
-                    "429": {
-                        "description": "Too Many Requests",
+                    "403": {
+                        "description": "Confirm first",
                         "schema": {}
                     }
                 }
@@ -4019,14 +4050,14 @@ const docTemplate = `{
         },
         "/me/passkeys/options": {
             "post": {
-                "description": "Returns the options for navigator.credentials.get. What it returns goes in passkey, instead of a password and code, in the request to confirm.",
+                "description": "Returns the options for navigator.credentials.get. What it returns goes in passkey, instead of a password and code, to /me/confirm.",
                 "produces": [
                     "application/json"
                 ],
                 "tags": [
                     "auth"
                 ],
-                "summary": "Start confirming a change with a passkey",
+                "summary": "Start confirming with a passkey",
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -4041,7 +4072,7 @@ const docTemplate = `{
         },
         "/me/passkeys/{id}/remove": {
             "post": {
-                "description": "Signs out the person's other sessions, and sends an alert. Refused for the last second factor while one is required.",
+                "description": "Signs out the person's other sessions, and sends an alert. Refused for the last second factor while one is required. Asks to confirm (/me/confirm).",
                 "consumes": [
                     "application/json"
                 ],
@@ -4056,15 +4087,6 @@ const docTemplate = `{
                         "name": "id",
                         "in": "path",
                         "required": true
-                    },
-                    {
-                        "description": "Password and code, or a passkey",
-                        "name": "body",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/handlers.factorRequest"
-                        }
                     }
                 ],
                 "responses": {
@@ -4075,16 +4097,16 @@ const docTemplate = `{
                         "description": "Bad Request",
                         "schema": {}
                     },
+                    "403": {
+                        "description": "Confirm first",
+                        "schema": {}
+                    },
                     "404": {
                         "description": "Not Found",
                         "schema": {}
                     },
                     "409": {
                         "description": "Conflict",
-                        "schema": {}
-                    },
-                    "429": {
-                        "description": "Too Many Requests",
                         "schema": {}
                     }
                 }
@@ -4109,7 +4131,7 @@ const docTemplate = `{
         },
         "/me/recovery-codes": {
             "post": {
-                "description": "Ten new ones, shown once; the old ones stop working. Needs a browser session, the password and a code. Signs out the person's other sessions.",
+                "description": "Ten new ones, shown once; the old ones stop working. Needs a browser session, and asks to confirm (/me/confirm). Signs out the person's other sessions.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4120,17 +4142,6 @@ const docTemplate = `{
                     "auth"
                 ],
                 "summary": "Make new recovery codes",
-                "parameters": [
-                    {
-                        "description": "Password and code, or a passkey",
-                        "name": "body",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/handlers.factorRequest"
-                        }
-                    }
-                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -4142,8 +4153,8 @@ const docTemplate = `{
                         "description": "Bad Request",
                         "schema": {}
                     },
-                    "429": {
-                        "description": "Too Many Requests",
+                    "403": {
+                        "description": "Confirm first",
                         "schema": {}
                     }
                 }
@@ -4151,7 +4162,7 @@ const docTemplate = `{
         },
         "/me/totp": {
             "post": {
-                "description": "Returns a new secret for an authenticator app. It counts once /me/totp/confirm gets a code from it; until then nothing changes. Needs a browser session, the password, and a code when codes are already on (to move to another app).",
+                "description": "Returns a new secret for an authenticator app. It counts once /me/totp/confirm gets a code from it; until then nothing changes. Needs a browser session, and asks to confirm (/me/confirm).",
                 "consumes": [
                     "application/json"
                 ],
@@ -4162,17 +4173,6 @@ const docTemplate = `{
                     "auth"
                 ],
                 "summary": "Set up authenticator codes",
-                "parameters": [
-                    {
-                        "description": "Password and code, or a passkey",
-                        "name": "body",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/handlers.factorRequest"
-                        }
-                    }
-                ],
                 "responses": {
                     "200": {
                         "description": "OK",
@@ -4184,8 +4184,8 @@ const docTemplate = `{
                         "description": "Bad Request",
                         "schema": {}
                     },
-                    "429": {
-                        "description": "Too Many Requests",
+                    "403": {
+                        "description": "Confirm first",
                         "schema": {}
                     }
                 }
@@ -4235,7 +4235,7 @@ const docTemplate = `{
         },
         "/me/totp/off": {
             "post": {
-                "description": "Without a passkey, the password is enough again: refused while a second factor is required. Needs a browser session, and the password and a code or a passkey; signs out the person's other sessions, and sends an alert.",
+                "description": "Without a passkey, the password is enough again: refused while a second factor is required. Needs a browser session, and asks to confirm (/me/confirm); signs out the person's other sessions, and sends an alert.",
                 "consumes": [
                     "application/json"
                 ],
@@ -4243,17 +4243,6 @@ const docTemplate = `{
                     "auth"
                 ],
                 "summary": "Turn off authenticator codes",
-                "parameters": [
-                    {
-                        "description": "Password and code, or a passkey",
-                        "name": "body",
-                        "in": "body",
-                        "required": true,
-                        "schema": {
-                            "$ref": "#/definitions/handlers.factorRequest"
-                        }
-                    }
-                ],
                 "responses": {
                     "204": {
                         "description": "No Content"
@@ -4262,12 +4251,12 @@ const docTemplate = `{
                         "description": "Bad Request",
                         "schema": {}
                     },
-                    "409": {
-                        "description": "Conflict",
+                    "403": {
+                        "description": "Confirm first",
                         "schema": {}
                     },
-                    "429": {
-                        "description": "Too Many Requests",
+                    "409": {
+                        "description": "Conflict",
                         "schema": {}
                     }
                 }
@@ -11084,6 +11073,31 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.confirmRequest": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Needed when there's a second factor: from the authenticator app, or a\nrecovery code",
+                    "type": "string"
+                },
+                "passkey": {
+                    "description": "Instead of both: what a passkey answered to /me/passkeys/options",
+                    "type": "object"
+                },
+                "password": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.confirmation": {
+            "type": "object",
+            "properties": {
+                "confirmed_until": {
+                    "description": "Until when sensitive actions don't ask again",
+                    "type": "string"
+                }
+            }
+        },
         "handlers.createJoinRequest": {
             "type": "object",
             "properties": {
@@ -11103,22 +11117,6 @@ const docTemplate = `{
                 "network": {
                     "description": "Join over the WireGuard network (no inbound port on the node); the\ndefault while the network is on",
                     "type": "boolean"
-                }
-            }
-        },
-        "handlers.factorRequest": {
-            "type": "object",
-            "properties": {
-                "code": {
-                    "description": "Needed when there's a second factor: from the authenticator app, or a\nrecovery code",
-                    "type": "string"
-                },
-                "passkey": {
-                    "description": "Instead of both: what a passkey answered to /me/passkeys/options",
-                    "type": "object"
-                },
-                "password": {
-                    "type": "string"
                 }
             }
         },

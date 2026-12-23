@@ -4,6 +4,7 @@
   import { FitAddon } from "@xterm/addon-fit";
   import { WebLinksAddon } from "@xterm/addon-web-links";
   import "@xterm/xterm/css/xterm.css";
+  import { cancelIdentity } from "$lib/identity";
   import { openShell, shellRefusal, type ShellMessage, type ShellTarget } from "$lib/api";
   import { cn } from "$lib/utils/cn";
   import Button from "./ui/Button.svelte";
@@ -128,8 +129,11 @@
       ws = null;
       if (ended) return;
       if (status.state === "connecting") {
-        const reason = await shellRefusal(target);
-        status = { state: "failed", message: reason ?? "Couldn't open the shell. The node may be unreachable." };
+        const refused = await shellRefusal(target);
+        // Left the page, or tried again, while they were asked
+        if (ws || !term) return;
+        if (refused?.again) return connect();
+        status = { state: "failed", message: refused?.message ?? "Couldn't open the shell. The node may be unreachable." };
       } else {
         status = { state: "closed", reason: "The connection dropped." };
       }
@@ -222,6 +226,8 @@
       ws = null;
       socket?.close(1000);
       t.dispose();
+      term = undefined;
+      cancelIdentity();
     };
   });
 

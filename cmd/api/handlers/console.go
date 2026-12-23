@@ -3,6 +3,7 @@ package handlers
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"strings"
 	"time"
@@ -27,6 +28,9 @@ import (
 func canOpenShell(p *middleware.Principal, r access.Resource, host []string) error {
 	if p == nil || !p.Can(access.ContainersShell, r) {
 		return fmt.Errorf("This needs the %q permission", access.ContainersShell)
+	}
+	if p.Unconfirmed {
+		return errors.New("Confirm that it's you first")
 	}
 	if len(host) > 0 && !p.Can(access.AppsDeployHost, r) {
 		return fmt.Errorf("This container reaches the node itself (%s), so a shell in it needs the %q permission too",
@@ -55,7 +59,7 @@ var shellSocket = websocket.Config{
 
 // ContainerShell godoc
 // @Summary Open a shell in a container
-// @Description WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {"type":"resize","cols":N,"rows":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself.
+// @Description WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {"type":"resize","cols":N,"rows":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself. In a browser session it asks to confirm first (/me/confirm).
 // @Tags containers
 // @Param id path string true "Container ID or name"
 // @Param server query string false "Node name"

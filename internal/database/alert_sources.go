@@ -252,8 +252,9 @@ func announceLoosened(tx *sql.Tx, k *APIKey, how []string, by string) error {
 	return recordEvent(tx, AlertNewKey, k.Name, severity, whose+" "+strings.Join(how, " and ")+". Changed by "+by)
 }
 
-// FailedSignIn is wrong passwords and codes, and sign-ins refused after too many, from
-// one address for one username.
+// FailedSignIn is wrong passwords and codes, also those given to confirm a
+// sensitive action, and sign-ins refused after too many, from one address for
+// one username.
 type FailedSignIn struct {
 	IP, Username string
 	Count        int
@@ -264,7 +265,7 @@ type FailedSignIn struct {
 // FailedSignIns returns the failed sign-ins since a time.
 func (db *DB) FailedSignIns(since time.Time) ([]FailedSignIn, error) {
 	rows, err := db.Query(`SELECT ip, actor, COUNT(*), EXISTS (SELECT 1 FROM users WHERE username = actor) FROM audit_events
-		WHERE at >= ? AND action IN ('auth.login_failed', 'auth.login_blocked') GROUP BY ip, actor`, since.UTC())
+		WHERE at >= ? AND action IN ('auth.login_failed', 'auth.login_blocked', 'auth.confirm_failed') GROUP BY ip, actor`, since.UTC())
 	if err != nil {
 		return nil, err
 	}
