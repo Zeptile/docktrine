@@ -65,7 +65,7 @@ A key can't tap a passkey, so its owner does, in the browser.
   does nothing. The approval is bound to the key, the method, the path and a
   hash of the body, works once, and lapses after ten minutes.
 - The page shows what will run, in words. Only the key's owner can approve,
-  after confirming as in step 9.
+  after confirming as in step 10.
 - The CLI waits and repeats the request. MCP returns the link, and the agent
   tries again.
 - **Unattended keys** skip this, for CI. Making one is itself a sensitive

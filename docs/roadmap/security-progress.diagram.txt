@@ -1,12 +1,12 @@
 ╭─  People ────────────────────────────────╮     ╭─  Keys: CLI, MCP, CI, registry ──────────╮
-│ password, then a one-time code        [7] │     │ expiry, allowed addresses             [5] │
-│ passkeys; second factor for all       [8] │     │ every key has an owner                [6] │
-│ confirm sensitive actions             [9] │     │ approve sensitive actions in browser [10] │
+│ password, then a one-time code        [8] │     │ expiry, allowed addresses             [6] │
+│ passkeys; second factor for all       [9] │     │ every key has an owner                [7] │
+│ confirm sensitive actions            [10] │     │ approve sensitive actions in browser [11] │
 ╰───────────────────────────────────────────╯     ╰───────────────────────────────────────────╯
                       │                                                 │
                       ▼                                                 ▼
 ╭─  Docktrine ───────────────────────────────────────────────────────────────────────────────╮
-│ alert sources: grants, keys, sign-ins, backups, nodes, audit chain                      [4] │
+│ alert sources: grants, keys, sign-ins, backups, nodes, audit chain                      [5] │
 │ delivery queue: groups bursts, retries                                                  [1] │
 │ limits in the UI, API, CLI, MCP and docktrine.yaml                                     [12] │
 ╰─────────────────────────────────────────────────────────────────────────────────────────────╯
@@ -14,7 +14,7 @@
                       ▼                                                 ▼ limits, bans
 ╭─  Channels ──────────────────────────────╮     ╭─  Load balancer, in request order ───────╮
 │ signed webhook, Discord, Slack, ntfy  [2] │     │ bans, allowlist                      [13] │
-│ email                                 [3] │     │ rate limits by route and path        [11] │
+│ email                                 [3] │     │ rate limits by route and path         [4] │
 │ heartbeat to an outside monitor       [3] │     │ OWASP rules and patches (exists)          │
 ╰───────────────────────────────────────────╯     │ your app                                  │
                                                   ╰───────────────────────────────────────────╯

@@ -5,7 +5,8 @@
 Alerts that reach someone, accounts that survive a stolen password, and
 limits on what one visitor can do to an app. The design is in
 [security.md](security.md); this is the order to build it in. One pull
-request per step, in order.
+request per step, in order, except that neighbouring steps tagged `parallel`
+run at the same time.
 
 ## Scope
 
@@ -64,21 +65,21 @@ Change one only with the reason in the notes.
 
 - [ ] **1. Alert delivery.** Channels and a persistent delivery queue in the database, fed when an alert opens, worsens or resolves, plus one-off events that never resolve. Groups bursts, retries with backoff, and opens an alert when a channel keeps failing. Tested with a fake channel: a restart loses nothing, and a storm becomes one summary. [Design](security.md#alerts)
 - [ ] **2. Webhooks.** Signed generic webhook, and the Discord, Slack and ntfy formats. Channels with a test button and recent deliveries in the API, CLI, MCP and UI. Tested against a local listener that checks the signature, refuses and times out.
-- [ ] **3. Email and heartbeat.** SMTP channel with TLS, and a URL pinged on a schedule so an outside monitor notices a dead server. Tested with a local mail catcher and listener.
-- [ ] **4. What gets sent.** Add the missing sources: new admins and grants, new keys, repeated sign-in failures, failed backups, unreachable nodes, a broken audit chain. Existing alerts (firewall, CVEs, certificates, network) go through too. Choose per channel by kind and severity. A test triggers each source and sees it arrive once.
+- [ ] **3. Email and heartbeat.** SMTP channel with TLS, and a URL pinged on a schedule so an outside monitor notices a dead server. Tested with a local mail catcher and listener. <!-- step: parallel -->
+- [ ] **4. Limits in the load balancer.** A handler ahead of the OWASP rules that counts requests per visitor by route and path, with off, log-only and block modes and hits in the firewall's event log. Includes trusted proxies, bounded memory, and counters that survive a config reload. Records its latency cost in the design. [Design](security.md#rate-limits) <!-- step: parallel -->
+- [ ] **5. What gets sent.** Add the missing sources: new admins and grants, new keys, repeated sign-in failures, failed backups, unreachable nodes, a broken audit chain. Existing alerts (firewall, CVEs, certificates, network) go through too. Choose per channel by kind and severity. A test triggers each source and sees it arrive once. (Step 1's notes call this step 4.)
 
 ## Accounts and keys
 
-- [ ] **5. Keys that expire.** Expiry and allowed addresses on API keys, checked in one place for the API, MCP and the registry, with a 90-day default for new keys and an alert before one expires. API, CLI, MCP and UI. An expired key, or one from another address, is refused by all three.
-- [ ] **6. Every key has an owner.** Assign ownerless keys to a person from the UI and CLI, warn while any remain, and make `create-key` ask for an owner once users exist. Existing ownerless keys keep working. Tested on an upgraded database.
-- [ ] **7. Authenticator codes.** Enrol with a QR code, a second step at sign-in, single-use recovery codes, and a reset from the server's command line. The sign-in limiter covers codes. Tested: a password alone gets no session, a code can't be reused, and the reset works. [Design](security.md#second-factor)
-- [ ] **8. Passkeys, and requiring a second factor.** Passkeys to sign in, several per person, named and removable; and a setting that requires a second factor for everyone, with enrolment at next sign-in. Tested in Playwright with a virtual authenticator.
-- [ ] **9. Confirm sensitive actions in the browser.** Shells, host-access deploys, grants, new keys and changes to one's own second factor ask for it again if it wasn't given in the last few minutes. Enforced by the API, not only the UI. Accounts without a second factor confirm with their password.
-- [ ] **10. Approvals for the CLI and MCP.** The same actions with a key wait for its owner to approve that exact action in the browser; the CLI waits, MCP returns the link. Unattended keys skip it. Tested: an approval can't be reused, changed or given by someone else. [Design](security.md#approvals-for-keys)
+- [ ] **6. Keys that expire.** Expiry and allowed addresses on API keys, checked in one place for the API, MCP and the registry, with a 90-day default for new keys and an alert before one expires. API, CLI, MCP and UI. An expired key, or one from another address, is refused by all three.
+- [ ] **7. Every key has an owner.** Assign ownerless keys to a person from the UI and CLI, warn while any remain, and make `create-key` ask for an owner once users exist. Existing ownerless keys keep working. Tested on an upgraded database. <!-- step: parallel -->
+- [ ] **8. Authenticator codes.** Enrol with a QR code, a second step at sign-in, single-use recovery codes, and a reset from the server's command line. The sign-in limiter covers codes. Tested: a password alone gets no session, a code can't be reused, and the reset works. [Design](security.md#second-factor) <!-- step: parallel -->
+- [ ] **9. Passkeys, and requiring a second factor.** Passkeys to sign in, several per person, named and removable; and a setting that requires a second factor for everyone, with enrolment at next sign-in. Tested in Playwright with a virtual authenticator.
+- [ ] **10. Confirm sensitive actions in the browser.** Shells, host-access deploys, grants, new keys and changes to one's own second factor ask for it again if it wasn't given in the last few minutes. Enforced by the API, not only the UI. Accounts without a second factor confirm with their password.
+- [ ] **11. Approvals for the CLI and MCP.** The same actions with a key wait for its owner to approve that exact action in the browser; the CLI waits, MCP returns the link. Unattended keys skip it. Tested: an approval can't be reused, changed or given by someone else. [Design](security.md#approvals-for-keys)
 
 ## Rate limits
 
-- [ ] **11. Limits in the load balancer.** A handler ahead of the OWASP rules that counts requests per visitor by route and path, with off, log-only and block modes and hits in the firewall's event log. Includes trusted proxies, bounded memory, and counters that survive a config reload. Records its latency cost in the design. [Design](security.md#rate-limits)
 - [ ] **12. Limits everywhere.** Set them from the route form, the Firewall page, the API, CLI, MCP and `docktrine.yaml`, with a preset for sign-in pages. Tested end to end: a login path is limited while the rest of the app isn't, and visitors behind a trusted proxy are counted apart.
 - [ ] **13. Temporary bans.** Addresses that keep hitting limits or firewall blocks are refused for a while, longer each time, with an allowlist. Off until turned on. List, add and lift bans in the API, CLI, MCP and UI; they survive a gateway restart. [Design](security.md#bans)
 
