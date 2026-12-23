@@ -122,7 +122,26 @@ Change one only with the reason in the notes.
     - Step 12: left are the UI, CLI, MCP `set_route` description, `docktrine.yaml` and generated routes (nothing sets theirs yet), and trusted proxies in the UI and CLI. `docs/firewall.md` says "for now through the API": update it. The UI's route form should keep limits it doesn't know (it copies `options`), not tested.
     - The gateway says `"rate_limits": true` in its state; without it limits aren't rendered and the plan warns.
     - Traps: `go vet -mod=mod` in `lb/docktrine` rewrites `go.mod`; check it out again. The benchmark ran on a busy machine: trust "small", not the digits.
-- [ ] **5. What gets sent.** Add the missing sources: new admins and grants, new keys, repeated sign-in failures, failed backups, unreachable nodes, a broken audit chain. Existing alerts (firewall, CVEs, certificates, network) go through too. Choose per channel by kind and severity. A test triggers each source and sees it arrive once. (Step 1's notes call this step 4.)
+- [x] **5. What gets sent.** Add the missing sources: new admins and grants, new keys, repeated sign-in failures, failed backups, unreachable nodes, a broken audit chain. Existing alerts (firewall, CVEs, certificates, network) go through too. Choose per channel by kind and severity. A test triggers each source and sees it arrive once. (Step 1's notes call this step 4.)
+  - Kinds, the events' wording and the queries are in
+    `internal/database/alert_sources.go`; `handlers/watch.go` opens and
+    resolves the rest. Choosing by kind and severity was already there.
+  - `new-admin`, `new-grant` and `new-key` are events in the change's own
+    transaction. Any other change that gives access must run inside
+    `announceAccess`; `AddTeamMember` and `UpdateRole` now take who did it.
+    "Admin" there is whoever has `users.manage` everywhere.
+  - Step 6 and 7: a key made or renewed any other way than `CreateAPIKey`
+    needs `announceKey`. The first key of a new install isn't announced.
+  - Step 8 and 9: `FailedSignIns` counts the audit actions `auth.login_failed`
+    and `auth.login_blocked`: add those of wrong codes and passkeys. Refused
+    API keys aren't counted.
+  - Usernames nobody has never go in a message: they may be passwords.
+  - Nodes come from the dashboard's sampler, so an alert takes 5 to 10
+    minutes. A dead node on the private network also raises `network-member`.
+  - `audit-chain` isn't in the dashboard's "Needs attention", only counted
+    among open alerts when nothing else is wrong; events aren't in the UI.
+  - Trap: a test database's default `local` node is this machine's real
+    Docker, which `Sample` measures: use `startSampling` in `cmd/api`'s tests.
 
 ## Accounts and keys
 

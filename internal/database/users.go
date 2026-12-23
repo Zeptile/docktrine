@@ -155,15 +155,43 @@ func (db *DB) CreateUser(username, displayName string, grants []NewGrant, teams 
 	if err != nil {
 		return nil, "", err
 	}
-	for _, g := range grants {
-		if _, err := addGrant(tx, &id, nil, g, by); err != nil {
-			return nil, "", err
+	err = announceAccess(tx, by, func() ([]gain, error) {
+		for _, g := range grants {
+			if _, err := addGrant(tx, &id, nil, g, by); err != nil {
+				return nil, err
+			}
 		}
-	}
-	for _, team := range teams {
-		if err := addTeamMember(tx, team, id); err != nil {
-			return nil, "", err
+		// All of a new user's access is one event
+		all := gain{subject: username}
+		if len(grants) > 0 {
+			g, err := grantGain(tx, &id, nil, grants)
+			if err != nil {
+				return nil, err
+			}
+			all.message = g.message
 		}
+		for _, team := range teams {
+			if err := addTeamMember(tx, team, id); err != nil {
+				return nil, err
+			}
+			g, ok, err := teamGain(tx, team, id)
+			if err != nil {
+				return nil, err
+			}
+			if ok && all.message != "" {
+				all.message += "; "
+			}
+			if ok {
+				all.message += g.message
+			}
+		}
+		if all.message == "" {
+			return nil, nil
+		}
+		return []gain{all}, nil
+	})
+	if err != nil {
+		return nil, "", err
 	}
 	if err := tx.Commit(); err != nil {
 		return nil, "", err

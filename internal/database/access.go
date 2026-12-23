@@ -524,7 +524,7 @@ func (db *DB) CreateRole(name, description string, perms []access.Permission) (*
 }
 
 // UpdateRole changes a custom role. Every grant of it changes with it.
-func (db *DB) UpdateRole(id int64, name, description string, perms []access.Permission) (*Role, error) {
+func (db *DB) UpdateRole(id int64, name, description string, perms []access.Permission, by string) (*Role, error) {
 	name = strings.ToLower(strings.TrimSpace(name))
 	if !slugPattern.MatchString(name) {
 		return nil, ErrInvalidName
@@ -548,7 +548,20 @@ func (db *DB) UpdateRole(id int64, name, description string, perms []access.Perm
 		if err != nil {
 			return err
 		}
-		return setRolePermissions(tx, id, perms)
+		before, _, err := rolePermissions(tx)
+		if err != nil {
+			return err
+		}
+		return announceAccess(tx, by, func() ([]gain, error) {
+			if err := setRolePermissions(tx, id, perms); err != nil {
+				return nil, err
+			}
+			g, ok, err := roleGain(tx, id, name, before[id], perms)
+			if err != nil || !ok {
+				return nil, err
+			}
+			return []gain{g}, nil
+		})
 	})
 	if err != nil {
 		return nil, err
@@ -695,13 +708,28 @@ func addTeamMember(tx *sql.Tx, teamID, userID int64) error {
 	return err
 }
 
-func (db *DB) AddTeamMember(teamID, userID int64) error {
+func (db *DB) AddTeamMember(teamID, userID int64, by string) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
-	if err := addTeamMember(tx, teamID, userID); err != nil {
+	err = announceAccess(tx, by, func() ([]gain, error) {
+		var member bool
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM team_members WHERE team_id = ? AND user_id = ?)`,
+			teamID, userID).Scan(&member); err != nil {
+			return nil, err
+		}
+		if err := addTeamMember(tx, teamID, userID); err != nil || member {
+			return nil, err
+		}
+		g, ok, err := teamGain(tx, teamID, userID)
+		if err != nil || !ok {
+			return nil, err
+		}
+		return []gain{g}, nil
+	})
+	if err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -785,7 +813,15 @@ func (db *DB) AddGrant(userID, teamID *int64, g NewGrant, by string) (*GrantReco
 		return nil, err
 	}
 	defer tx.Rollback()
-	id, err := addGrant(tx, userID, teamID, g, by)
+	var id int64
+	err = announceAccess(tx, by, func() ([]gain, error) {
+		var err error
+		if id, err = addGrant(tx, userID, teamID, g, by); err != nil {
+			return nil, err
+		}
+		given, err := grantGain(tx, userID, teamID, []NewGrant{g})
+		return []gain{given}, err
+	})
 	if err != nil {
 		return nil, err
 	}

@@ -129,7 +129,7 @@ func TestEveryAlertKindCanBeChosen(t *testing.T) {
 		has[k.Kind] = true
 	}
 	kinds := append([]string{deploy.AlertImageCVE, hub.AlertDevice, database.AlertHeartbeat, database.AlertChannelFailing}, deploy.AlertKinds...)
-	kinds = append(append(kinds, gateway.AlertKinds...), hub.AlertKinds...)
+	kinds = append(append(append(kinds, gateway.AlertKinds...), hub.AlertKinds...), database.SourceAlertKinds...)
 	for _, k := range kinds {
 		if !has[k] {
 			t.Errorf("a channel can't choose %s", k)

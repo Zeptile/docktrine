@@ -582,7 +582,7 @@ func (h *Handler) AddTeamMember(c *fiber.Ctx) error {
 	if u, _ := h.db.GetUser(body.UserID); u != nil {
 		middleware.AuditDetail(c, "user", u.Username)
 	}
-	if err := h.db.AddTeamMember(t.ID, body.UserID); err != nil {
+	if err := h.db.AddTeamMember(t.ID, body.UserID, createdBy(c)); err != nil {
 		return accessError(c, err)
 	}
 	return h.respondTeam(c, t.ID, 200)
@@ -732,7 +732,7 @@ func (h *Handler) UpdateRole(c *fiber.Ctx) error {
 	if body.Name != r.Name {
 		middleware.AuditDetail(c, "renamed_to", body.Name)
 	}
-	updated, err := h.db.UpdateRole(r.ID, body.Name, body.Description, body.Permissions)
+	updated, err := h.db.UpdateRole(r.ID, body.Name, body.Description, body.Permissions, createdBy(c))
 	if err != nil {
 		return accessError(c, err)
 	}

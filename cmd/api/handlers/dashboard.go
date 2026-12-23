@@ -32,17 +32,20 @@ type serverReading struct {
 type samplerState struct {
 	mu       sync.Mutex
 	readings map[string]serverReading
+	// Readings in a row that got no answer; only sample uses it
+	failures map[string]int
 }
 
 // StartSampler measures every server, the registry and the backups every
-// five minutes for the dashboard, and forgets readings after 30 days.
+// five minutes for the dashboard, and forgets readings after 30 days. It
+// also raises the alert about nodes that don't answer.
 func (h *Handler) StartSampler(ctx context.Context) {
-	h.sampler = &samplerState{readings: map[string]serverReading{}}
+	h.InitSampler()
 	go func() {
 		t := time.NewTicker(sampleEvery)
 		defer t.Stop()
 		for {
-			h.sample(ctx)
+			h.Sample(ctx)
 			select {
 			case <-ctx.Done():
 				return
@@ -52,17 +55,24 @@ func (h *Handler) StartSampler(ctx context.Context) {
 	}()
 }
 
-func (h *Handler) sample(ctx context.Context) {
+// InitSampler readies the sampler without starting it.
+func (h *Handler) InitSampler() {
+	h.sampler = &samplerState{readings: map[string]serverReading{}}
+}
+
+// Sample takes one round of measurements.
+func (h *Handler) Sample(ctx context.Context) {
 	now := time.Now().UTC()
 	samples := []database.Sample{}
 	add := func(subject, metric string, v float64) {
 		samples = append(samples, database.Sample{At: now, Subject: subject, Metric: metric, Value: v})
 	}
 
-	servers, err := h.db.GetServers()
-	if err != nil {
-		logger.Error(err, "Sampler: listing nodes")
+	servers, listErr := h.db.GetServers()
+	if listErr != nil {
+		logger.Error(listErr, "Sampler: listing nodes")
 	}
+	errs := map[string]error{}
 	var wg sync.WaitGroup
 	var mu sync.Mutex
 	for i := range servers {
@@ -80,18 +90,24 @@ func (h *Handler) sample(ctx context.Context) {
 			h.sampler.mu.Lock()
 			h.sampler.readings[server.Name] = reading
 			h.sampler.mu.Unlock()
+			mu.Lock()
+			defer mu.Unlock()
+			errs[server.Name] = err
 			if u == nil {
 				return
 			}
-			mu.Lock()
 			add(server.Name, database.MetricCPU, u.CPUPercent)
 			add(server.Name, database.MetricMemory, u.MemPercent())
 			add(server.Name, database.MetricDisk, u.DiskPercent())
 			add(server.Name, database.MetricDiskUsed, float64(u.DiskUsed))
-			mu.Unlock()
 		}()
 	}
 	wg.Wait()
+	if listErr == nil && ctx.Err() == nil {
+		if err := h.watchNodes(servers, errs); err != nil {
+			logger.Error(err, "Alerts: nodes")
+		}
+	}
 
 	if h.registry != nil {
 		if u, err := h.registry.Store().Usage(); err == nil {

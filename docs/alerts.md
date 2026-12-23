@@ -32,6 +32,35 @@ docktrine alerts channels deliveries ops
   which admins have. A channel can be told about every app, so it isn't
   something to give for one.
 
+### Security and upkeep
+
+Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
+[network](network.md) and replicas raise, a channel can choose these:
+
+| Kind | When | Severity |
+| --- | --- | --- |
+| `new-admin` | Someone became an admin, or can manage everyone's access: by a grant, a team or a changed role | warning |
+| `new-grant` | A user or team was given any other role, someone joined a team that has one, or a role in use allows more | info |
+| `new-key` | An API key was made. A warning if it can do everything or manage everyone's access | info or warning |
+| `sign-in-failures` | 5 wrong passwords from one address in 15 minutes, or 20 for one user from several. Resolves after 15 quiet minutes | warning |
+| `backup-failed` | An environment's latest backup failed. Resolves when one succeeds | warning |
+| `node-unreachable` | A node's Docker didn't answer twice in a row, 5 minutes apart. Not for nodes marked [intermittent](network.md) | critical |
+| `audit-chain` | The [audit log](access.md#integrity) was changed outside Docktrine. Checked every hour | critical |
+
+- The first three are **events**: they happened once, so they're sent and
+  listed (`docktrine alerts --resolved`), but never open.
+- For a channel that only hears what's urgent, choose `critical`. One for
+  security could take `new-admin`, `new-key`, `sign-in-failures` and
+  `audit-chain`.
+- A backup that keeps failing, or a node that stays away, is one alert: you
+  hear of it once, and again when it's over.
+- A username nobody has is counted, not repeated: people type their password
+  there by mistake.
+- A node on the private network that goes down can raise both
+  `node-unreachable` and `network-member`.
+- Only admins see these in Docktrine, except `backup-failed` (whoever sees the
+  environment) and `node-unreachable` (`servers.view` on the node).
+
 A new channel isn't told about alerts that are already open. Send it a test
 message instead: it goes at once, and says why if it didn't arrive.
 

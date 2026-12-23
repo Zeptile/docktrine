@@ -210,7 +210,7 @@ func TestDeviceAccess(t *testing.T) {
 	check("team removed", map[string][2]bool{"laptop": {true, false}})
 
 	// Carol's role gets apps.connect
-	if _, err := db.UpdateRole(role.ID, role.Name, "", []perm.Permission{perm.AppsView, perm.AppsDeploy, perm.AppsConnect}); err != nil {
+	if _, err := db.UpdateRole(role.ID, role.Name, "", []perm.Permission{perm.AppsView, perm.AppsDeploy, perm.AppsConnect}, "test"); err != nil {
 		t.Fatal(err)
 	}
 	check("role changed", map[string][2]bool{"laptop": {true, false}, "tablet": {true, true}})

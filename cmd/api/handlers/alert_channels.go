@@ -46,6 +46,13 @@ var alertKinds = []AlertKind{
 	{hub.AlertHub, "The gateway's WireGuard agent isn't working"},
 	{hub.AlertDNS, "The private network's DNS doesn't answer devices"},
 	{hub.AlertDevice, "A device's key expires soon, or has"},
+	{database.AlertNodeUnreachable, "A node's Docker doesn't answer"},
+	{database.AlertBackupFailed, "An environment's latest backup failed"},
+	{database.AlertNewAdmin, "Someone became an admin, or can manage everyone's access"},
+	{database.AlertNewGrant, "A user, a team or a role was given more access"},
+	{database.AlertNewKey, "An API key was made"},
+	{database.AlertSignIn, "Repeated failed sign-ins from one address, or for one user"},
+	{database.AlertAuditChain, "The audit log was changed outside Docktrine"},
 	{database.AlertHeartbeat, "The heartbeat doesn't reach its monitor"},
 	{database.AlertChannelFailing, "Another channel can't be reached"},
 }

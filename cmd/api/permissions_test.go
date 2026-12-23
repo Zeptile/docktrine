@@ -411,7 +411,9 @@ type server struct {
 	app  *fiber.App
 	db   *database.DB
 	keys map[string]string
-	npm  []map[string]any
+	// What the API's background work is called on
+	handler *handlers.Handler
+	npm     []map[string]any
 	// The route that answered the last request to /api
 	last string
 }
@@ -520,6 +522,7 @@ func newServer(t *testing.T) *server {
 	h.SetAlerts(alerts.New(db, box.Decrypt, alerts.Senders(""), alerts.Options{}))
 	h.SetHeartbeatPinger(alerts.NewHeartbeat(db, box.Encrypt, box.Decrypt))
 
+	s.handler = h
 	s.app = fiber.New()
 	s.app.Use("/api", func(c *fiber.Ctx) error {
 		err := c.Next()

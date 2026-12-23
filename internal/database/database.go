@@ -86,7 +86,12 @@ func NewDatabaseConnection() (*DB, error) {
 	}
 
 	if keyCount == 0 {
-		apiKey, err := database.CreateAPIKey("Default API key", nil)
+		// Not news on a new install; it is when every key was revoked
+		var used bool
+		if err := database.QueryRow("SELECT EXISTS (SELECT 1 FROM audit_events)").Scan(&used); err != nil {
+			return nil, err
+		}
+		apiKey, err := database.createAPIKey("Default API key", nil, used)
 		if err != nil {
 			return nil, err
 		}

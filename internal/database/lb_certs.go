@@ -193,6 +193,14 @@ func (db *DB) RecordEvent(kind, subject, severity, message string) error {
 		return err
 	}
 	defer tx.Rollback()
+	if err := recordEvent(tx, kind, subject, severity, message); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// recordEvent is RecordEvent in the transaction of what happened.
+func recordEvent(tx *sql.Tx, kind, subject, severity, message string) error {
 	res, err := tx.Exec(`INSERT INTO alerts (kind, subject, severity, message, resolved_at, event)
 		VALUES (?, ?, ?, ?, CURRENT_TIMESTAMP, 1)`, kind, subject, severity, message)
 	if err != nil {
@@ -202,10 +210,7 @@ func (db *DB) RecordEvent(kind, subject, severity, message string) error {
 	if err != nil {
 		return err
 	}
-	if err := queueAlert(tx, AlertHappened, Alert{ID: id, Kind: kind, Subject: subject, Severity: severity, Message: message}); err != nil {
-		return err
-	}
-	return tx.Commit()
+	return queueAlert(tx, AlertHappened, Alert{ID: id, Kind: kind, Subject: subject, Severity: severity, Message: message})
 }
 
 // ListAlerts returns the open alerts, most severe and then newest first,

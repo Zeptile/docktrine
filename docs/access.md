@@ -227,7 +227,8 @@ People without `audit.view` see their own events on their Account page.
 
 Each entry includes a hash of the one before it, so editing or deleting one
 breaks the chain. **Verify integrity** (or `GET /api/audit/verify`) names the
-first entry that doesn't match.
+first entry that doesn't match. Docktrine also checks every hour, and opens an
+`audit-chain` [alert](alerts.md#security-and-upkeep) when one doesn't.
 
 ### Retention
 
