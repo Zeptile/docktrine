@@ -171,7 +171,7 @@ Change one only with the reason in the notes.
     - `create-key <name> --owner <user>` is in `cmd/api/create_key.go`, audited as "command line". It needs an owner as soon as any user exists, invited ones too.
     - With users and no keys left, a restart no longer makes a new "Default API key"; `invite` on the server is the way back in.
     - Left as it was, so upgrades break nothing: an ownerless key calling `POST /keys` still makes an ownerless key, which gets the alert. Step 11: these have nobody to approve in the browser, so they can only count as unattended.
-    - Not fixed: the dashboard's "Review API keys" links to `#/access/keys`, a tab that doesn't exist; it should be `#/account`.
+    - Fixed after step 14: the dashboard's "Review API keys" linked to `#/access/keys`, a tab that doesn't exist.
     - An upgrade is quick to test: build v0.4.7 with `git archive`, start both binaries on the same `CONFIG_PATH`.
 - [x] **8. Authenticator codes.** Enrol with a QR code, a second step at sign-in, single-use recovery codes, and a reset from the server's command line. The sign-in limiter covers codes. Tested: a password alone gets no session, a code can't be reused, and the reset works. [Design](security.md#second-factor) <!-- step: parallel -->
   - **Notes (step 8):**
@@ -183,7 +183,7 @@ Change one only with the reason in the notes.
     - New alert kind `second-factor-removed` (event): turned off by its owner, or `reset-2fa`. Events of one kind within 5 minutes are grouped, so a test that sets off two sees the second late.
     - CLI and MCP only show the state (`whoami`): a leaked key mustn't change how its owner signs in. In the design doc.
     - Tests: the limiter is global to the process, so each test in `second_factor_test.go` has its own username and addresses; `phone.code()` clears `last_step` instead of waiting 30 seconds.
-    - Found, not fixed: the dashboard's failed sign-ins look for `auth.login` with outcome `failed`, but the API records `auth.login_failed` with `denied`, so they always read 0 (`accessDay` in `handlers/dashboard.go`; its test uses the made-up form). The sign-in alert is right.
+    - Fixed after step 14: the dashboard's failed sign-ins looked for `auth.login` with outcome `failed`, but the API records `auth.login_failed` with `denied`, so they always read 0 (`accessDay` in `handlers/dashboard.go`; its test uses the made-up form). The sign-in alert is right.
     - `TestTunnelAndForwards` (`internal/wgnet/connect`) can fail when the machine is busy ("a handshake before any packet"); it's timing, not this step.
 - [x] **9. Passkeys, and requiring a second factor.** Passkeys to sign in, several per person, named and removable; and a setting that requires a second factor for everyone, with enrolment at next sign-in. Tested in Playwright with a virtual authenticator.
   - **Notes (step 9):**

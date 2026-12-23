@@ -994,7 +994,7 @@
       </div>
       <p class="border-t mt-2 py-2.5 text-[13px] flex items-center gap-2.5">
         <KeyRound class="w-3.5 h-3.5 text-muted-foreground shrink-0" />
-        <a href="#/access/keys" class="text-link hover:underline underline-offset-2">Review API keys</a>
+        <a href="#/account" class="text-link hover:underline underline-offset-2">Review API keys</a>
       </p>
     </div>
   </section>

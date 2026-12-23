@@ -448,7 +448,8 @@ func accessDay(events []database.AuditEvent, now time.Time) DashboardAccess {
 			continue
 		}
 		switch {
-		case e.Action == "auth.login" && e.Outcome == database.AuditFailed:
+		// What database.FailedSignIns counts for the alert
+		case e.Action == "auth.login_failed", e.Action == "auth.login_blocked", e.Action == "auth.confirm_failed":
 			a.BadSignIns++
 			a.Hours[i].BadSignIns++
 			s := sources[e.IP]
