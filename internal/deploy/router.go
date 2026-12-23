@@ -332,6 +332,7 @@ func (l *lbRouter) Routes(ctx context.Context, r routing) (RouteChange, error) {
 	if len(routes) > 0 {
 		added = lb.AddedHostnames(existing, &routes[0])
 		l.d.logFirewallChange(ctx, r.log, existing, &routes[0])
+		l.d.logRateLimitChange(ctx, r.log, existing, &routes[0])
 	}
 	routes = append(routes, r.l4...)
 	nodes := changedNodePorts(existing, routes)

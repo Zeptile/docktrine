@@ -30,6 +30,9 @@ const (
 // RateLimit is the most requests one visitor (an IPv4 address, or an IPv6
 // /64) can make to a path in some time. More get 429 with Retry-After.
 type RateLimit struct {
+	// sign-in fills in what's left out: POST /login, 10 a minute, block.
+	// Not stored: a saved limit has the values
+	Preset string `json:"preset,omitempty" enums:"sign-in"`
 	// A prefix, as in Match: "/api" is /api and /api/..., not /apix.
 	// Empty is every path
 	Path string `json:"path,omitempty"`
@@ -42,6 +45,78 @@ type RateLimit struct {
 	Mode string `json:"mode" enums:"off,detect,block"`
 }
 
+// PresetSignIn limits a sign-in page: enough for people who mistype their
+// password, too few to guess one.
+const PresetSignIn = "sign-in"
+
+// expand fills in what a limit with a preset leaves out.
+func (l *RateLimit) expand() error {
+	switch l.Preset {
+	case "":
+		return nil
+	case PresetSignIn:
+	default:
+		return fmt.Errorf("rate limit: preset must be %s, not %q", PresetSignIn, l.Preset)
+	}
+	if l.Path == "" {
+		l.Path = "/login"
+	}
+	// Only sending the form: opening the page guesses nothing
+	if len(l.Methods) == 0 {
+		l.Methods = []string{"POST"}
+	}
+	if l.Requests == 0 {
+		l.Requests = 10
+	}
+	if l.Per == 0 {
+		l.Per = Duration(time.Minute)
+	}
+	if l.Mode == "" {
+		l.Mode = FirewallBlock
+	}
+	l.Preset = ""
+	return nil
+}
+
+// String is the limit in words: "POST /login: 10 in 1m, block".
+func (l RateLimit) String() string {
+	path, methods := l.Path, ""
+	if path == "" {
+		path = "every path"
+	}
+	if len(l.Methods) > 0 {
+		methods = strings.Join(l.Methods, ",") + " "
+	}
+	per := time.Duration(l.Per).String()
+	if strings.HasSuffix(per, "m0s") {
+		per = strings.TrimSuffix(per, "0s")
+	}
+	if strings.HasSuffix(per, "h0m") {
+		per = strings.TrimSuffix(per, "0m")
+	}
+	return fmt.Sprintf("%s%s: %d in %s, %s", methods, path, l.Requests, per, l.Mode)
+}
+
+// DescribeRateLimits is a route's limits in words, "none" without any.
+func DescribeRateLimits(limits []RateLimit) string {
+	if len(limits) == 0 {
+		return "none"
+	}
+	var out []string
+	for _, l := range limits {
+		out = append(out, l.String())
+	}
+	return strings.Join(out, "; ")
+}
+
+// ValidateRateLimits checks limits as a route's, and returns them
+// normalised, presets filled in.
+func ValidateRateLimits(limits []RateLimit) ([]RateLimit, error) {
+	o := Options{RateLimits: slices.Clone(limits)}
+	err := validateRateLimits(&o)
+	return o.RateLimits, err
+}
+
 // validateRateLimits checks a route's rate limits and normalises them.
 func validateRateLimits(o *Options) error {
 	if len(o.RateLimits) > maxRateLimits {
@@ -49,6 +124,9 @@ func validateRateLimits(o *Options) error {
 	}
 	var out []RateLimit
 	for _, l := range o.RateLimits {
+		if err := l.expand(); err != nil {
+			return err
+		}
 		switch l.Mode {
 		case FirewallOff, FirewallDetect, FirewallBlock:
 		default:

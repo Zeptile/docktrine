@@ -217,7 +217,16 @@ Change one only with the reason in the notes.
 
 ## Rate limits
 
-- [ ] **12. Limits everywhere.** Set them from the route form, the Firewall page, the API, CLI, MCP and `docktrine.yaml`, with a preset for sign-in pages. Tested end to end: a login path is limited while the rest of the app isn't, and visitors behind a trusted proxy are counted apart.
+- [x] **12. Limits everywhere.** Set them from the route form, the Firewall page, the API, CLI, MCP and `docktrine.yaml`, with a preset for sign-in pages. Tested end to end: a login path is limited while the rest of the app isn't, and visitors behind a trusted proxy are counted apart.
+  - **Notes (step 12):**
+    - `PUT /routes/{id}/rate-limits` (`SetRouteRateLimits`, sharing `changeRoute` with the firewall) changes only the limits, on Docktrine's own routes too, which keep them at startup (`ReplaceLBSystemRoutes`). MCP: `set_route_rate_limits`. CLI: `waf limits`, `waf limit`, `waf proxies`. UI: `RateLimitFields.svelte` is in both the route form and `LimitsForm`.
+    - Apps' routes take `http.rate_limits` through `httpOptions`, so deploys, rollbacks and hostname moves all have them. The deploy's log says what changed.
+    - Decided: the preset is `preset: "sign-in"` in the limit itself, expanded in `validateRateLimits`, so every way in has it and it's never stored. Only the UI copies its values, to show them before saving (`signInRow`, tested).
+    - Decided: a body without `rate_limits` is refused; only `[]` removes them. `set_route` and `PUT /routes/{id}` still replace all `options`, limits included.
+    - Trusted proxies have no MCP tool: MCP has none for the load balancer's settings.
+    - Step 13: bans fit in the same places (the panels on the Firewall page, `waf`, and `RouteFirewall.svelte`). 10 a minute is still 14,400 guesses a day: slow guessing is for bans.
+    - Tests: a real gateway needs no host ports: run the API in a container beside it with `DOCKTRINE_LB_NETWORK` and the `docktrine-lb-admin` volume, Pebble for certificates, and `ingress_host` set to that network's gateway address.
+    - Step 14: the docs' screenshots of the Firewall page predate the limits column and the trusted proxies.
 - [ ] **13. Temporary bans.** Addresses that keep hitting limits or firewall blocks are refused for a while, longer each time, with an allowlist. Off until turned on. List, add and lift bans in the API, CLI, MCP and UI; they survive a gateway restart. [Design](security.md#bans)
 
 ## Wrap-up

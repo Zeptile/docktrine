@@ -135,8 +135,8 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 			warnings = append(warnings, "without health checks, the backups only take over once requests to the main backends have failed: set health to notice sooner")
 		}
 	}
-	if len(r.Options.RateLimits) > 0 && d.lb != nil && d.lb.NoRateLimits(ctx) {
-		warnings = append(warnings, RateLimitsUnused)
+	if w := d.rateLimitsUnused(ctx, r); w != "" {
+		warnings = append(warnings, w)
 	}
 	warnings = append(warnings, d.firewallPlan(ctx, p, r, settings)...)
 	p.Warning = strings.Join(warnings, "; ")
@@ -164,6 +164,15 @@ const FirewallUnused = "the load balancer's image has no firewall, so the route 
 // RateLimitsUnused is what a route with rate limits says while the
 // gateway's image is too old for them.
 const RateLimitsUnused = "the load balancer's image has no rate limits, so the route runs without them until it's updated to this version's"
+
+// rateLimitsUnused is RateLimitsUnused when the route has limits that
+// won't run, else empty.
+func (d *Deployer) rateLimitsUnused(ctx context.Context, r *lb.Route) string {
+	if len(r.Options.RateLimits) > 0 && d.lb != nil && d.lb.NoRateLimits(ctx) {
+		return RateLimitsUnused
+	}
+	return ""
+}
 
 // firewallPlan puts what the route's firewall will be into the plan, and
 // says when it won't run.
@@ -224,6 +233,20 @@ func (d *Deployer) blockPreview(route int64, now time.Time) (*BlockPreview, erro
 // Docktrine's own routes too, whose firewall starts off. Routes from
 // deploys take theirs from docktrine.yaml's http.firewall.
 func (d *Deployer) SetRouteFirewall(ctx context.Context, id int64, f *lb.Firewall, dryRun bool) (*RoutePlan, error) {
+	return d.changeRoute(ctx, id, "firewall in docktrine.yaml's http.firewall", dryRun, func(r *lb.Route) { r.Firewall = f })
+}
+
+// SetRouteRateLimits changes only a route's rate limits (none removes
+// them) and loads the change. Like SetRouteFirewall, it works on
+// Docktrine's own routes; routes from deploys take theirs from
+// docktrine.yaml's http.rate_limits.
+func (d *Deployer) SetRouteRateLimits(ctx context.Context, id int64, limits []lb.RateLimit, dryRun bool) (*RoutePlan, error) {
+	return d.changeRoute(ctx, id, "rate limits in docktrine.yaml's http.rate_limits", dryRun, func(r *lb.Route) { r.Options.RateLimits = limits })
+}
+
+// changeRoute makes one change to a route, Docktrine's own included, and
+// loads it. where is what a route from deploys has to change instead.
+func (d *Deployer) changeRoute(ctx context.Context, id int64, where string, dryRun bool, change func(*lb.Route)) (*RoutePlan, error) {
 	before, err := d.db.GetLBRoute(id)
 	if err != nil {
 		return nil, err
@@ -232,10 +255,10 @@ func (d *Deployer) SetRouteFirewall(ctx context.Context, id int64, f *lb.Firewal
 		return nil, fmt.Errorf("route %d doesn't exist", id)
 	}
 	if before.Source == lb.SourceGenerated {
-		return nil, fmt.Errorf("route %q comes from deploys, which rewrite it: set its firewall in docktrine.yaml's http.firewall and deploy", before.Name)
+		return nil, fmt.Errorf("route %q comes from deploys, which rewrite it: set its %s and deploy", before.Name, where)
 	}
 	r := *before
-	r.Firewall = f
+	change(&r)
 	if err := lb.Validate(&r); err != nil {
 		return nil, err
 	}
@@ -244,7 +267,11 @@ func (d *Deployer) SetRouteFirewall(ctx context.Context, id int64, f *lb.Firewal
 		return nil, err
 	}
 	p := &RoutePlan{Action: "update", Route: &r, Before: before, DryRun: dryRun}
-	p.Warning = strings.Join(d.firewallPlan(ctx, p, &r, settings), "; ")
+	var warnings []string
+	if w := d.rateLimitsUnused(ctx, &r); w != "" {
+		warnings = append(warnings, w)
+	}
+	p.Warning = strings.Join(append(warnings, d.firewallPlan(ctx, p, &r, settings)...), "; ")
 	if sameRoute(*before, r) {
 		p.Action = "none"
 	}

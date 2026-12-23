@@ -20,9 +20,10 @@
     if (!open && dialog.open) dialog.close();
   });
 
-  // The event comes a moment after closing: opened again by then, it's stale
+  // The event comes a moment after closing: opened again by then, it's
+  // stale. Gone with its page, there's nothing to close
   function closed() {
-    if (!dialog.open) onclose();
+    if (dialog && !dialog.open) onclose();
   }
 </script>
 

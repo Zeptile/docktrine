@@ -85,6 +85,7 @@ func newFixture(t *testing.T) *fixture {
 	api.Get("/network/services", record)
 	api.Get("/firewall/events", record)
 	api.Get("/firewall/events/counts", record)
+	api.Put("/routes/:id/rate-limits", middleware.Need(access.RoutesManage), record)
 	api.Put("/routes/:id/firewall", middleware.Need(access.RoutesManage), record)
 
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
@@ -379,6 +380,23 @@ func TestFirewallTools(t *testing.T) {
 	}
 	if text, isErr := f.callTool(t, f.root, "set_route_firewall", map[string]any{"id": 3}); !isErr {
 		t.Errorf("no firewall: %s", text)
+	}
+
+	f.seen.path = ""
+	limits := map[string]any{"id": 3, "rate_limits": []any{map[string]any{"preset": "sign-in"}}, "dry_run": true}
+	if text, isErr := f.callTool(t, f.viewer, "set_route_rate_limits", limits); !isErr || f.seen.path != "" {
+		t.Errorf("viewer limiting: %q, reached %q", text, f.seen.path)
+	}
+	for _, bad := range []map[string]any{{"id": 3}, {"id": 3, "rate_limits": map[string]any{}}} {
+		if text, isErr := f.callTool(t, f.root, "set_route_rate_limits", bad); !isErr || f.seen.path != "" {
+			t.Errorf("%v: %q, reached %q", bad, text, f.seen.path)
+		}
+	}
+	if text, isErr := f.callTool(t, f.root, "set_route_rate_limits", limits); isErr {
+		t.Fatalf("limiting: %s", text)
+	}
+	if f.seen.method != "PUT" || f.seen.path != "/api/routes/3/rate-limits" || f.seen.query != "dry_run=true" || f.seen.body != `{"rate_limits":[{"preset":"sign-in"}]}` {
+		t.Errorf("limiting reached %+v", f.seen)
 	}
 }
 

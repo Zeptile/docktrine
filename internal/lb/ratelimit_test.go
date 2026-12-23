@@ -109,3 +109,27 @@ func TestRenderRateLimits(t *testing.T) {
 		t.Errorf("the visitor's address: %s", got)
 	}
 }
+
+func TestRateLimitPreset(t *testing.T) {
+	got, err := ValidateRateLimits([]RateLimit{{Preset: PresetSignIn},
+		{Preset: PresetSignIn, Path: "/api/auth/", Methods: []string{"put"}, Requests: 5, Per: Duration(time.Hour), Mode: FirewallDetect}})
+	want := []RateLimit{{Path: "/login", Methods: []string{"POST"}, Requests: 10, Per: Duration(time.Minute), Mode: FirewallBlock},
+		{Path: "/api/auth", Methods: []string{"PUT"}, Requests: 5, Per: Duration(time.Hour), Mode: FirewallDetect}}
+	if err != nil || !reflect.DeepEqual(got, want) {
+		t.Fatalf("%+v %v", got, err)
+	}
+	if s := DescribeRateLimits(got); s != "POST /login: 10 in 1m, block; PUT /api/auth: 5 in 1h, detect" {
+		t.Errorf("in words: %s", s)
+	}
+	if s := (RateLimit{Requests: 3, Per: Duration(90 * time.Second), Mode: FirewallOff}).String(); s != "every path: 3 in 1m30s, off" {
+		t.Errorf("in words: %s", s)
+	}
+	for _, l := range []RateLimit{{Preset: "login"}, {Preset: PresetSignIn, Path: "login"}, {Preset: PresetSignIn, Requests: -1}, {}} {
+		if _, err := ValidateRateLimits([]RateLimit{l}); err == nil {
+			t.Errorf("%+v was taken", l)
+		}
+	}
+	if _, err := ValidateRateLimits([]RateLimit{{Preset: PresetSignIn}, want[0]}); err == nil {
+		t.Error("the preset twice was taken")
+	}
+}

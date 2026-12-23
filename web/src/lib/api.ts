@@ -263,6 +263,15 @@ export interface IsolationResult {
 export type BackupPolicy = "setup" | "upgrade" | "never";
 
 // The load balancer (docs/routes.md)
+// The most requests one visitor makes to a path in some time (Go's "1m0s")
+export interface RateLimit {
+  path?: string;
+  methods?: string[];
+  requests: number;
+  per: string;
+  mode: FirewallMode;
+}
+
 export interface LBRoute {
   id: number;
   name: string;
@@ -286,7 +295,7 @@ export interface LBRoute {
     allow_ips?: string[];
     deny_ips?: string[];
     // http: most requests per visitor; per is "1m"
-    rate_limits?: { path?: string; methods?: string[]; requests: number; per: string; mode: "off" | "detect" | "block" }[];
+    rate_limits?: RateLimit[];
     // tcp and udp
     proxy_protocol?: "off" | "v1" | "v2";
     // tcp and udp: only on the WireGuard network, at the gateway's private address
@@ -1312,6 +1321,9 @@ export interface EnvironmentDetail {
     from: "docktrine.yaml" | "default";
     // The gateway's image has no firewall yet
     unused?: boolean;
+    // docktrine.yaml's http.rate_limits, and whether the image has none yet
+    rate_limits?: RateLimit[];
+    rate_limits_unused?: boolean;
   };
   containers?: ContainerStatus[];
   containers_error?: string;
@@ -2080,6 +2092,9 @@ export const api = {
     // null follows the default entirely
     setFirewall: (id: number, f: Firewall | null, dryRun = false): Promise<RoutePlan> =>
       request(`/routes/${id}/firewall${dryRun ? "?dry_run=true" : ""}`, json("PUT", f)),
+    // Replaces the route's limits; [] is none
+    setRateLimits: (id: number, limits: RateLimit[], dryRun = false): Promise<RoutePlan> =>
+      request(`/routes/${id}/rate-limits${dryRun ? "?dry_run=true" : ""}`, json("PUT", { rate_limits: limits })),
     // Turns a rule off on the route, or under a path prefix; or back on
     exclude: (id: number, e: FirewallExclusion, remove = false, dryRun = false): Promise<RoutePlan> =>
       request(`/routes/${id}/firewall/exclusions${dryRun ? "?dry_run=true" : ""}`, json(remove ? "DELETE" : "POST", e)),

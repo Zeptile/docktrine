@@ -5,6 +5,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Zeptile/docktrine/internal/lb"
 )
 
 const sample = `app: invoicer
@@ -279,6 +281,32 @@ func TestSpecRefusesWhatOnlyLooksLikeAPreviewOrAHostname(t *testing.T) {
 	for _, host := range []string{"a`) || Host(`other.example.com", "a b", "", "a.example.com/x", "a..b"} {
 		if spec("prod", false, host) == nil {
 			t.Errorf("hostname %q was accepted", host)
+		}
+	}
+}
+
+func TestHTTPRateLimits(t *testing.T) {
+	parse := func(limits string) (*Manifest, error) {
+		return Parse([]byte("app: shop\nimage: shop\nenvironments:\n  production:\n    node: n1\n    port: 80\n    hostnames: [shop.example.com]\n    http:\n      rate_limits:\n" + limits))
+	}
+	m, err := parse("        - preset: sign-in\n        - { preset: sign-in, path: /admin/login, requests: 3, per: 5m }\n        - { path: /api, methods: [get], requests: 300, per: 1m, mode: detect }\n")
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := m.Environments["production"].HTTP.LBRateLimits()
+	if want := "POST /login: 10 in 1m, block; POST /admin/login: 3 in 5m, block; GET /api: 300 in 1m, detect"; err != nil || lb.DescribeRateLimits(got) != want {
+		t.Fatalf("%s %v", lb.DescribeRateLimits(got), err)
+	}
+	for bad, why := range map[string]string{
+		"{ path: /api, requests: 3, per: 1m }":                "mode",
+		"{ path: /api, requests: 3, per: soon, mode: block }": "http.rate_limits[0].per",
+		"{ path: api, requests: 3, per: 1m, mode: block }":    "must start with /",
+		"{ preset: signin }":                                  "preset",
+		"{ path: /api, request: 3, per: 1m, mode: block }":    "request",
+		"{ path: /api, requests: 3, per: 48h, mode: block }":  "24h",
+	} {
+		if _, err := parse("        - " + bad + "\n"); err == nil || !strings.Contains(err.Error(), why) {
+			t.Errorf("%s: %v", bad, err)
 		}
 	}
 }

@@ -170,6 +170,11 @@ A key can't tap a passkey, so its owner does, in the browser.
 - **A limit** is a path prefix, optional methods, a number of requests, a
   period and a mode (off, detect, block: the firewall's words). Routes have
   a list, `rate_limits` in their options; every matching limit counts.
+- **A preset, `sign-in`,** fills in what a limit leaves out: `POST /login`,
+  10 a minute, block. The server expands it when it's saved, so changing the
+  preset later doesn't change saved limits.
+- **Set where the firewall is:** apps' routes only from `docktrine.yaml`,
+  every other HTTP route (Docktrine's own too) from the UI, API, CLI and MCP.
 - **Ahead of basic auth too,** so it also slows guessing those passwords.
 - **A visitor** is an IPv4 address, or an IPv6 /64.
 - **Trusted proxies:** `X-Forwarded-For` counts only from addresses an admin

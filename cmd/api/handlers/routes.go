@@ -243,6 +243,53 @@ func (h *Handler) SetRouteFirewall(c *fiber.Ctx) error {
 	return c.JSON(redactPlan(plan))
 }
 
+// SetRouteRateLimits godoc
+// @Summary Change a route's rate limits
+// @Description Replaces the route's rate limits, keeping everything else; []
+// @Description removes them. Each is path (a prefix; none is every path),
+// @Description methods, requests, per (1s to 24h) and mode (off, detect or
+// @Description block), counted per visitor. preset: "sign-in" fills in what's
+// @Description left out: POST /login, 10 a minute, block. Works on
+// @Description Docktrine's own routes too; not on routes from deploys
+// @Description (docktrine.yaml's http.rate_limits sets theirs), nor tcp and
+// @Description udp routes. With dry_run, nothing changes: the reply is the
+// @Description plan.
+// @Tags routes
+// @Accept json
+// @Produce json
+// @Param id path int true "Route ID"
+// @Param dry_run query bool false "Only say what would change"
+// @Param limits body RouteRateLimits true "The route's rate limits"
+// @Success 200 {object} deploy.RoutePlan
+// @Router /routes/{id}/rate-limits [put]
+func (h *Handler) SetRouteRateLimits(c *fiber.Ctx) error {
+	id, err := strconv.ParseInt(c.Params("id"), 10, 64)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid route ID"})
+	}
+	var body RouteRateLimits
+	dec := json.NewDecoder(strings.NewReader(string(c.Body())))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&body); err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": "invalid rate limits: " + err.Error()})
+	}
+	// Left out isn't "none": a typo mustn't remove them
+	if body.RateLimits == nil {
+		return c.Status(400).JSON(fiber.Map{"error": "rate_limits is needed; [] removes the route's limits"})
+	}
+	plan, err := h.deployer.SetRouteRateLimits(c.UserContext(), id, body.RateLimits, c.QueryBool("dry_run"))
+	if err != nil {
+		return routeError(c, err)
+	}
+	h.auditRoute(c, plan)
+	return c.JSON(redactPlan(plan))
+}
+
+// RouteRateLimits is the body of PUT /routes/{id}/rate-limits.
+type RouteRateLimits struct {
+	RateLimits []lb.RateLimit `json:"rate_limits"`
+}
+
 // AddFirewallExclusion godoc
 // @Summary Turn a firewall rule off on a route
 // @Description Turns a rule off on the route, everywhere or only under a
