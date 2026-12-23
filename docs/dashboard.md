@@ -24,7 +24,7 @@ that needs a look, worst first:
   <img src="assets/screenshots/dashboard-light.png" alt="The dashboard: what needs attention, traffic through the load balancer, node usage and backups">
 </picture>
 
-When nothing is listed but an [alert](routes.md) is open, the sentence says
+When nothing is listed but an [alert](alerts.md) is open, the sentence says
 so instead of "Everything is running."
 
 Below that it shows:

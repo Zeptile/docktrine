@@ -11,7 +11,7 @@ known CVEs.
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-dark.png">
-  <img src="assets/screenshots/firewall-light.png" alt="The Firewall page: what it blocked in the last day, the default mode, and each route with its mode, settings and events of the last day">
+  <img src="assets/screenshots/firewall-light.png" alt="The Firewall page: what it blocked in the last day, the default mode, the trusted proxies, and each route with its mode, settings, rate limits and events of the last day">
 </picture>
 
 It runs on HTTP [routes](routes.md): apps', custom and imported ones. TCP
@@ -298,7 +298,7 @@ back. The playbook (it's in the Docktrine skill too):
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-events-dark.png">
-  <img src="assets/screenshots/firewall-events-light.png" alt="Events on the Firewall page: requests the Core Rule Set and a virtual patch blocked or would block, each with its rule, request, client and route">
+  <img src="assets/screenshots/firewall-events-light.png" alt="Events on the Firewall page: a ban, visitors over a rate limit, and requests the Core Rule Set and a virtual patch blocked or would block, each with its rule, request, client and route">
 </picture>
 
 Docktrine reads what the firewall matched from the gateway every 10 seconds
@@ -563,6 +563,11 @@ Or the **Bans** tab of the Firewall page. In the API, `GET`, `POST` and
 `list_bans`, `add_ban` and `lift_ban`. Seeing them needs `routes.view`
 everywhere, changing them `routes.manage`.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/firewall-bans-dark.png">
+  <img src="assets/screenshots/firewall-bans-light.png" alt="The Bans tab: when visitors are banned, and who is now, for how much longer and why, each with a Lift button">
+</picture>
+
 **Before turning it on:**
 
 - Behind a CDN or another proxy, [list it](#behind-a-cdn-or-another-proxy)
@@ -625,6 +630,8 @@ routes' allowed and denied addresses, and what the backends get
   any visitor, so networks wider than /8 (IPv6: /16) are refused.
 - Private hostnames still go by the connection's address, whatever the
   header says.
+- If the proxy got banned before you listed it, listing it lets it through at
+  once.
 
 ## When the firewall gets in the way
 

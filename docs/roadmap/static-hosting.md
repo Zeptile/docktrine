@@ -1,4 +1,4 @@
-# Milestone 6: Static hosting and CDN
+# Milestone 7: Static hosting and CDN
 
 **Status:** planned · **Depends on:** [load balancer](load-balancer.md),
 [blob storage](blob-storage.md)
