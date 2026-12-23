@@ -8,6 +8,7 @@ const verbs: Record<string, string> = {
   "auth.code_asked": "was asked for a code",
   "auth.confirm": "confirmed it's them",
   "auth.confirm_asked": "was asked to confirm it's them",
+  "auth.approval_asked": "asked for approval with an API key",
   "auth.confirm_failed": "failed to confirm it's them",
   "auth.enrol_asked": "was asked to set up a second factor",
   "auth.enrol": "failed to set up a second factor to sign in",
@@ -50,6 +51,8 @@ const verbs: Record<string, string> = {
   "key.update": "changed the API key",
   "key.settings": "changed how long new API keys last",
   "key.revoke": "revoked",
+  "approval.approve": "approved a request of",
+  "approval.deny": "denied a request of",
   "env.deploy": "deployed",
   "env.rollback": "rolled back",
   "env.update": "updated",
@@ -154,6 +157,7 @@ export const categoryGroups = [
     items: [
       { id: "auth.", label: "Sign-ins" },
       { id: "account.", label: "Own account" },
+      { id: "approval.", label: "Approvals" },
       { id: "user.", label: "Users" },
       { id: "grant.", label: "Grants" },
       { id: "team.", label: "Teams" },
@@ -265,7 +269,8 @@ export function detailText(e: AuditEvent): string[] {
   if (typeof d.passkey === "string") out.push(e.action.startsWith("auth.") ? `with the passkey ${d.passkey}` : d.passkey);
   if (typeof d.enrolled === "string") out.push(`set up ${d.enrolled === "passkey" ? "a passkey" : d.enrolled}`);
   if (typeof d.second_factor_required === "boolean") out.push(d.second_factor_required ? "everyone needs a second factor" : "a second factor is optional");
-  if (typeof d.for === "string") out.push(`first, for: ${verb(d.for)}`);
+  if (typeof d.for === "string") out.push(`${e.action === "auth.confirm_asked" ? "first, for" : "for"}: ${verb(d.for)}`);
+  if (typeof d.approved_by === "string") out.push(`approved by ${d.approved_by}`);
   if (d.user) out.push(`member: ${d.user}`);
   // A live grant: its consumer, and what it had before and has now
   if (typeof d.consumer === "string") out.push(`consumer: ${d.consumer}`);
@@ -293,6 +298,7 @@ export function detailText(e: AuditEvent): string[] {
   if (e.action.startsWith("key.")) {
     if (typeof d.expires === "string") out.push(`expires: ${d.expires}`);
     if (typeof d.allowed_addresses === "string") out.push(`works from: ${d.allowed_addresses}`);
+    if (typeof d.unattended === "boolean") out.push(d.unattended ? "unattended" : "asks for approval");
     if (typeof d.expiry_days === "string") out.push(`days (0: no end) ${d.expiry_days}`);
   }
   if (e.action === "network.settings" && typeof d.device_expiry_days === "string") out.push(`device expiry (days) ${d.device_expiry_days}`);

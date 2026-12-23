@@ -74,7 +74,8 @@ func TestKeysGetOwners(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	k, err := s.db.CreateAPIKey("keeper", &keeper.ID)
+	unattended := true
+	k, err := s.db.CreateLimitedAPIKey("keeper", &keeper.ID, database.KeyLimits{Unattended: &unattended})
 	if err != nil {
 		t.Fatal(err)
 	}

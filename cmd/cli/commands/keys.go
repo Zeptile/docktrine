@@ -24,6 +24,8 @@ type apiKeyInfo struct {
 	Expired          bool       `json:"expired"`
 	ExpiresSoon      bool       `json:"expires_soon"`
 	AllowedAddresses []string   `json:"allowed_addresses"`
+	// Nil from a server without approvals
+	Unattended *bool `json:"unattended"`
 }
 
 // keyDays reads how long a key lasts: "30", "30d" or "never" (0).
@@ -55,6 +57,17 @@ func (k *apiKeyInfo) addresses() string {
 		return "any"
 	}
 	return strings.Join(k.AllowedAddresses, ", ")
+}
+
+// approval says what a key's sensitive actions take.
+func (k *apiKeyInfo) approval() string {
+	switch {
+	case k.Unattended == nil:
+		return "-"
+	case *k.Unattended:
+		return "unattended"
+	}
+	return "asks"
 }
 
 // limitsText says until when and from where a key works.
@@ -141,7 +154,11 @@ They keep working, but give each to someone (docktrine keys assign).
 A new key lasts 90 days unless you say otherwise or that default was
 changed (docktrine keys expiry), and can be limited to some addresses. An
 expired key, or one used from elsewhere, is refused by the API, MCP and the
-registry.`,
+registry.
+
+Sensitive actions, such as deploys with host access and new keys, wait until
+the key's owner approves them in the browser. An unattended key, for CI,
+doesn't wait: docktrine keys create ci --unattended.`,
 	}
 
 	listKeysCmd := &cobra.Command{
@@ -154,7 +171,7 @@ registry.`,
 				return err
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "ID\tNAME\tOWNER\tKEY\tCREATED\tLAST USED\tEXPIRES\tFROM")
+			fmt.Fprintln(w, "ID\tNAME\tOWNER\tKEY\tCREATED\tLAST USED\tEXPIRES\tAPPROVAL\tFROM")
 			ownerless := 0
 			for _, k := range keys {
 				name := k.Name
@@ -170,8 +187,8 @@ registry.`,
 					owner = "(none: can do everything)"
 					ownerless++
 				}
-				fmt.Fprintf(w, "%d\t%s\t%s\t%s…\t%s\t%s\t%s\t%s\n", k.ID, name, owner, k.Prefix, ago(k.CreatedAt), lastUsed,
-					k.expiry(), k.addresses())
+				fmt.Fprintf(w, "%d\t%s\t%s\t%s…\t%s\t%s\t%s\t%s\t%s\n", k.ID, name, owner, k.Prefix, ago(k.CreatedAt), lastUsed,
+					k.expiry(), k.approval(), k.addresses())
 			}
 			if err := w.Flush(); err != nil {
 				return err
@@ -183,11 +200,12 @@ registry.`,
 
 	var createExpires string
 	var createAllow []string
+	var createUnattended bool
 	createKeyCmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create an API key for a person or system, e.g. alex-laptop or ci",
 		Example: `  docktrine keys create alex-laptop
-  docktrine keys create ci --expires 30 --allow 203.0.113.0/24`,
+  docktrine keys create ci --expires 30 --allow 203.0.113.0/24 --unattended`,
 		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			body := map[string]any{"name": args[0]}
@@ -200,6 +218,9 @@ registry.`,
 			}
 			if len(createAllow) > 0 {
 				body["allowed_addresses"] = createAllow
+			}
+			if createUnattended {
+				body["unattended"] = true
 			}
 			var key struct {
 				apiKeyInfo
@@ -217,6 +238,8 @@ registry.`,
 
 	createKeyCmd.Flags().StringVar(&createExpires, "expires", "", "Days it lasts, or never (default: what docktrine keys expiry says)")
 	createKeyCmd.Flags().StringSliceVar(&createAllow, "allow", nil, "Only work from this IP address or network, e.g. 203.0.113.0/24 (repeatable)")
+
+	createKeyCmd.Flags().BoolVar(&createUnattended, "unattended", false, "Sensitive actions don't wait for your approval: for CI")
 
 	// change patches a key and says what holds now
 	change := func(ref string, body map[string]any) error {
@@ -302,6 +325,35 @@ address is the one the audit log shows for the key's requests.`,
 		},
 	}
 
+	var attended bool
+	unattendedKeyCmd := &cobra.Command{
+		Use:   "unattended <name|id>",
+		Short: "Let an API key do sensitive actions without its owner's approval, for CI",
+		Long: `Sensitive actions made with a key, such as a deploy with host access, wait
+until its owner approves them in the browser. Nobody is there to approve what
+CI does: an unattended key doesn't wait. --off makes it wait again.`,
+		Example: `  docktrine keys unattended ci
+  docktrine keys unattended laptop --off`,
+		Args: cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			k, err := findKey(args[0])
+			if err != nil {
+				return err
+			}
+			var updated apiKeyInfo
+			if err := apiJSON("PATCH", fmt.Sprintf("/keys/%d", k.ID), map[string]bool{"unattended": !attended}, &updated); err != nil {
+				return err
+			}
+			if attended {
+				fmt.Printf("%s: its sensitive actions wait for its owner's approval.\n", updated.Name)
+			} else {
+				fmt.Printf("%s: its sensitive actions don't wait for approval.\n", updated.Name)
+			}
+			return nil
+		},
+	}
+	unattendedKeyCmd.Flags().BoolVar(&attended, "off", false, "Wait for approval again")
+
 	expiryKeyCmd := &cobra.Command{
 		Use:   "expiry [days|never]",
 		Short: "Show or set how long new API keys last by default (keys.manage to set)",
@@ -368,6 +420,6 @@ address is the one the audit log shows for the key's requests.`,
 	}
 	revokeKeyCmd.Flags().BoolP("yes", "y", false, "Don't ask for confirmation")
 
-	keysCmd.AddCommand(listKeysCmd, createKeyCmd, assignKeyCmd, renewKeyCmd, allowKeyCmd, expiryKeyCmd, renameKeyCmd, revokeKeyCmd)
+	keysCmd.AddCommand(listKeysCmd, createKeyCmd, assignKeyCmd, renewKeyCmd, allowKeyCmd, unattendedKeyCmd, expiryKeyCmd, renameKeyCmd, revokeKeyCmd)
 	rootCmd.AddCommand(keysCmd)
 }

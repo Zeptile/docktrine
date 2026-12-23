@@ -27,8 +27,9 @@ type Principal struct {
 	Key       *database.APIKey
 	Access    *access.Set
 	// A browser session whose person didn't prove lately that it's them
-	// (database.ConfirmationLifetime): sensitive actions ask first. Never
-	// set for an API key.
+	// (database.ConfirmationLifetime), or an API key whose owner didn't
+	// approve this request: sensitive actions ask first. Never set for an
+	// unattended key.
 	Unconfirmed bool
 }
 
@@ -100,6 +101,10 @@ func keyAuth(db *database.DB, c *fiber.Ctx, apiKey string) error {
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to check API key"})
 	}
 	c.Locals("principal", p)
+	if err := useApproval(db, c, p); err != nil {
+		logger.Error(err, "Failed to check approvals")
+		return c.Status(500).JSON(fiber.Map{"error": "Failed to check approvals"})
+	}
 	return c.Next()
 }
 
@@ -139,8 +144,12 @@ func Confirmed(c *fiber.Ctx) error {
 
 // AskConfirm answers a request that waits for its person to confirm that
 // it's them, because of reason if there's more to say. Clients tell it from
-// other refusals by confirm, and send the request again after that.
+// other refusals by confirm, and send the request again after that. With an
+// API key it's the key's owner who approves the request (askApproval).
 func AskConfirm(c *fiber.Ctx, reason string) error {
+	if p := GetPrincipal(c); p != nil && p.Key != nil {
+		return askApproval(c, p, reason)
+	}
 	message := "Confirm that it's you first"
 	if reason != "" {
 		message += ": " + reason

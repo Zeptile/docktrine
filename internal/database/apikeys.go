@@ -40,6 +40,9 @@ type APIKey struct {
 	ExpiresAt *time.Time `json:"expires_at"`
 	// Addresses and networks (CIDR) it works from; empty: any
 	AllowedAddresses []string `json:"allowed_addresses"`
+	// Sensitive actions don't wait for the owner's approval: for CI. Always
+	// so for a key without an owner, who'd have to give it
+	Unattended bool `json:"unattended"`
 }
 
 // NewAPIKey is returned on creation only, with the key in clear.
@@ -79,7 +82,7 @@ func displayPrefix(key string) string {
 }
 
 const apiKeySelect = `SELECT k.id, k.name, k.prefix, k.created_at, k.last_used_at, k.user_id,
-	COALESCE(u.username, ''), k.expires_at, k.allowed_addresses FROM api_keys k LEFT JOIN users u ON u.id = k.user_id`
+	COALESCE(u.username, ''), k.expires_at, k.allowed_addresses, k.unattended FROM api_keys k LEFT JOIN users u ON u.id = k.user_id`
 
 func scanAPIKey(row interface{ Scan(...any) error }) (*APIKey, error) {
 	var k APIKey
@@ -87,7 +90,7 @@ func scanAPIKey(row interface{ Scan(...any) error }) (*APIKey, error) {
 	var userID sql.NullInt64
 	var expires sql.NullTime
 	var allowed string
-	if err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.CreatedAt, &lastUsed, &userID, &k.Owner, &expires, &allowed); err != nil {
+	if err := row.Scan(&k.ID, &k.Name, &k.Prefix, &k.CreatedAt, &lastUsed, &userID, &k.Owner, &expires, &allowed, &k.Unattended); err != nil {
 		return nil, err
 	}
 	if err := json.Unmarshal([]byte(allowed), &k.AllowedAddresses); err != nil {
@@ -161,8 +164,9 @@ func (db *DB) CreateLimitedAPIKey(name string, userID *int64, limits KeyLimits) 
 
 // CreateKeyOnServer makes a key from the server's command line, for the
 // user with this username. Without one it's an admin key without an owner,
-// which can only be made while there are no users: ErrKeyOwnerNeeded.
-func (db *DB) CreateKeyOnServer(name, owner string) (*NewAPIKey, error) {
+// which can only be made while there are no users: ErrKeyOwnerNeeded. An
+// unattended key doesn't wait for its owner's approval.
+func (db *DB) CreateKeyOnServer(name, owner string, unattended bool) (*NewAPIKey, error) {
 	if strings.TrimSpace(owner) == "" {
 		if n, err := db.CountUsers(); err != nil {
 			return nil, err
@@ -175,7 +179,7 @@ func (db *DB) CreateKeyOnServer(name, owner string) (*NewAPIKey, error) {
 	if err != nil {
 		return nil, err
 	}
-	return db.createAPIKey(name, &u.ID, KeyLimits{}, announceServerKey)
+	return db.createAPIKey(name, &u.ID, KeyLimits{Unattended: &unattended}, announceServerKey)
 }
 
 // keyOwner is the user to give a key to. A suspended one's keys are refused.
@@ -234,9 +238,10 @@ func (db *DB) createAPIKey(name string, userID *int64, limits KeyLimits, announc
 	if err != nil {
 		return nil, err
 	}
+	unattended := userID == nil || limits.Unattended != nil && *limits.Unattended
 	result, err := tx.Exec(`
-		INSERT INTO api_keys (name, key_hash, prefix, user_id, expires_at, allowed_addresses) VALUES (?, ?, ?, ?, ?, ?)`,
-		name, hashAPIKey(key), displayPrefix(key), userID, expires, string(allowedJSON))
+		INSERT INTO api_keys (name, key_hash, prefix, user_id, expires_at, allowed_addresses, unattended) VALUES (?, ?, ?, ?, ?, ?, ?)`,
+		name, hashAPIKey(key), displayPrefix(key), userID, expires, string(allowedJSON), unattended)
 	if isUniqueViolation(err, "api_keys.name") {
 		return nil, ErrAPIKeyNameTaken
 	}
@@ -400,5 +405,7 @@ const apiKeysTable = `CREATE TABLE IF NOT EXISTS api_keys (
 	-- NULL: it doesn't expire
 	expires_at DATETIME,
 	-- JSON: addresses and networks; empty: any
-	allowed_addresses TEXT NOT NULL DEFAULT '[]'
+	allowed_addresses TEXT NOT NULL DEFAULT '[]',
+	-- Doesn't wait for its owner to approve sensitive actions
+	unattended BOOLEAN NOT NULL DEFAULT 1
 )`

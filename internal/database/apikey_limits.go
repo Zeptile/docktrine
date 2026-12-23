@@ -36,6 +36,9 @@ type KeyLimits struct {
 	// Empty: from anywhere. nil: the same for a new key, no change for an
 	// existing one
 	AllowedAddresses *[]string
+	// Sensitive actions don't wait for the owner's approval. nil: they do for
+	// a new key that has an owner, no change for an existing one
+	Unattended *bool
 }
 
 // Expired reports whether the key stopped working by now.
@@ -176,8 +179,8 @@ type KeyChange struct {
 }
 
 // UpdateAPIKey changes a key and returns it; nil if no key has this ID. A
-// key that works for longer or from more addresses than before is announced
-// like a new one. Getting an owner isn't: the key could do everything, and
+// key that works for longer, from more addresses or without approval is
+// announced like a new one. Getting an owner isn't: the key could do everything, and
 // can do what they can from now on.
 func (db *DB) UpdateAPIKey(id int64, change KeyChange, by string) (*APIKey, error) {
 	name, limits := change.Name, change.KeyLimits
@@ -238,12 +241,21 @@ func (db *DB) UpdateAPIKey(id int64, change KeyChange, by string) (*APIKey, erro
 		}
 		k.AllowedAddresses = allowed
 	}
+	if limits.Unattended != nil {
+		if !*limits.Unattended && k.UserID == nil {
+			return nil, fmt.Errorf("this API key has no owner who could approve what it does: give it one first")
+		}
+		if *limits.Unattended && !k.Unattended {
+			loosened = append(loosened, "no longer waits for approval of sensitive actions")
+		}
+		k.Unattended = *limits.Unattended
+	}
 	allowed, err := json.Marshal(k.AllowedAddresses)
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(`UPDATE api_keys SET name = ?, user_id = ?, expires_at = ?, allowed_addresses = ? WHERE id = ?`,
-		k.Name, k.UserID, k.ExpiresAt, string(allowed), id)
+	_, err = tx.Exec(`UPDATE api_keys SET name = ?, user_id = ?, expires_at = ?, allowed_addresses = ?, unattended = ? WHERE id = ?`,
+		k.Name, k.UserID, k.ExpiresAt, string(allowed), k.Unattended, id)
 	if isUniqueViolation(err, "api_keys.name") {
 		return nil, ErrAPIKeyNameTaken
 	}

@@ -113,7 +113,7 @@ func TestSensitiveActionsAsk(t *testing.T) {
 	b.wait()
 	b.want(403, asks, "POST", "/api/keys/", `{"name":"third"}`)
 
-	// Keys aren't asked, and can't confirm for a session
+	// Unattended keys aren't asked, and can't confirm for a session
 	if code, text := s.do("admin", "POST", "/api/keys/", `{"name":"by-key"}`); code != 201 {
 		t.Errorf("%d %s", code, text)
 	}
@@ -241,7 +241,7 @@ func TestDeploysWithHostAccessAsk(t *testing.T) {
 
 	b.want(200, "", "POST", "/api/me/confirm", body("password", password))
 	b.want(202, "", "POST", "/api/deployments", spec("risky", socket))
-	// So does a key, as before
+	// So does an unattended key, as before
 	if code, text := s.do("admin", "POST", "/api/deployments", spec("keyed", socket)); code != 202 {
 		t.Errorf("%d %s", code, text)
 	}

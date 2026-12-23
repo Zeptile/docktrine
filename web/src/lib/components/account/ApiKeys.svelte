@@ -29,11 +29,12 @@
   let name = $state("");
   let lasts = $state("default");
   let from = $state("");
+  let unattended = $state(false);
   let creating = $state(false);
   let copied = $state(false);
 
   let editing = $state<number | null>(null);
-  let edit = $state({ name: "", lasts: "keep", from: "" });
+  let edit = $state({ name: "", lasts: "keep", from: "", unattended: false });
   let busy = $state<number | null>(null);
 
   // Keys without an owner, from before there were users: each can be given
@@ -76,10 +77,12 @@
       const k = await api.keys.create(name.trim(), {
         ...(lasts === "default" ? {} : { expires_in_days: Number(lasts) }),
         allowed_addresses: parseAddresses(from),
+        unattended,
       });
       created = { name: k.name, key: k.key };
       name = from = "";
       lasts = "default";
+      unattended = false;
       await load();
     } catch (e) {
       error = message(e, "Couldn't create the API key");
@@ -112,7 +115,7 @@
   function startEdit(k: ApiKeyInfo) {
     assigning = null;
     editing = k.id;
-    edit = { name: k.name, lasts: "keep", from: k.allowed_addresses.join(", ") };
+    edit = { name: k.name, lasts: "keep", from: k.allowed_addresses.join(", "), unattended: k.unattended };
   }
 
   async function change(k: ApiKeyInfo, body: ApiKeyChange, done: (k: ApiKeyInfo) => string) {
@@ -139,6 +142,7 @@
     if (edit.name.trim() !== k.name) body.name = edit.name.trim();
     if (edit.lasts !== "keep") body.expires_in_days = Number(edit.lasts);
     if (addresses.join() !== k.allowed_addresses.join()) body.allowed_addresses = addresses;
+    if (edit.unattended !== k.unattended) body.unattended = edit.unattended;
     if (!Object.keys(body).length) {
       editing = null;
       return;
@@ -219,6 +223,16 @@
         <input id="key-from" bind:value={from} class="input" placeholder="any address" autocomplete="off" spellcheck="false" />
         <p class="hint">IP addresses or networks, such as 203.0.113.0/24, separated by commas. The key is refused from anywhere else.</p>
       </div>
+      <div class="sm:col-span-2">
+        <label class="flex items-start gap-2 text-sm">
+          <input type="checkbox" bind:checked={unattended} class="w-4 h-4 mt-0.5 accent-[rgb(var(--brass))]" aria-describedby="key-unattended-help" />
+          Unattended, for CI
+        </label>
+        <p id="key-unattended-help" class="hint">
+          Sensitive actions, such as deploys that reach the node and new keys, wait for you to approve them in the browser. An
+          unattended key doesn't wait.
+        </p>
+      </div>
     </div>
     <Button type="submit" class="mt-4" disabled={creating || !name.trim()}><Plus /> Create key</Button>
   </form>
@@ -282,6 +296,12 @@
                 <label for="edit-from" class="label">Works from</label>
                 <input id="edit-from" bind:value={edit.from} class="input" placeholder="any address" autocomplete="off" spellcheck="false" />
               </div>
+              {#if k.owner}
+                <label class="sm:col-span-2 flex items-start gap-2 text-sm">
+                  <input type="checkbox" bind:checked={edit.unattended} class="w-4 h-4 mt-0.5 accent-[rgb(var(--brass))]" />
+                  Unattended: sensitive actions don't wait for {manager ? `${k.owner}'s` : "your"} approval
+                </label>
+              {/if}
               <div class="flex gap-2 sm:col-span-2">
                 <Button size="sm" type="submit" disabled={busy === k.id}>Save</Button>
                 <Button size="sm" variant="ghost" type="button" onclick={() => (editing = null)}>Cancel</Button>
@@ -303,7 +323,8 @@
                   <span
                     class={k.expired ? "text-destructive" : k.expires_soon ? "text-warning" : ""}
                     title={k.expires_at ? new Date(k.expires_at).toLocaleString() : undefined}>{expiryLabel(k)}</span>{#if k.allowed_addresses.length}, only from
-                    <span class="font-mono text-[12px]">{k.allowed_addresses.join(", ")}</span>{/if}
+                    <span class="font-mono text-[12px]">{k.allowed_addresses.join(", ")}</span>{/if}{#if k.unattended && k.owner}, <span
+                      title="Sensitive actions don't wait for approval">unattended</span>{/if}
                 </div>
               </div>
               <div class="flex items-center gap-2 shrink-0 ml-auto">

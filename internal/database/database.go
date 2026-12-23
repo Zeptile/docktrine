@@ -130,6 +130,7 @@ func (db *DB) createTables() error {
 		usersTables,
 		secondFactorTables,
 		apiKeysTable,
+		approvalsTable,
 		`CREATE TABLE IF NOT EXISTS docktrine_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 		accessTables,
 		auditTable,
@@ -258,6 +259,8 @@ func (db *DB) migrate() error {
 		// Sessions from before this confirm before their first sensitive
 		// action
 		{"sessions", "confirmed_at", "DATETIME"},
+		// Keys from before this don't wait for approval
+		{"api_keys", "unattended", "BOOLEAN NOT NULL DEFAULT 1"},
 		// Things that happened once, among the alerts
 		{"alerts", "event", "BOOLEAN NOT NULL DEFAULT 0"},
 	}

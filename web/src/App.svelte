@@ -14,6 +14,7 @@
   import Invite from "./lib/components/Invite.svelte";
   import GoTo from "./lib/components/GoTo.svelte";
   import Shell from "./lib/components/Shell.svelte";
+  import Approve from "./lib/components/Approve.svelte";
   import Docs from "./lib/components/Docs.svelte";
   import Routes from "./lib/components/Routes.svelte";
   import Network from "./lib/components/Network.svelte";
@@ -36,7 +37,7 @@
   // #/routes[/migrate|certificates|history|settings|<id>][?search and filters],
   // #/firewall[?filters], #/apps/<app>/<env>/logs?since=&until=,
   // #/access[/<tab>[/<item>]], #/alerts, #/account, #/devices, #/shell/<node>/<container>,
-  // #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
+  // #/approve/<id>, #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
     | { page: "dashboard" | "apps" | "import" | "containers" | "nodes" | "devices" | "account" | "alerts" }
     | { page: "network"; tab?: string; item?: string }
@@ -48,6 +49,7 @@
     | { page: "environment"; app: string; env: string; tab?: string; query?: string }
     | { page: "configure"; app: string; env: string }
     | { page: "shell"; server: string; container: string }
+    | { page: "approve"; id: string }
     | { page: "invite"; token: string }
     | { page: "docs"; doc: string; anchor?: string };
 
@@ -73,6 +75,7 @@
     access: "Access",
     account: "Account",
     alerts: "Alert channels",
+    approve: "Approve a request",
     invite: "Welcome aboard",
   };
 
@@ -81,7 +84,9 @@
       ? "apps"
       : route.page === "shell"
         ? "containers"
-        : route.page
+        : route.page === "approve"
+          ? "account"
+          : route.page
   );
 
   $effect(() => {
@@ -121,6 +126,7 @@
     if (parts[0] === "apps" && parts.length >= 3) {
       return { page: "environment", app: parts[1], env: parts[2], tab: parts[3], query: query || undefined };
     }
+    if (parts[0] === "approve" && parts[1]) return { page: "approve", id: parts[1] };
     if (parts[0] === "invite" && parts[1]) return { page: "invite", token: parts[1] };
     // #/servers was the old address of the node list
     if (parts[0] === "servers") return { page: "nodes" };
@@ -240,6 +246,8 @@
       <AlertChannels />
     {:else if route.page === "devices"}
       <MyDevices />
+    {:else if route.page === "approve"}
+      {#key route.id}<Approve id={route.id} />{/key}
     {:else if route.page === "account"}
       <Account />
     {:else if route.page === "docs"}

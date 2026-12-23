@@ -38,6 +38,9 @@ func TestKeyLimits(t *testing.T) {
 	mustRun(t, "", "keys", "allow", "ci", "203.0.113.7", "2001:db8::1")
 	mustRun(t, "", "keys", "allow", "ci", "any")
 	mustRun(t, "", "keys", "expiry", "never")
+	mustRun(t, "", "keys", "create", "ci", "--unattended")
+	mustRun(t, "", "keys", "unattended", "ci")
+	mustRun(t, "", "keys", "unattended", "ci", "--off")
 	want := []string{
 		`POST /api/keys {"name":"plain"}`,
 		`POST /api/keys {"allowed_addresses":["203.0.113.0/24"],"expires_in_days":30,"name":"ci"}`,
@@ -46,6 +49,9 @@ func TestKeyLimits(t *testing.T) {
 		`PATCH /api/keys/7 {"allowed_addresses":["203.0.113.7","2001:db8::1"]}`,
 		`PATCH /api/keys/7 {"allowed_addresses":[]}`,
 		`PATCH /api/keys/settings {"expiry_days":0}`,
+		`POST /api/keys {"name":"ci","unattended":true}`,
+		`PATCH /api/keys/7 {"unattended":true}`,
+		`PATCH /api/keys/7 {"unattended":false}`,
 	}
 	if !slices.Equal(sent, want) {
 		t.Errorf("sent:\n%q\nwant:\n%q", sent, want)
