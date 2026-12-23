@@ -69,10 +69,10 @@ func (m *Manager) detectImage(ctx context.Context) {
 	defer cancel()
 	if st, err := sa.State(ctx); err == nil {
 		m.countsTraffic, m.tiers, m.waf, m.patchSets, m.localPatches = true, st.Tiers, st.WAF, st.PatchSets, st.LocalPatches
-		m.stagedPatches, m.rateLimits = st.StagedPatches, st.RateLimits
+		m.stagedPatches, m.rateLimits, m.canBan = st.StagedPatches, st.RateLimits, st.Bans
 	} else if lb.NoState(err) {
 		m.countsTraffic, m.tiers, m.waf, m.patchSets, m.localPatches = false, false, false, false, false
-		m.stagedPatches, m.rateLimits = false, false
+		m.stagedPatches, m.rateLimits, m.canBan = false, false, false
 	}
 }
 
@@ -107,8 +107,14 @@ func (m *Manager) RunTraffic(ctx context.Context) {
 		if _, err := m.pollEvents(ctx, live); err != nil && ctx.Err() == nil {
 			logger.Warn("Load balancer: reading firewall events: " + err.Error())
 		}
+		if err := m.SyncBans(ctx); err != nil && ctx.Err() == nil {
+			logger.Warn("Load balancer: bans: " + err.Error())
+		}
 		if time.Since(saved) >= trafficSave {
 			saved = time.Now()
+			if err := m.db.PruneBans(saved); err != nil {
+				logger.Warn("Load balancer: pruning bans: " + err.Error())
+			}
 			if err := m.saveTraffic(saved); err != nil {
 				logger.Warn("Load balancer: recording traffic: " + err.Error())
 			}
@@ -300,10 +306,10 @@ func (t *tracker) live(now time.Time) lb.LiveState {
 	defer t.mu.Unlock()
 	l := lb.LiveState{State: t.last, Err: t.err, At: t.at, Routes: map[int64]lb.LiveTraffic{}}
 	if t.last != nil {
-		l.NoBackups, l.NoWAF, l.NoRateLimits = !t.last.Tiers, !t.last.WAF, !t.last.RateLimits
+		l.NoBackups, l.NoWAF, l.NoRateLimits, l.NoBans = !t.last.Tiers, !t.last.WAF, !t.last.RateLimits, !t.last.Bans
 	} else {
 		l.NoBackups = errors.Is(t.err, ErrNoTraffic)
-		l.NoWAF, l.NoRateLimits = l.NoBackups, l.NoBackups
+		l.NoWAF, l.NoRateLimits, l.NoBans = l.NoBackups, l.NoBackups, l.NoBackups
 	}
 	if !t.since.IsZero() {
 		l.Window = min(now.Sub(t.since), TrafficWindow)

@@ -314,7 +314,9 @@ path, the rule and its message, what matched (the variable, like
   Rule Set adds up a score; one low-severity match isn't enough).
 
 Rule `0` is a body past the limit, with what happened to it (`pass` or
-`refuse`), and rule `429` a [rate limit](#rate-limits). Nothing else of a request (headers, cookies, the body) is kept.
+`refuse`), rule `429` a
+[rate limit](#rate-limits), and rule `403` a visitor who just got
+[banned](#bans). Nothing else of a request (headers, cookies, the body) is kept.
 
 ```sh
 docktrine waf events                             # the newest 50
@@ -534,6 +536,67 @@ and start again when it restarts. There's room for 131,072 (one per visitor
 and limit, 18 MiB); past that, the ones unused the longest go first. A
 gateway on an older image runs routes without their limits, and saving one
 says so.
+
+## Bans
+
+A visitor who keeps being refused can be banned: refused everywhere on the
+gateway for a while, before anything else looks at the request. It's off
+until you turn it on.
+
+With the defaults, 20 requests refused by rate limits or firewall rules in
+10 minutes ban a visitor (an IPv4 address, or an IPv6 /64) for 10 minutes.
+Each ban is twice as long as the last, up to a day, until a visitor goes a
+week without one.
+
+```sh
+docktrine waf ban-settings --on --allow 203.0.113.9 --dry-run
+docktrine waf ban-settings --hits 50 --window 5m --longest 72h
+docktrine waf bans                               # who's banned, and the settings
+docktrine waf bans 9460ff86a688678f              # by the request ID they were shown
+docktrine waf ban 203.0.113.50 --for 48h --reason "scraper"
+docktrine waf unban 203.0.113.50                 # or --all
+docktrine waf ban-settings --off
+```
+
+Or the **Bans** tab of the Firewall page. In the API, `GET`, `POST` and
+`DELETE /api/firewall/bans`, and `bans` in `PATCH /api/lb/settings`; in MCP,
+`list_bans`, `add_ban` and `lift_ban`. Seeing them needs `routes.view`
+everywhere, changing them `routes.manage`.
+
+**Before turning it on:**
+
+- Behind a CDN or another proxy, [list it](#behind-a-cdn-or-another-proxy)
+  first. Otherwise every visitor has its address, and one bad visitor gets
+  all of them banned.
+- Put your own address, your office's and your monitor's on the allowlist.
+  People behind one office or mobile network share an address and a ban.
+- Quiet the firewall's [false positives](#false-positives): their blocks
+  count.
+
+**What counts:** requests a limit or a rule refused. Not what was only
+logged (`detect`), nor bodies over the inspection limit. Someone who guesses
+passwords slowly enough to stay under a limit is never refused, so never
+banned: give the sign-in page a second, longer limit, such as 100 in 24
+hours.
+
+**Who's never refused:** the allowlist, private addresses, the WireGuard
+network and trusted proxies. The allowlist wins over a ban made by hand too.
+
+**Where it applies:** every HTTP route, apart from private hostnames and
+Docktrine's own (its UI and registry), so a wrong ban doesn't lock you out.
+`--own-hostnames` adds Docktrine's. If you then ban yourself, `docktrine lb
+unban <address>` lifts it from a root shell on the gateway, and `docktrine lb
+safe-mode` runs without bans. TCP and UDP routes have none, and a connection
+that's already open (a WebSocket) isn't cut.
+
+**What a banned visitor sees:** a `403` with `Retry-After` and a request ID,
+the one in the list and in the ban's event.
+
+A lifted ban is forgotten: the next is a first one. Bans are kept in
+Docktrine's database, and the gateway gets them back within seconds of a
+restart; if Docktrine is down at that moment, nobody is banned until it's
+back. At most 20,000 addresses are banned at once. A gateway on an older
+image bans nobody, and the list says so.
 
 ## Behind a CDN or another proxy
 

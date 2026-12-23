@@ -1,6 +1,7 @@
 <script lang="ts">
   // The Firewall page: #/firewall (the default, each HTTP route's mode and
-  // the virtual patches), #/firewall/events[?filters] and #/firewall/images.
+  // the virtual patches), #/firewall/events[?filters],
+  // #/firewall/bans and #/firewall/images.
   // Changes go through FirewallForm, which checks them first. Without
   // routes.view, only the events of one's apps.
   import { onMount } from "svelte";
@@ -11,6 +12,7 @@
   import Loading from "./ui/Loading.svelte";
   import Readout from "./ui/Readout.svelte";
   import { Pencil, FileCode, Gauge } from "lucide-svelte";
+  import Bans from "./firewall/Bans.svelte";
   import EventLog from "./firewall/EventLog.svelte";
   import LimitsForm from "./firewall/LimitsForm.svelte";
   import ProxiesForm from "./firewall/ProxiesForm.svelte";
@@ -44,13 +46,15 @@
   // Old links (#/firewall?route=…) are the events'
   const EVENT_KEYS = ["route", "rule", "client", "action", "window", "by"];
   let active = $derived(
-    tab === "events" || tab === "images" ? tab
+    tab === "events" || tab === "images" || tab === "bans" && view ? tab
     : !tab && [...new URLSearchParams(query).keys()].some((k) => EVENT_KEYS.includes(k)) ? "events"
     : "",
   );
   let tabs = $derived([
     { id: "", label: "Overview" },
     { id: "events", label: "Events" },
+    // The whole gateway's
+    ...(view ? [{ id: "bans", label: "Bans" }] : []),
     { id: "images", label: "Vulnerable images" },
   ]);
 
@@ -150,6 +154,8 @@
         <p class="text-[13px] text-muted-foreground mt-3">Kept {settings.firewall_events.days ?? 14} days, or the last {(settings.firewall_events.events ?? 100_000).toLocaleString()} events, whichever is fewer.</p>
       {/if}
     </section>
+  {:else if active === "bans" && settings}
+    <Bans {settings} {manage} onchange={load} />
   {:else if active === "images"}
     <FindingsOverview />
   {:else}

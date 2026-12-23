@@ -658,7 +658,9 @@ func (h *Handler) suggestFirewall(c *fiber.Ctx, s *lb.Settings) {
 // @Description events, whichever is fewer (14 and 100,000 by default).
 // @Description trusted_proxies are the proxies in front of the gateway, as
 // @Description addresses and CIDRs: only their X-Forwarded-For says who the
-// @Description visitor is. With
+// @Description visitor is. bans are temporary bans of visitors who keep
+// @Description being refused (enabled, hits, window, first, longest, allow,
+// @Description own_hostnames); its fields left out keep their value. With
 // @Description dry_run, nothing is saved: the reply is the settings as they
 // @Description would be.
 // @Tags routes
@@ -698,6 +700,8 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 		FirewallEvents *lb.EventRetention `json:"firewall_events"`
 		// Proxies in front of the gateway, as addresses and CIDRs; [] is none
 		TrustedProxies *[]string `json:"trusted_proxies"`
+		// Merged into the current settings, field by field
+		Bans json.RawMessage `json:"bans" swaggertype:"object"`
 	}
 	if err := c.BodyParser(&body); err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": "invalid settings: " + err.Error()})
@@ -741,6 +745,21 @@ func (h *Handler) UpdateLBSettings(c *fiber.Ctx) error {
 	}
 	if body.TrustedProxies != nil {
 		if s.TrustedProxies, err = lb.ParseTrustedProxies(*body.TrustedProxies); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+	}
+	if len(body.Bans) > 0 && string(body.Bans) != "null" {
+		dec := json.NewDecoder(strings.NewReader(string(body.Bans)))
+		dec.DisallowUnknownFields()
+		// Not into the list "before" shares
+		s.Bans.Allow = slices.Clone(s.Bans.Allow)
+		if err := dec.Decode(&s.Bans); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": "invalid bans: " + err.Error()})
+		}
+		if err := s.Bans.Validate(); err != nil {
+			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+		}
+		if s.Bans.Allow, err = lb.ParseBanAllow(s.Bans.Allow); err != nil {
 			return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 		}
 	}

@@ -689,6 +689,9 @@ func ValidateSettings(s Settings) error {
 	if err := validateTrustedProxies(s.TrustedProxies); err != nil {
 		return err
 	}
+	if err := s.Bans.WithDefaults().Validate(); err != nil {
+		return err
+	}
 	switch s.Router {
 	case RouterNPM, RouterLB:
 	default:

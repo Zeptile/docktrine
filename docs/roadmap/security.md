@@ -205,14 +205,34 @@ A key can't tap a passkey, so its owner does, in the browser.
 
 ## Bans
 
-- Enough limit hits or firewall blocks in a window bans the address: ten
-  minutes at first, doubling up to a day. Hits in log-only mode don't count.
-- The gateway decides and enforces at once; Docktrine stores the ban, lists
-  it, and gives the list back after a restart.
-- The allowlist wins over everything. Private and WireGuard addresses and
+- **Enough refusals in a window ban the visitor** (20 in 10 minutes), counted
+  as rate limits count them: ten minutes at first, doubling up to a day,
+  starting again after a week without. Limit hits and rule blocks count, in
+  the handlers. Log-only ones don't, nor bodies over the inspection limit:
+  large isn't hostile.
+- **Off until turned on,** in the load balancer's settings (`bans`). Off, the
+  config is what it was.
+- **The gateway decides and enforces at once,** with a handler first in each
+  route. Docktrine reads new bans every 10 seconds, stores them, lists them,
+  and gives them all back after a restart. The policy and the bans go over
+  the admin socket, not in the config: a ban loads no config, and a revert
+  brings back no old allowlist.
+- **Without Docktrine, a restarted gateway bans nobody** until it's back.
+  Limits and rules still refuse. A state file of the gateway's own would be
+  a second truth to merge.
+- **Changes by hand are stored first,** then sent, and sent again until the
+  gateway takes them.
+- **The allowlist wins over everything.** Private and WireGuard addresses and
   trusted proxies are never banned.
-- A wrong ban must not lock an admin out: Docktrine's own hostname is left
-  out unless chosen, and bans can be lifted from the server.
+- **A wrong ban must not lock an admin out:** Docktrine's own hostnames are
+  left out unless chosen, bans can be lifted from the server, and safe mode
+  has none.
+- **Whoever stays under a limit is never banned.** Slow guessing takes a
+  second, longer limit on the same path.
+- **No alert of its own:** a ban is an event with rule 403, and
+  `waf-blocks` and `waf-client` count it.
+- **Bounded** at 20,000 bans. Past that nobody new is banned, rather than
+  letting someone go.
 
 ## Scenarios for the rehearsal
 

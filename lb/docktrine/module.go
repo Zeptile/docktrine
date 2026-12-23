@@ -137,6 +137,7 @@ func weight(b Backend) int {
 //	DELETE /docktrine/upstreams/<route>  drops it
 //	GET    /docktrine/state              health and traffic of every route (State)
 //	GET    /docktrine/waf/events         the firewall's latest events (EventPage)
+//	GET    /docktrine/bans               the banned visitors (ban.go); PUT and DELETE change them
 //	GET    /docktrine/private            every private route's devices (private.go)
 //	PUT    /docktrine/private/<route>    sets them (a PrivateList)
 //	DELETE /docktrine/private/<route>    drops them
@@ -171,6 +172,7 @@ func (a *Admin) Routes() []caddy.AdminRoute {
 		{Pattern: "/docktrine/state", Handler: caddy.AdminHandlerFunc(a.state)},
 		{Pattern: "/docktrine/waf/events", Handler: caddy.AdminHandlerFunc(a.wafEvents)},
 		{Pattern: "/docktrine/waf/patch-test", Handler: caddy.AdminHandlerFunc(a.patchTest)},
+		{Pattern: "/docktrine/bans", Handler: caddy.AdminHandlerFunc(a.bans)},
 		{Pattern: "/docktrine/private", Handler: caddy.AdminHandlerFunc(a.privateList)},
 		{Pattern: "/docktrine/private/", Handler: caddy.AdminHandlerFunc(a.privateRoute)},
 	}

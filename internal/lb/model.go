@@ -352,6 +352,9 @@ type Settings struct {
 	// visitor is always the connection's address
 	TrustedProxies []string `json:"trusted_proxies"`
 
+	// Temporary bans of visitors who keep being refused; off by default
+	Bans BanSettings `json:"bans"`
+
 	// Not stored: an ACME directory to use instead of ACMECA's, and a PEM
 	// file of roots to trust for it, as the docktrine-lb container sees it.
 	// For tests against Pebble (DOCKTRINE_LB_ACME_DIRECTORY and
@@ -380,6 +383,9 @@ type Settings struct {
 	// Not stored: the gateway's image has rate limits (docktrine_limit).
 	// Without them, routes render without theirs
 	RateLimits bool `json:"-"`
+	// Not stored: the gateway's image has bans (docktrine_ban). Without
+	// them, nobody is banned
+	CanBan bool `json:"-"`
 	// Not stored: the virtual patch set to push, newer than the image's,
 	// when its image takes one (docktrine_patches); nil keeps the image's.
 	// Rendered only when a route has the firewall on.
@@ -414,6 +420,7 @@ func DefaultSettings() Settings {
 		Firewall:       Firewall{Mode: FirewallDetect},
 		FirewallEvents: EventRetention{}.WithDefaults(),
 		TrustedProxies: []string{},
+		Bans:           BanSettings{}.WithDefaults(),
 	}
 }
 

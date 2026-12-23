@@ -95,7 +95,9 @@ CREATE TABLE IF NOT EXISTS lb_settings (
 	-- JSON: how long the firewall's events are kept; {} is the defaults
 	firewall_events TEXT NOT NULL DEFAULT '{}',
 	-- JSON list of addresses and CIDRs whose X-Forwarded-For counts
-	trusted_proxies TEXT NOT NULL DEFAULT '[]'
+	trusted_proxies TEXT NOT NULL DEFAULT '[]',
+	-- JSON (lb.BanSettings): when visitors are banned; {} is off
+	bans TEXT NOT NULL DEFAULT '{}'
 );
 
 -- An alert opens once per kind and subject, updates while it lasts, and
@@ -295,13 +297,13 @@ func (db *DB) DeleteLBRoute(id int64) error {
 // read here (LBDNSToken); DNSTokenSet says whether there's one.
 func (db *DB) GetLBSettings() (lb.Settings, error) {
 	s := lb.DefaultSettings()
-	var wildcards, firewall, events, proxies string
+	var wildcards, firewall, events, proxies, bans string
 	err := db.QueryRow(`SELECT router, default_certificate_id, acme_email, acme_ca, dns_provider,
 		dns_token IS NOT NULL, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards, app_ports,
-		firewall, firewall_events, trusted_proxies FROM lb_settings WHERE id = 1`).Scan(
+		firewall, firewall_events, trusted_proxies, bans FROM lb_settings WHERE id = 1`).Scan(
 		&s.Router, &s.DefaultCertificateID, &s.ACMEEmail, &s.ACMECA, &s.DNSProvider,
 		&s.DNSTokenSet, &s.UnknownHost, &s.HTTP3, &s.NoSNIDefault, &s.NPMHTTP, &s.NPMHTTPS, &wildcards, &s.AppPorts,
-		&firewall, &events, &proxies)
+		&firewall, &events, &proxies, &bans)
 	if err == sql.ErrNoRows {
 		return lb.DefaultSettings(), nil
 	}
@@ -324,6 +326,11 @@ func (db *DB) GetLBSettings() (lb.Settings, error) {
 	}
 	if err == nil {
 		err = json.Unmarshal([]byte(proxies), &s.TrustedProxies)
+	}
+	if err == nil {
+		s.Bans = lb.BanSettings{}
+		err = json.Unmarshal([]byte(bans), &s.Bans)
+		s.Bans = s.Bans.WithDefaults()
 	}
 	return s, err
 }
@@ -359,10 +366,14 @@ func (db *DB) SaveLBSettings(s lb.Settings) error {
 	if err != nil {
 		return err
 	}
+	bans, err := json.Marshal(s.Bans)
+	if err != nil {
+		return err
+	}
 	_, err = db.Exec(`INSERT INTO lb_settings (id, router, default_certificate_id, acme_email,
 		acme_ca, dns_provider, unknown_host, http3, nosni_default, npm_http, npm_https, dns_wildcards, app_ports,
-		firewall, firewall_events, trusted_proxies)
-		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+		firewall, firewall_events, trusted_proxies, bans)
+		VALUES (1, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(id) DO UPDATE SET
 			router = excluded.router,
 			default_certificate_id = excluded.default_certificate_id,
@@ -378,10 +389,11 @@ func (db *DB) SaveLBSettings(s lb.Settings) error {
 			app_ports = excluded.app_ports,
 			firewall = excluded.firewall,
 			firewall_events = excluded.firewall_events,
-			trusted_proxies = excluded.trusted_proxies`,
+			trusted_proxies = excluded.trusted_proxies,
+			bans = excluded.bans`,
 		s.Router, s.DefaultCertificateID, s.ACMEEmail, s.ACMECA, s.DNSProvider,
 		s.UnknownHost, s.HTTP3, s.NoSNIDefault, s.NPMHTTP, s.NPMHTTPS, string(wildcards), s.AppPorts,
-		string(firewall), string(events), string(proxies))
+		string(firewall), string(events), string(proxies), string(bans))
 	return err
 }
 

@@ -67,8 +67,11 @@ context. It adds:
 - `GET /docktrine/state`: those counters, every backend's health and requests
   in flight, and what caddy-l4 counts. Docktrine only puts the handler in a
   config when the image answers this. `"waf": true` says the image has the
-  firewall, and `"rate_limits": true` that it has `docktrine_limit`.
+  firewall, and `"rate_limits": true` that it has `docktrine_limit`,
+  and `"bans": true` that it has `docktrine_ban`.
 - `http.handlers.docktrine_limit`, rate limits (below).
+- `http.handlers.docktrine_ban`, temporary bans (below), and
+  `/docktrine/bans` on the admin socket.
 - `http.handlers.docktrine_waf`, the firewall (below), and
   `GET /docktrine/waf/events?after=<seq>&limit=<n>` on the admin socket.
 - Its own active health checks (Caddy runs none for dynamic upstreams), and
@@ -157,6 +160,30 @@ and the firewall:
   each visitor and limit, 10 a second in all (after a burst of 100).
 
 What they cost: [bench/README.md](bench/README.md#rate-limits).
+
+## Bans
+
+`docktrine_ban` is first in a route: it refuses banned visitors with a 403,
+and marks the request so that what `docktrine_limit` or `docktrine_waf`
+refuses further down counts against its visitor. Only routes with it refuse
+or count.
+
+```json
+{"handler": "docktrine_ban", "route": "12"}
+```
+
+The policy and the bans aren't in the config. They're in the process, set
+over the admin socket, and gone after a restart until Docktrine gives them
+back:
+
+- `GET /docktrine/bans?after=<seq>`: the bans that changed since, with
+  `started` (another time: the gateway restarted) and the `policy`'s hash.
+- `PUT /docktrine/bans`: `{"policy": {...}, "bans": [...]}`, either or both.
+  A ban that's older than the visitor's own is ignored.
+- `DELETE /docktrine/bans?address=<address>` lifts one.
+
+A new ban is an event with rule 403. A request that passes costs about 60 ns
+and no allocation.
 
 ## Build and test
 

@@ -191,6 +191,7 @@ func (db *DB) createTables() error {
 		alertDeliveryTables,
 		heartbeatTable,
 		wafEventTables,
+		banTables,
 		wafCandidateTables,
 		patchSetsTable,
 		localPatchesTable,
@@ -256,6 +257,8 @@ func (db *DB) migrate() error {
 		{"lb_settings", "firewall_events", `TEXT NOT NULL DEFAULT '{}'`},
 		// Proxies in front of the gateway: none, as before
 		{"lb_settings", "trusted_proxies", "TEXT NOT NULL DEFAULT '[]'"},
+		// Bans: off, as before
+		{"lb_settings", "bans", "TEXT NOT NULL DEFAULT '{}'"},
 		// Sessions from before this confirm before their first sensitive
 		// action
 		{"sessions", "confirmed_at", "DATETIME"},
