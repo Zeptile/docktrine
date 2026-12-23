@@ -152,8 +152,13 @@ func main() {
 		port = "3000"
 	}
 
-	// Sends alerts to the channels. No type of channel exists yet
-	go alerts.New(db, box.Decrypt, nil, alerts.Options{}).Run(context.Background())
+	// Sends alerts to the channels
+	dashboard := handlers.PublicURL()
+	if !handlers.ValidPublicURL(dashboard) {
+		dashboard = ""
+	}
+	deliverer := alerts.New(db, box.Decrypt, alerts.Senders(dashboard), alerts.Options{})
+	go deliverer.Run(context.Background())
 
 	deployCfg := deploy.ConfigFromEnv()
 	// The built-in registry, at Docktrine's own address
@@ -322,6 +327,7 @@ func main() {
 	handler.SetScanner(scanner)
 	handler.SetLoadBalancer(lbGateway)
 	handler.SetNetwork(wgHub)
+	handler.SetAlerts(deliverer)
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
 	go handler.RemoveNodeShells()
 	handler.StartAuditRetention(context.Background())

@@ -15,7 +15,10 @@ and shows them in the dashboard. This adds delivery.
 
 - **Channels** have a type (webhook, email), settings, and a filter by kind
   and severity. Their secrets are encrypted like apps' secrets and never
-  returned. Managing them is for admins.
+  returned. Managing them takes `alerts.manage`, which admins have. A
+  webhook's whole URL is one of its secrets (for Discord, Slack and ntfy it's
+  enough to post with); only its server is shown. The signing key is the
+  exception: shown once, when Docktrine makes it.
 - **The queue is in the database,** written in the same transaction as the
   alert, so a restart neither loses nor forgets a message. Delivery is at
   least once; each message has an ID to drop repeats.
@@ -33,7 +36,11 @@ and shows them in the dashboard. This adds delivery.
 - **Signature:** HMAC-SHA256 over a timestamp and the body, in headers, with
   a verification example in the docs.
 - **Webhook addresses** are resolved and checked at each delivery:
-  link-local ones are refused, and redirects aren't followed.
+  link-local and cloud metadata ones are refused, redirects aren't followed
+  and no proxy is used. A saved token isn't sent to a new server.
+- **A test** is a real delivery that isn't retried. A failed one opens no
+  alert; one that gets through resolves the channel's alert and retries what
+  is waiting.
 - **A failing channel** (3 failures of a message, or one given up on) opens
   an alert in the dashboard and is announced on the other channels, never
   on itself.

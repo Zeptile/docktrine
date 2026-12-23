@@ -8,6 +8,7 @@
   import Access from "./lib/components/Access.svelte";
   import Registry from "./lib/components/Registry.svelte";
   import Dashboard from "./lib/components/Dashboard.svelte";
+  import AlertChannels from "./lib/components/AlertChannels.svelte";
   import Account from "./lib/components/Account.svelte";
   import Login from "./lib/components/Login.svelte";
   import Invite from "./lib/components/Invite.svelte";
@@ -33,10 +34,10 @@
   // #/containers, #/nodes, #/network[/links[/<app>/<env>]|/devices|/nodes/<node>], #/registry[/<repository>],
   // #/routes[/migrate|certificates|history|settings|<id>][?search and filters],
   // #/firewall[?filters], #/apps/<app>/<env>/logs?since=&until=,
-  // #/access[/<tab>[/<item>]], #/account, #/devices, #/shell/<node>/<container>,
+  // #/access[/<tab>[/<item>]], #/alerts, #/account, #/devices, #/shell/<node>/<container>,
   // #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
-    | { page: "dashboard" | "apps" | "import" | "containers" | "nodes" | "devices" | "account" }
+    | { page: "dashboard" | "apps" | "import" | "containers" | "nodes" | "devices" | "account" | "alerts" }
     | { page: "network"; tab?: string; item?: string }
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
@@ -49,7 +50,7 @@
     | { page: "invite"; token: string }
     | { page: "docs"; doc: string; anchor?: string };
 
-  const simplePages = ["dashboard", "apps", "launch", "import", "containers", "nodes", "devices", "account"] as const;
+  const simplePages = ["dashboard", "apps", "launch", "import", "containers", "nodes", "devices", "account", "alerts"] as const;
 
   let route = $state<Route>(parse(location.hash));
   // Unknown until the first /me answers, so the sign-in page doesn't flash
@@ -70,6 +71,7 @@
     firewall: "Firewall",
     access: "Access",
     account: "Account",
+    alerts: "Alert channels",
     invite: "Welcome aboard",
   };
 
@@ -233,6 +235,8 @@
       <Firewall tab={route.tab} query={route.query} />
     {:else if route.page === "access"}
       <Access tab={route.tab} item={route.item} />
+    {:else if route.page === "alerts"}
+      <AlertChannels />
     {:else if route.page === "devices"}
       <MyDevices />
     {:else if route.page === "account"}

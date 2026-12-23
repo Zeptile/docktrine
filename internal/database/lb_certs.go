@@ -130,7 +130,7 @@ func (db *DB) OpenAlert(kind, subject, severity, message string) error {
 			return err
 		}
 	} else {
-		if severityRank(severity) > severityRank(a.Severity) {
+		if AlertRank(severity) > AlertRank(a.Severity) {
 			change = AlertWorsened
 		}
 		if _, err := tx.Exec(`UPDATE alerts SET severity = ?, message = ?, last_seen = CURRENT_TIMESTAMP WHERE id = ?`,

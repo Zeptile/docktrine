@@ -90,9 +90,13 @@ const (
 	DeliveryCancelled = "cancelled"
 )
 
-// severityRank orders severities; an unknown one counts as critical, so
+// AlertTest is the kind of a channel's test message. It's about no alert,
+// and a failed one opens none: whoever asked for it sees the answer.
+const AlertTest = "test"
+
+// AlertRank orders severities; an unknown one counts as critical, so
 // that no filter hides it.
-func severityRank(s string) int {
+func AlertRank(s string) int {
 	switch s {
 	case AlertInfo:
 		return 0
@@ -124,7 +128,7 @@ func (c AlertChannel) wants(kind, subject, severity string) bool {
 		return false
 	}
 	return (len(c.Kinds) == 0 || slices.Contains(c.Kinds, kind)) &&
-		severityRank(severity) >= severityRank(c.MinSeverity)
+		AlertRank(severity) >= AlertRank(c.MinSeverity)
 }
 
 func (c *AlertChannel) encode() (settings, kinds string, err error) {
@@ -148,6 +152,9 @@ func (c *AlertChannel) encode() (settings, kinds string, err error) {
 	return string(s), string(k), err
 }
 
+// ErrAlertChannelExists means another channel has the name.
+var ErrAlertChannelExists = errors.New("there's already a channel with that name")
+
 // CreateAlertChannel saves a new channel and sets its ID. It's told about
 // what happens from now on, not about alerts already open.
 func (db *DB) CreateAlertChannel(c *AlertChannel) error {
@@ -158,6 +165,9 @@ func (db *DB) CreateAlertChannel(c *AlertChannel) error {
 	now := time.Now().UTC()
 	res, err := db.Exec(`INSERT INTO alert_channels (name, type, settings, secrets, kinds, min_severity, enabled, created_at, updated_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`, c.Name, c.Type, settings, c.Secrets, kinds, c.MinSeverity, c.Enabled, now, now)
+	if isUniqueViolation(err, "alert_channels.name") {
+		return ErrAlertChannelExists
+	}
 	if err != nil {
 		return err
 	}
@@ -182,6 +192,9 @@ func (db *DB) UpdateAlertChannel(c *AlertChannel) error {
 	res, err := tx.Exec(`UPDATE alert_channels SET name = ?, type = ?, settings = ?, secrets = COALESCE(?, secrets),
 		kinds = ?, min_severity = ?, enabled = ?, updated_at = ? WHERE id = ?`,
 		c.Name, c.Type, settings, c.Secrets, kinds, c.MinSeverity, c.Enabled, now, c.ID)
+	if isUniqueViolation(err, "alert_channels.name") {
+		return ErrAlertChannelExists
+	}
 	if err != nil {
 		return err
 	}
@@ -214,6 +227,20 @@ func (db *DB) DeleteAlertChannel(id int64) error {
 // ListAlertChannels returns the channels by name, their secrets encrypted.
 func (db *DB) ListAlertChannels() ([]AlertChannel, error) {
 	return listAlertChannels(db)
+}
+
+// GetAlertChannel returns a channel, or sql.ErrNoRows.
+func (db *DB) GetAlertChannel(id int64) (*AlertChannel, error) {
+	list, err := listAlertChannels(db)
+	if err != nil {
+		return nil, err
+	}
+	for _, c := range list {
+		if c.ID == id {
+			return &c, nil
+		}
+	}
+	return nil, sql.ErrNoRows
 }
 
 func listAlertChannels(q querier) ([]AlertChannel, error) {
@@ -421,6 +448,42 @@ func (db *DB) FinishAlertAttempt(id int64, reason string, giveUp bool, now time.
 	return err
 }
 
+// RecordAlertTest records a test message once it was sent, or failed for
+// reason. One that got through shows the channel works, so what it's still
+// owed is tried again at once.
+func (db *DB) RecordAlertTest(channelID int64, messageID, reason string, created, now time.Time) (*AlertDelivery, error) {
+	status, failures := DeliverySent, 0
+	if reason != "" {
+		status, failures = DeliveryFailed, 1
+	}
+	created, now = created.UTC(), now.UTC()
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	res, err := tx.Exec(`INSERT INTO alert_deliveries (message_id, channel_id, kind, status, attempts, failures, last_error, created_at, next_attempt, finished_at)
+		VALUES (?, ?, ?, ?, 1, ?, ?, ?, ?, ?)`, messageID, channelID, AlertTest, status, failures, truncate(reason, 500), created, created, now)
+	if err != nil {
+		return nil, err
+	}
+	id, err := res.LastInsertId()
+	if err != nil {
+		return nil, err
+	}
+	if reason == "" {
+		if _, err := tx.Exec(`UPDATE alert_deliveries SET next_attempt = ? WHERE channel_id = ? AND status = ? AND next_attempt > ?`,
+			now, channelID, DeliveryPending, now); err != nil {
+			return nil, err
+		}
+	}
+	if err := tx.Commit(); err != nil {
+		return nil, err
+	}
+	return &AlertDelivery{ID: id, MessageID: messageID, ChannelID: channelID, Kind: AlertTest, Status: status, Attempts: 1,
+		Failures: failures, LastError: truncate(reason, 500), CreatedAt: created, NextAttempt: created, FinishedAt: &now}, nil
+}
+
 // AlertDeliveryChanges returns what a delivery's message says, in order.
 func (db *DB) AlertDeliveryChanges(id int64) ([]AlertChange, error) {
 	rows, err := db.Query(`SELECT alert_id, change, kind, subject, severity, message, at FROM alert_queue
@@ -442,13 +505,14 @@ func (db *DB) AlertDeliveryChanges(id int64) ([]AlertChange, error) {
 
 // FailingAlertChannels returns, for each enabled channel that keeps
 // failing, a delivery that shows it: a pending one that failed at least
-// threshold times, or the last one that finished, if it was given up on.
+// threshold times, or the last one that finished, if it was given up on. A
+// test counts when it got through.
 func (db *DB) FailingAlertChannels(threshold int) (map[int64]AlertDelivery, error) {
 	list, err := db.alertDeliveries(`channel_id IN (SELECT id FROM alert_channels WHERE enabled)
 		AND (status = ? AND failures >= ? OR status = ? AND id = (
-			SELECT f.id FROM alert_deliveries f WHERE f.channel_id = alert_deliveries.channel_id AND f.status IN (?, ?)
+			SELECT f.id FROM alert_deliveries f WHERE f.channel_id = alert_deliveries.channel_id AND (f.status = ? OR f.status = ? AND f.kind != ?)
 			ORDER BY f.finished_at DESC, f.id DESC LIMIT 1))
-		ORDER BY id`, DeliveryPending, threshold, DeliveryFailed, DeliveryFailed, DeliverySent)
+		ORDER BY id`, DeliveryPending, threshold, DeliveryFailed, DeliverySent, DeliveryFailed, AlertTest)
 	if err != nil {
 		return nil, err
 	}
@@ -468,8 +532,8 @@ func (db *DB) PruneAlertDeliveries(before time.Time) error {
 			WHERE a.resolved_at IS NULL AND q.delivery_id IS NOT NULL)
 		AND id NOT IN (SELECT id FROM (SELECT id, ROW_NUMBER() OVER (
 			PARTITION BY channel_id ORDER BY finished_at DESC, id DESC) AS n
-			FROM alert_deliveries WHERE status IN (?, ?)) WHERE n = 1)`,
-		DeliveryPending, before.UTC(), DeliverySent, DeliveryFailed)
+			FROM alert_deliveries WHERE status = ? OR status = ? AND kind != ?) WHERE n = 1)`,
+		DeliveryPending, before.UTC(), DeliverySent, DeliveryFailed, AlertTest)
 	return err
 }
 

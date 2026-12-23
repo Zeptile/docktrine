@@ -5,6 +5,7 @@ import (
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
+	"github.com/Zeptile/docktrine/internal/alerts"
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
@@ -43,6 +44,8 @@ type Handler struct {
 	lb *gateway.Manager
 	// The WireGuard network's hub on the gateway
 	network *hub.Manager
+	// Delivers alerts to the channels
+	alerts *alerts.Deliverer
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {

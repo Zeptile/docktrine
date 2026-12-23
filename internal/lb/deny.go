@@ -48,6 +48,21 @@ var metadataPrefixes = []netip.Prefix{
 	netip.MustParsePrefix("fd00:ec2::254/128"),
 }
 
+// IsMetadata reports whether a is link-local or a cloud's metadata address,
+// also through NAT64 (64:ff9b::/96).
+func IsMetadata(a netip.Addr) bool {
+	a = a.Unmap().WithZone("")
+	if b := a.As16(); netip.MustParsePrefix("64:ff9b::/96").Contains(a) {
+		a = netip.AddrFrom4([4]byte(b[12:]))
+	}
+	for _, p := range metadataPrefixes {
+		if p.Contains(a) {
+			return true
+		}
+	}
+	return false
+}
+
 // Check returns an error when a route from source may not send traffic to
 // address.
 func (d DenyList) Check(ctx context.Context, address, source string) error {
@@ -77,10 +92,8 @@ func (d DenyList) Check(ctx context.Context, address, source string) error {
 
 	onGateway := d.isGatewayName(host)
 	for _, a := range addrs {
-		for _, p := range metadataPrefixes {
-			if p.Contains(a) {
-				return refuse("link-local and metadata addresses can't be routed to")
-			}
+		if IsMetadata(a) {
+			return refuse("link-local and metadata addresses can't be routed to")
 		}
 		if d.NetworkDocktrine.IsValid() && a == d.NetworkDocktrine {
 			return refuse("it's Docktrine's own address on the WireGuard network")

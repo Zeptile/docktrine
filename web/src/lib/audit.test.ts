@@ -52,4 +52,8 @@ test("says what changed", () => {
   assert.ok(isSensitive(event("link.approve")));
   assert.deepEqual(detailText(event("server.isolation", { before: "off", after: "on" })), ["off → on"]);
   assert.ok(isSensitive(event("server.isolation")));
+  const settings = { format: "slack", host: "https://a.example.com" };
+  assert.deepEqual(detailText(event("alert.channel_update", { settings, enabled: false, secrets_changed: ["url"] })), ["slack to https://a.example.com", "turned off", "new url"]);
+  assert.deepEqual(detailText(event("alert.channel_test", { result: "failed" })), ["failed"]);
+  assert.ok(isSensitive(event("alert.channel_update")));
 });

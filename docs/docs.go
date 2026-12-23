@@ -46,6 +46,187 @@ const docTemplate = `{
                 }
             }
         },
+        "/alerts/channels": {
+            "get": {
+                "description": "Each channel with its settings, its filter, the names of its secrets (never their values; host is where its url points), whether messages get through, and the last one. kinds are the kinds of alert a channel can choose from. Needs alerts.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Where alerts are sent",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertChannelList"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "A webhook: name, type webhook, settings.format (json, discord, slack or ntfy) and secrets.url. The json format is signed with secrets.signing_key; when it's left out one is made and returned in new_secrets, this once. It's told of what happens from now on, not of alerts already open: test it with POST /alerts/channels/{id}/test. Needs alerts.manage.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Add a channel",
+                "parameters": [
+                    {
+                        "description": "The channel",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertChannelBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertChannelSaved"
+                        }
+                    }
+                }
+            }
+        },
+        "/alerts/channels/{id}": {
+            "delete": {
+                "description": "With its deliveries and what it hasn't been sent. Needs alerts.manage.",
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Remove a channel",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Channel ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            },
+            "patch": {
+                "description": "Only the fields given change; its type and format can't. Turning it off drops what it hasn't been sent; any other change retries that at once. A url on another server needs the token again. An empty signing_key makes a new one, returned in new_secrets this once. Needs alerts.manage.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Change a channel",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Channel ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to change",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertChannelBody"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertChannelSaved"
+                        }
+                    }
+                }
+            }
+        },
+        "/alerts/channels/{id}/deliveries": {
+            "get": {
+                "description": "Newest first: what each was about, its status (pending, sent, failed: given up on, cancelled: the channel was turned off), attempts, the last error and when the next attempt is. Kept for 30 days. Needs alerts.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "A channel's recent messages",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Channel ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "How many: 20 if left out, 100 at most",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.AlertDeliveryView"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/alerts/channels/{id}/test": {
+            "post": {
+                "description": "Sends it now, also to a channel that's off, and waits for the answer (15 seconds at most). Returns the delivery: status sent, or failed with last_error. It isn't tried again. One that gets through also retries what the channel is still owed. Needs alerts.manage.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "alerts"
+                ],
+                "summary": "Send a channel a test message",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Channel ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AlertDeliveryView"
+                        }
+                    }
+                }
+            }
+        },
         "/apps": {
             "get": {
                 "description": "Every deployed environment with its latest deployment",
@@ -5595,6 +5776,7 @@ const docTemplate = `{
                 "audit.view",
                 "import.run",
                 "dashboard.view",
+                "alerts.manage",
                 "docktrine.update",
                 "routes.view",
                 "routes.manage",
@@ -5624,6 +5806,7 @@ const docTemplate = `{
                 "AuditView",
                 "ImportRun",
                 "DashboardView",
+                "AlertsManage",
                 "DocktrineUpdate",
                 "RoutesView",
                 "RoutesManage",
@@ -8084,6 +8267,230 @@ const docTemplate = `{
                 },
                 "device": {
                     "$ref": "#/definitions/handlers.NetworkDevice"
+                }
+            }
+        },
+        "handlers.AlertChannelBody": {
+            "type": "object",
+            "properties": {
+                "enabled": {
+                    "type": "boolean"
+                },
+                "kinds": {
+                    "description": "Empty: all of them",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "min_severity": {
+                    "description": "info, warning or critical",
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "secrets": {
+                    "description": "Never returned. A webhook has url, token (ntfy's access token) and\nsigning_key (json; made here when left out). An empty value removes\none, and an empty signing_key makes a new one",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "settings": {
+                    "description": "Add only. A webhook has format: json (the default, signed), discord,\nslack or ntfy",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "type": {
+                    "description": "Add only: webhook",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.AlertChannelList": {
+            "type": "object",
+            "properties": {
+                "channels": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.AlertChannelView"
+                    }
+                },
+                "kinds": {
+                    "description": "The kinds a channel can choose from",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handlers.AlertKind"
+                    }
+                }
+            }
+        },
+        "handlers.AlertChannelSaved": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "failing": {
+                    "description": "Messages don't get through",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kinds": {
+                    "description": "Alert kinds it wants; empty is all",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "last_delivery": {
+                    "$ref": "#/definitions/handlers.AlertDeliveryView"
+                },
+                "min_severity": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "new_secrets": {
+                    "description": "Secrets Docktrine made, shown this once",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "secrets_set": {
+                    "description": "The names of its secrets",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "settings": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.AlertChannelView": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "enabled": {
+                    "type": "boolean"
+                },
+                "failing": {
+                    "description": "Messages don't get through",
+                    "type": "boolean"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kinds": {
+                    "description": "Alert kinds it wants; empty is all",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "last_delivery": {
+                    "$ref": "#/definitions/handlers.AlertDeliveryView"
+                },
+                "min_severity": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "secrets_set": {
+                    "description": "The names of its secrets",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "settings": {
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "type": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.AlertDeliveryView": {
+            "type": "object",
+            "properties": {
+                "attempts": {
+                    "type": "integer"
+                },
+                "channel_id": {
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "failures": {
+                    "type": "integer"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "last_error": {
+                    "type": "string"
+                },
+                "message_id": {
+                    "type": "string"
+                },
+                "next_attempt": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "title": {
+                    "description": "What it was about",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.AlertKind": {
+            "type": "object",
+            "properties": {
+                "description": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string"
                 }
             }
         },
