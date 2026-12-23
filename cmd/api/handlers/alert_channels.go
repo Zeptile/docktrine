@@ -51,6 +51,7 @@ var alertKinds = []AlertKind{
 	{database.AlertNewAdmin, "Someone became an admin, or can manage everyone's access"},
 	{database.AlertNewGrant, "A user, a team or a role was given more access"},
 	{database.AlertNewKey, "An API key was made, renewed or opened to more addresses"},
+	{database.AlertFactorRemoved, "Someone's second factor was turned off or reset"},
 	{database.AlertKeyExpiry, "An API key expires soon, or has"},
 	{database.AlertKeyNoOwner, "An API key has no owner, and can do everything"},
 	{database.AlertSignIn, "Repeated failed sign-ins from one address, or for one user"},

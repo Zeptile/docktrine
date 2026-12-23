@@ -272,6 +272,14 @@ docker compose exec docktrine /app/docktrine-api invite alex
 docker compose exec docktrine /app/docktrine-api create-key rescue --owner alex
 ```
 
+Someone who lost the app and the recovery codes of their
+[second factor](../docs/access.md#second-factor) signs in with only their
+password after:
+
+```sh
+docker compose exec docktrine /app/docktrine-api reset-2fa alex
+```
+
 ## Load balancer
 
 Docktrine runs its own load balancer, the `docktrine-lb` container (Caddy),

@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant or new-key,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -1373,6 +1373,63 @@ const docTemplate = `{
                 }
             }
         },
+        "/auth/code": {
+            "post": {
+                "description": "The second step, after /auth/login or an invite answered 202: a code from the person's authenticator app, or one of their recovery codes. Each works once.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Finish signing in with a code",
+                "parameters": [
+                    {
+                        "description": "Code",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.codeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/database.User"
+                        }
+                    },
+                    "401": {
+                        "description": "Unauthorized",
+                        "schema": {}
+                    },
+                    "410": {
+                        "description": "The sign-in expired: start with the password again",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            },
+            "delete": {
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Cancel a sign-in that waits for a code",
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
         "/auth/invite/{token}": {
             "get": {
                 "description": "Who an invite link is for. No authentication needed.",
@@ -1406,7 +1463,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Sets the password and signs in",
+                "description": "Sets the password and signs in, or answers 202 when the person has a second factor: /auth/code finishes",
                 "consumes": [
                     "application/json"
                 ],
@@ -1432,13 +1489,19 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/database.User"
                         }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.secondStep"
+                        }
                     }
                 }
             }
         },
         "/auth/login": {
             "post": {
-                "description": "Starts a browser session (cookie). Scripts should use API keys instead.",
+                "description": "Starts a browser session (cookie), or answers 202 when the person has a second factor: /auth/code finishes. Scripts should use API keys instead.",
                 "consumes": [
                     "application/json"
                 ],
@@ -1465,6 +1528,12 @@ const docTemplate = `{
                         "description": "OK",
                         "schema": {
                             "$ref": "#/definitions/database.User"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.secondStep"
                         }
                     },
                     "401": {
@@ -3595,7 +3664,7 @@ const docTemplate = `{
         },
         "/me": {
             "get": {
-                "description": "The user (if any) and role behind this request",
+                "description": "The user (if any) and role behind this request, and whether they have a second factor",
                 "produces": [
                     "application/json"
                 ],
@@ -3644,6 +3713,168 @@ const docTemplate = `{
                 "responses": {
                     "204": {
                         "description": "No Content"
+                    }
+                }
+            }
+        },
+        "/me/recovery-codes": {
+            "post": {
+                "description": "Ten new ones, shown once; the old ones stop working. Needs a browser session, the password and a code. Signs out the person's other sessions.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Make new recovery codes",
+                "parameters": [
+                    {
+                        "description": "Password and code",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.factorRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.recoveryCodes"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/totp": {
+            "post": {
+                "description": "Returns a new secret for an authenticator app. It counts once /me/totp/confirm gets a code from it; until then nothing changes. Needs a browser session, the password, and a code when codes are already on (to move to another app).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Set up authenticator codes",
+                "parameters": [
+                    {
+                        "description": "Password and code",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.factorRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.totpSetup"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/totp/confirm": {
+            "post": {
+                "description": "Takes a code from the app that was just set up, and returns new recovery codes, shown once. Signs out the person's other sessions.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Turn on authenticator codes",
+                "parameters": [
+                    {
+                        "description": "Code",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.codeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.recoveryCodes"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/me/totp/off": {
+            "post": {
+                "description": "The password is enough again. Needs a browser session, the password and a code; signs out the person's other sessions, and sends an alert.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "auth"
+                ],
+                "summary": "Turn off authenticator codes",
+                "parameters": [
+                    {
+                        "description": "Password and code",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.factorRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "429": {
+                        "description": "Too Many Requests",
+                        "schema": {}
                     }
                 }
             }
@@ -5726,7 +5957,7 @@ const docTemplate = `{
         },
         "/users/{id}/reset": {
             "post": {
-                "description": "Signs them out and returns a new invite token for choosing a password",
+                "description": "Signs them out and returns a new invite token for choosing a password. Their second factor stays: docktrine-api reset-2fa on the server removes it.",
                 "produces": [
                     "application/json"
                 ],
@@ -7041,6 +7272,10 @@ const docTemplate = `{
                 },
                 "last_seen_at": {
                     "type": "string"
+                },
+                "second_factor": {
+                    "description": "Asked for a code after the password",
+                    "type": "boolean"
                 },
                 "suspend_reason": {
                     "type": "string"
@@ -10383,6 +10618,15 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.codeRequest": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "From the authenticator app, or a recovery code",
+                    "type": "string"
+                }
+            }
+        },
         "handlers.createJoinRequest": {
             "type": "object",
             "properties": {
@@ -10402,6 +10646,18 @@ const docTemplate = `{
                 "network": {
                     "description": "Join over the WireGuard network (no inbound port on the node); the\ndefault while the network is on",
                     "type": "boolean"
+                }
+            }
+        },
+        "handlers.factorRequest": {
+            "type": "object",
+            "properties": {
+                "code": {
+                    "description": "Needed when authenticator codes are on: one of them, or a recovery code",
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
                 }
             }
         },
@@ -10448,6 +10704,10 @@ const docTemplate = `{
                 },
                 "last_seen_at": {
                     "type": "string"
+                },
+                "second_factor": {
+                    "description": "Asked for a code after the password",
+                    "type": "boolean"
                 },
                 "summary": {
                     "description": "The broadest built-in role held everywhere, \"custom\" or \"none\"",
@@ -10580,6 +10840,18 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.recoveryCodes": {
+            "type": "object",
+            "properties": {
+                "recovery_codes": {
+                    "description": "Shown once: only their hashes are kept",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handlers.roleRequest": {
             "type": "object",
             "properties": {
@@ -10594,6 +10866,17 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/access.Permission"
                     }
+                }
+            }
+        },
+        "handlers.secondStep": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string"
+                },
+                "second_factor": {
+                    "type": "boolean"
                 }
             }
         },
@@ -10642,6 +10925,22 @@ const docTemplate = `{
                     }
                 },
                 "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.totpSetup": {
+            "type": "object",
+            "properties": {
+                "expires_at": {
+                    "type": "string"
+                },
+                "secret": {
+                    "description": "To type into an app that can't scan",
+                    "type": "string"
+                },
+                "uri": {
+                    "description": "What the QR code holds",
                     "type": "string"
                 }
             }
@@ -10712,6 +11011,10 @@ const docTemplate = `{
                 },
                 "last_seen_at": {
                     "type": "string"
+                },
+                "second_factor": {
+                    "description": "Asked for a code after the password",
+                    "type": "boolean"
                 },
                 "summary": {
                     "description": "The broadest built-in role held everywhere, \"custom\" or \"none\"",

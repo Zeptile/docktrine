@@ -42,6 +42,9 @@ type User struct {
 	SuspendedBy   string     `json:"suspended_by,omitempty"`
 	SuspendReason string     `json:"suspend_reason,omitempty"`
 
+	// Asked for a code after the password
+	SecondFactor bool `json:"second_factor"`
+
 	passwordHash string
 }
 
@@ -55,13 +58,14 @@ func (u *User) Name() string {
 
 const userColumns = `id, username, display_name, created_at, last_seen_at,
 	COALESCE(password_hash, ''), invite_expires_at, suspended_at,
-	COALESCE(suspended_by, ''), COALESCE(suspend_reason, '')`
+	COALESCE(suspended_by, ''), COALESCE(suspend_reason, ''),
+	EXISTS (SELECT 1 FROM totp WHERE totp.user_id = users.id AND totp.secret IS NOT NULL)`
 
 func scanUser(row interface{ Scan(...any) error }) (*User, error) {
 	var u User
 	var lastSeen, inviteExpires, suspended sql.NullTime
 	if err := row.Scan(&u.ID, &u.Username, &u.DisplayName, &u.CreatedAt, &lastSeen,
-		&u.passwordHash, &inviteExpires, &suspended, &u.SuspendedBy, &u.SuspendReason); err != nil {
+		&u.passwordHash, &inviteExpires, &suspended, &u.SuspendedBy, &u.SuspendReason, &u.SecondFactor); err != nil {
 		return nil, err
 	}
 	if suspended.Valid {
@@ -222,7 +226,7 @@ func (db *DB) ResetUserPassword(id int64) (string, error) {
 	if n, _ := result.RowsAffected(); n == 0 {
 		return "", sql.ErrNoRows
 	}
-	if _, err := tx.Exec(`DELETE FROM sessions WHERE user_id = ?`, id); err != nil {
+	if err := endSessions(tx, id, 0); err != nil {
 		return "", err
 	}
 	return token, tx.Commit()
@@ -301,8 +305,7 @@ func (db *DB) ChangePassword(id int64, current, next string, keepSession int64) 
 	if _, err := db.Exec(`UPDATE users SET password_hash = ? WHERE id = ?`, hash, id); err != nil {
 		return err
 	}
-	_, err = db.Exec(`DELETE FROM sessions WHERE user_id = ? AND id != ?`, id, keepSession)
-	return err
+	return endSessions(db, id, keepSession)
 }
 
 // UpdateUser changes a user's display name. Returns false if no user has
@@ -335,8 +338,7 @@ func (db *DB) SuspendUser(id int64, by, reason string) (bool, error) {
 			return nil
 		}
 		found = true
-		_, err = tx.Exec(`DELETE FROM sessions WHERE user_id = ?`, id)
-		return err
+		return endSessions(tx, id, 0)
 	})
 	return found, err
 }
@@ -386,6 +388,14 @@ type Session struct {
 
 // CreateSession signs a user in and returns the session token for the cookie.
 func (db *DB) CreateSession(userID int64, userAgent string) (string, error) {
+	token, err := createSession(db, userID, userAgent)
+	if err != nil {
+		return "", err
+	}
+	return token, db.TouchUser(userID)
+}
+
+func createSession(db execer, userID int64, userAgent string) (string, error) {
 	token, err := randomToken("")
 	if err != nil {
 		return "", err
@@ -396,10 +406,7 @@ func (db *DB) CreateSession(userID int64, userAgent string) (string, error) {
 	_, err = db.Exec(`
 		INSERT INTO sessions (user_id, token_hash, expires_at, user_agent) VALUES (?, ?, ?, ?)`,
 		userID, hashToken(token), time.Now().Add(SessionLifetime), userAgent)
-	if err != nil {
-		return "", err
-	}
-	return token, db.TouchUser(userID)
+	return token, err
 }
 
 // AuthenticateSession returns the session and user for a cookie token, or

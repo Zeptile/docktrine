@@ -84,8 +84,12 @@ and shows them in the dashboard. This adds delivery.
 ## Second factor
 
 - Authenticator codes (TOTP, RFC 6238) with ten recovery codes, stored
-  hashed. TOTP secrets are encrypted at rest. A used code is remembered
-  until it lapses.
+  hashed. TOTP secrets are encrypted at rest. The period of the last code
+  used is remembered, and codes from it or before are refused.
+- Codes count towards the sign-in limits: 10 wrong ones in 15 minutes for one
+  account, from anywhere, against 100 passwords. Whoever has the password can
+  use those up, so recovery codes, which can't be guessed, only count per
+  address.
 - After the password, a short-lived pending sign-in is issued, not a
   session. It can only finish or cancel the sign-in.
 - Passkeys need HTTPS and a hostname, and are bound to it. Installs reached
@@ -94,7 +98,10 @@ and shows them in the dashboard. This adds delivery.
   as both factors.
 - `docktrine-api reset-2fa <user>` on the server removes a person's factors
   and sessions. It is audited and sends an alert.
-- Changing or removing a factor ends the person's other sessions.
+- Changing or removing a factor takes the password and a code, and ends the
+  person's other sessions. Removing one sends an alert.
+- API keys sign in without a code and can't change factors, so the CLI and MCP
+  only show whether someone has one.
 
 ## Approvals for keys
 

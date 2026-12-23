@@ -128,6 +128,7 @@ func (db *DB) createTables() error {
 			updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
 		)`,
 		usersTables,
+		secondFactorTables,
 		apiKeysTable,
 		`CREATE TABLE IF NOT EXISTS docktrine_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 		accessTables,

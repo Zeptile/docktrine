@@ -192,6 +192,42 @@ Docktrine always keeps at least one active admin and refuses changes that
 would leave none. If everyone is locked out, `docktrine-api invite
 <username>` on the server makes that person an admin and prints an invite.
 
+## Second factor
+
+With **authenticator codes** on, signing in takes your password and a code
+from an app on your phone or in your password manager, so a stolen password
+isn't enough. It's optional, and everyone turns it on for themselves:
+
+1. Under **Account → Second factor**, choose **Set up authenticator codes**
+   and enter your password.
+2. Scan the QR code with the app, and enter the code it shows.
+3. Save the ten **recovery codes**. They're shown once, and each signs you in
+   once if you lose your phone.
+
+- **Each code works once,** and 10 wrong ones in 15 minutes, for one account
+  or from one address, stop further tries for a while. A recovery code still
+  works when it's the account's tries that ran out.
+- **Moving to another app, new recovery codes and turning it off** take your
+  password and a code. These, and turning it on, sign out your other browsers.
+- **API keys aren't asked for a code,** and can't change these settings.
+  `docktrine whoami` says whether you have codes on.
+- **A new password doesn't skip it:** after **Reset password** or
+  `docktrine-api invite`, the link still ends with a code.
+- The server's and the phone's clocks must agree within 30 seconds.
+
+**Lost the phone and the recovery codes?** Whoever has a shell on the server
+can remove your second factor. It signs you out everywhere, is written to the
+audit log, and sends a `second-factor-removed`
+[alert](alerts.md#security-and-upkeep):
+
+```sh
+docker compose exec docktrine /app/docktrine-api reset-2fa alex
+```
+
+The secrets are encrypted with the server's
+[secret key](server.md), like app secrets. If that key is lost, only
+recovery codes and `reset-2fa` work.
+
 ## API keys
 
 A key acts with its owner's access. To give a script or assistant less
@@ -262,7 +298,8 @@ It records:
 
 - **Changes**: every request that changes something, from the browser, a
   key or the [MCP server](mcp.md),
-- **Security events**: sign-ins (and failures), password changes, refused
+- **Security events**: sign-ins (and failures), password and
+  [second factor](#second-factor) changes, refused
   keys (unknown, expired or from another address), suspended accounts trying,
 - **Refusals**, with the missing permission,
 - **Shells**: who opened one, where and for how long.
