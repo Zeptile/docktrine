@@ -8,6 +8,8 @@ const verbs: Record<string, string> = {
   "auth.logout": "signed out",
   "auth.invite_accept": "accepted their invite",
   "auth.key_invalid": "used an invalid API key",
+  "auth.key_expired": "was refused: expired API key",
+  "auth.key_address": "was refused: API key used from another address",
   "auth.suspended_refused": "was refused: suspended",
   "account.update": "changed their name",
   "account.password_change": "changed their password",
@@ -30,6 +32,8 @@ const verbs: Record<string, string> = {
   "role.delete": "deleted",
   "key.create": "created an API key",
   "key.rename": "renamed",
+  "key.update": "changed the API key",
+  "key.settings": "changed how long new API keys last",
   "key.revoke": "revoked",
   "env.deploy": "deployed",
   "env.rollback": "rolled back",
@@ -266,6 +270,11 @@ export function detailText(e: AuditEvent): string[] {
   if (e.action.startsWith("network.") && d.address) out.push(`address ${d.address}`);
   if (typeof d.intermittent === "boolean") out.push(d.intermittent ? "may be offline at times" : "expected to stay online");
   if (e.action === "network.rotate" && d.result && d.result !== "rotated") out.push(`result: ${d.result}`);
+  if (e.action.startsWith("key.")) {
+    if (typeof d.expires === "string") out.push(`expires: ${d.expires}`);
+    if (typeof d.allowed_addresses === "string") out.push(`works from: ${d.allowed_addresses}`);
+    if (typeof d.expiry_days === "string") out.push(`days (0: no end) ${d.expiry_days}`);
+  }
   if (e.action === "network.settings" && typeof d.device_expiry_days === "string") out.push(`device expiry (days) ${d.device_expiry_days}`);
   if (e.action === "server.join_create" && d.name) out.push(`for ${d.name}`);
   if (typeof d.freed_bytes === "number") out.push(`freed ${formatMB(d.freed_bytes)}`);

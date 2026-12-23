@@ -254,8 +254,12 @@ Keys made before there were users have no owner and can do everything.
 ```sh
 docktrine keys create alex-laptop   # prints the key once
 docktrine keys list
+docktrine keys renew alex-laptop    # new keys last 90 days by default
 docktrine keys revoke alex-laptop
 ```
+
+A key can also be limited to some addresses: see
+[Expiry and allowed addresses](../docs/access.md#expiry-and-allowed-addresses).
 
 Keys are stored hashed. Locked out? From the install directory on the
 gateway, get a fresh admin invite or an admin key:

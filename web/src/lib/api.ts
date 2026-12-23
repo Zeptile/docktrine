@@ -1477,7 +1477,22 @@ export interface ApiKeyInfo {
   owner: string;
   // The key this browser is signed in with
   current: boolean;
+  // Null: it doesn't expire
+  expires_at: string | null;
+  expired: boolean;
+  // Within 7 days, or it has
+  expires_soon: boolean;
+  // IP addresses and networks it works from; empty: any
+  allowed_addresses: string[];
 }
+
+export interface ApiKeyLimits {
+  // From now; 0: it doesn't expire. Left out: the default for a new key
+  expires_in_days?: number;
+  allowed_addresses?: string[];
+}
+
+export type ApiKeyChange = ApiKeyLimits & { name?: string };
 
 // The built-in registry
 export interface RegistryUsage {
@@ -2462,11 +2477,15 @@ export const api = {
     list: (): Promise<ApiKeyInfo[]> => request("/keys"),
 
     // The response is the only time the full key is available
-    create: (name: string): Promise<ApiKeyInfo & { key: string }> =>
-      request("/keys", { method: "POST", body: JSON.stringify({ name }) }),
+    create: (name: string, limits: ApiKeyLimits = {}): Promise<ApiKeyInfo & { key: string }> =>
+      request("/keys", json("POST", { name, ...limits })),
 
-    rename: (id: number, name: string): Promise<{ message: string }> =>
-      request(`/keys/${id}`, { method: "PATCH", body: JSON.stringify({ name }) }),
+    update: (id: number, change: ApiKeyChange): Promise<ApiKeyInfo> => request(`/keys/${id}`, json("PATCH", change)),
+
+    // How many days new keys last by default; 0: they don't expire
+    settings: (): Promise<{ expiry_days: number }> => request("/keys/settings"),
+    setDefaultExpiry: (expiry_days: number): Promise<{ expiry_days: number }> =>
+      request("/keys/settings", json("PATCH", { expiry_days })),
 
     revoke: (id: number): Promise<{ message: string }> =>
       request(`/keys/${id}`, { method: "DELETE" }),

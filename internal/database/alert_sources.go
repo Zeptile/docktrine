@@ -20,8 +20,11 @@ const (
 	// Access given in any other way; the subject is the username, "team
 	// <name>" or "role <name>"
 	AlertNewGrant = "new-grant"
-	// An API key was made; the subject is its name
+	// An API key was made, renewed or allowed from more addresses; the
+	// subject is its name
 	AlertNewKey = "new-key"
+	// An API key expires soon, or has; the subject is its name
+	AlertKeyExpiry = "key-expiry"
 	// Wrong passwords from one address, or for one user from many; the
 	// subject is the address or "user <name>"
 	AlertSignIn = "sign-in-failures"
@@ -34,7 +37,7 @@ const (
 )
 
 // SourceAlertKinds are the kinds above.
-var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain}
+var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertKeyExpiry, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain}
 
 // gain is access that a change gives: to whom, and in a sentence.
 type gain struct{ subject, message string }
@@ -211,6 +214,23 @@ func announceKey(tx *sql.Tx, name string, userID *int64) error {
 		}
 	}
 	return recordEvent(tx, AlertNewKey, name, severity, msg)
+}
+
+// announceLoosened records that a key works for longer or from more
+// addresses than before, which is as good as a new one.
+func announceLoosened(tx *sql.Tx, k *APIKey, how []string, by string) error {
+	severity, whose := AlertWarning, "The API key, which has no owner and can do everything,"
+	if k.UserID != nil {
+		all, err := accessFor(tx, []int64{*k.UserID})
+		if err != nil {
+			return err
+		}
+		whose = k.Owner + "'s API key"
+		if !all[*k.UserID].CanGlobally(access.UsersManage) {
+			severity = AlertInfo
+		}
+	}
+	return recordEvent(tx, AlertNewKey, k.Name, severity, whose+" "+strings.Join(how, " and ")+". Changed by "+by)
 }
 
 // FailedSignIn is wrong passwords, and sign-ins refused after too many, from

@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant or new-key,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant or new-key,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -3079,7 +3079,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "The key is in the response only; store it right away. It acts with its creator's role.",
+                "description": "The key is in the response only; store it right away. It acts with its creator's role.\nIt expires after expires_in_days, or after the default (90 days unless changed) when that's left out; 0: never.\nWith allowed_addresses it's refused from anywhere else. Both hold for the API, MCP and the registry.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3092,12 +3092,12 @@ const docTemplate = `{
                 "summary": "Create an API key",
                 "parameters": [
                     {
-                        "description": "Who or what uses the key, e.g. alex-laptop or ci",
+                        "description": "Who or what uses the key, e.g. alex-laptop or ci, and its limits",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.apiKeyNameRequest"
+                            "$ref": "#/definitions/handlers.apiKeyRequest"
                         }
                     }
                 ],
@@ -3110,6 +3110,65 @@ const docTemplate = `{
                     },
                     "409": {
                         "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/keys/settings": {
+            "get": {
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "keys"
+                ],
+                "summary": "How long new API keys last by default",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.apiKeySettings"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "expiry_days: 90 unless changed; 0: new keys don't expire. Keys that exist don't change, and each new key can say otherwise.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "keys"
+                ],
+                "summary": "Change how long new API keys last by default",
+                "parameters": [
+                    {
+                        "description": "The default",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.apiKeySettings"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.apiKeySettings"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "403": {
+                        "description": "Forbidden",
                         "schema": {}
                     }
                 }
@@ -3146,7 +3205,7 @@ const docTemplate = `{
                 }
             },
             "patch": {
-                "description": "Deployments already made keep the old name in their history",
+                "description": "Send only what changes. expires_in_days counts from now and brings an expired key back; 0: it doesn't expire.\nallowed_addresses replaces the list. The key making the request can't be cut off from its own address.\nDeployments already made keep the old name in their history.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3156,7 +3215,7 @@ const docTemplate = `{
                 "tags": [
                     "keys"
                 ],
-                "summary": "Rename an API key",
+                "summary": "Rename or renew an API key, or change where it works from",
                 "parameters": [
                     {
                         "type": "integer",
@@ -3166,18 +3225,32 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "New name",
+                        "description": "What to change",
                         "name": "body",
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/handlers.apiKeyNameRequest"
+                            "$ref": "#/definitions/handlers.apiKeyChange"
                         }
                     }
                 ],
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.apiKeyResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {}
                     }
                 }
@@ -6568,7 +6641,18 @@ const docTemplate = `{
         "database.NewAPIKey": {
             "type": "object",
             "properties": {
+                "allowed_addresses": {
+                    "description": "Addresses and networks (CIDR) it works from; empty: any",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "created_at": {
+                    "type": "string"
+                },
+                "expires_at": {
+                    "description": "nil: it doesn't expire",
                     "type": "string"
                 },
                 "id": {
@@ -10198,9 +10282,39 @@ const docTemplate = `{
                 }
             }
         },
-        "handlers.apiKeyNameRequest": {
+        "handlers.apiKeyChange": {
             "type": "object",
             "properties": {
+                "allowed_addresses": {
+                    "description": "Replaces the list; empty: any address",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "expires_in_days": {
+                    "description": "Renews the key: how many days it lasts from now; 0: it doesn't expire",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.apiKeyRequest": {
+            "type": "object",
+            "properties": {
+                "allowed_addresses": {
+                    "description": "The IP addresses and networks (203.0.113.0/24) it works from; empty\nor left out: any",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "expires_in_days": {
+                    "description": "How many days it lasts from now; 0: it doesn't expire. Left out: the\ndefault for a new key (GET /keys/settings)",
+                    "type": "integer"
+                },
                 "name": {
                     "type": "string"
                 }
@@ -10209,11 +10323,30 @@ const docTemplate = `{
         "handlers.apiKeyResponse": {
             "type": "object",
             "properties": {
+                "allowed_addresses": {
+                    "description": "Addresses and networks (CIDR) it works from; empty: any",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "created_at": {
                     "type": "string"
                 },
                 "current": {
                     "description": "Current marks the key that made this request",
+                    "type": "boolean"
+                },
+                "expired": {
+                    "description": "Refused since expires_at",
+                    "type": "boolean"
+                },
+                "expires_at": {
+                    "description": "nil: it doesn't expire",
+                    "type": "string"
+                },
+                "expires_soon": {
+                    "description": "Expires within 7 days, or has: time to renew it",
                     "type": "boolean"
                 },
                 "id": {
@@ -10233,6 +10366,15 @@ const docTemplate = `{
                 },
                 "user_id": {
                     "description": "Keys act with their owner's role; keys without an owner (made before\nthere were users, or with create-key) act as admin",
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.apiKeySettings": {
+            "type": "object",
+            "properties": {
+                "expiry_days": {
+                    "description": "How many days new keys last unless they say; 0: they don't expire",
                     "type": "integer"
                 }
             }

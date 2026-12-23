@@ -145,7 +145,22 @@ Change one only with the reason in the notes.
 
 ## Accounts and keys
 
-- [ ] **6. Keys that expire.** Expiry and allowed addresses on API keys, checked in one place for the API, MCP and the registry, with a 90-day default for new keys and an alert before one expires. API, CLI, MCP and UI. An expired key, or one from another address, is refused by all three.
+- [x] **6. Keys that expire.** Expiry and allowed addresses on API keys, checked in one place for the API, MCP and the registry, with a 90-day default for new keys and an alert before one expires. API, CLI, MCP and UI. An expired key, or one from another address, is refused by all three.
+  - `middleware.CheckKey` (`cmd/api/middleware/key.go`) is the one check: key,
+    owner's suspension, expiry, address. `CheckKeyID` is for what was issued to
+    a key: registry tokens carry its id, so revoking also ends them at once.
+    New rules about keys (step 11's) go there.
+  - Limits are in `internal/database/apikey_limits.go`; the default lifetime is
+    in `docktrine_meta`. It also covers `create-key` and a new install's first
+    key; keys from before the upgrade have no expiry.
+  - `UpdateAPIKey` replaces `RenameAPIKey`, and announces a longer expiry or
+    more addresses as `new-key`. `PATCH /keys/{id}` is audited as `key.update`.
+  - Step 7: assigning an owner should go through `UpdateAPIKey`'s transaction.
+  - Step 11: count making a key, renewing one and changing its addresses among
+    the sensitive actions.
+  - MCP only has `list_keys`: changing keys stays out, as its security model says.
+  - `/v2` answers a refused key with "log in first", since Docker needs the
+    scope in that challenge; `docker login` and `/v2/token` give the reason.
 - [ ] **7. Every key has an owner.** Assign ownerless keys to a person from the UI and CLI, warn while any remain, and make `create-key` ask for an owner once users exist. Existing ownerless keys keep working. Tested on an upgraded database. <!-- step: parallel -->
 - [ ] **8. Authenticator codes.** Enrol with a QR code, a second step at sign-in, single-use recovery codes, and a reset from the server's command line. The sign-in limiter covers codes. Tested: a password alone gets no session, a code can't be reused, and the reset works. [Design](security.md#second-factor) <!-- step: parallel -->
 - [ ] **9. Passkeys, and requiring a second factor.** Passkeys to sign in, several per person, named and removable; and a setting that requires a second factor for everyone, with enrolment at next sign-in. Tested in Playwright with a virtual authenticator.

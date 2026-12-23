@@ -17,7 +17,7 @@ import (
 // Tokens are what Docker sends after logging in, and what Docktrine gives
 // nodes to pull with: who, what they may do to which repositories, and
 // until when, signed with a key only this server has. They can't be
-// revoked, so they don't last long.
+// revoked on their own, so they don't last long.
 const tokenPrefix = "dkr."
 
 const (
@@ -36,11 +36,13 @@ type Grant struct {
 // Claims are what a token says.
 type Claims struct {
 	// Who it was issued to, as deploy history names them
-	Subject  string  `json:"sub"`
-	UserID   int64   `json:"uid,omitempty"`
-	Username string  `json:"user,omitempty"`
-	KeyName  string  `json:"key,omitempty"`
-	Access   []Grant `json:"access"`
+	Subject  string `json:"sub"`
+	UserID   int64  `json:"uid,omitempty"`
+	Username string `json:"user,omitempty"`
+	KeyName  string `json:"key,omitempty"`
+	// The API key it was issued to: the token stops working with it
+	KeyID  int64   `json:"kid,omitempty"`
+	Access []Grant `json:"access"`
 	// Unix seconds
 	Expires int64 `json:"exp"`
 }

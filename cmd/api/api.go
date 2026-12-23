@@ -190,7 +190,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	keys := api.Group("/keys")
 	keys.Get("/", handler.ListAPIKeys)
 	keys.Post("/", act("key.create", ""), handler.CreateAPIKey)
-	keys.Patch("/:id", act("key.rename", "key"), handler.RenameAPIKey)
+	// How long new keys last by default
+	keys.Get("/settings", handler.GetKeySettings)
+	keys.Patch("/settings", act("key.settings", ""), need(access.KeysManage), handler.UpdateKeySettings)
+	keys.Patch("/:id", act("key.update", "key"), handler.UpdateAPIKey)
 	keys.Delete("/:id", act("key.revoke", "key"), handler.RevokeAPIKey)
 
 	deployments := api.Group("/deployments")

@@ -31,7 +31,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `network.view` | See the [WireGuard network](network.md) and its members |
 | `network.manage` | Turn the network on and off, move nodes onto it and off it, rotate keys, see and remove everyone's devices and set how long their keys last |
 | `users.manage` | Manage people, teams, roles and grants |
-| `keys.manage` | See and revoke everyone's API keys |
+| `keys.manage` | See, renew, limit and revoke everyone's API keys, and set how long new ones last |
 | `audit.view` | Search and export the whole audit log |
 | `import.run` | [Import from Portainer](import-portainer.md) |
 | `dashboard.view` | The [dashboard](dashboard.md) |
@@ -199,6 +199,38 @@ access than you have, invite a user with only the grants it needs and make
 the key under that user. Keys made with `docktrine-api create-key` have no
 owner and can do everything.
 
+### Expiry and allowed addresses
+
+A key can stop working after a time, and can work from some addresses only:
+
+```sh
+docktrine keys create ci --expires 30 --allow 203.0.113.0/24
+docktrine keys renew ci                  # the default lifetime again, from now
+docktrine keys renew ci --expires never
+docktrine keys allow ci 203.0.113.7 2001:db8::/32   # replaces the list
+docktrine keys allow ci any
+```
+
+The same is under **Account → API keys**. The API, the
+[MCP server](mcp.md) and the registry refuse an expired key, and one used from
+another address, with a message that says why; the audit log has them as
+`auth.key_expired` and `auth.key_address`. A registry token Docker got with the
+key stops working with it.
+
+- **New keys last 90 days** unless you choose otherwise. `docktrine keys
+  expiry 30` (or `never`) changes that default, with `keys.manage`. Keys that
+  already exist don't change; those from before this existed don't expire.
+- That includes `create-key` and the first key of a new install. If every key
+  expired and nobody has a password, make a new one with
+  [`create-key`](../deploy/README.md#users-and-api-keys) on the server.
+- **Before a key expires**, its owner and whoever has `keys.manage` see a
+  `key-expiry` [alert](alerts.md#security-and-upkeep) from 7 days ahead, until
+  it's renewed or revoked. Keys made for 7 days or less don't warn.
+- An expired key works again once it's renewed, unchanged.
+- **The address** is the one the audit log shows for the key's requests. From
+  behind a VPN or the private network that isn't your public one, so look
+  there first. You can't shut out the key you're using.
+
 ## Audit log
 
 It records:
@@ -206,7 +238,7 @@ It records:
 - **Changes**: every request that changes something, from the browser, a
   key or the [MCP server](mcp.md),
 - **Security events**: sign-ins (and failures), password changes, refused
-  keys, suspended accounts trying,
+  keys (unknown, expired or from another address), suspended accounts trying,
 - **Refusals**, with the missing permission,
 - **Shells**: who opened one, where and for how long.
 

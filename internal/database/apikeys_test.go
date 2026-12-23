@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	_ "github.com/mattn/go-sqlite3"
 )
@@ -67,11 +68,12 @@ func TestCreateRenameRevoke(t *testing.T) {
 		t.Error("blank name accepted")
 	}
 
-	if _, err := db.RenameAPIKey(ci.ID, "Default API key"); !errors.Is(err, ErrAPIKeyNameTaken) {
+	taken, free := "Default API key", "github-actions"
+	if _, err := db.UpdateAPIKey(ci.ID, &taken, KeyLimits{}, "test"); !errors.Is(err, ErrAPIKeyNameTaken) {
 		t.Errorf("rename onto taken name: got %v", err)
 	}
-	if ok, err := db.RenameAPIKey(ci.ID, "github-actions"); !ok || err != nil {
-		t.Fatalf("rename: %v %v", ok, err)
+	if k, err := db.UpdateAPIKey(ci.ID, &free, KeyLimits{}, "test"); k == nil || err != nil {
+		t.Fatalf("rename: %v %v", k, err)
 	}
 	if k, _ := db.AuthenticateAPIKey(ci.Key); k == nil || k.Name != "github-actions" {
 		t.Errorf("renamed key: %+v", k)
@@ -183,5 +185,84 @@ func TestMigratePlaintextKeys(t *testing.T) {
 	keys, _ := db2.ListAPIKeys(nil)
 	if len(keys) != 3 {
 		t.Errorf("want 3 keys after reopening, got %d", len(keys))
+	}
+}
+
+func TestAllowedFrom(t *testing.T) {
+	for _, c := range []struct {
+		allowed string
+		address string
+		want    bool
+	}{
+		{"", "203.0.113.9", true},
+		{"", "not an address", true},
+		{"203.0.113.9", "203.0.113.9", true},
+		{"203.0.113.9", "::ffff:203.0.113.9", true},
+		{"203.0.113.9", "203.0.113.90", false},
+		{"203.0.113.0/24,2001:db8::/32", "2001:db8:1::1", true},
+		{"203.0.113.0/24,2001:db8::/32", "2001:db9::1", false},
+		{"203.0.113.0/24", "", false},
+		{"0.0.0.0/0", "2001:db8::1", false},
+	} {
+		k := &APIKey{}
+		if c.allowed != "" {
+			k.AllowedAddresses = strings.Split(c.allowed, ",")
+		}
+		if got := k.AllowedFrom(c.address); got != c.want {
+			t.Errorf("%q from %q: %v", c.allowed, c.address, got)
+		}
+	}
+	for _, c := range []struct {
+		before, after string
+		want          bool
+	}{
+		{"", "203.0.113.9", false}, {"203.0.113.9", "", true},
+		{"203.0.113.0/24", "203.0.113.9", false}, {"203.0.113.9", "203.0.113.0/24", true},
+		{"203.0.113.0/24", "203.0.113.9,192.0.2.1", true},
+	} {
+		split := func(s string) []string { return strings.FieldsFunc(s, func(r rune) bool { return r == ',' }) }
+		if got := allowsMore(split(c.before), split(c.after)); got != c.want {
+			t.Errorf("%q to %q: %v", c.before, c.after, got)
+		}
+	}
+}
+
+// An expired key doesn't count as a way in, and can always go.
+func TestRevokeCountsWorkingKeys(t *testing.T) {
+	db, _ := openTestDB(t)
+	day := 1
+	old, err := db.CreateLimitedAPIKey("old", nil, KeyLimits{ExpiresInDays: &day})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE api_keys SET expires_at = ? WHERE id = ?`, time.Now().UTC().Add(-time.Minute), old.ID); err != nil {
+		t.Fatal(err)
+	}
+	keys, _ := db.ListAPIKeys(nil)
+	if _, err := db.RevokeAPIKey(keys[0].ID); !errors.Is(err, ErrLastAPIKey) {
+		t.Errorf("revoking the last working key: %v", err)
+	}
+	if ok, err := db.RevokeAPIKey(old.ID); !ok || err != nil {
+		t.Errorf("revoking the expired one: %v %v", ok, err)
+	}
+}
+
+// Keys from before limits existed keep working, without end, from anywhere.
+func TestUpgradeLeavesKeysAlone(t *testing.T) {
+	db, _ := openTestDB(t)
+	for _, q := range []string{`ALTER TABLE api_keys DROP COLUMN expires_at`, `ALTER TABLE api_keys DROP COLUMN allowed_addresses`} {
+		if _, err := db.Exec(q); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	again, err := NewDatabaseConnection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer again.Close()
+	keys, err := again.ListAPIKeys(nil)
+	if err != nil || len(keys) != 1 || keys[0].ExpiresAt != nil || len(keys[0].AllowedAddresses) != 0 || !keys[0].AllowedFrom("203.0.113.9") {
+		t.Errorf("%+v, %v", keys, err)
 	}
 }

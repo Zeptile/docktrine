@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"strconv"
+	"strings"
 	"text/tabwriter"
 	"time"
 
@@ -18,6 +19,54 @@ type apiKeyInfo struct {
 	LastUsedAt *time.Time `json:"last_used_at"`
 	Owner      string     `json:"owner"`
 	Current    bool       `json:"current"`
+	// nil: it doesn't expire
+	ExpiresAt        *time.Time `json:"expires_at"`
+	Expired          bool       `json:"expired"`
+	ExpiresSoon      bool       `json:"expires_soon"`
+	AllowedAddresses []string   `json:"allowed_addresses"`
+}
+
+// keyDays reads how long a key lasts: "30", "30d" or "never" (0).
+func keyDays(s string) (int, error) {
+	if s == "never" {
+		return 0, nil
+	}
+	days, err := strconv.Atoi(strings.TrimSuffix(s, "d"))
+	if err != nil || days < 1 {
+		return 0, fmt.Errorf("%q: give a number of days, or never", s)
+	}
+	return days, nil
+}
+
+func (k *apiKeyInfo) expiry() string {
+	switch {
+	case k.ExpiresAt == nil:
+		return "never"
+	case k.Expired:
+		return "expired " + k.ExpiresAt.Local().Format("2006-01-02")
+	case k.ExpiresSoon:
+		return k.ExpiresAt.Local().Format("2006-01-02") + " (soon)"
+	}
+	return k.ExpiresAt.Local().Format("2006-01-02")
+}
+
+func (k *apiKeyInfo) addresses() string {
+	if len(k.AllowedAddresses) == 0 {
+		return "any"
+	}
+	return strings.Join(k.AllowedAddresses, ", ")
+}
+
+// limitsText says until when and from where a key works.
+func (k *apiKeyInfo) limitsText() string {
+	text := "it doesn't expire"
+	if k.ExpiresAt != nil {
+		text = "it works until " + k.ExpiresAt.Local().Format("2006-01-02")
+	}
+	if len(k.AllowedAddresses) == 0 {
+		return text + ", from any address"
+	}
+	return text + ", from " + k.addresses() + " only"
 }
 
 func listKeys() ([]apiKeyInfo, error) {
@@ -47,6 +96,16 @@ func findKey(ref string) (*apiKeyInfo, error) {
 	return nil, fmt.Errorf("no API key named %q (see `docktrine keys list`)", ref)
 }
 
+// defaultKeyDays is how long the server's new keys last; 0: they don't
+// expire.
+func defaultKeyDays() (int, error) {
+	var s struct {
+		ExpiryDays int `json:"expiry_days"`
+	}
+	err := apiJSON("GET", "/keys/settings", nil, &s)
+	return s.ExpiryDays, err
+}
+
 func init() {
 	keysCmd := &cobra.Command{
 		Use:   "keys",
@@ -55,7 +114,12 @@ func init() {
 history shows the key's name, and a key can be revoked on its own.
 A key acts with the access of the user who created it (their roles,
 everywhere or on some servers, apps or environments). Users with the
-keys.manage permission see and manage everyone's keys.`,
+keys.manage permission see and manage everyone's keys.
+
+A new key lasts 90 days unless you say otherwise or that default was
+changed (docktrine keys expiry), and can be limited to some addresses. An
+expired key, or one used from elsewhere, is refused by the API, MCP and the
+registry.`,
 	}
 
 	listKeysCmd := &cobra.Command{
@@ -68,7 +132,7 @@ keys.manage permission see and manage everyone's keys.`,
 				return err
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "ID\tNAME\tOWNER\tKEY\tCREATED\tLAST USED")
+			fmt.Fprintln(w, "ID\tNAME\tOWNER\tKEY\tCREATED\tLAST USED\tEXPIRES\tFROM")
 			for _, k := range keys {
 				name := k.Name
 				if k.Current {
@@ -82,27 +146,121 @@ keys.manage permission see and manage everyone's keys.`,
 				if owner == "" {
 					owner = "(admin key)"
 				}
-				fmt.Fprintf(w, "%d\t%s\t%s\t%s…\t%s\t%s\n", k.ID, name, owner, k.Prefix, ago(k.CreatedAt), lastUsed)
+				fmt.Fprintf(w, "%d\t%s\t%s\t%s…\t%s\t%s\t%s\t%s\n", k.ID, name, owner, k.Prefix, ago(k.CreatedAt), lastUsed,
+					k.expiry(), k.addresses())
 			}
 			return w.Flush()
 		},
 	}
 
+	var createExpires string
+	var createAllow []string
 	createKeyCmd := &cobra.Command{
 		Use:   "create <name>",
 		Short: "Create an API key for a person or system, e.g. alex-laptop or ci",
-		Args:  cobra.ExactArgs(1),
+		Example: `  docktrine keys create alex-laptop
+  docktrine keys create ci --expires 30 --allow 203.0.113.0/24`,
+		Args: cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			var key struct {
-				Name string `json:"name"`
-				Key  string `json:"key"`
+			body := map[string]any{"name": args[0]}
+			if createExpires != "" {
+				days, err := keyDays(createExpires)
+				if err != nil {
+					return err
+				}
+				body["expires_in_days"] = days
 			}
-			if err := apiJSON("POST", "/keys", map[string]string{"name": args[0]}, &key); err != nil {
+			if len(createAllow) > 0 {
+				body["allowed_addresses"] = createAllow
+			}
+			var key struct {
+				apiKeyInfo
+				Key string `json:"key"`
+			}
+			if err := apiJSON("POST", "/keys", body, &key); err != nil {
 				return err
 			}
 			// The key alone on stdout, so it can be captured by a script
-			fmt.Fprintf(os.Stderr, "Created API key %q. Store it now, it won't be shown again:\n", key.Name)
+			fmt.Fprintf(os.Stderr, "Created API key %q; %s. Store it now, it won't be shown again:\n", key.Name, key.limitsText())
 			fmt.Println(key.Key)
+			return nil
+		},
+	}
+
+	createKeyCmd.Flags().StringVar(&createExpires, "expires", "", "Days it lasts, or never (default: what docktrine keys expiry says)")
+	createKeyCmd.Flags().StringSliceVar(&createAllow, "allow", nil, "Only work from this IP address or network, e.g. 203.0.113.0/24 (repeatable)")
+
+	// change patches a key and says what holds now
+	change := func(ref string, body map[string]any) error {
+		k, err := findKey(ref)
+		if err != nil {
+			return err
+		}
+		var updated apiKeyInfo
+		if err := apiJSON("PATCH", fmt.Sprintf("/keys/%d", k.ID), body, &updated); err != nil {
+			return err
+		}
+		fmt.Printf("%s: %s.\n", updated.Name, updated.limitsText())
+		return nil
+	}
+
+	var renewExpires string
+	renewKeyCmd := &cobra.Command{
+		Use:   "renew <name|id>",
+		Short: "Make an API key last longer, from now; an expired one works again",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			var days int
+			var err error
+			if renewExpires != "" {
+				days, err = keyDays(renewExpires)
+			} else {
+				days, err = defaultKeyDays()
+			}
+			if err != nil {
+				return err
+			}
+			return change(args[0], map[string]any{"expires_in_days": days})
+		},
+	}
+	renewKeyCmd.Flags().StringVar(&renewExpires, "expires", "", "Days it lasts from now, or never (default: the server's)")
+
+	allowKeyCmd := &cobra.Command{
+		Use:   "allow <name|id> <address>...|any",
+		Short: "Choose the IP addresses and networks an API key works from",
+		Long: `Replaces the addresses an API key works from; "any" lifts the limit. The
+address is the one the audit log shows for the key's requests.`,
+		Example: `  docktrine keys allow ci 203.0.113.0/24 2001:db8::7
+  docktrine keys allow ci any`,
+		Args: cobra.MinimumNArgs(2),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			addresses := args[1:]
+			if len(addresses) == 1 && addresses[0] == "any" {
+				addresses = []string{}
+			}
+			return change(args[0], map[string]any{"allowed_addresses": addresses})
+		},
+	}
+
+	expiryKeyCmd := &cobra.Command{
+		Use:   "expiry [days|never]",
+		Short: "Show or set how long new API keys last by default (keys.manage to set)",
+		Args:  cobra.MaximumNArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			days, err := 0, error(nil)
+			if len(args) == 0 {
+				days, err = defaultKeyDays()
+			} else if days, err = keyDays(args[0]); err == nil {
+				err = apiJSON("PATCH", "/keys/settings", map[string]int{"expiry_days": days}, nil)
+			}
+			if err != nil {
+				return err
+			}
+			if days == 0 {
+				fmt.Println("New API keys don't expire, unless made with --expires.")
+			} else {
+				fmt.Printf("New API keys last %d days, unless made with --expires.\n", days)
+			}
 			return nil
 		},
 	}
@@ -150,6 +308,6 @@ keys.manage permission see and manage everyone's keys.`,
 	}
 	revokeKeyCmd.Flags().BoolP("yes", "y", false, "Don't ask for confirmation")
 
-	keysCmd.AddCommand(listKeysCmd, createKeyCmd, renameKeyCmd, revokeKeyCmd)
+	keysCmd.AddCommand(listKeysCmd, createKeyCmd, renewKeyCmd, allowKeyCmd, expiryKeyCmd, renameKeyCmd, revokeKeyCmd)
 	rootCmd.AddCommand(keysCmd)
 }

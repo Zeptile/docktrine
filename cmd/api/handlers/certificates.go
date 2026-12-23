@@ -124,7 +124,8 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // @Description (replica-down, replicas-short, replica-replace-failed)
 // @Description and image-cve (an image with a critical or exploited CVE that has a fix) are shown
 // @Description to whoever sees the environment, and so is backup-failed; node-unreachable needs
-// @Description servers.view on the node. Any other kind, such as alert-channel (a channel
+// @Description servers.view on the node, and key-expiry (an API key that expires within 7 days or has)
+// @Description its owner or keys.manage. Any other kind, such as alert-channel (a channel
 // @Description alerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant or new-key,
 // @Description is only shown to admins. An event happened once and is never open.
 // @Tags alerts
@@ -141,6 +142,14 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 	lbAlerts, networkAlerts := p.CanGlobally(access.RoutesView), p.CanGlobally(access.NetworkView)
 	admin := p != nil && p.Access.Admin()
 	out := []database.Alert{}
+	// Whose keys are about to expire is theirs to know, and whoever
+	// manages everyone's
+	ownKeys := map[string]bool{}
+	if keys, err := h.db.ListAPIKeys(ownKeysOnly(c)); err == nil {
+		for _, k := range keys {
+			ownKeys[k.Name] = true
+		}
+	}
 	servers := map[string]string{}
 	if envs, err := h.db.ListEnvironments(); err == nil {
 		for _, e := range envs {
@@ -164,6 +173,8 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 		case a.Kind == hub.AlertDevice:
 			// The device's owner, and whoever manages everyone's
 			allowed = p.CanGlobally(access.NetworkManage) || p != nil && p.User != nil && p.User.Username == hub.DeviceAlertOwner(a.Subject)
+		case a.Kind == database.AlertKeyExpiry:
+			allowed = ownKeys[a.Subject] || p.CanGlobally(access.KeysManage)
 		case a.Kind == database.AlertNodeUnreachable:
 			allowed = p.Can(access.ServersView, access.Resource{Server: a.Subject})
 		case isLBAlert(a.Kind):

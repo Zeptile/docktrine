@@ -91,7 +91,7 @@ func NewDatabaseConnection() (*DB, error) {
 		if err := database.QueryRow("SELECT EXISTS (SELECT 1 FROM audit_events)").Scan(&used); err != nil {
 			return nil, err
 		}
-		apiKey, err := database.createAPIKey("Default API key", nil, used)
+		apiKey, err := database.createAPIKey("Default API key", nil, KeyLimits{}, used)
 		if err != nil {
 			return nil, err
 		}
@@ -99,7 +99,7 @@ func NewDatabaseConnection() (*DB, error) {
 		if err := os.WriteFile(keyPath, []byte(apiKey.Key+"\n"), 0600); err != nil {
 			return nil, err
 		}
-		logger.Info("Created default API key, saved to " + keyPath + " (delete the file once you have it)")
+		logger.Info("Created default API key, saved to " + keyPath + " (delete the file once you have it)" + expiresNote(apiKey.ExpiresAt))
 	}
 
 	return database, nil
@@ -118,6 +118,7 @@ func (db *DB) createTables() error {
 		)`,
 		usersTables,
 		apiKeysTable,
+		`CREATE TABLE IF NOT EXISTS docktrine_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL)`,
 		accessTables,
 		auditTable,
 		`CREATE TABLE IF NOT EXISTS apps (
@@ -204,6 +205,9 @@ func (db *DB) migrate() error {
 		{"servers", "ingress_host", "TEXT"},
 		{"servers", "ingress_port", "INTEGER"},
 		{"api_keys", "user_id", "INTEGER REFERENCES users(id) ON DELETE CASCADE"},
+		// Keys made before these existed don't expire, and work anywhere
+		{"api_keys", "expires_at", "DATETIME"},
+		{"api_keys", "allowed_addresses", "TEXT NOT NULL DEFAULT '[]'"},
 		{"users", "suspended_at", "DATETIME"},
 		{"users", "suspended_by", "TEXT"},
 		{"users", "suspend_reason", "TEXT"},

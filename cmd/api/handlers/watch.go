@@ -15,7 +15,7 @@ import (
 )
 
 // The watch opens and resolves the alerts nothing else looks after: failed
-// sign-ins, failed backups, unreachable nodes and the audit log's hashes.
+// sign-ins, failed backups, API keys about to expire, unreachable nodes and the audit log's hashes.
 // Each is worked out from the database, so a restart neither misses nor
 // repeats one. Design: docs/roadmap/security.md, "Alerts".
 
@@ -48,7 +48,7 @@ func (h *Handler) StartWatch(ctx context.Context) {
 		for {
 			now := time.Now()
 			if err := h.Watch(now); err != nil {
-				logger.Error(err, "Alerts: sign-ins and backups")
+				logger.Error(err, "Alerts: sign-ins, backups and API keys")
 			}
 			if now.Sub(verified) >= verifyAuditEvery {
 				verified = now
@@ -65,9 +65,46 @@ func (h *Handler) StartWatch(ctx context.Context) {
 	}()
 }
 
-// Watch updates the alerts about failed sign-ins and backups.
+// Watch updates the alerts about failed sign-ins, backups and API keys.
 func (h *Handler) Watch(now time.Time) error {
-	return errors.Join(h.watchSignIns(now), h.watchBackups())
+	return errors.Join(h.watchSignIns(now), h.watchBackups(), h.watchKeys(now))
+}
+
+// watchKeys warns before an API key expires, and once it has: renewing or
+// revoking it resolves the alert. Keys made for a week or less are meant to
+// end, so they don't warn.
+func (h *Handler) watchKeys(now time.Time) error {
+	keys, err := h.db.ListAPIKeys(nil)
+	if err != nil {
+		return err
+	}
+	keep := []string{}
+	for _, k := range keys {
+		if k.ExpiresAt == nil || k.ExpiresAt.Sub(now) > database.KeyWarnBefore ||
+			k.ExpiresAt.Sub(k.CreatedAt) <= database.KeyWarnBefore+time.Minute {
+			continue
+		}
+		whose := "The API key " + k.Name + ", which has no owner,"
+		if k.Owner != "" {
+			whose = k.Owner + "'s API key " + k.Name
+		}
+		day := k.ExpiresAt.UTC().Format("2006-01-02")
+		msg := fmt.Sprintf("%s expired on %s, and is refused. Renew it (docktrine keys renew), or revoke it", whose, day)
+		if !k.Expired(now) {
+			when := "in less than a day"
+			if days := int(k.ExpiresAt.Sub(now).Hours() / 24); days == 1 {
+				when = "in 1 day"
+			} else if days > 1 {
+				when = fmt.Sprintf("in %d days", days)
+			}
+			msg = fmt.Sprintf("%s expires %s (%s). Renew it to keep it working (docktrine keys renew)", whose, when, day)
+		}
+		keep = append(keep, k.Name)
+		if err := h.db.OpenAlert(database.AlertKeyExpiry, k.Name, database.AlertWarning, msg); err != nil {
+			return err
+		}
+	}
+	return h.db.ResolveAlerts(database.AlertKeyExpiry, keep)
 }
 
 func (h *Handler) openSubjects(kind string) (map[string]bool, error) {

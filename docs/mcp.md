@@ -42,7 +42,8 @@ only sees the tools its key has permission for:
 | `network.route` | on top of `routes.manage`, what sends visitors to the WireGuard network: `set_route`, `move_hostname`, `import_from_npm` and `lb_revert` ([details](access.md#routing-to-the-private-network)) |
 | any | `list_devices`, `add_device`, `renew_device`, `remove_device` ([your devices](network.md#your-devices); `add_device` takes a public key made on the device, so the private key stays there; `remove_device`'s `confirm` is its id; `list_devices` with `all` needs `network.manage`), `list_private_services` (what your devices and `docktrine connect` reach, from `apps.connect`) |
 | `alerts.manage` | `list_alert_channels`, `add_alert_channel`, `update_alert_channel`, `remove_alert_channel` (`confirm` is its id), `test_alert_channel` and `list_alert_deliveries`: [where alerts are sent](alerts.md); `get_heartbeat` and `set_heartbeat` (`action`: `set`, `ping` or `off`): [the heartbeat](alerts.md#heartbeat). A channel's URL, token and password are never returned, nor is the heartbeat's URL; a signing key Docktrine makes is, once |
-| any | `list_alerts`: what's wrong right now; the load balancer's alerts (certificates, the instance, pending routes, the firewall's `waf-blocks` and `waf-client`) only with `routes.view`, the network's (`network-member`, `network-hub`) only with `network.view`, replicas' (`replica-down`, `replicas-short`, `replica-replace-failed`) and `backup-failed` for environments the key can see, `node-unreachable` with `servers.view` on the node, and any other kind only for admins |
+| any | `list_keys`: your API keys (everyone's with `keys.manage`), when each [expires](access.md#expiry-and-allowed-addresses) and the addresses it works from; never the keys |
+| any | `list_alerts`: what's wrong right now; the load balancer's alerts (certificates, the instance, pending routes, the firewall's `waf-blocks` and `waf-client`) only with `routes.view`, the network's (`network-member`, `network-hub`) only with `network.view`, replicas' (`replica-down`, `replicas-short`, `replica-replace-failed`) and `backup-failed` for environments the key can see, `node-unreachable` with `servers.view` on the node, `key-expiry` for the key's owner or with `keys.manage`, and any other kind only for admins |
 
 Tools that change routing (`set_route`, `set_route_firewall`, the exclusion tools, `delete_route`,
 `move_hostname`, `import_from_npm`) take `dry_run`, which returns exactly what would change,
@@ -62,7 +63,8 @@ access, invite a user with only the grants it needs and make its key there.
 - **Confirmation for what can't be undone**: `destroy_environment`,
   `restore_backup` and `delete_backup` need `confirm` set to `"<app>/<env>"`,
   and clients ask before running them.
-- **Left out**: shells, users, API keys, adding nodes and raw containers.
+- **Left out**: shells, users, making or changing API keys (an assistant could
+  renew its own), adding nodes and raw containers.
   Use the UI or CLI for those. Devices are in: their keys are made on your
   own machine, and only the public key goes to Docktrine.
 - **Write-only secrets**: `list_secrets` returns names only.
