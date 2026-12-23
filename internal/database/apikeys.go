@@ -22,6 +22,8 @@ const (
 var (
 	ErrAPIKeyNameTaken = errors.New("an API key with this name already exists")
 	ErrLastAPIKey      = errors.New("can't revoke the last working API key while nobody can sign in with a password")
+	ErrAPIKeyHasOwner  = errors.New("this API key already has an owner; make a new key for someone else")
+	ErrKeyOwnerNeeded  = errors.New("people use this Docktrine, so a new API key needs an owner")
 )
 
 type APIKey struct {
@@ -31,7 +33,7 @@ type APIKey struct {
 	CreatedAt  time.Time  `json:"created_at"`
 	LastUsedAt *time.Time `json:"last_used_at"`
 	// Keys act with their owner's role; keys without an owner (made before
-	// there were users, or with create-key) act as admin
+	// there were users) act as admin
 	UserID *int64 `json:"user_id"`
 	Owner  string `json:"owner"`
 	// nil: it doesn't expire
@@ -149,15 +151,53 @@ func (db *DB) ListAPIKeys(userID *int64) ([]APIKey, error) {
 // CreateAPIKey makes a key for a user, or an admin key without an owner
 // when userID is nil. It lasts the default lifetime.
 func (db *DB) CreateAPIKey(name string, userID *int64) (*NewAPIKey, error) {
-	return db.createAPIKey(name, userID, KeyLimits{}, true)
+	return db.CreateLimitedAPIKey(name, userID, KeyLimits{})
 }
 
 // CreateLimitedAPIKey is CreateAPIKey with limits of the key's own.
 func (db *DB) CreateLimitedAPIKey(name string, userID *int64, limits KeyLimits) (*NewAPIKey, error) {
-	return db.createAPIKey(name, userID, limits, true)
+	return db.createAPIKey(name, userID, limits, announceKey)
 }
 
-func (db *DB) createAPIKey(name string, userID *int64, limits KeyLimits, announce bool) (*NewAPIKey, error) {
+// CreateKeyOnServer makes a key from the server's command line, for the
+// user with this username. Without one it's an admin key without an owner,
+// which can only be made while there are no users: ErrKeyOwnerNeeded.
+func (db *DB) CreateKeyOnServer(name, owner string) (*NewAPIKey, error) {
+	if strings.TrimSpace(owner) == "" {
+		if n, err := db.CountUsers(); err != nil {
+			return nil, err
+		} else if n > 0 {
+			return nil, ErrKeyOwnerNeeded
+		}
+		return db.CreateAPIKey(name, nil)
+	}
+	u, err := keyOwner(db, owner)
+	if err != nil {
+		return nil, err
+	}
+	return db.createAPIKey(name, &u.ID, KeyLimits{}, announceServerKey)
+}
+
+// keyOwner is the user to give a key to. A suspended one's keys are refused.
+func keyOwner(q interface {
+	QueryRow(string, ...any) *sql.Row
+}, username string) (*User, error) {
+	username = strings.ToLower(strings.TrimSpace(username))
+	u, err := scanUser(q.QueryRow(`SELECT `+userColumns+` FROM users WHERE username = ?`, username))
+	if err == sql.ErrNoRows {
+		return nil, fmt.Errorf("no user is called %q", username)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if u.SuspendedAt != nil {
+		return nil, fmt.Errorf("%s is suspended, so the key wouldn't work", u.Username)
+	}
+	return u, nil
+}
+
+// createAPIKey makes a key; announce, unless nil, records the event.
+func (db *DB) createAPIKey(name string, userID *int64, limits KeyLimits, announce func(tx *sql.Tx, name string, userID *int64) error) (*NewAPIKey, error) {
 	name = strings.TrimSpace(name)
 	if name == "" {
 		return nil, fmt.Errorf("name is required")
@@ -208,8 +248,8 @@ func (db *DB) createAPIKey(name string, userID *int64, limits KeyLimits, announc
 	if err != nil {
 		return nil, err
 	}
-	if announce {
-		if err := announceKey(tx, name, userID); err != nil {
+	if announce != nil {
+		if err := announce(tx, name, userID); err != nil {
 			return nil, err
 		}
 	}

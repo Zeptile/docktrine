@@ -1,8 +1,8 @@
 <script lang="ts">
   // One's API keys (everyone's with keys.manage): made, renewed, limited to
-  // addresses and revoked here
+  // addresses, given an owner and revoked here
   import { onMount } from "svelte";
-  import { api, type ApiKeyInfo, type ApiKeyChange, ApiError } from "$lib/api";
+  import { api, type ApiKeyInfo, type ApiKeyChange, type UserView, ApiError } from "$lib/api";
   import { timeAgo } from "$lib/format";
   import { expiryLabel, lifetimes, lifetimeLabel, parseAddresses } from "$lib/keys";
   import { confirmAction } from "$lib/confirm";
@@ -10,7 +10,7 @@
   import { canEverywhere } from "$lib/session";
   import Button from "../ui/Button.svelte";
   import Alert from "../ui/Alert.svelte";
-  import { Plus, Trash2, Pencil, Copy, Check, RefreshCw } from "lucide-svelte";
+  import { Plus, Trash2, Pencil, Copy, Check, RefreshCw, UserPlus } from "lucide-svelte";
 
   // The key just made, shown once; the MCP command on the page uses it too
   let { created = $bindable() }: { created: { name: string; key: string } | null } = $props();
@@ -36,6 +36,14 @@
   let edit = $state({ name: "", lasts: "keep", from: "" });
   let busy = $state<number | null>(null);
 
+  // Keys without an owner, from before there were users: each can be given
+  // to one. Without users.manage there's no list to choose from
+  let hasUsers = $state(false);
+  let people = $state<UserView[] | null>(null);
+  let assigning = $state<number | null>(null);
+  let assignee = $state("");
+  let ownerless = $derived(hasUsers ? keys.filter((k) => !k.owner).length : 0);
+
   // The usual lengths, and the default when it's another
   let choices = $derived([...new Set([...lifetimes, ...(defaultDays ? [defaultDays] : [])])].sort((a, b) => a - b));
 
@@ -44,6 +52,10 @@
   onMount(() => {
     load();
     api.keys.settings().then((s) => (defaultDays = s.expiry_days), () => {});
+    if (manager) api.auth.status().then((s) => (hasUsers = s.has_users), () => {});
+    if (manager && $canEverywhere("users.manage")) {
+      api.users.list().then((list) => (people = list.filter((u) => !u.suspended_at)), () => {});
+    }
   });
 
   async function load() {
@@ -86,7 +98,19 @@
     }
   }
 
+  function startAssign(k: ApiKeyInfo) {
+    editing = null;
+    assigning = k.id;
+    assignee = "";
+  }
+
+  async function assign(e: SubmitEvent, k: ApiKeyInfo) {
+    e.preventDefault();
+    if (await change(k, { owner: assignee.trim() }, (u) => `${u.name} belongs to ${u.owner} now`)) assigning = null;
+  }
+
   function startEdit(k: ApiKeyInfo) {
+    assigning = null;
     editing = k.id;
     edit = { name: k.name, lasts: "keep", from: k.allowed_addresses.join(", ") };
   }
@@ -99,8 +123,10 @@
       editing = null;
       toast(done(updated));
       await load();
+      return true;
     } catch (e) {
       error = message(e, "Couldn't change the API key");
+      return false;
     } finally {
       busy = null;
     }
@@ -224,6 +250,13 @@
     </div>
   {/if}
 
+  {#if ownerless}
+    <Alert kind="warning">
+      <span data-testid="ownerless">{ownerless === 1 ? "1 key has" : `${ownerless} keys have`} no owner and can do everything.
+        Assign {ownerless === 1 ? "it to whoever uses it" : "each to whoever uses it"}, or revoke it.</span>
+    </Alert>
+  {/if}
+
   {#if loaded && keys.length === 0}
     <p class="text-sm text-muted-foreground">No keys yet.</p>
   {:else if loaded}
@@ -264,7 +297,7 @@
                   {/if}
                 </div>
                 <div class="text-[13px] text-muted-foreground">
-                  <span class="font-mono text-[12px]">{k.prefix}…</span>{#if manager}, {k.owner || "no owner, acts as admin"}{/if}
+                  <span class="font-mono text-[12px]">{k.prefix}…</span>{#if manager}, {#if k.owner}{k.owner}{:else}<span class="text-warning">no owner, can do everything</span>{/if}{/if}
                 </div>
                 <div class="text-[13px] text-muted-foreground break-words">
                   <span
@@ -278,6 +311,9 @@
                   created {timeAgo(k.created_at)}<br />
                   {k.last_used_at ? `used ${timeAgo(k.last_used_at)}` : "never used"}
                 </span>
+                {#if hasUsers && manager && !k.owner && assigning !== k.id}
+                  <Button size="sm" variant="outline" aria-label="Assign {k.name}" onclick={() => startAssign(k)}><UserPlus /> Assign</Button>
+                {/if}
                 {#if k.expires_soon}
                   <Button size="sm" variant="outline" aria-label="Renew {k.name}" disabled={busy === k.id} onclick={() => renew(k)}><RefreshCw /> Renew</Button>
                 {/if}
@@ -289,6 +325,29 @@
                 </Button>
               </div>
             </div>
+            {#if assigning === k.id}
+              <form class="mt-3 border-t pt-3" onsubmit={(e) => assign(e, k)} data-testid="assign">
+                <label for="assign-owner" class="label">Whose key is it?</label>
+                <div class="flex flex-wrap gap-2">
+                  {#if people}
+                    <select id="assign-owner" bind:value={assignee} required class="input flex-1 min-w-48 max-w-xs">
+                      <option value="" disabled>Choose a person</option>
+                      {#each people as u (u.id)}
+                        <option value={u.username}>{u.username}{u.summary === "none" ? " (no access)" : ` (${u.summary})`}</option>
+                      {/each}
+                    </select>
+                  {:else}
+                    <input id="assign-owner" bind:value={assignee} required class="input flex-1 min-w-48 max-w-xs" placeholder="username" autocomplete="off" autocapitalize="none" spellcheck="false" />
+                  {/if}
+                  <Button type="submit" disabled={busy === k.id || !assignee.trim()}>Assign key</Button>
+                  <Button variant="ghost" type="button" onclick={() => (assigning = null)}>Cancel</Button>
+                </div>
+                <p class="hint">
+                  From then on it can only do what they can, and it stops working if they're suspended or removed. What uses the key
+                  needs no change. This can't be undone.
+                </p>
+              </form>
+            {/if}
           {/if}
         </li>
       {/each}

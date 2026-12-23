@@ -196,8 +196,33 @@ would leave none. If everyone is locked out, `docktrine-api invite
 
 A key acts with its owner's access. To give a script or assistant less
 access than you have, invite a user with only the grants it needs and make
-the key under that user. Keys made with `docktrine-api create-key` have no
-owner and can do everything.
+the key under that user.
+
+### Keys without an owner
+
+Keys made before there were users, such as a new install's first one, have no
+owner. They can do everything, and the audit log can't say who used them. They
+keep working, but once there are users, each one is a warning on the Account
+page and in `docktrine keys list`, and a `key-no-owner`
+[alert](alerts.md#security-and-upkeep), until you give it to someone or revoke
+it:
+
+```sh
+docktrine keys assign ci alex
+```
+
+The same is under **Account → API keys → Assign**, with `keys.manage`.
+
+- From then on the key does what its owner can, no more: check that their
+  access covers what uses it. The key itself stays the same.
+- Suspending or removing the owner stops the key. For CI, assign it to a user
+  made for that.
+- It can't be undone, and a key that has an owner can't move to someone else:
+  make them a new one.
+- The key you're using can only go to an admin, so you don't lock yourself out.
+
+On the server, `docktrine-api create-key <name>` needs `--owner <username>` once
+there are users.
 
 ### Expiry and allowed addresses
 

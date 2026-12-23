@@ -166,10 +166,21 @@ func (db *DB) SetKeyExpiryDays(days int) error {
 	return err
 }
 
-// UpdateAPIKey renames a key (unless name is nil) and changes its limits,
-// and returns it; nil if no key has this ID. A key that works for longer or
-// from more addresses than before is announced like a new one.
-func (db *DB) UpdateAPIKey(id int64, name *string, limits KeyLimits, by string) (*APIKey, error) {
+// KeyChange is what changes about a key; what's nil stays.
+type KeyChange struct {
+	Name *string
+	// The username of who it belongs to from now on: only for a key without
+	// an owner
+	Owner *string
+	KeyLimits
+}
+
+// UpdateAPIKey changes a key and returns it; nil if no key has this ID. A
+// key that works for longer or from more addresses than before is announced
+// like a new one. Getting an owner isn't: the key could do everything, and
+// can do what they can from now on.
+func (db *DB) UpdateAPIKey(id int64, change KeyChange, by string) (*APIKey, error) {
+	name, limits := change.Name, change.KeyLimits
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
@@ -188,6 +199,18 @@ func (db *DB) UpdateAPIKey(id int64, name *string, limits KeyLimits, by string) 
 		if k.Name = strings.TrimSpace(*name); k.Name == "" {
 			return nil, fmt.Errorf("name is required")
 		}
+	}
+	if change.Owner != nil {
+		// Moving a key from one person to another would hand whoever holds
+		// it the other's access
+		if k.UserID != nil {
+			return nil, ErrAPIKeyHasOwner
+		}
+		owner, err := keyOwner(tx, *change.Owner)
+		if err != nil {
+			return nil, err
+		}
+		k.UserID, k.Owner = &owner.ID, owner.Username
 	}
 	if limits.ExpiresInDays != nil {
 		expires, err := keyExpiry(*limits.ExpiresInDays, time.Now())
@@ -219,8 +242,8 @@ func (db *DB) UpdateAPIKey(id int64, name *string, limits KeyLimits, by string) 
 	if err != nil {
 		return nil, err
 	}
-	_, err = tx.Exec(`UPDATE api_keys SET name = ?, expires_at = ?, allowed_addresses = ? WHERE id = ?`,
-		k.Name, k.ExpiresAt, string(allowed), id)
+	_, err = tx.Exec(`UPDATE api_keys SET name = ?, user_id = ?, expires_at = ?, allowed_addresses = ? WHERE id = ?`,
+		k.Name, k.UserID, k.ExpiresAt, string(allowed), id)
 	if isUniqueViolation(err, "api_keys.name") {
 		return nil, ErrAPIKeyNameTaken
 	}

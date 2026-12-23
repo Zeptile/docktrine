@@ -69,10 +69,10 @@ func TestCreateRenameRevoke(t *testing.T) {
 	}
 
 	taken, free := "Default API key", "github-actions"
-	if _, err := db.UpdateAPIKey(ci.ID, &taken, KeyLimits{}, "test"); !errors.Is(err, ErrAPIKeyNameTaken) {
+	if _, err := db.UpdateAPIKey(ci.ID, KeyChange{Name: &taken}, "test"); !errors.Is(err, ErrAPIKeyNameTaken) {
 		t.Errorf("rename onto taken name: got %v", err)
 	}
-	if k, err := db.UpdateAPIKey(ci.ID, &free, KeyLimits{}, "test"); k == nil || err != nil {
+	if k, err := db.UpdateAPIKey(ci.ID, KeyChange{Name: &free}, "test"); k == nil || err != nil {
 		t.Fatalf("rename: %v %v", k, err)
 	}
 	if k, _ := db.AuthenticateAPIKey(ci.Key); k == nil || k.Name != "github-actions" {
@@ -264,5 +264,110 @@ func TestUpgradeLeavesKeysAlone(t *testing.T) {
 	keys, err := again.ListAPIKeys(nil)
 	if err != nil || len(keys) != 1 || keys[0].ExpiresAt != nil || len(keys[0].AllowedAddresses) != 0 || !keys[0].AllowedFrom("203.0.113.9") {
 		t.Errorf("%+v, %v", keys, err)
+	}
+}
+
+// Keys from before there were users, in the table of then: they keep
+// working without an owner, and can be given one, once.
+func TestUpgradedKeysGetOwners(t *testing.T) {
+	dir := t.TempDir()
+	t.Setenv("CONFIG_PATH", dir)
+	raw, err := sql.Open("sqlite3", filepath.Join(dir, "docktrine.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, err = raw.Exec(`
+		CREATE TABLE api_keys (
+			id INTEGER PRIMARY KEY AUTOINCREMENT,
+			name TEXT UNIQUE NOT NULL,
+			key_hash TEXT UNIQUE NOT NULL,
+			prefix TEXT NOT NULL,
+			created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
+			last_used_at DATETIME
+		);
+		INSERT INTO api_keys (name, key_hash, prefix) VALUES ('ci', ?, 'dkt_old1'), ('laptop', ?, 'dkt_old2')`,
+		hashAPIKey("dkt_old1"), hashAPIKey("dkt_old2"))
+	raw.Close()
+	if err != nil {
+		t.Fatal(err)
+	}
+	db, err := NewDatabaseConnection()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { db.Close() }()
+
+	// No users yet: create-key needs no owner
+	if _, err := db.CreateKeyOnServer("spare", ""); err != nil {
+		t.Error(err)
+	}
+	alex, _, err := db.CreateUser("alex", "", []NewGrant{{Role: "deployer", Scope: "app:shop"}}, nil, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	sam, _, err := db.CreateUser("sam", "", nil, nil, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.Exec(`UPDATE users SET suspended_at = CURRENT_TIMESTAMP WHERE id = ?`, sam.ID); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateKeyOnServer("more", " "); !errors.Is(err, ErrKeyOwnerNeeded) {
+		t.Errorf("a key without an owner although there are users: %v", err)
+	}
+	for _, owner := range []string{"nobody", "sam"} {
+		if _, err := db.CreateKeyOnServer("more", owner); err == nil {
+			t.Errorf("made a key for %s", owner)
+		}
+	}
+	if k, err := db.CreateKeyOnServer("more", "Alex"); err != nil || k.Owner != "alex" {
+		t.Errorf("%+v %v", k, err)
+	}
+
+	ci, err := db.AuthenticateAPIKey("dkt_old1")
+	if err != nil || ci == nil || ci.UserID != nil {
+		t.Fatalf("upgraded key: %+v %v", ci, err)
+	}
+	assign := func(owner string) error {
+		_, err := db.UpdateAPIKey(ci.ID, KeyChange{Owner: &owner}, "test")
+		return err
+	}
+	for _, owner := range []string{"", "nobody", "sam"} {
+		if assign(owner) == nil {
+			t.Errorf("gave the key to %q", owner)
+		}
+	}
+	if err := assign("ALEX "); err != nil {
+		t.Fatal(err)
+	}
+	for _, owner := range []string{"alex", "sam"} {
+		if err := assign(owner); !errors.Is(err, ErrAPIKeyHasOwner) {
+			t.Errorf("gave the key again, to %s: %v", owner, err)
+		}
+	}
+
+	// Still so after a restart, and the other key is as it was
+	db.Close()
+	if db, err = NewDatabaseConnection(); err != nil {
+		t.Fatal(err)
+	}
+	if k, _ := db.AuthenticateAPIKey("dkt_old1"); k == nil || k.UserID == nil || *k.UserID != alex.ID || k.Owner != "alex" || k.ExpiresAt != nil {
+		t.Errorf("assigned key: %+v", k)
+	}
+	if k, _ := db.AuthenticateAPIKey("dkt_old2"); k == nil || k.UserID != nil {
+		t.Errorf("the other key: %+v", k)
+	}
+
+	// With every key revoked and users there, a restart makes no new
+	// ownerless one
+	if _, err := db.Exec(`DELETE FROM api_keys`); err != nil {
+		t.Fatal(err)
+	}
+	db.Close()
+	if db, err = NewDatabaseConnection(); err != nil {
+		t.Fatal(err)
+	}
+	if keys, err := db.ListAPIKeys(nil); err != nil || len(keys) != 0 {
+		t.Errorf("%+v %v", keys, err)
 	}
 }

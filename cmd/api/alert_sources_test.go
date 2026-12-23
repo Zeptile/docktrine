@@ -149,7 +149,9 @@ func TestEverySourceArrivesOnce(t *testing.T) {
 	}
 
 	// The fake eu-1 doesn't know /info, so it can't be reached
-	arrives("opened node-unreachable eu-1")
+	// The first key, from before there were users, has no owner
+	arrives("opened node-unreachable eu-1", "opened key-no-owner Default API key")
+	says("opened key-no-owner Default API key", "warning: ", "docktrine keys assign")
 	says("opened node-unreachable eu-1", "critical: ")
 
 	// Grants: to a user, to a team, by joining one, and through a role
@@ -317,7 +319,7 @@ func TestEverySourceArrivesOnce(t *testing.T) {
 	arrives(want...)
 
 	// Who sees them on their own dashboard
-	for who, want := range map[string]string{"admin": "key-expiry node-unreachable sign-in-failures", "viewer": "key-expiry node-unreachable", "env": ""} {
+	for who, want := range map[string]string{"admin": "key-expiry key-no-owner node-unreachable sign-in-failures", "viewer": "key-expiry node-unreachable", "env": ""} {
 		_, text := s.do(who, "GET", "/api/alerts?resolved=true", "")
 		var list []database.Alert
 		if err := json.Unmarshal([]byte(text), &list); err != nil {
