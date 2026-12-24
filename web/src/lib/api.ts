@@ -1783,6 +1783,23 @@ export interface SelfUpdate {
   check_error?: string;
 }
 
+// What changed in one release, from CHANGELOG.md
+export interface ReleaseNotes {
+  version: string;
+  title?: string;
+  date: string;
+  // An item's text can have **bold**, `code` and [links](url)
+  sections: { title: string; items: string[] }[];
+}
+
+export interface Changelog {
+  current: string;
+  // Releases an update would install, for those who may update Docktrine
+  newer: ReleaseNotes[];
+  newer_error?: string;
+  releases: ReleaseNotes[];
+}
+
 export interface PermissionInfo {
   id: Permission;
   group: string;
@@ -2118,6 +2135,7 @@ function wafQuery(f: WAFEventFilter, extra: Record<string, string>): URLSearchPa
 export const api = {
   // The server's version, and the oldest CLI that works with it
   version: (): Promise<{ version: string; commit: string; date?: string; min_cli: string }> => request("/version"),
+  changelog: (): Promise<Changelog> => request("/changelog"),
   selfUpdate: {
     get: (): Promise<SelfUpdate> => request("/system/update"),
     now: (): Promise<{ message: string }> => request("/system/update", { method: "POST" }),

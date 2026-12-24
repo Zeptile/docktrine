@@ -202,6 +202,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	api.Get("/config", handler.GetConfig)
 
 	// Updating Docktrine itself, through the installer's updater on the host
+	api.Get("/changelog", handler.GetChangelog)
 	api.Get("/system/update", need(access.DocktrineUpdate), handler.GetSelfUpdate)
 	api.Post("/system/update", act("system.update_request", ""), need(access.DocktrineUpdate), handler.RequestSelfUpdate)
 	api.Post("/system/update/check", need(access.DocktrineUpdate), handler.CheckSelfUpdate)

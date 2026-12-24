@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/handlers"
 	"github.com/Zeptile/docktrine/internal/access"
@@ -104,6 +105,7 @@ var endpoints = []endpoint{
 	{"GET /api/permissions", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/roles", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/config", "", signedIn, "yes", "yes", "yes", ""},
+	{"GET /api/changelog", "", signedIn, "yes", "yes", "yes", "docktrine.update for releases newer than this one"},
 	{"GET /api/firewall/patches", "", signedIn, "yes", "yes", "yes", "the virtual patches the gateway runs: public facts"},
 	{"GET /api/firewall/patch-set", "", signedIn, "yes", "yes", "yes", "which public patch set runs, and what it changed"},
 	// One's own keys; keys.manage for everyone's
@@ -548,6 +550,16 @@ func newServer(t *testing.T) *server {
 	must(err)
 	d := deploy.New(db, box, deploy.Config{NPM: npm.New(npmServer.URL, "a@b.c", "x"),
 		Builtin: registry.NewBuiltin(nil, registry.Hosts{Public: "docktrine.example.com", Port: "3000"})})
+	// Before the database closes and its directory goes
+	t.Cleanup(func() {
+		done := make(chan struct{})
+		go func() { d.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(20 * time.Second):
+			t.Error("a deployment is still running")
+		}
+	})
 	fake := &fakeGateway{}
 	m := gateway.New(db, gateway.OptionsFromEnv(), fake, fake)
 	m.SetDecrypt(box.Decrypt)
