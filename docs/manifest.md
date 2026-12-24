@@ -476,6 +476,32 @@ steps with their commands (also `docktrine db import shop-db --guide notes`):
 deploy it, and unlink it. The old database has what it had when you switched;
 what was written since is only in the copy.
 
+### Newer versions
+
+PostgreSQL fixes bugs and security holes in minor versions, about every three
+months. When one is out, the database's **Settings** say so, as do the list
+and `docktrine db status`. **Upgrade**, or `docktrine db upgrade shop-db`,
+goes there on the same data:
+
+1. The new version is tried on an empty server with this database's settings,
+   and a snapshot is taken. The database runs meanwhile.
+2. It stops, and starts with the new version. Apps can't connect for about 10
+   seconds.
+3. If it doesn't answer within 2 minutes, or doesn't open every database, the
+   version from before comes back by itself, on the same data.
+
+Without a snapshot there is no upgrade, so the database has to run and its
+node needs room for one. Read what changed first: now and then a version asks
+for a step afterwards, such as rebuilding an index. Nothing is upgraded by
+itself.
+
+**Another major version**, such as from 18 to 19, is refused: PostgreSQL
+changes how its files are laid out between those, so the new one doesn't
+start on the old data. Create a new database with it and copy the data there.
+
+Docktrine finds new versions in Docker Hub, every
+[`DOCKTRINE_UPDATE_INTERVAL`](server.md), and knows those it comes with.
+
 ### Snapshots
 
 Every managed database is copied once a day while it runs, and its log all
@@ -533,7 +559,8 @@ snapshot is taken of that first.
   since are gone, and what each may do is as it was then. If the database was
   stopped, only linked apps keep theirs.
 - An app that was linked after that moment gets an empty database.
-- Settings, memory and the version aren't changed by a restore.
+- Settings, memory and the version aren't changed by a restore. A new database
+  never gets an older minor version than the first one has.
 - The minutes right after a restore in place, until its first snapshot is
   taken, can't be restored to: the tab shows that hole.
 

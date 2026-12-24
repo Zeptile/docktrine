@@ -776,6 +776,20 @@ var tools = []tool{
 		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/restart"} },
 	},
 	{
+		Name: "upgrade_database", Title: "Upgrade a database",
+		Description: "Take a managed database to the newest minor version of its PostgreSQL, on the same data, in the background. list_databases and get_database say in upgrade when one is out. The new version is tried on an empty server and a snapshot is taken first; then apps can't connect for about 10 seconds, and the version from before comes back if the new one doesn't work. Another major version (18 to 19) is refused. Call it with dry_run first and show the user the versions, the notes on what changed and the apps. Poll get_database until its last operation is finished.",
+		Permission:  access.DatabasesManage, Destructive: true,
+		Properties: databaseProps(map[string]any{"version": str("The version that the dry run said, e.g. 18.7, so that it's no other; the newest if left out"),
+			"dry_run": flag("Only check it")}), Required: []string{"name"},
+		Build: func(a *args) request {
+			r := request{method: "POST", path: a.database() + "/upgrade", body: map[string]any{"version": a.str("version")}}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+			}
+			return r
+		},
+	},
+	{
 		Name: "get_database_settings", Title: "Get a database's settings",
 		Description: "A managed database's memory and CPUs, and PostgreSQL's settings that someone changed from the preset for its memory, with what each would be without that. all also lists every setting that can be changed: its preset, what it does and whether it needs a restart.",
 		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,

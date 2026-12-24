@@ -403,6 +403,8 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	databases.Post("/:name/start", act("database.start", "database"), onDatabase(access.DatabasesManage), handler.StartDatabase)
 	databases.Post("/:name/stop", act("database.stop", "database"), onDatabase(access.DatabasesManage), handler.StopDatabase)
 	databases.Post("/:name/restart", act("database.restart", "database"), onDatabase(access.DatabasesManage), handler.RestartDatabase)
+	databases.Post("/:name/upgrade/preflight", act("database.upgrade_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseUpgrade)
+	databases.Post("/:name/upgrade", act("database.upgrade", "database"), onDatabase(access.DatabasesManage), handler.UpgradeDatabase)
 	databases.Get("/:name/settings", onDatabase(access.DatabasesView), handler.GetDatabaseSettings)
 	databases.Post("/:name/settings/preflight", act("database.settings_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseSettings)
 	databases.Patch("/:name/settings", act("database.settings", "database"), onDatabase(access.DatabasesManage), handler.ChangeDatabaseSettings)

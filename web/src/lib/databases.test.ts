@@ -250,3 +250,20 @@ test("an import says what it copies, and where from", () => {
   assert.equal(progress("main", { ...now, status: "undoing" }).title, "Cleaning up after the import failed");
   assert.equal(what(op({ kind: "import", params: { import: { address: "db.example.com:5432", source: "shop", database: "shop" } } })), "Imported shop from db.example.com:5432");
 });
+
+test("an upgrade says where it goes, and that it goes back", () => {
+  const upgrade = { from: "18.6", to: "18.7" };
+  const phases = ["image", "try", "snapshot", "switch", "ready", "check"];
+  const s = summary(db({ operations: [running({ kind: "upgrade", phase: "ready", phases, params: { upgrade } })] }));
+  assert.equal(s.running?.title, "Upgrading shop-db to 18.7");
+  assert.equal(s.running?.phases.length, 5);
+  assert.match(s.running!.phases[s.running!.at], /^Start it/);
+  const back = summary(db({ operations: [op({ kind: "upgrade", status: "undoing", finished_at: undefined, phase: "ready", params: { upgrade }, message: "it didn't answer in time" })] }));
+  assert.equal(back.text, "going back");
+  assert.match(back.running!.title, /^Going back to 18\.6/);
+  const failed = summary(db({ operations: [op({ kind: "upgrade", status: "failed", params: { upgrade }, message: "it didn't answer in time. PostgreSQL 18.6 is back" })] }));
+  assert.equal(failed.problems[0].title, "Upgrading shop-db to 18.7 failed.");
+  assert.match(failed.problems[0].text, /18\.6 is back\.$/);
+  assert.equal(what(op({ kind: "upgrade", params: { upgrade } })), "Upgraded from 18.6 to 18.7");
+  assert.equal(snapshotWhy(snap({ reason: "upgrade" })), "before an upgrade");
+});

@@ -304,6 +304,7 @@ func main() {
 	// Managed databases: goes on with what a restart cut short
 	databases := managed.New(db, postgres.New())
 	databases.Connect(managed.Outside{Firewall: wgHub, LoadBalancer: lbGateway, Encrypt: box.Encrypt, Decrypt: box.Decrypt,
+		Tags: deployer.ImageTags, Digest: deployer.ImageDigest, ReleasesEvery: deploy.UpdateIntervalFromEnv(),
 		// The spec that runs already, which whoever deployed it was allowed to
 		Deploy: func(spec *manifest.Spec, by string) (*database.Deployment, error) {
 			return deployer.Start(spec, by, true)

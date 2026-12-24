@@ -545,6 +545,74 @@ func TestDatabaseS3(t *testing.T) {
 	}
 }
 
+// A minor upgrade takes databases.manage. Another major version is refused
+// with the reason, before the node is asked.
+func TestUpgradeDatabase(t *testing.T) {
+	s := newServer(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const path = "/api/databases/shop-db"
+	ops, err := s.db.UnfinishedManagedOperations()
+	must(err)
+	set := func(image, state string) {
+		t.Helper()
+		_, err := s.db.Exec(`UPDATE managed_databases SET version = '18', image = ?, state = ?`, image, state)
+		must(err)
+	}
+	set("postgres:18.6-trixie", database.ManagedCreating)
+	if code, text := s.do("admin", "POST", path+"/upgrade", ""); code != 409 || !strings.Contains(text, "creating") {
+		t.Errorf("while it's created: %d %s", code, text)
+	}
+	for i := range ops {
+		must(s.db.FinishManagedOperation(&ops[i], database.OperationSucceeded, "", database.ManagedRunning))
+	}
+	for _, who := range []string{"viewer", "otherdb", "env"} {
+		for _, call := range []string{"/upgrade", "/upgrade/preflight"} {
+			if code, text := s.do(who, "POST", path+call, "{}"); code != 403 || !strings.Contains(text, "databases.manage") {
+				t.Errorf("%s as %s: %d %s", call, who, code, text)
+			}
+		}
+	}
+	// Whoever sees it sees that one is out
+	for _, get := range []string{path, "/api/databases", "/api/databases?details=true"} {
+		if code, text := s.do("viewer", "GET", get, ""); code != 200 || !strings.Contains(text, `"upgrade":{"version":"18.`) {
+			t.Errorf("%s: %d %s", get, code, text)
+		}
+	}
+	for _, c := range []struct {
+		state, path, body string
+		code              int
+		says              string
+	}{
+		{database.ManagedRunning, "/upgrade", `{"version": "19"}`, 400, "another major version than 18"},
+		{database.ManagedRunning, "/upgrade/preflight", `{"version": "19.0"}`, 400, "Create a new database with 19"},
+		{database.ManagedRunning, "/upgrade", `{"version": "18.5"}`, 400, "older than the 18.6"},
+		{database.ManagedRunning, "/upgrade", `{"version": "18.99"}`, 400, "the newest of 18"},
+		{database.ManagedRunning, "/upgrade", `{"version": 18.7}`, 400, "version is like"},
+		{database.ManagedStopped, "/upgrade/preflight", ``, 200, `"id":"running","status":"failed"`},
+		{database.ManagedStopped, "/upgrade", `{}`, 409, `"checks"`},
+	} {
+		set("postgres:18.6-trixie", c.state)
+		if code, text := s.do("admin", "POST", path+c.path, c.body); code != c.code || !strings.Contains(text, c.says) {
+			t.Errorf("%s %s: %d %s, want %d with %q", c.path, c.body, code, text, c.code, c.says)
+		}
+	}
+	if text, failed := s.tool("admin", "upgrade_database", `{"name": "shop-db", "version": "19"}`); !failed || !strings.Contains(text, "another major version") {
+		t.Errorf("the tool: %s", text)
+	}
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 40, Action: "database.upgrade"})
+	must(err)
+	if !slices.ContainsFunc(events, func(e database.AuditEvent) bool {
+		return e.Target == "database:shop-db" && e.Outcome == database.AuditFailed && e.Detail["version"] == "19"
+	}) {
+		t.Errorf("not in the audit log: %+v", events)
+	}
+}
+
 // Importing an app's own database reads all of it, as a shell in it does.
 func TestImportDatabase(t *testing.T) {
 	s := newServer(t)

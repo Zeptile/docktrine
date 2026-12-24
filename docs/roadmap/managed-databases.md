@@ -118,6 +118,7 @@ left half done and unreported.
   only `apply` when nothing needs a restart. One that fails goes back to what
   it had, again every minute while the node doesn't answer. **`restart`** is a
   stop and a start.
+- **`upgrade`:** see [minor upgrades](#minor-upgrades).
 - **Whose is it?** Everything on the node carries the stanza as the label
   `docktrine.database.id`. Something with the right name and another ID, or
   none, is never used nor removed: a create refuses and says what is there.
@@ -181,7 +182,9 @@ what is inside (`Contents`, `Extensions`, `ChangeExtensions`, `CheckUser`,
 `CheckSettings`, `TrySettings`, `Reload`); step 11 adds `Restore`, `Access` and
 `SetAccess`; step 12 adds `ParseSource`, `SourceIn`, `ListSource`, `LookAtSource`,
 `CopyDatabase`, `CountDatabase`, `EndImport` and `MarkImported`, and `Pipe` to
-`Node`: one helper's output into another's input, also between nodes.
+`Node`: one helper's output into another's input, also between nodes;
+step 13 adds what it knows of versions by their images (`Minor`,
+`Newest`, `CheckMinor`, `ReleaseNotes`, `Repository`).
 
 ## PostgreSQL on a node
 
@@ -599,12 +602,41 @@ switched over: its own compose file says where it connects.
 
 Details are for their steps. What this design fixes:
 
-- **Minor upgrade:** snapshot, stop, same volume with the new image, health
-  check, or back to the old image. Refused if the Debian release changes,
-  until indexes can be rebuilt. Replicas first, then the primary.
+- **Minor upgrade:** [below](#minor-upgrades).
 - **Monitoring** reads `pg_stat_*` through the container's socket.
   `pg_stat_statements` is preloaded from the start, since adding it needs a
   restart.
+
+### Minor upgrades
+
+**Noticing.** Docktrine comes with one minor version of each major, which new
+databases get. Every `DOCKTRINE_UPDATE_INTERVAL`, and when someone plans an
+upgrade, it also lists the tags on Docker Hub, so that a security fix doesn't
+wait for a release of Docktrine. What it finds is kept with its digest, and
+that is what an upgrade goes to: images stay pinned. Only the newest is
+offered. A version that is only out on another Debian release is shown with
+the reason why it can't be taken, until indexes can be rebuilt.
+
+**The operation** is `image`, `try`, `snapshot`, `switch`, `ready`, `check`:
+
+1. Get the image, start an empty cluster on it with the database's settings
+   and memory, and take a snapshot, all while the old one runs. A failure up
+   to here changes nothing.
+2. Stop it cleanly and make the container again on the same volumes with the
+   new image. After a stop that wasn't clean it goes back: the version that
+   wrote the log replays it.
+3. It has 2 minutes to answer, as the version it should be, and to open every
+   database. Else the container is made with the old image again, on the same
+   data: minor versions share its layout both ways. If the node is away, that
+   waits, as for settings.
+
+**The snapshot isn't optional,** as it is for a restore: the new version
+writes to the only copy of the data. So a stopped database, or one whose
+snapshots are paused, can't be upgraded. The one on the node is enough.
+
+The database's `image` changes only when all of it worked. A restore into a
+new database gets the newer of the first one's image and Docktrine's own.
+With replicas (step 14), those are upgraded first, then the primary.
 
 ## Screens
 

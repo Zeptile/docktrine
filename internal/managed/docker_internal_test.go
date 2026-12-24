@@ -103,6 +103,16 @@ func RunDockerTests(t *testing.T, driver Driver) {
 	t.Run("restore with apps", func(t *testing.T) { open(t, "test-restore-apps").restoreLinked() })
 	t.Run("restore from S3", func(t *testing.T) { open(t, "test-restore-s3").restoreS3(open(t, "test-copy-s3")) })
 	importTests(t, open)
+	for _, v := range (oldDriver{driver}).Versions() {
+		t.Run("upgrade "+v.Major, func(t *testing.T) { open(t, "test-up-"+v.Major).upgrades(v.Major) })
+	}
+	for _, p := range phasesOf(&database.ManagedOperation{Kind: database.OperationUpgrade}) {
+		t.Run("upgrade fails at "+p.name, func(t *testing.T) { open(t, "test-ufail-"+p.name).upgradeFails(p.name) })
+		t.Run("upgrade killed at "+p.name, func(t *testing.T) { open(t, "test-ukill-"+p.name).upgradeKilled(p.name) })
+	}
+	t.Run("upgrade with apps", func(t *testing.T) { open(t, "test-up-apps").upgradeLinked(open(t, "test-up-copy")) })
+	t.Run("upgrade broken", func(t *testing.T) { open(t, "test-up-broken").upgradeBroken() })
+	t.Run("upgrade refused", func(t *testing.T) { open(t, "test-up-no").upgradeRefused() })
 	t.Run("destroy killed", func(t *testing.T) { open(t, "test-destroy").destroyKilled() })
 }
 

@@ -85,7 +85,7 @@
       <tr class="group relative">
         <Cell col="name">
           <a href="#/databases/{d.name}" class="font-medium group-hover:text-link after:absolute after:inset-0">{d.name}</a>
-          <span class="block text-[12px] text-muted-foreground">PostgreSQL {version(d)}</span>
+          <span class="block text-[12px] text-muted-foreground">PostgreSQL {version(d)}{#if d.upgrade && usable(d)}, {d.upgrade.version} is out{/if}</span>
         </Cell>
         <Cell col="state" class="whitespace-nowrap"><State level={s.level} text={s.text} /></Cell>
         <Cell col="where">{primary(d)?.server ?? ""}</Cell>

@@ -86,6 +86,7 @@ type Driver interface {
 	SnapshotDriver
 	RestoreDriver
 	ImportDriver
+	UpgradeDriver
 }
 
 // Node is what a driver may do on a node: Docker, wrapped.

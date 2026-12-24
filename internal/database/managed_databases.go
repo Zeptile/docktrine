@@ -114,6 +114,8 @@ const (
 	OperationRestoreUndo    = "restore-undo"
 	// A copy of a database from an app or an address, into a new one in it
 	OperationImport = "import"
+	// A newer minor version, on the same data
+	OperationUpgrade = "upgrade"
 )
 
 // Statuses of an operation. Undoing is a failed create that still has to
@@ -161,6 +163,18 @@ type ManagedDatabase struct {
 	CreatedAt time.Time         `json:"created_at"`
 	UpdatedAt time.Time         `json:"updated_at"`
 	Instances []ManagedInstance `json:"instances"`
+	// The newer minor version that is out. Not stored
+	Upgrade *ManagedUpgrade `json:"upgrade,omitempty"`
+}
+
+// ManagedUpgrade is a newer minor version than a database has.
+type ManagedUpgrade struct {
+	Version string `json:"version"`
+	Image   string `json:"image"`
+	// What changed in it, on the engine's own site
+	Notes string `json:"notes"`
+	// Why the database can't go to it
+	Problem string `json:"problem,omitempty"`
 }
 
 // ManagedInstance is one container of a database, with its volume.
@@ -248,8 +262,17 @@ type OperationParams struct {
 	Import *ImportParams `json:"import,omitempty"`
 	// The number of the instance that takes the primary's place
 	Instance int `json:"instance,omitempty"`
+	// What an upgrade goes from and to
+	Upgrade *UpgradeStep `json:"upgrade,omitempty"`
 	// The state before it, for when it fails and the node can't be asked
 	Before string `json:"before,omitempty"`
+}
+
+// UpgradeStep is from one minor version to another, which is in Image.
+type UpgradeStep struct {
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Image string `json:"image"`
 }
 
 // RestorePoint is a moment of a database, and where its data then is.
@@ -415,11 +438,16 @@ func (db *DB) FinishManagedOperation(op *ManagedOperation, status, message, stat
 			return err
 		}
 	}
+	if op.Kind == OperationUpgrade && status == OperationSucceeded {
+		if _, err := tx.Exec(`UPDATE managed_databases SET image = ? WHERE id = ?`, op.Params.Upgrade.Image, op.DatabaseID); err != nil {
+			return err
+		}
+	}
 	switch op.Kind {
 	case OperationLink, OperationUnlink, OperationRotate, OperationRestore, OperationRestoreConfirm, OperationRestoreUndo, OperationImport:
 		// About one app, or undone: nothing is wrong with the database
 		message = ""
-	case OperationConfigure:
+	case OperationConfigure, OperationUpgrade:
 		if state == ManagedRunning {
 			message = ""
 		}

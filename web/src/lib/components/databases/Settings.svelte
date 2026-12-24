@@ -3,6 +3,7 @@
   import { api, ApiError, type DatabaseChange, type DatabaseDetails, type DatabaseSettings } from "$lib/api";
   import { confirmAction } from "$lib/confirm";
   import { consumer, linked, names, version } from "$lib/databases";
+  import { timeAgo } from "$lib/format";
   import { formatMB } from "$lib/launch";
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
@@ -13,6 +14,7 @@
   import Table from "../ui/Table.svelte";
   import SettingsForm from "./SettingsForm.svelte";
   import SizeForm from "./SizeForm.svelte";
+  import Upgrade from "./Upgrade.svelte";
 
   interface Props {
     db: DatabaseDetails;
@@ -45,6 +47,11 @@
     return () => (stale = true);
   });
 
+  let up = $derived(db.upgrade);
+  // The last try, if it went back
+  let tried = $derived(db.operations.find((o) => o.kind === "upgrade"));
+  let failed = $derived(tried?.status === "failed" && tried.params.upgrade?.to === up?.version ? tried : undefined);
+
   let apps = $derived(linked(db).map(consumer));
   async function restart() {
     if (await confirmAction({
@@ -63,7 +70,15 @@
 <div class="space-y-8">
   <Section title="Server">
     <div class="space-y-3">
-      <Setting title="PostgreSQL {version(db)}">Docktrine can't move a database to another major version yet.</Setting>
+      <Setting title="PostgreSQL {version(db)}" data-testid="version">
+        {#snippet badge()}{#if up}<span class="rounded border border-warning/50 px-1.5 text-[11px] font-normal text-warning">{up.version} is out</span>{/if}{/snippet}
+        {#if up?.problem}<p>{up.problem}.</p>
+        {:else if up}
+          <p>{up.version} fixes bugs, and often security holes: <a class="text-link hover:underline" href={up.notes} target="_blank" rel="noreferrer">what changed</a>.
+            {#if failed}The last try, {timeAgo(failed.created_at)}, didn't work: <a class="text-link hover:underline" href="{base}/overview/op-{failed.id}">see why</a>.{/if}</p>
+        {:else}<p>The newest of {db.version} that Docktrine knows{#if db.releases_at}, looked up {timeAgo(db.releases_at)}{/if}.</p>{/if}
+        {#snippet action()}{#if may && up && !up.problem}<Button size="sm" variant="outline" href={off ? undefined : `${here}/upgrade`} disabled={off}>Upgrade</Button>{/if}{/snippet}
+      </Setting>
       <Setting title="{formatMB(db.memory_mb)} of memory, {db.cpus ? `${db.cpus} ${db.cpus === 1 ? 'CPU' : 'CPUs'} at most` : 'no limit on CPUs'}">
         PostgreSQL's settings for memory and connections follow from it, but for what you changed below.
         {#snippet action()}{#if may}<Button size="sm" variant="outline" href={off ? undefined : `${here}/size`} disabled={off}>Change</Button>{/if}{/snippet}
@@ -108,6 +123,7 @@
 </div>
 
 {#if may}
+  <Upgrade {db} {failed} open={item === "upgrade" && runs && !!up && !up.problem} {busy} onclose={close} {change} />
   <SizeForm {db} open={item === "size" && runs} {busy} onclose={close} {change} />
   <SettingsForm {db} open={item === "edit" && runs} {busy} onclose={close} {change} />
 {/if}

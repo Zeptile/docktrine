@@ -185,7 +185,7 @@ on a database destroyed before.`,
 	db.AddCommand(databaseLinkCommands()...)
 	db.AddCommand(databaseContentsCommands()...)
 	db.AddCommand(databaseSnapshotCommands()...)
-	db.AddCommand(databaseS3Command(), databaseRestoreCommand(), databaseImportCommand())
+	db.AddCommand(databaseS3Command(), databaseRestoreCommand(), databaseUpgradeCommand(), databaseImportCommand())
 	return db
 }
 
@@ -425,7 +425,11 @@ func printDatabases(w io.Writer, all []database.ManagedDatabase) error {
 		if p := d.Primary(); p != nil {
 			node = p.Server
 		}
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", d.Name, d.Version, node, megabytes(d.MemoryMB), databaseState(&d), ago(d.CreatedAt))
+		version := d.Version
+		if d.Upgrade != nil {
+			version += " (" + d.Upgrade.Version + " is out)"
+		}
+		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", d.Name, version, node, megabytes(d.MemoryMB), databaseState(&d), ago(d.CreatedAt))
 	}
 	return t.Flush()
 }
@@ -448,6 +452,11 @@ func printDatabase(w io.Writer, d *databaseDetails) error {
 		fmt.Fprintf(w, "  %s\n", d.Message)
 	}
 	fmt.Fprintf(w, "PostgreSQL %s (%s), %s\n", d.Version, image, limits)
+	if up := d.Upgrade; up != nil && up.Problem != "" {
+		fmt.Fprintf(w, "%s\n", up.Problem)
+	} else if up != nil {
+		fmt.Fprintf(w, "%s is out: docktrine db upgrade %s\n", up.Version, d.Name)
+	}
 	if n := len(d.Settings); n > 0 {
 		fmt.Fprintf(w, "%d of its settings changed: see docktrine db settings %s\n", n, d.Name)
 	}

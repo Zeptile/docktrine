@@ -815,6 +815,29 @@ func matchingDigests(repoDigests []string, named reference.Named) []string {
 	return digests
 }
 
+// ImageTags lists every tag of an image's repository.
+func (d *Deployer) ImageTags(ctx context.Context, ref string) ([]string, error) {
+	r, named, _, err := d.registryFor(ref)
+	if err != nil {
+		return nil, err
+	}
+	host := registryHost(named)
+	if err := d.updates.gate(ctx, host); err != nil {
+		return nil, err
+	}
+	var list struct {
+		Tags []string `json:"tags"`
+	}
+	err = r.get(ctx, "/tags/list", "application/json", &list)
+	d.updates.noteRateLimit(host, err)
+	return list.Tags, err
+}
+
+// ImageDigest is what an image's tag points to now.
+func (d *Deployer) ImageDigest(ctx context.Context, ref string) (string, error) {
+	return d.latestDigest(ctx, ref)
+}
+
 // latestDigest asks the registry which digest ref's tag points to now.
 func (d *Deployer) latestDigest(ctx context.Context, ref string) (string, error) {
 	r, named, version, err := d.registryFor(ref)

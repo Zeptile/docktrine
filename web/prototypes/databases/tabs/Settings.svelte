@@ -81,6 +81,7 @@
     {#if failed}<Alert kind="warning">The last try failed: {failed.message}</Alert>{/if}
     <Section title="What happens" level={3}>
       <Steps steps={[
+        { text: `${db.upgrade} is tried on an empty server`, note: "With this database's settings and memory." },
         { text: "A snapshot is taken" },
         ...(replicas(db).length ? [{ text: `The replica on ${replicas(db)[0].node} is upgraded first` }] : []),
         { text: `${db.name} stops, and starts with ${db.upgrade} on the same data`, note: "Apps can't connect for about 10 seconds." },
@@ -88,7 +89,7 @@
       ]} />
     </Section>
     <Section title="Checks" level={3}>
-      <Checks checks={[{ status: "ok", title: "The same Debian release, so indexes stay right" }, { status: "ok", title: "Enough room for the snapshot" }, { status: "info", title: "Another major version isn't possible yet", detail: "For 18, create a new database and import this one." }]} />
+      <Checks checks={[{ status: "ok", title: `From ${db.version} to ${db.upgrade} is a minor upgrade: the data stays as it is` }, { status: "ok", title: "The same Debian release, so indexes stay right" }, { status: "ok", title: "Enough room for the snapshot and the new version" }, { status: "info", title: "Another major version isn't possible yet", detail: "For 18, create a new database and import this one." }]} />
     </Section>
   </div>
   {#snippet footer()}<DrawerButtons cancel={here} label="Upgrade to {db.upgrade}" says="Upgrading {db.name}" />{/snippet}

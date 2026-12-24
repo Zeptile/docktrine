@@ -325,7 +325,7 @@ func (m *Manager) Restore(ctx context.Context, d *database.ManagedDatabase, req 
 		return nil, nil, &PreflightError{p.Checks}
 	}
 	if !req.InPlace {
-		return m.create(p.Checks, p.create, d.Settings, database.OperationParams{Restore: p.point}, by)
+		return m.create(p.Checks, p.create, m.imageFor(d), d.Settings, database.OperationParams{Restore: p.point}, by)
 	}
 	op, err := m.db.BeginManagedRestore(d, p.point, func(number int) string { return containerName(d.Name, number) }, by)
 	if err != nil {
@@ -473,8 +473,11 @@ func (j *job) snapshotFirst(ctx context.Context) error {
 }
 
 func (j *job) snapshotReason() string {
-	if j.op.Kind == database.OperationRestoreUndo {
+	switch j.op.Kind {
+	case database.OperationRestoreUndo:
 		return database.SnapshotRestoreUndo
+	case database.OperationUpgrade:
+		return database.SnapshotUpgrade
 	}
 	return database.SnapshotRestore
 }
@@ -485,7 +488,7 @@ func (j *job) takeSnapshot(ctx context.Context) error {
 		return err
 	}
 	// One that is being taken may have hours to go
-	j.m.cancelSnapshot(j.db.ID, "", errors.New("a restore came between"))
+	j.m.cancelSnapshot(j.db.ID, "", errors.New("another change needed one of its own"))
 	s, err := j.m.db.BeginManagedSnapshot(node, j.snapshotReason(), "", j.op.CreatedBy)
 	if errors.Is(err, database.ErrSnapshotRunning) {
 		// From before a restart of Docktrine

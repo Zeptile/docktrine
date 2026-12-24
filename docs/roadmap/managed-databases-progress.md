@@ -212,7 +212,19 @@ Change one only with the reason in the notes.
 ## Moving and upgrading
 
 - [ ] **12. Import.** Copy a PostgreSQL database running in an app or at an address into a managed one: checks versions, extensions and room, compares the result, and leaves the source untouched. Shows how to switch the app and how to go back. <!-- step: parallel -->
-- [ ] **13. Minor upgrades.** Notice a newer minor version, take a snapshot, upgrade, check health, and return to the previous image if it fails. Refuses major versions and says why. API, CLI, MCP and UI. <!-- step: parallel -->
+- [x] **13. Minor upgrades.** Notice a newer minor version, take a snapshot, upgrade, check health, and return to the previous image if it fails. Refuses major versions and says why. API, CLI, MCP and UI. <!-- step: parallel -->
+  - **Notes (step 13):**
+    # Step 13: minor upgrades
+
+    - **Changed:** an `upgrade` operation (`internal/managed/upgrade.go`, phases `image`, `try`, `snapshot`, `switch`, `ready`, `check`), `POST /api/databases/:name/upgrade` and `/preflight`, `db upgrade`, MCP `upgrade_database`, a drawer in the Settings tab. Design doc: new "Minor upgrades" section; prototype and two of its pictures follow the steps as built.
+    - **Where versions come from:** the pins in the driver and Docker Hub's tags, every `DOCKTRINE_UPDATE_INTERVAL`, stored with their digests in `docktrine_meta` (`managed_database_releases`). New databases still get the pin, the version that was tested. Only the newest minor is offered; naming a version is a guard.
+    - **Decisions:** the snapshot is mandatory, so a stopped database or paused snapshots can't be upgraded. Another Debian release is shown but refused (text can sort differently, which breaks indexes). The state stays `running` during it, as for `configure`.
+    - **For replicas (14):** the image is changed for the whole database (`setImage`), not per instance. Upgrading replicas first is in the design but not built; the progress steps in the prototype no longer show it.
+    - **For import (12):** refusing a major version says "Create a new database with N and copy the data there". Once import is merged, point that text and the drawer's at it.
+    - **Reusable:** `undoInPlace` (was `undoConfigure`) puts something back on the same data and is retried each minute; `imageFor` gives a restored copy the newer of the source's image and the pin; `excerpt` tidies container logs for messages.
+    - **Trying it by hand:** build the API with `go build -overlay` and an older pin in `postgres.go`; then 18.7 is really noticed from Docker Hub. For a version that fails, write an image of your own into `managed_database_releases` with a `checked_at` in the future.
+    - **Trap:** `docker image inspect` took 4 to 12 s on this laptop with other tests running, so the checks take about 20 s and a full `TestDocker` runs past 9 minutes. Run one test per process with `-test.timeout 40m`, two at a time.
+    - **Not tested:** a remote node, amd64, a database of more than a few MB, a linked app through the private network's gateway on another node.
 
 ## Replicas
 

@@ -103,6 +103,8 @@ const (
 	// Before a restore in place, and before going back from one
 	SnapshotRestore     = "restore"
 	SnapshotRestoreUndo = "restore-undo"
+	// Before a newer minor version
+	SnapshotUpgrade = "upgrade"
 )
 
 const (
