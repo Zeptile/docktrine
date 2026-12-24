@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -52,8 +53,10 @@ func TestKeepS3Key(t *testing.T) {
 	if err := keepS3Key(&out, path, "shop-db", file, made, nil); err != nil || confirmed != key {
 		t.Errorf("in a file: %v", err)
 	}
-	if info, err := os.Stat(file); err != nil || info.Mode().Perm() != 0o600 {
-		t.Errorf("%v %v", info, err)
+	if info, err := os.Stat(file); err != nil {
+		t.Error(err)
+	} else if runtime.GOOS != "windows" && info.Mode().Perm() != 0o600 { // no such modes there
+		t.Errorf("others can read it: %v", info.Mode())
 	}
 	confirmed = ""
 	if err := keepS3Key(&out, path, "shop-db", file, made, nil); err == nil || confirmed != "" {
