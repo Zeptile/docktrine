@@ -238,3 +238,90 @@ func TestLinkDatabaseTakesBothSides(t *testing.T) {
 		t.Errorf("audit: %+v, %v", events, err)
 	}
 }
+
+// Who changes what is inside a managed database and its settings, what is
+// refused before its node is asked, and what the audit log keeps of it.
+func TestDatabaseContentsRules(t *testing.T) {
+	s := newServer(t)
+	const db = "/api/databases/shop-db"
+	// Everything that changes it takes databases.manage on it; dropping its
+	// data takes databases.destroy
+	for _, call := range []string{"POST /restart", "PATCH /settings", "POST /settings/preflight", "POST /databases", "PATCH /databases/shop",
+		"DELETE /databases/shop", "POST /users", "POST /users/maria/password", "PATCH /users/maria", "DELETE /users/maria"} {
+		method, path, _ := strings.Cut(call, " ")
+		want := "databases.manage"
+		if call == "DELETE /databases/shop" {
+			want = "databases.destroy"
+		}
+		for _, who := range []string{"viewer", "otherdb", "env"} {
+			if code, text := s.do(who, method, db+path, "{}"); code != 403 || !strings.Contains(text, want) {
+				t.Errorf("%s as %s: %d %s, want 403 for %s", call, who, code, text, want)
+			}
+		}
+	}
+	for _, c := range []struct {
+		method, path, body string
+		code               int
+		says               string
+	}{
+		{"POST", "/databases", `{"name": "pg_x"}`, 400, "taken by PostgreSQL"},
+		{"POST", "/databases", `{"name": "shop\"; DROP"}`, 400, "lowercase"},
+		{"PATCH", "/databases/shop", `{"add": ["plpython3u"]}`, 400, "isn't one that can be turned on"},
+		{"PATCH", "/databases/shop", `{"add": ["postgis"]}`, 400, "isn't in PostgreSQL's image"},
+		{"PATCH", "/databases/shop", `{"add": ["hstore"], "remove": ["hstore"]}`, 400, "on and off at once"},
+		{"POST", "/users", `{"name": "Maria", "database": "shop"}`, 400, "user name"},
+		{"POST", "/users", `{"name": "shop_a", "database": "shop"}`, 400, "can't end in"},
+		{"POST", "/users", `{"name": "maria", "database": "shop", "rights": "own"}`, 400, "read or write"},
+		{"PATCH", "/users/maria", `{}`, 400, "limit"},
+		{"PATCH", "/settings", `{"memory_mb": 100}`, 400, "512"},
+		{"PATCH", "/settings", `{"cpus": -1}`, 400, "CPUs"},
+		{"PATCH", "/settings", `{"settings": {"work_mem": 5}}`, 400, "invalid request body"},
+		// Its create isn't finished
+		{"POST", "/databases", `{"name": "wiki"}`, 409, "creating"},
+		{"POST", "/users", `{"name": "maria", "database": "shop"}`, 409, "creating"},
+		{"POST", "/users/maria/password", ``, 409, "creating"},
+		{"GET", "/contents", ``, 409, "creating"},
+		{"PATCH", "/settings", `{"settings": {"work_mem": "8MB"}}`, 409, "creating"},
+		{"POST", "/restart", ``, 409, "something else is being done"},
+	} {
+		if code, text := s.do("admin", c.method, db+c.path, c.body); code != c.code || !strings.Contains(text, c.says) {
+			t.Errorf("%s %s %s: %d %s, want %d with %q", c.method, c.path, c.body, code, text, c.code, c.says)
+		}
+	}
+	// Nothing changed is an answer without its node
+	if code, text := s.do("admin", "POST", db+"/settings/preflight", `{"settings": {"work_mem": null}}`); code != 200 || !strings.Contains(text, "Nothing changed") {
+		t.Errorf("no change: %d %s", code, text)
+	}
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 50, Action: "database.user_add"})
+	if err != nil || len(events) == 0 {
+		t.Fatalf("audit: %+v, %v", events, err)
+	}
+	if e := events[0]; e.Target != "database:shop-db" || e.Detail["user"] != "maria" || e.Detail["in_it"] != "shop" || e.Outcome != database.AuditFailed {
+		t.Errorf("audit: %+v", e)
+	}
+}
+
+// Dropping one of its databases asks first, a dry run doesn't. An assistant
+// gets no password, and has to say the name.
+func TestDropInnerDatabaseAsks(t *testing.T) {
+	s := newServer(t)
+	u, _, err := s.db.CreateUser("careful", "", []database.NewGrant{{Role: access.RoleAdmin, Scope: "*"}}, nil, "test")
+	if err != nil {
+		t.Fatal(err)
+	}
+	attended := false
+	k, err := s.db.CreateLimitedAPIKey("careful", &u.ID, database.KeyLimits{Unattended: &attended})
+	if err != nil {
+		t.Fatal(err)
+	}
+	s.keys["careful"] = k.Key
+	if code, text := s.do("careful", "DELETE", "/api/databases/shop-db/databases/shop", ""); code != 403 || !strings.Contains(text, `"approval"`) || !strings.Contains(text, "deletes shop in the database shop-db") {
+		t.Errorf("without approval: %d %s", code, text)
+	}
+	if code, text := s.do("careful", "DELETE", "/api/databases/shop-db/databases/shop?dry_run=true", ""); code != 409 || !strings.Contains(text, "creating") {
+		t.Errorf("a dry run: %d %s", code, text)
+	}
+	if text, failed := s.tool("admin", "drop_inner_database", `{"name": "shop-db", "inner": "shop", "confirm": "shop-db"}`); !failed || !strings.Contains(text, "confirm must be") {
+		t.Errorf("a wrong confirm: %s", text)
+	}
+}

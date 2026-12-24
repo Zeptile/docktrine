@@ -57,8 +57,9 @@ Each of its ports opens on 127.0.0.1 at the same number unless --port says
 otherwise: give one --port per port opened, in the order they're listed.
 
 It needs no root, no WireGuard app and no interface: only UDP out to the
-gateway. The device opens what yours would, the private services of the
-environments you have the Connect permission (apps.connect) on. It's
+gateway. The device opens what yours would: the private services of the
+environments you have the Connect permission (apps.connect) on, and the
+managed databases you have databases.connect on, by their name. It's
 removed when the command ends (Ctrl-C), and within about 2 minutes if the
 CLI is killed or its machine goes away; after a sleep, it comes back as a
 new device.`,
@@ -73,7 +74,9 @@ func init() {
 
 // connectService is a private service the caller may open.
 type connectService struct {
-	Name        string `json:"name"`
+	Name string `json:"name"`
+	// A managed database's; it has no app
+	Database    string `json:"database"`
 	App         string `json:"app"`
 	Environment string `json:"environment"`
 	Address     string `json:"address"`
@@ -83,7 +86,12 @@ type connectService struct {
 	} `json:"ports"`
 }
 
-func (s connectService) ref() string { return s.App + "/" + s.Environment }
+func (s connectService) ref() string {
+	if s.Database != "" {
+		return s.Database
+	}
+	return s.App + "/" + s.Environment
+}
 
 func (s connectService) portList() string {
 	var out []string
@@ -99,7 +107,7 @@ func runConnect(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	if len(services) == 0 {
-		return errors.New("there's no private service you may open: you need the Connect permission (apps.connect) on an environment whose docktrine.yaml has private:")
+		return errors.New("there's no private service you may open: you need the Connect permission (apps.connect) on an environment whose docktrine.yaml has private:, or databases.connect on a managed database")
 	}
 	sort.Slice(services, func(i, j int) bool { return services[i].ref() < services[j].ref() })
 	if len(args) == 0 {

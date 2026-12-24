@@ -57,6 +57,8 @@ CREATE TABLE IF NOT EXISTS managed_database_links (
 	retiring BOOLEAN NOT NULL DEFAULT 0,
 	-- Unlinked by someone: a deploy doesn't link it again
 	revoked BOOLEAN NOT NULL DEFAULT 0,
+	-- When the active role got its password
+	password_at DATETIME,
 	-- Unlinking deletes the data too
 	drop_data BOOLEAN NOT NULL DEFAULT 0,
 	decided_by TEXT NOT NULL DEFAULT '',
@@ -123,13 +125,15 @@ type ManagedLink struct {
 	DropData bool      `json:"-"`
 	By       string    `json:"by,omitempty"`
 	At       time.Time `json:"at"`
+	// When its user got the password it has now
+	PasswordAt *time.Time `json:"password_at,omitempty"`
 }
 
 // Consumer is the environment, as app/environment.
 func (l *ManagedLink) Consumer() string { return l.App + "/" + l.Environment }
 
 const linkColumns = `l.id, l.database_id, d.name, l.app, l.environment, l.preview, l.dbname, l.secret_key, l.state,
-	l.active, l.retiring, l.revoked, l.drop_data, l.decided_by, l.decided_at`
+	l.active, l.retiring, l.revoked, l.drop_data, l.decided_by, l.decided_at, l.password_at`
 
 func queryLinks(q interface {
 	Query(string, ...any) (*sql.Rows, error)
@@ -144,7 +148,7 @@ func queryLinks(q interface {
 	for rows.Next() {
 		var l ManagedLink
 		if err := rows.Scan(&l.ID, &l.DatabaseID, &l.Database, &l.App, &l.Environment, &l.Preview, &l.DBName, &l.SecretKey,
-			&l.State, &l.Active, &l.Retiring, &l.Revoked, &l.DropData, &l.By, &l.At); err != nil {
+			&l.State, &l.Active, &l.Retiring, &l.Revoked, &l.DropData, &l.By, &l.At, &l.PasswordAt); err != nil {
 			return nil, err
 		}
 		list = append(list, l)
@@ -313,8 +317,8 @@ func (db *DB) FinishManagedLink(l *ManagedLink, active string, connection []byte
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE managed_database_links SET state = ?, active = ?, retiring = 0 WHERE id = ? AND state = ?`,
-		LinkLinked, active, l.ID, LinkLinking)
+	res, err := tx.Exec(`UPDATE managed_database_links SET state = ?, active = ?, retiring = 0, password_at = ? WHERE id = ? AND state = ?`,
+		LinkLinked, active, time.Now().UTC(), l.ID, LinkLinking)
 	if err != nil {
 		return err
 	}
@@ -387,7 +391,7 @@ func (db *DB) SwitchManagedLink(l *ManagedLink, active string, connection []byte
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.Exec(`UPDATE managed_database_links SET active = ?, retiring = 1 WHERE id = ? AND state = ?`, active, l.ID, LinkLinked)
+	res, err := tx.Exec(`UPDATE managed_database_links SET active = ?, retiring = 1, password_at = ? WHERE id = ? AND state = ?`, active, time.Now().UTC(), l.ID, LinkLinked)
 	if err != nil {
 		return err
 	}

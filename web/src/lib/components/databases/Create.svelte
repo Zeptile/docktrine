@@ -4,7 +4,6 @@
   import { onMount } from "svelte";
   import { api, ApiError, type Check, type DatabaseRequest } from "$lib/api";
   import { nameProblem, primary } from "$lib/databases";
-  import { formatMB } from "$lib/launch";
   import { can } from "$lib/session";
   import Preflight from "../launch/Preflight.svelte";
   import Alert from "../ui/Alert.svelte";
@@ -13,7 +12,7 @@
   import FormSection from "../ui/FormSection.svelte";
   import Loading from "../ui/Loading.svelte";
   import PageHeader from "../ui/PageHeader.svelte";
-  import Segments from "../ui/Segments.svelte";
+  import Size from "./Size.svelte";
 
   // One that couldn't be created, to try again
   let { like }: { like?: string } = $props();
@@ -65,11 +64,6 @@
     return i === 0 ? `${v.minor}, the newest` : v.minor;
   }
 
-  // The usual ones, and one it was asked with before
-  const withValue = (list: string[], value: string) => (list.includes(value) ? list : [...list, value].sort((a, b) => Number(a) - Number(b)));
-  let sizes = $derived(withValue((options?.memory_mb ?? []).filter((mb) => mb <= 8192).map(String), memory).map((id) => ({ id, label: formatMB(Number(id)) })));
-  let cores = $derived([...withValue(["1", "2", "4"], cpus === "0" ? "1" : cpus).map((id) => ({ id, label: id })), { id: "0", label: "No limit" }]);
-
   let wrong = $derived(name ? nameProblem(name) : "");
   let request = $derived<DatabaseRequest | null>(name && !wrong && node && version ? { name, node, version, memory_mb: Number(memory), cpus: Number(cpus) } : null);
   let checks = $state<Check[]>([]);
@@ -118,15 +112,7 @@
         <select id="version" class="input" bind:value={version}>{#each options.versions as v, i (v.major)}<option value={v.major}>{versionLabel(v, i)}</option>{/each}</select>
         <p class="hint">Docktrine can't move a database to another major version yet.</p>
       </div>
-      <div>
-        <span class="label" id="memory">Memory</span>
-        <Segments labelledby="memory" bind:value={memory} options={sizes} />
-        <p class="hint">PostgreSQL's own settings follow from it. The CLI takes any other size.</p>
-      </div>
-      <div>
-        <span class="label" id="cpus">CPUs, at most</span>
-        <Segments labelledby="cpus" bind:value={cpus} options={cores} />
-      </div>
+      <Size sizes={options.memory_mb} bind:memory bind:cpus />
       <div class="sm:col-span-2" data-testid="checks">
         {#if request}
           <Preflight {request} check={api.databases.preflight} bind:checks bind:checking />

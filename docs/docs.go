@@ -2605,6 +2605,186 @@ const docTemplate = `{
                 }
             }
         },
+        "/databases/{name}/contents": {
+            "get": {
+                "description": "The PostgreSQL databases in the server with their size and extensions, and the users that may sign in: linked apps' (named as their database), people's, and those made in the console, which are only shown. Asked of the server, so it has to run. No passwords.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "What is in a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseContents"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/databases": {
+            "post": {
+                "description": "With an owner of the same name that can't sign in. Linking an app to it by that name gives it to the app; users get rights on it with POST /databases/{name}/users.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Add an empty PostgreSQL database to a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Its name",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.InnerDatabaseRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/databases/{inner}": {
+            "delete": {
+                "description": "With all its data and the users that were for it alone, for good. Refused while an app is linked to it. dry_run=true only says what would go. In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it. For the data that an unlinked app left the answer has an operation; without one it's done.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Delete a PostgreSQL database in a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The PostgreSQL database in it",
+                        "name": "inner",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what it would do",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.DropPlan"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "patch": {
+                "description": "Those that /databases/{name}/contents offers. All of them or none: turning one off is refused while something in the database uses it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Turn extensions of a PostgreSQL database on and off",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The PostgreSQL database in it",
+                        "name": "inner",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to turn on and off",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ExtensionsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/databases/{name}/links": {
             "get": {
                 "description": "By state: pending (a deploy asked for it, and someone who may manage the database has to approve it), approved (an app's previews, each linked as it's deployed), linking, linked, unlinking, or unlinked with the data still there. No passwords.",
@@ -2851,6 +3031,170 @@ const docTemplate = `{
                 }
             }
         },
+        "/databases/{name}/restart": {
+            "post": {
+                "description": "In the background. Apps can't connect for a few seconds. One made before the private network was on gets its name there.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Restart a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/settings": {
+            "get": {
+                "description": "Its memory and CPUs, and PostgreSQL's settings that someone changed, each with what it would be without that. With all=true also every setting that can be changed, which takes a running database.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "A managed database's settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also every setting that can be changed",
+                        "name": "all",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.CurrentSettings"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "PostgreSQL's settings, its memory or its CPUs; what is left out stays. Checked as the preflight does, and refused with the checks when one failed. Then in the background: applied without a restart if none needs it; else tried on an empty server first, and the old settings come back if PostgreSQL doesn't start with the new ones. Without an operation in the answer nothing had to change.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Change a managed database's settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to change; a setting that is null goes back to the preset",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ConfigureRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/settings/preflight": {
+            "post": {
+                "description": "PostgreSQL itself reads each value, and the node's memory and CPUs are checked. Says which settings need a restart. Changes nothing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check new settings of a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to change; a setting that is null goes back to the preset",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ConfigureRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.ConfigurePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/databases/{name}/start": {
             "post": {
                 "description": "In the background. Also brings back a destroyed one whose data was kept, and one whose container is gone.",
@@ -2909,6 +3253,185 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.DatabaseChange"
                         }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/users": {
+            "post": {
+                "description": "For a person, or something that isn't an app here: linked apps have theirs from the link. It reads every table of one PostgreSQL database, those made later too, or also changes rows; never tables. The answer has the password and connection string, this once: Docktrine doesn't keep them. With without_password it can't sign in until someone asks for a password. People connect from their own devices on the private network, which takes databases.connect.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Add a user to a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Who, on what",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.UserRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/managed.NewPassword"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/users/{login}": {
+            "delete": {
+                "description": "Cuts its connections. The data stays. A linked app is unlinked instead.",
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Remove a user from a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The user",
+                        "name": "login",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "patch": {
+                "description": "Also a linked app's, whose user is named as its database. For new connections: those that are open stay.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Limit a user's connections to a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The user",
+                        "name": "login",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "At most this many at once",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UserLimitRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/users/{login}/password": {
+            "post": {
+                "description": "The answer has it and the connection string, this once. The old one stops working at once; connections that are open stay. A linked app's is rotated instead (/databases/{name}/links/{app}/{env}/rotate).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Give a user of a managed database a new password",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The user",
+                        "name": "login",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.NewPassword"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
                     },
                     "409": {
                         "description": "Conflict",
@@ -5472,7 +5995,7 @@ const docTemplate = `{
         },
         "/network/services": {
             "get": {
-                "description": "The private services of the environments the caller has\napps.connect on: what their devices reach, by name, address\nand port. docktrine connect lists them to pick from.",
+                "description": "The private services of the environments the caller has\napps.connect on, and the managed databases they have\ndatabases.connect on: what their devices reach, by name,\naddress and port. docktrine connect lists them to pick from.",
                 "produces": [
                     "application/json"
                 ],
@@ -7416,6 +7939,7 @@ const docTemplate = `{
                 "backups.manage",
                 "databases.view",
                 "databases.manage",
+                "databases.connect",
                 "databases.console",
                 "databases.destroy",
                 "containers.view",
@@ -7450,6 +7974,7 @@ const docTemplate = `{
                 "BackupsManage",
                 "DatabasesView",
                 "DatabasesManage",
+                "DatabasesConnect",
                 "DatabasesConsole",
                 "DatabasesDestroy",
                 "ContainersView",
@@ -8144,6 +8669,24 @@ const docTemplate = `{
                 }
             }
         },
+        "database.ManagedConfig": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "type": "number"
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "settings": {
+                    "description": "The engine's own that differ from the preset for its memory",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "database.ManagedDatabase": {
             "type": "object",
             "properties": {
@@ -8180,6 +8723,13 @@ const docTemplate = `{
                 },
                 "name": {
                     "type": "string"
+                },
+                "settings": {
+                    "description": "The engine's own settings that someone changed, by name",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
                 },
                 "state": {
                     "type": "string"
@@ -8234,6 +8784,10 @@ const docTemplate = `{
                 "old_password_works": {
                     "description": "The password before the last rotation still works",
                     "type": "boolean"
+                },
+                "password_at": {
+                    "description": "When its user got the password it has now",
+                    "type": "string"
                 },
                 "preview": {
                     "type": "boolean"
@@ -8407,12 +8961,29 @@ const docTemplate = `{
                     "description": "The state before it, for when it fails and the node can't be asked",
                     "type": "string"
                 },
+                "changed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "config": {
+                    "description": "What a configure changes it to, the names of the settings that differ,\nand whether it restarts for them",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedConfig"
+                        }
+                    ]
+                },
                 "delete_data": {
                     "description": "Destroying or unlinking deletes the data too",
                     "type": "boolean"
                 },
                 "environment": {
                     "type": "string"
+                },
+                "restart": {
+                    "type": "boolean"
                 }
             }
         },
@@ -10486,11 +11057,15 @@ const docTemplate = `{
                 "app": {
                     "type": "string"
                 },
+                "database": {
+                    "description": "A managed database; it has no app or environment",
+                    "type": "string"
+                },
                 "environment": {
                     "type": "string"
                 },
                 "name": {
-                    "description": "\u003cenvironment\u003e.\u003capp\u003e.internal",
+                    "description": "\u003cenvironment\u003e.\u003capp\u003e.internal, or \u003cdatabase\u003e.internal",
                     "type": "string"
                 },
                 "ports": {
@@ -10886,6 +11461,32 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.DatabaseContents": {
+            "type": "object",
+            "properties": {
+                "databases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.InnerDatabase"
+                    }
+                },
+                "extensions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.Extension"
+                    }
+                },
+                "max_connections": {
+                    "type": "integer"
+                },
+                "users": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.User"
+                    }
+                }
+            }
+        },
         "handlers.DatabaseDetails": {
             "type": "object",
             "properties": {
@@ -10941,6 +11542,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/database.ManagedOperation"
+                    }
+                },
+                "settings": {
+                    "description": "The engine's own settings that someone changed, by name",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
                     }
                 },
                 "state": {
@@ -11058,6 +11666,23 @@ const docTemplate = `{
                 "scanning": {
                     "description": "False when image scanning is off, or there's no built-in registry",
                     "type": "boolean"
+                }
+            }
+        },
+        "handlers.ExtensionsRequest": {
+            "type": "object",
+            "properties": {
+                "add": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "remove": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -11213,6 +11838,14 @@ const docTemplate = `{
                 "scanning": {
                     "description": "False when images aren't scanned: the hold can't check anything",
                     "type": "boolean"
+                }
+            }
+        },
+        "handlers.InnerDatabaseRequest": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
                 }
             }
         },
@@ -11901,6 +12534,15 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "requests": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.UserLimitRequest": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "description": "0 for no limit of its own",
                     "type": "integer"
                 }
             }
@@ -14321,6 +14963,78 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.ChangedSetting": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "preset": {
+                    "description": "What it is unless someone changes it, by the database's memory",
+                    "type": "string"
+                },
+                "restart": {
+                    "description": "Changing it restarts the database",
+                    "type": "boolean"
+                },
+                "type": {
+                    "description": "bool, integer, real, enum or string",
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.ConfigurePlan": {
+            "type": "object",
+            "properties": {
+                "changed": {
+                    "description": "The settings that change, by name",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "restart": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "managed.ConfigureRequest": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "description": "0 for no limit",
+                    "type": "number"
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "settings": {
+                    "description": "By name; null puts one back to the preset",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "managed.CreateRequest": {
             "type": "object",
             "properties": {
@@ -14341,6 +15055,31 @@ const docTemplate = `{
                 "version": {
                     "description": "Major; the default one when empty",
                     "type": "string"
+                }
+            }
+        },
+        "managed.CurrentSettings": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "description": "Every one that may be changed",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.Setting"
+                    }
+                },
+                "changed": {
+                    "description": "Those that someone changed",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.ChangedSetting"
+                    }
+                },
+                "cpus": {
+                    "type": "number"
+                },
+                "memory_mb": {
+                    "type": "integer"
                 }
             }
         },
@@ -14368,6 +15107,40 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "managed.DropPlan": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "The environment that left its data there",
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "users": {
+                    "description": "The users that were for it alone, which go too",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "managed.Extension": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "missing": {
+                    "description": "Often asked for, but not in the image",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
                 }
             }
         },
@@ -14401,6 +15174,38 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.InnerDatabase": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "The linked environment, or the one that was and left its data",
+                    "type": "string"
+                },
+                "extensions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "linked": {
+                    "description": "Whether that one is linked now",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "ours": {
+                    "description": "Docktrine made it; else someone did in the console, and it's only shown",
+                    "type": "boolean"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
         "managed.LinkRequest": {
             "type": "object",
             "properties": {
@@ -14416,6 +15221,53 @@ const docTemplate = `{
                 },
                 "secret": {
                     "description": "The secret for the connection string; DATABASE_URL when empty",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.NewPassword": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "url": {
+                    "description": "The connection string; empty while the database has no address",
+                    "type": "string"
+                },
+                "user": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.Setting": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "preset": {
+                    "description": "What it is unless someone changes it, by the database's memory",
+                    "type": "string"
+                },
+                "restart": {
+                    "description": "Changing it restarts the database",
+                    "type": "boolean"
+                },
+                "type": {
+                    "description": "bool, integer, real, enum or string",
                     "type": "string"
                 }
             }
@@ -14466,6 +15318,75 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "managed.User": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "The linked environment of an app's",
+                    "type": "string"
+                },
+                "connections": {
+                    "type": "integer"
+                },
+                "database": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "app",
+                        "person",
+                        "other"
+                    ]
+                },
+                "limit": {
+                    "description": "Connections it can have at once; 0 for no limit of its own",
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "A linked app's is called as its database",
+                    "type": "string"
+                },
+                "password_at": {
+                    "description": "When it got the password it has now; none yet when empty",
+                    "type": "string"
+                },
+                "rights": {
+                    "description": "Of a person's",
+                    "type": "string",
+                    "enum": [
+                        "read",
+                        "write"
+                    ]
+                }
+            }
+        },
+        "managed.UserRequest": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "type": "string"
+                },
+                "limit": {
+                    "description": "Connections at once; 0 for no limit",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "rights": {
+                    "type": "string",
+                    "enum": [
+                        "read",
+                        "write"
+                    ]
+                },
+                "without_password": {
+                    "description": "Leave it without a password, so that it can't sign in until someone\nasks for one: for who mustn't see it",
+                    "type": "boolean"
                 }
             }
         },

@@ -163,14 +163,7 @@ func (m *Manager) Normalize(req *CreateRequest) error {
 	if req.MemoryMB == 0 {
 		req.MemoryMB = 1024
 	}
-	if req.MemoryMB < MinMemoryMB || req.MemoryMB > maxMemoryMB {
-		return fmt.Errorf("give it between %d and %d MB of memory", MinMemoryMB, maxMemoryMB)
-	}
-	// Docker takes no less than a hundredth
-	if req.CPUs != 0 && !(req.CPUs >= 0.01 && req.CPUs <= 1024) {
-		return errors.New("give it at least 0.01 CPUs, or 0 for no limit")
-	}
-	return nil
+	return checkSize(req.MemoryMB, req.CPUs)
 }
 
 // Versions are the ones on offer.

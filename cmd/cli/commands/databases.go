@@ -154,6 +154,15 @@ input. It asks for approval, unless the API key is unattended.`,
 		},
 	}
 
+	restart := &cobra.Command{
+		Use:   "restart <name>",
+		Short: "Restart a database: apps can't connect for a few seconds",
+		Args:  cobra.ExactArgs(1),
+		RunE: func(cmd *cobra.Command, args []string) error {
+			return changeDatabase(cmd, "POST", databasePath(args[0])+"/restart", nil, args[0]+" is running.")
+		},
+	}
+
 	destroy := &cobra.Command{
 		Use:   "destroy <name>",
 		Short: "Remove a database, keeping its data unless told otherwise",
@@ -168,11 +177,12 @@ on a database destroyed before.`,
 	destroy.Flags().Bool("dry-run", false, "Only show what it would remove and keep")
 	destroy.Flags().BoolP("yes", "y", false, "Don't ask for confirmation")
 
-	for _, c := range []*cobra.Command{create, start, stop, destroy} {
+	for _, c := range []*cobra.Command{create, start, stop, restart, destroy} {
 		c.Flags().Bool("detach", false, "Don't wait until it's done")
 	}
-	db.AddCommand(create, list, status, logs, consoleCmd, start, stop, destroy)
+	db.AddCommand(create, list, status, logs, consoleCmd, start, stop, restart, destroy, databaseSettingsCommand())
 	db.AddCommand(databaseLinkCommands()...)
+	db.AddCommand(databaseContentsCommands()...)
 	return db
 }
 
@@ -427,6 +437,9 @@ func printDatabase(w io.Writer, d *databaseDetails) error {
 		fmt.Fprintf(w, "  %s\n", d.Message)
 	}
 	fmt.Fprintf(w, "PostgreSQL %s (%s), %s\n", d.Version, image, limits)
+	if n := len(d.Settings); n > 0 {
+		fmt.Fprintf(w, "%d of its settings changed: see docktrine db settings %s\n", n, d.Name)
+	}
 	for _, s := range d.Status {
 		role := "instance"
 		for _, in := range d.Instances {
