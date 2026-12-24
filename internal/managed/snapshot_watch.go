@@ -105,7 +105,7 @@ func (m *Manager) watchDatabase(ctx context.Context, d *database.ManagedDatabase
 	}
 	if ops, err := m.db.ListManagedOperations(d.ID, 1); err != nil {
 		return err
-	} else if len(ops) > 0 && ops[0].FinishedAt == nil {
+	} else if len(ops) > 0 && ops[0].FinishedAt == nil && ops[0].Kind != database.OperationImport {
 		if ops[0].Kind == database.OperationRestore && besideStill(ops[0].Phase) {
 			// That can take hours, in which nothing happens to it
 			return m.watchLog(ctx, d, now)

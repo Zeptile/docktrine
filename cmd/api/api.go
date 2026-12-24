@@ -414,6 +414,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	databases.Post("/:name/users/:login/password", act("database.user_password", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseUserPassword)
 	databases.Patch("/:name/users/:login", act("database.user_limit", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseUserLimit)
 	databases.Delete("/:name/users/:login", act("database.user_remove", "database"), onDatabase(access.DatabasesManage), handler.RemoveDatabaseUser)
+	// Reading an app's own takes containers.shell on it, and asks
+	databases.Get("/:name/import/sources", onDatabase(access.DatabasesManage), handler.ListDatabaseImportSources)
+	databases.Post("/:name/import/preflight", act("database.import_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseImport)
+	databases.Post("/:name/import", act("database.import", "database"), onDatabase(access.DatabasesManage), handler.ImportDatabase)
 	databases.Get("/:name/logs", onDatabase(access.DatabasesView), handler.GetDatabaseLogs)
 	databases.Get("/:name/snapshots", onDatabase(access.DatabasesView), handler.ListDatabaseSnapshots)
 	databases.Post("/:name/snapshots", act("database.snapshot", "database"), onDatabase(access.DatabasesManage), handler.TakeDatabaseSnapshot)

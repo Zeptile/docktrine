@@ -28,6 +28,8 @@ type job struct {
 	target
 	// How long it may take to answer; readyTimeout when 0
 	patience time.Duration
+	// What the source of an import had, once it's copied
+	counts []Count
 }
 
 func (j *job) logf(format string, args ...any) {
@@ -113,6 +115,8 @@ func phasesOf(op *database.ManagedOperation) []phase {
 	case database.OperationLink:
 		// Its container is made again if it isn't published yet
 		return append(start, phase{"access", (*job).link}, phase{"open", (*job).open})
+	case database.OperationImport:
+		return []phase{{"look", (*job).lookAgain}, {"copy", (*job).copySource}, {"compare", (*job).compareCopy}}
 	case database.OperationUnlink:
 		return []phase{{"open", (*job).open}, {"access", (*job).unlink}}
 	case database.OperationRotate:
@@ -152,7 +156,7 @@ func (m *Manager) work(op *database.ManagedOperation) error {
 		return j.undo()
 	}
 	timeout := operationTimeout
-	if op.Params.Restore != nil || op.Kind == database.OperationRestoreUndo {
+	if op.Params.Restore != nil || op.Kind == database.OperationRestoreUndo || op.Kind == database.OperationImport {
 		timeout = restoreTimeout
 	}
 	if op.Params.Instance != 0 {
@@ -270,7 +274,7 @@ func (j *job) finish(failed error) error {
 			return nil
 		case database.OperationRestoreConfirm:
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", j.op.Params.Before)
-		case database.OperationLink, database.OperationUnlink, database.OperationRotate, database.OperationConfigure:
+		case database.OperationLink, database.OperationUnlink, database.OperationRotate, database.OperationConfigure, database.OperationImport:
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
 		}
 		if j.op.Params.DeleteData {
@@ -295,7 +299,8 @@ func (j *job) finish(failed error) error {
 		return err
 	}
 	if j.op.Kind == database.OperationCreate || j.op.Kind == database.OperationConfigure && j.op.Phase != "" && j.op.Phase != "try" ||
-		(j.op.Kind == database.OperationRestore || j.op.Kind == database.OperationRestoreUndo) && !switched {
+		(j.op.Kind == database.OperationRestore || j.op.Kind == database.OperationRestoreUndo) && !switched ||
+		j.op.Kind == database.OperationImport && importing(j.op.Phase) {
 		j.op.Message = failed.Error()
 		if err := db.UndoManagedOperation(j.op.ID, j.op.Message); err != nil {
 			return err
@@ -317,6 +322,9 @@ func (j *job) finish(failed error) error {
 func (j *job) undo() error {
 	if j.op.Kind == database.OperationConfigure {
 		return j.undoConfigure()
+	}
+	if j.op.Kind == database.OperationImport {
+		return j.undoImport()
 	}
 	if j.op.Params.Instance != 0 {
 		return j.undoSwitch()

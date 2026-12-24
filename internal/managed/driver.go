@@ -85,6 +85,7 @@ type Driver interface {
 
 	SnapshotDriver
 	RestoreDriver
+	ImportDriver
 }
 
 // Node is what a driver may do on a node: Docker, wrapped.
@@ -97,6 +98,9 @@ type Node interface {
 	Input(ctx context.Context, container, user, input string, cmd ...string) (string, error)
 	// Helper runs a one-off container, and returns its output
 	Helper(ctx context.Context, h Helper) (string, error)
+	// Pipe runs one here and one on another node, which reads what the first
+	// one prints. It returns what else both said
+	Pipe(ctx context.Context, from Helper, to Node, into Helper) (string, error)
 }
 
 // Version is a major version on offer.
@@ -166,8 +170,10 @@ type Helper struct {
 	Cmd    []string
 	Env    []string
 	Binds  []string
-	// Takes or lists snapshots: it may run beside an operation, which leaves
-	// it alone
+	// Put in its /tmp, and gone with it
+	Files []File
+	// Takes or lists snapshots, or looks at a source: it may run beside an
+	// operation, which leaves it alone
 	Snapshot bool
 	// Docker's name for its network; none when empty
 	Network string

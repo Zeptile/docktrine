@@ -544,3 +544,65 @@ func TestDatabaseS3(t *testing.T) {
 		t.Errorf("not in the audit log: %+v", events)
 	}
 }
+
+// Importing an app's own database reads all of it, as a shell in it does.
+func TestImportDatabase(t *testing.T) {
+	s := newServer(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops, err := s.db.UnfinishedManagedOperations()
+	must(err)
+	for i := range ops {
+		must(s.db.FinishManagedOperation(&ops[i], database.OperationSucceeded, "", database.ManagedRunning))
+	}
+	_, err = s.db.CreateRole("keeper", "", []access.Permission{access.DatabasesView, access.DatabasesManage})
+	must(err)
+	attended := false
+	for name, role := range map[string]string{"careful": access.RoleAdmin, "keeper": "keeper"} {
+		u, _, err := s.db.CreateUser(name, "", []database.NewGrant{{Role: role, Scope: "*"}}, nil, "test")
+		must(err)
+		k, err := s.db.CreateLimitedAPIKey(name, &u.ID, database.KeyLimits{Unattended: &attended})
+		must(err)
+		s.keys[name] = k.Key
+	}
+	const path, app = "/api/databases/shop-db/import", `{"app": "shop", "environment": "production"}`
+	for _, c := range []struct {
+		who, path, body string
+		code            int
+		says            string
+	}{
+		{"viewer", "", app, 403, "databases.manage"},
+		{"keeper", "", app, 403, "containers.shell"},
+		{"keeper", "/preflight", app, 403, "containers.shell"},
+		{"careful", "", app, 403, `"approval"`},
+		{"admin", "/preflight", `{}`, 400, "either an app"},
+		{"admin", "/preflight", `{"app": "shop"}`, 400, "either an app"},
+		{"admin", "/preflight", `{"app": "nope", "environment": "production"}`, 400, "there is no environment nope/production"},
+		{"admin", "/preflight", `{"app": "shop", "environment": "production", "database": "pg_x"}`, 400, "taken by PostgreSQL"},
+		{"admin", "/preflight", `{"url": "mysql://root:hunter2@db/x"}`, 400, "postgres://user:password@host"},
+		{"admin", "/preflight", `{"url": "postgres://me:hun%ter2@db/x"}`, 400, "percent-encoded"},
+		{"admin", "/preflight", `{"url": "postgres://me:a@b/hunter2@db/x"}`, 400, "percent-encoded"},
+	} {
+		code, text := s.do(c.who, "POST", path+c.path, c.body)
+		if code != c.code || !strings.Contains(text, c.says) || strings.Contains(text, "hunter2") || strings.Contains(text, "hun%ter2") {
+			t.Errorf("%s %s %s: %d %s, want %d with %q", c.who, c.path, c.body, code, text, c.code, c.says)
+		}
+	}
+	s.do("admin", "POST", path, `{"url": "postgres://me:hunter2@db.example.com:5433/x?password=hunter2"}`)
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 40})
+	must(err)
+	found := false
+	for _, e := range events {
+		found = found || e.Action == "database.import" && e.Detail["from"] == "db.example.com:5433/x"
+		if strings.Contains(fmt.Sprint(e), "hunter2") {
+			t.Errorf("a password in the audit log: %+v", e)
+		}
+	}
+	if !found {
+		t.Errorf("not in the audit log: %+v", events)
+	}
+}

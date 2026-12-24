@@ -52,6 +52,10 @@ type InnerDatabase struct {
 	App string `json:"app,omitempty"`
 	// Whether that one is linked now
 	Linked bool `json:"linked,omitempty"`
+	// The operation that imported it, as the engine has it
+	ImportedBy int64 `json:"-"`
+	// Where it was copied from, and how to switch over
+	Imported *Imported `json:"imported,omitempty"`
 }
 
 // User is someone who may sign in.
@@ -154,7 +158,7 @@ func (m *Manager) contents(ctx context.Context, n *node, t target) (*Contents, e
 			}
 		}
 	}
-	return c, nil
+	return c, m.addImports(t.db.ID, t.db.Name, c, links)
 }
 
 // Extensions are the ones on offer.

@@ -277,6 +277,7 @@ func (db *DB) migrate() error {
 		{"managed_databases", "epoch", "INTEGER NOT NULL DEFAULT 1"},
 		{"managed_database_instances", "restored_to", "DATETIME"},
 		{"managed_database_instances", "retired_at", "DATETIME"},
+		{"managed_database_operations", "secret", "BLOB"},
 		{"managed_database_targets", "settings", "TEXT NOT NULL DEFAULT ''"},
 		{"managed_database_targets", "credentials", "BLOB"},
 		{"managed_database_targets", "confirmed_at", "DATETIME"},

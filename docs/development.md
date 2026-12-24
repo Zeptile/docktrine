@@ -55,8 +55,10 @@ compared, a snapshot that is killed or has no room, a dropped table brought
 back into a new database and in place, also with a restore that fails or is
 killed at each phase, a hole in the log, a damaged page and linked apps, S3 that refuses, stops,
 hangs and comes back, a restore from S3 alone, a create that fails or is
-killed at each phase, a destroy that is killed, and linking, rotating and unlinking apps, also killed at each
-phase. Snapshots need the tools: build them with `docker build -t
+killed at each phase, a destroy that is killed, linking, rotating and unlinking apps, also killed at each
+phase, and imports into every version, from an app, an address and another
+node, while the source is written to, compared, and with a helper or a source
+that is killed, no room and a source that wants to be superuser. Snapshots need the tools: build them with `docker build -t
 docktrine-dbtools:dev dbtools` and set
 `DOCKTRINE_DBTOOLS_IMAGE=docktrine-dbtools:dev`. The S3 is a
 local [Versity Gateway](https://github.com/versity/versitygw) that the tests

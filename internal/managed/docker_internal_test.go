@@ -102,6 +102,7 @@ func RunDockerTests(t *testing.T, driver Driver) {
 	t.Run("restore damaged", func(t *testing.T) { open(t, "test-restore-bad").restoreDamaged(open(t, "test-copy-bad")) })
 	t.Run("restore with apps", func(t *testing.T) { open(t, "test-restore-apps").restoreLinked() })
 	t.Run("restore from S3", func(t *testing.T) { open(t, "test-restore-s3").restoreS3(open(t, "test-copy-s3")) })
+	importTests(t, open)
 	t.Run("destroy killed", func(t *testing.T) { open(t, "test-destroy").destroyKilled() })
 }
 

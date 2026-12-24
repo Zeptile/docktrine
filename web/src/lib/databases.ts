@@ -100,6 +100,8 @@ export function what(op: DatabaseOperation): string {
   const app = op.params.app ? consumer({ app: op.params.app, environment: op.params.environment ?? "" }) : "";
   const kept = op.params.delete_data ? " with its data" : ", data kept";
   const from = op.params.restore;
+  const copy = op.params.import;
+  const source = copy ? `${copy.source} from ${copy.app ? consumer({ app: copy.app, environment: copy.environment ?? "" }) : copy.address}` : "a database";
   const [done, doing] = {
     create: from ? [`Restored from ${from.database} as of ${moment(from.moment)}`, `Restoring it from ${from.database}`] : ["Created", "Creating it"],
     start: ["Started", "Starting it"],
@@ -115,6 +117,7 @@ export function what(op: DatabaseOperation): string {
     restore: [`Restored to ${from ? moment(from.moment) : ""}`, `Restoring it to ${from ? moment(from.moment) : ""}`],
     "restore-confirm": ["Deleted the data that a restore replaced", "Deleting the data that a restore replaced"],
     "restore-undo": ["Went back to before the restore", "Putting it back to before the restore"],
+    import: [`Imported ${source}`, `Importing ${source}`],
   }[op.kind];
   return op.status === "succeeded" ? done : doing;
 }
@@ -150,6 +153,7 @@ const steps: Partial<Record<DatabaseOperation["kind"], Record<string, string>>> 
     start: "Start the restored one", users: "Start the restored one", switch: place, publish: place, container: place, ready: place, tidy: place,
   },
   "restore-confirm": { data: "Delete it" },
+  import: { look: "Check the source again", copy: "Copy it", compare: "Count its rows, there and here" },
   "restore-undo": {
     snapshot: "Take a snapshot of now", start: "Start the one from before", users: "Start the one from before",
     switch: place, publish: place, container: place, ready: place, tidy: place,
@@ -166,7 +170,7 @@ export function progress(name: string, op: DatabaseOperation): Running & { id: n
     return { id: op.id, title: `Putting back the settings that ${name} had`, phases: ["Go back to the old settings"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
   }
   if (op.status === "undoing") {
-    const failed = op.kind === "restore-undo" ? "going back" : op.kind === "restore" || op.params.restore ? `restoring ${name}` : `creating ${name}`;
+    const failed = op.kind === "import" ? "the import" : op.kind === "restore-undo" ? "going back" : op.kind === "restore" || op.params.restore ? `restoring ${name}` : `creating ${name}`;
     return { id: op.id, title: `Cleaning up after ${failed} failed`, phases: ["Remove what was made"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
   }
   const phases: string[] = [];

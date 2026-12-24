@@ -1485,7 +1485,7 @@ export interface DatabaseStatus {
 
 export interface DatabaseOperation {
   id: number;
-  kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate" | "restore" | "restore-confirm" | "restore-undo";
+  kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate" | "restore" | "restore-confirm" | "restore-undo" | "import";
   phase: string;
   // While it runs
   phases?: string[];
@@ -1500,6 +1500,7 @@ export interface DatabaseOperation {
     config?: { memory_mb: number; cpus: number };
     // Of restore, and of a create that begins with restored data
     restore?: { database: string; target: "node" | "s3"; moment: string; snapshot: string };
+    import?: DatabaseImport;
   };
   status: "running" | "undoing" | "succeeded" | "failed";
   message?: string;
@@ -1644,6 +1645,60 @@ export interface RestorePlan {
   apps: string[];
 }
 
+// Where an import copies from, and once it's copied what came of it
+export interface DatabaseImport {
+  // An app, or else a host and port
+  app?: string;
+  environment?: string;
+  service?: string;
+  address?: string;
+  // Its name there and here
+  source: string;
+  database: string;
+  version?: string;
+  moment?: string;
+  tables?: number;
+  rows?: number;
+  // To the source, while it was copied
+  written?: boolean;
+}
+
+// Either an app or a connection string
+export interface DatabaseImportRequest {
+  app?: string;
+  environment?: string;
+  service?: string;
+  source_database?: string;
+  url?: string;
+  // Its name here; the app's or its own without one
+  database?: string;
+}
+
+export interface DatabaseImportPlan {
+  checks: Check[];
+  from: string;
+  source: string;
+  database: string;
+}
+
+// PostgreSQL found in an app
+export interface DatabaseImportSource {
+  app: string;
+  environment: string;
+  service?: string;
+  node: string;
+  version?: string;
+  databases: { name: string; size_bytes: number }[] | null;
+  // Why it can't be asked
+  error?: string;
+}
+
+export interface GuideStep {
+  text: string;
+  note?: string;
+  command?: string;
+}
+
 export interface DatabaseChange {
   database: ManagedDatabase;
   // Nothing had to run without one
@@ -1661,6 +1716,8 @@ export interface InnerDatabase {
   // Linked to it, or was
   app?: string;
   linked?: boolean;
+  // How the app goes over to the copy, and back
+  imported?: DatabaseImport & { operation: number; by: string; from: string; switch: GuideStep[]; back: GuideStep[] };
 }
 
 export interface DatabaseUser {
@@ -2941,6 +2998,10 @@ export const api = {
     restore: (name: string, body: RestoreRequest): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restore`, json("POST", body)),
     confirmRestore: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restore/confirm`, json("POST")),
     undoRestore: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restore/undo`, json("POST")),
+    importSources: (name: string): Promise<DatabaseImportSource[]> => request(`/databases/${enc(name)}/import/sources`),
+    preflightImport: (name: string, body: DatabaseImportRequest, signal?: AbortSignal): Promise<DatabaseImportPlan> =>
+      request(`/databases/${enc(name)}/import/preflight`, { ...json("POST", body), signal }),
+    import: (name: string, body: DatabaseImportRequest): Promise<DatabaseChange> => request(`/databases/${enc(name)}/import`, json("POST", body)),
     // What is left out stays
     setSnapshots: (name: string, body: { keep_days?: number; daily_at?: string }): Promise<DatabaseSnapshots> =>
       request(`/databases/${enc(name)}/snapshots`, json("PUT", body)),

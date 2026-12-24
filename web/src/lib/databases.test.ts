@@ -240,3 +240,13 @@ test("a hole in one place doesn't matter when another has that time", () => {
 test("a sentence begins with a capital, but not a host's name", () => {
   assert.deepEqual([sentence("no room. "), sentence("s3.example.com doesn't answer"), sentence("")], ["No room.", "s3.example.com doesn't answer.", ""]);
 });
+
+test("an import says what it copies, and where from", () => {
+  const params = { import: { app: "notes", environment: "prod", source: "app", database: "notes" } };
+  assert.equal(what(op({ kind: "import", params })), "Imported app from notes/prod");
+  const now = running({ kind: "import", params, phase: "copy", phases: ["look", "copy", "compare"] });
+  const p = progress("main", now);
+  assert.deepEqual([p.title, p.phases, p.at], ["Importing app from notes/prod", ["Check the source again", "Copy it", "Count its rows, there and here"], 1]);
+  assert.equal(progress("main", { ...now, status: "undoing" }).title, "Cleaning up after the import failed");
+  assert.equal(what(op({ kind: "import", params: { import: { address: "db.example.com:5432", source: "shop", database: "shop" } } })), "Imported shop from db.example.com:5432");
+});
