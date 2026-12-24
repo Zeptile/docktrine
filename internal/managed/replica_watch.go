@@ -95,6 +95,13 @@ func (w *replicaWatch) ended(id, end int64, now time.Time) {
 	w.ends[id] = list
 }
 
+// forget is for another primary, whose log ends elsewhere.
+func (w *replicaWatch) forget(id int64) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	delete(w.ends, id)
+}
+
 // missingSince is when the primary first had what a replica that is at to
 // doesn't, as far as that is remembered.
 func (w *replicaWatch) missingSince(id, to int64) (time.Time, bool) {
@@ -192,7 +199,7 @@ func (m *Manager) watchReplicas(ctx context.Context, id int64, now time.Time) er
 		return err
 	}
 	replicas := d.Replicas()
-	if len(replicas) == 0 && len(removed) == 0 {
+	if len(replicas) == 0 && len(removed) == 0 && !supervised(d) {
 		return nil
 	}
 	busy := false
@@ -229,6 +236,7 @@ func (m *Manager) watchReplicas(ctx context.Context, id int64, now time.Time) er
 		return nil
 	}
 
+	m.supervise(ctx, d)
 	s3, s3Sum, s3Err := m.replicaS3(d)
 	f := m.askPrimary(ctx, d, now)
 	looks := make([]look, len(replicas))
@@ -608,6 +616,12 @@ func (m *Manager) judgeReplica(ctx context.Context, d *database.ManagedDatabase,
 		if s.State == database.ManagedReplicaStreaming {
 			s.State = database.ManagedReplicaCatchingUp
 		}
+	}
+
+	if !streaming && l.to != nil && l.to.Timeline < f.Timeline && f.Fork > 0 && l.to.Received > f.Fork && m.replicas.stillAt(r.ID, l.to.To, now) > stuckFor {
+		// It was away when another one was promoted
+		s.State, s.Message, s.Reads, s.HeldBytes = database.ManagedReplicaOutdated, "", false, 0
+		return s
 	}
 
 	at, known := follower.Replayed, streaming

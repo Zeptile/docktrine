@@ -58,6 +58,9 @@ type Upstream struct {
 type Following struct {
 	// Where its log ends, in bytes from its beginning
 	End int64
+	// Which timeline it's on, and where that began
+	Timeline int
+	Fork     int64
 	// How much of it is kept for a replica that is away
 	Limit int64
 	// The disk of its data
@@ -96,6 +99,10 @@ func (f *Following) replica(number int) *Follower {
 type Replayed struct {
 	// Up to where it has replayed the log
 	To int64
+	// Up to where it has the log, and the timeline of what it wrote to disk,
+	// which may be the one before for a few minutes
+	Received int64
+	Timeline int
 	// It gets the log from its primary as it's written
 	Streaming bool
 	// It waits for a restart: a setting is lower than the primary's, or was

@@ -31,3 +31,19 @@ func TestPrintReplicas(t *testing.T) {
 		}
 	}
 }
+
+func TestPrintFenced(t *testing.T) {
+	at := time.Date(2026, 12, 20, 12, 0, 0, 0, time.Local)
+	d := &database.ManagedDatabase{Instances: []database.ManagedInstance{
+		{Number: 1, Server: "n1", Role: database.RoleFenced, Fence: database.FencePending},
+		{Number: 3, Server: "n3", Role: database.RoleFenced, Fence: database.FenceKept, RetiredAt: &at, ReplicaStatus: database.ReplicaStatus{Message: "Not enough room"}},
+	}}
+	var b strings.Builder
+	printFenced(&b, d)
+	want := `WARNING: the old primary on n1 isn't known to be stopped. It's stopped once that node answers.
+The old primary on n3 is stopped. Its data is kept there until 2026-12-27. No replica was built there: Not enough room.
+`
+	if b.String() != want {
+		t.Errorf("%s", b.String())
+	}
+}

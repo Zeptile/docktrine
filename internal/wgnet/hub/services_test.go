@@ -325,3 +325,47 @@ func TestDatabaseLinkRules(t *testing.T) {
 		t.Error("still open after unlinking")
 	}
 }
+
+// The gateway keeps the load balancer off an old primary that hasn't been
+// seen stopped, whatever it still has open there.
+func TestFencedDatabase(t *testing.T) {
+	ns := setupNodes(t)
+	ctx := context.Background()
+	ns.self.reachable["10.88.0.16:2222"] = true
+	if _, err := ns.m.MoveNode(ctx, ns.server, nil); err != nil {
+		t.Fatal(err)
+	}
+	db := ns.db
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	op, err := db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: "postgresql", Version: "18", Image: "postgres", Stanza: "s"}, "n1", "v", database.OperationParams{}, "test")
+	must(err)
+	must(db.FinishManagedOperation(op, database.OperationSucceeded, "", database.ManagedRunning))
+	cut := func() bool {
+		t.Helper()
+		_, err := ns.m.SyncServices(ctx)
+		must(err)
+		return hasRule(ns.gw.applied, wgnet.ChainServiceFence, "-d 10.88.0.16/32", "--dport 40000", "REJECT")
+	}
+	set := func(role, fence string) {
+		t.Helper()
+		_, err := db.Exec("UPDATE managed_database_instances SET role = ?, fence = ?, node_port = 40000", role, fence)
+		must(err)
+	}
+	set(database.RolePrimary, "")
+	if cut() {
+		t.Error("the primary is cut off")
+	}
+	set(database.RoleFenced, database.FencePending)
+	if !cut() {
+		t.Errorf("not cut off: %+v", ns.gw.applied.Firewall)
+	}
+	set(database.RoleFenced, database.FenceStopped)
+	if cut() {
+		t.Error("still cut off once it's stopped, when another one may have the port")
+	}
+}

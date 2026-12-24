@@ -55,7 +55,7 @@ to existing ones are the two marked below.
 | Table | Holds |
 | --- | --- |
 | `managed_databases` | `name`, `engine`, `version` (major), `image` (tag and digest), `memory_mb`, `cpus`, `settings` (JSON, only what differs from the preset), `state`, `message`, `epoch` (the highest [timeline](#restore) ever used), `stanza`, `created_by`, times |
-| `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary, replica, restoring, retired, or removed: a replica whose node was away, until what it has there is deleted; an index allows one primary), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_seconds`, `lag_at`, `streamed_at`, `held_bytes`, `reads`, `fence` (none, pending, done), `restored_to`, `retired_at` |
+| `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary, replica, restoring, retired, fenced: a primary that another one took the place of, or removed: a replica whose node was away, until what it has there is deleted; an index allows one primary), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_seconds`, `lag_at`, `streamed_at`, `held_bytes`, `reads`, `fence` (of a fenced one: pending, stopped, or kept: only its data is left), `restored_to`, `retired_at` |
 | `managed_database_endpoints` | `database_id`, `kind` (primary or replicas), `address`, `port`, `gateway_port`. Same address pool and gateway ports (20000 to 24999) as private services |
 | `managed_database_links` | `database_id`, `app`, `environment`, `dbname`, `active` (a or b, see [passwords](#passwords)), `secret_key`, `state` (pending, approved, linking, linked, unlinking, unlinked), `retiring` (the old password still works), `drop_data`, `revoked`, who and when. The role is named as the database. By name, as `app_links`: a revocation outlives the consumer |
 | `managed_database_credentials` | (Not made yet: a link's password is only in its secret, a person's is shown once, users are kept in PostgreSQL, and a replica's is only in its own config volume and made new with each copy.) `database_id`, `role`, `kind` (app, person, replication), `value` encrypted with the secrets' box |
@@ -158,9 +158,13 @@ type Driver interface {
 	AllowReplica(ctx context.Context, n Node, primary Instance, number int, password string) error
 	CopyPrimary(ctx context.Context, n Node, db Spec, replica Instance, reserve int64) error
 	Following(ctx context.Context, n Node, db Spec, primary Instance) (*Following, error) // its replicas
-	StopClean(ctx context.Context, n Node, in Instance) (Position, error) // where it ended
-	Promote(ctx context.Context, n Node, in Instance) error
-	Rejoin(ctx context.Context, n Node, in Instance, primary Endpoint) error
+	PreparePromotion(ctx context.Context, n Node, db Spec, replica Instance, to Places, followers []int) error
+	CancelPromotion(ctx context.Context, n Node, db Spec, replica Instance) error
+	Ended(ctx context.Context, n Node, db Spec, stopped Instance) (at int64, clean bool, err error)
+	Promote(ctx context.Context, n Node, replica Instance, epoch int) (*Promoted, error) // its timeline
+	Demote(ctx context.Context, n Node, db Spec, stopped Instance) error // to a replica, on its data
+	Readmit(ctx context.Context, n Node, primary Instance, number int, password string) error
+	Settle(ctx context.Context, n Node, promoted Instance) error
 
 	Snapshot(ctx context.Context, n Node, in Instance, t Target, kind string) (Snapshot, error)
 	Snapshots(ctx context.Context, n Node, t Target) (Inventory, error) // with the WAL that is there
@@ -228,8 +232,8 @@ step 13 adds what it knows of versions by their images (`Minor`,
 - **Privileges:** the container runs as `postgres` from the start, without
   capabilities.
 - **Stopping:** the image's own signal (a fast shutdown) and two minutes.
-- **Restart policy:** `unless-stopped`. From promotion on (step 15), with
-  replicas, `no`: after a crash or a reboot the keeper starts it, once it has checked
+- **Restart policy:** `unless-stopped`. With replicas, or an old primary
+  that isn't gone yet, `no`: after a crash or a reboot the keeper starts it, once it has checked
   that it's still the primary (see [fencing](#fencing)). The price is that it
   stays down while Docktrine is. `on-failure` isn't enough: Docker 29 started
   such a container again after a clean reboot and after a power cut.
@@ -543,25 +547,36 @@ paused), and PostgreSQL would use the number again and write over that log.
 **Planned.** Nothing is lost, and it can be undone up to phase 4:
 
 1. Check: the replica streams, is less than 16 MB behind, has room, same
-   version.
+   version. Refused while a restore in place isn't confirmed.
 2. Give the new node its own repository: `stanza-create --no-online`. Left
-   for later, the new primary can't archive (seen in the trial).
+   for later, the new primary can't archive (seen in the trial). It has slots
+   for the other replicas from here on, so that they can follow it.
 3. Fence: stop the old primary cleanly, and see that it exited with 0.
 4. Compare: the end the old one wrote (`pg_controldata`, latest checkpoint)
    must be received by the replica. If not, start the old one again and stop.
-5. `pg_promote`, and wait until it's out of recovery.
+5. `pg_promote`, and wait until it's out of recovery. Timelines that a
+   restore or an undone promotion used are skipped: S3 may have their log.
 6. In one transaction: primary, `epoch`, the route's backend. Then push the
    config and cut old connections.
-7. The old one comes back as a replica. Full snapshot on the new node.
+7. The old one comes back as a replica, on the data it has. Full snapshot on
+   the new node. If it can't follow, it gets a new replica as after a forced
+   one.
+
+Snapshots on the old node can't be restored any more, S3 goes on. The new
+primary writes a checkpoint before the first snapshot: pgBackRest refuses one
+whose last checkpoint is still on the old timeline.
 
 After a restart of Docktrine, whether to go back or on is asked of the
-replica (`pg_is_in_recovery`), not of the saved phase.
+replica (`pg_is_in_recovery`), not of the saved phase. If the replica can't be
+asked, the old primary goes on, and the replica is copied again: it may have
+taken over.
 
 **After losing the primary.** Phase 3 can't be confirmed, so it refuses.
 Forcing it needs `databases.destroy` and the name typed. It shows the last
 known lag, in time and bytes, and what follows. In the trial, promoting a
 replica that hadn't been streaming lost a whole table: a replica that wasn't
-streaming at the last sample gets a warning of its own.
+streaming at the last sample gets a warning of its own. While the primary
+answers, force is refused: the planned one loses nothing.
 
 ### Fencing
 
@@ -570,7 +585,8 @@ by itself. After a forced promotion:
 
 - **The name is safe at once.** Everyone who goes through the gateway gets
   the new primary only. Its route has one backend, and the gateway is
-  Docktrine's own.
+  Docktrine's own. Caddy keeps open connections when a backend changes, so
+  the gateway's firewall also closes the old one's port, on those too.
 - **A reboot is safe:** with the restart policy `no` it stays stopped, and
   the keeper finds `fence=pending`.
 - **What's left:** the old node cut off but running, with a linked app *on
@@ -579,8 +595,8 @@ by itself. After a forced promotion:
 - **When the node is back,** a loop of its own tries every 5 seconds (the
   keeper's 30 are too slow) and stops the container before any other work on
   that node. A critical alert is open until it's done. The few seconds until
-  then are the remaining window, for those same-node apps only; step 15
-  measures it, and has the node's agent drop the shortcut if it's too long.
+  then are the remaining window, for those same-node apps only: 3.4 seconds in
+  the test, short enough to leave the shortcut as it is.
 
 Rejected: a lease the primary has to renew, or sending everything through the
 gateway. Both turn a Docktrine or gateway outage into a database outage, or
@@ -590,8 +606,9 @@ rare and that a person decides on.
 **Building the old one again.** After a planned promotion it just follows.
 After a forced one it may have writes nobody else has: a new instance is
 seeded, and the old volume is kept for 7 days so they can be looked at. With
-no room for that, `pg_rewind` (tried: works, and discards those writes) is
-offered, saying so.
+no room for both, the row says so, and whoever may destroy the database can
+delete the old data earlier and add a replica again. That loses the same as
+`pg_rewind` would, with one way to build a replica instead of two.
 
 ## Import
 
@@ -691,7 +708,7 @@ works and an alert can link to the place that solves it.
 | `#/databases/<name>` | **Overview:** address, state, last snapshot, size; linked apps; changes with their logs | 7 (links from 5) |
 | `…/data` | **Data and users:** PostgreSQL databases with their extensions, users, import | 8, import 12 |
 | `…/snapshots` | **Snapshots:** what it can be restored to, where that's kept, each snapshot | 9, S3 10, restore 11 |
-| `…/replicas` | **Replicas:** where it runs, how far each is behind, promotion, the two names | 14, promotion 15 |
+| `…/replicas` | **Replicas:** where it runs, how far each is behind, promotion, the two names | 14, 15 |
 | `…/monitoring` | **Monitoring:** size, connections, lag, slow queries, when to alert | 16 |
 | `…/settings` | **Settings:** version and upgrade, memory and CPUs, PostgreSQL's settings, restart, stop, destroy | 7 (stop, destroy), 8, upgrade 13 |
 | `…/logs`, `…/console` | As an environment's Logs and Shell, with a node to choose for the logs | 7 |

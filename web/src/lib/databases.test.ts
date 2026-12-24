@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { DatabaseDetails, DatabaseInstance, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, SnapshotSummary, SnapshotTarget } from "./api.ts";
-import { behind, byUrgency, innerProblem, linkState, localTime, mayWords, nameProblem, names, progress, replicaState, restorable, restoreFrom, sentence, settingChanges, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
+import { behind, byUrgency, fenceState, innerProblem, linkState, localTime, mayWords, nameProblem, names, progress, promotable, replicaState, restorable, restoreFrom, sentence, settingChanges, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
 
 const op = (o: Partial<DatabaseOperation> = {}): DatabaseOperation => ({
   id: 7, kind: "create", phase: "", params: {}, status: "succeeded", log: "", created_by: "sam",
@@ -315,4 +315,40 @@ test("replica changes read as what they do", () => {
   const p = progress("shop-db", running({ kind: "replica-add", params, phases: ["image", "network", "volumes", "copy", "publish", "container", "ready", "follow"], phase: "copy" }));
   assert.deepEqual([p.title, p.phases, p.at], ["Adding a replica on tor-2", ["Get PostgreSQL", "Make its volumes", "Copy the primary's data", "Start it", "Catch up with the primary"], 2]);
   assert.equal(progress("shop-db", running({ kind: "replica-add", status: "undoing", params })).title, "Cleaning up after adding a replica failed");
+});
+
+test("a promotion says what it does, and by force doesn't claim to stop the primary", () => {
+  const promotion = { from: "tor-1", old: 1 };
+  const phases = ["prepare", "fence", "compare", "promote", "switch", "rejoin"];
+  const planned = running({ kind: "promote", phases, phase: "promote", params: { node: "tor-2", promotion } });
+  const p = progress("shop-db", planned);
+  assert.deepEqual([p.title, p.phases.length, p.phases[p.at]], ["Promoting the replica on tor-2", 6, "Let it take writes"]);
+  const f = progress("shop-db", { ...planned, params: { node: "tor-2", promotion: { ...promotion, force: true } } });
+  assert.deepEqual([f.phases, f.at], [["Prepare its snapshots", "Let it take writes", "Move the name to it"], 1]);
+  assert.equal(progress("shop-db", { ...planned, status: "undoing" }).title, "Going back to the primary on tor-1");
+  assert.equal(what(op({ kind: "promote", params: { node: "tor-2", promotion } })), "Promoted the replica on tor-2");
+});
+
+test("a lost primary offers the replica that heard from it last", () => {
+  const gone = { status: [{ ...healthy, container: "unknown", healthy: false }] };
+  const one = db().instances[0];
+  const r = (number: number, server: string, more: Partial<DatabaseInstance>): DatabaseInstance => ({ number, server, role: "replica", volume: "v", state: "no-primary", ...more });
+  const to = (instances: DatabaseInstance[]) => summary(db({ ...gone, instances })).problems[0].actions.map((a) => a.to);
+  assert.deepEqual(to([one, r(2, "tor-2", { streamed_at: "2026-12-24T10:00:00Z" }), r(3, "mtl-1", { streamed_at: "2026-12-24T10:05:00Z" })]), ["replicas/promote-3"]);
+  assert.deepEqual(to([one, r(2, "tor-2", { state: "copying" }), r(3, "mtl-1", { state: "outdated" })]), []);
+  assert.deepEqual(to([one]), []);
+  assert.equal(promotable(r(2, "tor-2", { state: undefined })), false);
+});
+
+test("an old primary that may still run is a problem until it's seen stopped", () => {
+  const old = (more: Partial<DatabaseInstance>): DatabaseInstance => ({ ...db().instances[0], role: "fenced", retired_at: "2026-12-24T10:00:00Z", ...more });
+  const now: DatabaseInstance = { number: 2, server: "tor-2", role: "primary", volume: "v2" };
+  const of = (i: DatabaseInstance) => summary(db({ instances: [i, now], status: [{ ...healthy, number: 2 }] }));
+  const s = of(old({ fence: "pending" }));
+  assert.deepEqual([s.level, s.text, s.problems[0].kind], ["warn", "old primary not stopped", "error"]);
+  assert.match(s.problems[0].text, /^tor-2 was promoted by force/);
+  assert.equal(of(old({ fence: "stopped" })).level, "ok");
+  assert.equal(of(old({ fence: "kept" })).level, "ok");
+  assert.deepEqual(["pending", "stopped", "kept"].map((fence) => fenceState(old({ fence: fence as "kept" })).level), ["bad", "busy", "off"]);
+  assert.match(fenceState(old({ fence: "kept", message: "no room there" })).note, /^Kept until .*No room there$/);
 });

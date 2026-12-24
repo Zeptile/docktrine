@@ -68,6 +68,8 @@ CREATE TABLE IF NOT EXISTS managed_database_instances (
 	reads BOOLEAN NOT NULL DEFAULT 0,
 	-- Which config it runs with, as a sum
 	applied TEXT NOT NULL DEFAULT '',
+	-- Of an old primary: whether it was seen stopped
+	fence TEXT NOT NULL DEFAULT '',
 	UNIQUE (database_id, number)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS managed_database_one_primary
@@ -133,6 +135,8 @@ const (
 	// The same once more, for one that can't catch up
 	OperationReplicaRebuild = "replica-rebuild"
 	OperationReplicaRemove  = "replica-remove"
+	// A replica takes the primary's place
+	OperationPromote = "promote"
 )
 
 // Statuses of an operation. Undoing is a failed create that still has to
@@ -157,6 +161,8 @@ const (
 	// It was one. Its node didn't answer when it was removed, so what it has
 	// there still has to go. It isn't among a database's instances
 	RoleRemoved = "removed"
+	// It was the primary until another one was promoted
+	RoleFenced = "fenced"
 )
 
 var (
@@ -217,6 +223,8 @@ type ManagedInstance struct {
 	ReplicaStatus
 	// Which config it runs with, as a sum
 	Applied string `json:"-"`
+	// Of an old primary (RoleFenced): whether it was seen stopped
+	Fence string `json:"fence,omitempty"`
 }
 
 // Primary is the instance that takes writes.
@@ -292,6 +300,8 @@ type OperationParams struct {
 	Node     string `json:"node,omitempty"`
 	// What an upgrade goes from and to
 	Upgrade *UpgradeStep `json:"upgrade,omitempty"`
+	// What a promotion replaces
+	Promotion *PromotionParams `json:"promotion,omitempty"`
 	// The state before it, for when it fails and the node can't be asked
 	Before string `json:"before,omitempty"`
 }
@@ -474,7 +484,7 @@ func (db *DB) FinishManagedOperation(op *ManagedOperation, status, message, stat
 	}
 	switch op.Kind {
 	case OperationLink, OperationUnlink, OperationRotate, OperationRestore, OperationRestoreConfirm, OperationRestoreUndo, OperationImport,
-		OperationReplicaAdd, OperationReplicaRebuild, OperationReplicaRemove:
+		OperationReplicaAdd, OperationReplicaRebuild, OperationReplicaRemove, OperationPromote:
 		// About one app, or undone: nothing is wrong with the database
 		message = ""
 	case OperationConfigure, OperationUpgrade:
@@ -554,7 +564,7 @@ func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabas
 	rows.Close()
 
 	instances, err := db.Query(`SELECT id, database_id, number, server, role, volume, bridge, node_port, restored_to, retired_at,
-		state, message, lag_bytes, lag_seconds, lag_at, streamed_at, held_bytes, held_limit, reads, applied
+		state, message, lag_bytes, lag_seconds, lag_at, streamed_at, held_bytes, held_limit, reads, applied, fence
 		FROM managed_database_instances WHERE role != ? ORDER BY database_id, number`, RoleRemoved)
 	if err != nil {
 		return nil, err
@@ -565,7 +575,7 @@ func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabas
 		var id int64
 		var restored, retired, lag, streamed sql.NullTime
 		if err := instances.Scan(&in.ID, &id, &in.Number, &in.Server, &in.Role, &in.Volume, &in.Bridge, &in.NodePort, &restored, &retired,
-			&in.State, &in.Message, &in.LagBytes, &in.LagSeconds, &lag, &streamed, &in.HeldBytes, &in.HeldLimit, &in.Reads, &in.Applied); err != nil {
+			&in.State, &in.Message, &in.LagBytes, &in.LagSeconds, &lag, &streamed, &in.HeldBytes, &in.HeldLimit, &in.Reads, &in.Applied, &in.Fence); err != nil {
 			return nil, err
 		}
 		in.RestoredTo, in.RetiredAt, in.LagAt, in.StreamedAt = timeOrNil(restored), timeOrNil(retired), timeOrNil(lag), timeOrNil(streamed)

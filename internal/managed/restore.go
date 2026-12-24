@@ -668,24 +668,8 @@ func (j *job) switchOver(ctx context.Context) error {
 	defer j.m.snaps.lockWatch(j.db.ID)()
 	j.logf("Putting it in the place of the one that runs: apps can't connect for a few seconds")
 	old := j.with(j.db.Primary())
-	node, s3, err := j.m.targets(j.db)
-	if err != nil {
+	if err := old.recordArchived(ctx); err != nil {
 		return err
-	}
-	if to, err := j.m.places(node, s3); err == nil && node.State == database.TargetOK {
-		attempt, cancel := context.WithTimeout(ctx, 10*time.Second)
-		if a, err := j.m.driver.Archiving(attempt, j.n, old.spec, old.in, to); err == nil && a.On {
-			for t, b := range map[*database.ManagedTarget]Backlog{node: a.Node, s3: a.Backlog} {
-				if t == nil || !t.Sends() {
-					continue
-				}
-				if err := j.m.db.SetManagedArchivedTo(t.ID, archivedTo(&Archiving{Backlog: b}, time.Now())); err != nil {
-					cancel()
-					return err
-				}
-			}
-		}
-		cancel()
 	}
 	if err := old.stop(ctx); err != nil {
 		return err
@@ -695,6 +679,34 @@ func (j *job) switchOver(ctx context.Context) error {
 	}
 	// Published anew, wherever it was before
 	j.inst.Role, j.inst.NodePort = database.RolePrimary, 0
+	return nil
+}
+
+// recordArchived saves up to when the log of a primary that is about to be
+// replaced is archived.
+func (j *job) recordArchived(ctx context.Context) error {
+	node, s3, err := j.m.targets(j.db)
+	if err != nil {
+		return err
+	}
+	to, err := j.m.places(node, s3)
+	if err != nil || node.State != database.TargetOK {
+		return nil // It stays at what the watch last saw
+	}
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	a, err := j.m.driver.Archiving(ctx, j.n, j.spec, j.in, to)
+	if err != nil || !a.On {
+		return nil
+	}
+	for t, b := range map[*database.ManagedTarget]Backlog{node: a.Node, s3: a.Backlog} {
+		if t == nil || !t.Sends() {
+			continue
+		}
+		if err := j.m.db.SetManagedArchivedTo(t.ID, archivedTo(&Archiving{Backlog: b}, time.Now())); err != nil {
+			return err
+		}
+	}
 	return nil
 }
 

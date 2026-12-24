@@ -274,7 +274,8 @@ case $1 in *.history) exit 1;; esac
 }
 
 func (Driver) Least(ctx context.Context, n managed.Node, db managed.Spec, in managed.Instance) (map[string]int, error) {
-	out, err := n.Helper(ctx, helper(db, in, `gosu postgres pg_controldata`))
+	out, err := n.Helper(ctx, helper(db, in, `[ -f "$PGDATA/standby.signal" ] || { echo "its data isn't a replica's, so it isn't started" >&2; exit 1; }
+gosu postgres pg_controldata`))
 	if err != nil {
 		return nil, fmt.Errorf("reading what its primary had: %w", err)
 	}
@@ -302,6 +303,7 @@ func (Driver) Least(ctx context.Context, n managed.Node, db managed.Spec, in man
 
 const followingQuery = `SELECT json_build_object(
 	'end', (pg_current_wal_lsn() - '0/0')::bigint,
+	'timeline', ` + timelineQuery + `, 'fork', ` + forkQuery + `,
 	'limit', pg_size_bytes(current_setting('max_slot_wal_keep_size')),
 	'allowed', (SELECT COALESCE(json_agg(DISTINCT substring(name, '[0-9]+$')::int), '[]') FROM (
 		SELECT slot_name::text AS name FROM pg_replication_slots WHERE slot_type = 'physical' AND slot_name ~ '^` + slotPrefix + `[0-9]+$'
@@ -338,9 +340,10 @@ func parseFollowing(out string) (*managed.Following, error) {
 		return nil, fmt.Errorf("reading how much room there is: %w", err)
 	}
 	var got struct {
-		End, Limit int64
-		Allowed    []int
-		Replicas   []struct {
+		End, Limit, Fork int64
+		Timeline         int
+		Allowed          []int
+		Replicas         []struct {
 			Number          int
 			Streaming, Lost bool
 			Held, Replayed  int64
@@ -350,7 +353,7 @@ func parseFollowing(out string) (*managed.Following, error) {
 	if err := json.Unmarshal([]byte(answer), &got); err != nil {
 		return nil, fmt.Errorf("reading its answer: %w", err)
 	}
-	f.End, f.Limit, f.Allowed = got.End, got.Limit, got.Allowed
+	f.End, f.Limit, f.Allowed, f.Timeline, f.Fork = got.End, got.Limit, got.Allowed, got.Timeline, got.Fork
 	for _, r := range got.Replicas {
 		f.Replicas = append(f.Replicas, managed.Follower{Number: r.Number, Streaming: r.Streaming, Lost: r.Lost, Held: r.Held,
 			Replayed: r.Replayed, Delay: time.Duration(r.Delay * float64(time.Second))})
@@ -365,6 +368,8 @@ func (Driver) Replayed(ctx context.Context, n managed.Node, in managed.Instance)
 		WHERE a.backend_type = 'client backend' AND a.usesysid IS NOT NULL AND NOT COALESCE(r.rolcanlogin, false)
 \g /dev/null
 SELECT json_build_object('to', COALESCE((pg_last_wal_replay_lsn() - '0/0')::bigint, 0),
+		'received', GREATEST(COALESCE((pg_last_wal_receive_lsn() - '0/0')::bigint, 0), COALESCE((pg_last_wal_replay_lsn() - '0/0')::bigint, 0)),
+		'timeline', (SELECT timeline_id FROM pg_control_checkpoint()),
 		'streaming', EXISTS (SELECT 1 FROM pg_stat_wal_receiver WHERE status = 'streaming'),
 		'restart', pg_get_wal_replay_pause_state() = 'paused' OR EXISTS (SELECT 1 FROM pg_settings WHERE pending_restart))`)
 	if err != nil {

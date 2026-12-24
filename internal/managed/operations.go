@@ -133,6 +133,15 @@ func phasesOf(op *database.ManagedOperation) []phase {
 		return phases
 	case database.OperationReplicaRemove:
 		return []phase{{"remove", (*job).removeReplica}}
+	case database.OperationPromote:
+		return []phase{
+			{"prepare", (*job).preparePromotion},
+			{"fence", (*job).fencePrimary},
+			{"compare", (*job).compareEnds},
+			{"promote", (*job).promote},
+			{"switch", (*job).switchPromoted},
+			{"rejoin", (*job).rejoin},
+		}
 	case database.OperationDestroy:
 		phases := []phase{{"replicas", (*job).removeReplicas}, {"stop", (*job).stop}, {"container", (*job).removeContainer}, {"network", (*job).removeNetwork}}
 		if op.Params.DeleteData {
@@ -314,6 +323,14 @@ func (j *job) finish(failed error) error {
 		case database.OperationReplicaAdd, database.OperationReplicaRebuild:
 			j.logf("Ready: it follows the primary")
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
+		case database.OperationPromote:
+			j.logf("Ready: %s is the primary", j.inst.Server)
+			if err := db.FinishManagedOperation(j.op, database.OperationSucceeded, j.op.Message, database.ManagedRunning); err != nil {
+				return err
+			}
+			// Takes the first snapshot of how it goes on
+			j.m.lookSoon(j.db.ID)
+			return nil
 		case database.OperationReplicaRemove:
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, j.op.Message, j.op.Params.Before)
 		case database.OperationCreate, database.OperationStart, database.OperationRestart:
@@ -357,6 +374,14 @@ func (j *job) finish(failed error) error {
 	if copies(j.op.Kind) || j.op.Kind == database.OperationReplicaRemove {
 		return j.failReplica(failed)
 	}
+	if j.op.Kind == database.OperationPromote {
+		j.op.Message = failed.Error()
+		if err := db.UndoManagedOperation(j.op.ID, j.op.Message); err != nil {
+			return err
+		}
+		j.op.Status = database.OperationUndoing
+		return j.undoPromotion()
+	}
 	switched, err := j.switched()
 	if err != nil {
 		return err
@@ -386,6 +411,8 @@ func (j *job) undo() error {
 	switch j.op.Kind {
 	case database.OperationReplicaAdd:
 		return j.undoReplica()
+	case database.OperationPromote:
+		return j.undoPromotion()
 	case database.OperationConfigure:
 		return j.undoInPlace("the old settings", "are back", configurePatience, j.putBack)
 	case database.OperationUpgrade:

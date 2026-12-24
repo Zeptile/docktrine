@@ -24,6 +24,7 @@ which leads to the database itself while none is ready. Give a linked app
 that name with: docktrine db link shop-db shop/prod --replicas-secret NAME
 
   docktrine db replica add shop-db --node n2
+  docktrine db replica promote shop-db n2
   docktrine db replica list shop-db`,
 	}
 	list := &cobra.Command{
@@ -39,6 +40,7 @@ that name with: docktrine db link shop-db shop/prod --replicas-secret NAME
 			if d == nil {
 				return fmt.Errorf("there is no database called %s", args[0])
 			}
+			printFenced(os.Stdout, &d.ManagedDatabase)
 			if len(d.Replicas()) == 0 {
 				fmt.Printf("%s has no replicas. Add one with: docktrine db replica add %s --node <node>\n", d.Name, d.Name)
 				return nil
@@ -74,10 +76,16 @@ shows the checks.`,
 	remove := &cobra.Command{
 		Use:   "remove <name> <node>",
 		Short: "Remove a replica, with its copy of the data",
-		Args:  cobra.ExactArgs(2),
+		Long: `Without a replica on that node it's about what an old primary has left there,
+after another one was promoted by force. That may have changes that nobody
+else has.`,
+		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			path, err := replicaPath(args)
 			if err != nil {
+				if old, oerr := oldPrimaryOn(args[0], args[1]); oerr != nil || old != nil {
+					return errors.Join(oerr, removeOldPrimary(cmd, args[0], old))
+				}
 				return err
 			}
 			if yes, _ := cmd.Flags().GetBool("yes"); !yes && !confirm(fmt.Sprintf("Remove the replica of %s on %s, with its copy of the data?", args[0], args[1])) {
@@ -87,10 +95,11 @@ shows the checks.`,
 		},
 	}
 	remove.Flags().BoolP("yes", "y", false, "Don't ask for confirmation")
-	for _, c := range []*cobra.Command{add, rebuild, remove} {
+	promote := promoteCommand()
+	for _, c := range []*cobra.Command{add, rebuild, promote, remove} {
 		c.Flags().Bool("detach", false, "Don't wait until it's done")
 	}
-	replica.AddCommand(list, add, rebuild, remove)
+	replica.AddCommand(list, add, rebuild, promote, remove)
 	return replica
 }
 
@@ -127,6 +136,29 @@ func replicaOn(name, node string) (*database.ManagedInstance, error) {
 		}
 	}
 	return nil, fmt.Errorf("%s has no replica on %s", name, node)
+}
+
+func oldPrimaryOn(name, node string) (*database.ManagedInstance, error) {
+	d, err := getDatabase(name)
+	if err != nil || d == nil {
+		return nil, err
+	}
+	for _, in := range d.Fenced() {
+		if in.Server == node {
+			return in, nil
+		}
+	}
+	return nil, nil
+}
+
+func removeOldPrimary(cmd *cobra.Command, name string, old *database.ManagedInstance) error {
+	if old == nil {
+		return nil
+	}
+	if yes, _ := cmd.Flags().GetBool("yes"); !yes && !confirmName(fmt.Sprintf("This deletes the data of the old primary on %s, for good.", old.Server), name) {
+		return errors.New("aborted")
+	}
+	return changeDatabase(cmd, "DELETE", fmt.Sprintf("%s/replicas/%d", databasePath(name), old.Number), nil, "Deleted what the old primary on "+old.Server+" had.")
 }
 
 func replicaPath(args []string) (string, error) {

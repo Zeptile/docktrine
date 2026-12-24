@@ -76,7 +76,12 @@ func runs(t *testing.T, db *database.DB, spec manifest.Spec) *database.Environme
 
 func networkOn(t *testing.T, db *database.DB) {
 	t.Helper()
-	if err := db.CreateNetwork(&wgnet.Network{CIDR: "10.88.0.0/16", ListenPort: 51820, Endpoint: "gw.example.com", MTU: 1420, Keepalive: 25, Enabled: true}, []byte("x")); err != nil {
+	networkIn(t, db, "10.88.0.0/16")
+}
+
+func networkIn(t *testing.T, db *database.DB, cidr string) {
+	t.Helper()
+	if err := db.CreateNetwork(&wgnet.Network{CIDR: cidr, ListenPort: 51820, Endpoint: "gw.example.com", MTU: 1420, Keepalive: 25, Enabled: true}, []byte("x")); err != nil {
 		t.Fatal(err)
 	}
 	s, err := db.GetLBSettings()
