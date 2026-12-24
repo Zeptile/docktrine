@@ -28,6 +28,8 @@ func GetGuide(c *fiber.Ctx) error {
 		c.Set(fiber.HeaderContentType, "image/svg+xml")
 	case ".png":
 		c.Set(fiber.HeaderContentType, "image/png")
+	case ".webp":
+		c.Set(fiber.HeaderContentType, "image/webp")
 	}
 	// They only change with the server, which reloads the UI anyway
 	c.Set(fiber.HeaderCacheControl, "public, max-age=300")
