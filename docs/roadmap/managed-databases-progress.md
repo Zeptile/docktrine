@@ -123,7 +123,18 @@ Change one only with the reason in the notes.
 
 ## Using a database
 
-- [ ] **5. Names and linked apps.** The stable private name, and linking an app's environment: its own database and user, access opened in the node firewall, and the connection string set as a secret. Rotate the password, and unlink. From `docktrine.yaml`, API, CLI and MCP. Tested with an app on another node and one that must be refused. <!-- step: parallel -->
+- [x] **5. Names and linked apps.** The stable private name, and linking an app's environment: its own database and user, access opened in the node firewall, and the connection string set as a secret. Rotate the password, and unlink. From `docktrine.yaml`, API, CLI and MCP. Tested with an app on another node and one that must be refused. <!-- step: parallel -->
+  - **Notes (step 5):**
+    - **What changed:** operations `link`, `unlink` and `rotate` (`internal/managed/links.go`), links and endpoints (`internal/database/managed_links.go`), the engine's part (`internal/managed/postgres/links.go`), deploys (`internal/deploy/databases.go`). The design doc has the rules, updated in this PR.
+    - **For step 7:** `GET /api/databases/:name` has `hostname`, `address` and `links` (states pending, approved, linking, linked, unlinking, unlinked). `DELETE …/links/:app/:env?dry_run=true` gives the unlink plan. The only UI so far is a label in an app's Secrets and the `database` source in Routes.
+    - **For step 8:** `PUBLIC` has lost its rights on `postgres`, `template1` and every app database, so people's roles need explicit grants. `databases.connect` (own devices) isn't built. `<db>_a` and `<db>_b` are Docktrine's roles: don't let them be edited.
+    - **For step 14:** `replicas_secret` and the `-ro` name aren't built; `docktrine.yaml` refuses the field. `managed_database_endpoints.kind` is ready for it.
+    - **For restore, upgrade and promotion (11, 13, 15):** after anything that makes the container again or moves it, call the publish and route phases (`SetManagedRoutes`), or the name points at an old port.
+    - **Decision:** taking `databases:` out of `docktrine.yaml` doesn't unlink, and a destroyed environment keeps its data (a preview's is dropped). An unlink by hand sticks: deploys only warn.
+    - **Decision:** rotation cuts connections on the old password 2 minutes after the deploy. A failed deploy leaves both passwords working; rotating again finishes with the same one.
+    - **Not handled:** a node with a database leaving the private network. The container is still published on the address that is gone; I read the code but didn't test it.
+    - **Trap:** at boot Docker starts the container before `wg0` exists and doesn't retry; `StartIngress` now starts databases too (about 24 s in the test).
+    - **Trap:** the test bed is `lb/bench/failover.sh up` with images built with `VERSION=v0.2.99`. A compose app without `restart:` stays down after a node restarts, which looks like a broken link.
 - [x] **6. Database screens, designed as a whole.** Prototype every screen of this milestone with made-up data, outside the product code: list, create, and a detail page with a settled place for users, settings, snapshots, restore, upgrades, replicas, promotion and monitoring, with empty, loading, failing and phone versions. Built from step 3's parts. The agreed screenshots and layout go in the design; the user reviews this pull request before step 7. <!-- step: parallel -->
   - **Notes (step 6):**
     - The design's new "Screens" section has every feature's place, the rules, the pictures and which step builds what. The prototype, `web/prototypes/databases`, runs with `npx vite --config prototypes/databases/vite.config.ts` in `web`; `#/` lists its 48 screens. **Copy markup from it** instead of starting over. It isn't in the build; step 17 or 18 removes it, and the design's pictures with it if they no longer match.
