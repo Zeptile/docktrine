@@ -116,8 +116,8 @@
         {#if updating}
           <span class="text-muted-foreground"> · updating{info.due ? ` to ${info.due}` : ""}…</span>
         {:else if info.due}
-          <span class="text-muted-foreground"> · </span><span class="font-mono">{info.due}</span> is available
-          <span class="text-muted-foreground"> · </span><button class="text-link hover:underline" onclick={onnotes}>What's new</button>
+          <span class="text-muted-foreground"> ·{" "}</span><span class="font-mono">{info.due}</span> is available
+          <span class="text-muted-foreground"> ·{" "}</span><button class="text-link hover:underline" onclick={onnotes}>What's new</button>
         {:else if !info.check_error}
           <span class="text-muted-foreground"> · up to date</span>
         {/if}
