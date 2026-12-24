@@ -686,6 +686,105 @@ func TestDatabaseReplicas(t *testing.T) {
 	}
 }
 
+// Promoting takes databases.manage on both nodes, and by force
+// databases.destroy as well. What an old primary has left takes that too.
+func TestDatabasePromotion(t *testing.T) {
+	s := newServer(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	ops, err := s.db.UnfinishedManagedOperations()
+	must(err)
+	for i := range ops {
+		must(s.db.FinishManagedOperation(&ops[i], database.OperationSucceeded, "", database.ManagedRunning))
+	}
+	get := func() *database.ManagedDatabase {
+		t.Helper()
+		d, err := s.db.GetManagedDatabase("shop-db")
+		must(err)
+		return d
+	}
+	d := get()
+	home, old := d.Primary().Server, d.Primary().Number
+	must(s.db.CreateServer(&database.Server{Name: "elsewhere", Host: "tcp://127.0.0.1:1"}))
+	perms := []access.Permission{access.DatabasesView, access.DatabasesManage}
+	_, err = s.db.CreateRole("keeper", "", perms)
+	must(err)
+	for name, scopes := range map[string][]string{"keeper": {"server:" + home, "server:elsewhere"}, "here": {"server:" + home}} {
+		grants := []database.NewGrant{}
+		for _, scope := range scopes {
+			grants = append(grants, database.NewGrant{Role: "keeper", Scope: scope})
+		}
+		u, _, err := s.db.CreateUser(name, "", grants, nil, "test")
+		must(err)
+		k, err := s.db.CreateLimitedAPIKey(name, &u.ID, database.KeyLimits{})
+		must(err)
+		s.keys[name] = k.Key
+	}
+	op, err := s.db.BeginManagedReplica(d, "elsewhere", func(int) string { return "v" }, "test")
+	must(err)
+	number := op.Params.Instance
+	must(s.db.FinishManagedOperation(op, database.OperationSucceeded, "", database.ManagedRunning))
+	must(s.db.SetReplicaCopied(get().Instance(number).ID, database.ReplicaStatus{State: database.ManagedReplicaStreaming}))
+	path := fmt.Sprintf("/api/databases/shop-db/replicas/%d", number)
+
+	type try struct {
+		who, method, path, body string
+		code                    int
+		says                    string
+	}
+	check := func(tries ...try) {
+		t.Helper()
+		for _, c := range tries {
+			if code, text := s.do(c.who, c.method, c.path, c.body); code != c.code || !strings.Contains(text, c.says) {
+				t.Errorf("%s %s %s as %s: %d %s, want %d with %q", c.method, c.path, c.body, c.who, code, text, c.code, c.says)
+			}
+		}
+	}
+	check(
+		try{"viewer", "POST", path + "/promote", "", 403, "databases.manage"},
+		// On the primary's node alone
+		try{"here", "POST", path + "/promote", "", 403, "databases.manage"},
+		try{"here", "POST", path + "/promote/preflight", "", 403, "databases.manage"},
+		try{"keeper", "POST", path + "/promote", `{"force": true}`, 403, "databases.destroy"},
+		try{"keeper", "POST", path + "/promote", "", 409, `"checks"`}, // elsewhere doesn't answer
+		try{"keeper", "POST", path + "/promote/preflight", "", 200, `"node":"elsewhere"`},
+		try{"admin", "POST", path + "/promote", `{"force": 3}`, 400, "invalid request"},
+		try{"admin", "POST", "/api/databases/shop-db/replicas/x/promote", "", 400, "number"},
+		try{"admin", "POST", "/api/databases/shop-db/replicas/77/promote", "", 404, "no such replica"},
+		try{"admin", "POST", fmt.Sprintf("/api/databases/shop-db/replicas/%d/promote", old), "", 404, "no such replica"},
+	)
+	if text, failed := s.tool("admin", "promote_database_replica", fmt.Sprintf(`{"name": "shop-db", "replica": %d, "force": true}`, number)); !failed || !strings.Contains(text, "confirm must be") {
+		t.Errorf("the tool by force: %s", text)
+	}
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 40, Action: "database.promote"})
+	must(err)
+	if !slices.ContainsFunc(events, func(e database.AuditEvent) bool {
+		return e.Target == "database:shop-db" && e.Detail["node"] == "elsewhere" && e.Detail["from"] == home && e.Detail["force"] == true && e.Outcome == database.AuditDenied
+	}) {
+		t.Errorf("not in the audit log: %+v", events)
+	}
+
+	// One that was promoted by force
+	op, err = s.db.BeginManagedPromotion(get(), number, true, "test")
+	must(err)
+	must(s.db.PromoteManagedInstance(d.ID, number, 2, database.FencePending, time.Now()))
+	must(s.db.FinishManagedOperation(op, database.OperationSucceeded, "", database.ManagedRunning))
+	left := fmt.Sprintf("/api/databases/shop-db/replicas/%d", old)
+	check(
+		try{"viewer", "GET", "/api/databases/shop-db", "", 200, `"fence":"pending"`},
+		try{"admin", "DELETE", left, "", 409, "hasn't been seen stopped"},
+	)
+	must(s.db.SetManagedFence(get().Instance(old).ID, database.FenceKept, ""))
+	check(
+		try{"keeper", "DELETE", left, "", 403, "databases.destroy"},
+		try{"admin", "DELETE", left, "", 202, `"replica-remove"`},
+	)
+}
+
 // Importing an app's own database reads all of it, as a shell in it does.
 func TestImportDatabase(t *testing.T) {
 	s := newServer(t)

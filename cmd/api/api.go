@@ -409,6 +409,9 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	databases.Post("/:name/replicas/preflight", act("database.replica_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseReplica)
 	databases.Post("/:name/replicas", act("database.replica_add", "database"), onDatabase(access.DatabasesManage), handler.AddDatabaseReplica)
 	databases.Post("/:name/replicas/:number/rebuild", act("database.replica_rebuild", "database"), onDatabase(access.DatabasesManage), handler.RebuildDatabaseReplica)
+	// By force it takes databases.destroy, and asks
+	databases.Post("/:name/replicas/:number/promote/preflight", act("database.promote_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabasePromotion)
+	databases.Post("/:name/replicas/:number/promote", act("database.promote", "database"), onDatabase(access.DatabasesManage), handler.PromoteDatabaseReplica)
 	databases.Delete("/:name/replicas/:number", act("database.replica_remove", "database"), onDatabase(access.DatabasesManage), handler.RemoveDatabaseReplica)
 	databases.Get("/:name/settings", onDatabase(access.DatabasesView), handler.GetDatabaseSettings)
 	databases.Post("/:name/settings/preflight", act("database.settings_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseSettings)

@@ -83,9 +83,9 @@ func (db *DB) BeginManagedReplica(d *ManagedDatabase, server string, volume func
 	return db.beginOperation(d.ID, OperationReplicaAdd, ManagedRunning, []string{ManagedRunning}, &params, by, func(tx *sql.Tx) error {
 		var there bool
 		var replicas int
-		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM managed_database_instances WHERE database_id = ? AND server = ? AND role != ?),
+		if err := tx.QueryRow(`SELECT EXISTS (SELECT 1 FROM managed_database_instances WHERE database_id = ? AND server = ? AND role != ? AND fence NOT IN (?, ?)),
 			(SELECT COUNT(*) FROM managed_database_instances WHERE database_id = ? AND role = ?)`,
-			d.ID, server, RoleRemoved, d.ID, RoleReplica).Scan(&there, &replicas); err != nil {
+			d.ID, server, RoleRemoved, FenceStopped, FenceKept, d.ID, RoleReplica).Scan(&there, &replicas); err != nil {
 			return err
 		}
 		if there {
@@ -112,7 +112,14 @@ func (db *DB) BeginManagedReplicaChange(d *ManagedDatabase, number int, kind, by
 		from = append(from, ManagedStopped)
 	}
 	in := d.Instance(number)
-	if in == nil || in.Role != RoleReplica {
+	role := RoleReplica
+	if in != nil && in.Role == RoleFenced && kind == OperationReplicaRemove {
+		// What an old primary has left
+		if role = RoleFenced; in.Fence == FencePending {
+			return nil, ErrNotFenced
+		}
+	}
+	if in == nil || in.Role != role {
 		return nil, ErrNoReplica
 	}
 	params := OperationParams{Instance: number, Node: in.Server}
@@ -121,7 +128,7 @@ func (db *DB) BeginManagedReplicaChange(d *ManagedDatabase, number int, kind, by
 		if kind == OperationReplicaRebuild {
 			set = `state = '` + ManagedReplicaCopying + `', message = '', reads = 0`
 		}
-		res, err := tx.Exec(`UPDATE managed_database_instances SET `+set+` WHERE database_id = ? AND number = ? AND role = ?`, d.ID, number, RoleReplica)
+		res, err := tx.Exec(`UPDATE managed_database_instances SET `+set+` WHERE database_id = ? AND number = ? AND role = ?`, d.ID, number, role)
 		if err != nil {
 			return err
 		}
@@ -159,7 +166,7 @@ func (db *DB) SetManagedApplied(id int64, applied string) error {
 // RemoveManagedReplica takes a replica out of its database. What it has on
 // its node goes when that answers: RemovedManagedInstances.
 func (db *DB) RemoveManagedReplica(id int64) error {
-	_, err := db.Exec(`UPDATE managed_database_instances SET role = ?, reads = 0, node_port = 0 WHERE id = ? AND role = ?`, RoleRemoved, id, RoleReplica)
+	_, err := db.Exec(`UPDATE managed_database_instances SET role = ?, reads = 0, node_port = 0 WHERE id = ? AND role IN (?, ?)`, RoleRemoved, id, RoleReplica, RoleFenced)
 	return err
 }
 

@@ -97,7 +97,7 @@ func (h *Handler) RebuildDatabaseReplica(c *fiber.Ctx) error {
 
 // RemoveDatabaseReplica godoc
 // @Summary Remove a read replica
-// @Description In the background, with its copy of the data; the primary isn't touched. If its node doesn't answer it's out of the database at once, and what it has there is deleted when the node is back.
+// @Description In the background, with its copy of the data; the primary isn't touched. If its node doesn't answer it's out of the database at once, and what it has there is deleted when the node is back. Also deletes what is kept of an old primary after a promotion by force (role fenced), which may have changes that nobody else has: that needs databases.destroy, and asks to confirm as destroying does. It's refused while that one hasn't been seen stopped.
 // @Tags databases
 // @Produce json
 // @Param name path string true "Database name"
@@ -107,6 +107,16 @@ func (h *Handler) RebuildDatabaseReplica(c *fiber.Ctx) error {
 // @Failure 409 {object} interface{}
 // @Router /databases/{name}/replicas/{number} [delete]
 func (h *Handler) RemoveDatabaseReplica(c *fiber.Ctx) error {
+	number, _ := strconv.Atoi(c.Params("number"))
+	d := pathDatabase(c)
+	if in := d.Instance(number); in != nil && in.Role == database.RoleFenced {
+		if r := databaseResource(d); !middleware.GetPrincipal(c).Can(access.DatabasesDestroy, r) {
+			return forbidden(c, access.DatabasesDestroy, r)
+		}
+		if middleware.GetPrincipal(c).Unconfirmed {
+			return middleware.AskConfirm(c, "this deletes what the old primary of "+d.Name+" on "+in.Server+" has, for good")
+		}
+	}
 	return changeReplica(c, h.databases.RemoveReplica)
 }
 

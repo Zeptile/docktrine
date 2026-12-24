@@ -348,3 +348,30 @@ func (m *Manager) pushNode(ctx context.Context, s *database.Server, member *wgne
 	defer agent.Close()
 	return m.applyNode(ctx, agent, member, config)
 }
+
+// fencedPorts are where the old primaries of databases are published that
+// haven't been seen stopped yet.
+func (m *Manager) fencedPorts(members []wgnet.Member) ([]wgnet.NodePort, error) {
+	fenced, err := m.db.ManagedFencedPorts()
+	if err != nil || len(fenced) == 0 {
+		return nil, err
+	}
+	servers, err := m.db.GetServers()
+	if err != nil {
+		return nil, err
+	}
+	list := []wgnet.NodePort{}
+	for _, f := range fenced {
+		for _, s := range servers {
+			if s.Name != f.Server {
+				continue
+			}
+			for _, mem := range members {
+				if mem.Kind == wgnet.KindNode && mem.ServerID != nil && *mem.ServerID == s.ID {
+					list = append(list, wgnet.NodePort{Address: mem.Address, Port: f.Port})
+				}
+			}
+		}
+	}
+	return list, nil
+}

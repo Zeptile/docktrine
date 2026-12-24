@@ -201,7 +201,7 @@
     {#if tab === "overview"}<Overview {db} {base} {item} {may} busy={!!s.running} {change} />
     {:else if tab === "data"}<Data {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "snapshots"}<Snapshots {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} changed={load} />
-    {:else if tab === "replicas"}<Replicas {db} {base} {item} {may} busy={!!s.running} {change} />
+    {:else if tab === "replicas"}<Replicas {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "settings"}<Settings {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "logs"}
       {@const of = copies.find((r) => r.number === logsOf)}

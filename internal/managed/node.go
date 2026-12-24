@@ -483,12 +483,11 @@ func (n *node) createContainer(ctx context.Context, t target, c Container) error
 	// of it for a crash of its own and restarts, over and over
 	init := true
 	host := &container.HostConfig{
-		Init:        &init,
-		Binds:       c.Binds,
-		ExtraHosts:  c.Hosts,
-		NetworkMode: container.NetworkMode(networkName(t.db.Name)),
-		// With replicas it will be "no", see the design
-		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
+		Init:          &init,
+		Binds:         c.Binds,
+		ExtraHosts:    c.Hosts,
+		NetworkMode:   container.NetworkMode(networkName(t.db.Name)),
+		RestartPolicy: container.RestartPolicy{Name: restartPolicy(t.db, t.inst)},
 		ShmSize:       c.ShmSize,
 		// It runs as the engine's user and never needs to be another
 		CapDrop:     []string{"ALL"},
@@ -505,6 +504,27 @@ func (n *node) createContainer(ctx context.Context, t target, c Container) error
 	}
 	_, err := n.cli.ContainerCreate(ctx, config, host, nil, nil, t.in.Container)
 	return err
+}
+
+// restartPolicy: with a replica that may be promoted while its node is away,
+// a primary mustn't start by itself when that comes back. The watch starts it
+// (supervise). Any other instance can't take writes, or has no rival.
+func restartPolicy(d *database.ManagedDatabase, in *database.ManagedInstance) container.RestartPolicyMode {
+	if in.Role == database.RolePrimary && len(d.Replicas()) == 0 && len(d.Fenced()) == 0 || in.Role == database.RoleReplica {
+		return container.RestartPolicyUnlessStopped
+	}
+	return container.RestartPolicyDisabled
+}
+
+// setRestart changes what Docker does with a container that ended.
+func (n *node) setRestart(ctx context.Context, c *container.InspectResponse, policy container.RestartPolicyMode) error {
+	if c.HostConfig != nil && c.HostConfig.RestartPolicy.Name == policy {
+		return nil
+	}
+	if _, err := n.cli.ContainerUpdate(ctx, c.ID, container.UpdateConfig{RestartPolicy: container.RestartPolicy{Name: policy}}); err != nil {
+		return fmt.Errorf("changing when its container restarts: %w", err)
+	}
+	return nil
 }
 
 func (n *node) removeContainer(ctx context.Context, t target) error {
@@ -544,6 +564,10 @@ func (n *node) removeData(ctx context.Context, t target) error {
 	if err := n.removeVolumes(ctx, t); err != nil {
 		return err
 	}
+	return n.removeSnapshots(ctx, t)
+}
+
+func (n *node) removeSnapshots(ctx context.Context, t target) error {
 	if !stanzaPattern.MatchString(t.db.Stanza) {
 		return fmt.Errorf("%q isn't the name of a snapshots' directory", t.db.Stanza)
 	}

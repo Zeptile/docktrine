@@ -494,6 +494,7 @@ func printDatabase(w io.Writer, d *databaseDetails) error {
 	if d.ReplicasHostname != "" {
 		fmt.Fprintf(w, "Only to read, at %s:5432 (%s)\n", d.ReplicasHostname, d.ReplicasAddress)
 	}
+	printFenced(w, &d.ManagedDatabase)
 	if len(d.Replicas()) > 0 {
 		fmt.Fprintln(w)
 		if err := printReplicas(w, d); err != nil {
