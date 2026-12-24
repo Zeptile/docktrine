@@ -277,7 +277,7 @@ func TestDatabaseLinkRules(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	create, err := db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: "postgresql", Version: "18", Image: "postgres", Stanza: "s"}, "n1", "v", "test")
+	create, err := db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: "postgresql", Version: "18", Image: "postgres", Stanza: "s"}, "n1", "v", database.OperationParams{}, "test")
 	must(err)
 	must(db.FinishManagedOperation(create, database.OperationSucceeded, "", database.ManagedRunning))
 	e, err := db.EnsureManagedEndpoint(create.DatabaseID, database.EndpointPrimary, 5432)

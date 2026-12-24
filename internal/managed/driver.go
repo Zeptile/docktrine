@@ -84,6 +84,7 @@ type Driver interface {
 	URL(host string, port int, database, role, password string) string
 
 	SnapshotDriver
+	RestoreDriver
 }
 
 // Node is what a driver may do on a node: Docker, wrapped.

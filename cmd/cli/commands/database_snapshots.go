@@ -40,6 +40,7 @@ taking writes. One is also taken every day: see "docktrine db snapshots".
 		Long: `Shows which moments the database can be restored to, and each snapshot. With
 --at or --keep-days it changes when the daily one is taken, and for how long
 they're kept, on the node or with --target s3 in S3 ("docktrine db s3").
+"docktrine db restore" goes back to one of them.
 
   docktrine db snapshots shop-db
   docktrine db snapshots shop-db --at 02:30 --keep-days 14`,
@@ -190,22 +191,29 @@ func printDatabaseSnapshots(w io.Writer, name string, all *databaseSnapshots) er
 	}
 	fmt.Fprintln(w)
 	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
-	fmt.Fprintln(t, "TAKEN\tKEPT\tTYPE\tWHY\tSTATUS\tSIZE\tMESSAGE")
+	fmt.Fprintln(t, "ID\tTAKEN\tKEPT\tTYPE\tWHY\tSTATUS\tSIZE\tMESSAGE")
 	for _, s := range all.Snapshots {
-		why := "daily"
-		if s.Reason != database.SnapshotScheduled {
-			why = strings.TrimSpace("by " + s.CreatedBy)
-			if s.Note != "" {
-				why = s.Note
-			}
-		}
 		size := ""
 		if s.SizeBytes > 0 {
 			size = humanBytes(s.SizeBytes)
 		}
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.StartedAt.Local().Format(minuteFormat), s.Target, s.Type, why, s.Status, size, s.Message)
+		fmt.Fprintf(t, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.StartedAt.Local().Format(minuteFormat), s.Target, s.Type, snapshotWhy(&s), s.Status, size, s.Message)
 	}
 	return t.Flush()
+}
+
+func snapshotWhy(s *database.ManagedSnapshot) string {
+	switch {
+	case s.Note != "":
+		return s.Note
+	case s.Reason == database.SnapshotScheduled:
+		return "daily"
+	case s.Reason == database.SnapshotRestore:
+		return "before a restore"
+	case s.Reason == database.SnapshotRestoreUndo:
+		return "before going back"
+	}
+	return strings.TrimSpace("by " + s.CreatedBy)
 }
 
 func targetState(state string) string {

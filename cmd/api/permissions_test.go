@@ -255,6 +255,10 @@ var endpoints = []endpoint{
 	{"POST /api/databases/:name/snapshots/s3/confirm", access.DatabasesManage, guard, "no", "yes", "no", ""},
 	{"POST /api/databases/:name/snapshots/s3/test", access.DatabasesManage, guard, "no", "yes", "no", ""},
 	{"DELETE /api/databases/:name/snapshots/s3", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"POST /api/databases/:name/restore/preflight", access.DatabasesManage, guard, "no", "yes", "no", "also on the new one's node and name, or databases.destroy in place"},
+	{"POST /api/databases/:name/restore", access.DatabasesManage, guard, "no", "yes", "no", "also on the new one's node and name, or databases.destroy in place, which asks to confirm"},
+	{"POST /api/databases/:name/restore/confirm", access.DatabasesDestroy, guard, "no", "yes", "no", "asks to confirm"},
+	{"POST /api/databases/:name/restore/undo", access.DatabasesDestroy, guard, "no", "yes", "no", "asks to confirm"},
 	{"GET /api/databases/:name/links", access.DatabasesView, guard, "yes", "yes", "no", ""},
 	{"POST /api/databases/:name/links", access.DatabasesManage, guard, "no", "yes", "no", "also apps.deploy and secrets.write on the app, unless it asked"},
 	{"POST /api/databases/:name/links/:app/:env/rotate", access.DatabasesManage, guard, "no", "yes", "no", "also apps.deploy and secrets.write on the app"},
@@ -405,6 +409,10 @@ var mcpTools = []struct {
 	{"take_database_snapshot", "POST /api/databases/:name/snapshots", `{"name": "shop-db", "note": "before the migration"}`},
 	{"set_database_snapshots", "PUT /api/databases/:name/snapshots", `{"name": "shop-db", "keep_days": 14, "daily_at": "02:30"}`},
 	{"test_database_s3", "POST /api/databases/:name/snapshots/s3/test", `{"name": "shop-db"}`},
+	{"restore_database", "POST /api/databases/:name/restore", `{"name": "shop-db", "time": "2026-12-24T09:30:00Z", "into": "shop-db-restored"}`},
+	{"restore_database", "POST /api/databases/:name/restore/preflight", `{"name": "shop-db", "snapshot": 3, "in_place": true, "dry_run": true}`},
+	{"confirm_database_restore", "POST /api/databases/:name/restore/confirm", `{"name": "shop-db", "confirm": "shop-db"}`},
+	{"undo_database_restore", "POST /api/databases/:name/restore/undo", `{"name": "shop-db", "confirm": "shop-db"}`},
 	{"link_database", "POST /api/databases/:name/links", `{"name": "shop-db", "app": "shop", "env": "production"}`},
 	{"rotate_database_password", "POST /api/databases/:name/links/:app/:env/rotate", `{"name": "shop-db", "app": "shop", "env": "production"}`},
 	{"unlink_database", "DELETE /api/databases/:name/links/:app/:env", `{"name": "shop-db", "app": "shop", "env": "production", "confirm": "shop/production"}`},
@@ -585,7 +593,7 @@ func newServer(t *testing.T) *server {
 		must(err)
 	}
 	_, err = db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: managed.PostgreSQL, Version: "18",
-		Image: "postgres", MemoryMB: 512, Stanza: "s"}, "eu-1", "docktrine-db.shop-db.1", "test")
+		Image: "postgres", MemoryMB: 512, Stanza: "s"}, "eu-1", "docktrine-db.shop-db.1", database.OperationParams{}, "test")
 	must(err)
 	nas := &lb.Route{Name: "nas", Kind: lb.KindHTTP, Hostnames: []string{"nas.example.com"}, TLS: lb.TLSAuto,
 		Backends: []lb.Backend{{Address: "192.0.2.20:5000"}}, Source: lb.SourceCustom, Enabled: true}

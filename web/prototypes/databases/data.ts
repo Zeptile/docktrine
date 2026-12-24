@@ -205,7 +205,7 @@ export const DATABASES: Db[] = [
   {
     ...base,
     name: "wiki-db", level: "warn", state: "restore to confirm", memory: "1 GB", size: 0.8 * GB, connections: 5, fullIn: 900, grows: 2 * MB, created: ago(150 * DAY),
-    problems: [{ kind: "warning", title: `Restored to ${at(ago(142))}. Is everything there?`, text: "The data from before the restore is kept for 7 days, so you can still go back. Going back loses what was written since.", actions: [{ label: "Keep the restored data", to: "snapshots/confirm" }, { label: "Go back", to: "snapshots/undo" }] }],
+    problems: [{ kind: "warning", title: `Restored to ${at(ago(142))}. Is everything there?`, text: "The data from before the restore is kept until you say so, and you can go back to it. Going back loses what was written since.", actions: [{ label: "Keep the restored data", to: "snapshots/confirm" }, { label: "Go back", to: "snapshots/undo" }] }],
     instances: [{ number: 2, node: "tor-1", role: "primary", level: "ok", state: "takes writes" }],
     links: [{ app: "wiki/production", database: "wiki", secret: "DATABASE_URL", connections: 5, level: "ok", state: "linked", rotated: ago(150 * DAY) }],
     databases: [{ name: "wiki", owner: "wiki", size: 0.8 * GB, extensions: ["unaccent"] }],

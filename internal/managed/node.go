@@ -401,10 +401,25 @@ func (n *node) removeNetwork(ctx context.Context, t target) error {
 	return nil
 }
 
-// removeData removes the instance's volumes, those that are its own, and
-// its snapshots on the node: their directory is named by the stanza, which no
-// other database ever has.
+// removeData removes the instance's volumes and the database's snapshots on
+// the node: their directory is named by the stanza, which no other database
+// ever has.
 func (n *node) removeData(ctx context.Context, t target) error {
+	if err := n.removeVolumes(ctx, t); err != nil {
+		return err
+	}
+	if !stanzaPattern.MatchString(t.db.Stanza) {
+		return fmt.Errorf("%q isn't the name of a snapshots' directory", t.db.Stanza)
+	}
+	if _, err := deploy.RunHelper(ctx, n.cli, []string{SnapshotsDir() + ":/databases"},
+		"rm", "-rf", "/databases/"+t.db.Stanza); err != nil {
+		return fmt.Errorf("removing its snapshots: %w", err)
+	}
+	return nil
+}
+
+// removeVolumes removes the instance's volumes, those that are its own.
+func (n *node) removeVolumes(ctx context.Context, t target) error {
 	list, err := n.cli.VolumeList(ctx, volume.ListOptions{Filters: filters.NewArgs(filters.Arg("label", LabelID+"="+t.db.Stanza))})
 	if err != nil {
 		return err
@@ -416,13 +431,6 @@ func (n *node) removeData(ctx context.Context, t target) error {
 		if err := n.cli.VolumeRemove(ctx, v.Name, false); err != nil && !errdefs.IsNotFound(err) {
 			return fmt.Errorf("removing the volume %s: %w", v.Name, err)
 		}
-	}
-	if !stanzaPattern.MatchString(t.db.Stanza) {
-		return fmt.Errorf("%q isn't the name of a snapshots' directory", t.db.Stanza)
-	}
-	if _, err = deploy.RunHelper(ctx, n.cli, []string{SnapshotsDir() + ":/databases"},
-		"rm", "-rf", "/databases/"+t.db.Stanza); err != nil {
-		return fmt.Errorf("removing its snapshots: %w", err)
 	}
 	return nil
 }

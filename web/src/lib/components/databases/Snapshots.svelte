@@ -1,10 +1,10 @@
 <script lang="ts">
   // What it can be restored to, where that's kept, and each snapshot
-  import { api, ApiError, type DatabaseDetails, type DatabaseSnapshot, type DatabaseSnapshots } from "$lib/api";
+  import { api, ApiError, type DatabaseChange, type DatabaseDetails, type DatabaseSnapshot, type DatabaseSnapshots } from "$lib/api";
   import { localTime, moment, primary, restorable, snapshotWhy, targetState, utcTime } from "$lib/databases";
   import { bytes, timeAgo } from "$lib/format";
   import { toast } from "$lib/toast";
-  import { Archive, Plus } from "lucide-svelte";
+  import { Archive, History, Plus } from "lucide-svelte";
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
   import Cell from "../ui/Cell.svelte";
@@ -15,10 +15,21 @@
   import Setting from "../ui/Setting.svelte";
   import State from "../ui/State.svelte";
   import Table from "../ui/Table.svelte";
+  import Restore from "./Restore.svelte";
   import RestoreRange from "./RestoreRange.svelte";
   import S3Form from "./S3Form.svelte";
 
-  let { db, base, item, may, changed }: { db: DatabaseDetails; base: string; item?: string; may: boolean; changed: () => void } = $props();
+  interface Props {
+    db: DatabaseDetails;
+    base: string;
+    item?: string;
+    may: boolean;
+    mayDestroy: boolean;
+    busy: boolean;
+    change: (ask: () => Promise<DatabaseChange>, refused?: (why: string) => void) => Promise<boolean>;
+    changed: () => void;
+  }
+  let { db, base, item, may, mayDestroy, busy, change, changed }: Props = $props();
   let here = $derived(`${base}/snapshots`);
   const close = () => (location.hash = here);
 
@@ -85,6 +96,7 @@
 {:else}
   <div class="space-y-8">
     <Section title="Can be restored to">
+      {#snippet actions()}{#if may && times.length}<Button size="sm" variant="outline" disabled={busy} href={busy ? undefined : `${here}/restore`}><History /> Restore</Button>{/if}{/snippet}
       {#if all && times.length}
         <div class="riveted px-4 sm:px-6 py-4">
           <p class="text-sm mb-4" data-testid="restorable">
@@ -128,7 +140,7 @@
 
     {#if all.snapshots.length}
       <Section title="Snapshots">
-        <Table columns={[{ id: "at", label: "Taken" }, { id: "why", label: "Why", card: "plain" }, { id: "type", label: "Type", wide: true, card: "hide" }, ...(s3 ? [{ id: "in", label: "Kept in" }] : []), { id: "state", label: "State", card: "corner" }, { id: "size", label: "Size", align: "right" }]} data-testid="snapshots">
+        <Table columns={[{ id: "at", label: "Taken" }, { id: "why", label: "Why", card: "plain" }, { id: "type", label: "Type", wide: true, card: "hide" }, ...(s3 ? [{ id: "in", label: "Kept in" }] : []), { id: "state", label: "State", card: "corner" }, { id: "size", label: "Size", align: "right" }, ...(may ? [{ id: "do", label: "Actions", quiet: true }] : [])]} data-testid="snapshots">
           {#each rows as s (s.id)}
             <tr>
               <Cell col="at" class="whitespace-nowrap font-medium">{moment(s.started_at)}<span class="block text-[12px] font-normal text-muted-foreground">{timeAgo(s.started_at)}</span></Cell>
@@ -140,6 +152,7 @@
                   text={s.status === "running" ? "being taken" : failed(s) ? s.status : s.message ? "damaged" : "kept"} />
               </Cell>
               <Cell col="size" class="whitespace-nowrap">{s.size_bytes ? bytes(s.size_bytes) : ""}</Cell>
+              {#if may}<Cell col="do">{#if s.status === "ok"}<div class="row-actions"><Button size="sm" variant="ghost" disabled={busy} href={busy ? undefined : `${here}/restore-${s.id}`} aria-label="Restore the snapshot of {moment(s.started_at)}">Restore</Button></div>{/if}</Cell>{/if}
             </tr>
           {/each}
         </Table>
@@ -174,5 +187,7 @@
     </div>
   {/snippet}
 </Drawer>
+
+{#if all}<Restore {db} {all} {item} {here} {may} {mayDestroy} {busy} {change} />{/if}
 
 <S3Form name={db.name} {node} target={s3} open={item === "s3" && may && !!all} {here} onclose={close} changed={(s) => { all = s; changed(); }} />

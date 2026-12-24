@@ -51,7 +51,9 @@ go test ./...
 `go test ./internal/managed` leaves Docker alone. With
 `DOCKTRINE_DATABASE_TEST=1` it also runs real PostgreSQL on the local Docker:
 every version, snapshots under constant writes that are restored and
-compared, a snapshot that is killed or has no room, S3 that refuses, stops,
+compared, a snapshot that is killed or has no room, a dropped table brought
+back into a new database and in place, also with a restore that fails or is
+killed at each phase, a hole in the log, a damaged page and linked apps, S3 that refuses, stops,
 hangs and comes back, a restore from S3 alone, a create that fails or is
 killed at each phase, a destroy that is killed, and linking, rotating and unlinking apps, also killed at each
 phase. Snapshots need the tools: build them with `docker build -t

@@ -3,8 +3,10 @@ package main
 import (
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
@@ -393,6 +395,101 @@ func TestDatabaseSnapshots(t *testing.T) {
 	}
 	if code, text := s.do("admin", "POST", path, ""); code != 409 || !strings.Contains(text, "paused") {
 		t.Errorf("while paused: %d %s", code, text)
+	}
+}
+
+// Restoring into a new one takes what creating it does. In place it takes
+// databases.destroy, and asks, as do keeping it and going back.
+func TestRestoreDatabase(t *testing.T) {
+	s := newServer(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	d, err := s.db.GetManagedDatabase("shop-db")
+	must(err)
+	ops, err := s.db.UnfinishedManagedOperations()
+	must(err)
+	for i := range ops {
+		must(s.db.FinishManagedOperation(&ops[i], database.OperationSucceeded, "", database.ManagedRunning))
+	}
+	target, err := s.db.EnsureManagedTarget(d.ID, database.TargetNode)
+	must(err)
+	ended := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	must(s.db.SyncManagedTarget(target, []database.ManagedSnapshot{{Label: "20261224-080000F", Type: "full", Status: database.SnapshotOK,
+		StartedAt: ended.Add(-time.Minute), FinishedAt: &ended}}, nil, 1, ended.AddDate(0, 0, -7)))
+	must(s.db.SetManagedArchivedTo(target.ID, time.Now().Add(-time.Minute)))
+	_, err = s.db.CreateRole("keeper", "", []access.Permission{access.DatabasesView, access.DatabasesManage})
+	must(err)
+	attended := false
+	for name, role := range map[string]string{"careful": access.RoleAdmin, "keeper": "keeper"} {
+		u, _, err := s.db.CreateUser(name, "", []database.NewGrant{{Role: role, Scope: "*"}}, nil, "test")
+		must(err)
+		k, err := s.db.CreateLimitedAPIKey(name, &u.ID, database.KeyLimits{Unattended: &attended})
+		must(err)
+		s.keys[name] = k.Key
+	}
+	at := ended.Add(10 * time.Minute).Format(time.RFC3339)
+	const path = "/api/databases/shop-db/restore"
+	for _, c := range []struct {
+		who, path, body string
+		code            int
+		says            string
+	}{
+		{"admin", "/preflight", `{"time": "yesterday", "name": "copy"}`, 400, "time is like"},
+		{"admin", "/preflight", `{"name": "copy"}`, 400, "either a time or a snapshot"},
+		{"admin", "/preflight", `{"time": "` + ended.Add(-time.Hour).Format(time.RFC3339) + `", "name": "copy"}`, 400, "too long ago"},
+		{"admin", "/preflight", `{"time": "` + at + `", "name": "Not A Name"}`, 400, "name"},
+		{"admin", "/preflight", `{"time": "` + at + `", "name": "copy"}`, 200, `"from":"node"`},
+		{"admin", "/preflight", `{"time": "` + at + `", "name": "copy", "node": "mars"}`, 404, "mars"},
+		{"admin", "/preflight", `{"time": "` + at + `", "in_place": true, "name": "copy"}`, 400, "keeps its name"},
+		{"admin", "/preflight", `{"time": "` + at + `", "in_place": true}`, 200, `"id":"server","status":"failed"`},
+		{"database", "", `{"time": "` + at + `", "name": "copy"}`, 403, "database copy on node eu-1"},
+		{"keeper", "/preflight", `{"time": "` + at + `", "name": "copy"}`, 200, `"moment"`},
+		{"keeper", "/preflight", `{"time": "` + at + `", "in_place": true}`, 403, "databases.destroy"},
+		{"keeper", "", `{"time": "` + at + `", "in_place": true}`, 403, "databases.destroy"},
+		{"careful", "", `{"time": "` + at + `", "in_place": true}`, 403, `"approval"`},
+		// The test's nodes don't answer
+		{"admin", "", `{"time": "` + at + `", "in_place": true}`, 409, `"checks"`},
+		{"admin", "", `{"time": "` + at + `", "name": "copy"}`, 409, `"checks"`},
+		{"careful", "/confirm", "", 409, "no restore"},
+		{"careful", "/undo", "", 409, "no restore"},
+	} {
+		if code, text := s.do(c.who, "POST", path+c.path, c.body); code != c.code || !strings.Contains(text, c.says) {
+			t.Errorf("%s %s %s: %d %s, want %d with %q", c.who, c.path, c.body, code, text, c.code, c.says)
+		}
+	}
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 40})
+	must(err)
+	if !slices.ContainsFunc(events, func(e database.AuditEvent) bool {
+		return e.Action == "database.restore" && e.Target == "database:shop-db" && e.Outcome == database.AuditFailed && e.Detail["time"] == at && e.Detail["into"] == "copy" && e.Detail["node"] == "eu-1"
+	}) {
+		t.Errorf("not in the audit log: %+v", events)
+	}
+	if text, failed := s.tool("admin", "restore_database", `{"name": "shop-db", "time": "`+at+`", "in_place": true}`); !failed || !strings.Contains(text, "confirm must be") {
+		t.Errorf("in place without a confirm: %s", text)
+	}
+	if text, failed := s.tool("admin", "restore_database", `{"name": "shop-db", "time": "`+at+`", "into": "copy", "dry_run": true}`); failed || !strings.Contains(text, "No app is linked to it") {
+		t.Errorf("a dry run: %s", text)
+	}
+
+	// With data from before a restore, keeping it and going back ask
+	op, err := s.db.BeginManagedRestore(d, &database.RestorePoint{DatabaseID: d.ID, Moment: ended}, func(int) string { return "v2" }, "test")
+	must(err)
+	must(s.db.SwitchManagedPrimary(d.ID, op.Params.Instance, time.Now()))
+	must(s.db.FinishManagedOperation(op, database.OperationSucceeded, "", database.ManagedRunning))
+	for _, end := range []string{"/confirm", "/undo"} {
+		if code, text := s.do("careful", "POST", path+end, ""); code != 403 || !strings.Contains(text, `"approval"`) {
+			t.Errorf("%s without approval: %d %s", end, code, text)
+		}
+		if code, text := s.do("keeper", "POST", path+end, ""); code != 403 || strings.Contains(text, `"approval"`) {
+			t.Errorf("%s without databases.destroy: %d %s", end, code, text)
+		}
+	}
+	if code, text := s.do("admin", "POST", path, `{"time": "`+at+`", "in_place": true}`); code != 409 || !strings.Contains(text, "Confirm that restore") {
+		t.Errorf("again before it's confirmed: %d %s", code, text)
 	}
 }
 

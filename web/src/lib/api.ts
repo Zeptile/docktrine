@@ -1459,7 +1459,9 @@ export interface ManagedDatabase {
   message?: string;
   created_by: string;
   created_at: string;
-  instances: { number: number; server: string; role: string; volume: string }[];
+  // Beside the primary: one that is being restored, or, until that is
+  // confirmed, the one it replaced (retired)
+  instances: { number: number; server: string; role: string; volume: string; restored_to?: string; retired_at?: string }[];
 }
 
 export interface DatabaseStatus {
@@ -1483,7 +1485,7 @@ export interface DatabaseStatus {
 
 export interface DatabaseOperation {
   id: number;
-  kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate";
+  kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate" | "restore" | "restore-confirm" | "restore-undo";
   phase: string;
   // While it runs
   phases?: string[];
@@ -1496,6 +1498,8 @@ export interface DatabaseOperation {
     changed?: string[];
     restart?: boolean;
     config?: { memory_mb: number; cpus: number };
+    // Of restore, and of a create that begins with restored data
+    restore?: { database: string; target: "node" | "s3"; moment: string; snapshot: string };
   };
   status: "running" | "undoing" | "succeeded" | "failed";
   message?: string;
@@ -1539,7 +1543,7 @@ export interface DatabaseSnapshot {
   target: string;
   label?: string;
   type?: "full" | "incremental";
-  reason: "scheduled" | "manual";
+  reason: "scheduled" | "manual" | "restore" | "restore-undo";
   note?: string;
   created_by: string;
   // Cancelled when the database was stopped meanwhile
@@ -1620,6 +1624,24 @@ export interface DatabaseRequest {
   version: string;
   memory_mb: number;
   cpus: number;
+}
+
+// Either a time or a snapshot, and either a name for a new one or in place
+export interface RestoreRequest {
+  time?: string;
+  snapshot?: number;
+  from?: "node" | "s3";
+  in_place?: boolean;
+  name?: string;
+  node?: string;
+}
+
+export interface RestorePlan {
+  checks: Check[];
+  moment: string;
+  from: "node" | "s3";
+  node: string;
+  apps: string[];
 }
 
 export interface DatabaseChange {
@@ -2913,6 +2935,12 @@ export const api = {
       request(`/databases/${enc(name)}?dry_run=true&delete_data=${deleteData}`, json("DELETE")),
     snapshots: (name: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots`),
     snapshot: (name: string, note = ""): Promise<DatabaseSnapshot> => request(`/databases/${enc(name)}/snapshots`, json("POST", { note })),
+    preflightRestore: (name: string, body: RestoreRequest, signal?: AbortSignal): Promise<RestorePlan> =>
+      request(`/databases/${enc(name)}/restore/preflight`, { ...json("POST", body), signal }),
+    // The answer has the new one, unless it's in place
+    restore: (name: string, body: RestoreRequest): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restore`, json("POST", body)),
+    confirmRestore: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restore/confirm`, json("POST")),
+    undoRestore: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restore/undo`, json("POST")),
     // What is left out stays
     setSnapshots: (name: string, body: { keep_days?: number; daily_at?: string }): Promise<DatabaseSnapshots> =>
       request(`/databases/${enc(name)}/snapshots`, json("PUT", body)),

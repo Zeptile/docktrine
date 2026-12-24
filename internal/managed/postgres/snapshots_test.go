@@ -22,7 +22,7 @@ func TestGaps(t *testing.T) {
 		name("01", "01", "00") + "-aa.zst 120",
 		name("01", "01", "04") + "-aa.zst 200",
 		name("01", "01", "05") + "-aa.zst 210",
-		// The next timeline goes on in the same piece
+		// The next timeline goes on in the same piece, without a snapshot
 		name("02", "01", "05") + "-aa.zst 215",
 		name("02", "01", "06") + "-aa.zst 220",
 		name("02", "01", "09") + "-aa.zst 300",
@@ -37,8 +37,24 @@ func TestGaps(t *testing.T) {
 		t.Fatal(err)
 	}
 	if len(got) != 2 || !got[0].From.Equal(when(120)) || got[0].To == nil || !got[0].To.Equal(when(212)) ||
-		!got[1].From.Equal(when(220)) || got[1].To != nil {
+		!got[1].From.Equal(when(212)) || got[1].To != nil {
 		t.Errorf("%+v", got)
+	}
+	// Restored in place, then gone back: the first timeline goes on
+	back := strings.Join([]string{
+		name("01", "00", "01") + "-aa.zst 100", name("01", "00", "02") + "-aa.zst 110", name("01", "00", "03") + "-aa.zst 120",
+		name("02", "00", "02") + "-aa.zst 130", name("02", "00", "03") + "-aa.zst 140",
+		name("01", "00", "04") + "-aa.zst 150", name("01", "00", "05") + "-aa.zst 160",
+	}, "\n")
+	first, second, third := managed.StoredSnapshot{WALStart: name("01", "00", "01"), Stop: when(101)},
+		managed.StoredSnapshot{WALStart: name("02", "00", "03"), Stop: when(135)}, managed.StoredSnapshot{WALStart: name("01", "00", "05"), Stop: when(155)}
+	if got, err := gaps([]managed.StoredSnapshot{third, second, first}, back); err != nil || len(got) != 2 ||
+		!got[0].From.Equal(when(120)) || !got[0].To.Equal(when(135)) || !got[1].From.Equal(when(140)) || !got[1].To.Equal(when(155)) {
+		t.Errorf("gone back: %+v %v", got, err)
+	}
+	if got, err := gaps([]managed.StoredSnapshot{first}, strings.Join(strings.Split(back, "\n")[:5], "\n")); err != nil || len(got) != 1 ||
+		!got[0].From.Equal(when(120)) || got[0].To != nil {
+		t.Errorf("restored in place, without a snapshot yet: %+v %v", got, err)
 	}
 	if got, err := gaps(nil, files); err != nil || len(got) != 0 {
 		t.Errorf("without a snapshot: %+v %v", got, err)

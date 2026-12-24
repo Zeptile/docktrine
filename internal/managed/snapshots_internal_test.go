@@ -83,7 +83,7 @@ func TestFinishedSnapshotIsLeftAlone(t *testing.T) {
 		}
 	}
 	d := &database.ManagedDatabase{Name: "shop-db", Engine: "postgres", Version: "18", Image: "postgres:18", MemoryMB: 512, Stanza: "abc"}
-	_, err := db.CreateManagedDatabase(d, "local", "volume", "test")
+	_, err := db.CreateManagedDatabase(d, "local", "volume", database.OperationParams{}, "test")
 	must(err)
 	if d, err = db.GetManagedDatabase("shop-db"); err != nil {
 		t.Fatal(err)
@@ -215,7 +215,7 @@ func (d *dockerTest) writer() (stop func()) {
 	d.sql(`CREATE TABLE IF NOT EXISTS log (id bigserial PRIMARY KEY, at timestamptz NOT NULL DEFAULT clock_timestamp(), v text DEFAULT md5(random()::text))`)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	name := containerName(d.name, 1)
+	name := containerName(d.name, d.get().Primary().Number)
 	go func() {
 		_, err := d.n.Exec(ctx, name, "postgres", "sh", "-c",
 			`echo 'INSERT INTO log DEFAULT VALUES;' > /tmp/w.sql; rm -f /tmp/stop

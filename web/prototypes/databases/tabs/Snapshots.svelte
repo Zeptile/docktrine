@@ -16,7 +16,7 @@
   import DrawerButtons from "../parts/DrawerButtons.svelte";
   import RestoreRange from "../parts/RestoreRange.svelte";
   import State from "$lib/components/ui/State.svelte";
-  import Steps from "../parts/Steps.svelte";
+  import Steps from "$lib/components/ui/Steps.svelte";
 
   let { db, base, item, may }: { db: Db; base: string; item?: string; may: boolean } = $props();
   let here = $derived(`${base}/snapshots`);
@@ -114,16 +114,19 @@
       { id: "place", label: `${db.name} itself`, text: "Its apps go to the restored data. What was written after that moment is no longer there for them." },
     ]} />
     {#if into === "new"}
-      <div><label class="label" for="copy">Name of the new one</label><input id="copy" class="input font-mono" placeholder="{db.name}-restored" bind:value={copy} /></div>
+      <div class="grid gap-4 {db.targets.some((t) => t.id === 's3') ? 'sm:grid-cols-2' : ''}">
+        <div><label class="label" for="copy">Name of the new one</label><input id="copy" class="input font-mono" placeholder="{db.name}-restored" bind:value={copy} /></div>
+        {#if db.targets.some((t) => t.id === "s3")}<div><label class="label" for="where">Node</label><select id="where" class="input"><option>{primary(db)?.node}</option><option>another, from S3</option></select></div>{/if}
+      </div>
       <Section title="Checks" level={3}><Checks checks={[{ status: "ok", title: `Enough room on ${primary(db)?.node}: ${bytes(db.size)} of ${bytes(db.diskFree)} free` }, { status: "info", title: "No app is linked to it", detail: "Its users and passwords are those of that moment." }]} /></Section>
     {:else}
       <Section title="What happens" level={3}>
         <Steps steps={[
-          { text: "A snapshot is taken first" },
-          { text: `It's restored beside ${db.name}, which keeps running`, note: "Then checked: that it stopped at the right moment, and that nothing is damaged." },
-          { text: `${db.name} stops, and its name goes to the restored one`, note: "Apps can't connect for a few seconds." },
+          { text: `It's restored beside ${db.name}, which goes on`, note: "Then checked: that it stopped at the right moment, and that nothing is damaged." },
+          { text: "A snapshot is taken of how it is now" },
+          { text: `The restored one takes the place of ${db.name}`, note: "Apps can't connect for a few seconds." },
           ...(db.instances.length > 1 ? [{ text: "Its replicas are built again", note: "Until then reading goes to the primary." }] : []),
-          { text: "The data of now is kept for 7 days", note: "Until you say that all is well, you can go back to it." },
+          { text: "The data of now is kept", note: "Until you say that all is well, you can go back to it." },
         ]} />
       </Section>
     {/if}
@@ -165,10 +168,10 @@
 <Drawer open={item === "confirm" || item === "undo"} title={item === "undo" ? "Go back to before the restore" : "Keep the restored data"} subtitle={db.name} onclose={close}>
   <div class="space-y-6">
     {#if item === "undo"}
-      <Alert>What was written to {db.name} in the 48 minutes since the restore is lost for its apps. A snapshot is taken first, so it can still be got back.</Alert>
-      <Steps steps={[{ text: "A snapshot is taken" }, { text: `${db.name} stops, and its name goes to the data from before`, note: "Apps can't connect for a few seconds." }, { text: "The restored data is removed" }]} />
+      <Alert>What was written to {db.name} since the restore, 48 minutes ago, is lost for its apps. A snapshot is taken first, so it can still be got back.</Alert>
+      <Steps steps={[{ text: "A snapshot is taken of how it is now" }, { text: `${db.name} gets the data from before the restore`, note: "Apps can't connect for a few seconds." }, { text: "The data of now is removed", note: "Unless no snapshot could be taken of it." }]} />
     {:else}
-      <p class="text-sm">The data from before the restore is deleted, which frees 820 MiB on {primary(db)?.node}. After this, going back takes another restore, from the snapshot that was taken just before.</p>
+      <p class="text-sm">The data from before the restore is deleted, which frees 820 MiB on {primary(db)?.node}. After this, going back takes another restore, from the snapshots.</p>
     {/if}
   </div>
   {#snippet footer()}<DrawerButtons cancel={here} danger label={item === "undo" ? "Go back" : "Delete the old data"} says={item === "undo" ? "Going back" : "The old data is deleted"} />{/snippet}

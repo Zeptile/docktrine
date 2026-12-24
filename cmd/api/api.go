@@ -423,6 +423,11 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	databases.Post("/:name/snapshots/s3/confirm", act("database.s3_confirm", "database"), onDatabase(access.DatabasesManage), handler.ConfirmDatabaseS3)
 	databases.Post("/:name/snapshots/s3/test", act("database.s3_test", "database"), onDatabase(access.DatabasesManage), handler.TestDatabaseS3)
 	databases.Delete("/:name/snapshots/s3", act("database.s3_remove", "database"), onDatabase(access.DatabasesManage), handler.RemoveDatabaseS3)
+	// In place takes databases.destroy, and asks
+	databases.Post("/:name/restore/preflight", act("database.restore_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseRestore)
+	databases.Post("/:name/restore", act("database.restore", "database"), onDatabase(access.DatabasesManage), handler.RestoreDatabase)
+	databases.Post("/:name/restore/confirm", act("database.restore_confirm", "database"), onDatabase(access.DatabasesDestroy), handler.ConfirmDatabaseRestore)
+	databases.Post("/:name/restore/undo", act("database.restore_undo", "database"), onDatabase(access.DatabasesDestroy), handler.UndoDatabaseRestore)
 	databases.Get("/:name/console", act("database.console_open", "database"), onDatabase(access.DatabasesConsole), handler.DatabaseConsoleUpgrade, handler.DatabaseConsole())
 	// Those that touch an app's secret or deploy it check that in the
 	// handler. Deleting the data takes databases.destroy, and asks

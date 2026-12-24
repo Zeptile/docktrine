@@ -326,7 +326,7 @@ func TestDeviceReachesDatabases(t *testing.T) {
 	if _, err := m.Enable(ctx, wgnet.Network{Endpoint: "wg.test"}); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: "postgresql", Version: "18", Image: "postgres:18", MemoryMB: 1024}, "n1", "v", "test"); err != nil {
+	if _, err := db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: "postgresql", Version: "18", Image: "postgres:18", MemoryMB: 1024}, "n1", "v", database.OperationParams{}, "test"); err != nil {
 		t.Fatal(err)
 	}
 	d, err := db.GetManagedDatabase("shop-db")

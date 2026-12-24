@@ -80,7 +80,7 @@ func TestNodeRemoved(t *testing.T) {
 	}
 	m := New(db, nil)
 	op, err := db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: PostgreSQL, Version: "18",
-		Image: "x", MemoryMB: 512, Stanza: "s1"}, "gone", "docktrine-db.shop-db.1", "test")
+		Image: "x", MemoryMB: 512, Stanza: "s1"}, "gone", "docktrine-db.shop-db.1", database.OperationParams{}, "test")
 	if err != nil {
 		t.Fatal(err)
 	}

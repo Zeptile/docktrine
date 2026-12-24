@@ -15,7 +15,7 @@
   import Checks from "$lib/components/ui/Checks.svelte";
   import DrawerButtons from "../parts/DrawerButtons.svelte";
   import State from "$lib/components/ui/State.svelte";
-  import Steps from "../parts/Steps.svelte";
+  import Steps from "$lib/components/ui/Steps.svelte";
   import TypeName from "$lib/components/ui/TypeName.svelte";
 
   let { db, base, item, may }: { db: Db; base: string; item?: string; may: boolean } = $props();

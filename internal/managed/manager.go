@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"sync"
 	"time"
@@ -190,6 +191,10 @@ func (m *Manager) version(major string) *Version {
 	return nil
 }
 
+func failed(checks []deploy.Check) bool {
+	return slices.ContainsFunc(checks, func(c deploy.Check) bool { return c.Status == deploy.CheckFailed })
+}
+
 // PreflightError is a create that was refused because of its checks.
 type PreflightError struct{ Checks []deploy.Check }
 
@@ -210,10 +215,13 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest, by string) (*da
 	if err != nil {
 		return nil, nil, err
 	}
-	for _, c := range checks {
-		if c.Status == deploy.CheckFailed {
-			return nil, nil, &PreflightError{checks}
-		}
+	return m.create(checks, req, nil, database.OperationParams{}, by)
+}
+
+// create begins with a database whose checks were made.
+func (m *Manager) create(checks []deploy.Check, req CreateRequest, settings map[string]string, params database.OperationParams, by string) (*database.ManagedDatabase, *database.ManagedOperation, error) {
+	if failed(checks) {
+		return nil, nil, &PreflightError{checks}
 	}
 	id := make([]byte, 8)
 	if _, err := rand.Read(id); err != nil {
@@ -221,8 +229,8 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest, by string) (*da
 	}
 	op, err := m.db.CreateManagedDatabase(&database.ManagedDatabase{
 		Name: req.Name, Engine: PostgreSQL, Version: req.Version, Image: m.version(req.Version).Image,
-		MemoryMB: req.MemoryMB, CPUs: req.CPUs, Stanza: hex.EncodeToString(id),
-	}, req.Node, containerName(req.Name, 1), by)
+		MemoryMB: req.MemoryMB, CPUs: req.CPUs, Settings: settings, Stanza: hex.EncodeToString(id),
+	}, req.Node, containerName(req.Name, 1), params, by)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -294,6 +302,16 @@ func (m *Manager) PlanDestroy(d *database.ManagedDatabase, deleteData bool) (Des
 	}
 	for i := range d.Instances {
 		t := targetOf(d, &d.Instances[i])
+		volumes := []string{"volume " + t.in.Data, "volume " + t.in.Config, "volume " + t.in.Runtime}
+		if t.inst.Role != database.RolePrimary {
+			// From before a restore
+			if deleteData {
+				p.Removes = append(p.Removes, volumes...)
+			} else {
+				p.Keeps = append(p.Keeps, volumes...)
+			}
+			continue
+		}
 		p.Node = t.inst.Server
 		if d.State == database.ManagedFailed {
 			continue
@@ -301,7 +319,6 @@ func (m *Manager) PlanDestroy(d *database.ManagedDatabase, deleteData bool) (Des
 		if d.State != database.ManagedDestroyed {
 			p.Removes = append(p.Removes, "container "+t.in.Container, "network "+networkName(d.Name))
 		}
-		volumes := []string{"volume " + t.in.Data, "volume " + t.in.Config, "volume " + t.in.Runtime}
 		place, s3, err := m.targets(d)
 		if err != nil {
 			return p, err
@@ -335,10 +352,14 @@ type Status struct {
 	Health  *Health `json:"health,omitempty"`
 }
 
-// Status asks each instance how it is.
+// Status asks each instance how it is, but for one that is only being
+// restored or kept.
 func (m *Manager) Status(ctx context.Context, d *database.ManagedDatabase) []Status {
 	list := []Status{}
 	for i := range d.Instances {
+		if d.Instances[i].Role != database.RolePrimary {
+			continue
+		}
 		list = append(list, m.status(ctx, targetOf(d, &d.Instances[i])))
 	}
 	return list

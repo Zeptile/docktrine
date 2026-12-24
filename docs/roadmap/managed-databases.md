@@ -54,8 +54,8 @@ to existing ones are the two marked below.
 
 | Table | Holds |
 | --- | --- |
-| `managed_databases` | `name`, `engine`, `version` (major), `image` (tag and digest), `memory_mb`, `cpus`, `settings` (JSON, only what differs from the preset), `state`, `message`, `epoch` (goes up with each promotion or restore in place), `stanza`, `created_by`, times |
-| `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary or replica; an index allows one primary), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_at`, `fence` (none, pending, done), `retired_at` |
+| `managed_databases` | `name`, `engine`, `version` (major), `image` (tag and digest), `memory_mb`, `cpus`, `settings` (JSON, only what differs from the preset), `state`, `message`, `epoch` (the highest [timeline](#restore) ever used), `stanza`, `created_by`, times |
+| `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary, replica, restoring or retired; an index allows one primary), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_at`, `fence` (none, pending, done), `restored_to`, `retired_at` |
 | `managed_database_endpoints` | `database_id`, `kind` (primary or replicas), `address`, `port`, `gateway_port`. Same address pool and gateway ports (20000 to 24999) as private services |
 | `managed_database_links` | `database_id`, `app`, `environment`, `dbname`, `active` (a or b, see [passwords](#passwords)), `secret_key`, `state` (pending, approved, linking, linked, unlinking, unlinked), `retiring` (the old password still works), `drop_data`, `revoked`, who and when. The role is named as the database. By name, as `app_links`: a revocation outlives the consumer |
 | `managed_database_credentials` | (Not made yet: a link's password is only in its secret, a person's is shown once, and users are kept in PostgreSQL.) `database_id`, `role`, `kind` (app, person, replication), `value` encrypted with the secrets' box |
@@ -109,6 +109,9 @@ left half done and unreported.
 - **What is inside isn't an operation:** databases, users, extensions and
   limits change in the request itself. They are a few statements each, and a
   new password can only be in the answer. Refused while an operation runs.
+- **`restore`, `restore-undo`, `restore-confirm`:** see [restore](#restore). A
+  restore into a new database is a `create` with `restore` in place of `init`.
+  Snapshots go on while the data is restored, but none is begun after.
 - **`configure`** changes settings, memory and CPUs: `try`, `apply`, `ready`, or
   only `apply` when nothing needs a restart. One that fails goes back to what
   it had, again every minute while the node doesn't answer. **`restart`** is a
@@ -156,7 +159,9 @@ type Driver interface {
 
 	Snapshot(ctx context.Context, n Node, in Instance, t Target, kind string) (Snapshot, error)
 	Snapshots(ctx context.Context, n Node, t Target) (Inventory, error) // with the WAL that is there
-	Restore(ctx context.Context, n Node, t Target, p Point, into Instance) error
+	Restore(ctx context.Context, n Node, db Spec, into Instance, from Source) (*Restored, error)
+	Access(ctx context.Context, n Node, in Instance) ([]Login, error) // who signs in, with verifiers
+	SetAccess(ctx context.Context, n Node, in Instance, all []Login) (missing []string, err error)
 }
 ```
 
@@ -171,7 +176,8 @@ step 5 adds `CheckDatabase`, `Port`, `LoginRole`, `URL`, `EnsureDatabase`,
 `EnableRole`, `DisableRoles`, `Connections` and `DropDatabase`; step 8 adds
 what is inside (`Contents`, `Extensions`, `ChangeExtensions`, `CheckUser`,
 `AddUser`, `SetPassword`, `SetLimit`, `RemoveUser`) and the settings (`Settings`,
-`CheckSettings`, `TrySettings`, `Reload`).
+`CheckSettings`, `TrySettings`, `Reload`); step 11 adds `Restore`, `Access` and
+`SetAccess`.
 
 ## PostgreSQL on a node
 
@@ -426,20 +432,59 @@ looks for holes: the tool doesn't report gaps.
 that is there and the gaps. A time outside it is refused, with the nearest
 ones that work.
 
-**Into a new database** (the default): a new volume, `restore --type=time
---target-action=promote`, then a start without archiving, on a stanza of its
-own. It must never archive into the original's. `--archive-mode=off` isn't
-enough, as our settings override what it writes.
+**One helper does it all,** beside whatever runs: `pgbackrest restore` of a
+snapshot that Docktrine chose, then a PostgreSQL that only listens on a
+socket in the helper replays the log, `pg_amcheck` looks at every table and
+index, and it's stopped cleanly. It archives nothing: the pieces it writes
+wait for the server that is started on the data. If the disk gets as full as
+the reserve allows, the helper is ended.
 
-**In place:** snapshot first, then the restore goes into a *new instance* on
-the same node while the old one still runs. Once it's verified, the old one
-stops and the names move. Its volume stays until someone confirms, and 7 days
-at least, so going back is moving the names again. Needs room for both, or it
-is refused. Replicas are built again.
+- **It stopped at the right moment.** PostgreSQL refuses to open when the log
+  ends before the time asked for, which is also so when nothing was written
+  since. Then it's replayed to the end, and the last commit compared with the
+  time asked for, and the end with the newest piece in the archive: a later
+  one means there is a hole, and the restore fails.
+- **Storage that doesn't answer** looks like the end of the log to PostgreSQL.
+  So `restore_command` tries again, and then ends the restore, unless the
+  answer is that there is no such piece.
+- **A snapshot, rather than a time,** stops as soon as the data is
+  consistent, which is how it was when the snapshot ended.
 
-**Verified** means: it opened, it stopped at the time asked for (the log's
-last transaction, compared, because of the silent stop above), and
-`pg_amcheck` is clean.
+**Into a new database** (the default): a create whose first data is the
+restored one, with a stanza of its own: it never archives into the
+original's. Its users and passwords are those of that moment, and no app is
+linked. On another node it needs S3. One that fails leaves nothing. Damaged
+data is said, but doesn't fail it: it may be all there is.
+
+**In place** a new instance, with the next number and volumes of its own, is
+restored on the same node while the old one runs:
+
+1. Restore and check it. Damaged data ends it here.
+2. A snapshot of now, with the old one still running. After the restore and
+   not before it, as a new snapshot can make the oldest expire, which may be
+   the one restored from. Without one it goes on: the old data stays anyway.
+3. Start the restored one, not published yet.
+4. Give everyone the password they have now, copied as verifiers from the old
+   one: whoever was removed since stays out. When that is stopped, linked
+   apps get theirs from their secrets, and people have those of that moment.
+   A linked app whose database wasn't there yet gets an empty one.
+5. Stop the old one, swap the roles in one transaction, and publish the
+   restored one: the only time that apps can't connect.
+
+Up to the swap a failure removes what was made, and nothing has changed. After
+it, it's never undone by itself. The old instance is `retired`: its container
+is gone and its volumes stay **until someone confirms**, however long that
+takes; Docktrine never deletes them by itself. **Going back** is the same from
+2 on, and the restored data goes once there is a snapshot of it. One restore
+at a time can be open. Replicas are built again.
+
+**Timelines.** Each restore opens on a new one. `recovery_target_timeline` is
+always `current`, the snapshot's own, so what can be restored is worked out
+for each timeline: when it changes, a snapshot is taken at once, and the time
+until it ends is a gap. `epoch` is the highest timeline that was ever used,
+also by one that was given up: the archive may not have its history file (S3
+paused), and PostgreSQL would use the number again and write over that log.
+`restore_command` answers that those up to `epoch` are taken.
 
 ## Replication
 
@@ -554,7 +599,7 @@ works and an alert can link to the place that solves it.
 A tab appears with the step that fills it: no empty tabs, no "coming soon".
 Until then, a number that isn't measured yet leaves its place to one that is:
 the list has the connections where "with a second copy" goes (steps 10 and
-14). The snapshots' tab has no Restore before step 11.
+14).
 
 ![The list of databases, those with a problem first](../assets/designs/databases/list.webp)
 
@@ -628,7 +673,9 @@ have a limit too.
 The bars show what can be restored to, one for each place: filled where any
 moment works, empty where nothing does, a tick for each snapshot. The restore
 drawer has the same bars with the chosen moment on them, and refuses one that
-nothing has, naming the nearest that work.
+nothing has, naming the nearest that work. With S3, a new database can be on
+another node, which is asked beside its name. After a restore in place the
+question whether everything is there stays over the tabs until it's answered.
 
 ![Snapshots, with a gap in S3 and one that failed](../assets/designs/databases/snapshots.webp)
 
@@ -684,7 +731,7 @@ moves it:
 | `Progress` | A running change over the tabs | 7 |
 | `Choice` | One of a few that need a sentence each | 7 |
 | `TypeName` | Type the name to go on | 7 |
-| `Steps` | What a change will do, in order | 11 or 13 |
+| `Steps` | What a change will do, in order | 11 |
 | `RestoreRange` | What can be restored to. Only for databases, so in their folder | 9 |
 
 `Tabs` has to scroll the open tab into view: eight don't fit on a phone.

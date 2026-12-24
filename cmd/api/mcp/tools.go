@@ -945,6 +945,69 @@ var tools = []tool{
 		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/snapshots/s3/test"} },
 	},
 	{
+		Name: "restore_database", Title: "Restore a database",
+		Description: "Bring a managed database back to how it was at an earlier moment, in the background: into a new database (into), with the first one going on as it is, or in place (in_place), where apps can't connect for a few seconds and all that was written since is gone from it. Prefer a new one, unless the user asks for in place. In place, the data from before is kept until confirm_database_restore, and undo_database_restore goes back to it. list_database_snapshots says which moments can be restored. Call it with dry_run first, and show the user the moment and the checks. Poll get_database until its state is running, and see its last operation.",
+		Permission:  access.DatabasesManage, Destructive: true,
+		Properties: databaseProps(map[string]any{
+			"time":      str("The moment, with its time zone, e.g. 2026-12-24T09:30:00Z. Just before what went wrong"),
+			"snapshot":  num("Instead of a time: the ID of a snapshot, for how it was when that ended"),
+			"from":      map[string]any{"type": "string", "enum": []string{"node", "s3"}, "description": "Which snapshots to take; the node's if they have the moment, if left out"},
+			"into":      str("The name of the new database, e.g. shop-db-restored"),
+			"in_place":  flag("Put the database itself back, instead of making a new one. Needs databases.destroy"),
+			"node":      str("The new one's node; the same one if left out. Another one needs snapshots in S3"),
+			"memory_mb": num("The new one's memory limit in MB; as the first one's if left out"),
+			"cpus":      map[string]any{"type": "number", "description": "The new one's CPU limit; as the first one's if left out"},
+			"dry_run":   flag("Only check it"),
+			"confirm":   str("With in_place, must repeat the database's name; not needed with dry_run"),
+		}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			body, inPlace := map[string]any{"from": a.str("from")}, a.boolean("in_place")
+			if at := a.str("time"); at != "" {
+				body["time"] = at
+			}
+			if id, ok := a.integer("snapshot"); ok {
+				body["snapshot"] = id
+			}
+			if inPlace {
+				body["in_place"] = true
+				if a.str("into") != "" {
+					a.fail("give either into or in_place")
+				}
+			} else {
+				memory, _ := a.integer("memory_mb")
+				body["name"], body["node"], body["memory_mb"], body["cpus"] = a.segment("into", true), a.segment("node", false), memory, a.number("cpus")
+			}
+			r := request{method: "POST", path: a.database() + "/restore", body: body}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+			} else if inPlace {
+				a.confirm(a.str("name"))
+			}
+			return r
+		},
+	},
+	{
+		Name: "confirm_database_restore", Title: "Keep a database's restored data",
+		Description: "After a restore in place: delete the data from before it, for good, in the background. Only when the user has looked and says that everything is there.",
+		Permission:  access.DatabasesDestroy, Destructive: true,
+		Properties: databaseProps(map[string]any{"confirm": str("Must repeat the database's name, to confirm")}), Required: []string{"name", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("name"))
+			return request{method: "POST", path: a.database() + "/restore/confirm"}
+		},
+	},
+	{
+		Name: "undo_database_restore", Title: "Go back from a database's restore",
+		Description: "After a restore in place: put the database back to the data from before it, in the background. Apps can't connect for a few seconds, and what was written since the restore is gone from it; a snapshot of that is taken first.",
+		Permission:  access.DatabasesDestroy, Destructive: true,
+		Properties: databaseProps(map[string]any{"confirm": str("Must repeat the database's name, to confirm")}), Required: []string{"name", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("name"))
+			return request{method: "POST", path: a.database() + "/restore/undo"}
+		},
+	},
+	{
 		Name: "link_database", Title: "Link an app to a database",
 		Description: "Give an app's environment a database and user of its own in a managed database, in the background: opens the private network to it and sets the connection string as a secret, which applies on the environment's next deploy. The value is never shown. Also approves a link that a deploy asked for (pending in get_database), and renames a link's secret. Environment preview approves every preview of the app: each gets its own when it's deployed. The first link may restart the database, for a few seconds. In docktrine.yaml the same is databases: [{name: shop-db}].",
 		Permission:  access.DatabasesManage, Idempotent: true,

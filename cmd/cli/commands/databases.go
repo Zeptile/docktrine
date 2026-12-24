@@ -185,7 +185,7 @@ on a database destroyed before.`,
 	db.AddCommand(databaseLinkCommands()...)
 	db.AddCommand(databaseContentsCommands()...)
 	db.AddCommand(databaseSnapshotCommands()...)
-	db.AddCommand(databaseS3Command())
+	db.AddCommand(databaseS3Command(), databaseRestoreCommand())
 	return db
 }
 
@@ -486,6 +486,14 @@ func printDatabase(w io.Writer, d *databaseDetails) error {
 			}
 		}
 		fmt.Fprintf(w, "Snapshots: %s\n", line)
+	}
+	if old := d.Retired(); old != nil && d.State != database.ManagedDestroyed {
+		at := ""
+		if p := d.Primary(); p != nil && p.RestoredTo != nil && !d.WentBack() {
+			at = "Restored to " + p.RestoredTo.Local().Format(momentFormat) + ". "
+		}
+		fmt.Fprintf(w, "%sStill on %s: %s\n  docktrine db restore %s --keep   deletes it\n  docktrine db restore %s --undo   goes back to it\n",
+			at, old.Server, keptData(&d.ManagedDatabase), d.Name, d.Name)
 	}
 	if len(d.Links) > 0 {
 		fmt.Fprintln(w)

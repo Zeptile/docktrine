@@ -24,6 +24,7 @@ write one. The others still have markup of their own.
 | `FormSection` | Settings filled in on the page: fields in two columns on a plate, buttons at the end |
 | `Checks` | What was checked before a change, or what goes and stays with it |
 | `Choice` | One of a few that need a sentence each, the safe one selected. Short ones are `Segments`, up to five; more are a `select` |
+| `Steps` | What a change will do, in order, with how long it takes something away |
 | `TypeName` | Type the name to go on, for what can't be undone |
 | `Table`, `Cell` | Any list with columns |
 | `Empty` | Nothing to show |
