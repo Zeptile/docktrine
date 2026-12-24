@@ -2,8 +2,7 @@
 
 **Status:** built · **Depends on:** [load balancer](load-balancer.md),
 [private services](private-network.md) · **Using it:**
-[managed databases](../databases.md) · **Steps:**
-[progress](managed-databases-progress.md)
+[managed databases](../databases.md)
 
 A managed database is to databases what an app is to containers: it runs in
 containers on your nodes, and Docktrine adds the tooling around it. Replicas
@@ -87,8 +86,8 @@ addresses as taken, and the endpoints theirs.
 App names can't contain a dot, so none of these can collide with an app's.
 Labels: `docktrine.role=database`, `docktrine.database=<name>`,
 `docktrine.database.instance=<n>`. App code already skips containers with a
-role; step 2 checks volumes too: backups, purge, import and image pruning
-must leave them alone.
+role, and volumes with these labels too: backups, purge, import and image
+pruning leave them alone.
 
 **Every mount is there from the first create,** even those only snapshots
 use. A mount can't be added later without replacing the container.
@@ -181,20 +180,11 @@ Passwords and keys travel in files and on standard input, never in a command
 line or an environment variable. `Cmd` has a `Secret` field for them, which
 its `String` leaves out.
 
-The interface has only the methods that are used so far; each step adds its
-own. Step 2 has `Versions`, `Container`, `Files`, `DiskMB`, `Prepare`, `Init`
-and `Health`; step 4 adds `Console`, the engine's own client;
-step 5 adds `CheckDatabase`, `Port`, `LoginRole`, `URL`, `EnsureDatabase`,
-`EnableRole`, `DisableRoles`, `Connections` and `DropDatabase`; step 8 adds
-what is inside (`Contents`, `Extensions`, `ChangeExtensions`, `CheckUser`,
-`AddUser`, `SetPassword`, `SetLimit`, `RemoveUser`) and the settings (`Settings`,
-`CheckSettings`, `TrySettings`, `Reload`); step 11 adds `Restore`, `Access` and
-`SetAccess`; step 12 adds `ParseSource`, `SourceIn`, `ListSource`, `LookAtSource`,
-`CopyDatabase`, `CountDatabase`, `EndImport` and `MarkImported`, and `Pipe` to
-`Node`: one helper's output into another's input, also between nodes;
-step 16 adds `Measure`, `QueryCounts` and `QueryTexts`;
-step 13 adds what it knows of versions by their images (`Minor`,
-`Newest`, `CheckMinor`, `ReleaseNotes`, `Repository`).
+The interface has only the methods that are used, in a file for each part:
+`internal/managed/driver.go` has the server itself, its console, links,
+contents and settings, and `*_driver.go` the snapshots, restores, imports and
+replicas. `Node` is what a driver may do on a node, such as `Pipe`: one
+helper's output into another's input, also between nodes.
 
 ## PostgreSQL on a node
 
@@ -431,7 +421,7 @@ What the trial showed, and what follows from it:
   node. Tried: 10 waiting segments were gone in 3 seconds, with no gap on
   the node.
 - **Storage that hangs** holds up the node's copy too, also with
-  `archive-async` (tried in step 10): a push waits for both. So S3 has 10
+  `archive-async` (tried): a push waits for both. So S3 has 10
   seconds to answer while archiving and 30 for a snapshot, and is paused as
   well once it has held up the node's own copy for 15 minutes. With storage
   that refuses, the node gets its log about every 30 seconds.
@@ -713,10 +703,8 @@ moment.
 
 ## Screens
 
-Every screen of the milestone was first a prototype with made-up data, made
-with the product's own parts. The pictures here are of that prototype; it was
-removed when the last screen was built. A step that has to do it differently
-changes this section, which says why things are where they are.
+Why things are where they are. [Managed databases](../databases.md) has
+pictures of the main ones.
 
 ### Where everything is
 
@@ -724,26 +712,21 @@ changes this section, which says why things are where they are.
 holds `databases.view` anywhere. Every tab and drawer has an address, so Back
 works and an alert can link to the place that solves it.
 
-| Address | What | Built in step |
-| --- | --- | --- |
-| `#/databases` | Four numbers and a table, what's wrong first | 7 |
-| `#/databases/new` | One form, with its checks | 7 |
-| `#/databases/<name>` | **Overview:** address, state, last snapshot, size; linked apps; changes with their logs | 7 (links from 5) |
-| `…/data` | **Data and users:** PostgreSQL databases with their extensions, users, import | 8, import 12 |
-| `…/snapshots` | **Snapshots:** what it can be restored to, where that's kept, each snapshot | 9, S3 10, restore 11 |
-| `…/replicas` | **Replicas:** where it runs, how far each is behind, promotion, the two names | 14, 15 |
-| `…/monitoring` | **Monitoring:** size, connections, lag, slow queries, when to alert | 16 |
-| `…/settings` | **Settings:** version and upgrade, memory and CPUs, PostgreSQL's settings, restart, stop, destroy | 7 (stop, destroy), 8, upgrade 13 |
-| `…/logs`, `…/console` | As an environment's Logs and Shell, with a node to choose for the logs | 7 |
-| `#/dashboard` | A card with a line for each database that has a problem | 16 |
+| Address | What |
+| --- | --- |
+| `#/databases` | Four numbers and a table, what's wrong first |
+| `#/databases/new` | One form, with its checks |
+| `#/databases/<name>` | **Overview:** address, state, last snapshot, size; linked apps; changes with their logs |
+| `…/data` | **Data and users:** PostgreSQL databases with their extensions, users, import |
+| `…/snapshots` | **Snapshots:** what it can be restored to, where that's kept, each snapshot |
+| `…/replicas` | **Replicas:** where it runs, how far each is behind, promotion, the two names |
+| `…/monitoring` | **Monitoring:** size, connections, lag, slow queries, when to alert |
+| `…/settings` | **Settings:** version and upgrade, memory and CPUs, PostgreSQL's settings, restart, stop, destroy |
+| `…/logs`, `…/console` | As an environment's Logs and Shell, with a node to choose for the logs |
+| `#/dashboard` | A card with a line for each database that has a problem |
 
-A tab appears with the step that fills it: no empty tabs, no "coming soon".
 In the list, "with a second copy" counts those with a replica that has all of
 the data, or with something in S3.
-
-![The list of databases, those with a problem first](../assets/designs/databases/list.webp)
-
-![A database's overview: facts, linked apps, changes](../assets/designs/databases/overview.webp)
 
 ### Rules
 
@@ -780,35 +763,17 @@ the data, or with something in S3.
 - **Not allowed means not shown.** A viewer has every tab but Console, and no
   buttons.
 
-![A database with two problems, over its tabs](../assets/designs/databases/problems.webp)
-
-![An upgrade that is running, step 4 of 5](../assets/designs/databases/upgrading.webp)
-
 ### Creating
 
 One plate. Only the name has no default. Snapshots, S3, links and replicas
 aren't asked, since they can be added at any time; the checks say what it
 starts with. After "Create" its page shows the progress.
 
-![No databases yet](../assets/designs/databases/empty.webp)
-
-![The form, with a check that fails](../assets/designs/databases/create.webp)
-
-![While it is created](../assets/designs/databases/creating.webp)
-
-![A new database with nothing linked yet](../assets/designs/databases/new.webp)
-
-![Linking an app](../assets/designs/databases/link.webp)
-
 ### Data and users
 
 A user opens a drawer as a linked app does, with its limit, a new password and
 its removal: three buttons on each row were too many, and linked apps' users
 have a limit too.
-
-![PostgreSQL databases and users](../assets/designs/databases/data.webp)
-
-![Importing from an app](../assets/designs/databases/import.webp)
 
 ### Snapshots and restore
 
@@ -819,12 +784,6 @@ nothing has, naming the nearest that work. With S3, a new database can be on
 another node, which is asked beside its name. After a restore in place the
 question whether everything is there stays over the tabs until it's answered.
 
-![Snapshots, with a gap in S3 and one that failed](../assets/designs/databases/snapshots.webp)
-
-![Restoring, into a new database](../assets/designs/databases/restore.webp)
-
-![Restored in place, waiting to be confirmed](../assets/designs/databases/restored.webp)
-
 ### Replicas and promotion
 
 A replica is added in a drawer that checks the node first. Its row says how
@@ -834,51 +793,26 @@ catch up. The logs of each are in the Logs tab.
 One drawer for both promotions: with the primary there it's planned, without
 it it's by force. Nobody has to choose which, or can force one by mistake.
 
-![Where it runs, and its names](../assets/designs/databases/replicas.webp)
-
-![A planned promotion](../assets/designs/databases/promote.webp)
-
-![Promoting by force after losing the primary](../assets/designs/databases/promote-force.webp)
-
-![The old primary isn't confirmed stopped](../assets/designs/databases/fencing.webp)
-
-### Monitoring and settings
-
-![Monitoring](../assets/designs/databases/monitoring.webp)
-
-![Settings, with an upgrade to take](../assets/designs/databases/settings.webp)
-
-![Changing PostgreSQL settings](../assets/designs/databases/settings-edit.webp)
-
-![Destroying, with its data kept](../assets/designs/databases/destroy.webp)
-
 ### Phones and dark
 
 Tables become cards, a running change shows only the step it's at, and a
 drawer takes the whole width.
 
-![On a phone: the list, problems, snapshots, monitoring](../assets/designs/databases/phone.webp)
-
-![On a phone: creating, restoring, promoting, an upgrade](../assets/designs/databases/phone-drawers.webp)
-
-![The overview in dark](../assets/designs/databases/overview-dark.webp)
-
 ### New shared parts
 
-Those of step 7 are in `web/src/lib/components/ui` and in [ui.md](../ui.md).
-The others came with the step that first needed them. Step 17 added
-`Summary`, `Range` and the `actions` of `Drawer` for what the pages repeated:
+Made for these screens, and used by the other pages too. They are in
+`web/src/lib/components/ui`, and [ui.md](../ui.md) has all of them:
 
-| Part | For | First in step |
-| --- | --- | --- |
-| `Facts`, `Fact` | The plate at the top of a detail page; a route's summary is the same | 7 |
-| `State` | A lamp with a word and a second line | 7 |
-| `Checks` | Checks before a change, and what goes or stays; Launch's preflight has the same list | 7 |
-| `Progress` | A running change over the tabs | 7 |
-| `Choice` | One of a few that need a sentence each | 7 |
-| `TypeName` | Type the name to go on | 7 |
-| `Steps` | What a change will do, in order | 11 |
-| `RestoreRange` | What can be restored to. Only for databases, so in their folder | 9 |
+| Part | For |
+| --- | --- |
+| `Facts`, `Fact` | The plate at the top of a detail page; a route's summary is the same |
+| `State` | A lamp with a word and a second line |
+| `Checks` | Checks before a change, and what goes or stays; Launch's preflight has the same list |
+| `Progress` | A running change over the tabs |
+| `Choice` | One of a few that need a sentence each |
+| `TypeName` | Type the name to go on |
+| `Steps` | What a change will do, in order |
+| `RestoreRange` | What can be restored to. Only for databases, so in their folder |
 
 `Tabs` has to scroll the open tab into view: eight don't fit on a phone.
 

@@ -23,13 +23,13 @@ func TestGetGuide(t *testing.T) {
 		t.Fatalf("deploy/README.md: %d", code)
 	}
 	// Every picture of a guide is built in with it
-	_, design, _ := cliGet(t, app, "/api/docs/docs/roadmap/managed-databases.md")
-	pictures := regexp.MustCompile(`\]\(\.\./(assets/[^)]+)\)`).FindAllStringSubmatch(design, -1)
+	_, guide, _ := cliGet(t, app, "/api/docs/docs/databases.md")
+	pictures := regexp.MustCompile(`(?:src|srcset)="(assets/[^"]+)"`).FindAllStringSubmatch(guide, -1)
 	if len(pictures) == 0 {
-		t.Error("managed-databases.md has no pictures")
+		t.Error("databases.md has no pictures")
 	}
 	for _, m := range pictures {
-		if code, _, h := cliGet(t, app, "/api/docs/docs/"+m[1]); code != 200 || h["Content-Type"][0] != "image/webp" {
+		if code, _, h := cliGet(t, app, "/api/docs/docs/"+m[1]); code != 200 || h["Content-Type"][0] != "image/png" {
 			t.Errorf("%s: %d %v", m[1], code, h["Content-Type"])
 		}
 	}

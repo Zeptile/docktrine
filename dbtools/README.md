@@ -1,6 +1,6 @@
 # docktrine-dbtools
 
-[pgBackRest](https://pgbackrest.org) for [managed databases](../docs/server.md),
+[pgBackRest](https://pgbackrest.org) for [managed databases](../docs/databases.md),
 as one static file that runs in the official PostgreSQL images, Debian or
 Alpine. `archive_command` runs inside the database's container, so the tool
 has to be there; this way that image stays as it is. Why pgBackRest:

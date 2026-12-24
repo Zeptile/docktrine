@@ -17,7 +17,7 @@ import "embed"
 //go:embed docs/access.md docs/alerts.md docs/cli.md docs/dashboard.md docs/databases.md docs/firewall.md docs/import-portainer.md
 //go:embed docs/launching.md docs/manifest.md docs/mcp.md docs/migrating.md docs/network.md docs/operations.md docs/routes.md
 //go:embed docs/roadmap.md docs/server.md docs/roadmap/*.md
-//go:embed docs/assets/*.svg docs/assets/screenshots/*.png docs/assets/designs/*/*.webp
+//go:embed docs/assets/*.svg docs/assets/screenshots/*.png
 var Guides embed.FS
 
 // Changelog is the release notes up to the running version, which

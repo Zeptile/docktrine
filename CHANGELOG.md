@@ -4,6 +4,31 @@ What changed in each release, for the people who run Docktrine. The same text
 is in the web UI, on the GitHub release and on Discord. How to write an entry:
 [docs/releasing.md](docs/releasing.md#release-notes).
 
+## v0.4.12: Managed databases (2026-12-24)
+
+### New
+
+- **Managed databases:** create a PostgreSQL server on one of your nodes from the new **Databases** page, `docktrine db` or MCP. [Managed databases](https://github.com/Zeptile/docktrine/blob/main/docs/databases.md) is the guide.
+- **Linked apps:** an app gets a database and user of its own, with the connection string as a secret. Link it from the UI, the CLI or `databases:` in `docktrine.yaml`.
+- **Snapshots:** taken every day without stopping the database, on the node and, if you want, encrypted in S3-compatible storage. Restore to any moment they cover, into a new database or in place.
+- **Import:** copy a PostgreSQL database that runs in an app or at an address. The source is only read, and the rows are compared.
+- **Replicas:** read-only copies on other nodes. Promote one by hand, also when the primary's node is lost.
+- **Upkeep:** minor upgrades with a way back, monitoring, and alerts through your channels.
+
+### Changed
+
+- The built-in viewer role sees databases. Deployers also manage them, open their console and destroy them. Custom roles get nothing until you add the permissions.
+- Tables turn into cards on phones, and the pages share the same headers, tabs and drawers.
+
+### Fixed
+
+- Following the log of a quiet container kept its SSH session open after the page was closed.
+- A warning from SSH could show up as an error at the end of a request that had worked.
+
+### Upgrade notes
+
+- Nodes pull a new image, `docktrine-dbtools`, for databases' snapshots. On an offline network, set `DOCKTRINE_DBTOOLS_IMAGE` to your mirror.
+
 ## v0.4.11: Change log (2026-12-24)
 
 ### New
