@@ -1,9 +1,9 @@
 <script lang="ts">
-  // The Firewall page: #/firewall (the default, each HTTP route's mode and
-  // the virtual patches), #/firewall/events[?filters],
+  // The Firewall page: #/firewall (the default and each HTTP route's mode),
+  // #/firewall/events[?filters], #/firewall/patches, #/firewall/local-patches,
   // #/firewall/bans and #/firewall/images.
   // Changes go through FirewallForm, which checks them first. Without
-  // routes.view, only the events of one's apps.
+  // routes.view, only the events of one's apps, and the virtual patches.
   import { onMount } from "svelte";
   import { api, ApiError, type LBRoute, type LBSettings, type WAFEventCount } from "$lib/api";
   import { canEverywhere } from "$lib/session";
@@ -46,17 +46,26 @@
   // Old links (#/firewall?route=…) are the events'
   const EVENT_KEYS = ["route", "rule", "client", "action", "window", "by"];
   let active = $derived(
-    tab === "events" || tab === "images" || tab === "bans" && view ? tab
+    tab === "events" || tab === "images" || tab === "patches" || (tab === "bans" || tab === "local-patches") && view ? tab
     : !tab && [...new URLSearchParams(query).keys()].some((k) => EVENT_KEYS.includes(k)) ? "events"
-    : "",
+    // The overview is all about the routes
+    : view ? "" : "events",
   );
   let tabs = $derived([
-    { id: "", label: "Overview" },
+    ...(view ? [{ id: "", label: "Overview" }] : []),
     { id: "events", label: "Events" },
+    { id: "patches", label: "Virtual patches" },
     // The whole gateway's
-    ...(view ? [{ id: "bans", label: "Bans" }] : []),
+    ...(view ? [{ id: "local-patches", label: "Local patches" }, { id: "bans", label: "Bans" }] : []),
     { id: "images", label: "Vulnerable images" },
   ]);
+
+  // On a phone the tabs scroll: keep the current one in sight
+  let tabBar = $state<HTMLElement>();
+  $effect(() => {
+    const here = tabBar?.querySelector<HTMLElement>(`[data-tab="${active}"]`);
+    if (here && tabBar) tabBar.scrollLeft = here.offsetLeft - (tabBar.clientWidth - here.offsetWidth) / 2;
+  });
 
   let filter = $derived(readQuery(active === "events" ? query : ""));
   let http = $derived((routes ?? []).filter(inspectable));
@@ -133,10 +142,11 @@
     </div>
   {/if}
 
-  <nav class="border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Firewall">
+  <nav bind:this={tabBar} class="relative border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Firewall">
     {#each tabs as t}
       <a
         href={t.id ? `#/firewall/${t.id}` : "#/firewall"}
+        data-tab={t.id}
         aria-current={active === t.id ? "page" : undefined}
         class="relative shrink-0 whitespace-nowrap py-2.5 text-sm font-medium {active === t.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}"
       >
@@ -156,6 +166,10 @@
     </section>
   {:else if active === "bans" && settings}
     <Bans {settings} {manage} onchange={load} />
+  {:else if active === "patches"}
+    <PatchSet {manage} />
+  {:else if active === "local-patches"}
+    <LocalPatches {manage} />
   {:else if active === "images"}
     <FindingsOverview />
   {:else}
@@ -266,9 +280,6 @@
         {/if}
       </section>
     {/if}
-
-    <PatchSet {manage} />
-    {#if view}<LocalPatches {manage} />{/if}
   {/if}
 {/if}
 

@@ -68,6 +68,17 @@ A route's own page draws its path from the visitor to each backend, by node:
   One that stops getting traffic drops to 0% at the next reading; one that
   comes back climbs to its full share over 5 minutes.
 
+An environment's page has the same drawing. One with several routes gets a
+single one for all of them: a lane per route from its port on the gateway,
+through its firewall, to the replicas they share. Point at a lane or a
+replica to see only its lines.
+
+What only the [WireGuard network](network.md) reaches
+([private hostnames](manifest.md#private-hostnames),
+[private services](manifest.md#private-services) and
+[private ports](#private-routes)) has a lock. It starts at **WireGuard**
+instead of **Visitors**, and its line runs through a pipe.
+
 ## Kinds of route
 
 - **App routes** (`generated`) come from deploys: an environment's

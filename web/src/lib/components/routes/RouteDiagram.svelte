@@ -1,5 +1,7 @@
 <script lang="ts" module>
   import type { FirewallMode } from "$lib/api";
+  import { ShieldCheck, ShieldAlert, ShieldOff } from "lucide-svelte";
+  import { count } from "./util";
   // waf: the firewall the route runs, between the gateway and the route;
   // stopped is what it blocked (or would have) in the last 24 hours
   export interface DiagramWaf {
@@ -11,6 +13,10 @@
     stopped: number | null;
     href?: string;
   }
+  export const wafClass: Record<FirewallMode, string> = { block: "text-success", detect: "text-warning", off: "text-muted-foreground" };
+  export const wafIcon = { block: ShieldCheck, detect: ShieldAlert, off: ShieldOff };
+  export const wafSentence = (w: DiagramWaf) => (w.mode === "off" ? "The firewall is off: requests aren't inspected"
+    : `The firewall ${w.mode === "block" ? "blocks" : "logs, without blocking,"} requests that match the OWASP Core Rule Set at paranoia ${w.paranoia}${w.excluded ? `, with ${w.excluded} rule${w.excluded === 1 ? "" : "s"} turned off` : ""}${w.stopped !== null ? `; ${count(w.stopped)} in the last 24 hours` : ""}`);
 </script>
 
 <script lang="ts">
@@ -20,9 +26,9 @@
   import { groups, layoutRoute, speed, thickness, volume, NARROW_ROUTE, NARROW_ROUTE_WAF, type Box, type Group, type Level } from "./diagram";
   import FlowLines, { type Line } from "./FlowLines.svelte";
   import SpotIcon from "./SpotIcon.svelte";
-  import { Users, DoorOpen, Split, Server, CornerUpRight, ShieldCheck, ShieldAlert, ShieldOff } from "lucide-svelte";
+  import { Users, DoorOpen, Split, Server, CornerUpRight, Waypoints, Lock } from "lucide-svelte";
   import AppIcon from "../ui/AppIcon.svelte";
-  import { targets, isL4, policy, balanceLabel, count, levelClass, health, manyErrors } from "./util";
+  import { targets, isL4, policy, balanceLabel, levelClass, health, manyErrors, isPrivate, privateFor } from "./util";
 
   // href: a link to the route's page, where the diagram isn't on it
   let { route, live, stateError, tlsText, waf, heading = "Where requests go", href }: {
@@ -76,7 +82,7 @@
     const on = rate(1);
     const w = total ? 7 : 1.5;
     const out: Line[] = [
-      { key: "enter", d: l.lines.enter, level: none, width: w, speed: on, dashed: !route.enabled },
+      { key: "enter", d: l.lines.enter, level: none, width: w, speed: on, dashed: !route.enabled, tunnel: inside },
       { key: "inside", d: l.lines.inside, level: none, width: w, speed: on, dashed: !route.enabled },
     ];
     if (l.waf && waf) {
@@ -94,9 +100,9 @@
   });
   const at = (b: Box) => `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
   const card = "absolute rounded-md border bg-background px-3 flex flex-col justify-center min-w-0";
-  const wafClass: Record<FirewallMode, string> = { block: "text-success", detect: "text-warning", off: "text-muted-foreground" };
-  let wafText = $derived(!waf ? "" : waf.mode === "off" ? "The firewall is off: requests aren't inspected"
-    : `The firewall ${waf.mode === "block" ? "blocks" : "logs, without blocking,"} requests that match the OWASP Core Rule Set at paranoia ${waf.paranoia}${waf.excluded ? `, with ${waf.excluded} rule${waf.excluded === 1 ? "" : "s"} turned off` : ""}${waf.stopped !== null ? `; ${count(waf.stopped)} in the last 24 hours` : ""}`);
+  let wafText = $derived(waf ? wafSentence(waf) : "");
+  // Only the WireGuard network gets in
+  let inside = $derived(isPrivate(route));
 </script>
 
 <section class="mt-8" aria-labelledby="diagram-title-{route.id}" data-testid="route-diagram">
@@ -109,14 +115,16 @@
       {#if width}
         <div class="relative mx-auto text-[13px] leading-tight" style="width:{drawn}px;height:{l.height}px" aria-hidden="true">
           <FlowLines {lines} height={l.height} />
-          <div class="{card} items-center" style={at(l.visitor)}><span class="flex items-center gap-2 font-medium {l.narrow ? '' : 'flex-col !gap-1'}"><Users class="size-4 text-muted-foreground" /> Visitors</span></div>
+          {#if inside}
+            <div class="{card} !px-1 items-center text-center" style={at(l.visitor)} data-testid="diagram-private"><span class="flex items-center gap-1.5 font-medium"><Waypoints class="size-4 text-brass" /> WireGuard</span><span class="text-[11.5px] leading-[1.15] text-muted-foreground">{privateFor(route)}</span></div>
+          {:else}<div class="{card} items-center" style={at(l.visitor)}><span class="flex items-center gap-2 font-medium {l.narrow ? '' : 'flex-col !gap-1'}"><Users class="size-4 text-muted-foreground" /> Visitors</span></div>{/if}
           <div class={card} style={at(l.gateway)}>
             <span class="flex items-center gap-2 font-semibold"><DoorOpen class="size-4 shrink-0 text-brass" /> Gateway</span>
-            <span class="text-[12px] mt-1 truncate">{port}</span>
+            <span class="text-[12px] mt-1 truncate flex items-center gap-1">{#if inside}<Lock class="size-3 shrink-0 text-brass" />{/if}{port}</span>
             <span class="text-[12px] text-muted-foreground truncate" title={tlsText}>{tlsText}</span>
           </div>
           {#if l.waf && waf}
-            {@const W = waf.mode === "block" ? ShieldCheck : waf.mode === "detect" ? ShieldAlert : ShieldOff}
+            {@const W = wafIcon[waf.mode]}
             <svelte:element this={waf.href ? "a" : "div"} href={waf.href} class="{card} {waf.mode === 'off' ? 'border-dashed' : ''} {waf.href ? 'hover:border-brass focus-visible:border-brass' : ''}" style={at(l.waf)} title="{wafText}. {waf.from}" data-testid="diagram-waf" data-mode={waf.mode}>
               <span class="flex items-center gap-2 font-semibold"><W class="size-4 shrink-0 {wafClass[waf.mode]}" /> Firewall</span>
               <span class="text-[12px] mt-1 truncate {wafClass[waf.mode]}">{waf.mode === "block" ? "Blocking" : waf.mode === "detect" ? "Detecting" : "Off"}</span>
@@ -160,14 +168,14 @@
       {/if}
     </div>
     <p class="mt-4 text-[13px]" data-testid="diagram-traffic">
-      {traffic}{#if t?.requests && manyErrors(live)}<span class="text-destructive"> {count(t.errors_5xx)} were 5xx errors.</span>{/if}
+      {#if inside}<span class="text-muted-foreground">Closed to the internet: only {privateFor(route)} on WireGuard get in.</span>{" "}{/if}{traffic}{#if t?.requests && manyErrors(live)}<span class="text-destructive"> {count(t.errors_5xx)} were 5xx errors.</span>{/if}
       {#if total && spots.length > 1}<span class="text-muted-foreground"> Thicker lines get more of it; dashed ones get nothing now.</span>{/if}
       {#if hasBackups && live?.on_backups !== true}<span class="text-muted-foreground"> Backups, in dashed boxes, are for when every main backend is down.</span>{/if}
       {#if route.enabled && live?.on_backups}<span class="text-warning"> Every main backend is down: the backups take the traffic.</span>{/if}
       {#if route.enabled && live && !redirect && !spots.some((s) => s.takes !== false || s.icon === "unknown")}<span class="text-destructive"> No backend takes traffic.</span>{/if}
     </p>
     <div class="sr-only" data-testid="diagram-text">
-      <p>Visitors reach the gateway on {port}. TLS: {tlsText}.{#if guarded} {wafText}.{/if} Route {route.name} matches {names.join(", ")}.</p>
+      <p>{inside ? `Only the WireGuard network (${privateFor(route)}) reaches` : "Visitors reach"} the gateway on {port}. TLS: {tlsText}.{#if guarded} {wafText}.{/if} Route {route.name} matches {names.join(", ")}.</p>
       {#if redirect}<p>It redirects to {redirect}.</p>{:else}
         <p>{balance}. It sends to{app ? ` app ${app} on` : ""}:</p>
         <ul>

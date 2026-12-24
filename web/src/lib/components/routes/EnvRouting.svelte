@@ -1,9 +1,11 @@
 <script lang="ts">
   // An environment's routes as on the Routes page: visitors, gateway, the
   // firewall its docktrine.yaml (or the default) sets, the route, the
-  // replicas. Shown only when its routes can be read.
+  // replicas. Several routes share one drawing. Shown only when its routes
+  // can be read.
   import { onMount } from "svelte";
   import { api, type EnvironmentDetail, type LBRoute, type RoutesState } from "$lib/api";
+  import EnvDiagram from "./EnvDiagram.svelte";
   import RouteDiagram from "./RouteDiagram.svelte";
   import { tlsLabel } from "./util";
   import { diagramWaf, inspectable } from "../firewall/util";
@@ -44,7 +46,10 @@
   }
 </script>
 
-{#each routes as r (r.id)}
-  <RouteDiagram route={r} live={live?.routes.find((s) => s.id === r.id)} {stateError} tlsText={tlsLabel(r)} waf={waf(r)}
-    heading={routes.length > 1 ? `Where requests go: ${r.name}` : undefined} href="#/routes/{r.id}" />
-{/each}
+{#if routes.length > 1}
+  <EnvDiagram {routes} {live} {stateError} wafOf={waf} serviceName="{env}.{app}.internal" />
+{:else}
+  {#each routes as r (r.id)}
+    <RouteDiagram route={r} live={live?.routes.find((s) => s.id === r.id)} {stateError} tlsText={tlsLabel(r)} waf={waf(r)} href="#/routes/{r.id}" />
+  {/each}
+{/if}

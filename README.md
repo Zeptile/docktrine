@@ -114,7 +114,7 @@ docktrine rollback prod
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/architecture-dark.svg">
-    <img src="docs/assets/architecture.svg" alt="The CLI pushes images and deploys to the gateway, which runs Docktrine, its load balancer and a WireGuard hub. Nodes dial out to the hub from anywhere. Docktrine deploys to them over SSH through the tunnel, and the load balancer forwards visitors to each node's Traefik ingress or straight to a TCP or UDP app, across replicas on several nodes." width="860">
+    <img src="docs/assets/architecture.svg" alt="Deploys and visitors both arrive at one gateway. Docktrine deploys to the nodes over SSH, and the firewall and load balancer send visitors to each app's replicas, both through an encrypted WireGuard tunnel the nodes open themselves." width="860">
   </picture>
 </p>
 

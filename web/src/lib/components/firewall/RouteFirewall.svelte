@@ -3,9 +3,10 @@
   // its own events.
   import type { LBRoute, LBSettings } from "$lib/api";
   import Button from "../ui/Button.svelte";
-  import { Pencil, X } from "lucide-svelte";
+  import { Pencil } from "lucide-svelte";
   import type { FirewallExclusion } from "$lib/api";
   import EventLog from "./EventLog.svelte";
+  import Exclusions from "./Exclusions.svelte";
   import ExclusionForm from "./ExclusionForm.svelte";
   import FirewallForm from "./FirewallForm.svelte";
   import LimitsForm from "./LimitsForm.svelte";
@@ -61,23 +62,7 @@
     {#if manage && settings && settable(route)}<Button size="sm" variant="outline" onclick={() => (limiting = true)} aria-label="Change the rate limits"><Pencil /> Change</Button>{/if}
   </div>
   {#if exclusions.length}
-    <div class="mb-4" data-testid="exclusions">
-      <h3 class="label">Rules turned off</h3>
-      <ul class="text-sm divide-y riveted">
-        {#each exclusions as x (`${x.rule} ${x.path ?? ""}`)}
-          <li class="flex items-center justify-between gap-3 px-4 py-1.5" data-testid="exclusion">
-            <span>
-              <a class="font-mono text-link hover:underline" href="#/firewall/events?route={route.id}&rule={x.rule}" title="This rule's events">{x.rule}</a>
-              <span class="text-muted-foreground">{x.path ? "under" : "on the whole route"}</span>
-              {#if x.path}<span class="font-mono">{x.path}</span>{/if}
-            </span>
-            {#if manage && settable(route)}
-              <Button size="sm" variant="ghost" onclick={() => (removing = x)} aria-label="Turn rule {x.rule} back on"><X /> Remove</Button>
-            {/if}
-          </li>
-        {/each}
-      </ul>
-    </div>
+    <Exclusions list={exclusions} routeId={route.id} onremove={manage && settable(route) ? (x) => (removing = x) : undefined} />
   {/if}
   <EventLog {filter} onfilter={(f) => (filter = f)} {routes} fixedRoute={route.id} manage={manage && settable(route)} {onchange} />
 </section>

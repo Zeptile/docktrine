@@ -298,8 +298,12 @@ export interface LBRoute {
     rate_limits?: RateLimit[];
     // tcp and udp
     proxy_protocol?: "off" | "v1" | "v2";
-    // tcp and udp: only on the WireGuard network, at the gateway's private address
+    // Only on the WireGuard network: hostnames for its devices, ports at the
+    // gateway's private address
     private?: boolean;
+    // A private service (private: in docktrine.yaml): the address and port
+    // apps connect to, which lead to listen_port
+    service?: string;
     idle_timeout?: string;
     starttls?: string;
     alpn?: string[];

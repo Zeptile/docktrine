@@ -27,7 +27,7 @@ const DOCS = [
     { slug: "alerts", path: "docs/alerts.md", title: "Alerts", blurb: "Webhooks, Discord, Slack, ntfy and email; the heartbeat; checking signatures" },
     { slug: "routes", path: "docs/routes.md", title: "Routes & load balancer", blurb: "Custom routes, TCP and UDP, troubleshooting" },
     { slug: "firewall", path: "docs/firewall.md", title: "Web application firewall", blurb: "Detect and block attacks, read events, false positives, rate limits, bans" },
-    { slug: "network", path: "docs/network.md", title: "Private network", blurb: "WireGuard between nodes, key rotation" },
+    { slug: "network", path: "docs/network.md", title: "Private network", blurb: "Private services, your devices, isolation and key rotation" },
     { slug: "mcp", path: "docs/mcp.md", title: "AI assistants (MCP)", blurb: "Run Docktrine from Claude Code and others" },
   ]},
   { group: "Reference", items: [
@@ -37,6 +37,7 @@ const DOCS = [
     { slug: "roadmap", path: "docs/roadmap.md", title: "What's next", blurb: "The next milestones and why in that order" },
     { slug: "load-balancer", path: "docs/roadmap/load-balancer.md", title: "Load balancer (shipped)", blurb: "Why it exists and the decisions behind it" },
     { slug: "waf", path: "docs/roadmap/waf.md", title: "Web application firewall", blurb: "Blocked attacks, CVE patches and an event log" },
+    { slug: "private-network", path: "docs/roadmap/private-network.md", title: "Private services and dial-in", blurb: "Apps and people on the network by name: why, and the decisions" },
     { slug: "security", path: "docs/roadmap/security.md", title: "Security", blurb: "Alerts, second factor, approvals, limits and bans: why, and the decisions" },
     { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases", blurb: "Replicas, snapshots and hostnames, like RDS" },
     { slug: "blob-storage", path: "docs/roadmap/blob-storage.md", title: "Blob storage", blurb: "Object storage spread across your nodes" },
@@ -77,6 +78,12 @@ const ICONS = {
   file: '<path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z"/><path d="M14 2v4a2 2 0 0 0 2 2h4"/>',
   pencil: '<path d="M21.17 6.81a1 1 0 0 0-3.99-3.99L3.84 16.17a2 2 0 0 0-.5.83l-1.32 4.35a.5.5 0 0 0 .62.62l4.35-1.32a2 2 0 0 0 .83-.5z"/>',
   hash: '<line x1="4" x2="20" y1="9" y2="9"/><line x1="4" x2="20" y1="15" y2="15"/><line x1="10" x2="8" y1="3" y2="21"/><line x1="16" x2="14" y1="3" y2="21"/>',
+  bell: '<path d="M10.27 21a2 2 0 0 0 3.46 0"/><path d="M3.26 15.33A1 1 0 0 0 4 17h16a1 1 0 0 0 .74-1.67C19.41 13.96 18 12.5 18 8A6 6 0 0 0 6 8c0 4.5-1.41 5.96-2.74 7.33"/>',
+  key: '<circle cx="7.5" cy="15.5" r="5.5"/><path d="m21 2-9.6 9.6"/><path d="m15.5 7.5 3 3L22 7l-3-3"/>',
+  route: '<circle cx="6" cy="19" r="3"/><path d="M9 19h8.5a3.5 3.5 0 0 0 0-7h-11a3.5 3.5 0 0 1 0-7H15"/><circle cx="18" cy="5" r="3"/>',
+  laptop: '<path d="M20 16V7a2 2 0 0 0-2-2H6a2 2 0 0 0-2 2v9m16 0H4m16 0 1.28 2.55a1 1 0 0 1-.9 1.45H3.62a1 1 0 0 1-.9-1.45L4 16"/>',
+  scan: '<path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/><circle cx="12" cy="12" r="3"/><path d="m16 16-1.9-1.9"/>',
+  ban: '<circle cx="12" cy="12" r="10"/><path d="m4.9 4.9 14.2 14.2"/>',
   menu: '<line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="18" y2="18"/>',
 };
 const icon = (name) => `<svg viewBox="0 0 24 24" aria-hidden="true">${ICONS[name] || ""}</svg>`;
@@ -172,26 +179,64 @@ environments:
     hostnames: [invoicer.dev.example.com]
     port: 8080`;
 
+// The four milestones since the first release, each with a look inside
+const PLATFORM = [
+  { icon: "route", title: "Load balancer", link: "routes", more: "Routes & load balancer",
+    text: "HTTP, TCP and UDP on one public address, with certificates it renews itself. Routes come from your apps, and replicas on several nodes cover for each other.",
+    points: ["Health checks, failover and backups", "Balancing and sticky sessions", "Every change can be reverted"],
+    demo: `<div class="demo flow-demo" aria-hidden="true">
+      <span class="fd-host">shop.example.com</span>
+      <svg viewBox="0 0 300 60" preserveAspectRatio="none"><path d="M150 0C150 34 50 26 50 60"/><path d="M150 0V60"/><path class="off" d="M150 0C150 34 250 26 250 60"/></svg>
+      <span class="fd-nodes"><span><i class="light light-live"></i>node1<b>52%</b></span><span><i class="light light-live"></i>node2<b>48%</b></span><span class="down"><i class="light light-down"></i>homelab<b>down</b></span></span>
+    </div>` },
+  { icon: "shield", title: "Web application firewall", link: "firewall", more: "The firewall",
+    text: "The OWASP Core Rule Set in front of every HTTP route, in detect or block. Signed patches for exploited CVEs arrive between releases.",
+    points: ["Virtual patches, and your own", "Rate limits, and bans that stick", "Image scanning that can hold a deploy"],
+    demo: `<div class="demo log-demo" aria-hidden="true">
+      <p><b class="bad">403</b><span>GET /?x=\${jndi:ldap://…}</span><em>VP-0002 Log4Shell</em></p>
+      <p><b class="bad">403</b><span>GET /search?q=' OR 1=1--</span><em>942100 SQL injection</em></p>
+      <p><b class="warn">429</b><span>POST /login</span><em>Rate limit</em></p>
+      <p><b class="ok">200</b><span>GET /products/walnut-desk</span><em>passed</em></p>
+    </div>` },
+  { icon: "lock", title: "Private network", link: "network", more: "The private network",
+    text: "Apps say what they offer and what they use. They reach each other by name over WireGuard, on any node, and everything else is refused.",
+    points: ["Nodes behind NAT, no open ports", "Dial in from your laptop or phone", "Hostnames only your devices can open"],
+    demo: `<div class="demo yaml-demo" aria-hidden="true">
+      <pre><i># shop-db</i>\n<b>private:</b>\n  - <b>port:</b> 5432\n    <b>allow:</b> [shop/prod]</pre>
+      <pre><i># shop</i>\n<b>uses:</b> [shop-db/prod]\n\n<u>prod.shop-db.internal:5432</u></pre>
+    </div>` },
+  { icon: "key", title: "Security", link: "access", more: "Access and security",
+    text: "Passkeys and one-time codes for people, expiring keys for machines, and a question to you before a key does something sensitive.",
+    points: ["Roles down to one environment", "Alerts by Discord, Slack, ntfy, email", "An audit log that shows tampering"],
+    demo: `<div class="demo ask-demo" aria-hidden="true">
+      <p class="ask-line">${icon("bell")}<span><strong>The key <code>agent</code> wants to deploy billing/prod</strong><small>It reaches the node itself, so it needs your OK.</small></span></p>
+      <p class="ask-buttons"><span class="yes">Approve</span><span>Refuse</span></p>
+    </div>` },
+];
+
 const FEATURES = [
-  { icon: "rocket", title: "Ship", sub: "From commit to HTTPS in one command", items: [
+  { icon: "rocket", title: "Ship", sub: "From commit to HTTPS", items: [
     { icon: "zap", title: "Zero-downtime deploys", text: "The old container serves until the new one is healthy and routed.", link: "operations/how-deploys-work" },
-    { icon: "branch", title: "Previews for any branch", text: "Each branch on its own hostname, cleaned up after a few days.", link: "manifest/preview-environments" },
+    { icon: "branch", title: "Previews for any branch", text: "Each on its own hostname, cleaned up after a few days.", link: "manifest/preview-environments" },
     { icon: "package", title: "A registry built in", text: "At your server's address, behind its TLS. Or bring your own.", link: "server/built-in-registry" },
-    { icon: "zap", title: "Its own load balancer", text: "HTTP, TCP and UDP routes from your apps, with certificates.", link: "routes" },
     { icon: "lock", title: "Encrypted secrets", text: "Write-only, encrypted at rest, never in your repository.", link: "manifest/secrets" },
   ]},
   { icon: "server", title: "Run", sub: "Your machines, looked after", items: [
-    { icon: "server", title: "Nodes in one command", text: "Paste one line on a fresh machine. No agent, no open Docker port.", link: "gateway/add-nodes" },
-    { icon: "server", title: "Replicas and failover", text: "An app on several nodes keeps serving when one goes away.", link: "manifest/replicas" },
+    { icon: "server", title: "Nodes in one command", text: "Paste one line on a fresh machine. No node agent, no open Docker port.", link: "gateway/add-nodes" },
+    { icon: "copy", title: "Replicas and failover", text: "An app on several nodes keeps serving when one goes away.", link: "manifest/replicas" },
     { icon: "archive", title: "Volume backups", text: "Before upgrades if you like, with one-click restore.", link: "operations/backups" },
     { icon: "refresh", title: "Update checks", text: "New commits and image tags, updated from the app's page.", link: "launching/updates" },
+  ]},
+  { icon: "shield", title: "Protect", sub: "Watching while you don't", items: [
+    { icon: "bell", title: "Alerts and a heartbeat", text: "To a webhook, Discord, Slack, ntfy or email, even when the server is down.", link: "alerts" },
+    { icon: "ban", title: "Rate limits and bans", text: "Per visitor, with a preset for sign-in pages.", link: "firewall/rate-limits" },
+    { icon: "scan", title: "Image scanning", text: "Exploited CVEs in what you run, and holds on deploys that add one.", link: "firewall/vulnerable-images" },
     { icon: "activity", title: "A dashboard that warns early", text: "What needs attention, and when each disk will fill.", link: "dashboard" },
   ]},
-  { icon: "shield", title: "Share", sub: "Safe for a whole team", items: [
+  { icon: "book", title: "Share", sub: "Safe for a whole team", items: [
     { icon: "shield", title: "Scoped access", text: "Roles per server, app or environment, teams and invites.", link: "access" },
-    { icon: "file", title: "Tamper-evident audit log", text: "Every change, who made it, and proof it wasn't edited.", link: "access/audit-log" },
+    { icon: "laptop", title: "docktrine connect", text: "A private database on 127.0.0.1, for those allowed to reach it.", link: "network/your-devices" },
     { icon: "terminal", title: "Shells in the browser", text: "Into any container or node, every session logged.", link: "operations/shells" },
-    { icon: "lock", title: "A private network", text: "WireGuard between nodes, so they need no open ports.", link: "network" },
     { icon: "import", title: "Leave Portainer in place", text: "Take over running stacks, volumes and all.", link: "import-portainer" },
   ]},
 ];
@@ -206,11 +251,12 @@ const CATALOG = [
 ];
 
 const SHOTS = [
-  { key: "apps", title: "Every environment at a glance", text: "Release, address and recent deploys of each one.", url: "docktrine.example.com/#/apps" },
-  { key: "routes", title: "Routes, drawn", text: "Where each hostname's requests go, and what's healthy.", url: "docktrine.example.com/#/routes" },
-  { key: "route", title: "Failover you can see", text: "Backends sharing traffic, and a backup waiting.", url: "docktrine.example.com/#/routes/8" },
-  { key: "dashboard", title: "A dashboard that warns early", text: "What needs a look, traffic, and when disks fill.", url: "docktrine.example.com/#/dashboard" },
-  { key: "network", title: "A private network", text: "Nodes dial out over WireGuard: no open ports.", url: "docktrine.example.com/#/network" },
+  { key: "apps", tab: "Apps", title: "Every environment at a glance", text: "Release, address and recent deploys of each one.", url: "docktrine.example.com/#/apps" },
+  { key: "routes", tab: "Routes", title: "Routes, drawn", text: "Where each hostname's requests go, and what's healthy.", url: "docktrine.example.com/#/routes" },
+  { key: "firewall-events", tab: "Firewall", title: "What the firewall stopped", text: "Every match with its rule, and a way to allow a false alarm.", url: "docktrine.example.com/#/firewall/events" },
+  { key: "network-links-all", tab: "Links", title: "Who talks to whom", text: "Every app and the private services it's allowed to use.", url: "docktrine.example.com/#/network/links" },
+  { key: "vulnerabilities", tab: "Vulnerabilities", title: "Known holes, before others find them", text: "Critical and exploited CVEs in the images you run.", url: "docktrine.example.com/#/apps/shop/production/vulnerabilities" },
+  { key: "dashboard", tab: "Dashboard", title: "A dashboard that warns early", text: "What needs a look, traffic, and when disks fill.", url: "docktrine.example.com/#/dashboard" },
 ];
 
 function renderHome() {
@@ -222,7 +268,7 @@ function renderHome() {
       <div>
         <span class="eyebrow"><span class="light light-live"></span> Self-hosted · open source · MIT</span>
         <h1>Your servers.<br>One file.<br><em>One command.</em></h1>
-        <p class="lede">Docktrine deploys your apps to <strong>the Docker machines you already have</strong>. Describe the app in a small <code>docktrine.yaml</code>, run <code>docktrine deploy</code>, and it builds the image, ships it, starts it with zero downtime and puts it on its own HTTPS hostname.</p>
+        <p class="lede">Docktrine turns <strong>the Docker machines you already have</strong> into a small platform. Run <code>docktrine deploy</code> and your app is built, shipped and live on its own HTTPS hostname, behind a load balancer, a firewall and a private network that are already there.</p>
         <div class="hero-ctas">
           <a class="btn btn-brass" href="#/docs/gateway">${icon("rocket")} Get started</a>
           <a class="btn btn-ghost-dark" href="#/docs/manifest">${icon("book")} Read the docs</a>
@@ -242,10 +288,29 @@ function renderHome() {
 
   <div class="wrap gauges">
     <div class="riveted gauge-row">
-      ${[["1", "File to write", "docktrine init writes it"], ["1", "Command to deploy", "build, push, start, route"], ["0", "Agents on your nodes", "Docker and SSH are enough"], ["0", "Seconds of downtime", "old serves until new is ready"]]
+      ${[["1", "File to write", "docktrine init writes it"], ["1", "Command to deploy", "build, push, start, route"], ["0", "Open ports on your nodes", "they dial out over WireGuard"], ["0", "Seconds of downtime", "old serves until new is ready"]]
         .map(([n, label, text]) => `<div><span class="nixie">${n}</span><div><span class="eyebrow">${label}</span><p>${text}</p></div></div>`).join("")}
     </div>
   </div>
+
+  <section class="block wrap">
+    <div class="section-head">
+      <span class="eyebrow">More than deploys</span>
+      <h2>The platform around your apps, built in.</h2>
+      <p>No reverse proxy to configure, no VPN to set up, no security product to buy. Each part knows your apps, so there's little left to set.</p>
+    </div>
+    <div class="platform">
+      ${PLATFORM.map((p) => `<article class="riveted plat">
+        <div class="plat-text">
+          <h3><span class="icon">${icon(p.icon)}</span>${esc(p.title)}</h3>
+          <p>${esc(p.text)}</p>
+          <ul>${p.points.map((x) => `<li>${icon("check")}${esc(x)}</li>`).join("")}</ul>
+          <a href="#/docs/${p.link}">${esc(p.more)} ${icon("arrow")}</a>
+        </div>
+        ${p.demo}
+      </article>`).join("")}
+    </div>
+  </section>
 
   <section class="block wrap">
     <div class="section-head">
@@ -254,15 +319,15 @@ function renderHome() {
       <p>The CLI is for shipping. The web UI is for everyone else on the team: what's live, what changed, who did it, and the logs when something breaks.</p>
     </div>
     <div class="shots">
-      <div class="frame">
+      <div class="shot-notes" role="tablist" aria-label="Pages of the web UI">
+        ${SHOTS.map((s, i) => `<button class="shot-note${i ? "" : " on"}" role="tab" id="tab-${s.key}" aria-controls="shot-frame" aria-selected="${!i}" tabindex="${i ? -1 : 0}" data-pick="${s.key}"><span class="tab">${esc(s.tab)}</span><span class="note"><strong>${esc(s.title)}</strong><small>${esc(s.text)}</small></span></button>`).join("")}
+      </div>
+      <div class="frame" id="shot-frame" role="tabpanel" aria-labelledby="tab-${SHOTS[0].key}">
         <div class="frame-bar"><i></i><i></i><i></i><span id="shot-url">${SHOTS[0].url}</span></div>
         ${SHOTS.map((s, i) => `<div class="shot${i ? "" : " on"}" data-shot="${s.key}">
-          <img class="theme-img-light" src="docs/assets/screenshots/${s.key}-light.png" alt="${esc(s.title)}" loading="${i ? "lazy" : "eager"}">
-          <img class="theme-img-dark" src="docs/assets/screenshots/${s.key}-dark.png" alt="${esc(s.title)}" loading="${i ? "lazy" : "eager"}">
+          <img class="theme-img-light" src="docs/assets/screenshots/${s.key}-light.png" alt="${esc(s.title)}" width="2560" height="1719" loading="${i ? "lazy" : "eager"}">
+          <img class="theme-img-dark" src="docs/assets/screenshots/${s.key}-dark.png" alt="${esc(s.title)}" width="2560" height="1719" loading="${i ? "lazy" : "eager"}">
         </div>`).join("")}
-      </div>
-      <div class="shot-notes" role="tablist">
-        ${SHOTS.map((s, i) => `<button class="riveted shot-note${i ? "" : " on"}" role="tab" aria-selected="${!i}" data-pick="${s.key}"><h3>${esc(s.title)}</h3><p>${esc(s.text)}</p></button>`).join("")}
       </div>
     </div>
   </section>
@@ -317,26 +382,33 @@ function renderHome() {
   <section class="block wrap ai">
     <div>
       <div class="section-head" style="margin-bottom:0">
-        <span class="eyebrow">Built for AI assistants</span>
-        <h2>Let Claude do the ops.</h2>
-        <p>Docktrine is an MCP server. Point Claude Code or any MCP client at it and your assistant can deploy, read logs, roll back, back up and launch apps, with exactly the access its key has and nothing more.</p>
+        <span class="eyebrow">Built for AI agents</span>
+        <h2>Let your agent do the ops.</h2>
+        <p>Docktrine is an MCP server. Point any agent that speaks MCP at it and it can deploy, read logs, roll back, back up and launch apps, with exactly the access its key has and nothing more.</p>
       </div>
-      ${codeHTML(`claude mcp add --transport http docktrine https://docktrine.example.com/mcp \\
-  --header "Authorization: Bearer dkt_..."`, "sh")}
+      ${codeHTML(`{
+  "mcpServers": {
+    "docktrine": {
+      "type": "http",
+      "url": "https://docktrine.example.com/mcp",
+      "headers": { "Authorization": "Bearer dkt_..." }
+    }
+  }
+}`, "json")}
       <ul class="checks">
         <li>Scoped by the key's role, down to one environment</li>
-        <li>Every action lands in the audit log</li>
-        <li>Secrets are write-only, even to the assistant</li>
+        <li>Asks you before anything sensitive, and logs every action</li>
+        <li>Secrets are write-only, even to the agent</li>
       </ul>
-      <p style="margin-top:22px"><a href="#/docs/mcp">Connect an assistant →</a></p>
+      <p style="margin-top:22px"><a href="#/docs/mcp">Connect an agent →</a></p>
     </div>
     <div class="riveted tools-panel">
-      ${[["Look", ["list_apps", "get_environment", "get_logs", "list_deployments", "node_health", "list_containers"]],
-         ["Act", ["deploy", "rollback", "update_environment", "restart_container", "set_secrets", "prune_node"]],
-         ["Protect", ["create_backup", "list_backups", "restore_backup"]],
-         ["Launch", ["list_catalog", "preflight", "check_dns", "inspect_stack", "install_ingress"]]]
+      ${[["Look", ["list_apps", "get_environment", "get_logs", "route_traffic", "node_health", "list_alerts"]],
+         ["Act", ["deploy", "rollback", "scale", "set_route", "restart_container", "set_secrets"]],
+         ["Protect", ["firewall_events", "test_firewall_patch", "add_ban", "list_findings", "create_backup"]],
+         ["Connect", ["list_links", "approve_link", "list_private_services", "add_device"]]]
         .map(([g, tools]) => `<div class="tool-group"><span class="eyebrow">${g}</span><div>${tools.map((t) => `<code>${t}</code>`).join("")}</div></div>`).join("")}
-      <p class="tools-foot"><span class="light light-live"></span> An assistant only sees the tools its key's role allows.</p>
+      <p class="tools-foot"><span class="light light-live"></span> An agent only sees the tools its key's role allows.</p>
     </div>
   </section>
 
@@ -361,11 +433,11 @@ function renderHome() {
   <section class="block wrap">
     <div class="section-head">
       <span class="eyebrow">How it works</span>
-      <h2>No agents. No exposed Docker ports.</h2>
-      <p>Docktrine runs on a gateway and reaches each node over SSH, optionally through its own WireGuard network. Its load balancer sends each hostname to the right node, where one ingress routes it to the app, so adding an app never needs a new tunnel or port. <a href="#/docs/operations/how-deploys-work">How deploys work</a></p>
+      <h2>No node agents. No exposed Docker ports.</h2>
+      <p>Docktrine runs on a gateway and reaches each node over SSH, through its own WireGuard network. Its load balancer sends each hostname to the right node, so adding an app never needs a new tunnel or port. <a href="#/docs/operations/how-deploys-work">How deploys work</a></p>
     </div>
     <div class="arch">
-      <img class="theme-img-light" src="docs/assets/architecture.svg" alt="The CLI deploys to the gateway, which runs Docktrine, its load balancer and a WireGuard hub. Nodes dial out to the hub from anywhere; Docktrine deploys to them over SSH through the tunnel, and the load balancer forwards visitors to their replicas.">
+      <img class="theme-img-light" src="docs/assets/architecture.svg" alt="Deploys and visitors both arrive at one gateway. Docktrine deploys to the nodes over SSH, and the firewall and load balancer send visitors to each app's replicas, both through an encrypted WireGuard tunnel the nodes open themselves.">
       <img class="theme-img-dark" src="docs/assets/architecture-dark.svg" alt="">
     </div>
   </section>
@@ -374,10 +446,10 @@ function renderHome() {
     <div class="section-head">
       <span class="eyebrow">What's next</span>
       <h2>From deploys to a small platform.</h2>
-      <p>Traffic, data, files, sites and background work, each managed the way apps already are, from the UI, the CLI and the API. The <a href="#/docs/load-balancer">load balancer</a> is built. Next up: <a href="#/docs/managed-databases">managed databases</a>, <a href="#/docs/blob-storage">blob storage</a>, <a href="#/docs/static-hosting">static hosting</a> and a <a href="#/docs/compute-queue">compute queue</a>, each leaning on the ones before it.</p>
+      <p>Traffic, data, files, sites and background work, each managed the way apps already are, from the UI, the CLI and the API. The <a href="#/docs/load-balancer">load balancer</a>, <a href="#/docs/waf">firewall</a>, <a href="#/docs/private-network">private network</a> and <a href="#/docs/security">security</a> have shipped. Next up: <a href="#/docs/managed-databases">managed databases</a>, <a href="#/docs/blob-storage">blob storage</a>, <a href="#/docs/static-hosting">static hosting</a> and a <a href="#/docs/compute-queue">compute queue</a>, each leaning on the ones before it.</p>
     </div>
     <div class="arch">
-      <img class="theme-img-light" src="docs/assets/roadmap.svg" alt="Roadmap: shipped today and the load balancer, then a web application firewall (next), managed databases, blob storage, static hosting and a compute queue" loading="lazy">
+      <img class="theme-img-light" src="docs/assets/roadmap.svg" alt="Roadmap: the load balancer, firewall, private network and security have shipped; managed databases are next, and more after that" loading="lazy">
       <img class="theme-img-dark" src="docs/assets/roadmap-dark.svg" alt="" loading="lazy">
     </div>
   </section>
@@ -405,12 +477,25 @@ function renderHome() {
     });
   });
 
-  $$("[data-pick]").forEach((b) => b.addEventListener("click", () => {
+  const picks = $$("[data-pick]");
+  const pick = (b) => {
     const key = b.dataset.pick;
-    $$("[data-pick]").forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", x === b); });
+    picks.forEach((x) => { x.classList.toggle("on", x === b); x.setAttribute("aria-selected", x === b); x.tabIndex = x === b ? 0 : -1; });
     $$(".frame .shot").forEach((s) => s.classList.toggle("on", s.dataset.shot === key));
+    $("#shot-frame").setAttribute("aria-labelledby", b.id);
     $("#shot-url").textContent = SHOTS.find((s) => s.key === key).url;
-  }));
+  };
+  picks.forEach((b, i) => {
+    b.addEventListener("click", () => pick(b));
+    b.addEventListener("keydown", (e) => {
+      const step = { ArrowDown: 1, ArrowRight: 1, ArrowUp: -1, ArrowLeft: -1 }[e.key];
+      if (!step) return;
+      e.preventDefault();
+      const to = picks[(i + step + picks.length) % picks.length];
+      pick(to);
+      to.focus();
+    });
+  });
 
   playTerminal($("#term"));
   $$(".term-tab").forEach((b) => b.addEventListener("click", () => playTerminal($("#term"), +b.dataset.scene)));
@@ -425,7 +510,7 @@ function footer() {
 }
 
 // The terminal plays two scenes: a deploy, in the server's own wording, then
-// Claude Code fixing a bad release through Docktrine's MCP server.
+// an agent fixing a bad release through Docktrine's MCP server.
 const SCENES = [
   { tab: "deploy", dir: "~/code/invoicer", lines: [
     ["cmd", "docktrine deploy prod"],
@@ -441,7 +526,7 @@ const SCENES = [
     ["ok", "Deployment succeeded", 400],
     ["url", "https://invoicer.example.com", 200],
   ]},
-  { tab: "claude", dir: "~/code/invoicer · claude", lines: [
+  { tab: "agent", dir: "~/code/invoicer · agent", lines: [
     ["ask", "Checkout on prod broke after the last deploy. Can you fix it?"],
     ["tool", "docktrine · list_deployments  invoicer/prod", 700],
     ["res", "#18 live since 3m · #17 before it", 500],
@@ -497,7 +582,7 @@ async function playTerminal(el, start = 0) {
       }
     }
     if (!alive()) return;
-    add("", `<span class="p">${scene.tab === "claude" ? "&gt;" : "$"} </span><span class="caret"></span>`);
+    add("", `<span class="p">${scene.tab === "agent" ? "&gt;" : "$"} </span><span class="caret"></span>`);
     if (reduce) return;
     await wait(6000);
   }
