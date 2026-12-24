@@ -542,8 +542,9 @@ func (db *DB) DeleteProxyHost(domain string) error {
 	return err
 }
 
-// InProgress lists deployments and backups that are running, as "app/env
-// deploy #12" or "app/env backup #3", for the updater: restarting
+// InProgress lists deployments, backups and changes of databases that are
+// running, as "app/env deploy #12", "app/env backup #3" or "database shop-db
+// create", for the updater: restarting
 // Docktrine would cut them short. Ones older than the longest a deploy can
 // take (with a backup first) were cut short already, by a crash say.
 func (db *DB) InProgress() ([]string, error) {
@@ -581,5 +582,23 @@ func (db *DB) InProgress() ([]string, error) {
 		}
 		busy = append(busy, fmt.Sprintf("%s/%s backup #%d", app, env, id))
 	}
-	return busy, rows.Err()
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	// These go on after a restart, but the database may be down meanwhile.
+	// One that is only waiting for a lost node to clean up doesn't count
+	databases, err := db.Query(`SELECT d.name, o.kind FROM managed_database_operations o
+		JOIN managed_databases d ON d.id = o.database_id WHERE o.status = ? AND o.created_at > ? ORDER BY o.id`, OperationRunning, since)
+	if err != nil {
+		return nil, err
+	}
+	defer databases.Close()
+	for databases.Next() {
+		var name, kind string
+		if err := databases.Scan(&name, &kind); err != nil {
+			return nil, err
+		}
+		busy = append(busy, fmt.Sprintf("database %s %s", name, kind))
+	}
+	return busy, databases.Err()
 }

@@ -54,6 +54,7 @@ func (h *Handler) ContainerResource(c *fiber.Ctx) (access.Resource, bool, error)
 	r := access.Resource{Server: server.Name}
 	if id, labels, err := h.docker.ContainerLabels(c.Params("id"), server.Name); err == nil {
 		r = containerOwner(server.Name, id, labels, h.adoptedOn(server.Name))
+		c.Locals("container_labels", labels)
 	}
 	return r, true, nil
 }

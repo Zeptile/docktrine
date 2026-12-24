@@ -16,8 +16,12 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `apps.destroy` | Remove an environment, its containers and routes |
 | `secrets.write` | Set and delete secrets. Nobody can read a value back |
 | `backups.manage` | Take, restore and delete backups |
+| `databases.view` | See managed databases, how they are and what was done to them |
+| `databases.manage` | Create, start and stop managed databases |
+| `databases.console` | With `containers.shell`, open a shell in a database's container: there one is its superuser, with every app's data |
+| `databases.destroy` | Destroy managed databases and delete their data |
 | `containers.view` | See containers |
-| `containers.control` | Start, stop and restart containers |
+| `containers.control` | Start, stop and restart containers, except managed databases', which are started and stopped as databases |
 | `containers.create` | Run any container on a node, without volumes unless `apps.deploy_host` is held there too |
 | `containers.shell` | Open a shell in a container. One that reaches the node itself (privileged, host paths, the Docker socket) needs `apps.deploy_host` too |
 | `servers.view` | See nodes and their health |
@@ -124,8 +128,8 @@ read its own files there:
 
 | Role | Permissions |
 | --- | --- |
-| viewer | `apps.view`, `containers.view`, `servers.view`, `registry.pull` |
-| deployer | A viewer's, plus `apps.deploy`, `apps.connect`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
+| viewer | `apps.view`, `databases.view`, `containers.view`, `servers.view`, `registry.pull` |
+| deployer | A viewer's, plus `apps.deploy`, `apps.connect`, `apps.destroy`, `secrets.write`, `backups.manage`, `databases.manage`, `databases.console`, `databases.destroy`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
 | admin | Everything |
 
 The viewer and the deployer don't have `routes.view`: they see their apps'
@@ -153,9 +157,10 @@ A grant gives a role to a person or team on a scope:
 | Scope | Written as | Covers |
 | --- | --- | --- |
 | Everywhere | `*` | Everything |
-| A node | `node:<name>` | The node and everything running on it |
+| A node | `node:<name>` | The node and everything running on it, managed databases included |
 | An app | `app:<app>` | Every environment of the app, on any node, and its registry images |
 | An environment | `env:<app>/<environment>` | That environment |
+| A managed database | `db:<name>` | That database, on any node. Not its container as a container |
 
 Grants only add access; any grant that allows something is enough. What you
 can't see is hidden, not just locked: a deployer on `app:shop` only sees

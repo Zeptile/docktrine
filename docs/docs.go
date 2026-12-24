@@ -2292,7 +2292,7 @@ const docTemplate = `{
         },
         "/containers/{id}/shell": {
             "get": {
-                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself. In a browser session it asks to confirm first (/me/confirm).",
+                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, apps.deploy_host when it reaches the node itself, and databases.console when it is a managed database's. In a browser session it asks to confirm first (/me/confirm).",
                 "tags": [
                     "containers"
                 ],
@@ -2351,6 +2351,275 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.Dashboard"
                         }
+                    }
+                }
+            }
+        },
+        "/databases": {
+            "get": {
+                "description": "Those the caller may see, with the state Docktrine last left them in. A destroyed one whose data was kept is listed as destroyed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "List managed databases",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/database.ManagedDatabase"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Checks the node and creates it in the background: poll the database until its state is running, or failed with a message. A create that fails leaves nothing on the node.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Create a managed database",
+                "parameters": [
+                    {
+                        "description": "What it should be. The version, memory (1024 MB) and node have defaults",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.CreateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/options": {
+            "get": {
+                "description": "The PostgreSQL versions on offer, with when they stop getting fixes, and sizes",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "What a new database can have",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseOptions"
+                        }
+                    }
+                }
+            }
+        },
+        "/databases/preflight": {
+            "post": {
+                "description": "The name, the version, and the node's memory, disk and private network. Creating one checks the same, and refuses when a check failed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check whether a node can take a new database",
+                "parameters": [
+                    {
+                        "description": "What it should be",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.CreateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.PreflightResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}": {
+            "get": {
+                "description": "With how each instance is right now, asked of its node, and its last operations with their logs",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Get a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseDetails"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            },
+            "delete": {
+                "description": "Remove its container and network, in the background. Its data stays on the node, and starting it brings it back, unless delete_data=true. That also deletes the data of one destroyed before; the database is gone from the list then. dry_run=true only says what would be removed and kept. In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Destroy a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also delete its data, for good",
+                        "name": "delete_data",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what it would do",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.DestroyPlan"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/start": {
+            "post": {
+                "description": "In the background. Also brings back a destroyed one whose data was kept, and one whose container is gone.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Start a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/stop": {
+            "post": {
+                "description": "In the background. It stays stopped, also after its node restarts, until it's started.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Stop a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
                     }
                 }
             }
@@ -6821,7 +7090,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "applies": {
-                    "description": "Applies to: \"env\" (apps and environments), \"container\", \"server\",\n\"app\" (images in the built-in registry, by the app they're named for)",
+                    "description": "Applies to: \"env\" (apps and environments), \"container\", \"server\",\n\"app\" (images in the built-in registry, by the app they're named for),\n\"database\" (managed databases)",
                     "type": "string"
                 },
                 "description": {
@@ -6852,6 +7121,10 @@ const docTemplate = `{
                 "apps.connect",
                 "secrets.write",
                 "backups.manage",
+                "databases.view",
+                "databases.manage",
+                "databases.console",
+                "databases.destroy",
                 "containers.view",
                 "containers.control",
                 "containers.create",
@@ -6882,6 +7155,10 @@ const docTemplate = `{
                 "AppsConnect",
                 "SecretsWrite",
                 "BackupsManage",
+                "DatabasesView",
+                "DatabasesManage",
+                "DatabasesConsole",
+                "DatabasesDestroy",
                 "ContainersView",
                 "ContainersControl",
                 "ContainersCreate",
@@ -6911,11 +7188,14 @@ const docTemplate = `{
                 "app": {
                     "type": "string"
                 },
+                "database": {
+                    "type": "string"
+                },
                 "env": {
                     "type": "string"
                 },
                 "kind": {
-                    "description": "\"global\", \"server\", \"app\" or \"env\"",
+                    "description": "\"global\", \"server\", \"app\", \"env\" or \"db\"",
                     "type": "string"
                 },
                 "server": {
@@ -7571,6 +7851,106 @@ const docTemplate = `{
                 }
             }
         },
+        "database.ManagedDatabase": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "description": "0 for no limit",
+                    "type": "number"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "engine": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "instances": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedInstance"
+                    }
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.ManagedInstance": {
+            "type": "object",
+            "properties": {
+                "number": {
+                    "type": "integer"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "server": {
+                    "type": "string"
+                },
+                "volume": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.ManagedOperation": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "log": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "params": {
+                    "$ref": "#/definitions/database.OperationParams"
+                },
+                "phase": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "database.NewAPIKey": {
             "type": "object",
             "properties": {
@@ -7671,6 +8051,19 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                }
+            }
+        },
+        "database.OperationParams": {
+            "type": "object",
+            "properties": {
+                "before": {
+                    "description": "The state before it, for when it fails and the node can't be asked",
+                    "type": "string"
+                },
+                "delete_data": {
+                    "description": "Destroying deletes the data too",
+                    "type": "boolean"
                 }
             }
         },
@@ -10126,6 +10519,98 @@ const docTemplate = `{
                 },
                 "total": {
                     "$ref": "#/definitions/handlers.TrafficPoint"
+                }
+            }
+        },
+        "handlers.DatabaseChange": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "$ref": "#/definitions/database.ManagedDatabase"
+                },
+                "operation": {
+                    "$ref": "#/definitions/database.ManagedOperation"
+                }
+            }
+        },
+        "handlers.DatabaseDetails": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "description": "0 for no limit",
+                    "type": "number"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "engine": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "instances": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedInstance"
+                    }
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedOperation"
+                    }
+                },
+                "state": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.Status"
+                    }
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.DatabaseOptions": {
+            "type": "object",
+            "properties": {
+                "memory_mb": {
+                    "description": "Sizes to offer; any size from the least is fine",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "min_memory_mb": {
+                    "type": "integer"
+                },
+                "versions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.Version"
+                    }
                 }
             }
         },
@@ -13457,6 +13942,120 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "environment": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.CreateRequest": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "description": "0 for no limit",
+                    "type": "number"
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "node": {
+                    "description": "The default node when empty",
+                    "type": "string"
+                },
+                "version": {
+                    "description": "Major; the default one when empty",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.DestroyPlan": {
+            "type": "object",
+            "properties": {
+                "keeps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "node": {
+                    "type": "string"
+                },
+                "removes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "managed.Health": {
+            "type": "object",
+            "properties": {
+                "connections": {
+                    "type": "integer"
+                },
+                "max_connections": {
+                    "type": "integer"
+                },
+                "primary": {
+                    "type": "boolean"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.Status": {
+            "type": "object",
+            "properties": {
+                "container": {
+                    "description": "Docker's: running, exited, restarting and so on; missing without a\ncontainer, unknown when the node doesn't answer",
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "health": {
+                    "$ref": "#/definitions/managed.Health"
+                },
+                "healthy": {
+                    "description": "It answers queries",
+                    "type": "boolean"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.Version": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "type": "boolean"
+                },
+                "end_of_life": {
+                    "description": "When the project stops fixing it",
+                    "type": "string"
+                },
+                "image": {
+                    "description": "Pinned to it and its digest",
+                    "type": "string"
+                },
+                "major": {
+                    "type": "string"
+                },
+                "minor": {
+                    "description": "The minor version new databases get",
                     "type": "string"
                 }
             }

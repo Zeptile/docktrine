@@ -54,8 +54,8 @@ to existing ones are the two marked below.
 
 | Table | Holds |
 | --- | --- |
-| `managed_databases` | `name`, `engine`, `version` (major), `image` (tag and digest), `memory_mb`, `cpus`, `settings` (JSON, only what differs from the preset), `state`, `primary_instance_id`, `epoch` (goes up with each promotion or restore in place), `stanza`, `created_by`, times |
-| `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary or replica), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_at`, `fence` (none, pending, done), `retired_at` |
+| `managed_databases` | `name`, `engine`, `version` (major), `image` (tag and digest), `memory_mb`, `cpus`, `settings` (JSON, only what differs from the preset), `state`, `message`, `epoch` (goes up with each promotion or restore in place), `stanza`, `created_by`, times |
+| `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary or replica; an index allows one primary), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_at`, `fence` (none, pending, done), `retired_at` |
 | `managed_database_endpoints` | `database_id`, `kind` (primary or replicas), `address`, `port`, `gateway_port`. Same address pool and gateway ports (20000 to 24999) as private services |
 | `managed_database_links` | `database_id`, `app`, `environment`, `dbname`, `role`, `active` (a or b, see [passwords](#passwords)), `secret_key`, `replicas_secret_key`, `revoked`, who and when. By name, as `app_links`: a revocation outlives the consumer |
 | `managed_database_credentials` | `database_id`, `role`, `kind` (app, person, replication, encryption key), `value` encrypted with the secrets' box |
@@ -95,10 +95,22 @@ use. A mount can't be added later without replacing the container.
 A change runs as an operation, one at a time per database (snapshots may run
 beside others, except a restore, upgrade or promotion). Each is a list of
 phases that can be repeated safely, and the phase is saved before it starts.
-After a restart of Docktrine an operation goes on from its phase or undoes
-itself, as its kind says; it is never left half done and unreported. A
-create that fails removes its container and keeps nothing, except a volume
-that already had data.
+After a restart of Docktrine an operation goes on from its phase; it is never
+left half done and unreported.
+
+- **A create that fails** removes everything it made, again every minute
+  while the node doesn't answer, and leaves the database as `failed` with the
+  reason. Its name can be used again at once.
+- **Whose is it?** Everything on the node carries the stanza as the label
+  `docktrine.database.id`. Something with the right name and another ID, or
+  none, is never used nor removed: a create refuses and says what is there.
+- **Destroying keeps the volumes** unless told to delete the data. The
+  database stays in the list as `destroyed` and keeps its name; starting it
+  makes the container again on the same data, and destroying it once more
+  with its data frees the name.
+- **Starting, stopping or destroying that fails** leaves the state that is
+  found on the node.
+- Its container can't be started, stopped or restarted as a plain container.
 
 ## The driver
 
@@ -140,6 +152,10 @@ Passwords and keys travel in files and on standard input, never in a command
 line or an environment variable. `Cmd` has a `Secret` field for them, which
 its `String` leaves out.
 
+The interface has only the methods that are used so far; each step adds its
+own. Step 2 has `Versions`, `Container`, `Files`, `DiskMB`, `Prepare`, `Init`
+and `Health`.
+
 ## PostgreSQL on a node
 
 - **Images:** the official ones, pinned to a minor version, Debian release
@@ -162,6 +178,11 @@ its `String` leaves out.
   there are snapshots. Turning archiving on later needs a restart; changing
   the command doesn't. An *empty* command would keep WAL forever. Also
   `wal_log_hints=on`, which `pg_rewind` needs, and data checksums.
+- **`initdb` is run by Docktrine,** not by the image's entrypoint: that one
+  takes a directory where `initdb` was cut short for a finished cluster, and
+  wants a password for the superuser.
+- **Privileges:** the container runs as `postgres` from the start, without
+  capabilities.
 - **Stopping:** the image's own signal (a fast shutdown) and two minutes.
 - **Restart policy:** `unless-stopped` with one instance. With replicas,
   `no`: after a crash or a reboot the keeper starts it, once it has checked
@@ -169,7 +190,9 @@ its `String` leaves out.
   stays down while Docktrine is. `on-failure` isn't enough: Docker 29 started
   such a container again after a clean reboot and after a power cut.
 - **Preflight:** memory (the preset against what is free), disk (data, WAL
-  and room for a snapshot), the version, the network being on, the name.
+  and room for a snapshot), the version, the name, and things on the node
+  that have it already. The network being off is only a warning until apps
+  can be linked.
 
 ### Settings
 

@@ -1,0 +1,420 @@
+package database
+
+import (
+	"database/sql"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+)
+
+// Managed databases (docs/roadmap/managed-databases.md): the server, its
+// instances on nodes, and the operations that change them.
+//
+// An operation's phase is saved before it starts, so that after a restart
+// Docktrine goes on from it. The index on unfinished ones allows one at a
+// time per database.
+const managedDatabaseTables = `
+CREATE TABLE IF NOT EXISTS managed_databases (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	name TEXT UNIQUE NOT NULL,
+	engine TEXT NOT NULL,
+	-- The major version
+	version TEXT NOT NULL,
+	-- Tag and digest
+	image TEXT NOT NULL,
+	memory_mb INTEGER NOT NULL,
+	-- 0 for no limit
+	cpus REAL NOT NULL DEFAULT 0,
+	state TEXT NOT NULL,
+	message TEXT NOT NULL DEFAULT '',
+	-- A random ID: marks what is this database's on the node, and names its
+	-- snapshots, so a new database can't be taken for an old one of its name
+	stanza TEXT UNIQUE NOT NULL,
+	created_by TEXT NOT NULL DEFAULT '',
+	created_at DATETIME NOT NULL,
+	updated_at DATETIME NOT NULL
+);
+CREATE TABLE IF NOT EXISTS managed_database_instances (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	database_id INTEGER NOT NULL REFERENCES managed_databases(id) ON DELETE CASCADE,
+	-- Never reused
+	number INTEGER NOT NULL,
+	server TEXT NOT NULL,
+	role TEXT NOT NULL,
+	volume TEXT NOT NULL,
+	-- Its network's bridge on the node
+	bridge TEXT NOT NULL DEFAULT '',
+	UNIQUE (database_id, number)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS managed_database_one_primary
+	ON managed_database_instances (database_id) WHERE role = 'primary';
+CREATE TABLE IF NOT EXISTS managed_database_operations (
+	id INTEGER PRIMARY KEY AUTOINCREMENT,
+	database_id INTEGER NOT NULL REFERENCES managed_databases(id) ON DELETE CASCADE,
+	kind TEXT NOT NULL,
+	phase TEXT NOT NULL DEFAULT '',
+	params TEXT NOT NULL DEFAULT '{}',
+	status TEXT NOT NULL,
+	message TEXT NOT NULL DEFAULT '',
+	log TEXT NOT NULL DEFAULT '',
+	created_by TEXT NOT NULL DEFAULT '',
+	created_at DATETIME NOT NULL,
+	finished_at DATETIME
+);
+CREATE UNIQUE INDEX IF NOT EXISTS managed_database_one_operation
+	ON managed_database_operations (database_id) WHERE status IN ('running', 'undoing');
+`
+
+// States of a managed database: what Docktrine last made of it. Whether
+// PostgreSQL answers right now is asked of it, not stored.
+const (
+	ManagedCreating   = "creating"
+	ManagedRunning    = "running"
+	ManagedStarting   = "starting"
+	ManagedStopping   = "stopping"
+	ManagedStopped    = "stopped"
+	ManagedDestroying = "destroying"
+	// Its container is gone and its data kept: starting it brings it back
+	ManagedDestroyed = "destroyed"
+	// It couldn't be created. Nothing of it is left on the node
+	ManagedFailed = "failed"
+)
+
+// Kinds of operation.
+const (
+	OperationCreate  = "create"
+	OperationStart   = "start"
+	OperationStop    = "stop"
+	OperationDestroy = "destroy"
+)
+
+// Statuses of an operation. Undoing is a failed create that still has to
+// clean up, which is retried until the node lets it.
+const (
+	OperationRunning   = "running"
+	OperationUndoing   = "undoing"
+	OperationSucceeded = "succeeded"
+	OperationFailed    = "failed"
+)
+
+const RolePrimary = "primary"
+
+var (
+	ErrDatabaseExists = errors.New("there is a database with this name already")
+	ErrDatabaseBusy   = errors.New("something else is being done to this database")
+	ErrDatabaseState  = errors.New("the database's state doesn't allow this")
+)
+
+// ManagedDatabase is a database server Docktrine runs.
+type ManagedDatabase struct {
+	ID       int64  `json:"id"`
+	Name     string `json:"name"`
+	Engine   string `json:"engine"`
+	Version  string `json:"version"`
+	Image    string `json:"image"`
+	MemoryMB int    `json:"memory_mb"`
+	// 0 for no limit
+	CPUs      float64           `json:"cpus"`
+	State     string            `json:"state"`
+	Message   string            `json:"message,omitempty"`
+	Stanza    string            `json:"-"`
+	CreatedBy string            `json:"created_by"`
+	CreatedAt time.Time         `json:"created_at"`
+	UpdatedAt time.Time         `json:"updated_at"`
+	Instances []ManagedInstance `json:"instances"`
+}
+
+// ManagedInstance is one container of a database, with its volume.
+type ManagedInstance struct {
+	ID     int64  `json:"-"`
+	Number int    `json:"number"`
+	Server string `json:"server"`
+	Role   string `json:"role"`
+	Volume string `json:"volume"`
+	Bridge string `json:"-"`
+}
+
+// Primary is the instance that takes writes.
+func (d *ManagedDatabase) Primary() *ManagedInstance {
+	for i := range d.Instances {
+		if d.Instances[i].Role == RolePrimary {
+			return &d.Instances[i]
+		}
+	}
+	return nil
+}
+
+// ManagedOperation is one change of a database, done in phases.
+type ManagedOperation struct {
+	ID         int64           `json:"id"`
+	DatabaseID int64           `json:"-"`
+	Kind       string          `json:"kind"`
+	Phase      string          `json:"phase"`
+	Params     OperationParams `json:"params"`
+	Status     string          `json:"status"`
+	Message    string          `json:"message,omitempty"`
+	Log        string          `json:"log"`
+	CreatedBy  string          `json:"created_by"`
+	CreatedAt  time.Time       `json:"created_at"`
+	FinishedAt *time.Time      `json:"finished_at,omitempty"`
+}
+
+// OperationParams are what an operation was asked to do. Never a password:
+// the API returns them.
+type OperationParams struct {
+	// Destroying deletes the data too
+	DeleteData bool `json:"delete_data,omitempty"`
+	// The state before it, for when it fails and the node can't be asked
+	Before string `json:"before,omitempty"`
+}
+
+// CreateManagedDatabase records a database with its first instance and the
+// operation that creates it. It takes the place of one of the same name
+// that couldn't be created.
+func (db *DB) CreateManagedDatabase(d *ManagedDatabase, server, volume, by string) (*ManagedOperation, error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var id int64
+	var state string
+	err = tx.QueryRow(`SELECT id, state FROM managed_databases WHERE name = ?`, d.Name).Scan(&id, &state)
+	switch {
+	case err == nil && state != ManagedFailed:
+		return nil, ErrDatabaseExists
+	case err == nil:
+		if _, err := tx.Exec(`DELETE FROM managed_databases WHERE id = ?`, id); err != nil {
+			return nil, err
+		}
+	case !errors.Is(err, sql.ErrNoRows):
+		return nil, err
+	}
+
+	now := time.Now().UTC()
+	res, err := tx.Exec(`INSERT INTO managed_databases
+		(name, engine, version, image, memory_mb, cpus, state, stanza, created_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		d.Name, d.Engine, d.Version, d.Image, d.MemoryMB, d.CPUs, ManagedCreating, d.Stanza, by, now, now)
+	if err != nil {
+		return nil, err
+	}
+	if id, err = res.LastInsertId(); err != nil {
+		return nil, err
+	}
+	if _, err := tx.Exec(`INSERT INTO managed_database_instances (database_id, number, server, role, volume)
+		VALUES (?, 1, ?, ?, ?)`, id, server, RolePrimary, volume); err != nil {
+		return nil, err
+	}
+	op, err := insertOperation(tx, id, OperationCreate, OperationParams{}, by, now)
+	if err != nil {
+		return nil, err
+	}
+	return op, tx.Commit()
+}
+
+// BeginManagedOperation starts an operation on a database that is in one
+// of the states from, and moves it to state. ErrDatabaseBusy when another
+// one isn't finished.
+func (db *DB) BeginManagedOperation(id int64, kind, state string, from []string, params OperationParams, by string) (*ManagedOperation, error) {
+	tx, err := db.Begin()
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	var busy bool
+	if err := tx.QueryRow(`SELECT state, EXISTS (SELECT 1 FROM managed_database_operations
+		WHERE database_id = managed_databases.id AND status IN (?, ?)) FROM managed_databases WHERE id = ?`,
+		OperationRunning, OperationUndoing, id).Scan(&params.Before, &busy); err != nil {
+		return nil, err
+	}
+	if busy {
+		return nil, ErrDatabaseBusy
+	}
+	allowed := false
+	for _, s := range from {
+		allowed = allowed || s == params.Before
+	}
+	if !allowed {
+		return nil, fmt.Errorf("%w: it is %s", ErrDatabaseState, params.Before)
+	}
+	now := time.Now().UTC()
+	if _, err := tx.Exec(`UPDATE managed_databases SET state = ?, message = '', updated_at = ? WHERE id = ?`, state, now, id); err != nil {
+		return nil, err
+	}
+	op, err := insertOperation(tx, id, kind, params, by, now)
+	if err != nil {
+		return nil, err
+	}
+	return op, tx.Commit()
+}
+
+func insertOperation(tx *sql.Tx, id int64, kind string, params OperationParams, by string, now time.Time) (*ManagedOperation, error) {
+	data, err := json.Marshal(params)
+	if err != nil {
+		return nil, err
+	}
+	res, err := tx.Exec(`INSERT INTO managed_database_operations (database_id, kind, params, status, created_by, created_at)
+		VALUES (?, ?, ?, ?, ?, ?)`, id, kind, string(data), OperationRunning, by, now)
+	if err != nil {
+		return nil, err
+	}
+	op := &ManagedOperation{DatabaseID: id, Kind: kind, Params: params, Status: OperationRunning, CreatedBy: by, CreatedAt: now}
+	op.ID, err = res.LastInsertId()
+	return op, err
+}
+
+// SetManagedOperationPhase saves the phase an operation is about to start.
+func (db *DB) SetManagedOperationPhase(id int64, phase string) error {
+	_, err := db.Exec(`UPDATE managed_database_operations SET phase = ? WHERE id = ?`, phase, id)
+	return err
+}
+
+// UndoManagedOperation marks an operation as failed because of message,
+// with what it did still to be undone.
+func (db *DB) UndoManagedOperation(id int64, message string) error {
+	_, err := db.Exec(`UPDATE managed_database_operations SET status = ?, message = ? WHERE id = ?`, OperationUndoing, message, id)
+	return err
+}
+
+// AppendManagedOperationLog adds a line to an operation's log.
+func (db *DB) AppendManagedOperationLog(id int64, line string) error {
+	_, err := db.Exec(`UPDATE managed_database_operations SET log = log || ? WHERE id = ?`, line+"\n", id)
+	return err
+}
+
+// FinishManagedOperation ends an operation, and with it leaves the
+// database in state. The message is why it failed, if it did.
+func (db *DB) FinishManagedOperation(op *ManagedOperation, status, message, state string) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	now := time.Now().UTC()
+	if _, err := tx.Exec(`UPDATE managed_database_operations SET status = ?, message = ?, finished_at = ? WHERE id = ?`,
+		status, message, now, op.ID); err != nil {
+		return err
+	}
+	if _, err := tx.Exec(`UPDATE managed_databases SET state = ?, message = ?, updated_at = ? WHERE id = ?`,
+		state, message, now, op.DatabaseID); err != nil {
+		return err
+	}
+	return tx.Commit()
+}
+
+// DeleteManagedDatabase forgets a database, its instances and operations.
+func (db *DB) DeleteManagedDatabase(id int64) error {
+	_, err := db.Exec(`DELETE FROM managed_databases WHERE id = ?`, id)
+	return err
+}
+
+// SetManagedInstanceBridge records the bridge of an instance's network.
+func (db *DB) SetManagedInstanceBridge(id int64, bridge string) error {
+	_, err := db.Exec(`UPDATE managed_database_instances SET bridge = ? WHERE id = ?`, bridge, id)
+	return err
+}
+
+// GetManagedDatabase returns a database by name, or nil.
+func (db *DB) GetManagedDatabase(name string) (*ManagedDatabase, error) {
+	return firstManaged(db.queryManagedDatabases(`WHERE name = ?`, name))
+}
+
+// GetManagedDatabaseByID returns a database, or nil.
+func (db *DB) GetManagedDatabaseByID(id int64) (*ManagedDatabase, error) {
+	return firstManaged(db.queryManagedDatabases(`WHERE id = ?`, id))
+}
+
+func firstManaged(list []ManagedDatabase, err error) (*ManagedDatabase, error) {
+	if err != nil || len(list) == 0 {
+		return nil, err
+	}
+	return &list[0], nil
+}
+
+// ListManagedDatabases returns every database, by name.
+func (db *DB) ListManagedDatabases() ([]ManagedDatabase, error) {
+	return db.queryManagedDatabases(``)
+}
+
+func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabase, error) {
+	rows, err := db.Query(`SELECT id, name, engine, version, image, memory_mb, cpus, state, message, stanza,
+		created_by, created_at, updated_at FROM managed_databases `+where+` ORDER BY name`, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []ManagedDatabase{}
+	index := map[int64]int{}
+	for rows.Next() {
+		d := ManagedDatabase{Instances: []ManagedInstance{}}
+		if err := rows.Scan(&d.ID, &d.Name, &d.Engine, &d.Version, &d.Image, &d.MemoryMB, &d.CPUs, &d.State, &d.Message,
+			&d.Stanza, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt); err != nil {
+			return nil, err
+		}
+		index[d.ID] = len(list)
+		list = append(list, d)
+	}
+	if err := rows.Err(); err != nil || len(list) == 0 {
+		return list, err
+	}
+	rows.Close()
+
+	instances, err := db.Query(`SELECT id, database_id, number, server, role, volume, bridge
+		FROM managed_database_instances ORDER BY database_id, number`)
+	if err != nil {
+		return nil, err
+	}
+	defer instances.Close()
+	for instances.Next() {
+		var in ManagedInstance
+		var id int64
+		if err := instances.Scan(&in.ID, &id, &in.Number, &in.Server, &in.Role, &in.Volume, &in.Bridge); err != nil {
+			return nil, err
+		}
+		if i, ok := index[id]; ok {
+			list[i].Instances = append(list[i].Instances, in)
+		}
+	}
+	return list, instances.Err()
+}
+
+const operationColumns = `id, database_id, kind, phase, params, status, message, log, created_by, created_at, finished_at`
+
+// ListManagedOperations returns a database's operations, newest first.
+func (db *DB) ListManagedOperations(databaseID int64, limit int) ([]ManagedOperation, error) {
+	return db.queryOperations(`WHERE database_id = ? ORDER BY id DESC LIMIT ?`, databaseID, limit)
+}
+
+// UnfinishedManagedOperations returns those of every database that still
+// have something to do.
+func (db *DB) UnfinishedManagedOperations() ([]ManagedOperation, error) {
+	return db.queryOperations(`WHERE status IN (?, ?) ORDER BY id`, OperationRunning, OperationUndoing)
+}
+
+func (db *DB) queryOperations(where string, args ...any) ([]ManagedOperation, error) {
+	rows, err := db.Query(`SELECT `+operationColumns+` FROM managed_database_operations `+where, args...)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	list := []ManagedOperation{}
+	for rows.Next() {
+		var op ManagedOperation
+		var params string
+		var finished sql.NullTime
+		if err := rows.Scan(&op.ID, &op.DatabaseID, &op.Kind, &op.Phase, &params, &op.Status, &op.Message, &op.Log,
+			&op.CreatedBy, &op.CreatedAt, &finished); err != nil {
+			return nil, err
+		}
+		if err := json.Unmarshal([]byte(params), &op.Params); err != nil {
+			return nil, fmt.Errorf("operation %d: reading its parameters: %w", op.ID, err)
+		}
+		if finished.Valid {
+			op.FinishedAt = &finished.Time
+		}
+		list = append(list, op)
+	}
+	return list, rows.Err()
+}

@@ -202,6 +202,7 @@ func (db *DB) createTables() error {
 		networkTables,
 		privateTables,
 		replicasTable,
+		managedDatabaseTables,
 	}
 
 	for _, query := range queries {

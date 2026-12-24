@@ -37,6 +37,7 @@ go test ./...
 | `internal/alerts` | Sends alerts to channels: grouping, retries, formats |
 | `internal/manifest` | `docktrine.yaml` parsing and resolution |
 | `internal/deploy` | Deploy engine: single-image swaps, compose, ingress, previews |
+| `internal/managed` | Managed databases: operations that survive a restart, and the PostgreSQL driver |
 | `internal/catalog` | Known apps for the launch form |
 | `internal/console` | Shells in containers and on nodes, over WebSockets |
 | `internal/npm` | Nginx Proxy Manager API client |
@@ -44,6 +45,15 @@ go test ./...
 | `internal/database` | SQLite storage |
 | `web` | Svelte UI; its pages are built from [shared parts](ui.md) |
 | `deploy` | Running Docktrine on the gateway |
+
+## Managed databases
+
+`go test ./internal/managed` leaves Docker alone. With
+`DOCKTRINE_DATABASE_TEST=1` it also runs real PostgreSQL on the local Docker:
+every version, a create that fails or is killed at each phase, and a destroy
+that is killed. It removes what it makes. The names are fixed, so don't run
+it twice at once, unless each run has other tests (`-run
+'TestDocker/^create_killed'`), which is also how to make it faster.
 
 ## Vulnerability scans
 

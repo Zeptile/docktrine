@@ -1,0 +1,426 @@
+package managed
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
+	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/docker/docker/api/types/container"
+)
+
+// phase is a step of an operation that can be repeated: after a restart of
+// Docktrine it runs again from its start.
+type phase struct {
+	name string
+	run  func(j *job, ctx context.Context) error
+}
+
+// job is an operation being worked on.
+type job struct {
+	m  *Manager
+	op *database.ManagedOperation
+	n  *node
+	target
+}
+
+func (j *job) logf(format string, args ...any) {
+	line := fmt.Sprintf(format, args...)
+	logger.Info(fmt.Sprintf("Database %s, %s: %s", j.db.Name, j.op.Kind, line))
+	if err := j.m.db.AppendManagedOperationLog(j.op.ID, time.Now().UTC().Format("15:04:05 ")+line); err != nil {
+		logger.Error(err, "Failed to write a database operation's log")
+	}
+}
+
+func phasesOf(op *database.ManagedOperation) []phase {
+	switch op.Kind {
+	case database.OperationCreate:
+		return []phase{
+			{"image", (*job).image},
+			{"network", (*job).network},
+			{"volumes", (*job).volumes},
+			// Deletes what is in the data volume, so nothing may have run
+			// on it before: only a create that hasn't got further is here
+			{"init", (*job).init},
+			{"container", (*job).container},
+			{"ready", (*job).ready},
+		}
+	case database.OperationStart:
+		return []phase{
+			{"image", (*job).image},
+			{"network", (*job).network},
+			{"volumes", (*job).volumes},
+			{"container", (*job).container},
+			{"ready", (*job).ready},
+		}
+	case database.OperationStop:
+		return []phase{{"stop", (*job).stop}}
+	case database.OperationDestroy:
+		phases := []phase{{"stop", (*job).stop}, {"container", (*job).removeContainer}, {"network", (*job).removeNetwork}}
+		if op.Params.DeleteData {
+			phases = append(phases, phase{"data", (*job).removeData})
+		}
+		return phases
+	}
+	return nil
+}
+
+// run works on an operation until it's finished, or leaves it for later
+// when a failed create can't clean up yet.
+func (m *Manager) run(op *database.ManagedOperation) {
+	if err := m.work(op); err != nil {
+		// Its row stays unfinished, and Run takes it up again
+		logger.Error(err, fmt.Sprintf("Operation %d on a database isn't finished", op.ID))
+	}
+}
+
+func (m *Manager) work(op *database.ManagedOperation) error {
+	d, err := m.db.GetManagedDatabaseByID(op.DatabaseID)
+	if err != nil {
+		return err
+	}
+	if d == nil {
+		return nil
+	}
+	j := &job{m: m, op: op, target: targetOf(d, d.Primary())}
+	if op.Status == database.OperationUndoing {
+		return j.undo()
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), operationTimeout)
+	defer cancel()
+	err = j.phases(ctx)
+	if errors.Is(err, errKilled) {
+		return err
+	}
+	return j.finish(err)
+}
+
+func (j *job) phases(ctx context.Context) error {
+	if j.op.Params.Before == database.ManagedFailed {
+		// Nothing is left of it but its row
+		return nil
+	}
+	n, err := j.m.node(j.inst.Server)
+	if errors.Is(err, errNodeRemoved) && j.op.Kind == database.OperationDestroy {
+		j.logf("Its node %s was removed from Docktrine: whatever is left of it there stays", j.inst.Server)
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	j.n = n
+	if err := j.reach(ctx); err != nil {
+		return fmt.Errorf("can't reach %s: %w", j.inst.Server, err)
+	}
+	if err := n.removeHelpers(ctx, j.db.Stanza); err != nil {
+		return err
+	}
+	phases := phasesOf(j.op)
+	from := 0
+	for i, p := range phases {
+		if p.name == j.op.Phase {
+			from = i
+			j.logf("Docktrine was restarted: going on from %q", p.name)
+		}
+	}
+	for _, p := range phases[from:] {
+		if err := j.m.db.SetManagedOperationPhase(j.op.ID, p.name); err != nil {
+			return err
+		}
+		if j.m.before != nil {
+			if err := j.m.before(j.op, p.name); err != nil {
+				return err
+			}
+		}
+		if err := p.run(j, ctx); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// reach checks that the node answers. Going on after a restart it gets some
+// time: the WireGuard network that leads to it may still be coming up.
+func (j *job) reach(ctx context.Context) error {
+	deadline := time.Now()
+	if j.op.Phase != "" {
+		deadline = deadline.Add(reachTimeout)
+	}
+	for {
+		attempt, cancel := context.WithTimeout(ctx, 20*time.Second)
+		_, err := j.n.cli.Ping(attempt)
+		cancel()
+		if err == nil || time.Now().After(deadline) {
+			return err
+		}
+		select {
+		case <-ctx.Done():
+			return err
+		case <-time.After(3 * time.Second):
+		}
+	}
+}
+
+// finish records what came of the phases. A failed create is undone; after
+// anything else that failed, the state is what's found on the node.
+func (j *job) finish(failed error) error {
+	db := j.m.db
+	if failed == nil {
+		switch j.op.Kind {
+		case database.OperationCreate, database.OperationStart:
+			j.logf("Ready")
+			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
+		case database.OperationStop:
+			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedStopped)
+		}
+		if j.op.Params.DeleteData {
+			logger.Info(fmt.Sprintf("Database %s: destroyed with its data", j.db.Name))
+			return db.DeleteManagedDatabase(j.db.ID)
+		}
+		j.logf("Destroyed. Its data is kept in the volume %s on %s", j.in.Data, j.inst.Server)
+		return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedDestroyed)
+	}
+
+	j.logf("Failed: %v", failed)
+	if j.op.Kind == database.OperationCreate {
+		j.op.Message = failed.Error()
+		if err := db.UndoManagedOperation(j.op.ID, j.op.Message); err != nil {
+			return err
+		}
+		j.op.Status = database.OperationUndoing
+		return j.undo()
+	}
+	return db.FinishManagedOperation(j.op, database.OperationFailed, failed.Error(), j.found())
+}
+
+// undo removes everything a failed create made. The volumes are its own
+// (they carry its ID) and nobody was told that the database is ready, so
+// there is no data to lose.
+func (j *job) undo() error {
+	err := j.clean()
+	if errors.Is(err, errNodeRemoved) {
+		j.logf("Its node %s was removed from Docktrine: whatever is left of it there stays", j.inst.Server)
+		err = nil
+	}
+	if err != nil {
+		return fmt.Errorf("cleaning up after creating database %s failed: %w", j.db.Name, err)
+	}
+	j.logf("Removed what was made of it")
+	return j.m.db.FinishManagedOperation(j.op, database.OperationFailed, j.op.Message, database.ManagedFailed)
+}
+
+func (j *job) clean() error {
+	ctx, cancel := context.WithTimeout(context.Background(), undoTimeout)
+	defer cancel()
+	n, err := j.m.node(j.inst.Server)
+	if err != nil {
+		return err
+	}
+	defer n.Close()
+	if err := n.removeHelpers(ctx, j.db.Stanza); err != nil {
+		return err
+	}
+	// One with this name that isn't ours is why it failed, perhaps
+	if err := n.removeContainer(ctx, j.target); err != nil && !errors.Is(err, errNotOurs) {
+		return err
+	}
+	if err := n.removeNetwork(ctx, j.target); err != nil {
+		return err
+	}
+	return n.removeData(ctx, j.target)
+}
+
+// found is the database's state by what is on its node.
+func (j *job) found() string {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	n, err := j.m.node(j.inst.Server)
+	if err != nil {
+		return j.op.Params.Before
+	}
+	defer n.Close()
+	c, err := n.container(ctx, j.target)
+	switch {
+	case err != nil:
+		return j.op.Params.Before
+	case c == nil:
+		return database.ManagedDestroyed
+	case c.State.Running || c.State.Restarting:
+		return database.ManagedRunning
+	}
+	return database.ManagedStopped
+}
+
+func (j *job) image(ctx context.Context) error {
+	// With a container there is the image too, and starting it must work
+	// without the registry
+	if c, err := j.n.container(ctx, j.target); err != nil || c != nil {
+		return err
+	}
+	j.logf("Getting %s", j.db.Image)
+	if err := deploy.EnsureHelperImage(ctx, j.n.cli); err != nil {
+		return err
+	}
+	return deploy.EnsureImage(ctx, j.n.cli, j.db.Image)
+}
+
+func (j *job) network(ctx context.Context) error {
+	bridge, err := j.n.ensureNetwork(ctx, j.target)
+	if err != nil {
+		return err
+	}
+	return j.m.db.SetManagedInstanceBridge(j.inst.ID, bridge)
+}
+
+// volumes makes the volumes and writes the config. The data's is only made
+// by a create: an empty one in its place later would look like lost data.
+func (j *job) volumes(ctx context.Context) error {
+	if j.op.Kind == database.OperationCreate {
+		if err := j.n.ensureVolume(ctx, j.target, j.in.Data); err != nil {
+			return err
+		}
+	} else if there, err := j.n.volume(ctx, j.target, j.in.Data); err != nil {
+		return err
+	} else if !there {
+		return fmt.Errorf("its data is gone: there is no volume %s on %s", j.in.Data, j.inst.Server)
+	}
+	if c, err := j.n.container(ctx, j.target); err != nil || c != nil {
+		return err
+	}
+	for _, name := range []string{j.in.Config, j.in.Runtime} {
+		if err := j.n.ensureVolume(ctx, j.target, name); err != nil {
+			return err
+		}
+	}
+	if err := j.n.ensureTools(ctx); err != nil {
+		return err
+	}
+	if err := j.n.WriteFiles(ctx, j.in.Config, j.m.driver.Files(j.spec, j.in)); err != nil {
+		return fmt.Errorf("writing its config: %w", err)
+	}
+	if err := j.m.driver.Prepare(ctx, j.n, j.spec, j.in); err != nil {
+		return fmt.Errorf("preparing its volumes: %w", err)
+	}
+	return nil
+}
+
+func (j *job) init(ctx context.Context) error {
+	// A container means that a later phase began, so there may be data
+	if c, err := j.n.container(ctx, j.target); err != nil {
+		return err
+	} else if c != nil {
+		return errors.New("there is a container on its data already")
+	}
+	j.logf("Making an empty cluster")
+	if err := j.m.driver.Init(ctx, j.n, j.spec, j.in); err != nil {
+		return fmt.Errorf("making an empty cluster: %w", err)
+	}
+	return nil
+}
+
+func (j *job) container(ctx context.Context) error {
+	if c, err := j.n.container(ctx, j.target); err != nil || c != nil {
+		return err
+	}
+	if err := j.n.createContainer(ctx, j.target, j.m.driver.Container(j.spec, j.in)); err != nil {
+		return fmt.Errorf("creating its container: %w", err)
+	}
+	return nil
+}
+
+// ready starts the container and waits until the engine answers.
+func (j *job) ready(ctx context.Context) error {
+	if err := j.n.cli.ContainerStart(ctx, j.in.Container, container.StartOptions{}); err != nil {
+		return fmt.Errorf("starting its container: %w", err)
+	}
+	j.logf("Started %s, waiting for it to answer", j.in.Container)
+	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	defer cancel()
+	var last error
+	for {
+		c, err := j.n.container(ctx, j.target)
+		if err != nil && ctx.Err() == nil {
+			return err
+		}
+		if err == nil && c == nil {
+			return errors.New("its container was removed while it started")
+		}
+		// Restarted by Docker again and again, or stopped by someone
+		if err == nil && (c.RestartCount >= 3 || !c.State.Running && !c.State.Restarting) {
+			return j.crashed(c)
+		}
+		if err == nil && c.State.Running {
+			if _, last = j.m.driver.Health(ctx, j.n, j.in); last == nil {
+				return nil
+			}
+		}
+		select {
+		case <-ctx.Done():
+			// Left as it is: stopping it would cut a recovery short, that
+			// the next start does all over
+			return fmt.Errorf("it didn't answer in time: %v", last)
+		case <-time.After(time.Second):
+		}
+	}
+}
+
+// crashed stops a container that keeps crashing, and says why it does.
+func (j *job) crashed(c *container.InspectResponse) error {
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	why := "it stopped right after it started"
+	if c.State.OOMKilled {
+		why += ", for lack of memory"
+	}
+	if out, err := j.n.logs(ctx, c.ID, "5"); err == nil && out != "" {
+		why += ": " + strings.Join(strings.Split(out, "\n"), "; ")
+	}
+	if err := j.n.cli.ContainerStop(ctx, c.ID, container.StopOptions{}); err != nil {
+		why += fmt.Sprintf(" (and stopping it failed: %v)", err)
+	}
+	return errors.New(why)
+}
+
+func (j *job) stop(ctx context.Context) error {
+	c, err := j.n.container(ctx, j.target)
+	if err != nil {
+		return err
+	}
+	if c == nil {
+		if j.op.Kind == database.OperationDestroy {
+			return nil
+		}
+		return errors.New("its container is gone: start it to make it again")
+	}
+	if !c.State.Running && !c.State.Restarting {
+		return nil
+	}
+	j.logf("Stopping %s", j.in.Container)
+	// With the image's signal, a fast shutdown, and the container's own
+	// timeout
+	if err := j.n.cli.ContainerStop(ctx, c.ID, container.StopOptions{}); err != nil {
+		return fmt.Errorf("stopping its container: %w", err)
+	}
+	if c, err := j.n.container(ctx, j.target); err == nil && c != nil && c.State.ExitCode == 137 {
+		j.logf("It didn't stop in time and was killed: it recovers from its log at the next start")
+	}
+	return nil
+}
+
+func (j *job) removeContainer(ctx context.Context) error {
+	return j.n.removeContainer(ctx, j.target)
+}
+
+func (j *job) removeNetwork(ctx context.Context) error {
+	return j.n.removeNetwork(ctx, j.target)
+}
+
+func (j *job) removeData(ctx context.Context) error {
+	j.logf("Deleting its data")
+	return j.n.removeData(ctx, j.target)
+}

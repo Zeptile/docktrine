@@ -25,6 +25,7 @@ is a commented template. To install, see [Running Docktrine on the gateway](../d
 | `DOCKTRINE_PATCH_UPDATES` | `off` stops looking for newer virtual patch sets: the gateway keeps the set in its image. On by default. |
 | `DOCKTRINE_PATCH_RELEASES` | Where to look for virtual patch sets: a GitHub releases API URL (a mirror). Defaults to Docktrine's releases on GitHub. |
 | `DOCKTRINE_MCP` | Set to `false` to turn off the [MCP server](mcp.md) at `/mcp`. On by default; it only accepts API keys. |
+| `DOCKTRINE_DATABASES_DIR` | Where nodes keep the snapshots of managed databases. Defaults to `/var/lib/docktrine/databases`. |
 | `DOCKTRINE_BACKUPS_DIR` | Where nodes keep backups of volumes. Defaults to `/var/lib/docktrine/backups`. |
 | `DOCKTRINE_AUDIT_RETENTION_DAYS` | How long the [audit log](access.md#audit-log) keeps entries. Defaults to `365`; `0` keeps everything. |
 | `DOCKTRINE_WAF_CANDIDATES` | `off` stops fetching the open vulnerability data behind [patch candidates](firewall.md#patch-candidates) (about 15 MB a day from CISA, FIRST, GitHub, Emerging Threats and OSV). |

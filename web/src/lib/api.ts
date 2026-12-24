@@ -1756,6 +1756,7 @@ export interface RegistryGCResult {
 export type Role = string;
 export type Permission =
   | "apps.view" | "apps.deploy" | "apps.deploy_host" | "apps.connect" | "apps.destroy" | "secrets.write" | "backups.manage"
+  | "databases.view" | "databases.manage" | "databases.console" | "databases.destroy"
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage"
   | "registry.pull" | "registry.push" | "registry.delete"
@@ -1786,16 +1787,17 @@ export interface PermissionInfo {
   // Ignored in grants narrower than everywhere
   global_only: boolean;
   // What it applies to: "env", "container", "server", "app" (registry
-  // images, by the app they are named for) or "" (administration)
+  // images, by the app they are named for), "database" or "" (administration)
   applies: string;
 }
 
 // Where a grant applies
 export interface Scope {
-  kind: "global" | "server" | "app" | "env";
+  kind: "global" | "server" | "app" | "env" | "db";
   server?: string;
   app?: string;
   env?: string;
+  database?: string;
 }
 
 // A role on a scope, as it applies to someone

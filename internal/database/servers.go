@@ -247,7 +247,7 @@ const (
 // mounted, as older installers set it up. Or when it isn't wanted: the
 // installer mounts the socket for the load balancer only, and sets
 // DOCKTRINE_LOCAL_NODE=false. Only while it's still as added (same
-// address) and no environment runs on it. Reports whether it did.
+// address) and no environment or database runs on it. Reports whether it did.
 func (db *DB) RemoveUnusableLocalServer(socket string, unwanted bool) (bool, error) {
 	if _, err := os.Stat(socket); !unwanted && (err == nil || !errors.Is(err, os.ErrNotExist)) {
 		return false, nil
@@ -260,7 +260,11 @@ func (db *DB) RemoveUnusableLocalServer(socket string, unwanted bool) (bool, err
 	if err := db.QueryRow(`SELECT COUNT(*) FROM environments WHERE server = ?`, LocalServerName).Scan(&envs); err != nil {
 		return false, err
 	}
-	if envs > 0 {
+	var databases int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM managed_database_instances WHERE server = ?`, LocalServerName).Scan(&databases); err != nil {
+		return false, err
+	}
+	if envs > 0 || databases > 0 {
 		return false, nil
 	}
 	return true, db.DeleteServer(LocalServerName)
