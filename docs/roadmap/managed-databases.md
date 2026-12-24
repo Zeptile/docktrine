@@ -1,103 +1,470 @@
 # Milestone 5: Managed databases
 
-**Status:** planned · **Depends on:** [load balancer](load-balancer.md)
+**Status:** designed · **Depends on:** [load balancer](load-balancer.md),
+[private services](private-network.md) · **Order of work:**
+[progress](managed-databases-progress.md)
 
-Apps are an abstraction over containers and Compose stacks. A managed
-database is the same idea for databases: under the hood it runs in
-containers on your nodes, but Docktrine adds the tooling and UI around it.
-Replicas across nodes, snapshots and restores, stable hostnames,
-configuration, users and monitoring. Think AWS RDS, on your own hardware.
+A managed database is to databases what an app is to containers: it runs in
+containers on your nodes, and Docktrine adds the tooling around it. Replicas
+across nodes, snapshots and restores, stable names, users, settings and
+monitoring. Think AWS RDS, on your own hardware. PostgreSQL is the only
+engine in this milestone.
 
 ## Why
 
-- Today a database is a service inside an app's Compose stack, or a
-  separate app. Backups stop the whole environment, there are no replicas,
-  and upgrading the engine is manual and risky.
-- Most apps launched from the catalog (Sentry, Plausible, Umami, Gitea)
-  bring their own database. Sharing one managed database, backed up and
-  replicated properly, is safer and uses less memory.
+- Today a database is a service in an app's Compose stack, or a separate
+  app. Backups stop the whole environment, there are no replicas, and
+  upgrading the engine is manual and risky.
+- Many apps bring a database of their own. One that is backed up and
+  replicated properly is safer, and sharing it uses less memory.
 - Database work is where mistakes cost the most. It deserves guard rails:
-  previews of changes, backups before every risky step, and restores you
-  can test.
+  previews of changes, snapshots before risky steps, and restores you can
+  test.
 
-## Goals
+## Not in this milestone
 
-- **Engines.** Start with PostgreSQL. Then MySQL/MariaDB and Redis/Valkey.
-  Others (MongoDB, ClickHouse) once the model is proven.
-- **Create in one step.** Pick an engine, a version, a size and a node.
-  Docktrine creates the container, volume, credentials (as secrets) and
-  hostname.
-- **Replicas across nodes.** Read replicas on other nodes, with lag shown in
-  the UI. Promote a replica by hand, then automatic failover once it is
-  safe.
-- **Snapshots.** Scheduled and on-demand, without stopping the database
-  (`pg_basebackup`, `pg_dump`, WAL archiving for point-in-time restore).
-  Keep them on the node, on another node, or on any S3-compatible
-  storage, Docktrine's own [blob storage](blob-storage.md) included once
-  it exists. Databases don't wait for it.
-- **Restores.** Into the same database, or into a new one to test or to
-  clone production into a preview environment.
-- **Hostnames.** A stable name per database and one for its replicas
-  (`shop-db.internal`, `shop-db-ro.internal`), routed by the load balancer,
-  that follows the primary after a failover.
-- **Connect apps.** Link a database to an environment and its connection
-  string arrives as a secret, rotated by Docktrine when asked.
-- **Configure from the UI.** Engine settings with sensible presets,
-  databases and users, extensions, connection limits, maintenance windows.
-- **Upgrades.** Minor versions in place with a snapshot first. Major
-  versions through a new database and a replica or dump, then a switch.
-- **Monitoring.** Size, connections, slow queries, replication lag, disk
-  projections, in the dashboard.
+Automatic failover, other engines, major upgrades, a query editor,
+databases on hosts Docktrine doesn't manage, more than one primary.
 
-## Non-goals (for now)
+## Decisions in short
 
-- Multi-primary or globally distributed databases.
-- Running databases on hosts Docktrine doesn't manage.
-- A query editor. A shell into `psql` through the existing console is
-  enough at first.
+| Question | Decision |
+| --- | --- |
+| Patroni, Stolon, or our own orchestration? | Our own, over Docker. PostgreSQL does replication and recovery; Docktrine starts, stops, promotes and moves names. |
+| Snapshot tool | **pgBackRest**, as one static file mounted into the unmodified official image. See [the trial](#the-trial-pgbackrest-and-wal-g). |
+| How do names resolve? | Like private services: an address of its own, host entries in containers, DNS for devices, through the load balancer. |
+| Can a catalog app use a managed database? | Yes, if it takes a connection string: the preset says which service to leave out. Docktrine never rewrites someone's Compose file by guessing. Apps with an installer of their own, like Sentry, keep theirs. Presets aren't part of this milestone. |
+| How are settings checked? | Against `pg_settings`, then by starting an empty cluster with them, then with a way back. See [settings](#settings). |
+| Nodes needed for automatic failover | Three votes: two nodes with the data and a witness, which the gateway can be. Out of scope. |
 
-## How it fits
+## The resource
 
-- A database is a new kind of resource next to apps, with its own pages,
-  CLI commands (`docktrine db ...`), API and MCP tools.
-- It reuses nodes, secrets, the console, the backup storage and the
-  dashboard's usage history.
-- The load balancer gives each database TCP endpoints and moves them on
-  failover.
-- Preflight checks warn about RAM, disk and port conflicts before a
-  database is created, like they do for apps.
+A **database** (the server, `shop-db`) has one or more **instances** (a
+container and its volume on a node), one of them the primary. Inside it are
+PostgreSQL databases and roles. Apps are **linked** to it.
 
-## Design sketch
+Names are unique across the installation: lowercase letters, digits and
+dashes, up to 40 characters, not ending in `-ro`, which is the replicas'
+name.
 
-- **Engine drivers.** Each engine implements one interface: create, add
-  replica, promote, snapshot, restore, apply settings, upgrade, health.
-  PostgreSQL first, with streaming replication.
-- **Containers.** Official images, a named volume per instance, settings
-  passed as files Docktrine writes. Labels mark them as managed so the
-  rest of Docktrine leaves them alone.
-- **Failover.** Start with manual promotion. Automatic failover needs a
-  view from more than one place to avoid split brain: Docktrine plus a
-  witness, or Patroni-style leader election.
-- **Snapshots** go through a helper container that streams to the backup
-  target, the same pattern as today's volume backups but without stopping
-  the database.
+### Tables
 
-## Phases
+In `internal/database/managed_databases.go`. All are new; the only changes
+to existing ones are the two marked below.
 
-1. PostgreSQL on one node: create, connect to apps, users, snapshots,
-   restores, hostnames.
-2. Read replicas on other nodes, manual promotion.
-3. Point-in-time restore, off-node snapshot storage.
-4. Automatic failover.
-5. More engines.
+| Table | Holds |
+| --- | --- |
+| `managed_databases` | `name`, `engine`, `version` (major), `image` (tag and digest), `memory_mb`, `cpus`, `settings` (JSON, only what differs from the preset), `state`, `primary_instance_id`, `epoch` (goes up with each promotion or restore in place), `stanza`, `created_by`, times |
+| `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary or replica), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_at`, `fence` (none, pending, done), `retired_at` |
+| `managed_database_endpoints` | `database_id`, `kind` (primary or replicas), `address`, `port`, `gateway_port`. Same address pool and gateway ports (20000 to 24999) as private services |
+| `managed_database_links` | `database_id`, `app`, `environment`, `dbname`, `role`, `active` (a or b, see [passwords](#passwords)), `secret_key`, `replicas_secret_key`, `revoked`, who and when. By name, as `app_links`: a revocation outlives the consumer |
+| `managed_database_credentials` | `database_id`, `role`, `kind` (app, person, replication, encryption key), `value` encrypted with the secrets' box |
+| `managed_database_targets` | `database_id`, `kind` (node or s3), settings, encrypted credentials, retention, schedule, `state` (ok, failing, paused), `paused_at` |
+| `managed_database_snapshots` | `target_id`, `label`, `type`, `reason`, `by`, `size`, WAL and times, `status`. A copy of what `pgbackrest info` says plus who and why; the repository is the truth |
+| `managed_database_gaps` | `target_id`, `from`, `to`: times that can't be restored to |
+| `managed_database_operations` | One row per create, restart, restore, upgrade, promotion and so on: `kind`, `phase`, `params`, `status`, `log`, who, times |
+| `lb_routes` (changed) | gains `managed_database_id`, nullable, and the source `database` |
+| `secrets` (changed) | gains `managed_by`, nullable: a link's secret can't be changed or deleted by hand |
 
-## Open questions
+`setPrivatePorts` and `networkAddresses` must count the endpoints' ports and
+addresses as taken, and the endpoints theirs.
 
-- Build on an operator-like tool (Patroni, Stolon, Percona) or write our own
-  orchestration over Docker?
-- Can a catalog app (Sentry, for example) use a managed database instead of
-  its own, without forking its Compose file?
-- How do internal hostnames resolve: the load balancer, a DNS server
-  Docktrine runs, or Docker networks spanning nodes?
-- What is the minimum number of nodes for automatic failover?
-- How are settings validated before they are applied?
+### On the node
+
+| What | Name |
+| --- | --- |
+| Container | `docktrine-db.<name>.<n>` |
+| Data volume | `docktrine-db.<name>.<n>` |
+| Config volume | `docktrine-db.<name>.<n>.conf`, at `/etc/docktrine`, read-only for PostgreSQL |
+| Runtime volume | `docktrine-db.<name>.<n>.run`, at `/run/docktrine`: the tool's locks and queue |
+| Network | `docktrine-db.<name>`, from the same /26 pool as environments |
+| Tools volume | `docktrine-dbtools`, one per node, at `/opt/docktrine`, read-only |
+| Snapshots | `/var/lib/docktrine/databases/<stanza>` on the node, at `/snapshots` |
+
+App names can't contain a dot, so none of these can collide with an app's.
+Labels: `docktrine.role=database`, `docktrine.database=<name>`,
+`docktrine.database.instance=<n>`. App code already skips containers with a
+role; step 2 checks volumes too: backups, purge, import and image pruning
+must leave them alone.
+
+**Every mount is there from the first create,** even those only snapshots
+use. A mount can't be added later without replacing the container.
+
+### Operations
+
+A change runs as an operation, one at a time per database (snapshots may run
+beside others, except a restore, upgrade or promotion). Each is a list of
+phases that can be repeated safely, and the phase is saved before it starts.
+After a restart of Docktrine an operation goes on from its phase or undoes
+itself, as its kind says; it is never left half done and unreported. A
+create that fails removes its container and keeps nothing, except a volume
+that already had data.
+
+## The driver
+
+Orchestration is in `internal/managed` (operations, links, schedules,
+fencing), PostgreSQL in `internal/managed/postgres`. The driver knows the
+engine and nothing about Docktrine's tables, nodes or load balancer. It
+isn't generalized further until there is a second engine.
+
+```go
+// Node is what a driver may do on a node: Docker, wrapped.
+type Node interface {
+	WriteFiles(ctx context.Context, volume string, files []File) error
+	Exec(ctx context.Context, container string, cmd Cmd) (Output, error)
+	Helper(ctx context.Context, h Helper) (Output, error) // a labelled one-off container
+}
+
+type Driver interface {
+	Versions() []Version // majors offered, with their image and end of life
+	// The container, mounts and config files of an instance. Pure
+	Instance(db Spec, in Instance) (Container, []File, error)
+	CheckSettings(ctx context.Context, n Node, db Spec, in Instance) ([]SettingChange, error)
+	Health(ctx context.Context, n Node, in Instance) (Health, error) // role, timeline, position, lag
+
+	EnsureRole(ctx context.Context, n Node, in Instance, r Role) error
+	EnsureDatabase(ctx context.Context, n Node, in Instance, d Database) error
+
+	SeedReplica(ctx context.Context, n Node, from Endpoint, in Instance) error
+	StopClean(ctx context.Context, n Node, in Instance) (Position, error) // where it ended
+	Promote(ctx context.Context, n Node, in Instance) error
+	Rejoin(ctx context.Context, n Node, in Instance, primary Endpoint) error
+
+	Snapshot(ctx context.Context, n Node, in Instance, t Target, kind string) (Snapshot, error)
+	Snapshots(ctx context.Context, n Node, t Target) (Inventory, error) // with the WAL that is there
+	Restore(ctx context.Context, n Node, t Target, p Point, into Instance) error
+}
+```
+
+Passwords and keys travel in files and on standard input, never in a command
+line or an environment variable. `Cmd` has a `Secret` field for them, which
+its `String` leaves out.
+
+## PostgreSQL on a node
+
+- **Images:** the official ones, pinned to a minor version, Debian release
+  and digest (`postgres:18.7-trixie@sha256:…`), never `postgres:18`. That
+  tag moves to a new Debian now and then, and a new C library can sort text
+  differently, which silently breaks indexes. Versions offered: 15 to 19.
+- **Data directory:** images up to 17 declare their volume at
+  `/var/lib/postgresql/data`, 18 and later at `/var/lib/postgresql`. The
+  data volume goes at exactly that path, or Docker adds an anonymous volume.
+- **Config is outside the data directory:** `config_file` and `hba_file`
+  point into `/etc/docktrine`, written by Docktrine for each instance.
+  `pg_hba.conf` isn't replicated and a restore brings back the old one; in
+  the trial a promoted replica refused its new replica for that reason.
+- **Access:** the superuser only through the container's own socket, so no
+  password for it is kept. Over the network: app roles, people's roles and
+  the replication role, all with `scram-sha-256`. PostgreSQL sees the
+  gateway's address, not the app's, so which app may connect is up to the
+  firewall and the password.
+- **From the start:** `archive_mode=on` with `archive_command='true'` until
+  there are snapshots. Turning archiving on later needs a restart; changing
+  the command doesn't. An *empty* command would keep WAL forever. Also
+  `wal_log_hints=on`, which `pg_rewind` needs, and data checksums.
+- **Stopping:** the image's own signal (a fast shutdown) and two minutes.
+- **Restart policy:** `unless-stopped` with one instance. With replicas,
+  `no`: after a crash or a reboot the keeper starts it, once it has checked
+  that it's still the primary (see [fencing](#fencing)). The price is that it
+  stays down while Docktrine is. `on-failure` isn't enough: Docker 29 started
+  such a container again after a clean reboot and after a power cut.
+- **Preflight:** memory (the preset against what is free), disk (data, WAL
+  and room for a snapshot), the version, the network being on, the name.
+
+### Settings
+
+Presets by memory: 512 MB, 1, 2, 4, 8 GB and up (a quarter for
+`shared_buffers`, connections and `work_mem` to match). The user's changes go
+in a file of their own, included last. Docktrine's own settings (paths,
+archiving, replication, listening) are refused.
+
+Checked in this order:
+
+1. Name, type, range and allowed values against `pg_settings`, which also
+   says whether it needs a restart. Not `pg_file_settings`: in the trial it
+   accepted `work_mem = 'lots'` without an error.
+2. For those that need a restart: an empty cluster in a helper with the same
+   memory limit has to start with them.
+3. Applied, with a health check. If it doesn't come up in time, the previous
+   file goes back and it starts again. `shared_buffers = 900GB` passes 1
+   and really does stop PostgreSQL from starting, so 3 isn't optional.
+
+## Names and links
+
+`shop-db.internal` is the primary and `shop-db-ro.internal` the replicas. One
+label, where private services have two (`prod.shop.internal`), so they can't
+collide. Port 5432 on both.
+
+- Each endpoint is a route of source `database` on the load balancer.
+  `shop-db` has **one** backend, the primary, and only a promotion or a
+  restore changes it: a health check must never move writes.
+- `shop-db-ro` has the replicas that are streaming and less than 60 seconds
+  behind, and the primary as a backup backend, so it works with none.
+- `serviceAccess` in `internal/wgnet/hub` adds the links here to the ones
+  from `links.Resolve`. Firewall, cut connections and host entries then work
+  as they do for private services, including going straight to the container
+  when both are on one node.
+- Replicas reach the primary by `shop-db.internal` too, as built-in
+  consumers. Nodes can't reach each other in any other way, and after a
+  promotion the other replicas follow by themselves.
+
+### Linking an app
+
+```yaml
+environments:
+  prod:
+    databases:
+      - name: shop-db
+        secret: DATABASE_URL       # the default
+        replicas_secret: DATABASE_RO_URL   # optional
+        database: shop             # the default: the app's name
+```
+
+Or `docktrine db link shop-db shop/prod`, the API, MCP or the UI. Linking
+creates the PostgreSQL database and role, opens the firewall for that
+environment and sets the secret, which applies on the next deploy, as
+secrets do.
+
+Both sides must agree, as with `uses:`. A link from `docktrine.yaml` is made
+at once if whoever deploys may manage the database. Otherwise it is
+*pending*: the deploy goes on with a warning and has no secret, unless the
+app lists the secret as required, and then it fails. Someone who may manage
+the database approves it. Previews need `shop/preview` to be approved, and
+each gets a database of its own, dropped with the preview.
+
+Unlinking closes the firewall, cuts connections, disables the role and
+removes the secret. The data stays until it is dropped by name.
+
+### Passwords
+
+Each link has an owner role that can't sign in (`shop`) and two that can
+(`shop_a`, `shop_b`), which act as the owner, so tables belong to `shop`
+whoever makes them. Rotating gives the idle one a new password, changes the
+secret, deploys the app, and disables the other once nothing uses it. No
+moment has only a wrong password. Tried: `shop_b` could change a table that
+`shop_a` had made, and another app's role couldn't connect.
+
+## Permissions
+
+A new scope, `db:<name>`. A grant on a node covers the databases with an
+instance there. `access.Resource` gains `Database`.
+
+| Permission | Allows | In |
+| --- | --- | --- |
+| `databases.view` | Status, settings, links, snapshots, logs | viewer, deployer, admin |
+| `databases.manage` | Create, start, stop, settings, users, links, snapshots and targets, restore into a new database, replicas, planned promotion, upgrade | deployer, admin |
+| `databases.connect` | Open it from one's own devices | deployer, admin |
+| `databases.console` | `psql` as the superuser: every app's data, and the container itself | deployer, admin |
+| `databases.destroy` | Destroy, delete data or snapshots, restore in place, forced promotion | deployer, admin |
+
+Linking also needs `apps.deploy` and `secrets.write` on the environment,
+since it sets a secret there. Restoring into a new database needs `manage` on
+both: it is a copy of the data. An API key asks for approval for `console`
+and `destroy`, as for a deploy with host access. Every change is an audit
+event, with names and never values.
+
+## Snapshots
+
+pgBackRest runs in two places: PostgreSQL's `archive_command` runs it inside
+the database's container, and snapshots and restores run in a helper with the
+instance's own image, volumes and user. The helper has its own memory limit,
+and killing it doesn't hurt the database.
+
+- **Repositories:** 1 is the node, 2 is S3, always encrypted (AES-256). The
+  stanza is a random ID, not the name, so a new `shop-db` can't run into an
+  old one's snapshots. `stanza-create` comes before `archive_command` is
+  switched on; until then every push fails.
+- **Schedule:** a full one each week, an incremental each day, and on demand.
+  Retention in days, 7 on the node and 30 on S3 by default. WAL is sent at
+  least every 60 seconds, so that is the most a lost node costs with S3 set
+  up.
+- **The key** for S3 is made by Docktrine, shown once with a prompt to save
+  it, and asked for again before the target counts as set up. Without it and
+  without Docktrine, the snapshots are lost.
+- **S3 must speak HTTPS;** pgBackRest has no plain HTTP. A private
+  certificate can be given. The connection test says so in those words.
+
+### When storage is down
+
+What the trial showed, and what follows from it:
+
+- Without `archive-async`, one unreachable repository blocks the other: the
+  node's copy stopped too. It is **always on**, with 2.60.2 or later, which
+  fixed pushing to the healthy repository.
+- **`archive-push-queue-max` is never set.** Over the limit pgBackRest drops
+  WAL for *both* repositories and tells PostgreSQL that it was archived.
+  `pg_stat_archiver` looks fine, `verify` says ok, and a restore to the
+  latest state stops at the gap without an error and opens for writes with
+  old data.
+- Instead Docktrine watches the queue (`.ready` files) and the disk. It
+  alerts when WAL is over 15 minutes behind, and again when the disk would
+  be full within a day. At 10% free it **pauses the S3 target**: its lines
+  leave the config, the next push sees that, and the queue drains to the
+  node. Tried: 10 waiting segments were gone in 3 seconds, with no gap on
+  the node.
+- When storage is back, the target resumes with a full snapshot, and the time
+  between is a recorded gap. If the node's own copy is what doesn't fit,
+  archiving is paused as a whole, with a critical alert: a database that
+  runs without new snapshots is better than one that is down.
+
+Docktrine lists the WAL in each repository itself every day and compares: the
+tool doesn't report gaps.
+
+## Restore
+
+**The range offered** is worked out per target from the snapshots, the WAL
+that is there and the gaps. A time outside it is refused, with the nearest
+ones that work.
+
+**Into a new database** (the default): a new volume, `restore --type=time
+--target-action=promote`, then a start without archiving, on a stanza of its
+own. It must never archive into the original's. `--archive-mode=off` isn't
+enough, as our settings override what it writes.
+
+**In place:** snapshot first, then the restore goes into a *new instance* on
+the same node while the old one still runs. Once it's verified, the old one
+stops and the names move. Its volume stays until someone confirms, and 7 days
+at least, so going back is moving the names again. Needs room for both, or it
+is refused. Replicas are built again.
+
+**Verified** means: it opened, it stopped at the time asked for (the log's
+last transaction, compared, because of the silent stop above), and
+`pg_amcheck` is clean.
+
+## Replication
+
+- **Adding one:** a slot, `pg_basebackup` through `shop-db.internal`, then
+  streaming. With S3 set up, `restore_command` reads WAL from there when it
+  has fallen too far behind to stream.
+- Streaming is asynchronous: commits don't wait for the other node. What a
+  lost primary can cost is the lag, which is always shown.
+- **`max_slot_wal_keep_size`** is set (a tenth of the disk, 1 GB at least),
+  so a lost replica can't fill the primary's disk. Past it the slot is
+  invalid (tried: `lost`, `wal_removed`): the replica catches up from S3, or
+  is built again. The alert comes before that, at half.
+- Lag is sampled every 30 seconds in bytes and seconds and kept, since after
+  losing the primary the last sample is all there is to show.
+
+## Promotion
+
+**Planned.** Nothing is lost, and it can be undone up to phase 4:
+
+1. Check: the replica streams, is less than 16 MB behind, has room, same
+   version.
+2. Give the new node its own repository: `stanza-create --no-online`. Left
+   for later, the new primary can't archive (seen in the trial).
+3. Fence: stop the old primary cleanly, and see that it exited with 0.
+4. Compare: the end the old one wrote (`pg_controldata`, latest checkpoint)
+   must be received by the replica. If not, start the old one again and stop.
+5. `pg_promote`, and wait until it's out of recovery.
+6. In one transaction: primary, `epoch`, the route's backend. Then push the
+   config and cut old connections.
+7. The old one comes back as a replica. Full snapshot on the new node.
+
+After a restart of Docktrine, whether to go back or on is asked of the
+replica (`pg_is_in_recovery`), not of the saved phase.
+
+**After losing the primary.** Phase 3 can't be confirmed, so it refuses.
+Forcing it needs `databases.destroy` and the name typed. It shows the last
+known lag, in time and bytes, and what follows. In the trial, promoting a
+replica that hadn't been streaming lost a whole table: a replica that wasn't
+streaming at the last sample gets a warning of its own.
+
+### Fencing
+
+*Fenced* means the container is stopped, seen to be stopped, and won't start
+by itself. After a forced promotion:
+
+- **The name is safe at once.** Everyone who goes through the gateway gets
+  the new primary only. Its route has one backend, and the gateway is
+  Docktrine's own.
+- **A reboot is safe:** with the restart policy `no` it stays stopped, and
+  the keeper finds `fence=pending`.
+- **What's left:** the old node cut off but running, with a linked app *on
+  the same node*, which goes straight to the container. Nothing outside can
+  stop that while it's cut off. The warning says so and names those apps.
+- **When the node is back,** a loop of its own tries every 5 seconds (the
+  keeper's 30 are too slow) and stops the container before any other work on
+  that node. A critical alert is open until it's done. The few seconds until
+  then are the remaining window, for those same-node apps only; step 15
+  measures it, and has the node's agent drop the shortcut if it's too long.
+
+Rejected: a lease the primary has to renew, or sending everything through the
+gateway. Both turn a Docktrine or gateway outage into a database outage, or
+make every query of a same-node app cross the internet, for an event that is
+rare and that a person decides on.
+
+**Building the old one again.** After a planned promotion it just follows.
+After a forced one it may have writes nobody else has: a new instance is
+seeded, and the old volume is kept for 7 days so they can be looked at. With
+no room for that, `pg_rewind` (tried: works, and discards those writes) is
+offered, saying so.
+
+## Import, upgrades, monitoring
+
+Details are for their steps. What this design fixes:
+
+- **Import** is `pg_dump | pg_restore` in a helper into a new PostgreSQL
+  database, with row counts compared. The source is only read.
+- **Minor upgrade:** snapshot, stop, same volume with the new image, health
+  check, or back to the old image. Refused if the Debian release changes,
+  until indexes can be rebuilt. Replicas first, then the primary.
+- **Monitoring** reads `pg_stat_*` through the container's socket.
+  `pg_stat_statements` is preloaded from the start, since adding it needs a
+  restart.
+
+## The trial: pgBackRest and WAL-G
+
+December 2026, on one arm64 machine with Docker 29: PostgreSQL 18.7 from the
+official image, a 606 MB database under constant writes (400 transactions a
+second), and a local S3 server (Versity Gateway).
+
+| | pgBackRest 2.60.2 | WAL-G 3.0.11 |
+| --- | --- | --- |
+| Maintained | Yes: releases about monthly, sponsored. Mostly one developer | Yes: 4 releases in 2026, several developers |
+| In the official image | Our static build, 8.7 MB: Debian and Alpine | Its release binary, 52 MB: Debian only |
+| Snapshot under writes | 2.6 s to disk, 3.2 s to S3 | 3.2 s to S3 |
+| Encrypted on S3 | Yes | Yes |
+| Restore to just before a dropped table, from S3 only | Identical rows, clean indexes | Identical rows, clean indexes |
+| Replica from S3, then streaming | Works | Works |
+| Node and S3 at once | Built in | One place per run; two setups |
+| S3 down, then back | Caught up in 3 s | Caught up in 3 s |
+| Wrong key | Fails at once, unclear message | Still retrying after a minute |
+| Snapshot helper killed | Next run resumes it | Not tried |
+| Check of what is stored | `verify`, but it misses WAL gaps | Not tried |
+| S3 over plain HTTP | No | Yes |
+
+**pgBackRest,** because keeping a copy on the node and one on S3 is what this
+milestone is about, and it does both from one command, with retention for
+each. It also resumes, checks what it stored, and works in any official
+image. WAL-G would work and is the way out if pgBackRest's reliance on one
+developer becomes a problem: the driver hides which one is used, though
+existing snapshots need the tool that made them.
+
+**No PostgreSQL image of our own.** `archive_command` runs inside the
+database's container, so the tool has to be there. A static file on a
+read-only mount does that and leaves the official image alone; an own image
+would have to be released for every PostgreSQL release. The file comes in a
+small image of ours, `docktrine-dbtools`, next to `docktrine-lb` and
+`docktrine-wg`, and is copied to the node's tools volume (replaced by rename,
+so running processes keep the old one). It builds in seconds on Alpine:
+
+```dockerfile
+RUN apk add build-base meson pkgconf py3-yaml openssl-dev openssl-libs-static \
+    libpq-dev libxml2-dev libxml2-static zlib-dev zlib-static bzip2-dev \
+    bzip2-static lz4-dev lz4-static zstd-dev zstd-static yaml-dev yaml-static \
+    xz-dev xz-static
+RUN meson setup /build -Dprefer_static=true -Dlibssh2=disabled \
+    -Dc_link_args="-static -lpgcommon_shlib -lpgport_shlib" && \
+    ninja -C /build src/pgbackrest
+```
+
+Config that worked, besides the paths and S3 lines: `archive-async=y`,
+`repoN-bundle=y`, `repoN-block=y`, `compress-type=zst`, `start-fast=y`,
+`log-level-file=off`, `pg1-user=postgres`, and `lock-path` and `spool-path`
+in the runtime volume. A restored instance needs that volume writable too:
+without it `archive-get` fails and PostgreSQL only says that it can't find a
+checkpoint.
+
+**Not tried:** amd64, a second real node, databases over 1 GB, storage that
+hangs instead of refusing, and a real S3 provider.
