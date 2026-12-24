@@ -2,7 +2,7 @@
 
 Docktrine serves the [Model Context Protocol](https://modelcontextprotocol.io)
 at `/mcp`, so an AI assistant such as Claude Code can list, deploy, update,
-roll back, back up and destroy your apps.
+roll back, back up and destroy your apps, and run managed databases.
 
 ## Connect a client
 
@@ -24,7 +24,7 @@ only sees the tools its key has permission for:
 
 | Permission | Tools |
 | --- | --- |
-| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_routes`, `get_route`, `routes_state`, `route_traffic`, `test_route`, `firewall_events` (the [firewall](firewall.md)'s events, or counts by rule, route or client), `list_firewall_patches` (its [virtual patches](firewall.md#virtual-patches)) (each lists only what the key can see) |
+| none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_databases`, `list_routes`, `get_route`, `routes_state`, `route_traffic`, `test_route`, `firewall_events` (the [firewall](firewall.md)'s events, or counts by rule, route or client), `list_firewall_patches` (its [virtual patches](firewall.md#virtual-patches)) (each lists only what the key can see) |
 | `servers.view` | `node_health` |
 | `containers.view` | `get_container` |
 | `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups`, `list_findings` ([CVE findings](firewall.md#vulnerable-images) in the images environments run, exploited ones first), `deploy_hold` (its [deploy hold](firewall.md#deploy-holds) and accepted risks), `list_links` ([links to private services](manifest.md#private-services), and live grants) |
@@ -34,6 +34,9 @@ only sees the tools its key has permission for:
 | `containers.control` | `start_container`, `stop_container`, `restart_container` |
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
 | `apps.destroy` | `destroy_environment` |
+| `databases.view` | `get_database` (how it is, and its last operations with their logs), `get_database_logs` |
+| `databases.manage` | `create_database` (`dry_run` only checks the node), `start_database`, `stop_database` |
+| `databases.destroy` | `destroy_database`: keeps the data unless `delete_data`; `dry_run` says what goes and what stays, and `confirm` is the database's name |
 | `servers.manage` | `install_ingress`, `prune_node`, `label_node`, `isolation_report` (who talks to whom on a node outside declared links, and the `private:` and `uses:` lines that would declare them), `set_isolation` ([isolation](network.md#isolation) on or off) |
 | `routes.view` | `lb_status`, `lb_history`, `list_certificates`, `list_patch_candidates` ([patch candidates](firewall.md#patch-candidates): CVEs a virtual patch could be written for, with their advisories, versions, scores, templates and rules), `list_local_patches` ([local patches](firewall.md#local-patches) and the next free ID), `list_bans` (the visitors [banned](firewall.md#bans) now, by address or the request ID they were shown); and `list_routes`, `routes_state` and the like show every route, not only those of the key's apps |
 | `routes.manage` | `skip_patch_candidate` (leave a CVE out of the candidates, or put it back), `test_firewall_patch` (run a patch on the gateway with its tests and the ordinary-traffic corpus, nothing applied), `add_firewall_patch` (test it and add it to this install, in detect first: a config change), `set_local_patch` (on, off or remove), `set_route`, `set_route_firewall` (a route's [firewall](firewall.md): mode, paranoia, body limit, exclusions, virtual patches off), `set_route_rate_limits` (its [rate limits](firewall.md#rate-limits), with a preset for sign-in pages), `add_ban` and `lift_ban` ([ban](firewall.md#bans) an address for some time; ask the user first), `add_firewall_exclusion` and `remove_firewall_exclusion` (one rule off on a route, or under a path, from an event), `delete_route`, `move_hostname`, `preview_npm_import`, `import_from_npm`, `lb_revert` (see [Routes](routes.md)) |
@@ -67,7 +70,7 @@ access, invite a user with only the grants it needs and make its key there.
   and returns a link for the key's owner to
   [approve](access.md#approving-what-a-key-does). The same call then goes through,
   once. Don't give an assistant an unattended key, which skips this.
-- **Left out**: shells, users, making or changing API keys (an assistant could
+- **Left out**: shells, a database's console (`docktrine db console`), users, making or changing API keys (an assistant could
   renew its own), adding nodes and raw containers.
   Use the UI or CLI for those. Devices are in: their keys are made on your
   own machine, and only the public key goes to Docktrine.

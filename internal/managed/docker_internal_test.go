@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strings"
 	"testing"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
@@ -198,6 +200,8 @@ func (d *dockerTest) lifecycle(version string) {
 		d.Fatalf("wrote %s", sum)
 	}
 
+	d.console(db)
+
 	if _, _, err := d.m.Create(ctx, CreateRequest{Name: d.name, Version: version, MemoryMB: 512}, "test"); err == nil || !strings.Contains(err.Error(), "already") {
 		d.Errorf("creating it twice: %v", err)
 	}
@@ -225,6 +229,12 @@ func (d *dockerTest) lifecycle(version string) {
 	d.must(err)
 	d.m.wg.Wait()
 	db = d.expect(database.ManagedDestroyed)
+	if _, err := d.m.Console(ctx, db, 80, 24); !errors.Is(err, ErrNoContainer) {
+		d.Errorf("a console without a container: %v", err)
+	}
+	if _, err := d.m.Logs(ctx, db, deploy.LogsOptions{Tail: 10}); !errors.Is(err, ErrNoContainer) {
+		d.Errorf("logs without a container: %v", err)
+	}
 	if found := d.left(); len(found) != 3 || !strings.HasPrefix(found[0], "volume ") {
 		d.Errorf("after destroying it: %v, want its volumes", found)
 	}
@@ -246,6 +256,43 @@ func (d *dockerTest) lifecycle(version string) {
 		d.Errorf("still there: %+v", db)
 	}
 	d.nothingLeft()
+}
+
+// console types in psql, and finds the mistake in the logs.
+func (d *dockerTest) console(db *database.ManagedDatabase) {
+	d.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	sh, err := d.m.Console(ctx, db, 120, 40)
+	d.must(err)
+	defer sh.Close()
+	stop := context.AfterFunc(ctx, func() { sh.Close() })
+	defer stop()
+	// Typed before psql is there, it would be echoed in front of the marker
+	first := make([]byte, 4096)
+	n, err := sh.Read(first)
+	d.must(err)
+	if m := sh.Started(); m == nil || m.Shell != "psql" {
+		d.Errorf("started %+v", m)
+	}
+	_, err = sh.Write([]byte("SELECT current_user || '-' || 6*7;\nSELECT nonsense_here;\n\\q\n"))
+	d.must(err)
+	rest, _ := io.ReadAll(sh)
+	out := string(first[:n]) + string(rest)
+	code, err := sh.Wait()
+	if err != nil || code != 0 || !strings.Contains(out, "postgres-42") || !strings.Contains(out, d.name+":postgres=# ") {
+		d.Errorf("the console ended with %d, %v: %q", code, err, out)
+	}
+	if found := d.sql(`SELECT count(*) FROM pg_ls_dir('/var/lib/postgresql') f WHERE f LIKE '%history%'`); found != "0" {
+		d.Error("psql left its history in the data volume")
+	}
+	logs, err := d.m.Logs(ctx, db, deploy.LogsOptions{Tail: 50})
+	d.must(err)
+	var text strings.Builder
+	d.must(logs.Copy(&text))
+	if !strings.Contains(text.String(), "SELECT nonsense_here") {
+		d.Errorf("logs: %q", text.String())
+	}
 }
 
 func (d *dockerTest) at(phase string, err error) {

@@ -74,6 +74,8 @@ const verbs: Record<string, string> = {
   "database.start": "started",
   "database.stop": "stopped",
   "database.destroy": "destroyed",
+  "database.console_open": "opened a console in",
+  "database.console_close": "closed a console in",
   "database.preflight": "checked whether a node can take a database",
   "container.start": "started",
   "container.stop": "stopped",

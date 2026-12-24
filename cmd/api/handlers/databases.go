@@ -3,14 +3,17 @@ package handlers
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
+	"github.com/Zeptile/docktrine/internal/console"
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/managed"
+	"github.com/gofiber/contrib/websocket"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -273,4 +276,104 @@ func (h *Handler) NotADatabase(c *fiber.Ctx) error {
 		return c.Status(409).JSON(fiber.Map{"error": "This is the container of the managed database " + name + ". Start and stop the database instead"})
 	}
 	return c.Next()
+}
+
+// GetDatabaseLogs godoc
+// @Summary Stream a managed database's logs
+// @Description Plain-text logs of its primary. PostgreSQL writes the statements that failed, whole, in them. Following ends after 12 hours.
+// @Tags databases
+// @Produce plain
+// @Param name path string true "Database name"
+// @Param tail query int false "Lines of history (default 200)"
+// @Param follow query bool false "Keep streaming new lines"
+// @Param since query string false "Only lines from this time on (RFC 3339)"
+// @Param until query string false "Only lines before this time (RFC 3339)"
+// @Failure 409 {object} interface{}
+// @Router /databases/{name}/logs [get]
+func (h *Handler) GetDatabaseLogs(c *fiber.Ctx) error {
+	opts, err := logsOptions(c)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	// A client that went away is only noticed when a line is written, and
+	// an idle database writes none
+	ctx, cancel := context.WithTimeout(context.Background(), console.DefaultMaxDuration)
+	d := pathDatabase(c)
+	logs, err := h.databases.Logs(ctx, d, opts)
+	if err != nil {
+		cancel()
+		if errors.Is(err, managed.ErrNoContainer) {
+			return c.Status(409).JSON(fiber.Map{"error": "The database " + d.Name + " has no container (it is " + d.State + "), so it has no logs"})
+		}
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	streamLogs(c, ctx, cancel, logs.Copy)
+	return nil
+}
+
+// DatabaseConsoleUpgrade asks to confirm, and checks the handshake.
+func (h *Handler) DatabaseConsoleUpgrade(c *fiber.Ctx) error {
+	if p := middleware.GetPrincipal(c); p == nil || p.Unconfirmed {
+		return middleware.AskConfirm(c, "its superuser can read and change every app's data")
+	}
+	return h.ShellUpgrade(c)
+}
+
+// DatabaseConsole godoc
+// @Summary Open a managed database's console
+// @Description psql in its primary, as the superuser. The same WebSocket protocol as a container's shell (/containers/{id}/shell). In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.
+// @Tags databases
+// @Param name path string true "Database name"
+// @Param cols query int false "Terminal columns"
+// @Param rows query int false "Terminal rows"
+// @Success 101
+// @Failure 403 {object} interface{}
+// @Router /databases/{name}/console [get]
+func (h *Handler) DatabaseConsole() fiber.Handler {
+	return websocket.New(h.serveDatabaseConsole, shellSocket)
+}
+
+func (h *Handler) serveDatabaseConsole(conn *websocket.Conn) {
+	p, _ := conn.Locals("principal").(*middleware.Principal)
+	d, _ := conn.Locals("database").(*database.ManagedDatabase)
+	if p == nil || d == nil {
+		shellError(conn, "Sign in first")
+		return
+	}
+	record := h.socketAudit(conn, "database:"+d.Name)
+	fail := func(outcome string, err error) {
+		record("database.console_open", outcome, map[string]any{"error": err.Error()})
+		shellError(conn, err.Error())
+	}
+	// Again, so that a route wired without its middleware can't hand it out
+	if !p.Can(access.DatabasesConsole, databaseResource(d)) {
+		fail(database.AuditDenied, fmt.Errorf("This needs the %q permission", access.DatabasesConsole))
+		return
+	}
+	if p.Unconfirmed {
+		fail(database.AuditDenied, errors.New("Confirm that it's you first"))
+		return
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	cols, rows := console.ParseSize(conn.Query("cols"), conn.Query("rows"))
+	sh, err := h.databases.Console(ctx, d, cols, rows)
+	if errors.Is(err, managed.ErrNoContainer) {
+		err = fmt.Errorf("The database %s has no container (it is %s)", d.Name, d.State)
+	}
+	if err != nil {
+		logger.Warn(fmt.Sprintf("Console of the database %s for %s failed to open: %v", d.Name, p.Name(), err))
+		fail(database.AuditFailed, err)
+		return
+	}
+	opened := time.Now()
+	logger.Info(fmt.Sprintf("Console of the database %s opened by %s [IP: %s]", d.Name, p.Name(), conn.IP()))
+	record("database.console_open", database.AuditOK, nil)
+	res := console.Bridge(conn, sh, console.Options{})
+	duration := time.Since(opened).Round(time.Second)
+	logger.Info(fmt.Sprintf("Console of the database %s closed for %s after %s: %s", d.Name, p.Name(), duration, res))
+	record("database.console_close", database.AuditOK, map[string]any{
+		"duration_seconds": int(duration.Seconds()), "result": fmt.Sprint(res),
+	})
 }

@@ -169,6 +169,13 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `scale <env> <n>` | Run the environment as `n` replicas, one per node, rolled one at a time behind the gateway's health checks. `--nodes n1,n2` pins some, `--dry-run` shows where they'd go, or why it can't. See [Replicas](manifest.md#replicas). `status` shows each replica's node, state and health (`node lost`, `replaced`, `asleep` when its node is away). |
 | `restart <env>` | Restart the environment's containers as they are, without deploying. |
 | `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. |
+| `db list` | The managed PostgreSQL databases: version, node, memory and state. `--json`. |
+| `db create <name>` | Create one: checks the node's memory and disk, then waits until it answers. `--version` (major), `--memory 2GB` (1 GB by default), `--cpus`, `--node`, `--detach`. `--dry-run` only shows the checks. Needs `databases.manage`. |
+| `db status <name>` | How it is right now, with its connections and size, and what was last done to it. `--json`. |
+| `db logs <name>` | PostgreSQL's log, with the flags of `logs`. Statements that failed are in it. |
+| `db console <name>` | `psql` as the superuser, through the server: nothing to install or reach here. Needs a terminal (in Git Bash's own window, `winpty docktrine db console <name>`) and `databases.console`, and asks for [approval](access.md#approving-what-a-key-does). Closes after 30 minutes without input. |
+| `db start\|stop <name>` | Start or stop it; `start` also brings back a destroyed one whose data was kept. `--detach`. Needs `databases.manage`. |
+| `db destroy <name>` | Shows what goes and what stays, then asks (`-y` doesn't). The data stays on the node unless `--delete-data`, which deletes it for good and frees the name. `--dry-run`, `--detach`. Needs `databases.destroy`, and asks for approval. |
 | `links [env]` | This app's [links to private services](manifest.md#private-services), both ways: allowed, pending (and why) or revoked, port by port, and live grants no link uses yet. `--all`, `--json`. |
 | `links approve\|revoke\|lift <env> <consumer>` | A live grant or revocation on this app's environment, with no deploy: `approve` lets the consumer (`app/env`, `app/preview`, `app/*`) connect, `revoke` refuses it whatever the file says and cuts its open connections (asks first; `-y` doesn't), `lift` goes back to what the files say. Applies within seconds, audited. Needs `apps.deploy` on the provider. |
 | `secrets list\|set\|unset <env>` | See [Secrets](manifest.md#secrets). |

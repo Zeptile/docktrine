@@ -114,18 +114,7 @@ func (h *Handler) serveShell(conn *websocket.Conn, serverName, containerID strin
 		return
 	}
 	resource := containerOwner(server.Name, info.ID, info.Config.Labels, h.adoptedOn(server.Name))
-	auditTarget := "container:" + containerID + "@" + server.Name
-	record := func(action, outcome string, detail map[string]any) {
-		tmpl, _ := conn.Locals("shell_audit").(*database.AuditEvent)
-		if tmpl == nil {
-			return
-		}
-		e := *tmpl
-		e.Action, e.Target, e.Outcome, e.Detail = action, auditTarget, outcome, detail
-		if err := h.db.RecordAudit(&e); err != nil {
-			logger.Error(err, "Failed to write the audit log")
-		}
-	}
+	record := h.socketAudit(conn, "container:"+containerID+"@"+server.Name)
 
 	err = canOpenShell(p, resource, deploy.ContainerHostAccess(info))
 	if err == nil && info.Config.Labels[deploy.LabelRole] == managed.Role {
@@ -157,6 +146,22 @@ func (h *Handler) serveShell(conn *websocket.Conn, serverName, containerID strin
 	record("shell.container_close", database.AuditOK, map[string]any{
 		"duration_seconds": int(duration.Seconds()), "result": fmt.Sprint(res),
 	})
+}
+
+// socketAudit writes audit entries about target for what happens in a
+// WebSocket, which is after its request's own entry.
+func (h *Handler) socketAudit(conn *websocket.Conn, target string) func(action, outcome string, detail map[string]any) {
+	return func(action, outcome string, detail map[string]any) {
+		tmpl, _ := conn.Locals("shell_audit").(*database.AuditEvent)
+		if tmpl == nil {
+			return
+		}
+		e := *tmpl
+		e.Action, e.Target, e.Outcome, e.Detail = action, target, outcome, detail
+		if err := h.db.RecordAudit(&e); err != nil {
+			logger.Error(err, "Failed to write the audit log")
+		}
+	}
 }
 
 // shellError tells the terminal why there's no shell, then hangs up.

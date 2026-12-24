@@ -131,6 +131,25 @@ func (s *session) Close() error {
 // OpenContainer starts a shell in a running container with docker exec,
 // bash if the container has it, else sh. It returns the container's name.
 func OpenContainer(ctx context.Context, cli *client.Client, id string, cols, rows uint) (Shell, string, error) {
+	return open(ctx, cli, id, container.ExecOptions{Cmd: []string{"sh", "-c", wrapperScript("")}}, cols, rows)
+}
+
+// Command is an interactive program to run instead of a shell.
+type Command struct {
+	User string
+	Cmd  []string
+	Env  []string
+}
+
+// OpenCommand is OpenContainer for a program, which takes the shell's
+// place: the session is over when it ends.
+func OpenCommand(ctx context.Context, cli *client.Client, id string, c Command, cols, rows uint) (Shell, string, error) {
+	return open(ctx, cli, id, container.ExecOptions{
+		User: c.User, Env: c.Env, Cmd: append([]string{"sh", "-c", commandScript, "sh"}, c.Cmd...),
+	}, cols, rows)
+}
+
+func open(ctx context.Context, cli *client.Client, id string, exec container.ExecOptions, cols, rows uint) (Shell, string, error) {
 	inspect, err := cli.ContainerInspect(ctx, id)
 	if errdefs.IsNotFound(err) {
 		return nil, "", fmt.Errorf("container %s not found", id)
@@ -143,16 +162,10 @@ func OpenContainer(ctx context.Context, cli *client.Client, id string, cols, row
 	}
 
 	size := &[2]uint{rows, cols}
-	created, err := cli.ContainerExecCreate(ctx, inspect.ID, container.ExecOptions{
-		Tty:          true,
-		AttachStdin:  true,
-		AttachStdout: true,
-		AttachStderr: true,
-		DetachKeys:   detachKeys,
-		ConsoleSize:  size,
-		Env:          []string{term},
-		Cmd:          []string{"sh", "-c", wrapperScript("")},
-	})
+	exec.Tty, exec.AttachStdin, exec.AttachStdout, exec.AttachStderr = true, true, true, true
+	exec.DetachKeys, exec.ConsoleSize = detachKeys, size
+	exec.Env = append([]string{term}, exec.Env...)
+	created, err := cli.ContainerExecCreate(ctx, inspect.ID, exec)
 	if err != nil {
 		return nil, name, fmt.Errorf("starting a shell in %s: %w", name, err)
 	}

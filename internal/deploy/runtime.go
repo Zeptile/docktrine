@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/client"
 	"github.com/docker/docker/pkg/stdcopy"
 )
 
@@ -101,14 +102,7 @@ func (d *Deployer) Logs(ctx context.Context, env *database.Environment, opts Log
 			prefix = name + " | "
 		}
 
-		reader, err := cli.ContainerLogs(ctx, c.ID, container.LogsOptions{
-			ShowStdout: true,
-			ShowStderr: true,
-			Follow:     opts.Follow,
-			Tail:       strconv.Itoa(opts.Tail),
-			Since:      logTime(opts.Since),
-			Until:      logTime(opts.Until),
-		})
+		reader, err := OpenLogs(ctx, cli, c.ID, opts)
 		if err != nil {
 			return err
 		}
@@ -116,18 +110,8 @@ func (d *Deployer) Logs(ctx context.Context, env *database.Environment, opts Log
 		wg.Add(1)
 		go func(reader io.ReadCloser, prefix string) {
 			defer wg.Done()
-			defer reader.Close()
-
-			pr, pw := io.Pipe()
-			go func() { pw.CloseWithError(demux(pw, reader)) }()
-
-			scanner := bufio.NewScanner(pr)
-			scanner.Buffer(make([]byte, 64*1024), 1024*1024)
-			for scanner.Scan() {
-				if err := out.WriteLine(prefix + scanner.Text()); err != nil {
-					errs <- err
-					return
-				}
+			if err := copyLogs(reader, prefix, out); err != nil {
+				errs <- err
 			}
 		}(reader, prefix)
 	}
@@ -135,6 +119,39 @@ func (d *Deployer) Logs(ctx context.Context, env *database.Environment, opts Log
 	wg.Wait()
 	close(errs)
 	return <-errs
+}
+
+// OpenLogs opens the logs of one container, for CopyLogs.
+func OpenLogs(ctx context.Context, cli *client.Client, id string, opts LogsOptions) (io.ReadCloser, error) {
+	return cli.ContainerLogs(ctx, id, container.LogsOptions{
+		ShowStdout: true,
+		ShowStderr: true,
+		Follow:     opts.Follow,
+		Tail:       strconv.Itoa(opts.Tail),
+		Since:      logTime(opts.Since),
+		Until:      logTime(opts.Until),
+	})
+}
+
+// CopyLogs writes a container's logs to w, line by line, and closes them.
+func CopyLogs(logs io.ReadCloser, w io.Writer) error {
+	return copyLogs(logs, "", &lockedWriter{w: w})
+}
+
+func copyLogs(logs io.ReadCloser, prefix string, out *lockedWriter) error {
+	defer logs.Close()
+	pr, pw := io.Pipe()
+	defer pr.Close()
+	go func() { pw.CloseWithError(demux(pw, logs)) }()
+
+	scanner := bufio.NewScanner(pr)
+	scanner.Buffer(make([]byte, 64*1024), 1024*1024)
+	for scanner.Scan() {
+		if err := out.WriteLine(prefix + scanner.Text()); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // demux splits Docker's multiplexed stdout/stderr stream into one writer.

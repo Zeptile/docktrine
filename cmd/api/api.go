@@ -402,6 +402,8 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	databases.Get("/:name", onDatabase(access.DatabasesView), handler.GetDatabase)
 	databases.Post("/:name/start", act("database.start", "database"), onDatabase(access.DatabasesManage), handler.StartDatabase)
 	databases.Post("/:name/stop", act("database.stop", "database"), onDatabase(access.DatabasesManage), handler.StopDatabase)
+	databases.Get("/:name/logs", onDatabase(access.DatabasesView), handler.GetDatabaseLogs)
+	databases.Get("/:name/console", act("database.console_open", "database"), onDatabase(access.DatabasesConsole), handler.DatabaseConsoleUpgrade, handler.DatabaseConsole())
 	databases.Delete("/:name", act("database.destroy", "database"), onDatabase(access.DatabasesDestroy), handler.DestroyDatabase)
 
 	api.All("/*", func(c *fiber.Ctx) error {

@@ -228,12 +228,14 @@ var endpoints = []endpoint{
 
 	// Managed databases. An app grant covers none
 	{"GET /api/databases/", access.DatabasesView, inside, "yes", "yes", "own", ""},
-	{"GET /api/databases/options", access.DatabasesManage, guard, "no", "yes", "yes", "public facts"},
+	{"GET /api/databases/options", access.DatabasesManage, guard, "no", "yes", "no", "public facts, for who may create one"},
 	{"POST /api/databases/preflight", access.DatabasesManage, inside, "no", "yes", "no", "on the node and name in the body"},
 	{"POST /api/databases/", access.DatabasesManage, inside, "no", "yes", "no", "on the node and name in the body"},
 	{"GET /api/databases/:name", access.DatabasesView, guard, "yes", "yes", "no", ""},
 	{"POST /api/databases/:name/start", access.DatabasesManage, guard, "no", "yes", "no", ""},
 	{"POST /api/databases/:name/stop", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"GET /api/databases/:name/logs", access.DatabasesView, guard, "yes", "yes", "no", ""},
+	{"GET /api/databases/:name/console", access.DatabasesConsole, guard, "no", "yes", "no", "asks to confirm; checked again in the socket"},
 	{"DELETE /api/databases/:name", access.DatabasesDestroy, guard, "no", "yes", "no", "asks to confirm, except for a dry run"},
 
 	// Routes. Without routes.view, an app's routes come with apps.view on
@@ -357,6 +359,15 @@ var mcpTools = []struct {
 	{"restore_backup", "POST /api/apps/:app/:env/backups/:id/restore", `{"app": "shop", "env": "production", "backup_id": 1, "confirm": "shop/production"}`},
 	{"delete_backup", "DELETE /api/apps/:app/:env/backups/:id", `{"app": "shop", "env": "production", "backup_id": 1, "confirm": "shop/production"}`},
 	{"destroy_environment", "DELETE /api/apps/:app/:env", `{"app": "shop", "env": "production", "confirm": "shop/production"}`},
+	{"list_databases", "GET /api/databases/", `{}`},
+	{"get_database", "GET /api/databases/:name", `{"name": "shop-db"}`},
+	{"get_database_logs", "GET /api/databases/:name/logs", `{"name": "shop-db"}`},
+	{"create_database", "POST /api/databases/", `{"name": "shop-db"}`},
+	{"create_database", "POST /api/databases/preflight", `{"name": "shop-db", "dry_run": true}`},
+	{"start_database", "POST /api/databases/:name/start", `{"name": "shop-db"}`},
+	{"stop_database", "POST /api/databases/:name/stop", `{"name": "shop-db"}`},
+	{"destroy_database", "DELETE /api/databases/:name", `{"name": "shop-db", "confirm": "shop-db"}`},
+	{"destroy_database", "DELETE /api/databases/:name", `{"name": "shop-db", "delete_data": true, "dry_run": true}`},
 	{"list_network", "GET /api/network/", `{}`},
 	{"join_network", "POST /api/network/members", `{"node": "eu-1"}`},
 	{"set_member", "PATCH /api/network/members/:node", `{"node": "eu-1", "intermittent": true}`},

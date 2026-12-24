@@ -154,7 +154,7 @@ its `String` leaves out.
 
 The interface has only the methods that are used so far; each step adds its
 own. Step 2 has `Versions`, `Container`, `Files`, `DiskMB`, `Prepare`, `Init`
-and `Health`.
+and `Health`; step 4 adds `Console`, the engine's own client.
 
 ## PostgreSQL on a node
 
@@ -285,6 +285,10 @@ since it sets a secret there. Restoring into a new database needs `manage` on
 both: it is a copy of the data. An API key asks for approval for `console`
 and `destroy`, as for a deploy with host access. Every change is an audit
 event, with names and never values.
+
+The console is `psql` in the container, over a WebSocket, and needs only
+`databases.console`. MCP has no tool for it, as it has none for shells. A
+grant on an app or environment never gives a `databases.` permission.
 
 ## Snapshots
 

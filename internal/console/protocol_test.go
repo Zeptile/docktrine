@@ -83,6 +83,7 @@ func TestMarkerScanner(t *testing.T) {
 		{"split in the body", []string{"\x1b]6973;4", "2;ba", "sh\a", "$ "}, "$ ", 42, "bash"},
 		{"one byte at a time", splitBytes(marker + "$ "), "$ ", 42, "bash"},
 		{"sh", []string{"\x1b]6973;7;sh\a# "}, "# ", 7, "sh"},
+		{"a program", []string{"\x1b]6973;7;psql\apsql (18.7)"}, "psql (18.7)", 7, "psql"},
 		{"no marker", []string{"OCI runtime exec failed: sh not found\r\n"}, "OCI runtime exec failed: sh not found\r\n", 0, ""},
 		{"another escape first", []string{"\x1b[?2004h$ "}, "\x1b[?2004h$ ", 0, ""},
 		{"a bad pid passes through", []string{"\x1b]6973;x;bash\a$ "}, "\x1b]6973;x;bash\a$ ", 0, ""},
