@@ -158,3 +158,56 @@ func TestDestroyDatabaseTool(t *testing.T) {
 		t.Errorf("a dry run: %s", text)
 	}
 }
+
+// Linking also takes the app's permissions, unless the app asked.
+func TestLinkDatabaseTakesBothSides(t *testing.T) {
+	s := newServer(t)
+	d, err := s.db.GetManagedDatabase("shop-db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	const links = "/api/databases/shop-db/links"
+	body := `{"app": "shop", "environment": "production"}`
+	for who, wants := range map[string]string{"database": "apps.deploy", "env": "databases.manage", "viewer": "databases.manage"} {
+		if code, text := s.do(who, "POST", links, body); code != 403 || !strings.Contains(text, wants) {
+			t.Errorf("linking as %s: %d %s", who, code, text)
+		}
+	}
+	if code, text := s.do("database", "POST", links+"/shop/production/rotate", ""); code != 403 || !strings.Contains(text, "apps.deploy") {
+		t.Errorf("rotating: %d %s", code, text)
+	}
+	if code, text := s.do("admin", "DELETE", links+"/shop/production", ""); code != 404 {
+		t.Errorf("unlinking what isn't: %d %s", code, text)
+	}
+	for body, says := range map[string]string{
+		`{"app": "shop", "environment": "production", "dbname": "pg_x"}`: "taken by PostgreSQL",
+		`{"app": "shop", "environment": "production", "secret": "A-B"}`:  "name of a secret",
+		`{"app": "shop"}`: "app/environment",
+	} {
+		if code, text := s.do("admin", "POST", links, body); code != 400 || !strings.Contains(text, says) {
+			t.Errorf("%s: %d %s", body, code, text)
+		}
+	}
+
+	// A deploy asked: whoever manages the database decides, to refuse too
+	if _, err := s.db.RequestManagedLink(&database.ManagedLink{DatabaseID: d.ID, App: "shop", Environment: "production", SecretKey: "DATABASE_URL", By: "dev"}); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := s.do("viewer", "GET", links, ""); code != 200 || !strings.Contains(text, `"pending"`) {
+		t.Errorf("the list: %d %s", code, text)
+	}
+	// Past the permissions: linking isn't set up in this test
+	if code, text := s.do("database", "POST", links, body); code != 500 || !strings.Contains(text, "can't be linked here") {
+		t.Errorf("approving: %d %s", code, text)
+	}
+	if code, text := s.do("database", "DELETE", links+"/shop/production", ""); code != 202 {
+		t.Errorf("refusing: %d %s", code, text)
+	}
+	if l, err := s.db.GetManagedLink(d.ID, "shop", "production"); err != nil || !l.Revoked || l.State != database.LinkUnlinked {
+		t.Errorf("refused: %+v, %v", l, err)
+	}
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 1})
+	if err != nil || events[0].Action != "database.unlink" || events[0].Detail["app"] != "shop/production" {
+		t.Errorf("audit: %+v, %v", events, err)
+	}
+}

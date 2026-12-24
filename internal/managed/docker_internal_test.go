@@ -63,6 +63,8 @@ func RunDockerTests(t *testing.T, driver Driver) {
 	t.Run("killed while initdb runs", func(t *testing.T) { open(t, "test-helper").helperLeftBehind() })
 	t.Run("a config that can't start", func(t *testing.T) { open(t, "test-broken").brokenStart() })
 	t.Run("someone else's volume", func(t *testing.T) { open(t, "test-theirs").theirVolume() })
+	t.Run("linking", func(t *testing.T) { open(t, "test-link").linking() })
+	t.Run("linking killed", func(t *testing.T) { open(t, "test-killed-link").linkKilled() })
 	t.Run("destroy killed", func(t *testing.T) { open(t, "test-destroy").destroyKilled() })
 }
 
@@ -322,7 +324,9 @@ func (d *dockerTest) createFails(phase string) {
 
 // restart is a new Docktrine on the same data.
 func (d *dockerTest) restart() {
+	net := d.m.net
 	d.m = New(d.db, d.m.driver)
+	d.m.Connect(net)
 	d.m.Resume()
 	d.m.Resume()
 	d.m.wg.Wait()

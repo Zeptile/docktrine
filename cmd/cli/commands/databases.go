@@ -29,6 +29,9 @@ type databaseDetails struct {
 	database.ManagedDatabase
 	Status     []managed.Status            `json:"status"`
 	Operations []database.ManagedOperation `json:"operations"`
+	Hostname   string                      `json:"hostname"`
+	Address    string                      `json:"address"`
+	Links      []database.ManagedLink      `json:"links"`
 }
 
 // How often to look how an operation is going
@@ -49,6 +52,7 @@ func databaseCommand() *cobra.Command {
 		Long: `PostgreSQL databases that Docktrine runs on your nodes, next to your apps.
 
   docktrine db create shop-db --memory 2GB
+  docktrine db link shop-db shop/prod
   docktrine db status shop-db
   docktrine db console shop-db`,
 	}
@@ -168,6 +172,7 @@ on a database destroyed before.`,
 		c.Flags().Bool("detach", false, "Don't wait until it's done")
 	}
 	db.AddCommand(create, list, status, logs, consoleCmd, start, stop, destroy)
+	db.AddCommand(databaseLinkCommands()...)
 	return db
 }
 
@@ -285,6 +290,9 @@ func printDestroyPlan(w io.Writer, name string, p *managed.DestroyPlan) {
 			fmt.Fprintf(w, "  %s\n", x)
 		}
 	}
+	if len(p.Apps) > 0 {
+		fmt.Fprintf(w, "Linked apps that lose it: %s\n", strings.Join(p.Apps, ", "))
+	}
 }
 
 // changeDatabase asks for a change and waits until it's done, unless told
@@ -294,8 +302,13 @@ func changeDatabase(cmd *cobra.Command, method, path string, body any, done stri
 	if err := apiJSON(method, path, body, &res); err != nil {
 		return err
 	}
-	if res.Database == nil || res.Operation == nil {
+	if res.Database == nil {
 		return errors.New("the server didn't say what it is doing")
+	}
+	if res.Operation == nil {
+		// Nothing had to run
+		fmt.Println(done)
+		return nil
 	}
 	name := res.Database.Name
 	if detach, _ := cmd.Flags().GetBool("detach"); detach {
@@ -429,6 +442,15 @@ func printDatabase(w io.Writer, d *databaseDetails) error {
 			how += ": " + s.Error
 		}
 		fmt.Fprintf(w, "Instance %d (%s) on %s: %s\n", s.Number, role, s.Node, how)
+	}
+	if d.Hostname != "" {
+		fmt.Fprintf(w, "Linked apps reach it at %s:5432 (%s)\n", d.Hostname, d.Address)
+	}
+	if len(d.Links) > 0 {
+		fmt.Fprintln(w)
+		if err := printDatabaseLinks(w, d.Links); err != nil {
+			return err
+		}
 	}
 	if len(d.Operations) == 0 {
 		return nil

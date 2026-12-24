@@ -113,23 +113,28 @@ func (db *DB) SetPrivateService(envID int64, services []manifest.PrivateService)
 	return db.GetPrivateService(envID)
 }
 
-func addPrivateAddress(tx *sql.Tx, envID int64) error {
+// nextPrivateAddress picks an address for a service or a database.
+func nextPrivateAddress(tx *sql.Tx) (addr netip.Addr, err error) {
 	var cidr string
 	if err := tx.QueryRow(`SELECT cidr FROM network WHERE id = 1`).Scan(&cidr); errors.Is(err, sql.ErrNoRows) {
-		return ErrNoNetwork
+		return addr, ErrNoNetwork
 	} else if err != nil {
-		return err
+		return addr, err
 	}
 	prefix, err := wgnet.ParseCIDR(cidr)
 	if err != nil {
-		return err
+		return addr, err
 	}
 	given, held, err := networkAddresses(tx)
 	if err != nil {
-		return err
+		return addr, err
 	}
-	var addr netip.Addr
-	if addr, err = wgnet.TopAddress(prefix, given, held); err != nil {
+	return wgnet.TopAddress(prefix, given, held)
+}
+
+func addPrivateAddress(tx *sql.Tx, envID int64) error {
+	addr, err := nextPrivateAddress(tx)
+	if err != nil {
 		return err
 	}
 	now := time.Now().UTC()
@@ -149,9 +154,11 @@ func setPrivatePorts(tx *sql.Tx, envID int64, services []manifest.PrivateService
 	for _, s := range services {
 		wanted[key{s.Port, s.Proto()}] = true
 	}
-	// Taken: other services', and any public tcp or udp route in the range
+	// Taken: other services', databases', and any public tcp or udp route in
+	// the range
 	taken := map[int]bool{}
 	rows, err := tx.Query(`SELECT environment_id, port, protocol, gateway_port FROM private_service_ports
+		UNION ALL SELECT 0, 0, '', gateway_port FROM managed_database_endpoints
 		UNION ALL SELECT 0, 0, '', listen_port FROM lb_routes WHERE listen_port BETWEEN ? AND ?`,
 		wgnet.FirstServicePort, wgnet.LastServicePort)
 	if err != nil {

@@ -28,7 +28,7 @@
 
   $: setKeys = new Set(secrets.map((s) => s.key));
   $: missing = required.filter((k) => !setKeys.has(k));
-  $: unused = secrets.filter((s) => required.length > 0 && !required.includes(s.key));
+  $: unused = secrets.filter((s) => !s.database && required.length > 0 && !required.includes(s.key));
 
   onMount(load);
 
@@ -169,13 +169,16 @@
           <li class="border-b px-1 py-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
             <div class="min-w-0">
               <span class="font-mono text-sm break-all">{s.key}</span>
+              {#if s.database}
+                <span class="text-xs text-muted-foreground ml-2">from the linked database {s.database}</span>
+              {/if}
               {#if unused.includes(s)}
                 <span class="text-xs text-muted-foreground ml-2">not used by docktrine.yaml</span>
               {/if}
             </div>
             <div class="flex items-center gap-3">
               <span class="text-xs text-muted-foreground">updated {timeAgo(s.updated_at)}</span>
-              {#if canWrite}
+              {#if canWrite && !s.database}
                 <Button size="sm" variant="ghost" onclick={() => remove(s.key)} title="Delete {s.key}" aria-label="Delete {s.key}">
                   <Trash2 />
                 </Button>

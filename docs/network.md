@@ -189,6 +189,8 @@ environments:
   <img src="assets/screenshots/network-links-all-light.png" alt="Every app and link at once: each app is a gear with an icon for what it runs, lines with arrows show who opens what, and links that are pending or revoked are dashed">
 </picture>
 
+- **A managed database** has a name here too, `shop-db.internal`, open only
+  to the environments [linked to it](manifest.md#managed-databases).
 - **Links** are allowed (both sides agree), pending (`uses` without the
   provider's `allow`: the deploy log warns, connections are refused) or
   revoked. An environment's page shows its private services, what it uses and

@@ -27,6 +27,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/managed"
 	"github.com/Zeptile/docktrine/internal/managed/postgres"
+	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/npmmove"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
@@ -302,6 +303,12 @@ func main() {
 
 	// Managed databases: goes on with what a restart cut short
 	databases := managed.New(db, postgres.New())
+	databases.Connect(managed.Outside{Firewall: wgHub, LoadBalancer: lbGateway, Encrypt: box.Encrypt,
+		// The spec that runs already, which whoever deployed it was allowed to
+		Deploy: func(spec *manifest.Spec, by string) (*database.Deployment, error) {
+			return deployer.Start(spec, by, true)
+		}})
+	deployer.SetDatabases(databases)
 	go databases.Run(context.Background())
 
 	// Bodies stream in, so registry uploads of any size go straight to

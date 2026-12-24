@@ -32,6 +32,28 @@ type Driver interface {
 	Health(ctx context.Context, n Node, in Instance) (*Health, error)
 	// Console is the engine's own client, as the superuser. Pure
 	Console(db Spec) console.Command
+
+	// Port is what clients connect to
+	Port() int
+	// CheckDatabase says why an app's database can't have a name. Pure
+	CheckDatabase(name string) error
+	// EnsureDatabase makes a database for an app, with an owner of the same
+	// name and two roles that act as it, which can't sign in yet. It
+	// refuses one of the name that it didn't make
+	EnsureDatabase(ctx context.Context, n Node, in Instance, name string) error
+	// LoginRole is one of the two roles, slot a or b. Pure
+	LoginRole(database, slot string) string
+	// EnableRole lets a role sign in with a new password
+	EnableRole(ctx context.Context, n Node, in Instance, role, password string) error
+	// DisableRoles takes the passwords of roles, those that exist, and cuts
+	// their connections: how many
+	DisableRoles(ctx context.Context, n Node, in Instance, roles ...string) (int, error)
+	// Connections counts a role's
+	Connections(ctx context.Context, n Node, in Instance, role string) (int, error)
+	// DropDatabase DELETES an app's database, and its roles
+	DropDatabase(ctx context.Context, n Node, in Instance, name string) error
+	// URL is the connection string. Pure
+	URL(host string, port int, database, role, password string) string
 }
 
 // Node is what a driver may do on a node: Docker, wrapped.
@@ -40,6 +62,8 @@ type Node interface {
 	WriteFiles(ctx context.Context, volume string, files []File) error
 	// Exec runs a command in a container, as user, and returns its output
 	Exec(ctx context.Context, container, user string, cmd ...string) (string, error)
+	// Input is Exec with something on standard input, where secrets go
+	Input(ctx context.Context, container, user, input string, cmd ...string) (string, error)
 	// Helper runs a one-off container, and returns its output
 	Helper(ctx context.Context, h Helper) (string, error)
 }

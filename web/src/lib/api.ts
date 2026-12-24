@@ -314,7 +314,7 @@ export interface LBRoute {
     [k: string]: unknown;
   };
   priority: number;
-  source: "generated" | "custom" | "system" | "imported";
+  source: "generated" | "custom" | "system" | "imported" | "database";
   enabled: boolean;
   created_at: string;
   updated_at: string;
@@ -1516,6 +1516,8 @@ export interface Preset {
 
 export interface SecretInfo {
   key: string;
+  // The managed database whose connection string it is: Docktrine keeps it
+  database?: string;
   updated_at: string;
 }
 

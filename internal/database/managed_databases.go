@@ -45,6 +45,8 @@ CREATE TABLE IF NOT EXISTS managed_database_instances (
 	volume TEXT NOT NULL,
 	-- Its network's bridge on the node
 	bridge TEXT NOT NULL DEFAULT '',
+	-- Where it's published at the node's private address; 0 for nowhere
+	node_port INTEGER NOT NULL DEFAULT 0,
 	UNIQUE (database_id, number)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS managed_database_one_primary
@@ -87,6 +89,9 @@ const (
 	OperationStart   = "start"
 	OperationStop    = "stop"
 	OperationDestroy = "destroy"
+	OperationLink    = "link"
+	OperationUnlink  = "unlink"
+	OperationRotate  = "rotate"
 )
 
 // Statuses of an operation. Undoing is a failed create that still has to
@@ -133,6 +138,8 @@ type ManagedInstance struct {
 	Role   string `json:"role"`
 	Volume string `json:"volume"`
 	Bridge string `json:"-"`
+	// Where it's published at the node's private address; 0 for nowhere
+	NodePort int `json:"-"`
 }
 
 // Primary is the instance that takes writes.
@@ -163,8 +170,11 @@ type ManagedOperation struct {
 // OperationParams are what an operation was asked to do. Never a password:
 // the API returns them.
 type OperationParams struct {
-	// Destroying deletes the data too
+	// Destroying or unlinking deletes the data too
 	DeleteData bool `json:"delete_data,omitempty"`
+	// Whose link it is about
+	App         string `json:"app,omitempty"`
+	Environment string `json:"environment,omitempty"`
 	// The state before it, for when it fails and the node can't be asked
 	Before string `json:"before,omitempty"`
 }
@@ -218,6 +228,11 @@ func (db *DB) CreateManagedDatabase(d *ManagedDatabase, server, volume, by strin
 // of the states from, and moves it to state. ErrDatabaseBusy when another
 // one isn't finished.
 func (db *DB) BeginManagedOperation(id int64, kind, state string, from []string, params OperationParams, by string) (*ManagedOperation, error) {
+	return db.beginOperation(id, kind, state, from, params, by, nil)
+}
+
+// beginOperation also makes a change of its own, in the same transaction.
+func (db *DB) beginOperation(id int64, kind, state string, from []string, params OperationParams, by string, also func(*sql.Tx) error) (*ManagedOperation, error) {
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
@@ -238,6 +253,11 @@ func (db *DB) BeginManagedOperation(id int64, kind, state string, from []string,
 	}
 	if !allowed {
 		return nil, fmt.Errorf("%w: it is %s", ErrDatabaseState, params.Before)
+	}
+	if also != nil {
+		if err := also(tx); err != nil {
+			return nil, err
+		}
 	}
 	now := time.Now().UTC()
 	if _, err := tx.Exec(`UPDATE managed_databases SET state = ?, message = '', updated_at = ? WHERE id = ?`, state, now, id); err != nil {
@@ -296,6 +316,10 @@ func (db *DB) FinishManagedOperation(op *ManagedOperation, status, message, stat
 	if _, err := tx.Exec(`UPDATE managed_database_operations SET status = ?, message = ?, finished_at = ? WHERE id = ?`,
 		status, message, now, op.ID); err != nil {
 		return err
+	}
+	if op.Kind == OperationLink || op.Kind == OperationUnlink || op.Kind == OperationRotate {
+		// About one app: nothing is wrong with the database
+		message = ""
 	}
 	if _, err := tx.Exec(`UPDATE managed_databases SET state = ?, message = ?, updated_at = ? WHERE id = ?`,
 		state, message, now, op.DatabaseID); err != nil {
@@ -361,7 +385,7 @@ func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabas
 	}
 	rows.Close()
 
-	instances, err := db.Query(`SELECT id, database_id, number, server, role, volume, bridge
+	instances, err := db.Query(`SELECT id, database_id, number, server, role, volume, bridge, node_port
 		FROM managed_database_instances ORDER BY database_id, number`)
 	if err != nil {
 		return nil, err
@@ -370,7 +394,7 @@ func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabas
 	for instances.Next() {
 		var in ManagedInstance
 		var id int64
-		if err := instances.Scan(&in.ID, &id, &in.Number, &in.Server, &in.Role, &in.Volume, &in.Bridge); err != nil {
+		if err := instances.Scan(&in.ID, &id, &in.Number, &in.Server, &in.Role, &in.Volume, &in.Bridge, &in.NodePort); err != nil {
 			return nil, err
 		}
 		if i, ok := index[id]; ok {

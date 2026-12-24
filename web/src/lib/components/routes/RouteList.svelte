@@ -150,6 +150,7 @@
     <select class={selectClass} aria-label="Filter by source" value={source} onchange={(e) => (location.hash = hrefWith({ source: e.currentTarget.value }))}>
       <option value="">Any source</option>
       <option value="generated">Apps</option>
+      <option value="database">Databases</option>
       <option value="custom">Custom</option>
       <option value="imported">Imported</option>
       <option value="system">Docktrine</option>

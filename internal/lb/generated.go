@@ -81,6 +81,24 @@ func GeneratedServiceRoute(app, env string, environmentID int64, kind string, po
 	}
 }
 
+// DatabaseRoute is the route of a managed database's name (shop-db.internal)
+// to its primary. It has one backend, which only Docktrine changes: a
+// health check must never move writes to another instance.
+func DatabaseRoute(name string, databaseID int64, service string, gatewayPort int, backend string) Route {
+	id := databaseID
+	return Route{
+		Name:              name,
+		Kind:              KindTCP,
+		ListenPort:        gatewayPort,
+		Backends:          []Backend{{Address: backend}},
+		TLS:               TLSNone,
+		Options:           Options{Service: service},
+		Source:            SourceDatabase,
+		ManagedDatabaseID: &id,
+		Enabled:           true,
+	}
+}
+
 // SystemRoutes are Docktrine's own routes: its UI and API at the host of
 // DOCKTRINE_URL, and the registry when it has a host of its own. backend
 // is where the load balancer reaches Docktrine on the gateway.

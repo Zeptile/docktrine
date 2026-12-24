@@ -35,7 +35,7 @@ only sees the tools its key has permission for:
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
 | `apps.destroy` | `destroy_environment` |
 | `databases.view` | `get_database` (how it is, and its last operations with their logs), `get_database_logs` |
-| `databases.manage` | `create_database` (`dry_run` only checks the node), `start_database`, `stop_database` |
+| `databases.manage` | `create_database` (`dry_run` only checks the node), `start_database`, `stop_database`, `link_database` (a database, a user and a secret for an app; `apps.deploy` and `secrets.write` on it too, unless its deploy asked), `rotate_database_password` (deploys the app again), `unlink_database` (keeps the data unless `delete_data`, which needs `databases.destroy`; `confirm` is `app/env`) |
 | `databases.destroy` | `destroy_database`: keeps the data unless `delete_data`; `dry_run` says what goes and what stays, and `confirm` is the database's name |
 | `servers.manage` | `install_ingress`, `prune_node`, `label_node`, `isolation_report` (who talks to whom on a node outside declared links, and the `private:` and `uses:` lines that would declare them), `set_isolation` ([isolation](network.md#isolation) on or off) |
 | `routes.view` | `lb_status`, `lb_history`, `list_certificates`, `list_patch_candidates` ([patch candidates](firewall.md#patch-candidates): CVEs a virtual patch could be written for, with their advisories, versions, scores, templates and rules), `list_local_patches` ([local patches](firewall.md#local-patches) and the next free ID), `list_bans` (the visitors [banned](firewall.md#bans) now, by address or the request ID they were shown); and `list_routes`, `routes_state` and the like show every route, not only those of the key's apps |

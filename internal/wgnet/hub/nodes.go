@@ -261,7 +261,7 @@ func (m *Manager) routePorts(address string) ([]wgnet.Port, *wgnet.NodeServices,
 	// Node ports of the services' replicas on this node
 	local := map[serviceKey][]int{}
 	for _, r := range routes {
-		if r.Source != lb.SourceGenerated || (r.Kind != lb.KindTCP && r.Kind != lb.KindUDP) {
+		if (r.Source != lb.SourceGenerated && r.Source != lb.SourceDatabase) || (r.Kind != lb.KindTCP && r.Kind != lb.KindUDP) {
 			continue
 		}
 		if r.Options.Service != "" && services == nil {

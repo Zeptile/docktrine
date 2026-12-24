@@ -48,6 +48,9 @@ func SnapshotsDir() string {
 type Manager struct {
 	db     *database.DB
 	driver Driver
+	// What opens the way to databases, and starts apps with a new password
+	// (Connect); without it no app can be linked
+	net Outside
 
 	mu sync.Mutex
 	// Operations this process works on
@@ -90,6 +93,7 @@ func (m *Manager) Resume() {
 	for i := range ops {
 		m.start(&ops[i])
 	}
+	m.cleanLinks()
 }
 
 func (m *Manager) start(op *database.ManagedOperation) {
@@ -264,12 +268,23 @@ type DestroyPlan struct {
 	Node    string   `json:"node"`
 	Removes []string `json:"removes"`
 	Keeps   []string `json:"keeps"`
+	// Linked environments, which lose it
+	Apps []string `json:"apps"`
 }
 
 // PlanDestroy says what Destroy would remove and keep. It asks nothing of
 // the node.
-func (m *Manager) PlanDestroy(d *database.ManagedDatabase, deleteData bool) DestroyPlan {
-	p := DestroyPlan{Removes: []string{}, Keeps: []string{}}
+func (m *Manager) PlanDestroy(d *database.ManagedDatabase, deleteData bool) (DestroyPlan, error) {
+	p := DestroyPlan{Removes: []string{}, Keeps: []string{}, Apps: []string{}}
+	links, err := m.db.ListManagedLinks(d.ID)
+	if err != nil {
+		return p, err
+	}
+	for i := range links {
+		if links[i].State == database.LinkLinked {
+			p.Apps = append(p.Apps, links[i].Consumer())
+		}
+	}
 	for i := range d.Instances {
 		t := targetOf(d, &d.Instances[i])
 		p.Node = t.inst.Server
@@ -286,7 +301,7 @@ func (m *Manager) PlanDestroy(d *database.ManagedDatabase, deleteData bool) Dest
 			p.Keeps = append(p.Keeps, volumes...)
 		}
 	}
-	return p
+	return p, nil
 }
 
 // Status is how an instance is right now.

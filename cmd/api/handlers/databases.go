@@ -58,6 +58,12 @@ type DatabaseDetails struct {
 	*database.ManagedDatabase
 	Status     []managed.Status            `json:"status"`
 	Operations []database.ManagedOperation `json:"operations"`
+	// Its name on the private network; empty until apps can be linked
+	Hostname string `json:"hostname,omitempty"`
+	Address  string `json:"address,omitempty"`
+	// The apps linked to it, those that wait for approval, and those whose
+	// data is still there
+	Links []database.ManagedLink `json:"links"`
 }
 
 // DatabaseOptions are what a new database can have.
@@ -119,7 +125,20 @@ func (h *Handler) GetDatabase(c *fiber.Ctx) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
-	return c.JSON(DatabaseDetails{ManagedDatabase: d, Status: h.databases.Status(ctx, d), Operations: ops})
+	links, err := h.db.ListManagedLinks(d.ID)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	details := DatabaseDetails{ManagedDatabase: d, Operations: ops, Links: links}
+	endpoint, err := h.db.GetManagedEndpoint(d.ID, database.EndpointPrimary)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if endpoint != nil {
+		details.Hostname, details.Address = managed.Hostname(d.Name), endpoint.Address
+	}
+	details.Status = h.databases.Status(ctx, d)
+	return c.JSON(details)
 }
 
 // databaseRequest reads what a new database should be. ok is false when it
@@ -198,7 +217,15 @@ func (h *Handler) CreateDatabase(c *fiber.Ctx) error {
 }
 
 func databaseChanged(c *fiber.Ctx, d *database.ManagedDatabase, op *database.ManagedOperation, err error) error {
+	var refused *database.LinkError
+	var invalid *managed.InvalidError
 	switch {
+	case errors.As(err, &invalid):
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	case errors.Is(err, managed.ErrNotLinked):
+		return c.Status(404).JSON(fiber.Map{"error": err.Error()})
+	case errors.As(err, &refused), errors.Is(err, managed.ErrLink):
+		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
 	case errors.Is(err, database.ErrDatabaseExists), errors.Is(err, database.ErrDatabaseBusy), errors.Is(err, database.ErrDatabaseState):
 		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
 	case err != nil:
@@ -254,7 +281,11 @@ func (h *Handler) DestroyDatabase(c *fiber.Ctx) error {
 	middleware.AuditDetail(c, "delete_data", deleteData)
 	if c.QueryBool("dry_run", false) {
 		middleware.AuditDetail(c, "dry_run", true)
-		return c.JSON(h.databases.PlanDestroy(d, deleteData))
+		plan, err := h.databases.PlanDestroy(d, deleteData)
+		if err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
+		return c.JSON(plan)
 	}
 	if p := middleware.GetPrincipal(c); p == nil || p.Unconfirmed {
 		reason := "this stops the database " + d.Name + " and removes its container; its data is kept"

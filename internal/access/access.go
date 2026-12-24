@@ -102,7 +102,7 @@ var Catalog = []Info{
 	{BackupsManage, "Apps", "Manage backups", "Take, restore and delete volume backups", false, "env"},
 
 	{DatabasesView, "Databases", "View databases", "See managed databases, how they are and what was done to them", false, "database"},
-	{DatabasesManage, "Databases", "Manage databases", "Create, start and stop managed databases", false, "database"},
+	{DatabasesManage, "Databases", "Manage databases", "Create, start and stop managed databases, and link apps to them", false, "database"},
 	{DatabasesConsole, "Databases", "Database console", "Open psql in a managed database as its superuser, with every app's data. With the container shell permission, a shell in its container too", false, "database"},
 	{DatabasesDestroy, "Databases", "Destroy databases", "Remove a managed database, and delete its data", false, "database"},
 
