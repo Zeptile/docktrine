@@ -8,6 +8,9 @@
   import { toast } from "$lib/toast";
   import { ArrowUpCircle, RefreshCw } from "lucide-svelte";
 
+  // Opens the change log, which has the available release's notes too
+  let { onnotes }: { onnotes: () => void } = $props();
+
   let info = $state<SelfUpdate | null>(null);
   let error = $state<string | null>(null);
   // Since asking: waiting for the new release to answer
@@ -113,7 +116,8 @@
         {#if updating}
           <span class="text-muted-foreground"> · updating{info.due ? ` to ${info.due}` : ""}…</span>
         {:else if info.due}
-          <span class="text-muted-foreground"> · </span><span class="font-mono">{info.due}</span> is available
+          <span class="text-muted-foreground"> ·{" "}</span><span class="font-mono">{info.due}</span> is available
+          <span class="text-muted-foreground"> ·{" "}</span><button class="text-link hover:underline" onclick={onnotes}>What's new</button>
         {:else if !info.check_error}
           <span class="text-muted-foreground"> · up to date</span>
         {/if}

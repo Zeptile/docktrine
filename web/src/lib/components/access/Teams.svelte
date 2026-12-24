@@ -9,6 +9,7 @@
   import LoadError from "./LoadError.svelte";
   import Loading from "../ui/Loading.svelte";
   import Drawer from "../ui/Drawer.svelte";
+  import ViewAsButton from "../ViewAsButton.svelte";
   import Avatar from "./Avatar.svelte";
   import GrantChip from "./GrantChip.svelte";
   import GrantForm from "./GrantForm.svelte";
@@ -191,6 +192,7 @@
       {#if panelError}<Alert>{panelError}</Alert>{/if}
 
       <Section title="Access" level={3}>
+        {#snippet actions()}<ViewAsButton kind="team" id={team.id} name="a member of {team.name}" />{/snippet}
         {#snippet lead()}Every member has these.{/snippet}
         {#if team.grants.length}
           <div class="flex flex-wrap gap-1.5 mb-3">

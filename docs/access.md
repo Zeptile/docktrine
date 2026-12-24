@@ -198,6 +198,31 @@ Docktrine always keeps at least one active admin and refuses changes that
 would leave none. If everyone is locked out, `docktrine-api invite
 <username>` on the server makes that person an admin and prints an invite.
 
+## Viewing as someone else
+
+An admin can see Docktrine as someone else does, to check what a grant
+really shows or to help them find something. Choose **View as**:
+
+- on a person's panel in **Access → People**,
+- on a team in **Access → Teams**: a member who has only the team's grants,
+- over a role in **Access → Roles**: someone who has only that role, granted
+  everywhere,
+- next to an API key on your **Account** page.
+
+Every page then shows exactly what they get, with a bar at the top that says
+who you're viewing as. **Stop viewing** brings you back. It's for that browser
+tab only.
+
+- **It's read-only.** Changes and shells are refused, whatever they may do
+  themselves, so nothing can be done in their name.
+- **Only admins can**: whoever has every permission everywhere, signed in to
+  the web UI. An API key can't.
+- **It's in the [audit log](#audit-log)** under the admin's name, once an hour
+  for each one they view as.
+- Requests [waiting for a key owner's approval](#approving-what-a-key-does)
+  stay hidden, since they can hold secret values.
+- Suspended people and expired keys see nothing, so there's nothing to view.
+
 ## Second factor
 
 With a second factor, a stolen password isn't enough to sign in. There are
@@ -401,7 +426,9 @@ It records:
   [confirmations](#confirming-that-its-you), asked for and failed, [approvals](#approving-what-a-key-does), refused
   keys (unknown, expired or from another address), suspended accounts trying,
 - **Refusals**, with the missing permission,
-- **Shells**: who opened one, where and for how long.
+- **Shells**: who opened one, where and for how long,
+- **[Viewing as someone else](#viewing-as-someone-else)**: which admin, and as
+  whom.
 
 Each entry has who, how (session, key or MCP), their IP and browser, the
 action, the target and the outcome. Request bodies and secret values are

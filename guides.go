@@ -19,3 +19,9 @@ import "embed"
 //go:embed docs/roadmap.md docs/server.md docs/roadmap/*.md
 //go:embed docs/assets/*.svg docs/assets/screenshots/*.png docs/assets/designs/*/*.webp
 var Guides embed.FS
+
+// Changelog is the release notes up to the running version, which
+// internal/changelog reads.
+//
+//go:embed CHANGELOG.md
+var Changelog string

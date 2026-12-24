@@ -1,5 +1,5 @@
 <script lang="ts">
-  // The local patches on the Firewall page: virtual patches added to this
+  // The Firewall page's Local patches tab: virtual patches added to this
   // install only, with the CLI or an assistant. Each opens in a drawer with
   // its rules, sources and test, where routes.manage may switch it or
   // remove it.
@@ -10,8 +10,10 @@
   import { toast } from "$lib/toast";
   import Button from "../ui/Button.svelte";
   import Drawer from "../ui/Drawer.svelte";
+  import Pager from "../ui/Pager.svelte";
+  import SearchBox from "../ui/SearchBox.svelte";
   import { ChevronRight, ExternalLink, Power, ShieldAlert, ShieldCheck, ShieldOff, Trash2 } from "lucide-svelte";
-  import { localPatchEvents, localPatchState, writeQuery } from "./util";
+  import { localPatchEvents, localPatchState, matches, writeQuery } from "./util";
   import Empty from "../ui/Empty.svelte";
   import Section from "../ui/Section.svelte";
 
@@ -22,6 +24,16 @@
   let error = $state<string | null>(null);
   let openId = $state<string | null>(null);
   let busy = $state(false);
+
+  // Search, a state, and a page at a time
+  const PAGE = 25;
+  let q = $state("");
+  let stateF = $state("");
+  let page = $state(1);
+  let found = $derived((list ?? []).filter((p) => (!stateF || (stateF === "caught" ? caught(p) > 0 : localPatchState(p) === stateF)) && matches(q, p.id, p.file.title, p.file.software, ...p.file.cves)));
+  let current = $derived(Math.min(page, Math.max(1, Math.ceil(found.length / PAGE))));
+  let shown = $derived(found.slice((current - 1) * PAGE, current * PAGE));
+  $effect(() => { void [q, stateF]; page = 1; });
 
   let selected = $derived(list?.find((p) => p.id === openId));
   let logging = $derived((list ?? []).filter((p) => localPatchState(p) === "logging"));
@@ -123,19 +135,32 @@
             for now{#if timeUntil(nextUntil) !== "expired"}; {logging.length === 1 ? "it starts" : "the first starts"} following the routes' modes on {when(nextUntil)}{/if}.
           </p>
         {/if}
+        {#if list.length > 5}
+          <div class="px-4 sm:px-6 py-2.5 border-b flex flex-wrap items-center gap-2">
+            <SearchBox bind:value={q} label="Search local patches" placeholder="Search {list.length} patches: name, CVE, software" />
+            <select class="input h-9 w-auto py-0 pr-8 text-sm" aria-label="Filter by state" bind:value={stateF}>
+              <option value="">Any state</option>
+              <option value="caught">Caught something</option>
+              <option value="active">Active</option>
+              <option value="logging">Logging</option>
+              <option value="off">Off</option>
+            </select>
+          </div>
+        {/if}
+        {#if !found.length}<p class="px-4 sm:px-6 py-4 text-sm text-muted-foreground">No patch matches.</p>{/if}
         <ul>
-          {#each list as p (p.id)}
+          {#each shown as p (p.id)}
             {@const hits = caught(p)}
             {@const off = !p.enabled}
             <li class="border-b last:border-0">
               <button
-                class="group w-full text-left px-4 sm:px-6 py-3 flex items-center gap-x-4 hover:bg-muted/40 focus-visible:bg-muted/40"
+                class="group w-full text-left px-4 sm:px-6 py-2.5 flex items-center gap-x-4 hover:bg-muted/40 focus-visible:bg-muted/40"
                 onclick={() => (openId = p.id)} data-testid="local-patch" data-patch={p.id} data-state={localPatchState(p)}
               >
-                <span class="font-mono text-[13px] whitespace-nowrap self-start mt-px {off ? 'text-muted-foreground' : ''}">{p.id}</span>
-                <span class="min-w-0 grow">
-                  <span class="block text-sm {off ? 'text-muted-foreground' : ''}">{p.file.title}</span>
-                  <span class="block text-[12px] text-muted-foreground mt-0.5">
+                <span class="font-mono text-[13px] whitespace-nowrap self-start mt-px lg:self-center lg:mt-0 {off ? 'text-muted-foreground' : ''}">{p.id}</span>
+                <span class="min-w-0 grow lg:flex lg:items-baseline lg:gap-4">
+                  <span class="block text-sm lg:grow lg:min-w-0 lg:truncate {off ? 'text-muted-foreground' : ''}">{p.file.title}</span>
+                  <span class="block text-[12px] text-muted-foreground mt-0.5 lg:mt-0 lg:shrink-0 lg:max-w-[45%] lg:truncate" title={p.file.cves.join(", ")}>
                     <span class="font-mono">{p.file.cves.join(", ")}</span>
                     {#if hits}<span class="sm:hidden"> · {hits.toLocaleString()} caught</span>{/if}
                   </span>
@@ -149,6 +174,7 @@
           {/each}
         </ul>
       </div>
+      <Pager bind:page size={PAGE} total={found.length} label="Pages of local patches" />
     {/if}
   </Section>
 {/if}

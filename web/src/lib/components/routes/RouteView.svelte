@@ -18,7 +18,7 @@
   import { stoppedLastDay } from "../firewall/stopped";
   import { diagramWaf, effective, inspectable } from "../firewall/util";
   import RouteForm from "./RouteForm.svelte";
-  import { sourceLabel, targets, isL4, portState, portLabel, health, levelClass, count, ms, daysLeft, expiring, manyErrors, errorRate, inNetwork, tlsLabel } from "./util";
+  import { sourceLabel, targets, isL4, portState, portLabel, health, levelClass, count, ms, daysLeft, expiring, manyErrors, errorRate, inNetwork, tlsLabel, isPrivate } from "./util";
   import Cell from "../ui/Cell.svelte";
   import Empty from "../ui/Empty.svelte";
   import PageHeader from "../ui/PageHeader.svelte";
@@ -158,7 +158,7 @@
   <div class="col-span-2 lg:col-span-1 min-w-0">
     <p class="smallcaps">Listens on</p>
     {#each targets(route) as x}<p class="font-mono text-[13px] break-all">{x}</p>{/each}
-    {#if route.options.private}<p class="text-[12px] text-muted-foreground" data-testid="route-private">Private: only on the WireGuard network</p>{/if}
+    {#if isPrivate(route)}<p class="text-[12px] text-muted-foreground" data-testid="route-private">Private: only on the WireGuard network</p>{/if}
     {#if ps}<p class="text-[12px] {ps.state === 'open' ? 'text-muted-foreground' : ps.state === 'not loaded' || ps.state === 'unmanaged' ? 'text-warning' : 'text-destructive'}" title={[ps.held_by ? `held by ${ps.held_by}` : "", ps.message ?? ""].filter(Boolean).join(": ")}>{portLabel[ps.state] ?? ps.state}{ps.message ? `: ${ps.message}` : ""}</p>{/if}
   </div>
   <div>

@@ -27,6 +27,10 @@ that needs a look, worst first:
 When nothing is listed but an [alert](alerts.md) is open, the sentence says
 so instead of "Everything is running."
 
+**Change log**, at the top, says what changed in each release. When an update
+to Docktrine is available, admins also see that release's notes there, before
+installing it.
+
 Below that it shows:
 
 | Panel | What's in it |

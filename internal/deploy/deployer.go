@@ -96,7 +96,13 @@ type Deployer struct {
 	// What each environment is busy with besides deploying, such as a
 	// backup or a restore, by <app>-<env>
 	ops map[string]string
+	// The deployments running in the background
+	running sync.WaitGroup
 }
+
+// Wait returns once the deployments started so far have ended, for tests to
+// clean up after them.
+func (d *Deployer) Wait() { d.running.Wait() }
 
 func New(db *database.DB, box *secrets.Box, cfg Config) *Deployer {
 	d := &Deployer{db: db, box: box, cfg: cfg, updates: newUpdateState(), ops: map[string]string{}}
@@ -288,7 +294,7 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 		return nil, err
 	}
 
-	go d.run(env, dep, opts)
+	d.running.Go(func() { d.run(env, dep, opts) })
 	return dep, nil
 }
 
@@ -384,7 +390,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 		if err := d.db.SetDeploymentStatus(dep.ID, database.DeploymentSucceeded, message); err != nil {
 			logger.Error(err, "Failed to update deployment status")
 		}
-		go d.checkAfterDeploy(spec.App, spec.Environment)
+		d.running.Go(func() { d.checkAfterDeploy(spec.App, spec.Environment) })
 		return
 	}
 
@@ -465,7 +471,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	}
 	// What it now runs may be the newest, or not; the last check was about
 	// what it replaced
-	go d.checkAfterDeploy(spec.App, spec.Environment)
+	d.running.Go(func() { d.checkAfterDeploy(spec.App, spec.Environment) })
 }
 
 // setCurrent records a deploy that succeeded; one of docktrine.yaml also

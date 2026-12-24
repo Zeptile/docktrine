@@ -11,7 +11,9 @@ version (`docktrine --version`).
 
 1. Make sure `main` is green (the CI workflow runs `go vet`, `go test`, the web
    build and a Docker build on every pull request and push to `main`).
-2. Pick the version, then tag the commit on `main` and push the tag:
+2. Pick the version and add its [release notes](#release-notes) to
+   `CHANGELOG.md`, on `main`.
+3. Tag that commit and push the tag:
 
    ```bash
    git checkout main && git pull
@@ -19,8 +21,9 @@ version (`docktrine --version`).
    git push origin v0.2.0
    ```
 
-3. The **Release** workflow (`.github/workflows/release.yml`) runs on the tag.
-   Follow it in the Actions tab. It produces:
+4. The **Release** workflow (`.github/workflows/release.yml`) runs on the tag.
+   Follow it in the Actions tab. It stops before publishing anything if
+   `CHANGELOG.md` has no entry for the version. It produces:
    - The image `ghcr.io/zeptile/docktrine` for `linux/amd64` (arm64 is
      optional, see below), tagged `v0.2.0` (the exact tag, which the installer pins), `0.2.0`,
      `0.2` and `latest`.
@@ -33,14 +36,76 @@ version (`docktrine --version`).
    - The tools for databases' snapshots `ghcr.io/zeptile/docktrine-dbtools`
      (built from `dbtools/`, see [dbtools/README.md](../dbtools/README.md)),
      the same way.
-   - A GitHub Release with generated notes and these assets: CLI binaries for
+   - A GitHub Release with the release notes, GitHub's list of pull requests
+     and these assets: CLI binaries for
      macOS and Linux (`docktrine-<os>-<arch>`), `checksums.txt` (sha256), and
      `install.sh`, the gateway installer with the version filled in
      (`DOCKTRINE_VERSION="v0.2.0"` replaces the empty placeholder in
      `scripts/install-server.sh`). The job fails if the placeholder isn't
      found exactly once.
+   - A [Discord message](#discord) with the release notes, once the rest is
+     published.
 
 Binaries built locally with `./build.sh cli` also write `dist/checksums.txt`.
+
+## Release notes
+
+[`CHANGELOG.md`](../CHANGELOG.md) has an entry per release, newest first. The
+GitHub Release and the Discord message copy it, and it's built into the
+server for **Change log** on the dashboard. When an update is available, the
+dashboard also shows that release's notes, read from GitHub at its tag.
+
+```markdown
+## v0.4.8: Security (2026-12-23)
+
+### New
+
+- **Alerts:** send them to email, Discord, Slack, ntfy or signed webhooks.
+
+### Fixed
+
+- The dashboard's failed sign-in count always showed 0.
+```
+
+- The sections are **New**, **Changed**, **Fixed** and **Upgrade notes**, in
+  that order. Leave out the empty ones. The title after the version is
+  optional.
+- Write for the people who run Docktrine: what they can do now, or what no
+  longer goes wrong. Not pull requests, refactors or internal names. Changes
+  that nobody would notice are left out.
+- One or two short sentences per item. Start a new feature with its name in
+  bold.
+- **Upgrade notes** says what to do or know when upgrading: what stays off
+  until it's set up, and what behaves differently.
+- Text can have `**bold**`, `` `code` `` and `[links](https://…)`, nothing
+  else.
+
+The entry is written when the release is cut, from the pull requests merged
+since the last tag, so feature branches don't conflict over it. `go test
+./internal/changelog` checks the format, and `go run ./cmd/changelog notes
+v0.4.8` prints what the GitHub Release will say.
+
+### Discord
+
+Releases are posted to the channel of the `DISCORD_RELEASE_WEBHOOK`
+repository secret. Without it, nothing is posted. Prereleases never are. To
+set it up, create a webhook in the channel's **Integrations** settings on
+Discord, copy its URL and run this, which asks for it:
+
+```bash
+gh secret set DISCORD_RELEASE_WEBHOOK
+```
+
+Anyone with that URL can post to the channel, so keep it out of the
+repository. To try it, post a release's notes by hand:
+
+```bash
+go run ./cmd/changelog discord v0.4.8 |
+  curl --fail-with-body -H 'Content-Type: application/json' --data-binary @- "$WEBHOOK_URL"
+```
+
+Notes over Discord's 4096 characters are cut after a whole item, with a link
+to the rest; upgrade notes are the last to go.
 
 ## arm64 images
 
@@ -67,7 +132,7 @@ unaffected: every release ships them for arm64.
 
 Tags with a hyphen, such as `v0.2.0-rc.1`, are prereleases. They get the
 `v0.2.0-rc.1` and `0.2.0-rc.1` image tags and a GitHub Release marked as a
-prerelease, but they never move `latest` or the `0.2` tag.
+prerelease, with generated notes only and no `CHANGELOG.md` entry, but they never move `latest` or the `0.2` tag.
 
 ## First release: make the package public
 

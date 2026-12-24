@@ -151,6 +151,10 @@ func Via(c *fiber.Ctx, p *Principal) string {
 // NewAuditEvent fills in who, how and from where for the request.
 func NewAuditEvent(c *fiber.Ctx, action, target string) *database.AuditEvent {
 	p := GetPrincipal(c)
+	if p != nil && p.ViewAs != nil {
+		// The admin did it, not who they're looking as
+		p = p.ViewAs.admin
+	}
 	e := &database.AuditEvent{
 		Action:    action,
 		Target:    target,

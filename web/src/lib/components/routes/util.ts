@@ -13,6 +13,14 @@ export const sourceLabel: Record<string, string> = {
 export const isL4 = (r: { kind: string }) => r.kind === "tcp" || r.kind === "udp";
 // A tcp route's TLS mode ends TLS on the gateway (auto or an uploaded certificate)
 export const terminates = (tls: string) => tls === "auto" || tls.startsWith("certificate:");
+// Only on the WireGuard network: private hostnames and ports, and the
+// private services apps offer each other
+export const isPrivate = (r: Pick<LBRoute, "options">) => !!(r.options.private || r.options.service);
+// Who can come in through it
+export function privateFor(r: Pick<LBRoute, "kind" | "options">) {
+  if (r.options.service) return "linked apps and devices";
+  return isL4(r) ? "your nodes" : "your devices";
+}
 export const portKey = (r: LBRoute) => `${r.kind}/${r.listen_port}`;
 export const lines = (s: string) => s.split(/[\s,]+/).map((x) => x.trim()).filter(Boolean);
 

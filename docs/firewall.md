@@ -141,7 +141,7 @@ attached to a `patches-<date>` release on GitHub. Docktrine looks for the
 newest set every 6 hours, checks its signature against the key in its
 binary, and pushes it to the gateway as a load balancer config change
 (cause `patches:<date>` in `docktrine lb history`, and in the audit log).
-The **Virtual patches** section of the Firewall page shows the set the
+The **Virtual patches** tab of the Firewall page shows the set the
 gateway gets, the patches it added, changed or removed, and when Docktrine
 last looked; **Check now**, or `docktrine waf patches --check`, looks right
 away. A set whose signature doesn't match is never used, and one the
@@ -231,9 +231,10 @@ docktrine waf patch add LP-0001.json     # test, show the change, ask, apply
 docktrine waf patch off LP-0001          # on, off, remove: config changes too
 ```
 
-The Firewall page lists them under **Local patches**, with whether each
-still only logs and what it caught in the last 7 days. Open one for its
-rules, sources and test, or to turn it off or remove it.
+The Firewall page lists them in its **Local patches** tab, with whether each
+still only logs and what it caught in the last 7 days. Search them, or show
+only those that caught something. Open one for its rules, sources and test,
+or to turn it off or remove it.
 
 - **Tested before it's added.** `test` runs the patch on the gateway,
   against the firewall handler in block mode with the Core Rule Set, in a
@@ -459,7 +460,8 @@ docktrine waf exclude cms.example.com 942100:/search --remove   # put it back
 
 A rule without a path (`942100`) is off for the whole route; a path is a
 prefix, so `/search` covers `/search/files` too. The route's page lists
-its exclusions, each with **Remove**. Like any route change, each one is a
+its exclusions, by rule or by path; the × beside one puts the rule back.
+Like any route change, each one is a
 load balancer config change: in its history (`docktrine lb history`), the
 audit log, and undone by removing it or reverting the config. Keep
 exclusions narrow: each one is a hole an attacker can use on that path.

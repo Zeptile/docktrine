@@ -320,7 +320,7 @@ def svg(theme):
     return "\n".join(o) + "\n"
 
 # ---------------------------------------------------------------- architecture
-AW, AH = 1240, 620
+AW, AH = 1240, 640
 
 def defs(c, W, H):
     return [
@@ -346,25 +346,6 @@ def header(c, title, accent, subtitle):
             f'<text x="112" y="66" font-size="30" font-weight="800" fill="{c["title"]}" letter-spacing="-.5">{title} <tspan fill="{c["gold"]}" font-weight="600">{accent}</tspan></text>',
             f'<text x="113" y="91" font-size="15" fill="{c["sub"]}">{subtitle}</text>']
 
-def icon(kind, x, y, c):
-    """48px icon tile at x,y."""
-    g, on = c["gold"], c["on"]
-    o = [f'<rect x="{x}" y="{y}" width="44" height="44" rx="12" fill="{c["pill"]}"/>']
-    cx, cy = x+22, y+22
-    st = f'fill="none" stroke="{c["deep"]}" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"'
-    if kind == "laptop":
-        o.append(f'<rect x="{cx-11}" y="{cy-9}" width="22" height="15" rx="2.5" {st}/><path d="M{cx-14} {cy+10}h28" {st}/><path d="M{cx-6} {cy-3}l3 2.5l-3 2.5M{cx+1} {cy+2}h5" {st}/>')
-    elif kind == "registry":
-        o.append(f'<path d="M{cx} {cy-12}l11 6v12l-11 6l-11-6v-12z" {st}/><path d="M{cx-11} {cy-6}l11 6l11-6M{cx} {cy}v12" {st}/>')
-    elif kind == "globe":
-        o.append(f'<circle cx="{cx}" cy="{cy}" r="11" {st}/><ellipse cx="{cx}" cy="{cy}" rx="4.5" ry="11" {st}/><path d="M{cx-11} {cy}h22" {st}/>')
-    elif kind == "server":
-        o.append(f'<rect x="{cx-11}" y="{cy-11}" width="22" height="9" rx="2.5" {st}/><rect x="{cx-11}" y="{cy+2}" width="22" height="9" rx="2.5" {st}/>'
-                 f'<circle cx="{cx-6}" cy="{cy-6.5}" r="1.3" fill="{c["deep"]}"/><circle cx="{cx-6}" cy="{cy+6.5}" r="1.3" fill="{c["deep"]}"/>')
-    elif kind == "logo":
-        o.append(f'<g transform="translate({cx-13} {cy-13}) scale(.8125)">{LOGO.format(g=c["deep"])}</g>')
-    return "".join(o)
-
 def card(c, x, y, w, h, hi=False):
     o = []
     if hi:
@@ -372,88 +353,153 @@ def card(c, x, y, w, h, hi=False):
     o.append(f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="20" fill="url(#card)" stroke="{"url(#hi)" if hi else c["cardline"]}" stroke-width="{2 if hi else 1.2}" filter="url(#sh)"/>')
     return o
 
-def head(c, x, y, ic, title, tag):
-    return [icon(ic, x, y, c),
-            f'<text x="{x+58}" y="{y+19}" font-size="19" font-weight="750" fill="{c["title"]}" letter-spacing="-.2">{title}</text>',
-            f'<text x="{x+58}" y="{y+39}" font-size="13.5" font-weight="600" fill="{c["gold"]}">{tag}</text>']
+def panel(c, x, y, w, h):
+    return [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="13" fill="url(#panel)"/>',
+            f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="13" fill="url(#dots)" opacity=".8"/>']
 
-def tile(c, x, y, w, h, title, sub, dot=True):
-    o = [f'<rect x="{x}" y="{y}" width="{w}" height="{h}" rx="12" fill="url(#panel)" stroke="{c["tileline"]}" stroke-width="1.2"/>']
-    tx = x + 16
-    if dot:
-        o.append(f'<circle cx="{x+18}" cy="{y+h/2-8}" r="4" fill="{c["gold"]}"/>'); tx = x + 30
-    o.append(f'<text x="{tx}" y="{y+h/2-3}" font-size="14.5" font-weight="700" fill="{c["title"]}">{title}</text>')
-    o.append(f'<text x="{x+16}" y="{y+h/2+16}" font-size="12.5" fill="{c["sub"]}">{sub}</text>')
+def text(x, y, s, size, fill, weight=400, anchor="start", extra=""):
+    return f'<text x="{x}" y="{y}" font-size="{size}" font-weight="{weight}" fill="{fill}" text-anchor="{anchor}" {extra}>{s}</text>'
+
+# The two ways through run left to right, each on its own row, and meet only
+# on the far side of the tunnel: no line crosses another or runs under a label
+RA, RM, RB = 252, 370, 488
+
+def person_card(c, y, kind, title, tag):
+    x, w, h = 40, 250, 206
+    top = y - h/2
+    o = card(c, x, top, w, h)
+    px, py, pw, ph = x+14, top+14, w-28, 112
+    o += panel(c, px, py, pw, ph)
+    cx, cy = px+pw/2, py+ph/2
+    if kind == "ship":
+        # a laptop with a deploy in its terminal
+        o.append(f'<rect x="{cx-58}" y="{cy-40}" width="116" height="70" rx="8" fill="{c["tile"]}" stroke="{c["tileline"]}" stroke-width="1.5"/>')
+        o.append(f'<path d="M{cx-74} {cy+36}h148" stroke="{c["gold"]}" stroke-width="6" stroke-linecap="round"/>')
+        o.append(f'<path d="M{cx-44} {cy-25}l6 5l-6 5" fill="none" stroke="{c["gold"]}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>')
+        o.append(f'<path d="M{cx-30} {cy-20}h44" stroke="{c["gold"]}" stroke-width="3" stroke-linecap="round"/>')
+        o.append(f'<path d="M{cx-44} {cy-5}h58M{cx-44} {cy+8}h36" stroke="{c["faint"]}" stroke-width="2.6" stroke-linecap="round"/>')
+        o.append(check(cx+38, cy+8, 9, c))
+    else:
+        # a browser window, and a phone in front of it
+        o.append(f'<rect x="{cx-66}" y="{cy-38}" width="112" height="76" rx="8" fill="{c["tile"]}" stroke="{c["tileline"]}" stroke-width="1.5"/>')
+        for k in range(3):
+            o.append(f'<circle cx="{cx-56+k*8}" cy="{cy-28}" r="2.2" fill="{c["faint"]}"/>')
+        o.append(f'<rect x="{cx-30}" y="{cy-32}" width="66" height="8" rx="4" fill="{c["pill"]}"/>')
+        o.append(f'<path d="M{cx-66} {cy-18}h112" stroke="{c["tileline"]}" stroke-width="1.5"/>')
+        o.append(f'<rect x="{cx-54}" y="{cy-8}" width="34" height="34" rx="5" fill="{c["gold"]}"/>')
+        o.append(f'<path d="M{cx-10} {cy-3}h40M{cx-10} {cy+8}h40M{cx-10} {cy+19}h22" stroke="{c["faint"]}" stroke-width="2.6" stroke-linecap="round"/>')
+        o.append(f'<rect x="{cx+36}" y="{cy-16}" width="34" height="58" rx="7" fill="{c["card1"]}" stroke="{c["gold"]}" stroke-width="2"/>')
+        o.append(f'<rect x="{cx+43}" y="{cy-6}" width="20" height="16" rx="3" fill="{c["light"]}"/>')
+        o.append(f'<path d="M{cx+43} {cy+19}h20M{cx+43} {cy+27}h12" stroke="{c["faint"]}" stroke-width="2.4" stroke-linecap="round"/>')
+    o.append(text(x+22, top+158, title, 19, c["title"], 750, extra='letter-spacing="-.2"'))
+    o.append(text(x+22, top+181, tag, 13.5, c["gold"], 600))
     return o
 
-def label(c, x, y, text, anchor="middle"):
-    w = 6.9*len(text) + 20
-    lx = x - w/2 if anchor == "middle" else (x if anchor == "start" else x - w)
-    return [f'<rect x="{lx}" y="{y-12}" width="{w}" height="24" rx="12" fill="{c["card1"]}" stroke="{c["cardline"]}" stroke-width="1.2"/>',
-            f'<text x="{lx+w/2}" y="{y+4.5}" font-size="12" font-weight="700" fill="{c["deep"]}" text-anchor="middle">{text}</text>']
+def emblem(c, kind, x, y):
+    """A gold sign in the roadmap's style, 40px."""
+    g, on = c["gold"], c["on"]
+    if kind == "lb":
+        return (f'<rect x="{x-14}" y="{y-14}" width="28" height="28" rx="8" fill="{g}" transform="rotate(45 {x} {y})"/>'
+                f'<path d="M{x-7} {y}h14M{x+2.5} {y-4.5}l4.5 4.5l-4.5 4.5" fill="none" stroke="{on}" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>')
+    if kind == "waf":
+        return (f'<path d="M{x} {y-20}l16 5.5v10c0 10.5-7 17-16 21c-9-4-16-10.500-16-21v-10z" fill="{g}"/>'
+                f'<path d="M{x-6.500} {y-.5}l4.500 4.500l8.500-9" fill="none" stroke="{on}" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>')
+    if kind == "lock":
+        return (f'<circle cx="{x}" cy="{y}" r="32" fill="{g}" opacity=".16"><animate attributeName="r" values="27;35;27" dur="2.4s" repeatCount="indefinite"/></circle>'
+                f'<path d="M{x-9} {y-6}v-7a9 9 0 0 1 18 0v7" fill="none" stroke="{g}" stroke-width="4" stroke-linecap="round"/>'
+                f'<rect x="{x-16}" y="{y-7}" width="32" height="26" rx="6" fill="{g}"/><circle cx="{x}" cy="{y+5}" r="3.4" fill="{on}"/>')
+    if kind == "hub":
+        o = [f'<path d="M{x-13} {y+10}L{x} {y-3}L{x+13} {y+10}M{x} {y-3}V{y-15}" fill="none" stroke="{g}" stroke-width="2.6"/>']
+        o += [f'<circle cx="{x+dx}" cy="{y+dy}" r="{r}" fill="{g}"/>' for dx, dy, r in ((0, -2, 7.5), (-14, 11, 5), (14, 11, 5), (0, -16, 5))]
+        return "".join(o)
+    return f'<g transform="translate({x-19} {y-19}) scale(1.1875)">{LOGO.format(g=g)}</g>'
 
-def arrow(c, d, dur="1.6s"):
-    return (f'<path d="{d}" fill="none" stroke="{c["line"]}" stroke-width="2.5" stroke-linecap="round" marker-end="url(#ah)"/>'
-            f'<path d="{d}" fill="none" stroke="{c["gold"]}" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10">'
-            f'<animate attributeName="stroke-dashoffset" from="28" to="0" dur="{dur}" repeatCount="indefinite"/></path>')
+def node(c, x, y, w, name, tag, apps):
+    h = 100
+    top = y - h/2
+    o = card(c, x, top, w, h)
+    # the rack
+    for k in (0, 1):
+        ry = y - 19 + k*20
+        o.append(f'<rect x="{x+18}" y="{ry}" width="36" height="17" rx="5" fill="{c["pill"]}" stroke="{c["tileline"]}" stroke-width="1.2"/>')
+        o.append(f'<circle cx="{x+27}" cy="{ry+8.5}" r="2.4" fill="{c["gold"]}"/><path d="M{x+34} {ry+8.5}h12" stroke="{c["faint"]}" stroke-width="2.4" stroke-linecap="round"/>')
+    o.append(text(x+68, y-4, name, 17, c["title"], 750))
+    o.append(text(x+68, y+16, tag, 13, c["sub"]))
+    # its containers
+    bw, right = 66, x + w - 18
+    for k, a in enumerate(apps):
+        bx = right - (len(apps)-k)*(bw+10) + 10
+        o.append(f'<rect x="{bx}" y="{y-25}" width="{bw}" height="50" rx="10" fill="url(#panel)" stroke="{c["tileline"]}" stroke-width="1.2"/>')
+        o.append(text(bx+bw/2, y+5, a, 14, c["title"], 650, "middle"))
+        o.append(check(bx+bw-3, y-24, 7.5, c))
+    return o
 
 def architecture(theme):
     c = T[theme]
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {AW} {AH}" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif">',
          '<title id="t">How Docktrine works</title>',
-         '<desc id="d">The CLI on your machine or CI pushes images and deploys over HTTPS with an API key to the gateway, which runs Docktrine (API, web UI, MCP and image registry), its load balancer (Caddy, with TLS certificates and health checks) and the hub of a private WireGuard network. Nodes dial out to the hub, so they can sit anywhere, even behind NAT. Docktrine deploys to nodes over SSH through the tunnel and pushes routes to the load balancer. Visitors reach the load balancer over HTTP, TCP or UDP; it forwards HTTP to each node\'s Traefik ingress and TCP or UDP straight to the app, spreading traffic over replicas on several nodes and failing over when one goes down.</desc>']
+         '<desc id="d">Two paths run from left to right through one gateway. You, your CI or an assistant deploy to Docktrine on the gateway over HTTPS: its web UI, API, MCP server and image registry. Docktrine deploys to the nodes over SSH. Visitors reach the firewall and the load balancer on the same gateway, which send their requests to the replicas of each app. Both paths go through an encrypted WireGuard tunnel that the nodes open themselves, so a node can be a VPS, a machine at home behind NAT or a spare one in the office, with no agent and no open ports.</desc>']
     o += defs(c, AW, AH)
-    o += header(c, "How Docktrine", "works", "One gateway: Docktrine, the load balancer and a WireGuard hub. Nodes dial in from anywhere. No agents, no exposed Docker ports.")
-    T0 = 140
-    # where you ship from, and who visits
-    o += card(c, 40, T0+10, 240, 170)
-    o += head(c, 62, T0+32, "laptop", "Your machine", "or CI")
-    o += tile(c, 62, T0+96, 196, 62, "docktrine CLI", "build · push · deploy")
-    o += card(c, 40, T0+240, 240, 170)
-    o += head(c, 62, T0+262, "globe", "Visitors", "Your users")
-    o += tile(c, 62, T0+326, 196, 62, "app.example.com", "HTTP · TCP · UDP", dot=False)
+    o += header(c, "How Docktrine", "works", "One gateway takes your deploys and your visitors. Nodes dial in to it from anywhere: no node agents, no open ports.")
+    GX, GW, NX, NW = 384, 316, 884, 316
+    BX, BW, BUS = 724, 114, 861
+    # lines first, so boxes cover their ends
+    lines = []
+    for y in (RA, RB):
+        lines.append(flow(f"M294 {y}H{GX-6}", c, "1.4s", 2.5))
+    o += lines
+    # the tunnel
+    o.append(f'<rect x="{BX}" y="{RA-56}" width="{BW}" height="{RB-RA+112}" rx="24" fill="{c["pill"]}" opacity=".5"/>')
+    o.append(f'<rect x="{BX}" y="{RA-56}" width="{BW}" height="{RB-RA+112}" rx="24" fill="none" stroke="{c["gold"]}" stroke-width="1.5" stroke-dasharray="5 6" opacity=".6"/>')
+    # through it, then up or down to each node: the ends to the outer nodes,
+    # both to the middle one
+    o.append(flow(f"M{GX+GW+4} {RA}H{NX-6}", c, "1.4s", 2.5))
+    o.append(flow(f"M{GX+GW+4} {RB}H{NX-6}", c, "1.4s", 2.5))
+    o.append(flow(f"M{BUS-14} {RA}Q{BUS} {RA} {BUS} {RA+14}V{RM-14}Q{BUS} {RM} {BUS+14} {RM}H{NX-6}", c, "1.4s", 2.5))
+    o.append(flow(f"M{BUS-14} {RB}Q{BUS} {RB} {BUS} {RB-14}V{RM+14}Q{BUS} {RM} {BUS+14} {RM}", c, "1.4s", 2.5))
+    # arrowheads where a path arrives
+    for x, y in ((GX-4, RA), (GX-4, RB), (NX-4, RA), (NX-4, RM), (NX-4, RB)):
+        o.append(f'<path d="M{x-7} {y-6}l7 6l-7 6" fill="none" stroke="{c["gold"]}" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>')
+    cap = 'letter-spacing=".3"'
+    o.append(text(337, RA-14, "deploys", 12.5, c["deep"], 700, "middle", cap))
+    o.append(text(337, RB-14, "requests", 12.5, c["deep"], 700, "middle", cap))
+    mx = BX + BW/2
+    o.append(text(mx, RA-16, "SSH", 12.5, c["deep"], 700, "middle", cap))
+    o.append(text(mx, RB+27, "traffic", 12.5, c["deep"], 700, "middle", cap))
+    o.append(emblem(c, "lock", mx, RM-12))
+    o.append(text(mx, RM+42, "WireGuard", 14.5, c["title"], 750, "middle"))
+    o.append(text(mx, RM+60, "encrypted", 12, c["sub"], 400, "middle"))
+    # who uses it
+    o += person_card(c, RA, "ship", "You, CI or an agent", "CLI · web UI · MCP")
+    o += person_card(c, RB, "visit", "Visitors", "HTTPS · TCP · UDP")
     # the gateway
-    GX, GW = 360, 330
-    o += card(c, GX, T0, GW, 440, hi=True)
-    o += head(c, GX+22, T0+22, "logo", "Gateway", "Your one public address")
-    rows = [("Docktrine", "API, web UI, MCP and registry"),
-            ("Load balancer", "Caddy · TLS · health checks"),
-            ("WireGuard hub", "nodes dial out to it")]
-    ty = [T0+84, T0+196, T0+308]
-    for (t, sub), y in zip(rows, ty):
-        o += tile(c, GX+22, y, GW-44, 82, t, sub)
-    o.append(arrow(c, f"M{GX+90} {ty[0]+84}V{ty[1]-6}", "1.2s"))
-    o += label(c, GX+190, ty[0]+97, "pushes routes")
-    # the tunnel between the gateway and the nodes
-    BX0, BX1 = GX+GW+16, 834
-    o.append(f'<rect x="{BX0}" y="{T0+10}" width="{BX1-BX0}" height="420" rx="18" fill="{c["pill"]}" opacity=".55" stroke="{c["tileline"]}" stroke-width="1.5" stroke-dasharray="6 6"/>')
-    o.append(f'<text x="{(BX0+BX1)/2}" y="{T0+38}" font-size="11.5" font-weight="700" letter-spacing="2" fill="{c["deep"]}" text-anchor="middle">WIREGUARD</text>')
-    o.append(f'<text x="{(BX0+BX1)/2}" y="{T0+412}" font-size="11.5" fill="{c["sub"]}" text-anchor="middle">encrypted tunnel</text>')
-    o.append(f'<path d="M{GX+GW-22} {ty[2]+41}H{BX0}" stroke="{c["gold"]}" stroke-width="6" stroke-linecap="round" opacity=".5"/>')
-    # nodes
-    NX, NW = 850, 350
-    nodes = [("Node 1", "10.88.0.2 · a VPS", [("shop", "replica 1"), ("api", "container")]),
-             ("Node 2", "10.88.0.3 · at home, behind NAT", [("shop", "replica 2"), ("db", "TCP route")])]
-    ny = [T0, T0+240]
-    for (name, tag, apps), y in zip(nodes, ny):
-        o += card(c, NX, y, NW, 200)
-        o += head(c, NX+22, y+22, "server", name, tag)
-        o += tile(c, NX+22, y+92, 118, 84, "Traefik", "by hostname")
-        for k, (a, sub) in enumerate(apps):
-            ax = NX+152 + k*98
-            o += tile(c, ax, y+92, 86, 84, a, sub)
-            o.append(check(ax+78, y+92, 8, c))
-    # traffic in
-    o.append(arrow(c, f"M280 {T0+95}C320 {T0+95} 316 {ty[0]+41} {GX-12} {ty[0]+41}"))
-    o += label(c, 320, T0+70, "HTTPS")
-    o.append(arrow(c, f"M280 {T0+325}C322 {T0+325} 314 {ty[1]+41} {GX-12} {ty[1]+41}", "1.2s"))
-    o += label(c, 320, T0+300, "requests")
-    # gateway to nodes, through the tunnel
-    for k, y in enumerate(ny):
-        o.append(arrow(c, f"M{GX+GW-22} {ty[0]+30}C{BX0+60} {ty[0]+30} {BX1-60} {y+46} {NX-12} {y+46}", "1.8s"))
-        o.append(arrow(c, f"M{GX+GW-22} {ty[1]+41}C{BX0+60} {ty[1]+41} {BX1-60} {y+150} {NX-12} {y+150}", "1.2s"))
-    o += label(c, (BX0+BX1)/2, T0+70, "SSH · deploys")
-    o += label(c, (BX0+BX1)/2, T0+380, "traffic · failover")
+    top, bottom = 126, 604
+    o += card(c, GX, top, GW, bottom-top, hi=True)
+    o.append(text(GX+24, top+37, "Gateway", 21, c["title"], 750, extra='letter-spacing="-.2"'))
+    o.append(text(GX+GW-24, top+36, "one public address", 13.5, c["gold"], 600, "end"))
+    rows = [(RA, "logo", "Docktrine", "UI, API and image registry,", "deploys with no downtime"),
+            (RM, "hub", "WireGuard hub", "Nodes and your devices", "dial out to it"),
+            (RB, "waf", "Firewall", "OWASP rules", "CVE patches")]
+    for y, kind, title, s1, s2 in rows:
+        o += panel(c, GX+16, y-48, GW-32, 96)
+        if kind == "waf":
+            half = (GW-32)/2
+            for k, (kd, t, a, b) in enumerate((("waf", "Firewall", "OWASP rules", ""), ("lb", "Load balancer", "TLS, failover", ""))):
+                ex = GX+16 + half*k + half/2
+                o.append(emblem(c, kd, ex, y-17))
+                o.append(text(ex, y+22, t, 14.5, c["title"], 750, "middle"))
+                o.append(text(ex, y+39, a, 12.5, c["sub"], 400, "middle"))
+            o.append(flow(f"M{GX+16+half/2+26} {y-17}H{GX+16+half*1.5-28}", c, "1.2s", 2.2))
+        else:
+            o.append(emblem(c, kind, GX+56, y))
+            o.append(text(GX+96, y-15, title, 16, c["title"], 750))
+            o.append(text(GX+96, y+6, s1, 13, c["sub"]))
+            o.append(text(GX+96, y+24, s2, 13, c["sub"]))
+    o.append(text(GX+GW/2, bottom-27, "The only machine that needs open ports", 13, c["sub"], 400, "middle"))
+    # the nodes
+    for y, name, tag, apps in ((RA, "Node 1", "a VPS", ["shop", "api"]), (RM, "Node 2", "at home", ["shop", "db"]), (RB, "Node 3", "a spare PC", ["shop", "wiki"])):
+        o += node(c, NX, y, NW, name, tag, apps)
+    o.append(text(NX+NW/2, RB+82, "Replicas take over when a node goes away", 12, c["sub"], 400, "middle"))
     o.append("</svg>")
     return "\n".join(o) + "\n"
 

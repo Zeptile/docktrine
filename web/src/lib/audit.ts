@@ -13,6 +13,7 @@ const verbs: Record<string, string> = {
   "auth.enrol_asked": "was asked to set up a second factor",
   "auth.enrol": "failed to set up a second factor to sign in",
   "auth.logout": "signed out",
+  "auth.view_as": "viewed Docktrine as",
   "auth.invite_accept": "accepted their invite",
   "auth.key_invalid": "used an invalid API key",
   "auth.key_expired": "was refused: expired API key",

@@ -69,17 +69,22 @@ type Service struct {
 	dir     string
 	current string
 	feed    string
-	client  *http.Client
+	// Where a release's change log is, with %s for the release
+	changelog string
+	client    *http.Client
 
 	mu       sync.Mutex
 	releases []string
 	checked  time.Time
 	checkErr error
+
+	notesMu sync.Mutex
+	notes   notes
 }
 
 func New(dataPath, current string) *Service {
 	return &Service{
-		dir: filepath.Join(dataPath, "updates"), current: current, feed: releasesFeed,
+		dir: filepath.Join(dataPath, "updates"), current: current, feed: releasesFeed, changelog: changelogURL,
 		client: &http.Client{Timeout: 20 * time.Second},
 	}
 }

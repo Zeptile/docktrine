@@ -1,9 +1,9 @@
 <script lang="ts">
-  // The Firewall page: #/firewall (the default, each HTTP route's mode and
-  // the virtual patches), #/firewall/events[?filters],
+  // The Firewall page: #/firewall (the default and each HTTP route's mode),
+  // #/firewall/events[?filters], #/firewall/patches, #/firewall/local-patches,
   // #/firewall/bans and #/firewall/images.
   // Changes go through FirewallForm, which checks them first. Without
-  // routes.view, only the events of one's apps.
+  // routes.view, only the events of one's apps, and the virtual patches.
   import { onMount } from "svelte";
   import { api, ApiError, type LBRoute, type LBSettings, type WAFEventCount } from "$lib/api";
   import { canEverywhere } from "$lib/session";
@@ -55,9 +55,10 @@
   // Old links (#/firewall?route=…) are the events'
   const EVENT_KEYS = ["route", "rule", "client", "action", "window", "by"];
   let active = $derived(
-    tab === "events" || tab === "images" || tab === "bans" && view ? tab
+    tab === "events" || tab === "images" || tab === "patches" || (tab === "bans" || tab === "local-patches") && view ? tab
     : !tab && [...new URLSearchParams(query).keys()].some((k) => EVENT_KEYS.includes(k)) ? "events"
-    : "",
+    // The overview is all about the routes
+    : view ? "" : "events",
   );
 
   let filter = $derived(readQuery(active === "events" ? query : ""));
@@ -66,10 +67,11 @@
   let modes = $derived(http.map((r) => effective(r, def).mode));
   let total = $derived([...counts.values()].reduce((a, c) => ({ events: a.events + c.events, blocked: a.blocked + c.blocked }), { events: 0, blocked: 0 }));
   let tabs = $derived([
-    { id: "", label: "Overview", href: "#/firewall" },
+    ...(view ? [{ id: "", label: "Overview", href: "#/firewall" }] : []),
     { id: "events", label: "Events", href: "#/firewall/events", count: total.events ? count(total.events) : undefined },
+    { id: "patches", label: "Virtual patches", href: "#/firewall/patches" },
     // The whole gateway's
-    ...(view ? [{ id: "bans", label: "Bans", href: "#/firewall/bans" }] : []),
+    ...(view ? [{ id: "local-patches", label: "Local patches", href: "#/firewall/local-patches" }, { id: "bans", label: "Bans", href: "#/firewall/bans" }] : []),
     { id: "images", label: "Vulnerable images", href: "#/firewall/images" },
   ]);
   let would = $derived([...wouldBlock.values()].reduce((a, n) => a + n, 0));
@@ -159,6 +161,10 @@
     </section>
   {:else if active === "bans" && settings}
     <Bans {settings} {manage} onchange={load} />
+  {:else if active === "patches"}
+    <PatchSet {manage} />
+  {:else if active === "local-patches"}
+    <LocalPatches {manage} />
   {:else if active === "images"}
     <FindingsOverview />
   {:else}
@@ -247,10 +253,6 @@
           {/if}
         </Section>
       {/if}
-
-      <PatchSet {manage} />
-      <!-- In a div: its drawer isn't one of the spaced parts -->
-      {#if view}<div><LocalPatches {manage} /></div>{/if}
     </div>
   {/if}
 {/if}

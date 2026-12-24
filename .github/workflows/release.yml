@@ -2,7 +2,8 @@ name: Release
 
 # Push a tag like v0.4.0 (or v0.4.0-rc.1 for a prerelease) to publish the
 # image to ghcr.io and a GitHub Release with the CLI binaries. See
-# docs/releasing.md.
+# docs/releasing.md. A release needs an entry in CHANGELOG.md: it's what the
+# web UI, the GitHub Release and the Discord announcement say.
 on:
   push:
     tags: ["v*.*.*"]
@@ -12,7 +13,22 @@ permissions:
   packages: write
 
 jobs:
+  # First, so a release without notes publishes nothing
+  notes:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Check the release has notes
+        if: ${{ !contains(github.ref_name, '-') }}
+        run: go run ./cmd/changelog check "$GITHUB_REF_NAME"
+
   image:
+    needs: notes
     runs-on: ubuntu-latest
     # docktrine-lb (the load balancer, lb/), docktrine-wg (the WireGuard
     # agent, wg/) and docktrine-dbtools (databases' snapshots, dbtools/) are released with the same tags as docktrine, so a
@@ -87,6 +103,7 @@ jobs:
           cache-to: type=gha,scope=${{ matrix.cache }},mode=max
 
   release:
+    needs: notes
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
@@ -116,8 +133,44 @@ jobs:
         run: |
           assets=(dist/docktrine-* dist/checksums.txt)
           [ -f dist/install.sh ] && assets+=(dist/install.sh)
+          # The notes come first, then GitHub's list of pull requests
+          title="$GITHUB_REF_NAME"
           flags=()
-          case "$GITHUB_REF_NAME" in *-*) flags+=(--prerelease) ;; esac
+          case "$GITHUB_REF_NAME" in
+            *-*) flags+=(--prerelease) ;;
+            *)
+              title=$(go run ./cmd/changelog title "$GITHUB_REF_NAME")
+              go run ./cmd/changelog notes "$GITHUB_REF_NAME" > "$RUNNER_TEMP/notes.md"
+              flags+=(--notes-file "$RUNNER_TEMP/notes.md")
+              ;;
+          esac
           gh release create "$GITHUB_REF_NAME" "${flags[@]}" \
-            --title "$GITHUB_REF_NAME" --generate-notes --verify-tag \
+            --title "$title" --generate-notes --verify-tag \
             "${assets[@]}"
+
+  # Once the release can be installed. Without the DISCORD_RELEASE_WEBHOOK
+  # secret, or for a prerelease, nothing is posted.
+  discord:
+    needs: [image, release]
+    if: ${{ !contains(github.ref_name, '-') }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      - name: Post the notes to Discord
+        env:
+          WEBHOOK: ${{ secrets.DISCORD_RELEASE_WEBHOOK }}
+        run: |
+          if [ -z "$WEBHOOK" ]; then
+            echo "::notice::DISCORD_RELEASE_WEBHOOK isn't set, so nothing was posted to Discord"
+            exit 0
+          fi
+          go run ./cmd/changelog discord "$GITHUB_REF_NAME" > "$RUNNER_TEMP/discord.json"
+          # wait=true: Discord answers whether it took the message
+          curl -sS --fail-with-body --retry 3 --max-time 30 -o /dev/null \
+            -H 'Content-Type: application/json' \
+            --data-binary @"$RUNNER_TEMP/discord.json" "$WEBHOOK?wait=true"

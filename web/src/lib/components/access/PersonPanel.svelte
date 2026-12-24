@@ -8,6 +8,7 @@
   import Drawer from "../ui/Drawer.svelte";
   import Button from "../ui/Button.svelte";
   import Alert from "../ui/Alert.svelte";
+  import ViewAsButton from "../ViewAsButton.svelte";
   import Avatar from "./Avatar.svelte";
   import GrantChip from "./GrantChip.svelte";
   import EffectiveAccess from "./EffectiveAccess.svelte";
@@ -213,6 +214,9 @@
       <!-- What the grants add up to -->
       <div bind:this={adds} tabindex="-1" class="!ring-0 !ring-offset-0">
       <Section title="What {isMe ? 'you' : name(person)} can do" level={3}>
+        {#snippet actions()}
+          {#if !isMe && pstate !== "suspended"}<ViewAsButton kind="user" id={person.id} name={name(person)} />{/if}
+        {/snippet}
         {#snippet lead()}
           {pstate === "suspended" ? "Nothing while suspended. Once reinstated, all" : "All"} {isMe ? "your" : "their"} grants and teams together, and which each permission comes from.
         {/snippet}

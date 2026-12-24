@@ -1,6 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 620" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1240 640" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif">
 <title id="t">How Docktrine works</title>
-<desc id="d">The CLI on your machine or CI pushes images and deploys over HTTPS with an API key to the gateway, which runs Docktrine (API, web UI, MCP and image registry), its load balancer (Caddy, with TLS certificates and health checks) and the hub of a private WireGuard network. Nodes dial out to the hub, so they can sit anywhere, even behind NAT. Docktrine deploys to nodes over SSH through the tunnel and pushes routes to the load balancer. Visitors reach the load balancer over HTTP, TCP or UDP; it forwards HTTP to each node's Traefik ingress and TCP or UDP straight to the app, spreading traffic over replicas on several nodes and failing over when one goes down.</desc>
+<desc id="d">Two paths run from left to right through one gateway. You, your CI or an assistant deploy to Docktrine on the gateway over HTTPS: its web UI, API, MCP server and image registry. Docktrine deploys to the nodes over SSH. Visitors reach the firewall and the load balancer on the same gateway, which send their requests to the replicas of each app. Both paths go through an encrypted WireGuard tunnel that the nodes open themselves, so a node can be a VPS, a machine at home behind NAT or a spare one in the office, with no agent and no open ports.</desc>
 <defs>
 <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#1f1a16"/><stop offset="1" stop-color="#14110e"/></linearGradient>
 <linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a241e"/><stop offset="1" stop-color="#221d18"/></linearGradient>
@@ -10,103 +10,127 @@
 <filter id="sh" x="-20%" y="-20%" width="140%" height="150%"><feGaussianBlur in="SourceAlpha" stdDeviation="12"/><feOffset dy="8"/><feComponentTransfer><feFuncA type="linear" slope=".55"/></feComponentTransfer><feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge></filter>
 <filter id="glowf" x="-30%" y="-30%" width="160%" height="160%"><feGaussianBlur stdDeviation="14"/></filter>
 <marker id="ah" viewBox="0 0 10 10" refX="7" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M1 1L8 5L1 9" fill="none" stroke="#c99a45" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></marker>
-<clipPath id="frame"><rect width="1240" height="620" rx="22"/></clipPath>
+<clipPath id="frame"><rect width="1240" height="640" rx="22"/></clipPath>
 </defs>
 <g clip-path="url(#frame)">
-<rect width="1240" height="620" fill="url(#bg)"/>
-<rect width="1240" height="620" fill="url(#dots)"/>
+<rect width="1240" height="640" fill="url(#bg)"/>
+<rect width="1240" height="640" fill="url(#dots)"/>
 <g transform="translate(990 -170) scale(13)" opacity=".07"><circle cx="16" cy="16" r="13.6" fill="none" stroke="#c99a45" stroke-width="1.8"/><circle cx="16" cy="16" r="8.4" fill="none" stroke="#c99a45" stroke-width="2.6"/><circle cx="16" cy="4.8" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="8.08" r="1.15" fill="#c99a45"/><circle cx="27.2" cy="16" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="16" cy="27.2" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="4.8" cy="16" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="8.08" r="1.15" fill="#c99a45"/><path d="M12.2 15.2a4.2 4.2 0 0 1 3-3" fill="none" stroke="#c99a45" stroke-width="1.6" stroke-linecap="round"/></g>
 </g>
 <g transform="translate(40 34) scale(1.75)"><circle cx="16" cy="16" r="13.6" fill="none" stroke="#c99a45" stroke-width="1.8"/><circle cx="16" cy="16" r="8.4" fill="none" stroke="#c99a45" stroke-width="2.6"/><circle cx="16" cy="4.8" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="8.08" r="1.15" fill="#c99a45"/><circle cx="27.2" cy="16" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="16" cy="27.2" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="4.8" cy="16" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="8.08" r="1.15" fill="#c99a45"/><path d="M12.2 15.2a4.2 4.2 0 0 1 3-3" fill="none" stroke="#c99a45" stroke-width="1.6" stroke-linecap="round"/></g>
 <text x="112" y="66" font-size="30" font-weight="800" fill="#f1e8d6" letter-spacing="-.5">How Docktrine <tspan fill="#c99a45" font-weight="600">works</tspan></text>
-<text x="113" y="91" font-size="15" fill="#ad9f88">One gateway: Docktrine, the load balancer and a WireGuard hub. Nodes dial in from anywhere. No agents, no exposed Docker ports.</text>
-<rect x="40" y="150" width="240" height="170" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
-<rect x="62" y="172" width="44" height="44" rx="12" fill="#3b3024"/><rect x="73" y="185" width="22" height="15" rx="2.5" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M70 204h28" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M78 191l3 2.5l-3 2.5M85 196h5" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="120" y="191" font-size="19" font-weight="750" fill="#f1e8d6" letter-spacing="-.2">Your machine</text>
-<text x="120" y="211" font-size="13.5" font-weight="600" fill="#c99a45">or CI</text>
-<rect x="62" y="236" width="196" height="62" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<circle cx="80" cy="259.0" r="4" fill="#c99a45"/>
-<text x="92" y="264.0" font-size="14.5" font-weight="700" fill="#f1e8d6">docktrine CLI</text>
-<text x="78" y="283.0" font-size="12.5" fill="#ad9f88">build · push · deploy</text>
-<rect x="40" y="380" width="240" height="170" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
-<rect x="62" y="402" width="44" height="44" rx="12" fill="#3b3024"/><circle cx="84" cy="424" r="11" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><ellipse cx="84" cy="424" rx="4.5" ry="11" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><path d="M73 424h22" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/>
-<text x="120" y="421" font-size="19" font-weight="750" fill="#f1e8d6" letter-spacing="-.2">Visitors</text>
-<text x="120" y="441" font-size="13.5" font-weight="600" fill="#c99a45">Your users</text>
-<rect x="62" y="466" width="196" height="62" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<text x="78" y="494.0" font-size="14.5" font-weight="700" fill="#f1e8d6">app.example.com</text>
-<text x="78" y="513.0" font-size="12.5" fill="#ad9f88">HTTP · TCP · UDP</text>
-<rect x="370" y="160" width="310" height="420" rx="20" fill="#c99a45" opacity=".3" filter="url(#glowf)"/>
-<rect x="360" y="140" width="330" height="440" rx="20" fill="url(#card)" stroke="url(#hi)" stroke-width="2" filter="url(#sh)"/>
-<rect x="382" y="162" width="44" height="44" rx="12" fill="#3b3024"/><g transform="translate(391 171) scale(.8125)"><circle cx="16" cy="16" r="13.6" fill="none" stroke="#dcb768" stroke-width="1.8"/><circle cx="16" cy="16" r="8.4" fill="none" stroke="#dcb768" stroke-width="2.6"/><circle cx="16" cy="4.8" r="1.15" fill="#dcb768"/><circle cx="23.92" cy="8.08" r="1.15" fill="#dcb768"/><circle cx="27.2" cy="16" r="1.15" fill="#dcb768"/><circle cx="23.92" cy="23.92" r="1.15" fill="#dcb768"/><circle cx="16" cy="27.2" r="1.15" fill="#dcb768"/><circle cx="8.08" cy="23.92" r="1.15" fill="#dcb768"/><circle cx="4.8" cy="16" r="1.15" fill="#dcb768"/><circle cx="8.08" cy="8.08" r="1.15" fill="#dcb768"/><path d="M12.2 15.2a4.2 4.2 0 0 1 3-3" fill="none" stroke="#dcb768" stroke-width="1.6" stroke-linecap="round"/></g>
-<text x="440" y="181" font-size="19" font-weight="750" fill="#f1e8d6" letter-spacing="-.2">Gateway</text>
-<text x="440" y="201" font-size="13.5" font-weight="600" fill="#c99a45">Your one public address</text>
-<rect x="382" y="224" width="286" height="82" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<circle cx="400" cy="257.0" r="4" fill="#c99a45"/>
-<text x="412" y="262.0" font-size="14.5" font-weight="700" fill="#f1e8d6">Docktrine</text>
-<text x="398" y="281.0" font-size="12.5" fill="#ad9f88">API, web UI, MCP and registry</text>
-<rect x="382" y="336" width="286" height="82" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<circle cx="400" cy="369.0" r="4" fill="#c99a45"/>
-<text x="412" y="374.0" font-size="14.5" font-weight="700" fill="#f1e8d6">Load balancer</text>
-<text x="398" y="393.0" font-size="12.5" fill="#ad9f88">Caddy · TLS · health checks</text>
-<rect x="382" y="448" width="286" height="82" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<circle cx="400" cy="481.0" r="4" fill="#c99a45"/>
-<text x="412" y="486.0" font-size="14.5" font-weight="700" fill="#f1e8d6">WireGuard hub</text>
-<text x="398" y="505.0" font-size="12.5" fill="#ad9f88">nodes dial out to it</text>
-<path d="M450 308V330" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round" marker-end="url(#ah)"/><path d="M450 308V330" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.2s" repeatCount="indefinite"/></path>
-<rect x="495.15" y="309" width="109.7" height="24" rx="12" fill="#2a241e" stroke="#3d3227" stroke-width="1.2"/>
-<text x="550.0" y="325.5" font-size="12" font-weight="700" fill="#dcb768" text-anchor="middle">pushes routes</text>
-<rect x="706" y="150" width="128" height="420" rx="18" fill="#3b3024" opacity=".55" stroke="#4d3f2f" stroke-width="1.5" stroke-dasharray="6 6"/>
-<text x="770.0" y="178" font-size="11.5" font-weight="700" letter-spacing="2" fill="#dcb768" text-anchor="middle">WIREGUARD</text>
-<text x="770.0" y="552" font-size="11.5" fill="#ad9f88" text-anchor="middle">encrypted tunnel</text>
-<path d="M668 489H706" stroke="#c99a45" stroke-width="6" stroke-linecap="round" opacity=".5"/>
-<rect x="850" y="140" width="350" height="200" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
-<rect x="872" y="162" width="44" height="44" rx="12" fill="#3b3024"/><rect x="883" y="173" width="22" height="9" rx="2.5" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="883" y="186" width="22" height="9" rx="2.5" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="888" cy="177.5" r="1.3" fill="#dcb768"/><circle cx="888" cy="190.5" r="1.3" fill="#dcb768"/>
-<text x="930" y="181" font-size="19" font-weight="750" fill="#f1e8d6" letter-spacing="-.2">Node 1</text>
-<text x="930" y="201" font-size="13.5" font-weight="600" fill="#c99a45">10.88.0.2 · a VPS</text>
-<rect x="872" y="232" width="118" height="84" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<circle cx="890" cy="266.0" r="4" fill="#c99a45"/>
-<text x="902" y="271.0" font-size="14.5" font-weight="700" fill="#f1e8d6">Traefik</text>
-<text x="888" y="290.0" font-size="12.5" fill="#ad9f88">by hostname</text>
-<rect x="1002" y="232" width="86" height="84" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<circle cx="1020" cy="266.0" r="4" fill="#c99a45"/>
-<text x="1032" y="271.0" font-size="14.5" font-weight="700" fill="#f1e8d6">shop</text>
-<text x="1018" y="290.0" font-size="12.5" fill="#ad9f88">replica 1</text>
-<circle cx="1080" cy="232" r="8" fill="#c99a45"/><path d="M1076.4 232l2.56 2.56l4.8 -4.96" fill="none" stroke="#1b1714" stroke-width="2.24" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="1100" y="232" width="86" height="84" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<circle cx="1118" cy="266.0" r="4" fill="#c99a45"/>
-<text x="1130" y="271.0" font-size="14.5" font-weight="700" fill="#f1e8d6">api</text>
-<text x="1116" y="290.0" font-size="12.5" fill="#ad9f88">container</text>
-<circle cx="1178" cy="232" r="8" fill="#c99a45"/><path d="M1174.4 232l2.56 2.56l4.8 -4.96" fill="none" stroke="#1b1714" stroke-width="2.24" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="850" y="380" width="350" height="200" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
-<rect x="872" y="402" width="44" height="44" rx="12" fill="#3b3024"/><rect x="883" y="413" width="22" height="9" rx="2.5" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><rect x="883" y="426" width="22" height="9" rx="2.5" fill="none" stroke="#dcb768" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><circle cx="888" cy="417.5" r="1.3" fill="#dcb768"/><circle cx="888" cy="430.5" r="1.3" fill="#dcb768"/>
-<text x="930" y="421" font-size="19" font-weight="750" fill="#f1e8d6" letter-spacing="-.2">Node 2</text>
-<text x="930" y="441" font-size="13.5" font-weight="600" fill="#c99a45">10.88.0.3 · at home, behind NAT</text>
-<rect x="872" y="472" width="118" height="84" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<circle cx="890" cy="506.0" r="4" fill="#c99a45"/>
-<text x="902" y="511.0" font-size="14.5" font-weight="700" fill="#f1e8d6">Traefik</text>
-<text x="888" y="530.0" font-size="12.5" fill="#ad9f88">by hostname</text>
-<rect x="1002" y="472" width="86" height="84" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<circle cx="1020" cy="506.0" r="4" fill="#c99a45"/>
-<text x="1032" y="511.0" font-size="14.5" font-weight="700" fill="#f1e8d6">shop</text>
-<text x="1018" y="530.0" font-size="12.5" fill="#ad9f88">replica 2</text>
-<circle cx="1080" cy="472" r="8" fill="#c99a45"/><path d="M1076.4 472l2.56 2.56l4.8 -4.96" fill="none" stroke="#1b1714" stroke-width="2.24" stroke-linecap="round" stroke-linejoin="round"/>
-<rect x="1100" y="472" width="86" height="84" rx="12" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
-<circle cx="1118" cy="506.0" r="4" fill="#c99a45"/>
-<text x="1130" y="511.0" font-size="14.5" font-weight="700" fill="#f1e8d6">db</text>
-<text x="1116" y="530.0" font-size="12.5" fill="#ad9f88">TCP route</text>
-<circle cx="1178" cy="472" r="8" fill="#c99a45"/><path d="M1174.4 472l2.56 2.56l4.8 -4.96" fill="none" stroke="#1b1714" stroke-width="2.24" stroke-linecap="round" stroke-linejoin="round"/>
-<path d="M280 235C320 235 316 265 348 265" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round" marker-end="url(#ah)"/><path d="M280 235C320 235 316 265 348 265" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.6s" repeatCount="indefinite"/></path>
-<rect x="292.75" y="198" width="54.5" height="24" rx="12" fill="#2a241e" stroke="#3d3227" stroke-width="1.2"/>
-<text x="320.0" y="214.5" font-size="12" font-weight="700" fill="#dcb768" text-anchor="middle">HTTPS</text>
-<path d="M280 465C322 465 314 377 348 377" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round" marker-end="url(#ah)"/><path d="M280 465C322 465 314 377 348 377" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.2s" repeatCount="indefinite"/></path>
-<rect x="282.4" y="428" width="75.2" height="24" rx="12" fill="#2a241e" stroke="#3d3227" stroke-width="1.2"/>
-<text x="320.0" y="444.5" font-size="12" font-weight="700" fill="#dcb768" text-anchor="middle">requests</text>
-<path d="M668 254C766 254 774 186 838 186" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round" marker-end="url(#ah)"/><path d="M668 254C766 254 774 186 838 186" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.8s" repeatCount="indefinite"/></path>
-<path d="M668 377C766 377 774 290 838 290" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round" marker-end="url(#ah)"/><path d="M668 377C766 377 774 290 838 290" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.2s" repeatCount="indefinite"/></path>
-<path d="M668 254C766 254 774 426 838 426" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round" marker-end="url(#ah)"/><path d="M668 254C766 254 774 426 838 426" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.8s" repeatCount="indefinite"/></path>
-<path d="M668 377C766 377 774 530 838 530" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round" marker-end="url(#ah)"/><path d="M668 377C766 377 774 530 838 530" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.2s" repeatCount="indefinite"/></path>
-<rect x="715.15" y="198" width="109.7" height="24" rx="12" fill="#2a241e" stroke="#3d3227" stroke-width="1.2"/>
-<text x="770.0" y="214.5" font-size="12" font-weight="700" fill="#dcb768" text-anchor="middle">SSH · deploys</text>
-<rect x="697.9" y="508" width="144.2" height="24" rx="12" fill="#2a241e" stroke="#3d3227" stroke-width="1.2"/>
-<text x="770.0" y="524.5" font-size="12" font-weight="700" fill="#dcb768" text-anchor="middle">traffic · failover</text>
+<text x="113" y="91" font-size="15" fill="#ad9f88">One gateway takes your deploys and your visitors. Nodes dial in to it from anywhere: no node agents, no open ports.</text>
+<path d="M294 252H378" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round"/><path d="M294 252H378" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path>
+<path d="M294 488H378" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round"/><path d="M294 488H378" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path>
+<rect x="724" y="196" width="114" height="348" rx="24" fill="#3b3024" opacity=".5"/>
+<rect x="724" y="196" width="114" height="348" rx="24" fill="none" stroke="#c99a45" stroke-width="1.5" stroke-dasharray="5 6" opacity=".6"/>
+<path d="M704 252H878" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round"/><path d="M704 252H878" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path>
+<path d="M704 488H878" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round"/><path d="M704 488H878" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path>
+<path d="M847 252Q861 252 861 266V356Q861 370 875 370H878" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round"/><path d="M847 252Q861 252 861 266V356Q861 370 875 370H878" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path>
+<path d="M847 488Q861 488 861 474V384Q861 370 875 370" fill="none" stroke="#5a4934" stroke-width="2.5" stroke-linecap="round"/><path d="M847 488Q861 488 861 474V384Q861 370 875 370" fill="none" stroke="#c99a45" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.4s" repeatCount="indefinite"/></path>
+<path d="M373 246l7 6l-7 6" fill="none" stroke="#c99a45" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M373 482l7 6l-7 6" fill="none" stroke="#c99a45" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M873 246l7 6l-7 6" fill="none" stroke="#c99a45" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M873 364l7 6l-7 6" fill="none" stroke="#c99a45" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M873 482l7 6l-7 6" fill="none" stroke="#c99a45" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="337" y="238" font-size="12.5" font-weight="700" fill="#dcb768" text-anchor="middle" letter-spacing=".3">deploys</text>
+<text x="337" y="474" font-size="12.5" font-weight="700" fill="#dcb768" text-anchor="middle" letter-spacing=".3">requests</text>
+<text x="781.0" y="236" font-size="12.5" font-weight="700" fill="#dcb768" text-anchor="middle" letter-spacing=".3">SSH</text>
+<text x="781.0" y="515" font-size="12.5" font-weight="700" fill="#dcb768" text-anchor="middle" letter-spacing=".3">traffic</text>
+<circle cx="781.0" cy="358" r="32" fill="#c99a45" opacity=".16"><animate attributeName="r" values="27;35;27" dur="2.4s" repeatCount="indefinite"/></circle><path d="M772.0 352v-7a9 9 0 0 1 18 0v7" fill="none" stroke="#c99a45" stroke-width="4" stroke-linecap="round"/><rect x="765.0" y="351" width="32" height="26" rx="6" fill="#c99a45"/><circle cx="781.0" cy="363" r="3.4" fill="#1b1714"/>
+<text x="781.0" y="412" font-size="14.5" font-weight="750" fill="#f1e8d6" text-anchor="middle" >WireGuard</text>
+<text x="781.0" y="430" font-size="12" font-weight="400" fill="#ad9f88" text-anchor="middle" >encrypted</text>
+<rect x="40" y="149.0" width="250" height="206" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
+<rect x="54" y="163.0" width="222" height="112" rx="13" fill="url(#panel)"/>
+<rect x="54" y="163.0" width="222" height="112" rx="13" fill="url(#dots)" opacity=".8"/>
+<rect x="107.0" y="179.0" width="116" height="70" rx="8" fill="#2e261e" stroke="#4d3f2f" stroke-width="1.5"/>
+<path d="M91.0 255.0h148" stroke="#c99a45" stroke-width="6" stroke-linecap="round"/>
+<path d="M121.0 194.0l6 5l-6 5" fill="none" stroke="#c99a45" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+<path d="M135.0 199.0h44" stroke="#c99a45" stroke-width="3" stroke-linecap="round"/>
+<path d="M121.0 214.0h58M121.0 227.0h36" stroke="#7d6d55" stroke-width="2.6" stroke-linecap="round"/>
+<circle cx="203.0" cy="227.0" r="9" fill="#c99a45"/><path d="M198.95 227.0l2.88 2.88l5.3999999999999995 -5.58" fill="none" stroke="#1b1714" stroke-width="2.5200000000000005" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="62" y="307.0" font-size="19" font-weight="750" fill="#f1e8d6" text-anchor="start" letter-spacing="-.2">You, CI or an agent</text>
+<text x="62" y="330.0" font-size="13.5" font-weight="600" fill="#c99a45" text-anchor="start" >CLI · web UI · MCP</text>
+<rect x="40" y="385.0" width="250" height="206" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
+<rect x="54" y="399.0" width="222" height="112" rx="13" fill="url(#panel)"/>
+<rect x="54" y="399.0" width="222" height="112" rx="13" fill="url(#dots)" opacity=".8"/>
+<rect x="99.0" y="417.0" width="112" height="76" rx="8" fill="#2e261e" stroke="#4d3f2f" stroke-width="1.5"/>
+<circle cx="109.0" cy="427.0" r="2.2" fill="#7d6d55"/>
+<circle cx="117.0" cy="427.0" r="2.2" fill="#7d6d55"/>
+<circle cx="125.0" cy="427.0" r="2.2" fill="#7d6d55"/>
+<rect x="135.0" y="423.0" width="66" height="8" rx="4" fill="#3b3024"/>
+<path d="M99.0 437.0h112" stroke="#4d3f2f" stroke-width="1.5"/>
+<rect x="111.0" y="447.0" width="34" height="34" rx="5" fill="#c99a45"/>
+<path d="M155.0 452.0h40M155.0 463.0h40M155.0 474.0h22" stroke="#7d6d55" stroke-width="2.6" stroke-linecap="round"/>
+<rect x="201.0" y="439.0" width="34" height="58" rx="7" fill="#2a241e" stroke="#c99a45" stroke-width="2"/>
+<rect x="208.0" y="449.0" width="20" height="16" rx="3" fill="#e6c47e"/>
+<path d="M208.0 474.0h20M208.0 482.0h12" stroke="#7d6d55" stroke-width="2.4" stroke-linecap="round"/>
+<text x="62" y="543.0" font-size="19" font-weight="750" fill="#f1e8d6" text-anchor="start" letter-spacing="-.2">Visitors</text>
+<text x="62" y="566.0" font-size="13.5" font-weight="600" fill="#c99a45" text-anchor="start" >HTTPS · TCP · UDP</text>
+<rect x="394" y="146" width="296" height="458" rx="20" fill="#c99a45" opacity=".3" filter="url(#glowf)"/>
+<rect x="384" y="126" width="316" height="478" rx="20" fill="url(#card)" stroke="url(#hi)" stroke-width="2" filter="url(#sh)"/>
+<text x="408" y="163" font-size="21" font-weight="750" fill="#f1e8d6" text-anchor="start" letter-spacing="-.2">Gateway</text>
+<text x="676" y="162" font-size="13.5" font-weight="600" fill="#c99a45" text-anchor="end" >one public address</text>
+<rect x="400" y="204" width="284" height="96" rx="13" fill="url(#panel)"/>
+<rect x="400" y="204" width="284" height="96" rx="13" fill="url(#dots)" opacity=".8"/>
+<g transform="translate(421 233) scale(1.1875)"><circle cx="16" cy="16" r="13.6" fill="none" stroke="#c99a45" stroke-width="1.8"/><circle cx="16" cy="16" r="8.4" fill="none" stroke="#c99a45" stroke-width="2.6"/><circle cx="16" cy="4.8" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="8.08" r="1.15" fill="#c99a45"/><circle cx="27.2" cy="16" r="1.15" fill="#c99a45"/><circle cx="23.92" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="16" cy="27.2" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="23.92" r="1.15" fill="#c99a45"/><circle cx="4.8" cy="16" r="1.15" fill="#c99a45"/><circle cx="8.08" cy="8.08" r="1.15" fill="#c99a45"/><path d="M12.2 15.2a4.2 4.2 0 0 1 3-3" fill="none" stroke="#c99a45" stroke-width="1.6" stroke-linecap="round"/></g>
+<text x="480" y="237" font-size="16" font-weight="750" fill="#f1e8d6" text-anchor="start" >Docktrine</text>
+<text x="480" y="258" font-size="13" font-weight="400" fill="#ad9f88" text-anchor="start" >UI, API and image registry,</text>
+<text x="480" y="276" font-size="13" font-weight="400" fill="#ad9f88" text-anchor="start" >deploys with no downtime</text>
+<rect x="400" y="322" width="284" height="96" rx="13" fill="url(#panel)"/>
+<rect x="400" y="322" width="284" height="96" rx="13" fill="url(#dots)" opacity=".8"/>
+<path d="M427 380L440 367L453 380M440 367V355" fill="none" stroke="#c99a45" stroke-width="2.6"/><circle cx="440" cy="368" r="7.5" fill="#c99a45"/><circle cx="426" cy="381" r="5" fill="#c99a45"/><circle cx="454" cy="381" r="5" fill="#c99a45"/><circle cx="440" cy="354" r="5" fill="#c99a45"/>
+<text x="480" y="355" font-size="16" font-weight="750" fill="#f1e8d6" text-anchor="start" >WireGuard hub</text>
+<text x="480" y="376" font-size="13" font-weight="400" fill="#ad9f88" text-anchor="start" >Nodes and your devices</text>
+<text x="480" y="394" font-size="13" font-weight="400" fill="#ad9f88" text-anchor="start" >dial out to it</text>
+<rect x="400" y="440" width="284" height="96" rx="13" fill="url(#panel)"/>
+<rect x="400" y="440" width="284" height="96" rx="13" fill="url(#dots)" opacity=".8"/>
+<path d="M471.0 451l16 5.5v10c0 10.5-7 17-16 21c-9-4-16-10.500-16-21v-10z" fill="#c99a45"/><path d="M464.5 470.5l4.500 4.500l8.500-9" fill="none" stroke="#1b1714" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="471.0" y="510" font-size="14.5" font-weight="750" fill="#f1e8d6" text-anchor="middle" >Firewall</text>
+<text x="471.0" y="527" font-size="12.5" font-weight="400" fill="#ad9f88" text-anchor="middle" >OWASP rules</text>
+<rect x="599.0" y="457" width="28" height="28" rx="8" fill="#c99a45" transform="rotate(45 613.0 471)"/><path d="M606.0 471h14M615.5 466.5l4.5 4.5l-4.5 4.5" fill="none" stroke="#1b1714" stroke-width="2.3" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="613.0" y="510" font-size="14.5" font-weight="750" fill="#f1e8d6" text-anchor="middle" >Load balancer</text>
+<text x="613.0" y="527" font-size="12.5" font-weight="400" fill="#ad9f88" text-anchor="middle" >TLS, failover</text>
+<path d="M497.0 471H585.0" fill="none" stroke="#5a4934" stroke-width="2.2" stroke-linecap="round"/><path d="M497.0 471H585.0" fill="none" stroke="#c99a45" stroke-width="2.2" stroke-linecap="round" stroke-dasharray="4 10"><animate attributeName="stroke-dashoffset" from="28" to="0" dur="1.2s" repeatCount="indefinite"/></path>
+<text x="542.0" y="577" font-size="13" font-weight="400" fill="#ad9f88" text-anchor="middle" >The only machine that needs open ports</text>
+<rect x="884" y="202.0" width="316" height="100" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
+<rect x="902" y="233" width="36" height="17" rx="5" fill="#3b3024" stroke="#4d3f2f" stroke-width="1.2"/>
+<circle cx="911" cy="241.5" r="2.4" fill="#c99a45"/><path d="M918 241.5h12" stroke="#7d6d55" stroke-width="2.4" stroke-linecap="round"/>
+<rect x="902" y="253" width="36" height="17" rx="5" fill="#3b3024" stroke="#4d3f2f" stroke-width="1.2"/>
+<circle cx="911" cy="261.5" r="2.4" fill="#c99a45"/><path d="M918 261.5h12" stroke="#7d6d55" stroke-width="2.4" stroke-linecap="round"/>
+<text x="952" y="248" font-size="17" font-weight="750" fill="#f1e8d6" text-anchor="start" >Node 1</text>
+<text x="952" y="268" font-size="13" font-weight="400" fill="#ad9f88" text-anchor="start" >a VPS</text>
+<rect x="1040" y="227" width="66" height="50" rx="10" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
+<text x="1073.0" y="257" font-size="14" font-weight="650" fill="#f1e8d6" text-anchor="middle" >shop</text>
+<circle cx="1103" cy="228" r="7.5" fill="#c99a45"/><path d="M1099.625 228l2.4 2.4l4.5 -4.65" fill="none" stroke="#1b1714" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1116" y="227" width="66" height="50" rx="10" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
+<text x="1149.0" y="257" font-size="14" font-weight="650" fill="#f1e8d6" text-anchor="middle" >api</text>
+<circle cx="1179" cy="228" r="7.5" fill="#c99a45"/><path d="M1175.625 228l2.4 2.4l4.5 -4.65" fill="none" stroke="#1b1714" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="884" y="320.0" width="316" height="100" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
+<rect x="902" y="351" width="36" height="17" rx="5" fill="#3b3024" stroke="#4d3f2f" stroke-width="1.2"/>
+<circle cx="911" cy="359.5" r="2.4" fill="#c99a45"/><path d="M918 359.5h12" stroke="#7d6d55" stroke-width="2.4" stroke-linecap="round"/>
+<rect x="902" y="371" width="36" height="17" rx="5" fill="#3b3024" stroke="#4d3f2f" stroke-width="1.2"/>
+<circle cx="911" cy="379.5" r="2.4" fill="#c99a45"/><path d="M918 379.5h12" stroke="#7d6d55" stroke-width="2.4" stroke-linecap="round"/>
+<text x="952" y="366" font-size="17" font-weight="750" fill="#f1e8d6" text-anchor="start" >Node 2</text>
+<text x="952" y="386" font-size="13" font-weight="400" fill="#ad9f88" text-anchor="start" >at home</text>
+<rect x="1040" y="345" width="66" height="50" rx="10" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
+<text x="1073.0" y="375" font-size="14" font-weight="650" fill="#f1e8d6" text-anchor="middle" >shop</text>
+<circle cx="1103" cy="346" r="7.5" fill="#c99a45"/><path d="M1099.625 346l2.4 2.4l4.5 -4.65" fill="none" stroke="#1b1714" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1116" y="345" width="66" height="50" rx="10" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
+<text x="1149.0" y="375" font-size="14" font-weight="650" fill="#f1e8d6" text-anchor="middle" >db</text>
+<circle cx="1179" cy="346" r="7.5" fill="#c99a45"/><path d="M1175.625 346l2.4 2.4l4.5 -4.65" fill="none" stroke="#1b1714" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="884" y="438.0" width="316" height="100" rx="20" fill="url(#card)" stroke="#3d3227" stroke-width="1.2" filter="url(#sh)"/>
+<rect x="902" y="469" width="36" height="17" rx="5" fill="#3b3024" stroke="#4d3f2f" stroke-width="1.2"/>
+<circle cx="911" cy="477.5" r="2.4" fill="#c99a45"/><path d="M918 477.5h12" stroke="#7d6d55" stroke-width="2.4" stroke-linecap="round"/>
+<rect x="902" y="489" width="36" height="17" rx="5" fill="#3b3024" stroke="#4d3f2f" stroke-width="1.2"/>
+<circle cx="911" cy="497.5" r="2.4" fill="#c99a45"/><path d="M918 497.5h12" stroke="#7d6d55" stroke-width="2.4" stroke-linecap="round"/>
+<text x="952" y="484" font-size="17" font-weight="750" fill="#f1e8d6" text-anchor="start" >Node 3</text>
+<text x="952" y="504" font-size="13" font-weight="400" fill="#ad9f88" text-anchor="start" >a spare PC</text>
+<rect x="1040" y="463" width="66" height="50" rx="10" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
+<text x="1073.0" y="493" font-size="14" font-weight="650" fill="#f1e8d6" text-anchor="middle" >shop</text>
+<circle cx="1103" cy="464" r="7.5" fill="#c99a45"/><path d="M1099.625 464l2.4 2.4l4.5 -4.65" fill="none" stroke="#1b1714" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+<rect x="1116" y="463" width="66" height="50" rx="10" fill="url(#panel)" stroke="#4d3f2f" stroke-width="1.2"/>
+<text x="1149.0" y="493" font-size="14" font-weight="650" fill="#f1e8d6" text-anchor="middle" >wiki</text>
+<circle cx="1179" cy="464" r="7.5" fill="#c99a45"/><path d="M1175.625 464l2.4 2.4l4.5 -4.65" fill="none" stroke="#1b1714" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"/>
+<text x="1042.0" y="570" font-size="12" font-weight="400" fill="#ad9f88" text-anchor="middle" >Replicas take over when a node goes away</text>
 </svg>

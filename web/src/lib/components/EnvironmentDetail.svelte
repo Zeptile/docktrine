@@ -428,9 +428,8 @@
 
   {#key `${app}/${env}/${current?.id ?? ""}`}<EnvLinks {app} {env} spec={current?.spec} canDecide={$can("apps.deploy", res)} />{/key}
 
-  {#if detail.hostnames.length}
-    {#key `${app}/${env}`}<EnvRouting {app} {env} firewall={detail.firewall} />{/key}
-  {/if}
+  <!-- Also without hostnames: it may have only ports or private services -->
+  {#key `${app}/${env}`}<EnvRouting {app} {env} firewall={detail.firewall} />{/key}
 
   <nav class="mt-10 border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Environment">
     {#each tabs as t}

@@ -64,11 +64,12 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 		app.All("/mcp", mcp.New(db, app, version.Version).Handler())
 	}
 
+	authenticate := middleware.Auth(db)
 	api := app.Group("/api", func(c *fiber.Ctx) error {
 		if strings.HasPrefix(c.Path(), "/api/swagger") {
 			return c.Next()
 		}
-		return middleware.Auth(db)(c)
+		return authenticate(c)
 	})
 
 	// Permissions are checked per route, on what the route touches: an
@@ -202,6 +203,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	api.Get("/config", handler.GetConfig)
 
 	// Updating Docktrine itself, through the installer's updater on the host
+	api.Get("/changelog", handler.GetChangelog)
 	api.Get("/system/update", need(access.DocktrineUpdate), handler.GetSelfUpdate)
 	api.Post("/system/update", act("system.update_request", ""), need(access.DocktrineUpdate), handler.RequestSelfUpdate)
 	api.Post("/system/update/check", need(access.DocktrineUpdate), handler.CheckSelfUpdate)

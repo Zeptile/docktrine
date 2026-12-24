@@ -1,6 +1,6 @@
 // The firewall page's sums, kept apart from the components so they can be
 // tested. The merge is the server's lb.EffectiveFirewall.
-import type { Firewall, FirewallMode, LBRoute, LocalPatch, WAFEvent, WAFEventCount, WAFEventFilter } from "../../api";
+import type { FirewallExclusion, Firewall, FirewallMode, LBRoute, LocalPatch, WAFEvent, WAFEventCount, WAFEventFilter } from "../../api";
 
 // The handler's own defaults, for what neither the route nor the default sets
 export const HANDLER_DEFAULTS = { paranoia: 1, body_limit: 128 << 10, uploads: "pass", others: "refuse" } as const;
@@ -182,6 +182,26 @@ export function diagramWaf(r: LBRoute, fw: Firewall & { mode: FirewallMode; para
     stopped: fw.mode === "off" ? null : stopped,
     href: `#/firewall/events?route=${r.id}${fw.mode === "block" ? "&action=blocked" : fw.mode === "detect" ? "&action=would_block" : ""}`,
   };
+}
+
+// Every word of a search is somewhere in one of the texts
+export function matches(q: string, ...texts: string[]): boolean {
+  const all = texts.join(" ").toLowerCase();
+  return q.toLowerCase().split(/\s+/).every((w) => all.includes(w));
+}
+
+// A route's exclusions, by rule or by path, the biggest groups first: with
+// dozens of them, most share one or the other
+export interface ExclusionGroup { key: string; items: FirewallExclusion[] }
+export function groupExclusions(list: FirewallExclusion[], by: "rule" | "path"): ExclusionGroup[] {
+  const groups = new Map<string, FirewallExclusion[]>();
+  for (const x of list) {
+    const key = by === "rule" ? String(x.rule) : (x.path ?? "");
+    groups.set(key, [...(groups.get(key) ?? []), x]);
+  }
+  return [...groups].map(([key, items]) => ({ key, items: items.sort((a, b) => a.rule - b.rule || (a.path ?? "").localeCompare(b.path ?? "")) }))
+    // What's off on the whole route matters most
+    .sort((a, b) => Number(b.key === "") - Number(a.key === "") || b.items.length - a.items.length || a.key.localeCompare(b.key));
 }
 
 // Local patches: off, only logging for now, or following each route's mode
