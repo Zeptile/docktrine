@@ -342,8 +342,10 @@ func (h *Handler) UpdateNetworkSettings(c *fiber.Ctx) error {
 // ConnectService is a private service the caller may open from a device:
 // what docktrine connect lists and forwards.
 type ConnectService struct {
-	// <environment>.<app>.internal
-	Name        string               `json:"name"`
+	// <environment>.<app>.internal, or <database>.internal
+	Name string `json:"name"`
+	// A managed database; it has no app or environment
+	Database    string               `json:"database,omitempty"`
 	App         string               `json:"app"`
 	Environment string               `json:"environment"`
 	Server      string               `json:"server"`
@@ -361,8 +363,9 @@ type ConnectServicePort struct {
 // ListConnectServices godoc
 // @Summary Private services you may open from a device
 // @Description The private services of the environments the caller has
-// @Description apps.connect on: what their devices reach, by name, address
-// @Description and port. docktrine connect lists them to pick from.
+// @Description apps.connect on, and the managed databases they have
+// @Description databases.connect on: what their devices reach, by name,
+// @Description address and port. docktrine connect lists them to pick from.
 // @Tags network
 // @Produce json
 // @Success 200 {array} ConnectService
@@ -394,5 +397,9 @@ func (h *Handler) ListConnectServices(c *fiber.Ctx) error {
 		}
 		out = append(out, cs)
 	}
-	return c.JSON(out)
+	databases, err := h.connectDatabases(p)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(append(out, databases...))
 }

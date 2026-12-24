@@ -31,9 +31,11 @@ const (
 	SecretsWrite  Permission = "secrets.write"
 	BackupsManage Permission = "backups.manage"
 
-	// Managed databases. Opening one from one's devices comes with links
+	// Managed databases
 	DatabasesView   Permission = "databases.view"
 	DatabasesManage Permission = "databases.manage"
+	// From one's own devices, with a user of the database
+	DatabasesConnect Permission = "databases.connect"
 	// psql as the superuser, or being inside its container: every app's data
 	DatabasesConsole Permission = "databases.console"
 	DatabasesDestroy Permission = "databases.destroy"
@@ -102,7 +104,8 @@ var Catalog = []Info{
 	{BackupsManage, "Apps", "Manage backups", "Take, restore and delete volume backups", false, "env"},
 
 	{DatabasesView, "Databases", "View databases", "See managed databases, how they are and what was done to them", false, "database"},
-	{DatabasesManage, "Databases", "Manage databases", "Create, start and stop managed databases, and link apps to them", false, "database"},
+	{DatabasesManage, "Databases", "Manage databases", "Create, start and stop managed databases, link apps to them, and change their users, extensions and settings", false, "database"},
+	{DatabasesConnect, "Databases", "Connect to databases", "From your own devices on the WireGuard network, reach managed databases. Signing in takes a user and password too", false, "database"},
 	{DatabasesConsole, "Databases", "Database console", "Open psql in a managed database as its superuser, with every app's data. With the container shell permission, a shell in its container too", false, "database"},
 	{DatabasesDestroy, "Databases", "Destroy databases", "Remove a managed database, and delete its data", false, "database"},
 
@@ -188,7 +191,7 @@ var viewerPerms = []Permission{AppsView, DatabasesView, ContainersView, ServersV
 
 var deployerPerms = append(append([]Permission{}, viewerPerms...),
 	AppsDeploy, AppsConnect, AppsDestroy, SecretsWrite, BackupsManage,
-	DatabasesManage, DatabasesConsole, DatabasesDestroy,
+	DatabasesManage, DatabasesConnect, DatabasesConsole, DatabasesDestroy,
 	ContainersControl, ContainersCreate, ContainersShell, RegistryPush, NetworkView)
 
 // BuiltinPermissions returns a built-in role's permissions, or nil.

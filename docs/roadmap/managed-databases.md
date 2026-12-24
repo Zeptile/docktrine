@@ -34,7 +34,7 @@ databases on hosts Docktrine doesn't manage, more than one primary.
 | Snapshot tool | **pgBackRest**, as one static file mounted into the unmodified official image. See [the trial](#the-trial-pgbackrest-and-wal-g). |
 | How do names resolve? | Like private services: an address of its own, host entries in containers, DNS for devices, through the load balancer. |
 | Can a catalog app use a managed database? | Yes, if it takes a connection string: the preset says which service to leave out. Docktrine never rewrites someone's Compose file by guessing. Apps with an installer of their own, like Sentry, keep theirs. Presets aren't part of this milestone. |
-| How are settings checked? | Against `pg_settings`, then by starting an empty cluster with them, then with a way back. See [settings](#settings). |
+| How are settings checked? | By PostgreSQL itself, then by starting an empty cluster with them, then with a way back. See [settings](#settings). |
 | Nodes needed for automatic failover | Three votes: two nodes with the data and a witness, which the gateway can be. Out of scope. |
 
 ## The resource
@@ -58,7 +58,7 @@ to existing ones are the two marked below.
 | `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary or replica; an index allows one primary), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_at`, `fence` (none, pending, done), `retired_at` |
 | `managed_database_endpoints` | `database_id`, `kind` (primary or replicas), `address`, `port`, `gateway_port`. Same address pool and gateway ports (20000 to 24999) as private services |
 | `managed_database_links` | `database_id`, `app`, `environment`, `dbname`, `active` (a or b, see [passwords](#passwords)), `secret_key`, `state` (pending, approved, linking, linked, unlinking, unlinked), `retiring` (the old password still works), `drop_data`, `revoked`, who and when. The role is named as the database. By name, as `app_links`: a revocation outlives the consumer |
-| `managed_database_credentials` | (Not made yet: a link's password is only in its secret.) `database_id`, `role`, `kind` (app, person, replication, encryption key), `value` encrypted with the secrets' box |
+| `managed_database_credentials` | (Not made yet: a link's password is only in its secret, a person's is shown once, and users are kept in PostgreSQL.) `database_id`, `role`, `kind` (app, person, replication, encryption key), `value` encrypted with the secrets' box |
 | `managed_database_targets` | `database_id`, `kind` (node or s3), `keep_days`, `daily_at` (UTC), `state` (setup, ok, failing, behind, filling, paused), `paused_at`, `archived_to`. S3's settings and encrypted credentials come with it |
 | `managed_database_snapshots` | `target_id`, `label`, `type`, `reason`, `note`, `created_by`, size, WAL and times, `status` (running, ok, failed, cancelled). A copy of what `pgbackrest info` says plus who and why; the repository is the truth |
 | `managed_database_gaps` | `target_id`, `from`, `to`: times that can't be restored to |
@@ -100,11 +100,19 @@ left half done and unreported.
 
 - **Snapshots aren't operations:** they have their own rows, one running at a
   time per target and one per node, and aren't among the changes. Stopping,
-  destroying or remaking the container cancels one, which isn't a failure.
+  destroying, restarting or remaking the container cancels one, which isn't a
+  failure. None is begun while new settings are applied.
   One that a restart of Docktrine cut short is taken up again.
 - **A create that fails** removes everything it made, again every minute
-  while the node doesn't answer, and leaves the database as `failed` with
-  the reason. Its name can be used again at once.
+  while the node doesn't answer, and leaves the database as `failed` with the
+  reason. Its name can be used again at once.
+- **What is inside isn't an operation:** databases, users, extensions and
+  limits change in the request itself. They are a few statements each, and a
+  new password can only be in the answer. Refused while an operation runs.
+- **`configure`** changes settings, memory and CPUs: `try`, `apply`, `ready`, or
+  only `apply` when nothing needs a restart. One that fails goes back to what
+  it had, again every minute while the node doesn't answer. **`restart`** is a
+  stop and a start.
 - **Whose is it?** Everything on the node carries the stanza as the label
   `docktrine.database.id`. Something with the right name and another ID, or
   none, is never used nor removed: a create refuses and says what is there.
@@ -160,7 +168,10 @@ The interface has only the methods that are used so far; each step adds its
 own. Step 2 has `Versions`, `Container`, `Files`, `DiskMB`, `Prepare`, `Init`
 and `Health`; step 4 adds `Console`, the engine's own client;
 step 5 adds `CheckDatabase`, `Port`, `LoginRole`, `URL`, `EnsureDatabase`,
-`EnableRole`, `DisableRoles`, `Connections` and `DropDatabase`.
+`EnableRole`, `DisableRoles`, `Connections` and `DropDatabase`; step 8 adds
+what is inside (`Contents`, `Extensions`, `ChangeExtensions`, `CheckUser`,
+`AddUser`, `SetPassword`, `SetLimit`, `RemoveUser`) and the settings (`Settings`,
+`CheckSettings`, `TrySettings`, `Reload`).
 
 ## PostgreSQL on a node
 
@@ -219,9 +230,13 @@ archiving, replication, listening) are refused.
 
 Checked in this order:
 
-1. Name, type, range and allowed values against `pg_settings`, which also
-   says whether it needs a restart. Not `pg_file_settings`: in the trial it
-   accepted `work_mem = 'lots'` without an error.
+1. `pg_settings` says whether there is such a setting, whether it's one that
+   may be changed (by its category: a new one in a new version is closed
+   until someone looks at it) and whether it needs a restart. Then PostgreSQL
+   reads the value: `postgres -c name=value -C name` in the running container
+   knows units, ranges and spellings, and ends before it touches the data. Not
+   `pg_file_settings`: in the trial it accepted `work_mem = 'lots'` without an
+   error.
 2. For those that need a restart: an empty cluster in a helper with the same
    memory limit has to start with them.
 3. Applied, with a health check. If it doesn't come up in time, the previous
@@ -289,7 +304,19 @@ normal environment closes its link and keeps the data; a preview's is dropped.
 - A name held by a linked app, or a role Docktrine didn't make, is refused. The link forgets that name, so another can be given.
   The data of an unlinked app goes to another app only if it names it.
 - `PUBLIC` has no rights on `postgres`, `template1` or an app's database, so
-  people's roles (step 8) need theirs granted.
+  people's roles need theirs granted.
+
+### People's users
+
+A user is for one database and may `read` or `write`. It gets its rights on the
+tables there are, and by default privileges on those that the owner makes
+later. Not `pg_read_all_data`: that also reads the other roles' password hashes.
+
+PostgreSQL is where users are kept, in a comment on the role (its database,
+rights and when it got its password), so the list is right after a restore too.
+Roles without one were made in the console, and are only shown. Removing a user
+gives what it owns to the database's owner. Linking an app to a database that
+was added by hand, by its name, makes it the app's.
 
 ### Passwords
 
@@ -311,7 +338,7 @@ instance there. `access.Resource` gains `Database`.
 | --- | --- | --- |
 | `databases.view` | Status, settings, links, snapshots, logs | viewer, deployer, admin |
 | `databases.manage` | Create, start, stop, settings, users, links, snapshots and targets, restore into a new database, replicas, planned promotion, upgrade | deployer, admin |
-| `databases.connect` (step 8) | Open it from one's own devices | deployer, admin |
+| `databases.connect` | Reach it from one's own devices. Signing in takes a user too | deployer, admin |
 | `databases.console` | `psql` as the superuser: every app's data, and the container itself | deployer, admin |
 | `databases.destroy` | Destroy, delete data or snapshots, restore in place, forced promotion | deployer, admin |
 
@@ -574,6 +601,10 @@ starts with. After "Create" its page shows the progress.
 ![Linking an app](../assets/designs/databases/link.webp)
 
 ### Data and users
+
+A user opens a drawer as a linked app does, with its limit, a new password and
+its removal: three buttons on each row were too many, and linked apps' users
+have a limit too.
 
 ![PostgreSQL databases and users](../assets/designs/databases/data.webp)
 

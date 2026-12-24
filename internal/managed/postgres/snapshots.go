@@ -23,9 +23,9 @@ const (
 	pgbackrest   = toolsDir + "/pgbackrest"
 	backrestConf = "pgbackrest.conf"
 	// With the tool's name: it refuses an archive_command without
-	archiveScript  = "pgbackrest-archive.sh"
-	helperMemoryMB = 512
-	segmentBytes   = 16 << 20
+	archiveScript = "pgbackrest-archive.sh"
+	helperMemory  = 512 << 20
+	segmentBytes  = 16 << 20
 
 	// Archiving is on when the script has something in it. The command never
 	// changes, so turning it on or off changes nothing in PostgreSQL
@@ -73,7 +73,7 @@ func configFile(name, data string) managed.File {
 
 func snapshotHelper(db managed.Spec, in managed.Instance, script string) managed.Helper {
 	h := helper(db, in, script)
-	h.Snapshot, h.MemoryMB = true, helperMemoryMB
+	h.Snapshot, h.Memory = true, helperMemory
 	return h
 }
 
@@ -186,14 +186,14 @@ func (Driver) Snapshot(ctx context.Context, n managed.Node, db managed.Spec, in 
 		kind = "full"
 	}
 	_, err := n.Helper(ctx, snapshotHelper(db, in, "exec gosu postgres "+backrest(in, "--type="+kind+" backup")))
-	return readable(err)
+	return plain(err)
 }
 
 var errorCode = regexp.MustCompile(`^(ERROR: \[\d+\]: )?(\w+Error: )?`)
 
-// readable leaves out pgBackRest's codes and its hints, which are about
+// plain leaves out pgBackRest's codes and its hints, which are about
 // setting it up by hand.
-func readable(err error) error {
+func plain(err error) error {
 	if err == nil {
 		return nil
 	}

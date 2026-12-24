@@ -433,6 +433,47 @@ func (d *dockerTest) snapshotCutShort() {
 	if s := d.snapshot(); s.Status != database.SnapshotOK || s.Type != "incremental" {
 		d.Errorf("after starting again: %+v", s)
 	}
+
+	// New settings that restart it end one too, and none is taken meanwhile
+	d.holdNext()
+	cut, err := d.m.Snapshot(d.get(), "", "test")
+	d.must(err)
+	d.helper()
+	var meanwhile error
+	d.m.before = func(_ *database.ManagedOperation, p string) error {
+		if p == "ready" {
+			_, meanwhile = d.m.Snapshot(d.get(), "", "test")
+		}
+		return nil
+	}
+	_, why := d.configure(ConfigureRequest{Settings: map[string]*string{"max_connections": ptr("60")}})
+	d.m.before = nil
+	d.m.wg.Wait()
+	if got := d.sql("SHOW max_connections"); why != "" || got != "60" {
+		d.Errorf("new settings: %q, max_connections %s", why, got)
+	}
+	if !errors.Is(meanwhile, database.ErrDatabaseBusy) {
+		d.Errorf("a snapshot while they're applied: %v", meanwhile)
+	}
+	_, list, err = d.m.Snapshots(d.get(), time.Now())
+	d.must(err)
+	if list[0].ID != cut.ID || list[0].Status != database.SnapshotCancelled {
+		d.Errorf("the one it cut short: %+v", list[0])
+	}
+	// Those that don't restart it leave one alone, and archiving stays on
+	release = d.holdNext()
+	kept, err := d.m.Snapshot(d.get(), "", "test")
+	d.must(err)
+	d.helper()
+	db, op, err := d.m.Configure(ctx, d.get(), ConfigureRequest{Settings: map[string]*string{"work_mem": ptr("5MB")}}, "test")
+	release()
+	if why := d.done(db, op, err); why != "" {
+		d.Errorf("without a restart: %s", why)
+	}
+	d.watch()
+	if s := d.summary(); s.Last == nil || s.Last.ID != kept.ID || s.Targets[0].State != database.TargetOK || len(s.Targets[0].Gaps) > 0 {
+		d.Errorf("after new settings: %+v", s)
+	}
 }
 
 // waiting looks until some of the log waits, or none does.

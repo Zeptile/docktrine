@@ -153,6 +153,12 @@ func (m *Manager) Snapshot(d *database.ManagedDatabase, note, by string) (*datab
 	if t.State == database.TargetPaused {
 		return nil, fmt.Errorf("%w: archiving is paused, since the disk of its node is nearly full", database.ErrDatabaseState)
 	}
+	// New settings may stop it for a moment, while it counts as running
+	if ops, err := m.db.ListManagedOperations(d.ID, 1); err != nil {
+		return nil, err
+	} else if len(ops) > 0 && ops[0].FinishedAt == nil && ops[0].Kind == database.OperationConfigure {
+		return nil, database.ErrDatabaseBusy
+	}
 	s, err := m.db.BeginManagedSnapshot(t, database.SnapshotManual, note, by)
 	if err != nil {
 		return nil, err

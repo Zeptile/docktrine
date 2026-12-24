@@ -64,9 +64,26 @@ func literal(s string) string { return `'` + strings.ReplaceAll(s, `'`, `''`) + 
 // sql runs statements as the superuser. They go in on standard input: a
 // command line is seen by everyone on the node.
 func sql(ctx context.Context, n managed.Node, in managed.Instance, statements ...string) (string, error) {
+	return sqlIn(ctx, n, in, "postgres", statements...)
+}
+
+// psql is its command line. What someone set for every connection doesn't
+// count for Docktrine's own: a statement_timeout would cut them short.
+func psql(database string) []string {
+	return []string{"env", "PGOPTIONS=-c statement_timeout=0 -c lock_timeout=0 -c default_transaction_read_only=off -c client_encoding=UTF8",
+		"psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse", "-d", database}
+}
+
+// sqlIn is sql in one of the databases. What is in an app's is the app's:
+// nothing of it may run as the superuser, so names are only looked up in
+// PostgreSQL's own schema.
+func sqlIn(ctx context.Context, n managed.Node, in managed.Instance, database string, statements ...string) (string, error) {
+	if database != "postgres" {
+		statements = append([]string{"SET search_path = pg_catalog, pg_temp"}, statements...)
+	}
 	// Ends by itself, should closing the input not get through
 	script := strings.Join(statements, ";\n") + ";\n\\q\n"
-	return n.Input(ctx, in.Container, user, script, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-v", "VERBOSITY=terse", "-d", "postgres", "-f", "-")
+	return n.Input(ctx, in.Container, user, script, append(psql(database), "-f", "-")...)
 }
 
 func (d Driver) EnsureDatabase(ctx context.Context, n managed.Node, in managed.Instance, name string) error {
@@ -85,6 +102,9 @@ func (d Driver) EnsureDatabase(ctx context.Context, n managed.Node, in managed.I
 		return fmt.Errorf("reading its answer: %w", err)
 	}
 	for role, comment := range there.Roles {
+		if strings.HasPrefix(comment, userMark) {
+			return fmt.Errorf("%w a user %s: choose another name for the database", managed.ErrNameTaken, role)
+		}
 		if comment != owned {
 			return fmt.Errorf("%w a role %s that Docktrine didn't make: choose another name for the database", managed.ErrNameTaken, role)
 		}
@@ -182,8 +202,10 @@ func (d Driver) DropDatabase(ctx context.Context, n managed.Node, in managed.Ins
 	if err != nil || out == "0" {
 		return err
 	}
+	// With the users that were for it alone, once what they had in it is gone
 	_, err = sql(ctx, n, in,
 		"DROP DATABASE IF EXISTS "+ident(name)+" WITH (FORCE)",
-		"DROP ROLE IF EXISTS "+ident(d.LoginRole(name, "a"))+", "+ident(d.LoginRole(name, "b"))+", "+ident(name))
+		"DROP ROLE IF EXISTS "+ident(d.LoginRole(name, "a"))+", "+ident(d.LoginRole(name, "b"))+", "+ident(name),
+		`SELECT format('DROP ROLE %I', rolname) FROM pg_roles WHERE `+usersOf(name)+"\n\\gexec\nSELECT")
 	return err
 }

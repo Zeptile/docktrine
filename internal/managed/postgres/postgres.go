@@ -172,6 +172,8 @@ func (Driver) Files(db managed.Spec, in managed.Instance) []managed.File {
 	set("hot_standby", "on")
 	set("shared_preload_libraries", "pg_stat_statements")
 
+	b.WriteString("\n# What someone changed, last so that it counts\ninclude 'settings.conf'\n")
+
 	hba := `# Written by Docktrine: changes here are lost
 # The superuser only signs in inside the container, and has no password
 local all postgres peer
@@ -182,7 +184,7 @@ host  all all all scram-sha-256
 	file := func(name, data string) managed.File {
 		return managed.File{Name: name, Data: data, Mode: 0o640, UID: 0, GID: uid}
 	}
-	return []managed.File{file("postgresql.conf", b.String()), file("pg_hba.conf", hba), file("pg_ident.conf", "")}
+	return []managed.File{file("postgresql.conf", b.String()), file("pg_hba.conf", hba), file("pg_ident.conf", ""), file("settings.conf", settingsFile(db.Settings))}
 }
 
 func helper(db managed.Spec, in managed.Instance, script string) managed.Helper {
@@ -221,7 +223,7 @@ const healthQuery = `SELECT json_build_object(
 		WHERE shobj_description(r.oid, 'pg_authid') = '` + owned + `' GROUP BY 1) apps))`
 
 func (Driver) Health(ctx context.Context, n managed.Node, in managed.Instance) (*managed.Health, error) {
-	out, err := n.Exec(ctx, in.Container, user, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-c", healthQuery)
+	out, err := n.Exec(ctx, in.Container, user, append(psql("postgres"), "-c", healthQuery)...)
 	if err != nil {
 		return nil, err
 	}

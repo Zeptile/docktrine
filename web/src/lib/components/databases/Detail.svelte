@@ -19,6 +19,7 @@
   import Tabs from "../ui/Tabs.svelte";
   import { lamp } from "../ui/state";
   import Changes from "./Changes.svelte";
+  import Data from "./Data.svelte";
   import Destroy from "./Destroy.svelte";
   import Overview from "./Overview.svelte";
   import Settings from "./Settings.svelte";
@@ -122,6 +123,7 @@
 
   let tabs = $derived([
     { id: "overview", label: "Overview", href: base },
+    { id: "data", label: "Data and users", href: `${base}/data` },
     { id: "snapshots", label: "Snapshots", href: `${base}/snapshots` },
     { id: "settings", label: "Settings", href: `${base}/settings` },
     { id: "logs", label: "Logs", href: `${base}/logs` },
@@ -176,8 +178,9 @@
   {:else}
     <Tabs {tabs} active={tab} label={db.name} />
     {#if tab === "overview"}<Overview {db} {base} {item} {may} busy={!!s.running} {change} />
+    {:else if tab === "data"}<Data {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "snapshots"}<Snapshots {db} {base} {item} {may} />
-    {:else if tab === "settings"}<Settings {db} {base} {may} {mayDestroy} busy={!!s.running} {change} />
+    {:else if tab === "settings"}<Settings {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "logs"}
       {#key db.state}<LogsPanel read={(opts, onChunk) => api.databases.logs(name, opts, onChunk)} />{/key}
       <p class="hint">PostgreSQL writes the statements that failed in it, whole. From a terminal: <code>docktrine db logs {db.name}</code></p>

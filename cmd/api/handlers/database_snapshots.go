@@ -106,7 +106,7 @@ func snapshotError(c *fiber.Ctx, err error) error {
 	switch {
 	case errors.As(err, &invalid):
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
-	case errors.Is(err, database.ErrSnapshotRunning), errors.Is(err, database.ErrDatabaseState):
+	case errors.Is(err, database.ErrSnapshotRunning), errors.Is(err, database.ErrDatabaseState), errors.Is(err, database.ErrDatabaseBusy):
 		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
 	}
 	return c.Status(500).JSON(fiber.Map{"error": err.Error()})

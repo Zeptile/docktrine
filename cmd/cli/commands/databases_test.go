@@ -227,3 +227,89 @@ func TestConsoleSocket(t *testing.T) {
 		t.Errorf("without a terminal: %v", err)
 	}
 }
+
+// What changes is checked first, a restart asked about, and a refusal sends
+// nothing.
+func TestDatabaseSettings(t *testing.T) {
+	const url = "/api/databases/shop-db/settings"
+	plan := `200 {"checks":[{"id":"restart","status":"warning","title":"max_connections needs a restart"}],"changed":["max_connections","work_mem"],"restart":true}`
+	answers := map[string][]string{
+		"POST " + url + "/preflight": {plan},
+		"PATCH " + url:               {fmt.Sprintf(change, "configure")},
+		"GET /api/databases/shop-db": {operation("configure", "succeeded", "", "Trying them on an empty server\nReady\n")},
+		"GET " + url:                 {`200 {"memory_mb":1024,"cpus":0,"changed":[{"name":"work_mem","value":"16MB","preset":"10MB","about":"Memory"}]}`},
+	}
+	sent := fakeAPI(t, answers)
+	args := []string{"db", "settings", "shop-db", "max_connections=200", "log_line_prefix=a=b", "--reset", "work_mem", "--memory", "2GB"}
+	if out, err := run(t, "n\n", args...); err == nil || len(*sent) != 1 || !strings.Contains(out, "needs a restart") {
+		t.Errorf("a no: %q, %v, sent %q", out, err, *sent)
+	}
+	*sent = nil
+	out := mustRun(t, "", append(args, "-y")...)
+	var body struct {
+		Memory   int                `json:"memory_mb"`
+		CPUs     *float64           `json:"cpus"`
+		Settings map[string]*string `json:"settings"`
+	}
+	if err := json.Unmarshal([]byte(strings.TrimPrefix((*sent)[1], "PATCH "+url)), &body); err != nil {
+		t.Fatal(err)
+	}
+	if v, ok := body.Settings["work_mem"]; !ok || v != nil || *body.Settings["max_connections"] != "200" || *body.Settings["log_line_prefix"] != "a=b" || body.Memory != 2048 || body.CPUs != nil {
+		t.Errorf("sent %q", *sent)
+	}
+	if !strings.Contains(out, "Ready") {
+		t.Errorf("printed %q", out)
+	}
+	if out := mustRun(t, "", "db", "settings", "shop-db"); !strings.Contains(out, "16MB") || !strings.Contains(out, "10MB") {
+		t.Errorf("the list: %q", out)
+	}
+	*sent = nil
+	if _, err := run(t, "", "db", "settings", "shop-db", "work_mem"); err == nil || len(*sent) != 0 {
+		t.Errorf("without a value: %v, sent %q", err, *sent)
+	}
+	answers["POST "+url+"/preflight"] = []string{`200 {"checks":[{"status":"failed","title":"wal_level is Docktrine's own"}],"changed":["wal_level"]}`}
+	if out, err := run(t, "", "db", "settings", "shop-db", "wal_level=minimal", "-y"); err == nil || !strings.Contains(out, "Docktrine's own") || len(*sent) != 1 {
+		t.Errorf("a failed check: %q, %v, sent %q", out, err, *sent)
+	}
+}
+
+func TestDatabaseUsers(t *testing.T) {
+	const users = "/api/databases/shop-db/users"
+	contents := `200 {"databases":[{"name":"shop","ours":true}],"users":[],"extensions":[]}`
+	answers := map[string][]string{
+		"GET /api/databases/shop-db/contents":                       {contents},
+		"POST " + users:                                             {`201 {"user":"maria","database":"shop","password":"s3cret","url":"postgresql://maria:s3cret@shop-db.internal:5432/shop"}`},
+		"POST " + users + "/maria/password":                         {`200 {"user":"maria","database":"shop","password":"other"}`},
+		"PATCH " + users + "/maria":                                 {"204 "},
+		"DELETE " + users + "/maria":                                {"204 "},
+		"DELETE /api/databases/shop-db/databases/shop?dry_run=true": {`200 {"size_bytes":2048,"users":["maria"]}`},
+	}
+	sent := fakeAPI(t, answers)
+	// Its only database is the one meant
+	if out := mustRun(t, "", "db", "user", "add", "shop-db", "maria"); !strings.Contains(out, "s3cret@shop-db.internal") || !strings.Contains(out, "isn't shown again") {
+		t.Errorf("add: %q", out)
+	}
+	if last := (*sent)[len(*sent)-1]; !strings.Contains(last, `"database":"shop"`) || !strings.Contains(last, `"rights":"read"`) || !strings.Contains(last, `"limit":5`) {
+		t.Errorf("sent %q", last)
+	}
+	if out := mustRun(t, "", "db", "user", "password", "shop-db", "maria"); !strings.Contains(out, "other") || !strings.Contains(out, "no address yet") {
+		t.Errorf("password: %q", out)
+	}
+	mustRun(t, "", "db", "user", "limit", "shop-db", "maria", "0")
+	if last := (*sent)[len(*sent)-1]; last != "PATCH "+users+`/maria {"limit":0}` {
+		t.Errorf("sent %q", last)
+	}
+	*sent = nil
+	if _, err := run(t, "n\n", "db", "user", "remove", "shop-db", "maria"); err == nil || len(*sent) != 0 {
+		t.Errorf("a no: %v, sent %q", err, *sent)
+	}
+	out, err := run(t, "n\n", "db", "database", "drop", "shop-db", "shop")
+	if err == nil || !strings.Contains(out, "maria") || len(*sent) != 1 {
+		t.Errorf("drop, a no: %q, %v, sent %q", out, err, *sent)
+	}
+	// With more than one, it has to be said
+	answers["GET /api/databases/shop-db/contents"] = []string{`200 {"databases":[{"name":"a","ours":true},{"name":"b","ours":true}]}`}
+	if _, err := run(t, "", "db", "user", "add", "shop-db", "bo"); err == nil || !strings.Contains(err.Error(), "--database") {
+		t.Errorf("which one: %v", err)
+	}
+}

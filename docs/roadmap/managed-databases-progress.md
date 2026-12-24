@@ -160,7 +160,18 @@ Change one only with the reason in the notes.
 
 ## Settings and snapshots
 
-- [ ] **8. Users, extensions and settings.** Manage databases, users, extensions and connection limits; presets by memory size; settings checked before they're applied, saying which need a restart. A setting that stops PostgreSQL from starting is rolled back. API, CLI, MCP and UI. <!-- step: parallel -->
+- [x] **8. Users, extensions and settings.** Manage databases, users, extensions and connection limits; presets by memory size; settings checked before they're applied, saying which need a restart. A setting that stops PostgreSQL from starting is rolled back. API, CLI, MCP and UI. <!-- step: parallel -->
+  - **Notes (step 8):**
+    - **Built:** databases, users, extensions, connection limits, memory/CPUs, PostgreSQL settings and restart, in API, CLI (`docktrine db contents|database|extension|user|settings|restart`), MCP and UI (tab Data and users, Settings). Also `databases.connect`: devices and `docktrine connect <db>` reach a database.
+    - **Not operations:** databases, users and extensions change in the request itself (`Manager.inside`), as a new password can only be in the answer. Refused while an operation runs. Settings, memory and CPUs are the operation `configure` (`try`, `apply`, `ready`); `restart` is one too.
+    - **Users live in PostgreSQL**, in a comment on the role; there is no table, and `managed_database_credentials` still isn't made. A restore brings back the users of that time.
+    - **Settings are read by `postgres -C`** in the running container, not checked by our own rules. What may be changed is by `pg_settings` category in `postgres/settings.go`: what snapshots and replicas depend on must stay closed there.
+    - **`settings.conf` is a file of its own**, included last by `postgresql.conf`. Docktrine's own lines (archive_command and so on) go in `postgresql.conf`, never there.
+    - **A failed `configure` is `undoing` too**, not only a create: don't take that status for "removing what was made".
+    - **MCP never gives a password:** its user is made without one; a person asks for it in the UI or CLI.
+    - **Linking an app to a hand-added database of its name takes it over.** Written in the design.
+    - **Trap:** the Docker tests use fixed names (`test-link`, ...), so two sessions running them at once collide. Compile the test binary with another prefix. Under load they need a limit of 20 minutes or more, or they leave containers behind.
+    - **For the merge with step 9:** both change `operations.go`, `driver.go`, `node.go` (`Helper`), `databases.ts` and `Detail.svelte` (tabs: Data and users comes before Snapshots).
 - [ ] **9. Snapshots.** Scheduled and on demand, with no downtime, kept on the node with retention and WAL archiving. An alert when one fails or is overdue, or when archiving falls behind and fills the disk. API, CLI, MCP and UI. Tested under constant writes. <!-- step: parallel -->
 - [ ] **10. S3 targets.** Snapshots and WAL sent to S3-compatible storage, encrypted, with credentials kept as secrets, a connection test, and a clear prompt to save the encryption key. Tested against a local S3 server: wrong key, storage down and back, and a restore on a machine that never had the database.
 - [ ] **11. Restore.** To a snapshot or a chosen time, into a new database or in place, where the old data stays until the restore is confirmed. Tested by dropping a table and getting it back to just before. API, CLI, MCP and UI.

@@ -1,7 +1,7 @@
 // What the Databases pages say of a managed database: how it is in a word,
 // what's wrong and where that's solved, and what is being done to it. The
 // API answers with facts; the words are here, in one place for every page.
-import type { DatabaseDetails, DatabaseLink, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, ManagedDatabase, SnapshotSummary, SnapshotTarget } from "./api";
+import type { DatabaseDetails, DatabaseLink, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, DatabaseUser, ManagedDatabase, SnapshotSummary, SnapshotTarget } from "./api";
 import type { Level, Running } from "./components/ui/state";
 
 // "start" and "remove" do it at once; the others are a tab or drawer of the
@@ -62,6 +62,33 @@ export function nameProblem(name: string): string {
   return "";
 }
 
+// Why a database in a server, or a user, can't be called so, as the driver
+export function innerProblem(name: string): string {
+  if (name.length > 60) return "60 characters at most";
+  if (!/^[a-z0-9_][a-z0-9_-]*$/.test(name)) return "Lowercase letters, digits, dashes and underscores, not starting with a dash";
+  if (["postgres", "template0", "template1", "public", "none"].includes(name) || /^(pg|docktrine)_/.test(name)) return `${name} is taken by PostgreSQL or Docktrine`;
+  if (/_[ab]$/.test(name)) return "Names ending in _a or _b are for apps' sign-ins";
+  return "";
+}
+
+export function mayWords(u: DatabaseUser): string {
+  if (u.kind === "other") return "whatever it was given";
+  return `${u.kind === "app" ? "own" : u.rights === "write" ? "read and write" : "read"} ${u.database ?? ""}`.trim();
+}
+
+// The settings that a form changes: from what is changed now and the form's
+// rows. A row that was removed or emptied goes back to the preset
+export function settingChanges(now: { name: string; value: string }[], rows: { name: string; value: string }[]): Record<string, string | null> {
+  const out: Record<string, string | null> = {};
+  const wanted = new Map(rows.filter((r) => r.name.trim()).map((r) => [r.name.trim().toLowerCase(), r.value.trim()]));
+  for (const { name, value } of now) {
+    const v = wanted.get(name);
+    if (v !== value) out[name] = v || null;
+  }
+  for (const [name, value] of wanted) if (value && !now.some((s) => s.name === name)) out[name] = value;
+  return out;
+}
+
 // What an operation did, does, or was to do
 export function what(op: DatabaseOperation): string {
   const app = op.params.app ? consumer({ app: op.params.app, environment: op.params.environment ?? "" }) : "";
@@ -70,6 +97,10 @@ export function what(op: DatabaseOperation): string {
     create: ["Created", "Creating it"],
     start: ["Started", "Starting it"],
     stop: ["Stopped", "Stopping it"],
+    restart: ["Restarted", "Restarting it"],
+    configure: op.params.changed?.length
+      ? [`Settings changed: ${op.params.changed.join(", ")}`, `Changing settings: ${op.params.changed.join(", ")}`]
+      : ["Memory and CPUs changed", "Changing memory and CPUs"],
     destroy: [`Destroyed${kept}`, `Destroying it${kept}`],
     link: [`Linked ${app}`, `Linking ${app}`],
     unlink: app ? [`Unlinked ${app}`, `Unlinking ${app}`] : ["Closed links of removed apps", "Closing links of removed apps"],
@@ -81,7 +112,7 @@ export function what(op: DatabaseOperation): string {
 export function opState(op: DatabaseOperation): { level: Level; text: string } {
   return {
     running: { level: "busy" as const, text: "running" },
-    undoing: { level: "busy" as const, text: "cleaning up" },
+    undoing: { level: "busy" as const, text: op.kind === "configure" ? "going back" : "cleaning up" },
     succeeded: { level: "ok" as const, text: "done" },
     failed: { level: "bad" as const, text: "failed" },
   }[op.status];
@@ -95,6 +126,8 @@ const steps: Partial<Record<DatabaseOperation["kind"], Record<string, string>>> 
   },
   start: { image: "Prepare", network: "Prepare", volumes: "Prepare", publish: "Start it", container: "Start it", ready: "Wait until it answers" },
   stop: { stop: "Stop it" },
+  restart: { stop: "Stop it", image: "Start it", network: "Start it", volumes: "Start it", publish: "Start it", container: "Start it", ready: "Wait until it answers" },
+  configure: { try: "Try them on an empty server", apply: "Apply them", ready: "Wait until it answers" },
   destroy: { stop: "Stop it", container: "Remove the server", network: "Remove the server", data: "Delete its data" },
   link: {
     image: "Check the server", network: "Check the server", volumes: "Check the server", publish: "Check the server",
@@ -109,6 +142,9 @@ const lastLine = (log: string) => short((log.trimEnd().split("\n").pop() ?? "").
 
 export function progress(name: string, op: DatabaseOperation): Running & { id: number } {
   const title = what(op).replace(/\bit\b/, name);
+  if (op.status === "undoing" && op.kind === "configure") {
+    return { id: op.id, title: `Putting back the settings that ${name} had`, phases: ["Go back to the old settings"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
+  }
   if (op.status === "undoing") {
     return { id: op.id, title: `Cleaning up after creating ${name} failed`, phases: ["Remove what was made"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
   }
@@ -193,7 +229,7 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
 
   if (last && !last.finished_at) {
     const words = { creating: "being created", destroying: "being destroyed", running: "being changed" } as Record<string, string>;
-    return { level: "busy", text: last.status === "undoing" ? "cleaning up" : (words[d.state] ?? d.state), problems, running: progress(d.name, last) };
+    return { level: "busy", text: last.status === "undoing" ? opState(last).text : (words[d.state] ?? d.state), problems, running: progress(d.name, last) };
   }
   if (["creating", "starting", "stopping", "destroying"].includes(d.state)) {
     return { level: "busy", text: { creating: "being created", destroying: "being destroyed" }[d.state as string] ?? d.state, problems };

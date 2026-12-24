@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { DatabaseDetails, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, SnapshotSummary, SnapshotTarget } from "./api.ts";
-import { byUrgency, linkState, localTime, nameProblem, names, progress, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
+import { byUrgency, innerProblem, linkState, localTime, mayWords, nameProblem, names, progress, settingChanges, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
 
 const op = (o: Partial<DatabaseOperation> = {}): DatabaseOperation => ({
   id: 7, kind: "create", phase: "", params: {}, status: "succeeded", log: "", created_by: "sam",
@@ -110,6 +110,38 @@ test("the list has what's wrong first", () => {
   assert.deepEqual(rows.map((d) => ({ d, s: summary(d) })).sort(byUrgency).map((r) => r.d.name), ["z", "a", "b", "0"]);
   assert.equal(names(["a", "b", "c"]), "a, b and c");
   assert.equal(version(db({ status: [] })), "18.6");
+});
+
+test("only the settings that differ are sent", () => {
+  const now = [{ name: "work_mem", value: "16MB" }, { name: "log_line_prefix", value: "" }, { name: "jit", value: "off" }];
+  const rows = [...now];
+  assert.deepEqual(settingChanges(now, rows), {});
+  assert.deepEqual(settingChanges(now, [...rows, { name: "", value: "" }, { name: "statement_timeout", value: "" }]), {});
+  assert.deepEqual(settingChanges(now, [{ name: "work_mem", value: "32MB " }, rows[1], { name: " Max_Connections", value: "200" }]), { work_mem: "32MB", jit: null, max_connections: "200" });
+  // Emptied is taken out
+  assert.deepEqual(settingChanges(now, [{ name: "work_mem", value: "" }, rows[1], rows[2]]), { work_mem: null });
+});
+
+test("changed settings, and going back to the old ones", () => {
+  const phases = ["try", "apply", "ready"];
+  const o = running({ kind: "configure", phase: "apply", phases, params: { changed: ["max_connections", "work_mem"] } });
+  assert.equal(progress("shop-db", o).title, "Changing settings: max_connections, work_mem");
+  assert.deepEqual([progress("shop-db", o).phases.length, progress("shop-db", o).at], [3, 1]);
+  assert.equal(what(op({ kind: "configure", params: { config: { memory_mb: 2048, cpus: 0 } } })), "Memory and CPUs changed");
+  const back = summary(db({ operations: [{ ...o, status: "undoing", message: "it didn't start" }] }));
+  assert.equal(back.text, "going back");
+  assert.equal(back.running?.title, "Putting back the settings that shop-db had");
+  assert.equal(what(op({ kind: "restart" })), "Restarted");
+});
+
+test("names in a server", () => {
+  for (const good of ["shop", "shop_2", "0-day", "_x"]) assert.equal(innerProblem(good), "", good);
+  for (const bad of ["Shop", "-x", "postgres", "pg_x", "docktrine_x", "shop_a", "a b", "x".repeat(61)]) assert.notEqual(innerProblem(bad), "", bad);
+});
+
+test("what a user may", () => {
+  const u = { name: "maria", kind: "person", database: "shop", rights: "write", connections: 0, limit: 0 } as const;
+  assert.deepEqual([mayWords(u), mayWords({ ...u, rights: "read" }), mayWords({ ...u, kind: "app" })], ["read and write shop", "read shop", "own shop"]);
 });
 
 test("what's wrong with snapshots is said, worst first", () => {

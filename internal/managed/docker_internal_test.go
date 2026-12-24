@@ -65,6 +65,12 @@ func RunDockerTests(t *testing.T, driver Driver) {
 	t.Run("someone else's volume", func(t *testing.T) { open(t, "test-theirs").theirVolume() })
 	t.Run("linking", func(t *testing.T) { open(t, "test-link").linking() })
 	t.Run("linking killed", func(t *testing.T) { open(t, "test-killed-link").linkKilled() })
+	t.Run("contents", func(t *testing.T) { open(t, "test-contents").contents() })
+	for _, v := range driver.Versions() {
+		t.Run("settings "+v.Major, func(t *testing.T) { open(t, "test-settings-"+v.Major).settings(v.Major) })
+	}
+	t.Run("settings undone", func(t *testing.T) { open(t, "test-undone").settingsUndone() })
+	t.Run("settings killed", func(t *testing.T) { open(t, "test-killed-settings").settingsKilled() })
 	for _, v := range driver.Versions() {
 		t.Run("snapshots "+v.Major, func(t *testing.T) { open(t, "test-snap-"+v.Major).snapshots(v.Major) })
 	}

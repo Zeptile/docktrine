@@ -316,3 +316,66 @@ func mustEnv(t *testing.T, db *database.DB, app string) *database.Environment {
 	}
 	return env
 }
+
+// A managed database is one more thing a device may open, by
+// databases.connect on it: by its name and its node, and not by what lets
+// someone manage it.
+func TestDeviceReachesDatabases(t *testing.T) {
+	m, db, gw := setup(t)
+	ctx := context.Background()
+	if _, err := m.Enable(ctx, wgnet.Network{Endpoint: "wg.test"}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: "postgresql", Version: "18", Image: "postgres:18", MemoryMB: 1024}, "n1", "v", "test"); err != nil {
+		t.Fatal(err)
+	}
+	d, err := db.GetManagedDatabase("shop-db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	e, err := db.EnsureManagedEndpoint(d.ID, database.EndpointPrimary, 5432)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := db.SetManagedRoutes(d.ID, []lb.Route{lb.DatabaseRoute("shop-db.internal", d.ID, e.Address+":5432", e.GatewayPort, "10.88.0.16:40000")}); err != nil {
+		t.Fatal(err)
+	}
+	role, err := db.CreateRole("dba", "", []perm.Permission{perm.DatabasesView, perm.DatabasesManage})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]bool{"db:shop-db": true, "node:n1": true, "db:other-db": false, "node:n2": false, "*": false}
+	devices := map[string]*database.NetworkDevice{}
+	for scope := range want {
+		grant := database.NewGrant{Role: "deployer", Scope: scope}
+		if scope == "*" {
+			grant.Role = role.Name
+		}
+		u, _, err := db.CreateUser("u"+strconv.Itoa(len(devices)), "", []database.NewGrant{grant}, nil, "test")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, key, _ := wgnet.GenerateKey()
+		if devices[scope], err = db.AddNetworkDevice(u.ID, "laptop", key, false, time.Now()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := m.Reconcile(ctx); err != nil {
+		t.Fatal(err)
+	}
+	access, err := m.devicesAccess()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if access.names[e.Address] != "shop-db.internal" {
+		t.Errorf("its name: %q", access.names[e.Address])
+	}
+	for scope, may := range want {
+		if got := slices.Contains(access.reach[e.Address], devices[scope].Address); got != may {
+			t.Errorf("with %s: %v, want %v", scope, got, may)
+		}
+		if got := hasRule(gw.applied, wgnet.ChainDevices, "-s "+devices[scope].Address+"/32 -d "+e.Address+"/32"); got != may {
+			t.Errorf("the rule for %s: %v, want %v", scope, got, may)
+		}
+	}
+}

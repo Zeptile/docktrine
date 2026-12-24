@@ -45,13 +45,13 @@ func TestGaps(t *testing.T) {
 	}
 }
 
-func TestReadable(t *testing.T) {
+func TestPlain(t *testing.T) {
 	for in, want := range map[string]string{
 		"ERROR: [041]: unable to open file '/a' for read: [13] Permission denied;        HINT: is it there?": "unable to open file '/a' for read: [13] Permission denied",
 		"FileOpenError: unable to open file; HINT: x; HINT: y":                                               "unable to open file",
 		"exited with 137": "exited with 137",
 	} {
-		if got := readable(errors.New(in)).Error(); got != want {
+		if got := plain(errors.New(in)).Error(); got != want {
 			t.Errorf("%q", got)
 		}
 	}

@@ -52,6 +52,34 @@ type Driver interface {
 	Connections(ctx context.Context, n Node, in Instance, role string) (int, error)
 	// DropDatabase DELETES an app's database, and its roles
 	DropDatabase(ctx context.Context, n Node, in Instance, name string) error
+	// Contents are the databases and users in the server, its own left out
+	Contents(ctx context.Context, n Node, in Instance) (*Contents, error)
+	// Extensions are the ones on offer. Pure
+	Extensions() []Extension
+	// ChangeExtensions turns some on and others off in a database
+	ChangeExtensions(ctx context.Context, n Node, in Instance, database string, add, remove []string) error
+	// CheckUser says why a person's user can't have a name. Pure
+	CheckUser(name string) error
+	// AddUser makes a user for one database. Without a password it can't
+	// sign in until SetPassword
+	AddUser(ctx context.Context, n Node, in Instance, u User, password string) error
+	SetPassword(ctx context.Context, n Node, in Instance, u User, password string) error
+	// SetLimit is how many connections a user can have, 0 for no limit
+	SetLimit(ctx context.Context, n Node, in Instance, u User, limit int) error
+	RemoveUser(ctx context.Context, n Node, in Instance, u User) error
+
+	// Settings are the engine's own that may be changed
+	Settings(ctx context.Context, n Node, db Spec, in Instance) ([]Setting, error)
+	// CheckSettings asks a running instance about new values of settings; a
+	// nil one is back to the preset
+	CheckSettings(ctx context.Context, n Node, db Spec, in Instance, values map[string]*string) ([]SettingCheck, error)
+	// TrySettings starts an empty cluster with a database's settings and
+	// memory, and fails if it doesn't start
+	TrySettings(ctx context.Context, n Node, db Spec, in Instance) error
+	// Reload has a running instance read its config again, and waits until
+	// it has these values
+	Reload(ctx context.Context, n Node, in Instance, checked []SettingCheck) error
+
 	// URL is the connection string. Pure
 	URL(host string, port int, database, role, password string) string
 
@@ -89,6 +117,8 @@ type Spec struct {
 	Image    string
 	MemoryMB int
 	CPUs     float64
+	// The engine's own settings that differ from the preset
+	Settings map[string]string
 }
 
 // Instance is where an instance keeps its things on its node.
@@ -136,8 +166,8 @@ type Helper struct {
 	// Takes or lists snapshots: it may run beside an operation, which leaves
 	// it alone
 	Snapshot bool
-	// Its limit; none when 0
-	MemoryMB int
+	// Its limit and shared memory, in bytes; 0 for none and the default
+	Memory, ShmSize int64
 }
 
 // Health is how an instance is, by its own account.

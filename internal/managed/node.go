@@ -137,7 +137,7 @@ func (n *node) Helper(ctx context.Context, h Helper) (string, error) {
 	}
 	created, err := n.cli.ContainerCreate(ctx,
 		&container.Config{Image: h.Image, Entrypoint: h.Cmd[:1], Cmd: h.Cmd[1:], Env: h.Env, User: "root", Labels: labels},
-		&container.HostConfig{Binds: h.Binds, NetworkMode: "none", Resources: container.Resources{Memory: int64(h.MemoryMB) << 20}}, nil, nil, "")
+		&container.HostConfig{Binds: h.Binds, NetworkMode: "none", ShmSize: h.ShmSize, Resources: container.Resources{Memory: h.Memory}}, nil, nil, "")
 	if err != nil {
 		return "", fmt.Errorf("creating the helper container: %w", err)
 	}
@@ -241,7 +241,7 @@ func networkName(database string) string { return deploy.DatabasePrefix + databa
 
 func targetOf(db *database.ManagedDatabase, inst *database.ManagedInstance) target {
 	return target{db: db, inst: inst,
-		spec: Spec{Name: db.Name, Version: db.Version, Image: db.Image, MemoryMB: db.MemoryMB, CPUs: db.CPUs},
+		spec: Spec{Name: db.Name, Version: db.Version, Image: db.Image, MemoryMB: db.MemoryMB, CPUs: db.CPUs, Settings: db.Settings},
 		in: Instance{Stanza: db.Stanza, Number: inst.Number, Container: containerName(db.Name, inst.Number),
 			Data: inst.Volume, Config: inst.Volume + ".conf", Runtime: inst.Volume + ".run", Tools: toolsVolume,
 			Snapshots: SnapshotsDir() + "/" + db.Stanza},
@@ -353,7 +353,7 @@ func (n *node) createContainer(ctx context.Context, t target, c Container) error
 		CapDrop:     []string{"ALL"},
 		SecurityOpt: []string{"no-new-privileges"},
 		LogConfig:   container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "5"}},
-		Resources:   container.Resources{Memory: int64(t.db.MemoryMB) << 20, NanoCPUs: int64(t.db.CPUs * 1e9)},
+		Resources:   container.Resources{Memory: int64(t.spec.MemoryMB) << 20, NanoCPUs: int64(t.spec.CPUs * 1e9)},
 	}
 	config := &container.Config{Image: c.Image, User: c.User, Cmd: c.Cmd, Env: c.Env, StopTimeout: &stop, Labels: t.labels()}
 	if len(t.published) > 0 {
