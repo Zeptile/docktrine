@@ -4,8 +4,7 @@
   import { parseScope } from "./scope";
   import { onMount } from "svelte";
   import Button from "../ui/Button.svelte";
-  import Segments from "../ui/Segments.svelte";
-  import { Globe, Plus, TriangleAlert } from "lucide-svelte";
+  import { Plus, TriangleAlert } from "lucide-svelte";
 
   interface Props {
     roles: RoleDef[];
@@ -17,12 +16,13 @@
   }
   let { roles, onadd, label = "Grant", current = [] }: Props = $props();
 
-  type Kind = "global" | "server" | "app" | "env";
-  const kinds: { id: Kind; label: string; hint: string; icon?: typeof Globe }[] = [
-    { id: "global", label: "Everywhere", hint: "Every node, app and environment, now and later", icon: Globe },
+  type Kind = "global" | "server" | "app" | "env" | "db";
+  const kinds: { id: Kind; label: string; hint: string }[] = [
+    { id: "global", label: "Everywhere", hint: "Every node, app and environment, now and later" },
     { id: "server", label: "Node", hint: "The node, and every app and container on it" },
     { id: "app", label: "App", hint: "Every environment of one app, on any node" },
     { id: "env", label: "Environment", hint: "One environment of one app" },
+    { id: "db", label: "Database", hint: "One managed database, on any node" },
   ];
 
   let role = $state("deployer");
@@ -34,11 +34,13 @@
   let servers = $state<string[]>([]);
   let apps = $state<string[]>([]);
   let envs = $state<string[]>([]);
+  let databases = $state<string[]>([]);
   let catalog = $state<PermissionInfo[]>([]);
   const id = Math.random().toString(36).slice(2, 8);
 
   onMount(async () => {
-    const [s, a, c] = await Promise.allSettled([api.servers.list(), api.apps.list(), api.roles.permissions()]);
+    const [s, a, c, d] = await Promise.allSettled([api.servers.list(), api.apps.list(), api.roles.permissions(), api.databases.list()]);
+    if (d.status === "fulfilled") databases = d.value.map((x) => x.name);
     if (c.status === "fulfilled") catalog = c.value;
     if (s.status === "fulfilled") servers = s.value.map((x) => x.name);
     if (a.status === "fulfilled") {
@@ -47,8 +49,8 @@
     }
   });
 
-  let options = $derived(kind === "server" ? servers : kind === "app" ? apps : kind === "env" ? envs : []);
-  let placeholder = $derived(kind === "server" ? "local" : kind === "app" ? "shop" : "shop/production");
+  let options = $derived(kind === "server" ? servers : kind === "app" ? apps : kind === "env" ? envs : kind === "db" ? databases : []);
+  let placeholder = $derived(kind === "server" ? "local" : kind === "app" ? "shop" : kind === "db" ? "shop-db" : "shop/production");
   let valid = $derived(
     kind === "global" ||
       (kind === "env" ? /^[A-Za-z0-9][\w.-]*\/[A-Za-z0-9][\w.-]*$/.test(target.trim()) : /^[A-Za-z0-9][\w.-]*$/.test(target.trim()))
@@ -57,7 +59,7 @@
   let scope = $derived(kind === "global" ? "*" : `${kind}:${target.trim()}`);
   let what = $derived(preview(current, selected?.permissions ?? [], parseScope(scope), catalog));
   // "on app shop", or "on an app" until it's named
-  let place = $derived(valid ? scopePhrase(parseScope(scope)) : kind === "server" ? "on a node" : kind === "app" ? "on an app" : "on an environment");
+  let place = $derived(valid ? scopePhrase(parseScope(scope)) : kind === "server" ? "on a node" : kind === "app" ? "on an app" : kind === "db" ? "on a database" : "on an environment");
   let strong = $derived(kind === "global" ? what.adds.filter((p) => isPowerful(p.id)) : []);
   // The permissions that do nothing here, by where they would
   let inert = $derived(
@@ -79,7 +81,7 @@
 </script>
 
 <form class="rounded-md border bg-card p-3 space-y-3" onsubmit={submit}>
-  <div class="grid gap-3 sm:grid-cols-[10rem_1fr]">
+  <div class="grid gap-3 sm:grid-cols-2">
     <div>
       <label for="grant-role-{id}" class="label text-[13px]">Role</label>
       <select id="grant-role-{id}" bind:value={role} class="input h-9">
@@ -87,8 +89,10 @@
       </select>
     </div>
     <div>
-      <span class="label text-[13px]" id="grant-kind-{id}">Where</span>
-      <Segments options={kinds} bind:value={kind} labelledby="grant-kind-{id}" />
+      <label class="label text-[13px]" for="grant-kind-{id}">Where</label>
+      <select id="grant-kind-{id}" bind:value={kind} class="input h-9">
+        {#each kinds as k (k.id)}<option value={k.id}>{k.label}</option>{/each}
+      </select>
     </div>
   </div>
   <div class="flex flex-wrap items-end gap-2">

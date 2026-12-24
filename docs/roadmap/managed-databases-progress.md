@@ -147,7 +147,16 @@ Change one only with the reason in the notes.
     - `docs/assets/designs/*/*.webp` is built into the server (1.2 MB) so the in-app guide shows the pictures; a test checks each one.
     - `check.mjs` covers all screens at 3 widths in 2 themes and 11 uses, in about 10 seconds. `playwright-core` isn't a dependency: set `PLAYWRIGHT` to its `index.mjs`.
     - `TestTunnelAndForwards` (`internal/wgnet/connect`) failed once in a full `go test ./...` run beside `go vet`, then passed 16 times alone. Not touched by this step.
-- [ ] **7. Databases in the UI.** As designed in step 6: the Databases page under Data in the navigation, a create form with preflight, and a detail page with status, linked apps, logs and console. Tested with Playwright.
+- [x] **7. Databases in the UI.** As designed in step 6: the Databases page under Data in the navigation, a create form with preflight, and a detail page with status, linked apps, logs and console. Tested with Playwright.
+  - **Notes (step 7):**
+    - **What changed:** pages in `web/src/lib/components/databases`, and every wording and rule (state, problem to text and address, phases) in `web/src/lib/databases.ts`, with tests. The API answers states and phase keys, never sentences for the screen. A new operation or phase needs its words there.
+    - **API:** `GET /api/databases?details=true` asks every node at once, for the list. A running operation has `phases`. `Health.Apps` is the connections by app's database.
+    - **Not built, for later steps:** restarting from the page and "Drop it" for an unlinked app's data (8; the CLI has the second), everything about snapshots: header button, fact, check, column (9), a second copy (10, 14), disk left (16), choosing the instance in Logs (14).
+    - **Decisions:** no database can be named `new` (it's the create page's address). In Access's grant form "Where" is a select, since five segments didn't fit. An app or environment grant doesn't show Databases in the navigation.
+    - **Fixed on the way, for app logs too:** a followed log ends when the browser leaves. A quiet container's went on for 12 hours, each holding one of the 10 sessions sshd gives a node's shared connection. A warning from ssh is no longer taken for a failed answer (`internal/docker/ssh.go`).
+    - **Fixed from step 5:** a link refused because its name is someone else's in PostgreSQL kept that name, and no other could be given. A link that fails for another reason still keeps it, since its database may be there.
+    - **Trap:** the page is mounted in `<div id="app">`: a field with `id="app"` never gets its label. Closing a `Drawer` by changing the address must not call `onclose`, or it overwrites the new address.
+    - **Trap:** Vite for `web` and for the prototype share `node_modules/.vite`; run one at a time, or start with `--force` after a 504. `check.mjs` needs a recent `playwright-core`: 1.59.1 can't fill its date field, 1.65.1 can.
 
 ## Settings and snapshots
 

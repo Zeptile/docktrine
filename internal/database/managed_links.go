@@ -338,6 +338,13 @@ func (db *DB) FailManagedLink(id int64) error {
 	return err
 }
 
+// ForgetManagedLinkName leaves a link that is being made without a database:
+// the name it asked for is someone else's in the server.
+func (db *DB) ForgetManagedLinkName(id int64) error {
+	_, err := db.Exec(`UPDATE managed_database_links SET dbname = '' WHERE id = ? AND state = ?`, id, LinkLinking)
+	return err
+}
+
 // RenameManagedLinkSecret gives a link's connection string another name.
 func (db *DB) RenameManagedLinkSecret(l *ManagedLink, key string) error {
 	tx, err := db.Begin()

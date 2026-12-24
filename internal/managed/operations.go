@@ -79,6 +79,15 @@ func phasesOf(op *database.ManagedOperation) []phase {
 	return nil
 }
 
+// Phases are the names of an operation's phases, in order.
+func Phases(op *database.ManagedOperation) []string {
+	names := []string{}
+	for _, p := range phasesOf(op) {
+		names = append(names, p.name)
+	}
+	return names
+}
+
 // run works on an operation until it's finished, or leaves it for later
 // when a failed create can't clean up yet.
 func (m *Manager) run(op *database.ManagedOperation) {

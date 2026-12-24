@@ -1,0 +1,110 @@
+<script lang="ts">
+  // How it is now, who uses it, and what was done to it
+  import type { DatabaseChange, DatabaseDetails, DatabaseLink } from "$lib/api";
+  import { api } from "$lib/api";
+  import { consumer, linkState, primary, statusOf, summary } from "$lib/databases";
+  import { bytes } from "$lib/format";
+  import { formatMB } from "$lib/launch";
+  import { toast } from "$lib/toast";
+  import { Copy, Link as LinkIcon } from "lucide-svelte";
+  import AppIcon from "../ui/AppIcon.svelte";
+  import Button from "../ui/Button.svelte";
+  import Cell from "../ui/Cell.svelte";
+  import Empty from "../ui/Empty.svelte";
+  import Fact from "../ui/Fact.svelte";
+  import Facts from "../ui/Facts.svelte";
+  import Section from "../ui/Section.svelte";
+  import State from "../ui/State.svelte";
+  import Table from "../ui/Table.svelte";
+  import Changes from "./Changes.svelte";
+  import LinkForm from "./LinkForm.svelte";
+  import LinkView from "./LinkView.svelte";
+
+  interface Props {
+    db: DatabaseDetails;
+    base: string;
+    item?: string;
+    may: boolean;
+    busy: boolean;
+    change: (ask: () => Promise<DatabaseChange>, refused?: (why: string) => void) => Promise<boolean>;
+  }
+  let { db, base, item, may, busy, change }: Props = $props();
+
+  let s = $derived(summary(db));
+  let now = $derived(statusOf(db)?.health);
+  let address = $derived(`${db.name}.internal:5432`);
+  let link = $derived(item?.startsWith("link/") ? db.links.find((l) => `link/${consumer(l)}` === item) : undefined);
+  const connections = (l: DatabaseLink) => (l.state === "linked" && l.dbname && now ? (now.apps?.[l.dbname] ?? 0) : "");
+  const close = () => (location.hash = base);
+
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(address);
+      toast("Copied the address");
+    } catch {
+      toast("Couldn't copy: the browser didn't allow it", "error");
+    }
+  }
+
+  async function approve(l: DatabaseLink) {
+    if (await change(() => api.databases.link(db.name, { app: l.app, environment: l.environment })) && l.environment === "preview") toast(`Previews of ${l.app} are approved`);
+  }
+  async function refuse(l: DatabaseLink) {
+    if (await change(() => api.databases.unlink(db.name, l.app, l.environment))) toast(`${consumer(l)} isn't linked`);
+  }
+</script>
+
+<div class="space-y-8">
+  <Facts>
+    <Fact label="Address">
+      {#if db.hostname}
+        <p class="font-mono text-[13px] break-all">{address}
+          <button class="align-middle p-1 -my-1 text-muted-foreground hover:text-foreground" aria-label="Copy the address" onclick={copy}><Copy class="size-3.5" /></button></p>
+        <p class="text-[12px] text-muted-foreground">for linked apps</p>
+      {:else}
+        <p>none yet</p>
+        <p class="text-[12px] text-muted-foreground">it gets one on the <a href="#/network" class="text-link hover:underline">private network</a>, with its first link</p>
+      {/if}
+    </Fact>
+    <Fact label="State">
+      <p class="font-semibold"><State level={s.level === "warn" ? "ok" : s.level} text={s.level === "warn" ? "running" : s.text} /></p>
+      <p class="text-[12px] text-muted-foreground">{now ? `${now.connections} of ${now.max_connections} connections` : "connections unknown"}</p>
+    </Fact>
+    <Fact label="Size">
+      <p>{now ? bytes(now.size_bytes) : "unknown"}</p>
+      <p class="text-[12px] text-muted-foreground">on {primary(db)?.server}</p>
+    </Fact>
+    <Fact label="Memory">
+      <p>{formatMB(db.memory_mb)}</p>
+      <p class="text-[12px] text-muted-foreground">{db.cpus ? `${db.cpus} ${db.cpus === 1 ? "CPU" : "CPUs"} at most` : "no limit on CPUs"}</p>
+    </Fact>
+  </Facts>
+
+  <Section title="Linked apps">
+    {#if !db.links.length}
+      <Empty title="No app uses it yet" icon={LinkIcon}>
+        Linking makes a database and a user for the app, lets it through the node firewall, and sets its connection string as a secret.
+        {#snippet action()}{#if may}<Button href={busy || db.state !== "running" ? undefined : `${base}/overview/link`} disabled={busy || db.state !== "running"}>Link an app</Button>{/if}{/snippet}
+      </Empty>
+    {:else}
+      <Table columns={[{ id: "app", label: "App" }, { id: "state", label: "State", card: "corner" }, { id: "db", label: "Its database" }, { id: "secret", label: "Secret" }, { id: "n", label: "Connections", align: "right" }, { id: "do", label: "Actions", quiet: true }]} data-testid="links">
+        {#each db.links as l (consumer(l))}
+          {@const state = linkState(l)}
+          <tr class="group relative">
+            <Cell col="app"><a href="{base}/overview/link/{l.app}/{l.environment}" class="font-medium group-hover:text-link after:absolute after:inset-0"><AppIcon app={consumer(l)} class="inline size-4 -mt-0.5 mr-2 text-muted-foreground" />{consumer(l)}</a></Cell>
+            <Cell col="state"><State level={state.level} text={state.text} /></Cell>
+            <Cell col="db" class={l.dbname ? "font-mono" : "text-muted-foreground"}>{l.dbname || (l.state === "approved" ? "one per preview" : "")}</Cell>
+            <Cell col="secret" class="font-mono break-all">{l.secret}</Cell>
+            <Cell col="n">{connections(l)}</Cell>
+            <Cell col="do">{#if may && l.state === "pending"}<div class="row-actions relative z-10"><Button size="sm" variant="ghost" disabled={busy} onclick={() => refuse(l)}>Refuse</Button><Button size="sm" variant="outline" disabled={busy || db.state !== "running"} onclick={() => approve(l)}>Approve</Button></div>{/if}</Cell>
+          </tr>
+        {/each}
+      </Table>
+    {/if}
+  </Section>
+
+  <Changes {db} {base} {item} />
+</div>
+
+{#if may}<LinkForm {db} open={item === "link"} {busy} onclose={close} {change} />{/if}
+<LinkView {db} {link} connections={link ? connections(link) : ""} {may} {busy} onclose={close} {change} />

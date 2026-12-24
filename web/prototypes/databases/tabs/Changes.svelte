@@ -7,7 +7,7 @@
   import Table from "$lib/components/ui/Table.svelte";
   import { timeAgo } from "$lib/format";
   import { at, type Db } from "../data";
-  import State from "../parts/State.svelte";
+  import State from "$lib/components/ui/State.svelte";
 
   let { db, base, item }: { db: Db; base: string; item?: string } = $props();
   let op = $derived(db.ops.find((o) => `op-${o.id}` === item));

@@ -21,9 +21,11 @@
   });
 
   // The event comes a moment after closing: opened again by then, it's
-  // stale. Gone with its page, there's nothing to close
+  // stale. Gone with its page, there's nothing to close. Closed by the page
+  // itself, onclose would take it back from where it went, such as another
+  // drawer
   function closed() {
-    if (dialog && !dialog.open) onclose();
+    if (open && dialog && !dialog.open) onclose();
   }
 </script>
 

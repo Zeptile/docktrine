@@ -19,6 +19,9 @@
 
   let { target, label, class: className }: Props = $props();
 
+  // What to call it when it ends or doesn't open
+  let what = $derived("database" in target ? "console" : "shell");
+
   type Status =
     | { state: "connecting" }
     | { state: "open"; shell?: string }
@@ -114,7 +117,7 @@
       } else if (m.type === "exit") {
         ended = true;
         status = { state: "exited", code: m.code };
-        term?.write(`\r\n\x1b[2mThe shell exited with code ${m.code}.\x1b[0m\r\n`);
+        term?.write(`\r\n\x1b[2mThe ${what} exited with code ${m.code}.\x1b[0m\r\n`);
       } else if (m.type === "closed") {
         ended = true;
         status = { state: "closed", reason: m.reason };
@@ -133,7 +136,7 @@
         // Left the page, or tried again, while they were asked
         if (ws || !term) return;
         if (refused?.again) return connect();
-        status = { state: "failed", message: refused?.message ?? "Couldn't open the shell. The node may be unreachable." };
+        status = { state: "failed", message: refused?.message ?? `Couldn't open the ${what}. The node may be unreachable.` };
       } else {
         status = { state: "closed", reason: "The connection dropped." };
       }

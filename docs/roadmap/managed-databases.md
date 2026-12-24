@@ -272,7 +272,7 @@ normal environment closes its link and keeps the data; a preview's is dropped.
   40000 to 40999; one that turns out to be taken gives way to the next. A
   database made before the network was on gets its container made again, on
   the same data, at its first link: a few seconds away, once.
-- A name held by a linked app, or a role Docktrine didn't make, is refused.
+- A name held by a linked app, or a role Docktrine didn't make, is refused. The link forgets that name, so another can be given.
   The data of an unlinked app goes to another app only if it names it.
 - `PUBLIC` has no rights on `postgres`, `template1` or an app's database, so
   people's roles (step 8) need theirs granted.
@@ -490,6 +490,9 @@ works and an alert can link to the place that solves it.
 | `#/dashboard` | A card with a line for each database that has a problem | 16 |
 
 A tab appears with the step that fills it: no empty tabs, no "coming soon".
+Until then, a number that isn't measured yet leaves its place to one that is:
+the list has the connections where "with a second copy" goes (steps 10 and
+14), and the overview the memory where the last snapshot goes (step 9).
 
 ![The list of databases, those with a problem first](../assets/designs/databases/list.webp)
 
@@ -520,6 +523,10 @@ A tab appears with the step that fills it: no empty tabs, no "coming soon".
 - **Without a running server there are no tabs:** while it's created, when
   that failed, and once destroyed, there is the reason, what one can do, and
   the changes.
+- **What a state means is in one place,** `web/src/lib/databases.ts`: the API
+  answers with facts, and this turns them into the word in the list, the
+  problems with their buttons, and an operation's phases into steps. A new
+  problem, operation or phase is added there, with its test.
 - **Not allowed means not shown.** A viewer has every tab but Console, and no
   buttons.
 
@@ -598,8 +605,9 @@ drawer takes the whole width.
 
 ### New shared parts
 
-In the prototype's `parts`. The step that first needs one moves it to
-`web/src/lib/components/ui` and adds it to [ui.md](../ui.md):
+Those of step 7 are in `web/src/lib/components/ui` and in [ui.md](../ui.md).
+The others are in the prototype's `parts`, and the step that first needs one
+moves it:
 
 | Part | For | First in step |
 | --- | --- | --- |

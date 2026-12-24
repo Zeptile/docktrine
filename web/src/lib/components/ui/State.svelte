@@ -1,6 +1,6 @@
 <script lang="ts">
   // A lamp and a word, coloured when it isn't fine, with a second line
-  import { lamp, tone, type Level } from "../data";
+  import { lamp, tone, type Level } from "./state";
   let { level, text, note = "" }: { level: Level; text: string; note?: string } = $props();
 </script>
 

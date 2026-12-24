@@ -208,6 +208,23 @@ func (d *dockerTest) linking() {
 	d.refused(strings.Replace(other, "posts_a", "posts_b", 1), "SELECT 1", "password authentication failed")
 	d.refused(strings.Replace(other, "posts_a", "posts", 1), "SELECT 1", "password authentication failed")
 
+	// Whose connections there are, while one is open
+	open := make(chan struct{})
+	go func() { defer close(open); d.as(other, "SELECT pg_sleep(4)") }()
+	var apps map[string]int
+	for i := 0; i < 15 && apps["posts"] == 0; i++ {
+		time.Sleep(200 * time.Millisecond)
+		if st := d.m.Status(context.Background(), db)[0]; st.Health != nil {
+			apps = st.Health.Apps
+		} else {
+			d.Fatalf("its health: %+v", st)
+		}
+	}
+	if len(apps) != 1 || apps["posts"] != 1 {
+		d.Errorf("connections by app: %v", apps)
+	}
+	<-open
+
 	// What's asked for wrongly
 	for _, c := range []struct {
 		req  LinkRequest
@@ -236,6 +253,15 @@ func (d *dockerTest) linking() {
 	d.sql("CREATE ROLE byhand SUPERUSER")
 	if why := d.done(d.m.Link(db, LinkRequest{App: "byhand", Environment: "prod"}, "test")); !strings.Contains(why, "didn't make") {
 		d.Errorf("a role made by hand: %q", why)
+	}
+	if l, err := d.db.GetManagedLink(db.ID, "byhand", "prod"); err != nil || l == nil || l.DBName != "" {
+		d.Errorf("the link keeps a name that isn't its own: %+v, %v", l, err)
+	}
+	if why := d.done(d.m.Link(db, LinkRequest{App: "byhand", Environment: "prod", DBName: "ownname"}, "test")); why != "" {
+		d.Errorf("with another name: %q", why)
+	}
+	if why := d.done(d.m.Unlink(db, "byhand", "prod", true, "test")); why != "" {
+		d.Errorf("unlinking it: %q", why)
 	}
 
 	d.rotating(o, db, first)

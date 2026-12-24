@@ -8,16 +8,9 @@ export const at = (iso: string) => new Date(iso).toLocaleString("en-GB", { day: 
 export const HOUR = 60, DAY = 1440;
 const GB = 1024 ** 3, MB = 1024 ** 2;
 
-export type Level = "ok" | "busy" | "warn" | "bad" | "off";
-// As the lamps of app.css
-export const lamp: Record<Level, string> = {
-  ok: "light-live",
-  busy: "light-deploying",
-  warn: "light-deploying !animate-none",
-  bad: "light-failed",
-  off: "light-off",
-};
-export const tone: Record<Level, string> = { ok: "", busy: "text-warning", warn: "text-warning", bad: "text-destructive", off: "text-muted-foreground" };
+import type { Level, Running as Change } from "$lib/components/ui/state";
+export { lamp, tone, type Level } from "$lib/components/ui/state";
+export type Running = Change & { id: number };
 
 export interface Problem {
   kind: "error" | "warning";
@@ -68,37 +61,6 @@ export interface Target {
 export interface Snapshot { label: string; at: string; type: "full" | "incremental"; why: string; size: number; in: string[]; level: Level; state: string; note?: string }
 export interface Op { id: number; what: string; level: Level; state: string; at: string; took: string; by: string; log: string; message?: string }
 export interface Setting { name: string; value: string; preset?: string; restart: boolean; about: string }
-export interface Running { id: number; title: string; phases: string[]; at: number; since: string; note?: string }
-export interface Query { text: string; database: string; calls: number; mean: number; share: number }
-
-export interface Db {
-  name: string;
-  level: Level;
-  state: string;
-  version: string;
-  memory: string;
-  cpus: number;
-  size: number;
-  diskFree: number;
-  fullIn?: number;
-  // In bytes a day
-  grows?: number;
-  connections?: number;
-  maxConnections: number;
-  created: string;
-  problems: Problem[];
-  running?: Running;
-  upgrade?: string;
-  instances: Instance[];
-  links: Link[];
-  databases: PgDatabase[];
-  users: PgUser[];
-  targets: Target[];
-  snapshots: Snapshot[];
-  settings: Setting[];
-  ops: Op[];
-  queries: Query[];
-}
 
 const createLog = `Checking tor-1: 5.2 GiB of memory and 180 GiB of disk free
 Pulling postgres:18.7-trixie

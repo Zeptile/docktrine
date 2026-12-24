@@ -159,6 +159,33 @@ func TestDestroyDatabaseTool(t *testing.T) {
 	}
 }
 
+// What the UI's list shows, with the phases of what is being done.
+func TestDatabaseDetailsInTheList(t *testing.T) {
+	s := newServer(t)
+	var list []struct {
+		Name       string
+		Status     []struct{ Number int }
+		Links      []struct{ App string }
+		Operations []struct {
+			Kind   string
+			Phases []string
+		}
+	}
+	code, text := s.do("database", "GET", "/api/databases?details=true", "")
+	if err := json.Unmarshal([]byte(text), &list); err != nil || code != 200 || len(list) != 1 {
+		t.Fatalf("%d %s", code, text)
+	}
+	d := list[0]
+	if d.Name != "shop-db" || len(d.Status) != 1 || d.Links == nil || len(d.Operations) != 1 {
+		t.Errorf("%s", text)
+	} else if op := d.Operations[0]; op.Kind != "create" || len(op.Phases) == 0 || op.Phases[0] != "image" {
+		t.Errorf("its create: %+v", op)
+	}
+	if code, text := s.do("otherdb", "GET", "/api/databases?details=true", ""); code != 200 || text != "[]" {
+		t.Errorf("as someone who can't see it: %d %s", code, text)
+	}
+}
+
 // Linking also takes the app's permissions, unless the app asked.
 func TestLinkDatabaseTakesBothSides(t *testing.T) {
 	s := newServer(t)

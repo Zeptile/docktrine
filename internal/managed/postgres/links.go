@@ -86,11 +86,11 @@ func (d Driver) EnsureDatabase(ctx context.Context, n managed.Node, in managed.I
 	}
 	for role, comment := range there.Roles {
 		if comment != owned {
-			return fmt.Errorf("there is a role %s that Docktrine didn't make: choose another name for the database", role)
+			return fmt.Errorf("%w a role %s that Docktrine didn't make: choose another name for the database", managed.ErrNameTaken, role)
 		}
 	}
 	if there.Owner != nil && *there.Owner != name {
-		return fmt.Errorf("there is a database %s that belongs to %s: choose another name", name, *there.Owner)
+		return fmt.Errorf("%w a database %s that belongs to %s: choose another name", managed.ErrNameTaken, name, *there.Owner)
 	}
 
 	statements := []string{"BEGIN",

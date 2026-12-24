@@ -3,8 +3,8 @@
   // where it is, and the way to its log. On a phone only the step it's at.
   import { Check } from "lucide-svelte";
   import { duration } from "$lib/format";
-  import Button from "$lib/components/ui/Button.svelte";
-  import type { Running } from "../data";
+  import Button from "./Button.svelte";
+  import type { Running } from "./state";
   let { running, log }: { running: Running; log: string } = $props();
 </script>
 

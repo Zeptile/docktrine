@@ -2365,13 +2365,21 @@ const docTemplate = `{
                     "databases"
                 ],
                 "summary": "List managed databases",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Each as GET /databases/{name} answers, but with only its last operation",
+                        "name": "details",
+                        "in": "query"
+                    }
+                ],
                 "responses": {
                     "200": {
                         "description": "OK",
                         "schema": {
                             "type": "array",
                             "items": {
-                                "$ref": "#/definitions/database.ManagedDatabase"
+                                "$ref": "#/definitions/handlers.DatabaseDetails"
                             }
                         }
                     }
@@ -8272,6 +8280,13 @@ const docTemplate = `{
                 },
                 "phase": {
                     "type": "string"
+                },
+                "phases": {
+                    "description": "All of them, in order, while it isn't finished. Not stored",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "status": {
                     "type": "string"
@@ -14359,6 +14374,13 @@ const docTemplate = `{
         "managed.Health": {
             "type": "object",
             "properties": {
+                "apps": {
+                    "description": "Connections of the linked apps, by the name of their database; those\nwithout any are left out",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
                 "connections": {
                     "type": "integer"
                 },

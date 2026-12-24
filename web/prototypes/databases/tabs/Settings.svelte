@@ -14,7 +14,7 @@
   import { toast } from "$lib/toast";
   import { Plus, X } from "lucide-svelte";
   import { primary, replicas, type Db } from "../data";
-  import Checks from "../parts/Checks.svelte";
+  import Checks from "$lib/components/ui/Checks.svelte";
   import DrawerButtons from "../parts/DrawerButtons.svelte";
   import Steps from "../parts/Steps.svelte";
 

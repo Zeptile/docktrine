@@ -12,11 +12,11 @@
   import { confirmAction } from "$lib/confirm";
   import { Copy, Plus } from "lucide-svelte";
   import { primary, replicas, type Db, type Instance } from "../data";
-  import Checks from "../parts/Checks.svelte";
+  import Checks from "$lib/components/ui/Checks.svelte";
   import DrawerButtons from "../parts/DrawerButtons.svelte";
-  import State from "../parts/State.svelte";
+  import State from "$lib/components/ui/State.svelte";
   import Steps from "../parts/Steps.svelte";
-  import TypeName from "../parts/TypeName.svelte";
+  import TypeName from "$lib/components/ui/TypeName.svelte";
 
   let { db, base, item, may }: { db: Db; base: string; item?: string; may: boolean } = $props();
   let here = $derived(`${base}/replicas`);

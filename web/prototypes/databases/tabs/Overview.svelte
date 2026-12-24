@@ -15,9 +15,9 @@
   import { latest, primary, replicas, type Db } from "../data";
   import Changes from "./Changes.svelte";
   import DrawerButtons from "../parts/DrawerButtons.svelte";
-  import Fact from "../parts/Fact.svelte";
-  import Facts from "../parts/Facts.svelte";
-  import State from "../parts/State.svelte";
+  import Fact from "$lib/components/ui/Fact.svelte";
+  import Facts from "$lib/components/ui/Facts.svelte";
+  import State from "$lib/components/ui/State.svelte";
 
   let { db, base, item, may }: { db: Db; base: string; item?: string; may: boolean } = $props();
   let link = $derived(item?.startsWith("link-") ? db.links[Number(item.slice(5))] : undefined);
@@ -86,8 +86,8 @@
 <Drawer open={item === "link"} title="Link an app" subtitle="To {db.name}" onclose={close}>
   <div class="space-y-5">
     <div>
-      <label class="label" for="app">App and environment</label>
-      <select id="app" class="input" bind:value={app}><option>notes/production</option><option>status-page/production</option><option>shop/staging</option></select>
+      <label class="label" for="link-app">App and environment</label>
+      <select id="link-app" class="input" bind:value={app}><option>notes/production</option><option>status-page/production</option><option>shop/staging</option></select>
     </div>
     <div>
       <label class="label" for="dbname">Its database</label>

@@ -6,6 +6,8 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
+	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -396,14 +398,41 @@ func streamLogs(c *fiber.Ctx, ctx context.Context, cancel context.CancelFunc, wr
 	c.Set("Content-Type", "text/plain; charset=utf-8")
 	c.Set("Cache-Control", "no-cache")
 	c.Set("X-Accel-Buffering", "no")
+	// What the client sends from here on is read by whenGone, so the
+	// connection can't carry another request
+	c.Context().SetConnectionClose()
+	conn := c.Context().Conn()
 	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
 		defer cancel()
+		defer whenGone(conn, cancel)()
 		out := &cancelOnError{w: w, cancel: cancel}
 		if err := write(out); err != nil && ctx.Err() == nil {
 			fmt.Fprintf(w, "error: %v\n", err)
 			w.Flush()
 		}
 	})
+}
+
+// whenGone calls cancel once the client closes its connection. Writing only
+// notices that with the next line, and a quiet container writes none: its
+// log would hold one of the node's few SSH sessions for hours. The caller
+// calls stop before it's done with the connection.
+func whenGone(conn net.Conn, cancel context.CancelFunc) (stop func()) {
+	tcp, ok := conn.(*net.TCPConn)
+	if !ok {
+		return func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := io.Copy(io.Discard, tcp); !errors.Is(err, os.ErrDeadlineExceeded) {
+			cancel()
+		}
+	}()
+	return func() {
+		tcp.SetReadDeadline(time.Now())
+		<-done
+	}
 }
 
 // cancelOnError stops log streaming once the client has gone away.

@@ -13,8 +13,8 @@
   import { toast } from "$lib/toast";
   import { Database, Download, Plus } from "lucide-svelte";
   import type { Db } from "../data";
-  import Checks from "../parts/Checks.svelte";
-  import Choice from "../parts/Choice.svelte";
+  import Checks from "$lib/components/ui/Checks.svelte";
+  import Choice from "$lib/components/ui/Choice.svelte";
   import DrawerButtons from "../parts/DrawerButtons.svelte";
 
   let { db, base, item, may }: { db: Db; base: string; item?: string; may: boolean } = $props();

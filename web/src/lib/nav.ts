@@ -14,7 +14,7 @@
 // Add an entry when its page exists, not before.
 import type { Component } from "svelte";
 import type { Permission } from "./api";
-import { LayoutDashboard, Boxes, Container, Server, Package, Waypoints, Users, Network, ShieldHalf, BellRing } from "lucide-svelte";
+import { LayoutDashboard, Boxes, Container, Server, Package, Waypoints, Users, Network, ShieldHalf, BellRing, Database } from "lucide-svelte";
 
 // What the signed-in person holds: anywhere, or on every scope
 export interface Holds {
@@ -128,6 +128,16 @@ export const NAV: NavItem[] = [
     icon: ShieldHalf,
     // Without routes.view, the events of the apps they can see
     visible: (h) => h.everywhere("routes.view") || h.can("apps.view"),
+  },
+  {
+    id: "databases",
+    group: "data",
+    label: "Databases",
+    href: "#/databases",
+    blurb: "PostgreSQL on your nodes, linked to your apps",
+    icon: Database,
+    visible: (h) => h.can("databases.view"),
+    pages: [{ href: "#/databases/new", label: "Create a database", visible: (h) => h.can("databases.manage") }],
   },
   {
     id: "registry",

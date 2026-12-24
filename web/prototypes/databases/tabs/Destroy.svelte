@@ -5,10 +5,10 @@
   import Section from "$lib/components/ui/Section.svelte";
   import { bytes } from "$lib/format";
   import { primary, usable, type Db } from "../data";
-  import Checks from "../parts/Checks.svelte";
-  import Choice from "../parts/Choice.svelte";
+  import Checks from "$lib/components/ui/Checks.svelte";
+  import Choice from "$lib/components/ui/Choice.svelte";
   import DrawerButtons from "../parts/DrawerButtons.svelte";
-  import TypeName from "../parts/TypeName.svelte";
+  import TypeName from "$lib/components/ui/TypeName.svelte";
 
   let { db, open, close }: { db: Db; open: boolean; close: string } = $props();
   let what = $state<"keep" | "delete">("keep");

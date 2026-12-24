@@ -202,13 +202,17 @@ exec gosu postgres initdb --username=postgres --data-checksums --encoding=UTF8 -
 	return err
 }
 
+// An app's two roles are its database's name and _a or _b (LoginRole).
 const healthQuery = `SELECT json_build_object(
 	'version', split_part(current_setting('server_version'), ' ', 1),
 	'primary', NOT pg_is_in_recovery(),
 	'started_at', pg_postmaster_start_time(),
 	'size_bytes', (SELECT sum(pg_database_size(oid)) FROM pg_database),
 	'connections', (SELECT count(*) FROM pg_stat_activity WHERE backend_type = 'client backend' AND pid != pg_backend_pid()),
-	'max_connections', current_setting('max_connections')::int)`
+	'max_connections', current_setting('max_connections')::int,
+	'apps', (SELECT COALESCE(json_object_agg(name, n), '{}') FROM (
+		SELECT left(r.rolname, -2) AS name, count(*) AS n FROM pg_stat_activity a JOIN pg_roles r ON r.oid = a.usesysid
+		WHERE shobj_description(r.oid, 'pg_authid') = '` + owned + `' GROUP BY 1) apps))`
 
 func (Driver) Health(ctx context.Context, n managed.Node, in managed.Instance) (*managed.Health, error) {
 	out, err := n.Exec(ctx, in.Container, user, "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-c", healthQuery)

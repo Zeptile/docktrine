@@ -299,6 +299,10 @@ func (j *job) link(ctx context.Context) error {
 	}
 	j.logf("Making the database %s for %s", l.DBName, l.Consumer())
 	if err := j.m.driver.EnsureDatabase(ctx, j.n, j.in, l.DBName); err != nil {
+		if errors.Is(err, ErrNameTaken) {
+			// Nothing of it is the app's: the next try takes another name
+			err = errors.Join(err, j.m.db.ForgetManagedLinkName(l.ID))
+		}
 		return err
 	}
 	if _, err := j.m.driver.DisableRoles(ctx, j.n, j.in, j.m.driver.LoginRole(l.DBName, "b")); err != nil {
@@ -591,6 +595,10 @@ type InvalidError struct{ error }
 
 // ErrLink is a link that can't be made or changed as asked.
 var ErrLink = errors.New("can't change the link")
+
+// ErrNameTaken is for a name in a server that isn't Docktrine's. It reads as
+// the start of what is there.
+var ErrNameTaken = errors.New("there is")
 
 // ErrNotLinked is for an environment without a link.
 var ErrNotLinked = errors.New("it isn't linked to this database")

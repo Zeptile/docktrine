@@ -376,7 +376,8 @@ environments:
 ## Managed databases
 
 An environment gets a database and a user of its own in a PostgreSQL server
-that Docktrine runs (`docktrine db create shop-db`):
+that Docktrine runs (**Databases → Create a database**, or `docktrine db
+create shop-db`):
 
 ```yaml
 app: shop
@@ -398,8 +399,8 @@ environments:
   on as `${DATABASE_URL}`.
 - **Whoever deploys needs `databases.manage`** on the database the first
   time. Otherwise the link is *pending*: the deploy goes on with a warning
-  and without the secret, until someone approves it with `docktrine db link
-  shop-db shop/prod`. List the secret under `secrets:` too and the deploy
+  and without the secret, until someone approves it on the database's page or
+  with `docktrine db link shop-db shop/prod`. List the secret under `secrets:` too and the deploy
   fails instead.
 - **Each preview has its own database**, empty at first and deleted with the
   preview. `database` can't be set for them. Approve `shop/preview` once for
@@ -410,7 +411,9 @@ environments:
 - Both nodes must be on the [WireGuard network](network.md), and the gateway
   must run Docktrine's load balancer.
 
-Change the password with `docktrine db rotate shop-db shop/prod`: it deploys
+Everything here is on the database's page too: link, approve and unlink apps,
+its logs, and `psql` in the browser. Change the password there, or with
+`docktrine db rotate shop-db shop/prod`: it deploys
 the app again, and both passwords work until that is done. Connections still
 open with the old one are cut 2 minutes after the deploy.
 

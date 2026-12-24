@@ -1442,6 +1442,100 @@ export interface Check {
   detail?: string;
 }
 
+// A managed PostgreSQL server (docs/roadmap/managed-databases.md)
+export type DatabaseState = "creating" | "running" | "starting" | "stopping" | "stopped" | "destroying" | "destroyed" | "failed";
+
+export interface ManagedDatabase {
+  id: number;
+  name: string;
+  engine: string;
+  // The major version; image has the minor one
+  version: string;
+  image: string;
+  memory_mb: number;
+  // 0 for no limit
+  cpus: number;
+  state: DatabaseState;
+  message?: string;
+  created_by: string;
+  created_at: string;
+  instances: { number: number; server: string; role: string; volume: string }[];
+}
+
+export interface DatabaseStatus {
+  number: number;
+  node: string;
+  // Docker's word, or missing, or unknown when the node doesn't answer
+  container: string;
+  healthy: boolean;
+  error?: string;
+  health?: {
+    version: string;
+    primary: boolean;
+    started_at: string;
+    size_bytes: number;
+    connections: number;
+    max_connections: number;
+    // The linked apps' connections, by the name of their database
+    apps: Record<string, number>;
+  };
+}
+
+export interface DatabaseOperation {
+  id: number;
+  kind: "create" | "start" | "stop" | "destroy" | "link" | "unlink" | "rotate";
+  phase: string;
+  // While it runs
+  phases?: string[];
+  params: { delete_data?: boolean; app?: string; environment?: string; before?: DatabaseState };
+  status: "running" | "undoing" | "succeeded" | "failed";
+  message?: string;
+  log: string;
+  created_by: string;
+  created_at: string;
+  finished_at?: string;
+}
+
+// An app's environment and its database in the server
+export interface DatabaseLink {
+  database: string;
+  app: string;
+  // Or preview, for every preview of the app
+  environment: string;
+  preview?: boolean;
+  dbname?: string;
+  secret: string;
+  state: "pending" | "approved" | "linking" | "linked" | "unlinking" | "unlinked";
+  old_password_works?: boolean;
+  revoked?: boolean;
+  by?: string;
+  at: string;
+}
+
+export interface DatabaseDetails extends ManagedDatabase {
+  status: DatabaseStatus[];
+  // Newest first
+  operations: DatabaseOperation[];
+  // On the private network; not there before the first link when that was off
+  hostname?: string;
+  address?: string;
+  links: DatabaseLink[];
+}
+
+export interface DatabaseRequest {
+  name: string;
+  node: string;
+  version: string;
+  memory_mb: number;
+  cpus: number;
+}
+
+export interface DatabaseChange {
+  database: ManagedDatabase;
+  // Nothing had to run without one
+  operation: DatabaseOperation | null;
+}
+
 export type DNSStatus = "ok" | "warning" | "mismatch" | "proxied" | "missing" | "error" | "unknown" | "invalid";
 
 // Whether a hostname resolves to the gateway
@@ -2047,8 +2141,8 @@ function headers(): Record<string, string> {
   return h;
 }
 
-// Where a shell opens: in a container
-export type ShellTarget = { server: string; id: string };
+// Where a shell opens: in a container, or a managed database's psql
+export type ShellTarget = { server: string; id: string } | { database: string };
 
 // Status messages from a shell socket; terminal bytes arrive as binary
 export type ShellMessage =
@@ -2059,6 +2153,7 @@ export type ShellMessage =
 
 function shellPath(target: ShellTarget, size: { cols: number; rows: number }) {
   const q = new URLSearchParams({ cols: String(size.cols), rows: String(size.rows) });
+  if ("database" in target) return `${API_BASE}/databases/${enc(target.database)}/console?${q}`;
   q.set("server", target.server);
   return `${API_BASE}/containers/${enc(target.id)}/shell?${q}`;
 }
@@ -2084,11 +2179,40 @@ export async function shellRefusal(target: ShellTarget): Promise<{ again: boolea
     if (response.status === 401) window.dispatchEvent(new Event("docktrine:unauthorized"));
     const body = await response.json().catch(() => ({}));
     if (response.status === 403 && body.confirm) {
-      return (await confirmIdentity("")) ? { again: true } : { again: false, message: "A shell needs you to confirm that it's you." };
+      return (await confirmIdentity("database" in target ? (body.reason ?? "") : "")) ? { again: true } : { again: false, message: "A shell needs you to confirm that it's you." };
     }
     return { again: false, message: body.error || response.statusText };
   } catch {
     return null;
+  }
+}
+
+// Plain-text logs, calling onChunk as text arrives. With follow, it keeps
+// streaming until the signal aborts.
+export interface LogsRequest {
+  tail?: number;
+  follow?: boolean;
+  since?: string;
+  until?: string;
+  signal?: AbortSignal;
+}
+
+async function streamLogs(path: string, opts: LogsRequest, onChunk: (text: string) => void): Promise<void> {
+  const params = new URLSearchParams({ tail: String(opts.tail ?? 200) });
+  if (opts.follow) params.set("follow", "true");
+  if (opts.since) params.set("since", opts.since);
+  if (opts.until) params.set("until", opts.until);
+  const response = await fetch(`${API_BASE}${path}?${params}`, { headers: headers(), signal: opts.signal });
+  if (!response.ok || !response.body) {
+    const body = await response.json().catch(() => ({}));
+    throw new ApiError(response.status, body.error || response.statusText);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    onChunk(decoder.decode(value, { stream: true }));
   }
 }
 
@@ -2579,33 +2703,40 @@ export const api = {
         }),
     },
 
-    // Streams plain-text logs, calling onChunk as text arrives. With follow,
-    // it keeps streaming until the signal aborts.
-    logs: async (
-      app: string,
-      env: string,
-      opts: { tail?: number; follow?: boolean; since?: string; until?: string; signal?: AbortSignal },
-      onChunk: (text: string) => void
-    ): Promise<void> => {
-      const params = new URLSearchParams({ tail: String(opts.tail ?? 200) });
-      if (opts.follow) params.set("follow", "true");
-      if (opts.since) params.set("since", opts.since);
-      if (opts.until) params.set("until", opts.until);
-      const response = await fetch(
-        `${API_BASE}/apps/${enc(app)}/${enc(env)}/logs?${params}`,
-        { headers: headers(), signal: opts.signal }
-      );
-      if (!response.ok || !response.body) {
-        throw new ApiError(response.status, response.statusText);
-      }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        onChunk(decoder.decode(value, { stream: true }));
-      }
-    },
+    logs: (app: string, env: string, opts: LogsRequest, onChunk: (text: string) => void) =>
+      streamLogs(`/apps/${enc(app)}/${enc(env)}/logs`, opts, onChunk),
+  },
+
+  databases: {
+    list: (): Promise<ManagedDatabase[]> => request("/databases"),
+    // How each is right now too, asked of its node
+    details: (): Promise<DatabaseDetails[]> => request("/databases?details=true"),
+    get: (name: string): Promise<DatabaseDetails> => request(`/databases/${enc(name)}`),
+    options: (): Promise<{
+      versions: { major: string; minor: string; end_of_life: string; default?: boolean }[];
+      min_memory_mb: number;
+      memory_mb: number[];
+    }> => request("/databases/options"),
+    preflight: (body: DatabaseRequest, signal?: AbortSignal): Promise<{ checks: Check[] }> =>
+      request("/databases/preflight", { ...json("POST", body), signal }),
+    create: (body: DatabaseRequest): Promise<DatabaseChange> => request("/databases", json("POST", body)),
+    start: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/start`, json("POST")),
+    stop: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/stop`, json("POST")),
+    destroy: (name: string, deleteData: boolean): Promise<DatabaseChange> =>
+      request(`/databases/${enc(name)}?delete_data=${deleteData}`, json("DELETE")),
+    planDestroy: (name: string, deleteData: boolean): Promise<{ node: string; removes: string[]; keeps: string[]; apps: string[] }> =>
+      request(`/databases/${enc(name)}?dry_run=true&delete_data=${deleteData}`, json("DELETE")),
+    logs: (name: string, opts: LogsRequest, onChunk: (text: string) => void) => streamLogs(`/databases/${enc(name)}/logs`, opts, onChunk),
+    // Also approves one that a deploy asked for
+    link: (name: string, body: { app: string; environment: string; dbname?: string; secret?: string }): Promise<DatabaseChange> =>
+      request(`/databases/${enc(name)}/links`, json("POST", body)),
+    // Also refuses one
+    unlink: (name: string, app: string, env: string): Promise<DatabaseChange> =>
+      request(`/databases/${enc(name)}/links/${enc(app)}/${enc(env)}`, json("DELETE")),
+    planUnlink: (name: string, app: string, env: string): Promise<{ apps: string[]; deletes: string[]; keeps: string[] }> =>
+      request(`/databases/${enc(name)}/links/${enc(app)}/${enc(env)}?dry_run=true`, json("DELETE")),
+    rotate: (name: string, app: string, env: string): Promise<DatabaseChange> =>
+      request(`/databases/${enc(name)}/links/${enc(app)}/${enc(env)}/rotate`, json("POST")),
   },
 
   config: (): Promise<{
