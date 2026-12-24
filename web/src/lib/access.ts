@@ -6,11 +6,12 @@ import type { AccessSet, Grant, Permission, PermissionInfo, Scope } from "./api"
 // What each kind of scope can reach, by what a permission applies to. A
 // server (node) scope covers its environments and containers, not registry
 // images; an app scope covers no node; an environment scope covers only
-// its environment and containers. Mirrors access.AppliesAt.
+// its environment and containers; a db scope only its managed database. Mirrors access.AppliesAt.
 const reaches: Record<string, string[]> = {
-  server: ["env", "container", "server"],
+  server: ["env", "container", "server", "database"],
   app: ["env", "container", "app"],
   env: ["env", "container"],
+  db: ["database"],
 };
 
 // Whether a permission does anything in a grant on this kind of scope
@@ -24,6 +25,7 @@ export interface Resource {
   server?: string;
   app?: string;
   env?: string;
+  database?: string;
 }
 
 // The same as GlobalOnly in internal/access; TestWebKnowsThePermissions
@@ -47,6 +49,8 @@ export function covers(s: Scope, r: Resource): boolean {
       return !!r.app && r.app === s.app;
     case "env":
       return !!r.app && r.app === s.app && r.env === s.env;
+    case "db":
+      return !!r.database && r.database === s.database;
     default:
       return true;
   }
@@ -75,6 +79,8 @@ export function scopeString(s: Scope): string {
       return `app:${s.app}`;
     case "env":
       return `env:${s.app}/${s.env}`;
+    case "db":
+      return `db:${s.database}`;
   }
   return "*";
 }
@@ -88,6 +94,8 @@ export function scopeLabel(s: Scope): string {
       return `app ${s.app}`;
     case "env":
       return `${s.app}/${s.env}`;
+    case "db":
+      return `database ${s.database}`;
   }
   return "everywhere";
 }
@@ -128,7 +136,7 @@ export const needs: Partial<Record<Permission, Permission>> = { "network.route":
 // What makes a grant everywhere worth a second look: each reaches past one
 // app, into the machines, the traffic or other people's access
 const powerful = new Set<Permission>([
-  "apps.deploy_host", "containers.create", "containers.shell", "servers.manage", "routes.manage", "network.manage",
+  "apps.deploy_host", "containers.create", "containers.shell", "databases.console", "servers.manage", "routes.manage", "network.manage",
   "users.manage", "keys.manage", "import.run", "docktrine.update",
 ]);
 export const isPowerful = (p: Permission) => powerful.has(p);
@@ -137,7 +145,7 @@ export const isPowerful = (p: Permission) => powerful.has(p);
 export function contains(a: Scope, b: Scope): boolean {
   if (isGlobal(a)) return true;
   if (isGlobal(b)) return false;
-  if (a.kind === "app") return b.kind !== "server" && a.app === b.app;
+  if (a.kind === "app") return (b.kind === "app" || b.kind === "env") && a.app === b.app;
   return scopeString(a) === scopeString(b);
 }
 
@@ -200,5 +208,6 @@ export function preview(current: Grant[], role: Permission[], scope: Scope, cata
 // Where a permission would have to be granted to count
 export function countsWhere(p: PermissionInfo): string {
   if (p.global_only) return "everywhere";
+  if (p.applies === "database") return "on a database, a node or everywhere";
   return p.applies === "server" ? "on a node or everywhere" : p.applies === "app" ? "on an app or everywhere" : "more widely";
 }

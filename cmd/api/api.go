@@ -86,6 +86,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	onServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ServerResource) }
 	onContainer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ContainerResource) }
 	onQueryServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.QueryServerResource) }
+	onDatabase := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.DatabaseResource) }
 	// Changing someone's access changes what their devices may open on
 	// the network: the gateway hears of it at once
 	manageAccess := func(c *fiber.Ctx) error {
@@ -162,10 +163,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	containers := api.Group("/containers")
 	// Filtered to the containers the principal can see
 	containers.Get("/", handler.ListContainers)
-	containers.Post("/start/:id", act("container.start", "container"), onContainer(access.ContainersControl), handler.StartContainer)
-	containers.Post("/stop/:id", act("container.stop", "container"), onContainer(access.ContainersControl), handler.StopContainer)
+	containers.Post("/start/:id", act("container.start", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.StartContainer)
+	containers.Post("/stop/:id", act("container.stop", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.StopContainer)
 	containers.Get("/:id", onContainer(access.ContainersView), handler.GetContainer)
-	containers.Post("/restart/:id", act("container.restart", "container"), onContainer(access.ContainersControl), handler.RestartContainer)
+	containers.Post("/restart/:id", act("container.restart", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.RestartContainer)
 	containers.Post("/create", act("container.create", ""), onQueryServer(access.ContainersCreate), handler.CreateContainer)
 	// A WebSocket; the socket handler checks the permission again, on the
 	// container's app as well as its node
@@ -389,6 +390,19 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	apps.Post("/:app/:env/backups", act("backup.create", "env"), onEnv(access.BackupsManage), handler.CreateBackup)
 	apps.Post("/:app/:env/backups/:id/restore", act("backup.restore", "env"), onEnv(access.BackupsManage), handler.RestoreBackup)
 	apps.Delete("/:app/:env/backups/:id", act("backup.delete", "env"), onEnv(access.BackupsManage), handler.DeleteBackup)
+
+	// Managed databases. The new one's node and name come from the body, so
+	// the handler checks them. Destroying asks to confirm in its handler:
+	// a dry run doesn't
+	databases := api.Group("/databases")
+	databases.Get("/", handler.ListDatabases)
+	databases.Post("/", act("database.create", ""), middleware.NeedAnywhere(access.DatabasesManage), handler.CreateDatabase)
+	databases.Get("/options", middleware.NeedAnywhere(access.DatabasesManage), handler.GetDatabaseOptions)
+	databases.Post("/preflight", act("database.preflight", ""), middleware.NeedAnywhere(access.DatabasesManage), handler.PreflightDatabase)
+	databases.Get("/:name", onDatabase(access.DatabasesView), handler.GetDatabase)
+	databases.Post("/:name/start", act("database.start", "database"), onDatabase(access.DatabasesManage), handler.StartDatabase)
+	databases.Post("/:name/stop", act("database.stop", "database"), onDatabase(access.DatabasesManage), handler.StopDatabase)
+	databases.Delete("/:name", act("database.destroy", "database"), onDatabase(access.DatabasesDestroy), handler.DestroyDatabase)
 
 	api.All("/*", func(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{

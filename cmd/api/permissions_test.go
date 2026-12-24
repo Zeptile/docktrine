@@ -20,6 +20,8 @@ import (
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/managed"
+	"github.com/Zeptile/docktrine/internal/managed/postgres"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/npm"
 	"github.com/Zeptile/docktrine/internal/registry"
@@ -223,6 +225,16 @@ var endpoints = []endpoint{
 	{"POST /api/apps/:app/:env/backups", access.BackupsManage, guard, "no", "yes", "own", ""},
 	{"POST /api/apps/:app/:env/backups/:id/restore", access.BackupsManage, guard, "no", "yes", "own", "apps.deploy_host for what reaches the node"},
 	{"DELETE /api/apps/:app/:env/backups/:id", access.BackupsManage, guard, "no", "yes", "own", ""},
+
+	// Managed databases. An app grant covers none
+	{"GET /api/databases/", access.DatabasesView, inside, "yes", "yes", "own", ""},
+	{"GET /api/databases/options", access.DatabasesManage, guard, "no", "yes", "yes", "public facts"},
+	{"POST /api/databases/preflight", access.DatabasesManage, inside, "no", "yes", "no", "on the node and name in the body"},
+	{"POST /api/databases/", access.DatabasesManage, inside, "no", "yes", "no", "on the node and name in the body"},
+	{"GET /api/databases/:name", access.DatabasesView, guard, "yes", "yes", "no", ""},
+	{"POST /api/databases/:name/start", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"POST /api/databases/:name/stop", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"DELETE /api/databases/:name", access.DatabasesDestroy, guard, "no", "yes", "no", "asks to confirm, except for a dry run"},
 
 	// Routes. Without routes.view, an app's routes come with apps.view on
 	// it, so "own" for the viewer and deployer is every app's
@@ -482,6 +494,11 @@ func newServer(t *testing.T) *server {
 				return
 			}
 		}
+		if strings.HasSuffix(r.URL.Path, "/containers/docktrine-db.shop-db.1/json") {
+			json.NewEncoder(w).Encode(map[string]any{"Id": "db1", "Config": map[string]any{
+				"Labels": map[string]string{deploy.LabelRole: managed.Role, managed.LabelDatabase: "shop-db"}}})
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/containers/json") {
 			w.Write([]byte("[]"))
 			return
@@ -513,6 +530,9 @@ func newServer(t *testing.T) *server {
 		_, err = db.ReplaceLBEnvironmentRoutes(env.ID, []lb.Route{*lb.GeneratedRoute(app, "production", env.ID, []string{app + ".example.com"}, "10.88.0.16:8880")})
 		must(err)
 	}
+	_, err = db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: managed.PostgreSQL, Version: "18",
+		Image: "postgres", MemoryMB: 512, Stanza: "s"}, "eu-1", "docktrine-db.shop-db.1", "test")
+	must(err)
 	nas := &lb.Route{Name: "nas", Kind: lb.KindHTTP, Hostnames: []string{"nas.example.com"}, TLS: lb.TLSAuto,
 		Backends: []lb.Backend{{Address: "192.0.2.20:5000"}}, Source: lb.SourceCustom, Enabled: true}
 	must(db.SaveLBRoute(nas))
@@ -533,6 +553,7 @@ func newServer(t *testing.T) *server {
 		{"routes", "routes", "*"}, {"looker", "looker", "*"},
 		// A global-only permission does nothing here
 		{"narrow", "routes", "app:shop"},
+		{"database", access.RoleDeployer, "db:shop-db"}, {"otherdb", access.RoleDeployer, "db:other-db"},
 		{"env", access.RoleDeployer, "env:shop/production"}, {"node", access.RoleDeployer, "node:eu-1"},
 	} {
 		u, _, err := db.CreateUser(who.name, "", []database.NewGrant{{Role: who.role, Scope: who.scope}}, nil, "test")
@@ -554,6 +575,7 @@ func newServer(t *testing.T) *server {
 	d.SetLoadBalancer(m)
 	h := handlers.NewHandler(db, d, box)
 	h.SetLoadBalancer(m)
+	h.SetDatabases(managed.New(db, postgres.New()))
 	h.SetAlerts(alerts.New(db, box.Decrypt, alerts.Senders(""), alerts.Options{}))
 	h.SetHeartbeatPinger(alerts.NewHeartbeat(db, box.Encrypt, box.Decrypt))
 
@@ -674,7 +696,7 @@ func TestWhoMayUseEachEndpoint(t *testing.T) {
 	s := newServer(t)
 	s.stubChecked()
 	path := func(route, app string, id int) string {
-		return strings.NewReplacer(":app", app, ":env", "production", ":name", "eu-1", ":node", "eu-1",
+		return strings.NewReplacer("/databases/:name", "/databases/shop-db", ":app", app, ":env", "production", ":name", "eu-1", ":node", "eu-1",
 			":key", "A", ":user", "1", ":token", "nope", ":file", "nope", "*", "nope",
 			"/containers/:id", "/containers/"+app+"-web", "/start/:id", "/start/"+app+"-web",
 			"/stop/:id", "/stop/"+app+"-web", "/restart/:id", "/restart/"+app+"-web",

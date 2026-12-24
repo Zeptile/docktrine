@@ -1,0 +1,276 @@
+package handlers
+
+import (
+	"context"
+	"errors"
+	"time"
+
+	"github.com/Zeptile/docktrine/cmd/api/middleware"
+	"github.com/Zeptile/docktrine/internal/access"
+	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
+	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/managed"
+	"github.com/gofiber/fiber/v2"
+)
+
+// SetDatabases sets what runs the managed databases.
+func (h *Handler) SetDatabases(m *managed.Manager) { h.databases = m }
+
+func databaseResource(d *database.ManagedDatabase) access.Resource {
+	r := access.Resource{Database: d.Name}
+	if p := d.Primary(); p != nil {
+		r.Server = p.Server
+	}
+	return r
+}
+
+// DatabaseResource is the managed database in the path (/:name).
+func (h *Handler) DatabaseResource(c *fiber.Ctx) (access.Resource, bool, error) {
+	d, err := h.db.GetManagedDatabase(c.Params("name"))
+	if err != nil {
+		return access.Resource{}, false, c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	if d == nil {
+		return access.Resource{}, false, c.Status(404).JSON(fiber.Map{"error": "database not found"})
+	}
+	c.Locals("database", d)
+	return databaseResource(d), true, nil
+}
+
+func pathDatabase(c *fiber.Ctx) *database.ManagedDatabase {
+	d, _ := c.Locals("database").(*database.ManagedDatabase)
+	return d
+}
+
+// DatabaseChange is a database and the operation that changes it.
+type DatabaseChange struct {
+	Database  *database.ManagedDatabase  `json:"database"`
+	Operation *database.ManagedOperation `json:"operation"`
+}
+
+// DatabaseDetails is a database, how it is right now, and what was last
+// done to it.
+type DatabaseDetails struct {
+	*database.ManagedDatabase
+	Status     []managed.Status            `json:"status"`
+	Operations []database.ManagedOperation `json:"operations"`
+}
+
+// DatabaseOptions are what a new database can have.
+type DatabaseOptions struct {
+	Versions    []managed.Version `json:"versions"`
+	MinMemoryMB int               `json:"min_memory_mb"`
+	// Sizes to offer; any size from the least is fine
+	MemoryMB []int `json:"memory_mb"`
+}
+
+// ListDatabases godoc
+// @Summary List managed databases
+// @Description Those the caller may see, with the state Docktrine last left them in. A destroyed one whose data was kept is listed as destroyed.
+// @Tags databases
+// @Produce json
+// @Success 200 {array} database.ManagedDatabase
+// @Router /databases [get]
+func (h *Handler) ListDatabases(c *fiber.Ctx) error {
+	all, err := h.db.ListManagedDatabases()
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	p := middleware.GetPrincipal(c)
+	visible := []database.ManagedDatabase{}
+	for i := range all {
+		if p.Can(access.DatabasesView, databaseResource(&all[i])) {
+			visible = append(visible, all[i])
+		}
+	}
+	return c.JSON(visible)
+}
+
+// GetDatabaseOptions godoc
+// @Summary What a new database can have
+// @Description The PostgreSQL versions on offer, with when they stop getting fixes, and sizes
+// @Tags databases
+// @Produce json
+// @Success 200 {object} DatabaseOptions
+// @Router /databases/options [get]
+func (h *Handler) GetDatabaseOptions(c *fiber.Ctx) error {
+	return c.JSON(DatabaseOptions{Versions: h.databases.Versions(), MinMemoryMB: managed.MinMemoryMB,
+		MemoryMB: []int{512, 1024, 2048, 4096, 8192, 16384}})
+}
+
+// GetDatabase godoc
+// @Summary Get a managed database
+// @Description With how each instance is right now, asked of its node, and its last operations with their logs
+// @Tags databases
+// @Produce json
+// @Param name path string true "Database name"
+// @Success 200 {object} DatabaseDetails
+// @Failure 404 {object} interface{}
+// @Router /databases/{name} [get]
+func (h *Handler) GetDatabase(c *fiber.Ctx) error {
+	d := pathDatabase(c)
+	ops, err := h.db.ListManagedOperations(d.ID, 10)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+	return c.JSON(DatabaseDetails{ManagedDatabase: d, Status: h.databases.Status(ctx, d), Operations: ops})
+}
+
+// databaseRequest reads what a new database should be. ok is false when it
+// answered already.
+func (h *Handler) databaseRequest(c *fiber.Ctx) (req managed.CreateRequest, ok bool, err error) {
+	if err := c.BodyParser(&req); err != nil {
+		return req, false, c.Status(400).JSON(fiber.Map{"error": "invalid request body"})
+	}
+	// Who may not create any learns nothing about nodes or names
+	p := middleware.GetPrincipal(c)
+	server, err := h.db.ResolveServer(req.Node)
+	r := access.Resource{Database: req.Name, Server: req.Node}
+	if err == nil {
+		r.Server = server.Name
+	}
+	if !p.Can(access.DatabasesManage, r) {
+		return req, false, forbidden(c, access.DatabasesManage, r)
+	}
+	if err != nil {
+		return req, false, c.Status(404).JSON(fiber.Map{"error": err.Error()})
+	}
+	req.Node = server.Name
+	if err := h.databases.Normalize(&req); err != nil {
+		return req, false, c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	return req, true, nil
+}
+
+// PreflightDatabase godoc
+// @Summary Check whether a node can take a new database
+// @Description The name, the version, and the node's memory, disk and private network. Creating one checks the same, and refuses when a check failed.
+// @Tags databases
+// @Accept json
+// @Produce json
+// @Param request body managed.CreateRequest true "What it should be"
+// @Success 200 {object} deploy.PreflightResult
+// @Failure 400 {object} interface{}
+// @Router /databases/preflight [post]
+func (h *Handler) PreflightDatabase(c *fiber.Ctx) error {
+	req, ok, err := h.databaseRequest(c)
+	if !ok {
+		return err
+	}
+	checks, err := h.databases.Preflight(context.Background(), &req)
+	if err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(deploy.PreflightResult{Checks: checks})
+}
+
+// CreateDatabase godoc
+// @Summary Create a managed database
+// @Description Checks the node and creates it in the background: poll the database until its state is running, or failed with a message. A create that fails leaves nothing on the node.
+// @Tags databases
+// @Accept json
+// @Produce json
+// @Param request body managed.CreateRequest true "What it should be. The version, memory (1024 MB) and node have defaults"
+// @Success 202 {object} DatabaseChange
+// @Failure 400 {object} interface{}
+// @Failure 409 {object} interface{}
+// @Router /databases [post]
+func (h *Handler) CreateDatabase(c *fiber.Ctx) error {
+	req, ok, err := h.databaseRequest(c)
+	if !ok {
+		return err
+	}
+	middleware.AuditTarget(c, "database:"+req.Name)
+	middleware.AuditDetail(c, "node", req.Node)
+	middleware.AuditDetail(c, "version", req.Version)
+	middleware.AuditDetail(c, "memory_mb", req.MemoryMB)
+	d, op, err := h.databases.Create(context.Background(), req, createdBy(c))
+	if refused := (*managed.PreflightError)(nil); errors.As(err, &refused) {
+		return c.Status(409).JSON(fiber.Map{"error": refused.Error(), "checks": refused.Checks})
+	}
+	return databaseChanged(c, d, op, err)
+}
+
+func databaseChanged(c *fiber.Ctx, d *database.ManagedDatabase, op *database.ManagedOperation, err error) error {
+	switch {
+	case errors.Is(err, database.ErrDatabaseExists), errors.Is(err, database.ErrDatabaseBusy), errors.Is(err, database.ErrDatabaseState):
+		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
+	case err != nil:
+		logger.Error(err, "Failed to change a database")
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.Status(202).JSON(DatabaseChange{d, op})
+}
+
+// StartDatabase godoc
+// @Summary Start a managed database
+// @Description In the background. Also brings back a destroyed one whose data was kept, and one whose container is gone.
+// @Tags databases
+// @Produce json
+// @Param name path string true "Database name"
+// @Success 202 {object} DatabaseChange
+// @Failure 409 {object} interface{}
+// @Router /databases/{name}/start [post]
+func (h *Handler) StartDatabase(c *fiber.Ctx) error {
+	d, op, err := h.databases.Start(pathDatabase(c), createdBy(c))
+	return databaseChanged(c, d, op, err)
+}
+
+// StopDatabase godoc
+// @Summary Stop a managed database
+// @Description In the background. It stays stopped, also after its node restarts, until it's started.
+// @Tags databases
+// @Produce json
+// @Param name path string true "Database name"
+// @Success 202 {object} DatabaseChange
+// @Failure 409 {object} interface{}
+// @Router /databases/{name}/stop [post]
+func (h *Handler) StopDatabase(c *fiber.Ctx) error {
+	d, op, err := h.databases.Stop(pathDatabase(c), createdBy(c))
+	return databaseChanged(c, d, op, err)
+}
+
+// DestroyDatabase godoc
+// @Summary Destroy a managed database
+// @Description Remove its container and network, in the background. Its data stays on the node, and starting it brings it back, unless delete_data=true. That also deletes the data of one destroyed before; the database is gone from the list then. dry_run=true only says what would be removed and kept. In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.
+// @Tags databases
+// @Produce json
+// @Param name path string true "Database name"
+// @Param delete_data query bool false "Also delete its data, for good"
+// @Param dry_run query bool false "Only say what it would do"
+// @Success 202 {object} DatabaseChange
+// @Success 200 {object} managed.DestroyPlan
+// @Failure 409 {object} interface{}
+// @Router /databases/{name} [delete]
+func (h *Handler) DestroyDatabase(c *fiber.Ctx) error {
+	d := pathDatabase(c)
+	deleteData := c.QueryBool("delete_data", false)
+	middleware.AuditDetail(c, "delete_data", deleteData)
+	if c.QueryBool("dry_run", false) {
+		middleware.AuditDetail(c, "dry_run", true)
+		return c.JSON(h.databases.PlanDestroy(d, deleteData))
+	}
+	if p := middleware.GetPrincipal(c); p == nil || p.Unconfirmed {
+		reason := "this stops the database " + d.Name + " and removes its container; its data is kept"
+		if deleteData {
+			reason = "this deletes the database " + d.Name + " and all its data, for good"
+		}
+		return middleware.AskConfirm(c, reason)
+	}
+	d, op, err := h.databases.Destroy(d, deleteData, createdBy(c))
+	return databaseChanged(c, d, op, err)
+}
+
+// NotADatabase refuses to start, stop or restart a managed database's
+// container behind its back. It goes after ContainerResource.
+func (h *Handler) NotADatabase(c *fiber.Ctx) error {
+	labels, _ := c.Locals("container_labels").(map[string]string)
+	if labels[deploy.LabelRole] == managed.Role {
+		name := labels[managed.LabelDatabase]
+		return c.Status(409).JSON(fiber.Map{"error": "This is the container of the managed database " + name + ". Start and stop the database instead"})
+	}
+	return c.Next()
+}

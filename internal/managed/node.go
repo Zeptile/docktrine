@@ -1,0 +1,359 @@
+package managed
+
+import (
+	"archive/tar"
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
+	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/docker/docker/api/types/container"
+	"github.com/docker/docker/api/types/filters"
+	"github.com/docker/docker/api/types/network"
+	"github.com/docker/docker/api/types/volume"
+	"github.com/docker/docker/client"
+	"github.com/docker/docker/errdefs"
+	"github.com/docker/docker/pkg/stdcopy"
+)
+
+const (
+	// Role is the docktrine.role of a database's containers, volumes and
+	// network. App code leaves everything with a role alone.
+	Role       = "database"
+	roleHelper = "database-helper"
+
+	LabelDatabase = "docktrine.database"
+	LabelInstance = "docktrine.database.instance"
+	// The stanza: whose it really is, whatever its name
+	LabelID = "docktrine.database.id"
+
+	toolsVolume = "docktrine-dbtools"
+)
+
+// node is Docker on one node.
+type node struct {
+	cli *client.Client
+}
+
+func connect(s *database.Server) (*node, error) {
+	cli, err := docker.Connect(s)
+	if err != nil {
+		return nil, err
+	}
+	return &node{cli: cli}, nil
+}
+
+func (n *node) Close() { n.cli.Close() }
+
+func (n *node) WriteFiles(ctx context.Context, vol string, files []File) error {
+	if err := deploy.EnsureHelperImage(ctx, n.cli); err != nil {
+		return err
+	}
+	// Files are copied into a container that never starts
+	created, err := n.cli.ContainerCreate(ctx,
+		&container.Config{Image: deploy.HelperImage, Labels: map[string]string{deploy.LabelRole: roleHelper}},
+		&container.HostConfig{Binds: []string{vol + ":/files"}, NetworkMode: "none"}, nil, nil, "")
+	if err != nil {
+		return fmt.Errorf("creating the helper container: %w", err)
+	}
+	defer n.remove(created.ID)
+	var buf bytes.Buffer
+	tw := tar.NewWriter(&buf)
+	for _, f := range files {
+		if err := tw.WriteHeader(&tar.Header{Name: f.Name, Mode: f.Mode, Uid: f.UID, Gid: f.GID, Size: int64(len(f.Data)), ModTime: time.Now()}); err != nil {
+			return err
+		}
+		if _, err := tw.Write([]byte(f.Data)); err != nil {
+			return err
+		}
+	}
+	if err := tw.Close(); err != nil {
+		return err
+	}
+	return n.cli.CopyToContainer(ctx, created.ID, "/files", &buf, container.CopyToContainerOptions{CopyUIDGID: true})
+}
+
+func (n *node) Exec(ctx context.Context, name, user string, cmd ...string) (string, error) {
+	created, err := n.cli.ContainerExecCreate(ctx, name, container.ExecOptions{User: user, Cmd: cmd, AttachStdout: true, AttachStderr: true})
+	if err != nil {
+		return "", err
+	}
+	attached, err := n.cli.ContainerExecAttach(ctx, created.ID, container.ExecAttachOptions{})
+	if err != nil {
+		return "", err
+	}
+	defer attached.Close()
+	// Reading doesn't end with the context by itself
+	stop := context.AfterFunc(ctx, attached.Close)
+	defer stop()
+	var stdout, stderr bytes.Buffer
+	if _, err := stdcopy.StdCopy(&stdout, &stderr, attached.Reader); err != nil {
+		if ctx.Err() != nil {
+			return "", ctx.Err()
+		}
+		return "", err
+	}
+	res, err := n.cli.ContainerExecInspect(ctx, created.ID)
+	if err != nil {
+		return "", err
+	}
+	if res.ExitCode != 0 {
+		return "", failure(stderr.String()+stdout.String(), res.ExitCode)
+	}
+	return strings.TrimSpace(stdout.String()), nil
+}
+
+func (n *node) Helper(ctx context.Context, h Helper) (string, error) {
+	created, err := n.cli.ContainerCreate(ctx,
+		&container.Config{Image: h.Image, Entrypoint: h.Cmd[:1], Cmd: h.Cmd[1:], Env: h.Env, User: "root",
+			Labels: map[string]string{deploy.LabelRole: roleHelper, LabelID: h.Stanza}},
+		&container.HostConfig{Binds: h.Binds, NetworkMode: "none"}, nil, nil, "")
+	if err != nil {
+		return "", fmt.Errorf("creating the helper container: %w", err)
+	}
+	defer n.remove(created.ID)
+	wait, errs := n.cli.ContainerWait(ctx, created.ID, container.WaitConditionNextExit)
+	if err := n.cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
+		return "", fmt.Errorf("starting the helper container: %w", err)
+	}
+	var code int64
+	select {
+	case res := <-wait:
+		code = res.StatusCode
+	case err := <-errs:
+		return "", err
+	case <-ctx.Done():
+		return "", ctx.Err()
+	}
+	out, err := n.logs(ctx, created.ID, "all")
+	if code != 0 {
+		return "", failure(out, int(code))
+	}
+	return out, err
+}
+
+// failure is a command's error: the end of what it printed.
+func failure(output string, code int) error {
+	lines := strings.Split(strings.TrimSpace(output), "\n")
+	text := strings.TrimSpace(strings.Join(lines[max(0, len(lines)-5):], "; "))
+	if text == "" {
+		text = fmt.Sprintf("exited with %d", code)
+	}
+	return errors.New(text)
+}
+
+func (n *node) logs(ctx context.Context, id, tail string) (string, error) {
+	r, err := n.cli.ContainerLogs(ctx, id, container.LogsOptions{ShowStdout: true, ShowStderr: true, Tail: tail})
+	if err != nil {
+		return "", err
+	}
+	defer r.Close()
+	var out bytes.Buffer
+	_, err = stdcopy.StdCopy(&out, &out, r)
+	return strings.TrimSpace(out.String()), err
+}
+
+func (n *node) remove(id string) {
+	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
+	defer cancel()
+	n.cli.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+}
+
+// removeHelpers removes what a run of Docktrine that was cut short left
+// going, before anything else touches the same volumes.
+func (n *node) removeHelpers(ctx context.Context, stanza string) error {
+	list, err := n.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(
+		filters.Arg("label", deploy.LabelRole+"="+roleHelper), filters.Arg("label", LabelID+"="+stanza))})
+	if err != nil {
+		return err
+	}
+	for _, c := range list {
+		if err := n.cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
+			return fmt.Errorf("removing a helper left behind: %w", err)
+		}
+	}
+	return nil
+}
+
+// target is an instance of a database on its node.
+type target struct {
+	db   *database.ManagedDatabase
+	inst *database.ManagedInstance
+	spec Spec
+	in   Instance
+}
+
+func containerName(database string, number int) string {
+	return deploy.DatabasePrefix + database + "." + strconv.Itoa(number)
+}
+
+func networkName(database string) string { return deploy.DatabasePrefix + database }
+
+func targetOf(db *database.ManagedDatabase, inst *database.ManagedInstance) target {
+	return target{db: db, inst: inst,
+		spec: Spec{Name: db.Name, Version: db.Version, Image: db.Image, MemoryMB: db.MemoryMB, CPUs: db.CPUs},
+		in: Instance{Stanza: db.Stanza, Number: inst.Number, Container: containerName(db.Name, inst.Number),
+			Data: inst.Volume, Config: inst.Volume + ".conf", Runtime: inst.Volume + ".run", Tools: toolsVolume,
+			Snapshots: SnapshotsDir() + "/" + db.Stanza},
+	}
+}
+
+func (t target) labels() map[string]string {
+	return map[string]string{deploy.LabelRole: Role, LabelDatabase: t.db.Name,
+		LabelInstance: strconv.Itoa(t.inst.Number), LabelID: t.db.Stanza}
+}
+
+func (t target) networkLabels() map[string]string {
+	return map[string]string{deploy.LabelRole: Role, LabelDatabase: t.db.Name, LabelID: t.db.Stanza}
+}
+
+// notOurs is something on the node with the name of one of ours, that
+// isn't. It is never used, nor removed.
+func notOurs(kind, name string) error {
+	return fmt.Errorf("the node has a %s %s %w: remove or rename it first", kind, name, errNotOurs)
+}
+
+var errNotOurs = errors.New("that isn't this database's")
+
+// container is the instance's, or nil if it has none.
+func (n *node) container(ctx context.Context, t target) (*container.InspectResponse, error) {
+	c, err := n.cli.ContainerInspect(ctx, t.in.Container)
+	if errdefs.IsNotFound(err) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	if c.Config == nil || c.Config.Labels[LabelID] != t.db.Stanza {
+		return nil, notOurs("container", t.in.Container)
+	}
+	return &c, nil
+}
+
+// volume says whether the volume is there, and an error if it's not ours.
+func (n *node) volume(ctx context.Context, t target, name string) (bool, error) {
+	v, err := n.cli.VolumeInspect(ctx, name)
+	if errdefs.IsNotFound(err) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	if v.Labels[LabelID] != t.db.Stanza {
+		return true, notOurs("volume", name)
+	}
+	return true, nil
+}
+
+func (n *node) ensureVolume(ctx context.Context, t target, name string) error {
+	if there, err := n.volume(ctx, t, name); err != nil || there {
+		return err
+	}
+	if _, err := n.cli.VolumeCreate(ctx, volume.CreateOptions{Name: name, Labels: t.labels()}); err != nil {
+		return fmt.Errorf("creating the volume %s: %w", name, err)
+	}
+	// Creating returns one that was there already, whoever's it is
+	_, err := n.volume(ctx, t, name)
+	return err
+}
+
+func (n *node) ensureTools(ctx context.Context) error {
+	_, err := n.cli.VolumeCreate(ctx, volume.CreateOptions{Name: toolsVolume,
+		Labels: map[string]string{deploy.LabelRole: "database-tools"}})
+	return err
+}
+
+// ensureNetwork makes the database's own network, and returns its bridge.
+func (n *node) ensureNetwork(ctx context.Context, t target) (string, error) {
+	name := networkName(t.db.Name)
+	inspect := func() (network.Inspect, error) { return n.cli.NetworkInspect(ctx, name, network.InspectOptions{}) }
+	found, err := inspect()
+	if errdefs.IsNotFound(err) {
+		if err := deploy.CreatePoolNetwork(ctx, n.cli, name, t.networkLabels()); err != nil {
+			return "", err
+		}
+		found, err = inspect()
+	}
+	if err != nil {
+		return "", err
+	}
+	if found.Labels[LabelID] != t.db.Stanza {
+		return "", notOurs("network", name)
+	}
+	return deploy.BridgeName(found), nil
+}
+
+func (n *node) createContainer(ctx context.Context, t target, c Container) error {
+	stop := int(c.StopTimeout.Seconds())
+	host := &container.HostConfig{
+		Binds:       c.Binds,
+		NetworkMode: container.NetworkMode(networkName(t.db.Name)),
+		// With replicas it will be "no", see the design
+		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
+		ShmSize:       c.ShmSize,
+		// It runs as the engine's user and never needs to be another
+		CapDrop:     []string{"ALL"},
+		SecurityOpt: []string{"no-new-privileges"},
+		LogConfig:   container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "5"}},
+		Resources:   container.Resources{Memory: int64(t.db.MemoryMB) << 20, NanoCPUs: int64(t.db.CPUs * 1e9)},
+	}
+	_, err := n.cli.ContainerCreate(ctx, &container.Config{Image: c.Image, User: c.User, Cmd: c.Cmd, Env: c.Env,
+		StopTimeout: &stop, Labels: t.labels()}, host, nil, nil, t.in.Container)
+	return err
+}
+
+func (n *node) removeContainer(ctx context.Context, t target) error {
+	c, err := n.container(ctx, t)
+	if err != nil || c == nil {
+		return err
+	}
+	err = n.cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true})
+	if errdefs.IsNotFound(err) {
+		return nil
+	}
+	return err
+}
+
+func (n *node) removeNetwork(ctx context.Context, t target) error {
+	name := networkName(t.db.Name)
+	found, err := n.cli.NetworkInspect(ctx, name, network.InspectOptions{})
+	if errdefs.IsNotFound(err) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	if found.Labels[LabelID] != t.db.Stanza {
+		return nil
+	}
+	if err := n.cli.NetworkRemove(ctx, found.ID); err != nil && !errdefs.IsNotFound(err) {
+		return fmt.Errorf("removing the network %s: %w", name, err)
+	}
+	return nil
+}
+
+// removeData removes the instance's volumes, those that are its own, and
+// its snapshots' directory if nothing is in it.
+func (n *node) removeData(ctx context.Context, t target) error {
+	list, err := n.cli.VolumeList(ctx, volume.ListOptions{Filters: filters.NewArgs(filters.Arg("label", LabelID+"="+t.db.Stanza))})
+	if err != nil {
+		return err
+	}
+	for _, v := range list.Volumes {
+		if v == nil || v.Name != t.in.Data && v.Name != t.in.Config && v.Name != t.in.Runtime {
+			continue
+		}
+		if err := n.cli.VolumeRemove(ctx, v.Name, false); err != nil && !errdefs.IsNotFound(err) {
+			return fmt.Errorf("removing the volume %s: %w", v.Name, err)
+		}
+	}
+	_, err = deploy.RunHelper(ctx, n.cli, []string{SnapshotsDir() + ":/databases"},
+		"sh", "-c", `rmdir "/databases/$1" 2>/dev/null || true`, "sh", t.db.Stanza)
+	return err
+}

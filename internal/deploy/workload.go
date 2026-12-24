@@ -122,7 +122,7 @@ func (w workload) adoptedContainer(c types.Container) bool {
 func (w workload) volumesOf(all []*volume.Volume) []*volume.Volume {
 	picked := []*volume.Volume{}
 	for _, v := range all {
-		if v == nil {
+		if v == nil || IsDatabaseVolume(v.Name) {
 			continue
 		}
 		ours := v.Labels[LabelApp] == w.app && v.Labels[LabelEnv] == w.env

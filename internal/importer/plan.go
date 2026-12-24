@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/portainer"
 	"github.com/docker/docker/api/types"
@@ -631,6 +632,10 @@ func checkSharing(src *itemSource, item *Item, refuse func(string, ...any)) {
 	}
 	for _, v := range item.Volumes {
 		if v.Anonymous {
+			continue
+		}
+		if deploy.IsDatabaseVolume(v.Name) {
+			refuse("The volume %s is a managed database's. Docktrine looks after it there, so it can't be an app's too.", v.Name)
 			continue
 		}
 		others := []string{}

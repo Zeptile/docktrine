@@ -25,6 +25,8 @@ import (
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/managed"
+	"github.com/Zeptile/docktrine/internal/managed/postgres"
 	"github.com/Zeptile/docktrine/internal/npmmove"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
@@ -298,6 +300,10 @@ func main() {
 		go wgHub.Seed(context.Background(), n, time.Minute)
 	}
 
+	// Managed databases: goes on with what a restart cut short
+	databases := managed.New(db, postgres.New())
+	go databases.Run(context.Background())
+
 	// Bodies stream in, so registry uploads of any size go straight to
 	// disk; LimitBody keeps everything else to what it always was
 	// Nodes pull with a token that lists the repositories it opens, which
@@ -335,6 +341,7 @@ func main() {
 	handler.SetScanner(scanner)
 	handler.SetLoadBalancer(lbGateway)
 	handler.SetNetwork(wgHub)
+	handler.SetDatabases(databases)
 	handler.SetAlerts(deliverer)
 	handler.SetHeartbeatPinger(heartbeat)
 	handler.SetSelfUpdate(selfupdate.New(database.DataPath(), version.Version))
