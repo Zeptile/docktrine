@@ -36,6 +36,7 @@ type databaseDetails struct {
 	ReplicasAddress  string                   `json:"replicas_address"`
 	Links            []database.ManagedLink   `json:"links"`
 	Snapshots        *managed.SnapshotSummary `json:"snapshots"`
+	Monitoring       *managed.MonitorSummary  `json:"monitoring"`
 }
 
 // How often to look how an operation is going
@@ -197,6 +198,7 @@ on a database destroyed before.`,
 	db.AddCommand(databaseLinkCommands()...)
 	db.AddCommand(databaseContentsCommands()...)
 	db.AddCommand(databaseSnapshotCommands()...)
+	db.AddCommand(databaseMonitoringCommands()...)
 	db.AddCommand(databaseS3Command(), databaseRestoreCommand(), databaseUpgradeCommand(), databaseImportCommand(), databaseReplicaCommand())
 	return db
 }

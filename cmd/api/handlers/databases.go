@@ -70,6 +70,9 @@ type DatabaseDetails struct {
 	Links []database.ManagedLink `json:"links"`
 	// How its snapshots are; GET /databases/{name}/snapshots lists them
 	Snapshots *managed.SnapshotSummary `json:"snapshots"`
+	// What was last measured, and when it alerts; GET
+	// /databases/{name}/monitoring has how it was before
+	Monitoring *managed.MonitorSummary `json:"monitoring"`
 	// When it was last looked up which versions are out
 	ReleasesAt *time.Time `json:"releases_at,omitempty"`
 }
@@ -173,6 +176,9 @@ func (h *Handler) databaseDetails(d *database.ManagedDatabase, operations int) (
 	}
 	details := &DatabaseDetails{ManagedDatabase: d, Operations: ops, Links: links}
 	if details.Snapshots, _, err = h.databases.Snapshots(d, time.Now()); err != nil {
+		return nil, err
+	}
+	if details.Monitoring, err = h.databases.MonitorSummary(d); err != nil {
 		return nil, err
 	}
 	if details.ReleasesAt, err = h.databases.Notice(d); err != nil {

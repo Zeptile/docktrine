@@ -101,3 +101,34 @@ func (db *DB) PruneSamples(before time.Time) error {
 		OR route_id != ? AND route_id NOT IN (SELECT id FROM lb_routes)`, before.Unix(), AllRoutes)
 	return err
 }
+
+// growthWindow is how far back PerDay looks.
+const growthWindow = 7 * 24 * time.Hour
+
+// PerDay fits a line to the last week of a series and says by how much it
+// grows in a day. It needs a day of history; ok is false with less.
+func PerDay(points []Point, now time.Time) (perDay float64, ok bool) {
+	var xs, ys []float64
+	for _, p := range points {
+		if p.At.After(now.Add(-growthWindow)) {
+			xs = append(xs, p.At.Sub(now).Hours()/24)
+			ys = append(ys, p.Value)
+		}
+	}
+	if len(xs) < 2 || xs[len(xs)-1]-xs[0] < 1 {
+		return 0, false
+	}
+	var mx, my float64
+	for i := range xs {
+		mx += xs[i]
+		my += ys[i]
+	}
+	mx /= float64(len(xs))
+	my /= float64(len(ys))
+	var num, den float64
+	for i := range xs {
+		num += (xs[i] - mx) * (ys[i] - my)
+		den += (xs[i] - mx) * (xs[i] - mx)
+	}
+	return num / den, true
+}

@@ -1602,8 +1602,53 @@ export interface DatabaseDetails extends ManagedDatabase {
   replicas_address?: string;
   links: DatabaseLink[];
   snapshots: SnapshotSummary;
+  monitoring: MonitorSummary;
   // When it was last looked up which versions are out
   releases_at?: string;
+}
+
+// When a database alerts
+export interface AlertLimits {
+  disk_days: number;
+  lag_minutes: number;
+  connections_percent: number;
+}
+
+// What was last measured of a database; not there before the first time
+export interface MonitorSummary {
+  alerts: AlertLimits;
+  measured_at?: string;
+  // Of the disk it's on, for everything on it
+  disk_free_bytes?: number;
+  disk_bytes?: number;
+  // A day, over the last week; not there before there is a day of it
+  disk_grows_bytes?: number;
+  grows_bytes?: number;
+  // At that rate, if it's within a year
+  disk_full_at?: string;
+  // Their alerts are open
+  disk_soon: boolean;
+  connections_high: boolean;
+}
+
+export interface SlowQuery {
+  database: string;
+  // Without its values
+  text: string;
+  calls: number;
+  // All of those together
+  ms: number;
+  // Percent of what all queries took
+  share: number;
+}
+
+export interface DatabaseMonitoring extends MonitorSummary {
+  from: string;
+  to: string;
+  size: Point[];
+  connections: Point[];
+  lag: { number: number; node: string; points: Point[] }[];
+  queries: SlowQuery[];
 }
 
 // One snapshot, or a try at one
@@ -3095,6 +3140,9 @@ export const api = {
     confirmS3: (name: string, key: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots/s3/confirm`, json("POST", { key })),
     testS3: (name: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots/s3/test`, json("POST")),
     removeS3: (name: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots/s3`, json("DELETE")),
+    monitoring: (name: string, days: number): Promise<DatabaseMonitoring> => request(`/databases/${enc(name)}/monitoring?days=${days}`),
+    // What is left out stays
+    setAlerts: (name: string, body: Partial<AlertLimits>): Promise<MonitorSummary> => request(`/databases/${enc(name)}/alerts`, json("PATCH", body)),
     logs: (name: string, opts: LogsRequest, onChunk: (text: string) => void) => streamLogs(`/databases/${enc(name)}/logs`, opts, onChunk),
     // Also approves one that a deploy asked for
     link: (name: string, body: { app: string; environment: string; dbname?: string; secret?: string; replicas_secret?: string }): Promise<DatabaseChange> =>

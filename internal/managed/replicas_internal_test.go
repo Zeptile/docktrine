@@ -90,6 +90,7 @@ func replicaTests(t *testing.T, open func(*testing.T, string) *dockerTest) {
 	with("restore", (*otherNode).restored)
 	with("S3", (*otherNode).fromS3)
 	with("upgrade", (*otherNode).upgraded)
+	with("monitoring", (*otherNode).lagKept)
 }
 
 func (d *dockerTest) other(id, ip string) *otherNode {

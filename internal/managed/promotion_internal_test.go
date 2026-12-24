@@ -559,6 +559,7 @@ func (l *lab) planned() {
 	if plan.Force || failed(plan.Checks) || plan.From != "lab-a" || plan.Node != "lab-b" {
 		l.Fatalf("%+v", plan)
 	}
+	l.measures("lab-a")
 	began := time.Now()
 	if why := l.promote("lab-b", false); why != "" {
 		l.Fatalf("%s\n%s", why, l.lastLog())
@@ -570,6 +571,7 @@ func (l *lab) planned() {
 	l.goes("lab-b")
 	l.names("lab-b")
 	l.hasAll(confirmed)
+	l.measures("lab-b")
 	if d := l.get(); d.Epoch != 2 || len(d.Fenced()) != 0 || len(d.Replicas()) != 2 || l.policy("lab-b", 2) != "no" || l.policy("lab-a", 1) != "unless-stopped" {
 		l.Errorf("%+v, %s, %s", d, l.policy("lab-b", 2), l.policy("lab-a", 1))
 	}
@@ -599,6 +601,17 @@ func (l *lab) planned() {
 	l.follows(3)
 	if d := l.get(); d.Epoch != 3 {
 		l.Errorf("epoch %d", d.Epoch)
+	}
+}
+
+// measures: it's the primary there that is measured, and its queries counted.
+func (l *lab) measures(node string) {
+	l.Helper()
+	l.look(time.Now())
+	d := l.get()
+	s := l.m.monitor.of(d.ID)
+	if s.server != node || s.why != "" || s.last == nil || s.last.SizeBytes == 0 || s.trouble != "" || s.counts == nil || s.countsOf != d.Primary().Number {
+		l.Errorf("measured on %s, want %s: %+v", s.server, node, s)
 	}
 }
 

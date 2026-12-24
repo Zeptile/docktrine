@@ -477,6 +477,24 @@ steps with their commands (also `docktrine db import shop-db --guide notes`):
 deploy it, and unlink it. The old database has what it had when you switched;
 what was written since is only in the copy.
 
+### Monitoring
+
+A database's **Monitoring** tab, or `docktrine db monitor shop-db`, shows its
+size, its connections, how far its replicas were behind and its slowest
+queries, over 1, 7 or 30 days. It's measured every minute while it runs.
+
+- **Disk full in** goes by how much everything on that disk grew over the last
+  week, not only the database. It's known after a day.
+- **The slowest queries** are those that took the most time together, so a
+  quick one that runs all the time can be among them. Those of the primary, by
+  PostgreSQL's own count (`pg_stat_statements`, which Docktrine turns on in the
+  database `postgres`). Values are left out, and what is typed in the console
+  isn't counted.
+- **Alerts** go to your [channels](alerts.md): when it doesn't answer for 3
+  minutes, when its disk is full within 14 days, when a replica is over 5
+  minutes behind and when 80% of its connections are taken. Change the last
+  three on the tab, or with `docktrine db alerts shop-db --disk-days 30`.
+
 ### Newer versions
 
 PostgreSQL fixes bugs and security holes in minor versions, about every three

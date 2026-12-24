@@ -64,7 +64,8 @@ type Manager struct {
 	// Docktrine was killed) or make the phase fail
 	before func(op *database.ManagedOperation, phase string) error
 
-	snaps *snapshotJobs
+	snaps   *snapshotJobs
+	monitor *monitorWatch
 	// Read replicas
 	replicas *replicaWatch
 	// Old primaries that have to be stopped
@@ -85,7 +86,7 @@ type Manager struct {
 var errKilled = errors.New("killed")
 
 func New(db *database.DB, driver Driver) *Manager {
-	return &Manager{db: db, driver: driver, active: map[int64]bool{}, snaps: newSnapshotJobs(), replicas: newReplicaWatch(), fences: newFences(),
+	return &Manager{db: db, driver: driver, active: map[int64]bool{}, snaps: newSnapshotJobs(), monitor: newMonitorWatch(), replicas: newReplicaWatch(), fences: newFences(),
 		reserve: diskReserve, guardEvery: 10 * time.Second, behindFor: behindFor}
 }
 
@@ -94,6 +95,7 @@ func New(db *database.DB, driver Driver) *Manager {
 func (m *Manager) Run(ctx context.Context) {
 	go m.runSnapshots(ctx)
 	go m.runReplicas(ctx)
+	go m.runMonitor(ctx)
 	go m.runFences(ctx)
 	go m.runReleases(ctx)
 	t := time.NewTicker(resumeEvery)

@@ -733,6 +733,37 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "get_database_monitoring", Title: "How a database was over time",
+		Description: "A managed database's size, connections and replica lag over the last days, its slowest queries by the time they took together (ms and calls, share in percent of all; values are left out), the room on its disk (disk_free_bytes, disk_grows_bytes a day, disk_full_at at that rate; left out before there is a day to go by) and when it alerts. For why an app is slow, or whether a database needs more room or connections.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"days": num("1, 7 (default) or 30")}), Required: []string{"name"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if days, ok := a.integer("days"); ok {
+				q.Set("days", strconv.FormatInt(days, 10))
+			}
+			return request{method: "GET", path: a.database() + "/monitoring", query: q}
+		},
+	},
+	{
+		Name: "set_database_alerts", Title: "Change when a database alerts",
+		Description: "When a managed database alerts about its disk, its replicas and its connections. What is left out stays. That it doesn't answer, or that a snapshot failed, always alerts.",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(map[string]any{"disk_days": num("When its disk is full within so many days, 1 to 90 (default 14)"),
+			"lag_minutes":         num("When a replica is so many minutes behind, 1 to 1440 (default 5)"),
+			"connections_percent": num("When so many percent of its connections are taken, 10 to 100 (default 80)")}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			body := map[string]any{}
+			for _, name := range []string{"disk_days", "lag_minutes", "connections_percent"} {
+				if v, ok := a.integer(name); ok {
+					body[name] = v
+				}
+			}
+			return request{method: "PATCH", path: a.database() + "/alerts", body: body}
+		},
+	},
+	{
 		Name: "create_database", Title: "Create a database",
 		Description: "Create a managed PostgreSQL database on a node, in the background. It checks the node's memory and disk first and refuses when they don't suffice. With dry_run it only returns those checks. One that fails leaves nothing behind.",
 		Permission:  access.DatabasesManage,

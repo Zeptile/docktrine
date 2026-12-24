@@ -21,6 +21,7 @@
   import Changes from "./Changes.svelte";
   import Data from "./Data.svelte";
   import Destroy from "./Destroy.svelte";
+  import Monitoring from "./Monitoring.svelte";
   import Overview from "./Overview.svelte";
   import Replicas from "./Replicas.svelte";
   import Settings from "./Settings.svelte";
@@ -146,6 +147,7 @@
     { id: "data", label: "Data and users", href: `${base}/data` },
     { id: "snapshots", label: "Snapshots", href: `${base}/snapshots` },
     { id: "replicas", label: "Replicas", href: `${base}/replicas`, count: copies.length },
+    { id: "monitoring", label: "Monitoring", href: `${base}/monitoring` },
     { id: "settings", label: "Settings", href: `${base}/settings` },
     { id: "logs", label: "Logs", href: `${base}/logs` },
     ...(mayConsole ? [{ id: "console", label: "Console", href: `${base}/console` }] : []),
@@ -202,6 +204,7 @@
     {:else if tab === "data"}<Data {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "snapshots"}<Snapshots {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} changed={load} />
     {:else if tab === "replicas"}<Replicas {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
+    {:else if tab === "monitoring"}<Monitoring {db} {base} {item} {may} changed={load} />
     {:else if tab === "settings"}<Settings {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "logs"}
       {@const of = copies.find((r) => r.number === logsOf)}

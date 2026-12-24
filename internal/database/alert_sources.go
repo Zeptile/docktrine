@@ -49,6 +49,13 @@ const (
 	// A managed database's replica stopped, is behind, or can't go on. The
 	// subject is the database's name
 	AlertDatabaseReplica = "database-replica"
+	// A managed database that should run doesn't answer. The subject of this
+	// and the next two is the database's name
+	AlertDatabaseDown = "database-down"
+	// The disk a managed database is on is full within days, as it grows
+	AlertDatabaseDisk = "database-disk"
+	// Most of the connections a managed database can have are taken
+	AlertDatabaseConnections = "database-connections"
 	// The primary that a managed database had before a promotion hasn't been
 	// seen stopped. The subject is the database's name
 	AlertDatabaseFence = "database-fence"
@@ -56,7 +63,8 @@ const (
 
 // SourceAlertKinds are the kinds above.
 var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain,
-	AlertDatabaseSnapshot, AlertDatabaseArchive, AlertDatabaseReplica, AlertDatabaseFence}
+	AlertDatabaseSnapshot, AlertDatabaseArchive, AlertDatabaseReplica, AlertDatabaseFence,
+	AlertDatabaseDown, AlertDatabaseDisk, AlertDatabaseConnections}
 
 // gain is access that a change gives: to whom, and in a sentence.
 type gain struct{ subject, message string }

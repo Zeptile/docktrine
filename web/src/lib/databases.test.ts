@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { DatabaseDetails, DatabaseInstance, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, SnapshotSummary, SnapshotTarget } from "./api.ts";
-import { behind, byUrgency, fenceState, innerProblem, linkState, localTime, mayWords, nameProblem, names, progress, promotable, replicaState, restorable, restoreFrom, sentence, settingChanges, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
+import { axis, behind, byUrgency, fenceState, fullIn, innerProblem, lag, linkState, localTime, mayWords, nameProblem, names, progress, promotable, replicaState, restorable, restoreFrom, sentence, settingChanges, SIZES, snapshotWhy, summary, TIMES, usable, utcTime, version, what } from "./databases.ts";
 
 const op = (o: Partial<DatabaseOperation> = {}): DatabaseOperation => ({
   id: 7, kind: "create", phase: "", params: {}, status: "succeeded", log: "", created_by: "sam",
@@ -22,7 +22,8 @@ const db = (d: Partial<DatabaseDetails> = {}): DatabaseDetails => ({
   id: 1, name: "shop-db", engine: "postgresql", version: "18", image: "postgres:18.6-trixie@sha256:abc", memory_mb: 1024, cpus: 0, state: "running",
   created_by: "sam", created_at: "", instances: [{ number: 1, server: "tor-1", role: "primary", volume: "v" }],
   status: [healthy], operations: [op()], links: [{ database: "shop-db", app: "shop", environment: "prod", dbname: "shop", secret: "DATABASE_URL", state: "linked", at: "" }],
-  snapshots: { targets: [place()], last: snap(), overdue: false }, ...d,
+  snapshots: { targets: [place()], last: snap(), overdue: false },
+  monitoring: { alerts: { disk_days: 14, lag_minutes: 5, connections_percent: 80 }, disk_soon: false, connections_high: false }, ...d,
 });
 
 test("nothing is wrong with one that answers", () => {
@@ -315,6 +316,39 @@ test("replica changes read as what they do", () => {
   const p = progress("shop-db", running({ kind: "replica-add", params, phases: ["image", "network", "volumes", "copy", "publish", "container", "ready", "follow"], phase: "copy" }));
   assert.deepEqual([p.title, p.phases, p.at], ["Adding a replica on tor-2", ["Get PostgreSQL", "Make its volumes", "Copy the primary's data", "Start it", "Catch up with the primary"], 2]);
   assert.equal(progress("shop-db", running({ kind: "replica-add", status: "undoing", params })).title, "Cleaning up after adding a replica failed");
+});
+
+test("a disk that fills up and connections that run out are said once there is an alert", () => {
+  const at = (days: number) => new Date(Date.now() + days * 86_400_000 - 1000).toISOString();
+  const m = { ...db().monitoring, disk_full_at: at(9), disk_free_bytes: 21 * 2 ** 30, disk_grows_bytes: 2.3 * 2 ** 30, grows_bytes: 2 ** 30 };
+  assert.equal(summary(db({ monitoring: m })).level, "ok");
+  let s = summary(db({ monitoring: { ...m, disk_soon: true } }));
+  assert.deepEqual([s.level, s.text, s.problems[0].kind, s.problems[0].title], ["warn", "disk fills up", "warning", "The disk of tor-1 is full in about 9 days."]);
+  assert.equal(s.problems[0].text, "21.0 GiB free, and 2.3 GiB more are used each day, 1.0 GiB of it by shop-db's data.");
+  s = summary(db({ monitoring: { ...m, disk_soon: true, disk_full_at: at(1), connections_high: true } }));
+  assert.deepEqual(s.problems.map((p) => p.kind), ["error", "warning"]);
+  assert.match(s.problems[0].title, /within a day/);
+  assert.match(s.problems[1].text, /^0 of 100\./);
+});
+
+test("a replica is late by the database's own limit", () => {
+  const instances = [...db().instances, { number: 2, server: "tor-2", role: "replica", volume: "v", state: "streaming" as const, lag_seconds: 400 }];
+  const limit = (lag_minutes: number) => ({ ...db().monitoring, alerts: { ...db().monitoring.alerts, lag_minutes } });
+  assert.equal(summary(db({ instances, monitoring: limit(5) })).text, "replica behind");
+  assert.equal(summary(db({ instances, monitoring: limit(10) })).text, "running");
+});
+
+test("numbers and axes of the charts", () => {
+  assert.deepEqual([0, 0.94, 90, 600, 18_000].map(lag), ["0 s", "0.9 s", "90 s", "10 min", "5 h"]);
+  assert.equal(fullIn(undefined), undefined);
+  const said = (a: ReturnType<typeof axis>) => a.ticks.map(a.unit);
+  assert.deepEqual(said(axis(0)), ["0", "1", "2"]);
+  assert.deepEqual(said(axis(47)), ["0", "30", "60"]);
+  assert.deepEqual(said(axis(12.4 * 2 ** 30, SIZES)), ["0", "10 GiB", "20 GiB"]);
+  assert.deepEqual(said(axis(8 * 2 ** 20, SIZES)), ["0", "5 MiB", "10 MiB"]);
+  assert.deepEqual(said(axis(0.3, TIMES)), ["0", "1 s", "2 s"]);
+  assert.deepEqual(said(axis(110, TIMES)), ["0", "100 s", "200 s"]);
+  assert.deepEqual(said(axis(500, TIMES)), ["0", "5 min", "10 min"]);
 });
 
 test("a promotion says what it does, and by force doesn't claim to stop the primary", () => {

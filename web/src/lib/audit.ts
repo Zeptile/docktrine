@@ -94,6 +94,7 @@ const verbs: Record<string, string> = {
   "database.promote": "promoted a replica of",
   "database.promote_preflight": "checked a promotion of",
   "database.replica_remove": "removed a replica of",
+  "database.alerts": "changed the alerts of",
   "database.settings": "changed the settings of",
   "database.settings_preflight": "checked new settings of",
   "database.inner_add": "added a PostgreSQL database to",

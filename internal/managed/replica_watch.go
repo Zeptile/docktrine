@@ -30,7 +30,6 @@ const (
 	readsWithin = time.Minute
 	// It has this long to connect again before anyone is told
 	awayFor = 3 * time.Minute
-	lagsFor = 5 * time.Minute
 	// One that doesn't get on for this long, and misses what the primary no
 	// longer has, never will
 	stuckFor = 10 * time.Minute
@@ -692,9 +691,13 @@ func (m *Manager) replicaAlerts(all []database.ManagedDatabase, now time.Time) e
 		if !usable(d) && d.State != database.ManagedRunning {
 			continue
 		}
+		limits, err := m.db.ManagedAlertLimits(d.ID)
+		if err != nil {
+			return err
+		}
 		var a alert
 		for _, r := range d.Replicas() {
-			a.add(m.replicaAlert(d, r, now))
+			a.add(m.replicaAlert(d, r, limits, now))
 		}
 		if a.message == "" {
 			continue
@@ -707,7 +710,7 @@ func (m *Manager) replicaAlerts(all []database.ManagedDatabase, now time.Time) e
 	return m.db.ResolveAlerts(database.AlertDatabaseReplica, keep)
 }
 
-func (m *Manager) replicaAlert(d *database.ManagedDatabase, r *database.ManagedInstance, now time.Time) (severity, message string) {
+func (m *Manager) replicaAlert(d *database.ManagedDatabase, r *database.ManagedInstance, limits database.AlertLimits, now time.Time) (severity, message string) {
 	of := fmt.Sprintf("The replica of the database %s on %s", d.Name, r.Server)
 	why := ""
 	if r.Message != "" {
@@ -734,7 +737,7 @@ func (m *Manager) replicaAlert(d *database.ManagedDatabase, r *database.ManagedI
 		if r.StreamedAt != nil {
 			message += ". It last did at " + utc(*r.StreamedAt)
 		}
-	case r.LagSeconds > lagsFor.Seconds():
+	case r.LagSeconds > float64(limits.LagMinutes*60):
 		message = fmt.Sprintf("%s is %s behind (%s)", of, formatDuration(time.Duration(r.LagSeconds*float64(time.Second))), formatBytes(r.LagBytes))
 	case r.HeldLimit > 0 && r.HeldBytes > r.HeldLimit/2:
 		message = of + " is slow to take the primary's changes"
