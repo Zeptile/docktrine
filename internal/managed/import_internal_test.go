@@ -163,6 +163,20 @@ COMMENT ON TABLE people IS 'who'; COMMENT ON EXTENSION pg_stat_statements IS 'ch
 SELECT setval('people_id_seq', 50000);
 `
 
+// A table that takes half a minute to put in, by what checks its rows
+const slowTable = `CREATE FUNCTION slow(i int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS 'BEGIN RETURN true; END';
+	CREATE TABLE big (i int CHECK (slow(i)), v text); INSERT INTO big SELECT i, repeat(md5(i::text), 20) FROM generate_series(1, 300000) i;
+	CREATE OR REPLACE FUNCTION slow(i int) RETURNS bool LANGUAGE plpgsql IMMUTABLE AS 'BEGIN IF i % 1000 = 0 THEN PERFORM pg_sleep(0.1); END IF; RETURN true; END';`
+
+// Returns once rows of it are put in
+const copying = `DO $$ BEGIN
+	FOR i IN 1..2400 LOOP
+		IF EXISTS (SELECT FROM pg_stat_progress_copy WHERE tuples_processed > 1000) THEN RETURN; END IF;
+		PERFORM pg_sleep(0.05), pg_stat_clear_snapshot();
+	END LOOP;
+	RAISE 'it never copied';
+END $$`
+
 const peopleSum = `SELECT count(*) || ' ' || md5(string_agg(p::text, '' ORDER BY id)) FROM people p`
 
 // imports runs one, and returns why it failed.
@@ -396,7 +410,7 @@ func (d *dockerTest) importEnds() {
 	}
 
 	// Its helper is killed in the middle
-	d.query(id, "postgres", `CREATE TABLE big AS SELECT i, repeat(md5(i::text), 20) v FROM generate_series(1, 300000) i`)
+	d.query(id, "postgres", slowTable)
 	helpers := func() []string {
 		list, err := d.n.cli.ContainerList(context.Background(), container.ListOptions{})
 		d.must(err)
@@ -412,13 +426,7 @@ func (d *dockerTest) importEnds() {
 		d.Helper()
 		_, op, err := d.m.Import(context.Background(), d.get(), req, "test")
 		d.must(err)
-		for i := 0; ; i++ {
-			if d.sql(`SELECT count(*) FROM pg_stat_progress_copy`) != "0" {
-				break
-			} else if i > 200 {
-				d.Fatal("it never copied")
-			}
-		}
+		d.sql(copying)
 		do()
 		return d.done(nil, op, nil)
 	}
@@ -558,11 +566,10 @@ func (d *dockerTest) importAway() {
 		d.Errorf("a row that its own check refuses: %q", why)
 	}
 	d.importGone()
-	d.query(id, "postgres", `DROP TABLE lied; CREATE TABLE big AS SELECT i, repeat(md5(i::text), 20) v FROM generate_series(1, 400000) i`)
+	d.query(id, "postgres", `DROP TABLE lied;`+slowTable)
 	_, op, err := d.m.Import(context.Background(), d.get(), req, "test")
 	d.must(err)
-	for i := 0; d.sql(`SELECT count(*) FROM pg_stat_progress_copy`) == "0" && i < 200; i++ {
-	}
+	d.sql(copying)
 	d.must(d.n.cli.ContainerKill(context.Background(), id, "KILL"))
 	if why := d.done(nil, op, nil); !strings.Contains(why, "the source") {
 		d.Errorf("the source was killed: %q", why)
