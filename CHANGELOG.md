@@ -4,7 +4,7 @@ What changed in each release, for the people who run Docktrine. The same text
 is in the web UI, on the GitHub release and on Discord. How to write an entry:
 [docs/releasing.md](docs/releasing.md#release-notes).
 
-## v0.4.12: Managed databases (2026-12-24)
+## v0.5.0: Managed databases (2026-12-24)
 
 ### New
 
