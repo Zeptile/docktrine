@@ -274,6 +274,9 @@ func (db *DB) migrate() error {
 		{"managed_database_instances", "node_port", "INTEGER NOT NULL DEFAULT 0"},
 		{"managed_databases", "settings", "TEXT NOT NULL DEFAULT '{}'"},
 		{"managed_database_links", "password_at", "DATETIME"},
+		{"managed_database_targets", "settings", "TEXT NOT NULL DEFAULT ''"},
+		{"managed_database_targets", "credentials", "BLOB"},
+		{"managed_database_targets", "confirmed_at", "DATETIME"},
 		{"lb_routes", "managed_database_id", "INTEGER REFERENCES managed_databases(id) ON DELETE CASCADE"},
 		{"secrets", "managed_by", "INTEGER REFERENCES managed_database_links(id) ON DELETE CASCADE"},
 	}

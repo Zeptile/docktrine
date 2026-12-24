@@ -46,7 +46,8 @@
   let size = $derived(statusOf(db)?.health?.size_bytes);
   let data = $derived(size ? `${bytes(size)} of data` : "its data");
   const volumes = (list: string[]) => list.filter((x) => x.startsWith("volume ")).map((x) => x.slice(7)).join(", ");
-  const snapshots = (list: string[]) => (list.some((x) => x.startsWith("snapshots ")) ? " and its snapshots" : "");
+  const inS3 = (x: string) => x.startsWith("snapshots in S3 ");
+  const snapshots = (list: string[]) => (list.some((x) => x.startsWith("snapshots ") && !inS3(x)) ? " and its snapshots" : "");
   const others = (list: string[]) => list.filter((x) => !x.startsWith("volume ") && !x.startsWith("snapshots ")).join(", ");
   let ready = $derived(!!plan && !sending && (!all || typed === db.name));
 
@@ -78,6 +79,7 @@
             all
               ? { status: "failed" as const, title: `Goes: ${data}${snapshots(plan.removes)}, for good`, detail: volumes(plan.removes) }
               : { status: "ok" as const, title: `Stays: ${data}${snapshots(plan.keeps)} on ${plan.node}`, detail: volumes(plan.keeps) },
+            ...plan.keeps.filter(inS3).map((x) => ({ status: "ok" as const, title: "Stays: its snapshots in S3", detail: x.slice("snapshots in S3 ".length) })),
             ...(plan.apps.length ? [all
               ? { status: "failed" as const, title: `Goes: the users and secrets of ${names(plan.apps)}` }
               : { status: "ok" as const, title: `Stays: the users and secrets of ${names(plan.apps)}`, detail: "They work again once it's started." }] : []),

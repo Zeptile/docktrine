@@ -135,9 +135,13 @@ func (n *node) Helper(ctx context.Context, h Helper) (string, error) {
 	if h.Snapshot {
 		labels[labelSnapshot] = "true"
 	}
+	mode := container.NetworkMode("none")
+	if h.Network != "" {
+		mode = container.NetworkMode(h.Network)
+	}
 	created, err := n.cli.ContainerCreate(ctx,
 		&container.Config{Image: h.Image, Entrypoint: h.Cmd[:1], Cmd: h.Cmd[1:], Env: h.Env, User: "root", Labels: labels},
-		&container.HostConfig{Binds: h.Binds, NetworkMode: "none", ShmSize: h.ShmSize, Resources: container.Resources{Memory: h.Memory}}, nil, nil, "")
+		&container.HostConfig{Binds: h.Binds, NetworkMode: mode, ShmSize: h.ShmSize, Resources: container.Resources{Memory: h.Memory}}, nil, nil, "")
 	if err != nil {
 		return "", fmt.Errorf("creating the helper container: %w", err)
 	}
@@ -192,7 +196,8 @@ func (n *node) logs(ctx context.Context, id, tail string) (string, error) {
 func (n *node) remove(id string) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
-	n.cli.ContainerRemove(ctx, id, container.RemoveOptions{Force: true})
+	// Volumes: the unnamed ones its image asks for. Named ones always stay
+	n.cli.ContainerRemove(ctx, id, container.RemoveOptions{Force: true, RemoveVolumes: true})
 }
 
 // removeHelpers removes what a run of Docktrine that was cut short left
@@ -216,7 +221,7 @@ func (n *node) removeHelpersOf(ctx context.Context, stanza string, snapshot bool
 		if (c.Labels[labelSnapshot] != "") != snapshot {
 			continue
 		}
-		if err := n.cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
+		if err := n.cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true, RemoveVolumes: true}); err != nil && !errdefs.IsNotFound(err) {
 			return fmt.Errorf("removing a helper left behind: %w", err)
 		}
 	}
@@ -244,7 +249,7 @@ func targetOf(db *database.ManagedDatabase, inst *database.ManagedInstance) targ
 		spec: Spec{Name: db.Name, Version: db.Version, Image: db.Image, MemoryMB: db.MemoryMB, CPUs: db.CPUs, Settings: db.Settings},
 		in: Instance{Stanza: db.Stanza, Number: inst.Number, Container: containerName(db.Name, inst.Number),
 			Data: inst.Volume, Config: inst.Volume + ".conf", Runtime: inst.Volume + ".run", Tools: toolsVolume,
-			Snapshots: SnapshotsDir() + "/" + db.Stanza},
+			Snapshots: SnapshotsDir() + "/" + db.Stanza, Network: networkName(db.Name)},
 	}
 }
 

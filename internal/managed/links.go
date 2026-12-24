@@ -50,6 +50,7 @@ type Outside struct {
 	Deploy func(spec *manifest.Spec, by string) (*database.Deployment, error)
 	// The secrets' box
 	Encrypt func(string) ([]byte, error)
+	Decrypt func([]byte) (string, error)
 }
 
 // Connect gives the manager what linking apps takes.

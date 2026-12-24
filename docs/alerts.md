@@ -48,8 +48,8 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 | `sign-in-failures` | 5 wrong passwords or codes, signing in or [confirming](access.md#confirming-that-its-you), from one address in 15 minutes, or 20 for one user from several. Resolves after 15 quiet minutes | warning |
 | `backup-failed` | An environment's latest backup failed. Resolves when one succeeds | warning |
 | `node-unreachable` | A node's Docker didn't answer twice in a row, 5 minutes apart. Not for nodes marked [intermittent](network.md) | critical |
-| `database-snapshot` | A [managed database](manifest.md#snapshots)'s last snapshot failed, or the daily one is over 2 hours late. Critical if it found damaged data. Resolves with the next good one | warning or critical |
-| `database-archive` | A managed database's log isn't archived, so it can't be restored to its newest state: archiving couldn't be set up, or is over 15 minutes behind. Critical if the log would fill the disk within a day, or if snapshots were paused because the disk is nearly full. Resolves by itself | warning or critical |
+| `database-snapshot` | A [managed database](manifest.md#snapshots)'s last snapshot failed, or the daily one is over 2 hours late, on the node or in S3. Critical if it found damaged data. Resolves with the next good one | warning or critical |
+| `database-archive` | A managed database's log isn't archived, so it can't be restored to its newest state: archiving couldn't be set up, or is over 15 minutes behind. Critical if the log would fill the disk within a day, or if snapshots were paused because the disk is nearly full. The same for its [copy in S3](manifest.md#a-second-copy-in-s3): the storage can't be reached, or it was paused to keep the database running. Resolves by itself | warning or critical |
 | `audit-chain` | The [audit log](access.md#integrity) was changed outside Docktrine. Checked every hour | critical |
 
 - The first four are **events**: they happened once, so they're sent and

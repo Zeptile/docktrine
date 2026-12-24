@@ -447,13 +447,92 @@ snapshot was taken. Nothing needs to be turned on.
   too, so up to a week more is kept.
 - **Take one yourself** before something risky: **Take a snapshot**, or
   `docktrine db snapshot shop-db --note "before the migration"`.
-- **Where:** on the node, in `/var/lib/docktrine/databases`. They are lost
-  with it, so they don't replace a copy elsewhere.
+- **Where:** on the node, in `/var/lib/docktrine/databases`. Those are lost
+  with it, so [keep a second copy in S3](#a-second-copy-in-s3).
 - **When the disk is nearly full** (a tenth of it free, or 10 GB of a large
   one) snapshots pause so that the database keeps running, with an
   [alert](alerts.md). They go on by themselves once there is room. What was
   written meanwhile can't be restored, and the tab shows that hole.
-- Destroying a database keeps them, unless its data is deleted too.
+- Destroying a database keeps them, unless its data is deleted too. Those in
+  S3 stay either way.
+
+### A second copy in S3
+
+**Set up S3** on the Snapshots tab, or `docktrine db s3 set shop-db
+--endpoint https://s3.example.com --bucket backups`, keeps snapshots and the
+log in any S3-compatible storage too. If the node is lost, so are at most
+the last minutes of changes.
+
+- **What it needs:** an address with HTTPS, a bucket that exists, and an
+  access key that may list, read, write and delete in it. A certificate of
+  your own can be given. The connection is tested, by writing and reading
+  something encrypted, before anything is saved.
+- **Save the encryption key.** Everything is encrypted before it leaves the
+  node. Docktrine makes the key, shows it once, and asks for it before it
+  sends anything. If the server is lost and nobody has the key, nobody can
+  read the snapshots. Keep it where your passwords are.
+- **When:** the first one at once, then daily at 03:00 UTC, kept for 30
+  days, apart from the node's own schedule. A snapshot you take yourself is
+  taken on the node and then in S3.
+- **When the storage is down,** the log waits on the node and is sent once
+  it's back. There is an [alert](alerts.md) after 15 minutes. If the log
+  would fill the disk, or holds up the node's own copy, S3 is paused so that
+  the database keeps running. It goes on by itself with a new snapshot, and
+  the tab shows what S3 misses.
+- **Removing S3** or destroying the database leaves the bucket as it is. To
+  use the same folder for that database again, give its encryption key.
+
+The bucket's keys are stored encrypted on the server and never shown again.
+The database reads them from a file on its node, so whoever has
+`databases.console` can too: give each database a key for its own bucket.
+
+### Restore from S3 by hand
+
+This works without Docktrine, on any machine with Docker, from the text you
+saved with the encryption key and the bucket's keys. For PostgreSQL 18, put
+this in `pgbackrest.conf`:
+
+```ini
+[global]
+repo1-type=s3
+repo1-s3-endpoint=<Address, without https://>
+repo1-s3-region=<Region>
+repo1-s3-bucket=<Bucket>
+repo1-s3-uri-style=path
+repo1-s3-key=<the bucket's access key>
+repo1-s3-key-secret=<the bucket's secret key>
+repo1-path=/<Folder>
+repo1-cipher-type=aes-256-cbc
+repo1-cipher-pass=<Encryption key>
+repo1-storage-ca-file=/opt/docktrine/ca-certificates.crt
+lock-path=/tmp
+spool-path=/tmp
+log-level-file=off
+
+[<Stanza>]
+pg1-path=/var/lib/postgresql/18/docker
+```
+
+On Amazon S3, use `repo1-s3-uri-style=host`. A port in the address goes in
+`repo1-storage-port`. With a certificate of your own,
+mount it and name it in `repo1-storage-ca-file`. The file has every key in
+it: delete it afterwards.
+
+```bash
+docker run --rm -v restore-tools:/opt/docktrine ghcr.io/zeptile/docktrine-dbtools
+docker run --rm -v restore-tools:/opt/docktrine:ro -v "$PWD/pgbackrest.conf:/etc/pgbackrest.conf:ro" \
+  -v restore-data:/var/lib/postgresql postgres:18-trixie \
+  sh -c 'install -d -o postgres -m 700 "$PGDATA" && exec gosu postgres \
+    /opt/docktrine/pgbackrest --config=/etc/pgbackrest.conf --stanza=<Stanza> restore'
+docker run -d --name restored -v restore-tools:/opt/docktrine:ro \
+  -v "$PWD/pgbackrest.conf:/etc/pgbackrest.conf:ro" -v restore-data:/var/lib/postgresql \
+  postgres:18-trixie -c hot_standby=off
+docker exec -it -u postgres restored psql
+```
+
+It reads the rest of the log from S3 before it answers, up to the last change
+that was sent. For PostgreSQL 17 and older, use that version's image,
+`pg1-path=/var/lib/postgresql/data`, and mount `restore-data` there.
 
 ## Images and tags
 

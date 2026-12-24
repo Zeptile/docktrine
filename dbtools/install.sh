@@ -3,9 +3,15 @@
 # them in place, so that running processes keep the file they started from.
 set -eu
 dir="$1"
-cmp -s /usr/bin/pgbackrest "$dir/pgbackrest" && exit 0
-new="$(mktemp "$dir/.new.XXXXXX")"
+new=""
 trap 'rm -f "$new"' EXIT
-cp /usr/bin/pgbackrest "$new"
-chmod 755 "$new"
-mv "$new" "$dir/pgbackrest"
+put() { # file name mode
+	cmp -s "$1" "$dir/$2" && return
+	new="$(mktemp "$dir/.new.XXXXXX")"
+	cp "$1" "$new"
+	chmod "$3" "$new"
+	mv "$new" "$dir/$2"
+}
+put /usr/bin/pgbackrest pgbackrest 755
+# The PostgreSQL images have no public certificate authorities, which S3 takes
+put /etc/ssl/certs/ca-certificates.crt ca-certificates.crt 644

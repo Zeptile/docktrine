@@ -58,8 +58,8 @@ to existing ones are the two marked below.
 | `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary or replica; an index allows one primary), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_at`, `fence` (none, pending, done), `retired_at` |
 | `managed_database_endpoints` | `database_id`, `kind` (primary or replicas), `address`, `port`, `gateway_port`. Same address pool and gateway ports (20000 to 24999) as private services |
 | `managed_database_links` | `database_id`, `app`, `environment`, `dbname`, `active` (a or b, see [passwords](#passwords)), `secret_key`, `state` (pending, approved, linking, linked, unlinking, unlinked), `retiring` (the old password still works), `drop_data`, `revoked`, who and when. The role is named as the database. By name, as `app_links`: a revocation outlives the consumer |
-| `managed_database_credentials` | (Not made yet: a link's password is only in its secret, a person's is shown once, and users are kept in PostgreSQL.) `database_id`, `role`, `kind` (app, person, replication, encryption key), `value` encrypted with the secrets' box |
-| `managed_database_targets` | `database_id`, `kind` (node or s3), `keep_days`, `daily_at` (UTC), `state` (setup, ok, failing, behind, filling, paused), `paused_at`, `archived_to`. S3's settings and encrypted credentials come with it |
+| `managed_database_credentials` | (Not made yet: a link's password is only in its secret, a person's is shown once, and users are kept in PostgreSQL.) `database_id`, `role`, `kind` (app, person, replication), `value` encrypted with the secrets' box |
+| `managed_database_targets` | `database_id`, `kind` (node or s3), `keep_days`, `daily_at` (UTC), `state` (setup, ok, failing, behind, filling, paused), `paused_at`, `archived_to`, `settings` (S3's address, bucket and so on), `credentials` (its keys and the encryption key, encrypted with the secrets' box), `confirmed_at` (the key was given back) |
 | `managed_database_snapshots` | `target_id`, `label`, `type`, `reason`, `note`, `created_by`, size, WAL and times, `status` (running, ok, failed, cancelled). A copy of what `pgbackrest info` says plus who and why; the repository is the truth |
 | `managed_database_gaps` | `target_id`, `from`, `to`: times that can't be restored to |
 | `managed_database_operations` | One row per create, restart, restore, upgrade, promotion and so on: `kind`, `phase`, `params`, `status`, `log`, who, times |
@@ -359,7 +359,11 @@ the database's container, and snapshots and restores run in a helper with the
 instance's own image, volumes and user. The helper has its own memory limit,
 and killing it doesn't hurt the database.
 
-- **Repositories:** 1 is the node, 2 is S3, always encrypted (AES-256). The
+- **Repositories:** 1 is the node, 2 is S3, always encrypted (AES-256). Only
+  archiving knows both; snapshots and everything else use a config with one
+  place in it, since `stanza-create` takes no `--repo` and a snapshot on the
+  node must not need S3. Each place has snapshots of its own: one on demand
+  is taken on the node, then in S3, with a row for each. The
   stanza is a random ID, not the name, so a new `shop-db` can't run into an
   old one's snapshots. `stanza-create` comes before `archive_command` is
   switched on; until then every push fails.
@@ -373,9 +377,13 @@ and killing it doesn't hurt the database.
   `database-archive` (see below).
 - **The key** for S3 is made by Docktrine, shown once with a prompt to save
   it, and asked for again before the target counts as set up. Without it and
-  without Docktrine, the snapshots are lost.
+  without Docktrine, the snapshots are lost. A folder that has this
+  database's snapshots needs their key, and a key in use can't be changed.
+- **The bucket is never emptied by Docktrine,** not when S3 is removed nor
+  when the database is destroyed with its data.
 - **S3 must speak HTTPS;** pgBackRest has no plain HTTP. A private
-  certificate can be given. The connection test says so in those words.
+  certificate can be given. The connection test says so in those words. It
+  writes and reads a stanza of its own, and removes it.
 
 ### When storage is down
 
@@ -396,6 +404,11 @@ What the trial showed, and what follows from it:
   leave the config, the next push sees that, and the queue drains to the
   node. Tried: 10 waiting segments were gone in 3 seconds, with no gap on
   the node.
+- **Storage that hangs** holds up the node's copy too, also with
+  `archive-async` (tried in step 10): a push waits for both. So S3 has 10
+  seconds to answer while archiving and 30 for a snapshot, and is paused as
+  well once it has held up the node's own copy for 15 minutes. With storage
+  that refuses, the node gets its log about every 30 seconds.
 - When storage is back, the target resumes with a snapshot at once, and the
   time between is a recorded gap. An incremental one will do: it compares
   the files, not the WAL, and a disk that was just full has little room. If
@@ -541,7 +554,7 @@ works and an alert can link to the place that solves it.
 A tab appears with the step that fills it: no empty tabs, no "coming soon".
 Until then, a number that isn't measured yet leaves its place to one that is:
 the list has the connections where "with a second copy" goes (steps 10 and
-14). The snapshots' tab has no S3 before step 10 and no Restore before 11.
+14). The snapshots' tab has no Restore before step 11.
 
 ![The list of databases, those with a problem first](../assets/designs/databases/list.webp)
 
@@ -729,5 +742,5 @@ in the runtime volume. A restored instance needs that volume writable too:
 without it `archive-get` fails and PostgreSQL only says that it can't find a
 checkpoint.
 
-**Not tried:** amd64, a second real node, databases over 1 GB, storage that
-hangs instead of refusing, and a real S3 provider.
+**Not tried:** amd64, a second real node, databases over 1 GB, and a real
+S3 provider. Storage that hangs was tried [later](#when-storage-is-down).

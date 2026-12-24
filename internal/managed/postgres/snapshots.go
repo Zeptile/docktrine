@@ -3,6 +3,8 @@ package postgres
 import (
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -15,56 +17,89 @@ import (
 	"github.com/Zeptile/docktrine/internal/managed"
 )
 
-// Snapshots with pgBackRest (docs/roadmap/managed-databases.md#snapshots).
+// Snapshots with pgBackRest, S3 in s3.go (docs/roadmap/managed-databases.md#snapshots).
 // archive_command runs it in the database's container, snapshots run in a
 // helper with the same volumes: killing that doesn't hurt the database.
 
 const (
 	pgbackrest   = toolsDir + "/pgbackrest"
 	backrestConf = "pgbackrest.conf"
+	// The node alone: what is done there must not depend on S3
+	nodeConf = "pgbackrest-node.conf"
 	// With the tool's name: it refuses an archive_command without
 	archiveScript = "pgbackrest-archive.sh"
 	helperMemory  = 512 << 20
 	segmentBytes  = 16 << 20
+	// Seconds a place gets to answer. While S3 is down the log gets to the
+	// node only once in about three of these, so archiving is impatient
+	ioTimeout, pushTimeout = 30, 10
 
 	// Archiving is on when the script has something in it. The command never
 	// changes, so turning it on or off changes nothing in PostgreSQL
 	archiveCommand = "if [ -s " + configDir + "/" + archiveScript + " ]; then exec sh " + configDir + "/" + archiveScript + " %p; fi"
 )
 
-func backrest(in managed.Instance, args string) string {
-	return pgbackrest + " --config=" + configDir + "/" + backrestConf + " --stanza=" + in.Stanza + " " + args
+func backrest(in managed.Instance, conf, args string) string {
+	return pgbackrest + " --config=" + configDir + "/" + conf + " --stanza=" + in.Stanza + " " + args
 }
 
 func archiveFile(in managed.Instance) string {
-	return "# Written by Docktrine. Empty while archiving is paused\nexec " + backrest(in, `archive-push "$1"`) + "\n"
+	return "# Written by Docktrine. Empty while archiving is paused\nexec " + backrest(in, backrestConf, `archive-push "$1"`) + "\n"
 }
 
-func backrestFile(db managed.Spec, in managed.Instance, keepDays int) string {
-	return fmt.Sprintf(`# Written by Docktrine: changes here are lost
+// common is what every config has.
+func common(lock string, timeout int) string {
+	return `compress-type=zst
+process-max=2
+start-fast=y
+io-timeout=` + strconv.Itoa(timeout) + `
+# One place that doesn't answer must not hold up another. Never set
+# archive-push-queue-max: over it the log is dropped without a word
+archive-async=y
+spool-path=` + runtimeDir + `/spool
+lock-path=` + lock + `
+log-level-file=off
+log-level-console=off
+log-level-stderr=error
+`
+}
+
+func stanzaLines(db managed.Spec, stanza string) string {
+	return fmt.Sprintf(`
+[%s]
+pg1-path=%s
+pg1-socket-path=%s
+pg1-user=%s
+`, stanza, dataDir(db.Version), runtimeDir, user)
+}
+
+// backrestFile is the config that archives to the node, and to S3 as the
+// second repository.
+func backrestFile(db managed.Spec, in managed.Instance, to managed.Places) string {
+	s := fmt.Sprintf(`# Written by Docktrine: changes here are lost
 [global]
 repo1-path=%s
 repo1-retention-full-type=time
 repo1-retention-full=%d
 repo1-bundle=y
 repo1-block=y
-compress-type=zst
-process-max=2
-start-fast=y
-# One place that doesn't answer must not hold up another. Never set
-# archive-push-queue-max: over it the log is dropped without a word
-archive-async=y
-spool-path=%[3]s/spool
-lock-path=%[3]s/lock
-log-level-file=off
-log-level-console=off
-log-level-stderr=error
+`, snapshots, to.KeepDays)
+	if to.S3 != nil {
+		s += s3Lines(2, *to.S3, s3CA)
+	}
+	return s + common(runtimeDir+"/lock", pushTimeout) + stanzaLines(db, in.Stanza)
+}
 
-[%[4]s]
-pg1-path=%[5]s
-pg1-socket-path=%[3]s
-pg1-user=%[6]s
-`, snapshots, keepDays, runtimeDir, in.Stanza, dataDir(db.Version), user)
+// placeFiles are the configs that say where the log and snapshots go.
+// Without S3 its keys don't stay behind.
+func placeFiles(db managed.Spec, in managed.Instance, to managed.Places) []managed.File {
+	alone, ca := "", ""
+	if to.S3 != nil {
+		alone, ca = s3File(db, in, *to.S3), to.S3.CACert
+	}
+	// A snapshot waits for its log, which S3 may hold up for a while
+	node := strings.Replace(backrestFile(db, in, managed.Places{KeepDays: to.KeepDays}), "[global]\n", "[global]\narchive-timeout=180\n", 1)
+	return []managed.File{configFile(s3CA, ca), configFile(s3Conf, alone), configFile(nodeConf, node), configFile(backrestConf, backrestFile(db, in, to))}
 }
 
 func configFile(name, data string) managed.File {
@@ -77,15 +112,15 @@ func snapshotHelper(db managed.Spec, in managed.Instance, script string) managed
 	return h
 }
 
-func (Driver) SetUpSnapshots(ctx context.Context, n managed.Node, db managed.Spec, in managed.Instance, keepDays int) error {
-	if err := n.WriteFiles(ctx, in.Config, []managed.File{configFile(backrestConf, backrestFile(db, in, keepDays))}); err != nil {
+func (Driver) SetUpSnapshots(ctx context.Context, n managed.Node, db managed.Spec, in managed.Instance, to managed.Places) error {
+	if err := n.WriteFiles(ctx, in.Config, placeFiles(db, in, to)); err != nil {
 		return fmt.Errorf("writing the config for snapshots: %w", err)
 	}
 	// Before archiving is on: every push fails without it. Not again once
 	// it's there: a snapshot may be running, and has the lock
 	if _, err := n.Helper(ctx, snapshotHelper(db, in, `s=`+snapshots+`
 if [ ! -f $s/archive/`+in.Stanza+`/archive.info ] || [ ! -f $s/backup/`+in.Stanza+`/backup.info ]; then
-	exec gosu postgres `+backrest(in, "stanza-create")+`
+	exec gosu postgres `+backrest(in, nodeConf, "stanza-create")+`
 fi`)); err != nil {
 		return fmt.Errorf("preparing the place for snapshots: %w", err)
 	}
@@ -122,22 +157,47 @@ const waitingQuery = `SELECT json_build_object('command', current_setting('archi
 	'behind', COALESCE(extract(epoch FROM clock_timestamp() - min(modification)), 0))
 	FROM pg_ls_archive_statusdir() WHERE name ~ '^[0-9A-F]{24}\.ready$'`
 
-func (Driver) Archiving(ctx context.Context, n managed.Node, db managed.Spec, in managed.Instance, keepDays int) (*managed.Archiving, error) {
-	out, err := n.Exec(ctx, in.Container, user, "sh", "-c", `cd `+configDir+`
-cat `+backrestConf+` `+archiveScript+` 2>/dev/null; echo `+separator+`
+// checked are the files whose sum says that archiving is set up as it should
+// be. Only the sum is read: they have the keys of S3 in them.
+func checked(db managed.Spec, in managed.Instance, to managed.Places) string {
+	h := sha256.New()
+	for _, f := range placeFiles(db, in, to) {
+		h.Write([]byte(f.Data))
+	}
+	h.Write([]byte(archiveFile(in)))
+	return hex.EncodeToString(h.Sum(nil))
+}
+
+func (Driver) Archiving(ctx context.Context, n managed.Node, db managed.Spec, in managed.Instance, to managed.Places) (*managed.Archiving, error) {
+	// How many waiting pieces the node has already, and for how long the
+	// first it hasn't waits
+	out, err := n.Exec(ctx, in.Container, user, "sh", "-c", `query=$1; cd `+configDir+`
+cat `+s3CA+` `+s3Conf+` `+nodeConf+` `+backrestConf+` `+archiveScript+` 2>/dev/null | sha256sum; echo `+separator+`
 test -x `+pgbackrest+` && echo tools; cat /proc/1/comm; echo `+separator+`
 for d in `+dataMount(db.Version)+` `+snapshots+`; do df -B1 --output=avail,size $d | tail -n 1; done; echo `+separator+`
-cat `+runtimeDir+`/spool/archive/`+in.Stanza+`/out/*.error 2>/dev/null | head -c 1000; echo; echo `+separator+`
-exec psql -XAtq -v ON_ERROR_STOP=1 -d postgres -c "$1"`, "sh", waitingQuery)
+cat `+runtimeDir+`/spool/archive/`+in.Stanza+`/out/*.error 2>/dev/null | head -c 6000; echo; echo `+separator+`
+has=0; since=-1; cd `+dataDir(db.Version)+`/pg_wal/archive_status
+for f in *.ready; do
+	s=${f%.ready}
+	case $s in *[!0-9A-F]*) continue;; esac
+	set -- `+snapshots+`/archive/`+in.Stanza+`/*/${s%????????}/$s-*
+	if [ ! -e "$1" ]; then
+		at=$(stat -c %Y $f 2>/dev/null) && since=$(($(date +%s) - at)) || since=0
+		break
+	fi
+	has=$((has + 1))
+done
+echo $has $since; echo `+separator+`
+exec psql -XAtq -v ON_ERROR_STOP=1 -d postgres -c "$query"`, "sh", waitingQuery)
 	if err != nil {
 		return nil, err
 	}
-	return parseArchiving(out, backrestFile(db, in, keepDays)+archiveFile(in))
+	return parseArchiving(out, checked(db, in, to), to.S3)
 }
 
-func parseArchiving(out, config string) (*managed.Archiving, error) {
+func parseArchiving(out, sum string, s3 *managed.S3) (*managed.Archiving, error) {
 	parts := strings.Split(out, separator+"\n")
-	if len(parts) != 5 {
+	if len(parts) != 6 {
 		return nil, errors.New("couldn't read how archiving goes")
 	}
 	a := &managed.Archiving{}
@@ -151,41 +211,52 @@ func parseArchiving(out, config string) (*managed.Archiving, error) {
 			return nil, fmt.Errorf("reading how much room there is: %w", err)
 		}
 	}
+	var has, since int
+	if _, err := fmt.Sscan(parts[4], &has, &since); err != nil {
+		return nil, fmt.Errorf("reading what the node has of the log: %w", err)
+	}
 	var waiting struct {
 		Command string
 		Waiting int
 		Behind  float64
 	}
-	if err := json.Unmarshal([]byte(parts[4]), &waiting); err != nil {
+	if err := json.Unmarshal([]byte(parts[5]), &waiting); err != nil {
 		return nil, fmt.Errorf("reading what waits to be archived: %w", err)
 	}
 	about := strings.Fields(parts[1])
 	a.Outdated = waiting.Command != archiveCommand || slices.Contains(about, "postgres")
-	a.On = !a.Outdated && parts[0] == config && slices.Contains(about, "tools")
+	a.On = !a.Outdated && strings.HasPrefix(parts[0], sum+" ") && slices.Contains(about, "tools")
 	a.Waiting, a.WaitingBytes = waiting.Waiting, int64(waiting.Waiting)*segmentBytes
 	a.Behind = time.Duration(waiting.Behind * float64(time.Second))
-	if a.Waiting > 0 {
-		a.Error = pushError(parts[3])
+	if a.Waiting == 0 {
+		return a, nil
+	}
+	node, remote := pushErrors(parts[3], s3)
+	a.Error = cmp.Or(remote, node)
+	a.Node = a.Backlog
+	a.Node.Error = node
+	if s3 != nil {
+		// Read a moment before the rest: what is new since then isn't late
+		if a.Node.Waiting = max(0, a.Waiting-has); since < 0 || a.Node.Waiting == 0 {
+			a.Node = managed.Backlog{}
+		} else {
+			a.Node.WaitingBytes = int64(a.Node.Waiting) * segmentBytes
+			a.Node.Behind = time.Duration(since) * time.Second
+		}
 	}
 	return a, nil
 }
 
-// pushError is the first line of what pgBackRest left: a code, then why.
-func pushError(s string) string {
-	for _, line := range strings.Split(s, "\n") {
-		if line = strings.TrimSpace(line); line != "" && strings.Trim(line, "0123456789") != "" {
-			return line
-		}
-	}
-	return ""
-}
-
-func (Driver) Snapshot(ctx context.Context, n managed.Node, db managed.Spec, in managed.Instance, full bool) error {
+func (Driver) Snapshot(ctx context.Context, n managed.Node, db managed.Spec, in managed.Instance, s3 *managed.S3, full bool) error {
 	kind := "incr"
 	if full {
 		kind = "full"
 	}
-	_, err := n.Helper(ctx, snapshotHelper(db, in, "exec gosu postgres "+backrest(in, "--type="+kind+" backup")))
+	if s3 != nil {
+		_, err := n.Helper(ctx, s3Helper(db, in, s3Conf, "run --stanza="+in.Stanza+" --type="+kind+" backup"))
+		return explain(err, *s3)
+	}
+	_, err := n.Helper(ctx, snapshotHelper(db, in, "exec gosu postgres "+backrest(in, nodeConf, "--type="+kind+" backup")))
 	return plain(err)
 }
 
@@ -208,8 +279,22 @@ func plain(err error) error {
 	return errors.New(text)
 }
 
-func (Driver) Inventory(ctx context.Context, n managed.Node, db managed.Spec, in managed.Instance) (*managed.Inventory, error) {
-	out, err := n.Helper(ctx, snapshotHelper(db, in, `gosu postgres `+backrest(in, "--output=json info")+`
+func (Driver) Inventory(ctx context.Context, n managed.Node, db managed.Spec, in managed.Instance, s3 *managed.S3) (*managed.Inventory, error) {
+	if s3 != nil {
+		out, err := n.Helper(ctx, s3Helper(db, in, s3Conf, `run --stanza=`+in.Stanza+` --output=json info
+echo; echo `+separator+`
+for d in backup archive; do
+	run --stanza=`+in.Stanza+` --recurse --output=json repo-ls $d/`+in.Stanza+` >/tmp/$d.json
+	tr '}' '\n' </tmp/$d.json | sed -nE 's#^,?"([^"]*/)?([^"/]*)":\{"type":"file","size":([0-9]+),"time":([0-9]+).*#\2 \4 \3#p' >/tmp/$d
+done
+cat /tmp/backup /tmp/archive | awk '{ sum += $3 } END { printf "%.0f\n", sum }'; echo `+separator+`
+cut -d ' ' -f 1,2 /tmp/archive`))
+		if err != nil {
+			return nil, explain(err, *s3)
+		}
+		return parseInventory(out)
+	}
+	out, err := n.Helper(ctx, snapshotHelper(db, in, `gosu postgres `+backrest(in, nodeConf, "--output=json info")+`
 echo; echo `+separator+`
 du -s -B1 `+snapshots+` | cut -f1; echo `+separator+`
 find `+snapshots+`/archive/`+in.Stanza+` -type f -name '????????????????????????-*' -printf '%f %T@\n'`))

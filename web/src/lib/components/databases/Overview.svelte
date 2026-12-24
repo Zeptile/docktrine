@@ -31,7 +31,8 @@
 
   let s = $derived(summary(db));
   let now = $derived(statusOf(db)?.health);
-  let place = $derived(db.snapshots.targets[0]);
+  let place = $derived(db.snapshots.targets.find((t) => t.kind === "node"));
+  let away = $derived(db.snapshots.targets.some((t) => t.kind === "s3" && t.from));
   let address = $derived(`${db.name}.internal:5432`);
   let link = $derived(item?.startsWith("link/") ? db.links.find((l) => `link/${consumer(l)}` === item) : undefined);
   const connections = (l: DatabaseLink) => (l.state === "linked" && l.dbname && now ? (now.apps?.[l.dbname] ?? 0) : "");
@@ -73,7 +74,7 @@
     <Fact label="Last snapshot">
       {#if db.snapshots.last}
         <p>{timeAgo(db.snapshots.last.started_at)}</p>
-        <p class="text-[12px] {place && targetState(place).level === 'bad' ? 'text-destructive' : 'text-muted-foreground'}">on the node{#if place && !["ok", "setup"].includes(place.state)}, {targetState(place).text}{/if}</p>
+        <p class="text-[12px] {place && targetState(place).level === 'bad' ? 'text-destructive' : 'text-muted-foreground'}">on the node{away ? " and in S3" : ""}{#if place && !["ok", "setup"].includes(place.state)}, {targetState(place).text}{/if}</p>
       {:else}
         <p>none yet</p>
         {#if place}<p class="text-[12px] text-muted-foreground">the first is due {moment(place.next_at)}</p>{/if}

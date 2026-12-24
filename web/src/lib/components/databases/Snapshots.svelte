@@ -1,10 +1,10 @@
 <script lang="ts">
   // What it can be restored to, where that's kept, and each snapshot
   import { api, ApiError, type DatabaseDetails, type DatabaseSnapshot, type DatabaseSnapshots } from "$lib/api";
-  import { localTime, moment, primary, snapshotWhy, targetState, utcTime } from "$lib/databases";
+  import { localTime, moment, primary, restorable, snapshotWhy, targetState, utcTime } from "$lib/databases";
   import { bytes, timeAgo } from "$lib/format";
   import { toast } from "$lib/toast";
-  import { Archive } from "lucide-svelte";
+  import { Archive, Plus } from "lucide-svelte";
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
   import Cell from "../ui/Cell.svelte";
@@ -16,8 +16,9 @@
   import State from "../ui/State.svelte";
   import Table from "../ui/Table.svelte";
   import RestoreRange from "./RestoreRange.svelte";
+  import S3Form from "./S3Form.svelte";
 
-  let { db, base, item, may }: { db: DatabaseDetails; base: string; item?: string; may: boolean } = $props();
+  let { db, base, item, may, changed }: { db: DatabaseDetails; base: string; item?: string; may: boolean; changed: () => void } = $props();
   let here = $derived(`${base}/snapshots`);
   const close = () => (location.hash = here);
 
@@ -35,9 +36,11 @@
 
   let node = $derived(primary(db)?.server ?? "its node");
   let place = $derived(all?.targets.find((t) => t.kind === "node"));
-  // The hole in the newest state is no hole yet: "to" says it
-  let gaps = $derived(place?.gaps ?? []);
-  const recent = (iso: string) => Date.now() - new Date(iso).getTime() < 3 * 60_000;
+  let s3 = $derived(all?.targets.find((t) => t.kind === "s3"));
+  // From one place or another
+  let times = $derived(restorable(all?.targets ?? []));
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const recent = (ms: number) => Date.now() - ms < 3 * 60_000;
 
   // A month of them is long: the newest first
   const FIRST = 8;
@@ -82,10 +85,10 @@
 {:else}
   <div class="space-y-8">
     <Section title="Can be restored to">
-      {#if place?.from && place.to}
+      {#if all && times.length}
         <div class="riveted px-4 sm:px-6 py-4">
           <p class="text-sm mb-4" data-testid="restorable">
-            Any moment from <strong class="font-semibold">{moment(place.from)}</strong> to <strong class="font-semibold">{recent(place.to) ? "a minute ago" : moment(place.to)}</strong>{#if gaps.length}, except {gaps.length === 1 ? "the hole" : `the ${gaps.length} holes`} where its log is missing{/if}.
+            Any moment from <strong class="font-semibold">{moment(iso(times[0][0]))}</strong> to <strong class="font-semibold">{recent(times[times.length - 1][1]) ? "a minute ago" : moment(iso(times[times.length - 1][1]))}</strong>{#if times.length > 1}, except {times.length === 2 ? "the hole" : `the ${times.length - 1} holes`} where its log is missing{/if}.
           </p>
           <RestoreRange targets={all.targets} snapshots={all.snapshots} />
         </div>
@@ -100,25 +103,38 @@
       <div class="space-y-3">
         {#each all.targets as t (t.kind)}
           {@const state = targetState(t)}
-          <Setting title="On {node}" data-testid="target">
+          <Setting title={t.kind === "s3" ? "S3" : `On ${node}`} data-testid="target">
             {#snippet badge()}<span class="font-normal text-[13px]"><State level={state.level} text={state.text} /></span>{/snippet}
-            <p>For {t.keep_days} {t.keep_days === 1 ? "day" : "days"}, {t.used_bytes ? bytes(t.used_bytes) : "nothing yet"}{#if t.disk_bytes}, with {bytes(t.disk_free_bytes)} free on the disk{/if}. Lost with the node.</p>
+            {#if t.s3}<p><span class="font-mono break-all">{t.s3.endpoint.replace("https://", "")}/{t.s3.bucket}/{t.s3.path}</span></p>{/if}
+            {#if t.unconfirmed}
+              <p>Nothing is sent yet: nobody has shown that they saved its encryption key. Go on to get a new one.</p>
+            {:else}
+            <p>For {t.keep_days} {t.keep_days === 1 ? "day" : "days"}, {t.used_bytes ? bytes(t.used_bytes) : "nothing yet"}{#if t.disk_bytes}, with {bytes(t.disk_free_bytes)} free on the disk{/if}. {t.kind === "s3" ? `Encrypted, and still there if ${node} is lost.` : "Lost with the node."}</p>
             <p>One every day at {localTime(t.daily_at)}, a full one each week.
-              {#if t.state === "paused"}None until there is room again.{:else}The log between them is archived every minute{#if t.waiting_bytes}; {bytes(t.waiting_bytes)} of it wait{/if}.{/if}</p>
-            {#snippet action()}{#if may}<Button size="sm" variant="outline" href="{here}/{t.kind}">Change</Button>{/if}{/snippet}
+              {#if t.state === "paused"}None until {t.kind === "s3" ? "it answers and there is room" : "there is room"} again.{:else if t.state === "failing" || t.state === "setup"}None until it works.{:else}The log between them is {t.kind === "s3" ? "sent" : "archived"} every minute{#if t.waiting_bytes}; {bytes(t.waiting_bytes)} of it wait{/if}.{/if}</p>
+            {/if}
+            {#snippet action()}{#if may}<Button size="sm" variant="outline" href="{here}/{t.kind}">{t.unconfirmed ? "Go on" : "Change"}</Button>{/if}{/snippet}
           </Setting>
         {/each}
+        {#if !s3}
+          <Setting title="S3" data-testid="no-s3">
+            {#snippet badge()}<span class="font-normal text-[13px]"><State level="off" text="not set up" /></span>{/snippet}
+            <p>If {node} is lost, its snapshots are lost with it. Any S3-compatible storage keeps a second copy, encrypted before it leaves the node.</p>
+            {#snippet action()}{#if may}<Button size="sm" variant="outline" href="{here}/s3"><Plus /> Add S3</Button>{/if}{/snippet}
+          </Setting>
+        {/if}
       </div>
     </Section>
 
     {#if all.snapshots.length}
       <Section title="Snapshots">
-        <Table columns={[{ id: "at", label: "Taken" }, { id: "why", label: "Why", card: "plain" }, { id: "type", label: "Type", wide: true, card: "hide" }, { id: "state", label: "State", card: "corner" }, { id: "size", label: "Size", align: "right" }]} data-testid="snapshots">
+        <Table columns={[{ id: "at", label: "Taken" }, { id: "why", label: "Why", card: "plain" }, { id: "type", label: "Type", wide: true, card: "hide" }, ...(s3 ? [{ id: "in", label: "Kept in" }] : []), { id: "state", label: "State", card: "corner" }, { id: "size", label: "Size", align: "right" }]} data-testid="snapshots">
           {#each rows as s (s.id)}
             <tr>
               <Cell col="at" class="whitespace-nowrap font-medium">{moment(s.started_at)}<span class="block text-[12px] font-normal text-muted-foreground">{timeAgo(s.started_at)}</span></Cell>
               <Cell col="why" class="[overflow-wrap:anywhere]">{snapshotWhy(s)}{#if s.message}<span class="block text-[12px] {s.status === 'cancelled' ? 'text-muted-foreground' : 'text-destructive'}">{s.message}</span>{/if}</Cell>
               <Cell col="type" class="text-muted-foreground">{s.type ?? ""}</Cell>
+              {#if s3}<Cell col="in" class="whitespace-nowrap">{s.target === "s3" ? "S3" : "the node"}</Cell>{/if}
               <Cell col="state" class="whitespace-nowrap">
                 <State level={s.status === "running" ? "busy" : s.status === "failed" ? "bad" : s.status === "cancelled" ? "off" : s.message ? "warn" : "ok"}
                   text={s.status === "running" ? "being taken" : failed(s) ? s.status : s.message ? "damaged" : "kept"} />
@@ -158,3 +174,5 @@
     </div>
   {/snippet}
 </Drawer>
+
+<S3Form name={db.name} {node} target={s3} open={item === "s3" && may && !!all} {here} onclose={close} changed={(s) => { all = s; changed(); }} />

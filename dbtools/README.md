@@ -6,7 +6,10 @@ Alpine. `archive_command` runs inside the database's container, so the tool
 has to be there; this way that image stays as it is. Why pgBackRest:
 [the trial](../docs/roadmap/managed-databases.md#the-trial-pgbackrest-and-wal-g).
 
-The image does one thing: it copies the file to a directory. Docktrine runs
+The certificates of the public authorities come with it, for S3: PostgreSQL's
+images have none.
+
+The image does one thing: it copies both files to a directory. Docktrine runs
 it on a node with the volume `docktrine-dbtools`, which each database mounts
 read-only at `/opt/docktrine`. It's released with the same tags as Docktrine,
 which uses the one of its own version. `DOCKTRINE_DBTOOLS_IMAGE` names

@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { api, ApiError, type DatabaseChange, type DatabaseDetails } from "$lib/api";
   import { confirmAction } from "$lib/confirm";
-  import { consumer, primary, summary, usable, version, what, type Action } from "$lib/databases";
+  import { consumer, primary, sentence, summary, usable, version, what, type Action } from "$lib/databases";
   import { can } from "$lib/session";
   import { toast } from "$lib/toast";
   import { Archive, Link, Play } from "lucide-svelte";
@@ -57,7 +57,7 @@
       db = now;
       error = null;
       // One that failed is over the tabs
-      if (taking && now.snapshots.last?.id === taking) toast(`The snapshot of ${name} is taken`);
+      if (taking && now.snapshots.last?.id === taking) toast(`The snapshot of ${name} ${now.snapshots.last.target === "s3" ? "is in S3" : "is taken"}`);
       const done = running && now.operations.find((o) => o.id === running && o.finished_at);
       if (done && done.status === "succeeded") {
         const app = done.params.app ? consumer({ app: done.params.app, environment: done.params.environment ?? "" }) : "";
@@ -112,13 +112,28 @@
     load();
   }
 
+  let testing = $state(false);
+  async function testS3() {
+    if (testing) return;
+    testing = true;
+    try {
+      await api.databases.testS3(name);
+      toast(`S3 works: ${node} wrote, read and deleted a small file`);
+    } catch (e) {
+      toast(e instanceof ApiError ? sentence(e.message) : "Couldn't test it: the server didn't answer", "error");
+    }
+    testing = false;
+    load();
+  }
+
   async function act(a: Action) {
-    if (a.to === "start") await change(() => api.databases.start(name));
+    if (a.to === "test-s3") await testS3();
+    else if (a.to === "start") await change(() => api.databases.start(name));
     else if (await confirmAction({ title: `Remove ${name} from the list?`, message: "It couldn't be created, and nothing of it is left on the node. Its log goes too.", confirmLabel: "Remove it", danger: true })) {
       await change(() => api.databases.destroy(name, true));
     }
   }
-  const href = (a: Action) => (a.to === "new" ? `#/databases/new/${encodeURIComponent(name)}` : a.to === "start" || a.to === "remove" ? undefined : `${base}/${a.to}`);
+  const href = (a: Action) => (a.to === "new" ? `#/databases/new/${encodeURIComponent(name)}` : ["start", "remove", "test-s3"].includes(a.to) ? undefined : `${base}/${a.to}`);
   const allowed = (a: Action) => !a.needs || (a.needs === "databases.manage" ? may : mayDestroy);
 
   let tabs = $derived([
@@ -144,7 +159,7 @@
       {#if may && db && usable(db)}
         {@const off = !!s.running || db.state !== "running" || s.level === "bad"}
         {@const taking = !!db.snapshots.running}
-        <Button variant="outline" disabled={off || taking || db.snapshots.targets.some((t) => t.state === "paused")} onclick={snapshot}><Archive /> {taking ? "Taking a snapshot…" : "Take a snapshot"}</Button>
+        <Button variant="outline" disabled={off || taking || db.snapshots.targets.some((t) => t.kind === "node" && t.state === "paused")} onclick={snapshot}><Archive /> {taking ? "Taking a snapshot…" : "Take a snapshot"}</Button>
         <Button href={off ? undefined : `${base}/overview/link`} disabled={off}><Link /> Link an app</Button>
       {/if}
     {/snippet}
@@ -162,7 +177,7 @@
             {#if actions.length}
               <div class="flex flex-wrap gap-2 mt-2.5">
                 {#each actions as a (a.label)}
-                  <Button size="sm" variant="outline" href={href(a)} onclick={href(a) ? undefined : () => act(a)}>{#if a.to === "start"}<Play />{/if}{a.label}</Button>
+                  <Button size="sm" variant="outline" disabled={a.to === "test-s3" && testing} href={href(a)} onclick={href(a) ? undefined : () => act(a)}>{#if a.to === "start"}<Play />{/if}{a.to === "test-s3" && testing ? "Testing…" : a.label}</Button>
                 {/each}
               </div>
             {/if}
@@ -179,7 +194,7 @@
     <Tabs {tabs} active={tab} label={db.name} />
     {#if tab === "overview"}<Overview {db} {base} {item} {may} busy={!!s.running} {change} />
     {:else if tab === "data"}<Data {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
-    {:else if tab === "snapshots"}<Snapshots {db} {base} {item} {may} />
+    {:else if tab === "snapshots"}<Snapshots {db} {base} {item} {may} changed={load} />
     {:else if tab === "settings"}<Settings {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "logs"}
       {#key db.state}<LogsPanel read={(opts, onChunk) => api.databases.logs(name, opts, onChunk)} />{/key}

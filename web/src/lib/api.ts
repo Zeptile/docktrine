@@ -1555,7 +1555,7 @@ export interface DatabaseSnapshot {
 
 // A place snapshots are kept in
 export interface SnapshotTarget {
-  kind: string;
+  kind: "node" | "s3";
   keep_days: number;
   // HH:MM, UTC
   daily_at: string;
@@ -1563,6 +1563,10 @@ export interface SnapshotTarget {
   message?: string;
   paused_at?: string;
   used_bytes: number;
+  // Where S3 is. Its keys are in no answer
+  s3?: { endpoint: string; region: string; bucket: string; path: string; ca_cert?: string };
+  // Nobody has confirmed that its encryption key is saved: nothing is sent
+  unconfirmed?: boolean;
   // Any moment between them can be restored, but for the gaps
   from?: string;
   to?: string;
@@ -1586,6 +1590,28 @@ export interface SnapshotSummary {
 export interface DatabaseSnapshots extends SnapshotSummary {
   // Newest first
   snapshots: DatabaseSnapshot[];
+}
+
+// What is left out stays as it is
+export interface S3Request {
+  endpoint?: string;
+  region?: string;
+  bucket?: string;
+  path?: string;
+  access_key?: string;
+  secret_key?: string;
+  // PEM, or "none" for the public authorities
+  ca_cert?: string;
+  // The encryption key of snapshots that are there already
+  key?: string;
+  keep_days?: number;
+  daily_at?: string;
+}
+
+// Only in the answer that made it: the key, and a text to save it with
+export interface NewS3Key {
+  key: string;
+  recovery: string;
 }
 
 export interface DatabaseRequest {
@@ -2890,6 +2916,12 @@ export const api = {
     // What is left out stays
     setSnapshots: (name: string, body: { keep_days?: number; daily_at?: string }): Promise<DatabaseSnapshots> =>
       request(`/databases/${enc(name)}/snapshots`, json("PUT", body)),
+    // Tested from the node first, which can take a minute
+    setS3: (name: string, body: S3Request): Promise<DatabaseSnapshots & { new_key?: NewS3Key }> =>
+      request(`/databases/${enc(name)}/snapshots/s3`, json("PUT", body)),
+    confirmS3: (name: string, key: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots/s3/confirm`, json("POST", { key })),
+    testS3: (name: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots/s3/test`, json("POST")),
+    removeS3: (name: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots/s3`, json("DELETE")),
     logs: (name: string, opts: LogsRequest, onChunk: (text: string) => void) => streamLogs(`/databases/${enc(name)}/logs`, opts, onChunk),
     // Also approves one that a deploy asked for
     link: (name: string, body: { app: string; environment: string; dbname?: string; secret?: string }): Promise<DatabaseChange> =>

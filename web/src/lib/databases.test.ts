@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { DatabaseDetails, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, SnapshotSummary, SnapshotTarget } from "./api.ts";
-import { byUrgency, innerProblem, linkState, localTime, mayWords, nameProblem, names, progress, settingChanges, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
+import { byUrgency, innerProblem, linkState, localTime, mayWords, nameProblem, names, progress, restorable, sentence, settingChanges, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
 
 const op = (o: Partial<DatabaseOperation> = {}): DatabaseOperation => ({
   id: 7, kind: "create", phase: "", params: {}, status: "succeeded", log: "", created_by: "sam",
@@ -153,6 +153,9 @@ test("what's wrong with snapshots is said, worst first", () => {
     [{ targets: [place({ state: "failing", message: "x" })], last: undefined }, "no snapshots", ["warning"]],
     [{ failed: snap({ id: 4, status: "failed", message: "no room" }) }, "snapshot failed", ["warning"]],
     [{ overdue: true }, "snapshot overdue", ["warning"]],
+    [{ targets: [place(), place({ kind: "s3", state: "paused", message: "s3.example.com doesn't answer" })] }, "S3 paused", ["error"]],
+    [{ targets: [place(), place({ kind: "s3", state: "behind", message: "x" })], failed: snap({ target: "s3", status: "failed", message: "y" }) }, "S3 behind", ["warning", "warning"]],
+    [{ targets: [place(), place({ kind: "s3", state: "failing", message: "x" })] }, "S3 doesn't work", ["warning"]],
     [{ last: snap({ message: "damaged pages were found" }) }, "damaged data", ["error"]],
   ];
   for (const [part, text, kinds] of cases) {
@@ -167,4 +170,23 @@ test("what's wrong with snapshots is said, worst first", () => {
 
 test("the daily time goes to UTC and back", () => {
   for (const t of ["00:00", "03:00", "12:30", "23:45"]) assert.equal(localTime(utcTime(t)), t);
+});
+
+test("a hole in one place doesn't matter when another has that time", () => {
+  const day = (n: number) => `2026-12-${String(n).padStart(2, "0")}T00:00:00Z`;
+  const ms = (n: number) => new Date(day(n)).getTime();
+  const s3 = (gaps: SnapshotTarget["gaps"], to = 20) => place({ kind: "s3", from: day(1), to: day(to), gaps });
+  const node = place({ from: day(13), to: day(20), gaps: [] });
+  assert.deepEqual(restorable([]), []);
+  assert.deepEqual(restorable([place({ from: undefined, to: undefined })]), []);
+  assert.deepEqual(restorable([node, s3([{ from: day(14), to: day(15) }])]), [[ms(1), ms(20)]]);
+  assert.deepEqual(restorable([node, s3([{ from: day(5), to: day(6) }])]), [[ms(1), ms(5)], [ms(6), ms(20)]]);
+  // S3 has just been added: what it has ends a moment before the node's begins
+  assert.deepEqual(restorable([place({ from: day(9), to: day(10), gaps: [] }), s3([], 8)]), [[ms(1), ms(10)]]);
+  // S3 was away for longer than the node keeps
+  assert.deepEqual(restorable([node, s3([{ from: day(10) }], 10)]), [[ms(1), ms(10)], [ms(13), ms(20)]]);
+});
+
+test("a sentence begins with a capital, but not a host's name", () => {
+  assert.deepEqual([sentence("no room. "), sentence("s3.example.com doesn't answer"), sentence("")], ["No room.", "s3.example.com doesn't answer.", ""]);
 });

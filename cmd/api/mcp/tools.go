@@ -911,7 +911,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_database_snapshots", Title: "List a database's snapshots",
-		Description: "The snapshots of a managed database, newest first, with those that failed and why; where they are kept, for how many days, and which moments can be restored (any between a target's from and to, but for its gaps). A target's state is ok, setup, failing (couldn't be set up), behind (its log waits over 15 minutes), filling (and would fill the disk within a day) or paused (the disk is nearly full).",
+		Description: "The snapshots of a managed database, newest first, with those that failed and why; where they are kept, for how many days, and which moments can be restored (any between a target's from and to, but for its gaps). The targets are node and, if someone set it up, s3. A target's state is ok, setup, failing (couldn't be set up), behind (its log waits over 15 minutes), filling (and would fill the disk within a day) or paused (the disk is nearly full, or S3 holds up the rest). With unconfirmed, nobody has confirmed yet that they saved the encryption key of S3, and nothing is sent. A person sets S3 up, in the web UI or with docktrine db s3 set, since that takes and shows keys.",
 		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
 		Properties: databaseProps(nil), Required: []string{"name"},
 		Build: func(a *args) request { return request{method: "GET", path: a.database() + "/snapshots"} },
@@ -927,14 +927,22 @@ var tools = []tool{
 	},
 	{
 		Name: "set_database_snapshots", Title: "Change when a database's snapshots are taken and kept",
-		Description: "Change at what time a managed database's daily snapshot is taken, and for how many days they are kept. What is left out stays. Fewer days deletes the older ones after the next snapshot: ask the user first.",
+		Description: "Change at what time a managed database's daily snapshot is taken, and for how many days they are kept, on the node or in S3. What is left out stays. Fewer days deletes the older ones after the next snapshot: ask the user first.",
 		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
-		Properties: databaseProps(map[string]any{"keep_days": num("Days to keep them, 1 to 365"), "daily_at": str("Time of day in UTC, like 03:00")}),
-		Required:   []string{"name"},
+		Properties: databaseProps(map[string]any{"keep_days": num("Days to keep them, 1 to 365"), "daily_at": str("Time of day in UTC, like 03:00"),
+			"target": map[string]any{"type": "string", "enum": []string{"node", "s3"}, "description": "Those on the node (the default) or in S3"}}),
+		Required: []string{"name"},
 		Build: func(a *args) request {
 			keep, _ := a.integer("keep_days")
-			return request{method: "PUT", path: a.database() + "/snapshots", body: map[string]any{"keep_days": keep, "daily_at": a.str("daily_at")}}
+			return request{method: "PUT", path: a.database() + "/snapshots", body: map[string]any{"keep_days": keep, "daily_at": a.str("daily_at"), "target": a.str("target")}}
 		},
+	},
+	{
+		Name: "test_database_s3", Title: "Test a database's S3 storage",
+		Description: "Test the S3 storage a managed database sends its snapshots to, from the database's node: writes, reads and deletes a small file, which can take a minute. It answers with why when it fails. When it works again after a pause, sending goes on.",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/snapshots/s3/test"} },
 	},
 	{
 		Name: "link_database", Title: "Link an app to a database",

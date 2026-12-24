@@ -31,12 +31,14 @@ func TestPrintDatabaseSnapshots(t *testing.T) {
 	}}
 	place := managed.TargetStatus{ManagedTarget: database.ManagedTarget{Kind: "node", KeepDays: 7, State: database.TargetPaused, Message: "the disk is full"},
 		NextAt: to, From: &from, To: &to, Gaps: []database.ManagedGap{{From: gap}}}
-	all.Targets = []managed.TargetStatus{place}
+	s3 := managed.TargetStatus{ManagedTarget: database.ManagedTarget{Kind: "s3", KeepDays: 30, State: database.TargetFailing,
+		S3: &database.S3Settings{Endpoint: "https://s3.example.com", Bucket: "backups", Path: "shop-db"}}, NextAt: to}
+	all.Targets = []managed.TargetStatus{place, s3}
 	var out bytes.Buffer
 	if err := printDatabaseSnapshots(&out, "shop-db", all); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"any moment from 2026-12-01 03:00 to 2026-12-10 03:00", "except from 2026-12-03 03:00 to now", "for 7 days",
+	for _, want := range []string{"On the node: can be restored to any moment from 2026-12-01 03:00 to 2026-12-10 03:00", "except from 2026-12-03 03:00 to now", "for 7 days", "In S3 (https://s3.example.com/backups/shop-db): nothing to restore yet, the first is taken once it answers",
 		"WARNING: paused: the disk is full", "before the migration", "no room", "daily"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("lacks %q:\n%s", want, out.String())
@@ -47,7 +49,7 @@ func TestPrintDatabaseSnapshots(t *testing.T) {
 	if err := printDatabaseSnapshots(&out, "shop-db", &databaseSnapshots{SnapshotSummary: managed.SnapshotSummary{Targets: []managed.TargetStatus{place}}}); err != nil {
 		t.Fatal(err)
 	}
-	if !strings.Contains(out.String(), "Nothing to restore yet") || strings.Contains(out.String(), "TAKEN") {
+	if !strings.Contains(out.String(), "nothing to restore yet") || strings.Contains(out.String(), "TAKEN") {
 		t.Errorf("with none:\n%s", out.String())
 	}
 }
