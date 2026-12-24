@@ -540,7 +540,11 @@ func importTrouble(err error) error {
 	if broke && strings.TrimSpace(source) != "" && !strings.Contains(source, "Broken pipe") {
 		return fmt.Errorf("the source: %s", sourceTrouble(source))
 	}
-	if target := said["target"]; strings.TrimSpace(target) != "" {
+	if target := said["target"]; strings.Contains(target, "unrecognized parameter") {
+		// PostgreSQL 16.16 and 18.7 mark every column with a parameter that
+		// a minor version from before them copies along but doesn't know
+		return fmt.Errorf("putting it in: %s, which a newer minor version made: upgrade this database to its newest one, then import again", sourceTrouble(target))
+	} else if strings.TrimSpace(target) != "" {
 		return fmt.Errorf("putting it in: %s", sourceTrouble(target))
 	}
 	if len(said) > 0 {

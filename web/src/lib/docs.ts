@@ -27,6 +27,7 @@ const GROUPS: { group: string; items: Omit<Guide, "group">[] }[] = [
     items: [
       { slug: "launching", path: "docs/launching.md", title: "Launching apps", blurb: "Known apps, Git stacks, preflight, updates" },
       { slug: "operations", path: "docs/operations.md", title: "Deploys, backups & shells", blurb: "How deploys work, backups and restores" },
+      { slug: "databases", path: "docs/databases.md", title: "Managed databases", blurb: "PostgreSQL for your apps: links, snapshots, restore, replicas, a lost node" },
       { slug: "dashboard", path: "docs/dashboard.md", title: "Dashboard", blurb: "What needs attention, usage and disk projections" },
       { slug: "import-portainer", path: "docs/import-portainer.md", title: "Moving from Portainer", blurb: "Take over stacks and containers, data included" },
     ],
@@ -53,7 +54,7 @@ const GROUPS: { group: string; items: Omit<Guide, "group">[] }[] = [
       { slug: "load-balancer", path: "docs/roadmap/load-balancer.md", title: "Load balancer (built)", blurb: "Why it exists and the decisions behind it" },
       { slug: "waf", path: "docs/roadmap/waf.md", title: "Web application firewall (built)", blurb: "Why it exists and the decisions behind it" },
       { slug: "security", path: "docs/roadmap/security.md", title: "Security (built)", blurb: "Alerts, second factor, approvals, limits and bans: why, and the decisions" },
-      { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases", blurb: "Replicas, snapshots and hostnames, like RDS" },
+      { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases (built)", blurb: "Why it exists and the decisions behind it" },
       { slug: "blob-storage", path: "docs/roadmap/blob-storage.md", title: "Blob storage", blurb: "Object storage spread across your nodes" },
       { slug: "static-hosting", path: "docs/roadmap/static-hosting.md", title: "Static hosting and CDN", blurb: "Sites served from blob storage, like CloudFront" },
       { slug: "compute-queue", path: "docs/roadmap/compute-queue.md", title: "Compute queue", blurb: "Jobs on any node with room, spare machines included" },

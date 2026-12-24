@@ -241,7 +241,7 @@ Stanza:         %s
 PostgreSQL:     %s
 
 The access key and the secret key of the bucket aren't in here.
-Restoring without Docktrine: https://github.com/Zeptile/docktrine/blob/main/docs/manifest.md#restore-from-s3-by-hand
+Restoring without Docktrine: https://github.com/Zeptile/docktrine/blob/main/docs/databases.md#restore-from-s3-by-hand
 `, d.Name, now.UTC().Format("2006-01-02"), s.Key, s.Endpoint, s.Region, s.Bucket, s.Path, d.Stanza, d.Version)
 }
 

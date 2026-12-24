@@ -317,6 +317,18 @@ func excerpt(output string) string {
 	return strings.Join(lines[max(0, len(lines)-5):], "; ")
 }
 
+// silence is why a node or a server on it doesn't answer, in a few words:
+// Docker's own have the address it asked, and ssh's go on over more lines.
+func silence(err error) string {
+	text := err.Error()
+	if _, said, ok := strings.Cut(text, "ssh: "); ok {
+		text, _, _ = strings.Cut(strings.TrimSpace(said), "\n")
+	} else if errors.Is(err, context.DeadlineExceeded) || strings.Contains(text, context.DeadlineExceeded.Error()) {
+		return "it takes too long"
+	}
+	return excerpt(text)
+}
+
 func (n *node) logs(ctx context.Context, id, tail string) (string, error) {
 	r, err := n.cli.ContainerLogs(ctx, id, container.LogsOptions{ShowStdout: true, ShowStderr: true, Tail: tail})
 	if err != nil {

@@ -197,7 +197,7 @@ func printDatabaseSnapshots(w io.Writer, name string, all *databaseSnapshots) er
 		if s.SizeBytes > 0 {
 			size = humanBytes(s.SizeBytes)
 		}
-		fmt.Fprintf(t, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.StartedAt.Local().Format(minuteFormat), s.Target, s.Type, snapshotWhy(&s), s.Status, size, s.Message)
+		fmt.Fprintf(t, "%d\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", s.ID, s.StartedAt.Local().Format(minuteFormat), s.Target, s.Type, snapshotWhy(&s), s.Status, size, inCell(s.Message))
 	}
 	return t.Flush()
 }

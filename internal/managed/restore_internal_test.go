@@ -346,7 +346,7 @@ func (d *dockerTest) restoreFails(phase string) {
 	if op.Status != database.OperationFailed || !strings.Contains(op.Message, "no luck") {
 		d.Fatalf("%s: %s", op.Status, op.Message)
 	}
-	if slices.Contains([]string{"publish", "container", "ready", "tidy"}, phase) {
+	if slices.Contains([]string{"publish", "container", "ready", "refuse", "tidy"}, phase) {
 		// It has the name already, and what it replaced is there to go back to
 		if db.Primary().Number != 2 || db.Retired() == nil || d.volumes() != "12" {
 			d.Errorf("%+v, volumes %s", db, d.volumes())

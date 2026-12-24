@@ -179,13 +179,13 @@ const steps: Partial<Record<DatabaseOperation["kind"], Record<string, string>>> 
   unlink: { open: "Close the firewall", access: "Turn off its user" },
   restore: {
     image: "Prepare", network: "Prepare", volumes: "Prepare", restore: "Restore and check the data, beside it", snapshot: "Take a snapshot of now",
-    start: "Start the restored one", users: "Start the restored one", switch: place, publish: place, container: place, ready: place, tidy: place,
+    start: "Start the restored one", users: "Start the restored one", switch: place, publish: place, container: place, ready: place, refuse: place, tidy: place,
   },
   "restore-confirm": { data: "Delete it" },
   import: { look: "Check the source again", copy: "Copy it", compare: "Count its rows, there and here" },
   "restore-undo": {
     snapshot: "Take a snapshot of now", start: "Start the one from before", users: "Start the one from before",
-    switch: place, publish: place, container: place, ready: place, tidy: place,
+    switch: place, publish: place, container: place, ready: place, refuse: place, tidy: place,
   },
   upgrade: {
     image: "Get the new version", try: "Try it on an empty server", snapshot: "Take a snapshot", replicas: "Upgrade its replicas",

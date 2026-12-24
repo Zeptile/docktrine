@@ -368,4 +368,9 @@ func TestFencedDatabase(t *testing.T) {
 	if cut() {
 		t.Error("still cut off once it's stopped, when another one may have the port")
 	}
+	// Replaced by a restore in place: a dial there would wait for minutes
+	set(database.RoleRetired, "")
+	if !cut() {
+		t.Errorf("a replaced one isn't cut off: %+v", ns.gw.applied.Firewall)
+	}
 }

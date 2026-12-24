@@ -154,16 +154,19 @@ func (db *DB) ResumeManagedOperation(id int64, phase string) error {
 	return err
 }
 
-// FencedPort is where an old primary that may still run is published.
+// FencedPort is where an old primary was published.
 type FencedPort struct {
 	Server string
 	Port   int
 }
 
-// ManagedFencedPorts are the ports that nobody may be led to any more.
+// ManagedFencedPorts are the ports that nobody may be led to any more: of old
+// primaries that may still run, and of those that a restore in place has
+// replaced. Nothing listens there, but the load balancer has no limit on how
+// long it dials, and whoever connected at that moment would wait with it.
 func (db *DB) ManagedFencedPorts() ([]FencedPort, error) {
-	rows, err := db.Query(`SELECT server, node_port FROM managed_database_instances WHERE role = ? AND fence = ? AND node_port != 0 ORDER BY server, node_port`,
-		RoleFenced, FencePending)
+	rows, err := db.Query(`SELECT server, node_port FROM managed_database_instances WHERE (role = ? AND fence = ? OR role = ?) AND node_port != 0 ORDER BY server, node_port`,
+		RoleFenced, FencePending, RoleRetired)
 	if err != nil {
 		return nil, err
 	}
