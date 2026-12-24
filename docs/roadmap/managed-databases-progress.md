@@ -265,7 +265,17 @@ Change one only with the reason in the notes.
     - **Design changed:** no `pg_rewind` offer; delete the old data early (`replica remove` on it) and add a replica instead.
     - **For 16 (monitoring):** samples must follow `Primary()`, since the instance number changes on a promotion; fenced instances have no container. **For 17:** the Logs tab has nothing for a fenced one. **For 18:** rehearse a forced promotion on `lb/bench/failover.sh`; here the network was simulated between three dind nodes, and the gateway chain tried on its own with real WireGuard.
     - **Tests:** `TestDocker/^promotion$`; `DOCKTRINE_TEST_LAB=11` keeps the nodes and lets several run at once (docs/development.md). Under 10 GB free on the laptop, `snapshots` and `restore` tests fail or hang, as snapshots pause: free disk first.
-- [ ] **16. Monitoring.** Size, connections, slow queries, lag and days until the disk is full, on the database's page and the dashboard, with alerts through the existing channels. <!-- step: parallel -->
+- [x] **16. Monitoring.** Size, connections, slow queries, lag and days until the disk is full, on the database's page and the dashboard, with alerts through the existing channels. <!-- step: parallel -->
+  - **Notes (step 16):**
+    - **What changed:** a watch of its own (`internal/managed/monitor.go`, PostgreSQL's side in `postgres/monitor.go`) measures each running primary every minute and keeps it every 5 minutes for 30 days: `metric_samples` with the subject `database:<id>`, queries by the hour in `managed_database_queries` and `_query_hours`. `Monitoring.svelte`, `AlertsForm.svelte`, the dashboard's `DatabasesCard.svelte`, `docktrine db monitor|alerts`, two MCP tools. The design has a new Monitoring section.
+    - **Alerts:** `database-down`, `database-disk`, `database-connections`; `database-replica` uses the database's own limit (`managed_database_alerts`). An open one stays open while an operation runs or the database doesn't answer.
+    - **Disk full in N days** goes by everything on the disk, not only the database, and needs a day of samples. Free space is without root's reserve, so the total is smaller than the dashboard's for the node.
+    - **Queries** are differences between two counts of `pg_stat_statements`; the first look after a restart of Docktrine or a promotion only sets the baseline, so up to 5 minutes are missing. The superuser's aren't counted. The query with the empty ID is all of them together.
+    - **Kept connections and lag are the most since the last sample,** not the value of the moment. The live number is in the database's status.
+    - **Trap, promotion:** what is known of a disk is of one server. `monitored.server` resets the growth when the primary moves; anything new kept per database needs the same.
+    - **Trap, tests:** Docker tests need `DOCKTRINE_DBTOOLS_IMAGE` with a local image (`docker build -t docktrine-dbtools:x dbtools`); parallel sessions may delete theirs. Playwright's `fullPage` captures the dashboard cut off at the right: use a tall viewport.
+    - **Unexplained:** `cmd/api` failed once in a full `go test ./...` under load, test name not seen; six runs since passed.
+    - **For 18 (rehearsal):** not tested: amd64, an alert reaching a real channel, growth over real days, `replicas/*` again after step 15 was merged in.
 
 ## Finish
 
