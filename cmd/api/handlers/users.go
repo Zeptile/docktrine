@@ -292,7 +292,7 @@ func (h *Handler) AcceptInvite(c *fiber.Ctx) error {
 
 // GetMe godoc
 // @Summary Who am I
-// @Description The user (if any) and role behind this request, and whether they have a second factor
+// @Description The user (if any) and role behind this request, and whether they have a second factor. While an admin views as someone else (X-Docktrine-View-As), that someone, with viewing_as.
 // @Tags auth
 // @Produce json
 // @Success 200 {object} interface{}
@@ -306,6 +306,11 @@ func (h *Handler) GetMe(c *fiber.Ctx) error {
 		"access":      p.Access,
 		"permissions": p.Access.Permissions(),
 		"via":         "session",
+	}
+	if p.ViewAs != nil {
+		result["viewing_as"] = p.ViewAs
+	} else if p.Key == nil && p.Access.Admin() {
+		result["can_view_as"] = true
 	}
 	if p.Key != nil {
 		result["via"] = "key"

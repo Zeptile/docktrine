@@ -64,11 +64,12 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 		app.All("/mcp", mcp.New(db, app, version.Version).Handler())
 	}
 
+	authenticate := middleware.Auth(db)
 	api := app.Group("/api", func(c *fiber.Ctx) error {
 		if strings.HasPrefix(c.Path(), "/api/swagger") {
 			return c.Next()
 		}
-		return middleware.Auth(db)(c)
+		return authenticate(c)
 	})
 
 	// Permissions are checked per route, on what the route touches: an

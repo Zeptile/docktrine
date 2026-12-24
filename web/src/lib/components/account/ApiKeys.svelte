@@ -9,6 +9,7 @@
   import { toast } from "$lib/toast";
   import { canEverywhere } from "$lib/session";
   import Button from "../ui/Button.svelte";
+  import ViewAsButton from "../ViewAsButton.svelte";
   import Alert from "../ui/Alert.svelte";
   import { Plus, Trash2, Pencil, Copy, Check, RefreshCw, UserPlus } from "lucide-svelte";
 
@@ -338,6 +339,7 @@
                 {#if k.expires_soon}
                   <Button size="sm" variant="outline" aria-label="Renew {k.name}" disabled={busy === k.id} onclick={() => renew(k)}><RefreshCw /> Renew</Button>
                 {/if}
+                {#if !k.expired}<ViewAsButton kind="key" id={k.id} name="the API key {k.name}" icon />{/if}
                 <Button size="sm" variant="ghost" title="Edit" aria-label="Edit {k.name}" onclick={() => startEdit(k)}>
                   <Pencil />
                 </Button>

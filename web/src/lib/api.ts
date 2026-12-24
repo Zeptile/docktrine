@@ -1,3 +1,4 @@
+import { VIEW_AS_HEADER, viewAsTarget, type ViewingAs } from "./viewas";
 import { learn } from "./appKind";
 import { confirmIdentity } from "./identity";
 import type { PasskeyCredential, PasskeyOptions } from "./passkeys";
@@ -1973,6 +1974,10 @@ export interface Me {
   key_name?: string;
   // Not for a key without an owner
   second_factor?: SecondFactor;
+  // May look as someone else ($lib/viewas); while they do, everything here
+  // is that someone's
+  can_view_as?: boolean;
+  viewing_as?: ViewingAs;
 }
 
 export interface CreateContainerRequest {
@@ -2040,6 +2045,8 @@ function headers(): Record<string, string> {
   // The API refuses cookie-authenticated writes without this header (CSRF)
   const h: Record<string, string> = { "X-Docktrine-Client": "web" };
   if (memoryKey) h["X-API-Key"] = memoryKey;
+  const as = viewAsTarget();
+  if (as) h[VIEW_AS_HEADER] = as;
   return h;
 }
 
@@ -2065,6 +2072,9 @@ export function openShell(target: ShellTarget, size: { cols: number; rows: numbe
   const scheme = location.protocol === "https:" ? "wss:" : "ws:";
   const protocols = ["docktrine"];
   if (memoryKey) protocols.push(`docktrine-key.${memoryKey}`);
+  // Refused by the server, instead of opened as the admin
+  const as = viewAsTarget();
+  if (as) protocols.push(`docktrine-view-as.${as.replace(":", ".")}`);
   const ws = new WebSocket(`${scheme}//${location.host}${shellPath(target, size)}`, protocols);
   ws.binaryType = "arraybuffer";
   return ws;

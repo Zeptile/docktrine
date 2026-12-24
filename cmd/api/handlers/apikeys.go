@@ -83,7 +83,12 @@ func ownKeysOnly(c *fiber.Ctx) *int64 {
 	if p.CanGlobally(access.KeysManage) {
 		return nil
 	}
-	return p.UserID()
+	if own := p.UserID(); own != nil {
+		return own
+	}
+	// An admin viewing as a role or a team, which is nobody in particular
+	// and has no keys: not nil, which is all of them
+	return new(int64)
 }
 
 // keyParam loads the key in the path, if the principal may manage it.

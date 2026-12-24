@@ -8,6 +8,7 @@
   import Drawer from "../ui/Drawer.svelte";
   import Button from "../ui/Button.svelte";
   import Alert from "../ui/Alert.svelte";
+  import ViewAsButton from "../ViewAsButton.svelte";
   import Avatar from "./Avatar.svelte";
   import GrantChip from "./GrantChip.svelte";
   import EffectiveAccess from "./EffectiveAccess.svelte";
@@ -211,7 +212,10 @@
 
       <!-- What the grants add up to -->
       <section>
-        <h3 bind:this={adds} tabindex="-1" class="section-title mb-1 !ring-0 !ring-offset-0">What {isMe ? "you" : name(person)} can do</h3>
+        <div class="flex items-start justify-between gap-3 mb-1">
+          <h3 bind:this={adds} tabindex="-1" class="section-title !ring-0 !ring-offset-0">What {isMe ? "you" : name(person)} can do</h3>
+          {#if !isMe && pstate !== "suspended"}<ViewAsButton kind="user" id={person.id} name={name(person)} />{/if}
+        </div>
         <p class="text-[13px] text-muted-foreground mb-3">
           {pstate === "suspended" ? "Nothing while suspended. Once reinstated, all" : "All"} {isMe ? "your" : "their"} grants and teams together, and which each permission comes from.
         </p>

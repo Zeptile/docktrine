@@ -15,13 +15,18 @@ import (
 const (
 	WebSocketProtocol = "docktrine"
 	KeyProtocolPrefix = "docktrine-key."
+	// ViewAsHeader the same way: docktrine-view-as.user.3
+	ViewAsProtocolPrefix = "docktrine-view-as."
 )
 
 // websocketKey returns the API key offered in a WebSocket handshake.
-func websocketKey(protocols string) string {
+func websocketKey(protocols string) string { return offered(protocols, KeyProtocolPrefix) }
+
+// offered returns what follows the prefix in a handshake's subprotocols.
+func offered(protocols, prefix string) string {
 	for _, p := range strings.Split(protocols, ",") {
-		if key, ok := strings.CutPrefix(strings.TrimSpace(p), KeyProtocolPrefix); ok && key != "" {
-			return key
+		if value, ok := strings.CutPrefix(strings.TrimSpace(p), prefix); ok && value != "" {
+			return value
 		}
 	}
 	return ""

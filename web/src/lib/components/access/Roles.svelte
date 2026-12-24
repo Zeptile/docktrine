@@ -9,6 +9,7 @@
   import Alert from "../ui/Alert.svelte";
   import Loading from "../ui/Loading.svelte";
   import Drawer from "../ui/Drawer.svelte";
+  import ViewAsButton from "../ViewAsButton.svelte";
   import LoadError from "./LoadError.svelte";
   import { Plus, Check, Lock, Pencil, Trash2, Globe } from "lucide-svelte";
 
@@ -194,6 +195,7 @@
                 </a>
               {/if}
               <span class="block text-[11px] font-normal text-muted-foreground mt-0.5">{r.grants} {r.grants === 1 ? "grant" : "grants"}</span>
+              <span class="block mt-1 font-normal normal-case tracking-normal"><ViewAsButton kind="role" id={r.id} name="the role {r.name}" icon /></span>
             </th>
           {/each}
         </tr>

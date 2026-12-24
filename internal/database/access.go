@@ -350,6 +350,35 @@ func (db *DB) UserAccess(userID int64) (*access.Set, error) {
 	return all[userID], nil
 }
 
+// TeamAccess returns what a team's grants give each member.
+func (db *DB) TeamAccess(teamID int64) (*access.Set, error) {
+	perms, names, err := rolePermissions(db)
+	if err != nil {
+		return nil, err
+	}
+	rows, err := db.Query(`
+		SELECT g.role_id, g.scope, t.name FROM grants g JOIN teams t ON t.id = g.team_id
+		WHERE g.team_id = ? ORDER BY g.scope`, teamID)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	set := &access.Set{Grants: []access.Grant{}}
+	for rows.Next() {
+		var roleID int64
+		var scope, team string
+		if err := rows.Scan(&roleID, &scope, &team); err != nil {
+			return nil, err
+		}
+		s, err := access.ParseScope(scope)
+		if err != nil {
+			continue
+		}
+		set.Grants = append(set.Grants, access.Grant{Scope: s, Role: names[roleID], Permissions: perms[roleID], Team: team})
+	}
+	return set, rows.Err()
+}
+
 // AllUserAccess returns every user's access, by user ID.
 func (db *DB) AllUserAccess() (map[int64]*access.Set, error) {
 	return accessFor(db, nil)

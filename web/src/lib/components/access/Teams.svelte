@@ -9,6 +9,7 @@
   import LoadError from "./LoadError.svelte";
   import Loading from "../ui/Loading.svelte";
   import Drawer from "../ui/Drawer.svelte";
+  import ViewAsButton from "../ViewAsButton.svelte";
   import Avatar from "./Avatar.svelte";
   import GrantChip from "./GrantChip.svelte";
   import GrantForm from "./GrantForm.svelte";
@@ -191,7 +192,10 @@
       {#if panelError}<Alert>{panelError}</Alert>{/if}
 
       <section>
-        <h3 class="section-title mb-1">Access</h3>
+        <div class="flex items-start justify-between gap-3 mb-1">
+          <h3 class="section-title">Access</h3>
+          <ViewAsButton kind="team" id={team.id} name="a member of {team.name}" />
+        </div>
         <p class="text-[13px] text-muted-foreground mb-3">Every member has these.</p>
         {#if team.grants.length}
           <div class="flex flex-wrap gap-1.5 mb-3">
