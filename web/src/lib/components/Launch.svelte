@@ -1323,7 +1323,7 @@
         {/if}
       </dl>
 
-      <Preflight request={preflightRequest} bind:checks bind:checking />
+      <Preflight request={preflightRequest} check={api.launch.preflight} bind:checks bind:checking />
       {#if failedChecks.length}
         <label class="flex items-start gap-2.5 text-sm mt-4">
           <input type="checkbox" bind:checked={launchAnyway} class="w-4 h-4 mt-0.5 accent-[rgb(var(--brass))]" />

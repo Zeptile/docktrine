@@ -29,7 +29,7 @@ func TestCheckName(t *testing.T) {
 			t.Errorf("%s: %v", name, err)
 		}
 	}
-	for _, name := range []string{"", "Shop", "shop_db", "shop.db", "-shop", "shop-", "shop-ro", "options", "a/b", strings.Repeat("a", 41)} {
+	for _, name := range []string{"", "Shop", "shop_db", "shop.db", "-shop", "shop-", "shop-ro", "options", "new", "a/b", strings.Repeat("a", 41)} {
 		if CheckName(name) == nil {
 			t.Errorf("%q is allowed", name)
 		}

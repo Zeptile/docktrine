@@ -18,7 +18,7 @@
   import Logs from "./tabs/Logs.svelte";
   import Monitoring from "./tabs/Monitoring.svelte";
   import Overview from "./tabs/Overview.svelte";
-  import Progress from "./parts/Progress.svelte";
+  import Progress from "$lib/components/ui/Progress.svelte";
   import Replicas from "./tabs/Replicas.svelte";
   import Settings from "./tabs/Settings.svelte";
   import Snapshots from "./tabs/Snapshots.svelte";
@@ -46,15 +46,6 @@
       ...(may ? [{ id: "console", label: "Console", href: `${base}/console` }] : []),
     ]
   );
-  // Eight tabs are wider than a phone: bring the open one into view. This
-  // belongs in the shared Tabs
-  let bar = $state<HTMLElement>();
-  $effect(() => {
-    tab;
-    const nav = bar?.querySelector("nav");
-    const open = nav?.querySelector<HTMLElement>("[aria-current]");
-    if (nav && open) nav.scrollLeft = open.offsetLeft - nav.offsetLeft - (nav.clientWidth - open.offsetWidth) / 2;
-  });
   const go = (to: string) => (to === "new" ? "#/databases/new" : to === "start" ? base : `${base}/${to}`);
 </script>
 
@@ -103,7 +94,7 @@
     <!-- Nothing runs, so there is nothing to put in tabs -->
     <Changes {db} {base} {item} />
   {:else}
-    <div bind:this={bar}><Tabs {tabs} active={tab} label={db.name} /></div>
+    <Tabs {tabs} active={tab} label={db.name} />
     {#if tab === "overview"}<Overview {db} {base} {item} {may} />
     {:else if tab === "data"}<Data {db} {base} {item} {may} />
     {:else if tab === "snapshots"}<Snapshots {db} {base} {item} {may} />

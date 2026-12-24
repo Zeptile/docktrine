@@ -6,7 +6,7 @@
   import FormSection from "$lib/components/ui/FormSection.svelte";
   import PageHeader from "$lib/components/ui/PageHeader.svelte";
   import Segments from "$lib/components/ui/Segments.svelte";
-  import Checks from "./parts/Checks.svelte";
+  import Checks from "$lib/components/ui/Checks.svelte";
 
   let { view }: { view: string } = $props();
   let failing = $derived(view === "failing");

@@ -141,4 +141,7 @@ type Health struct {
 	SizeBytes      int64     `json:"size_bytes"`
 	Connections    int       `json:"connections"`
 	MaxConnections int       `json:"max_connections"`
+	// Connections of the linked apps, by the name of their database; those
+	// without any are left out
+	Apps map[string]int `json:"apps"`
 }

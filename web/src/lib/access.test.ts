@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { Grant, Permission, PermissionInfo, Scope } from "./api";
-import { contains, effective, expand, permissionGroups, preview, sourcesOf } from "./access.ts";
+import { canAnywhere, contains, effective, expand, permissionGroups, preview, sourcesOf } from "./access.ts";
 
 const info = (id: Permission, group: string, applies: string, global_only = false): PermissionInfo => ({ id, group, label: id, description: "", applies, global_only });
 const catalog = [
@@ -18,6 +18,12 @@ const env = (a: string, e: string): Scope => ({ kind: "env", app: a, env: e });
 const node = (s: string): Scope => ({ kind: "server", server: s });
 const grant = (role: string, scope: Scope, permissions: Permission[], team?: string): Grant => ({ role, scope, permissions, team });
 const ids = (l: PermissionInfo[]) => l.map((p) => p.id);
+
+test("a grant on an app shows no databases", () => {
+  const holds = (scope: Scope) => canAnywhere({ all: false, grants: [grant("deployer", scope, ["apps.view", "databases.view"])] }, "databases.view");
+  assert.deepEqual([everywhere, node("a"), { kind: "db", database: "shop-db" } as Scope, app("shop"), env("shop", "prod")].map(holds), [true, true, true, false, false]);
+  assert.ok(canAnywhere({ all: false, grants: [grant("deployer", app("shop"), ["apps.view"])] }, "apps.view"));
+});
 
 test("which scopes cover others", () => {
   assert.ok(contains(everywhere, node("a")));

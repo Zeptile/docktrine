@@ -1,8 +1,8 @@
 <script lang="ts">
-  import { api, type AppSummary, type Preset } from "$lib/api";
+  import { api, type AppSummary, type ManagedDatabase, type Preset } from "$lib/api";
   import { can, canEverywhere } from "$lib/session";
   import StatusBadge from "./ui/StatusBadge.svelte";
-  import { Search, CircleUser, BookOpen, Rocket, FileText, CornerDownLeft, Laptop } from "lucide-svelte";
+  import { Search, CircleUser, BookOpen, Rocket, FileText, CornerDownLeft, Laptop, Database } from "lucide-svelte";
   import AppIcon from "./ui/AppIcon.svelte";
   import { GUIDES } from "$lib/docs";
   import { navFor, GROUPS, type Holds, type NavItem } from "$lib/nav";
@@ -14,6 +14,7 @@
   let selected = $state(0);
   let envs = $state<AppSummary[]>([]);
   let catalog = $state<Preset[]>([]);
+  let databases = $state<ManagedDatabase[]>([]);
 
   interface Item {
     href: string;
@@ -63,11 +64,12 @@
       ];
       return q ? [env, ...extra] : [env];
     });
+    const databaseItems = databases.map((d) => ({ href: `#/databases/${encodeURIComponent(d.name)}`, label: d.name, hint: "Database", group: "Databases", icon: Database }));
     // Known apps only when asked for, like "launch" or "sentry"
     const known = q ? catalog.map((p) => ({ href: `#/launch/${p.id}`, label: `Launch ${p.name}`, hint: "Known app", group: "Launch", icon: Rocket })) : [];
     // Each guide, when asked for, like "manifest" or "backups"
     const guides = q ? GUIDES.map((g) => ({ href: `#/docs/${g.slug}`, label: g.title, hint: "Guide", group: "Guides", icon: FileText, words: g.blurb })) : [];
-    const all: (Item & { words?: string })[] = [...envItems, ...pages, ...known, ...guides];
+    const all: (Item & { words?: string })[] = [...envItems, ...databaseItems, ...pages, ...known, ...guides];
     if (!q) return all;
     const words = q.split(/\s+/);
     return all.filter((i) => words.every((w) => `${i.label} ${i.words ?? ""}`.toLowerCase().includes(w)));
@@ -79,6 +81,7 @@
       selected = 0;
       dialog.showModal();
       api.apps.list().then((list) => (envs = list), () => {});
+      if ($can("databases.view")) api.databases.list().then((list) => (databases = list), () => {});
       if ($can("apps.deploy") && !catalog.length) api.launch.catalog().then((list) => (catalog = list), () => {});
     }
     if (!open && dialog.open) dialog.close();

@@ -70,12 +70,18 @@ type commandConn struct {
 	stdin     io.WriteCloser
 	stdout    io.ReadCloser
 	stderr    bytes.Buffer
+	answered  bool // something was read
 	closeOnce sync.Once
 }
 
 func (c *commandConn) Read(p []byte) (int, error) {
 	n, err := c.stdout.Read(p)
-	if err == io.EOF && n == 0 {
+	c.answered = c.answered || n > 0
+	// Without an answer, what ssh printed says why. After one it's a warning,
+	// such as that the shared connection had no session left, and the end of
+	// a stream is just that
+	if err == io.EOF && !c.answered {
+		c.Close() // waits for the rest of what it printed
 		if msg := strings.TrimSpace(c.stderr.String()); msg != "" {
 			return 0, fmt.Errorf("ssh: %s", msg)
 		}

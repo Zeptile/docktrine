@@ -127,8 +127,9 @@ type CreateRequest struct {
 
 var namePattern = regexp.MustCompile(`^[a-z0-9]([a-z0-9-]*[a-z0-9])?$`)
 
-// Paths of the API next to /databases/<name>
-var reservedNames = map[string]bool{"options": true, "preflight": true}
+// Paths next to /databases/<name>: the API's, and the UI's page that
+// creates one
+var reservedNames = map[string]bool{"options": true, "preflight": true, "new": true}
 
 // CheckName says why a database can't be called name, or nil.
 func CheckName(name string) error {
@@ -259,6 +260,7 @@ func (m *Manager) begun(op *database.ManagedOperation) (*database.ManagedDatabas
 	// Before it runs: a quick one could be gone again
 	d, err := m.db.GetManagedDatabaseByID(op.DatabaseID)
 	answer := *op
+	answer.Phases = Phases(op)
 	m.start(op)
 	return d, &answer, err
 }

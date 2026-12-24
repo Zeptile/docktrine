@@ -1,17 +1,21 @@
-<script lang="ts">
+<script lang="ts" generics="T extends { node: string }">
+  // What the node says of what a form asks for, checked again as it changes
   import { untrack } from "svelte";
-  import { api, ApiError, type Check, type PreflightRequest } from "$lib/api";
-  import { CircleCheck, CircleX, AlertTriangle, Info, LoaderCircle } from "lucide-svelte";
+  import { ApiError, type Check } from "$lib/api";
+  import { LoaderCircle } from "lucide-svelte";
+  import Checks from "../ui/Checks.svelte";
 
   interface Props {
     // Null until the form knows where it runs
-    request: PreflightRequest | null;
+    request: T | null;
+    // Asks the API
+    check: (request: T, signal: AbortSignal) => Promise<{ checks: Check[] }>;
     // Read by the form, to hold the launch on a failed check
     checks?: Check[];
     checking?: boolean;
   }
 
-  let { request, checks = $bindable([]), checking = $bindable(false) }: Props = $props();
+  let { request, check, checks = $bindable([]), checking = $bindable(false) }: Props = $props();
 
   let error = $state<string | null>(null);
   // The node the shown checks are for
@@ -41,11 +45,11 @@
     return () => clearTimeout(timer);
   });
 
-  async function run(body: PreflightRequest) {
+  async function run(body: T) {
     controller?.abort();
     const mine = (controller = new AbortController());
     try {
-      const res = await api.launch.preflight(body, mine.signal);
+      const res = await check(body, mine.signal);
       if (mine.signal.aborted) return;
       checks = res.checks;
       checkedNode = body.node;
@@ -57,13 +61,6 @@
     }
     checking = false;
   }
-
-  const icons = {
-    ok: { Icon: CircleCheck, class: "text-success" },
-    info: { Icon: Info, class: "text-muted-foreground" },
-    warning: { Icon: AlertTriangle, class: "text-warning" },
-    failed: { Icon: CircleX, class: "text-destructive" },
-  };
 </script>
 
 {#if request}
@@ -77,23 +74,11 @@
     {:else if !checks.length && checking}
       <p class="hint">Looking at {request.node}…</p>
     {:else}
-      <ul class="mt-2 space-y-2.5 text-sm transition-opacity {checking ? 'opacity-60' : ''}" aria-live="polite">
-        {#each checks as c (c.id)}
-          {@const s = icons[c.status]}
-          <li class="flex gap-2">
-            <s.Icon class="w-4 h-4 mt-0.5 shrink-0 {s.class}" />
-            <div class="min-w-0">
-              <p class={c.status === "failed" ? "text-destructive font-medium" : ""}>{c.title}</p>
-              {#if c.detail && c.status !== "ok"}
-                <p class="text-[13px] text-muted-foreground mt-0.5 [overflow-wrap:anywhere]">
-                  {c.detail}
-                  {#if c.id === "ingress"}<a href="#/nodes" class="text-link hover:underline underline-offset-2">Nodes</a>{/if}
-                </p>
-              {/if}
-            </div>
-          </li>
-        {/each}
-      </ul>
+      <div class="mt-2 transition-opacity {checking ? 'opacity-60' : ''}">
+        <Checks checks={checks.map((c) => (c.status === "ok" ? { ...c, detail: undefined } : c))}>
+          {#snippet more(c)}{#if c.id === "ingress"}<a href="#/nodes" class="text-link hover:underline underline-offset-2">Nodes</a>{/if}{/snippet}
+        </Checks>
+      </div>
     {/if}
   </div>
 {/if}

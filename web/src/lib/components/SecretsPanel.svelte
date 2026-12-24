@@ -170,7 +170,7 @@
             <div class="min-w-0">
               <span class="font-mono text-sm break-all">{s.key}</span>
               {#if s.database}
-                <span class="text-xs text-muted-foreground ml-2">from the linked database {s.database}</span>
+                <span class="text-xs text-muted-foreground ml-2">from the linked database {#if $can("databases.view")}<a href="#/databases/{encodeURIComponent(s.database)}" class="text-link hover:underline">{s.database}</a>{:else}{s.database}{/if}</span>
               {/if}
               {#if unused.includes(s)}
                 <span class="text-xs text-muted-foreground ml-2">not used by docktrine.yaml</span>

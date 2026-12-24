@@ -154,10 +154,12 @@ func (d *ManagedDatabase) Primary() *ManagedInstance {
 
 // ManagedOperation is one change of a database, done in phases.
 type ManagedOperation struct {
-	ID         int64           `json:"id"`
-	DatabaseID int64           `json:"-"`
-	Kind       string          `json:"kind"`
-	Phase      string          `json:"phase"`
+	ID         int64  `json:"id"`
+	DatabaseID int64  `json:"-"`
+	Kind       string `json:"kind"`
+	Phase      string `json:"phase"`
+	// All of them, in order, while it isn't finished. Not stored
+	Phases     []string        `json:"phases,omitempty"`
 	Params     OperationParams `json:"params"`
 	Status     string          `json:"status"`
 	Message    string          `json:"message,omitempty"`

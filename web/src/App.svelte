@@ -6,6 +6,7 @@
   import Launch from "./lib/components/Launch.svelte";
   import Import from "./lib/components/Import.svelte";
   import Access from "./lib/components/Access.svelte";
+  import Databases from "./lib/components/Databases.svelte";
   import Registry from "./lib/components/Registry.svelte";
   import Dashboard from "./lib/components/Dashboard.svelte";
   import AlertChannels from "./lib/components/AlertChannels.svelte";
@@ -34,6 +35,7 @@
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import,
   // #/containers, #/nodes, #/network[/links[/<app>/<env>]|/devices|/nodes/<node>], #/registry[/<repository>],
+  // #/databases[/new[/<like this one>]|/<name>[/<tab>[/<item>]]],
   // #/routes[/migrate|certificates|history|settings|<id>][?search and filters],
   // #/firewall[?filters], #/apps/<app>/<env>/logs?since=&until=,
   // #/access[/<tab>[/<item>]], #/alerts, #/account, #/devices, #/shell/<node>/<container>,
@@ -43,6 +45,7 @@
     | { page: "network"; tab?: string; item?: string }
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
+    | { page: "databases"; name?: string; tab?: string; item?: string }
     | { page: "registry"; repo?: string }
     | { page: "routes"; tab?: string; id?: number; query?: string }
     | { page: "firewall"; tab?: string; query?: string }
@@ -69,6 +72,7 @@
     nodes: "Nodes",
     network: "Network",
     devices: "My devices",
+    databases: "Databases",
     registry: "Registry",
     routes: "Routes",
     firewall: "Firewall",
@@ -99,6 +103,8 @@
           ? `Configure ${route.app}/${route.env} · Docktrine`
           : route.page === "shell"
             ? `Shell on ${route.server} · Docktrine`
+            : route.page === "databases" && route.name
+              ? `${route.name === "new" ? "Create a database" : route.name} · Docktrine`
             : route.page === "routes" && route.tab === "migrate"
               ? "Migrate from NPM · Docktrine"
             : `${titles[route.page]} · Docktrine`;
@@ -137,6 +143,9 @@
     if (parts[0] === "launch" && parts[1] === "image" && parts[2]) return { page: "launch", image: parts.slice(2).join("/") };
     if (parts[0] === "launch") return { page: "launch", preset: parts[1] || undefined };
     if (parts[0] === "registry") return { page: "registry", repo: parts.slice(1).join("/") || undefined };
+    if (parts[0] === "databases") {
+      return { page: "databases", name: parts[1] || undefined, tab: parts[2] || undefined, item: parts.slice(3).join("/") || undefined };
+    }
     if (parts[0] === "docs") return { page: "docs", doc: parts[1] || "gateway", anchor: parts.slice(2).join("/") || undefined };
     if (parts[0] === "shell" && parts[1] && parts[2]) return { page: "shell", server: parts[1], container: parts[2] };
     // #/shell/<node> was a root shell on the node, which is gone
@@ -234,6 +243,8 @@
       <ServerList />
     {:else if route.page === "network"}
       <Network tab={route.tab} item={route.item} />
+    {:else if route.page === "databases"}
+      <Databases name={route.name} tab={route.tab} item={route.item} />
     {:else if route.page === "registry"}
       <Registry repo={route.repo} />
     {:else if route.page === "routes"}

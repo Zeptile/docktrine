@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
@@ -79,7 +80,9 @@ type DatabaseOptions struct {
 // @Description Those the caller may see, with the state Docktrine last left them in. A destroyed one whose data was kept is listed as destroyed.
 // @Tags databases
 // @Produce json
+// @Param details query bool false "Each as GET /databases/{name} answers, but with only its last operation"
 // @Success 200 {array} database.ManagedDatabase
+// @Success 200 {array} DatabaseDetails
 // @Router /databases [get]
 func (h *Handler) ListDatabases(c *fiber.Ctx) error {
 	all, err := h.db.ListManagedDatabases()
@@ -93,7 +96,20 @@ func (h *Handler) ListDatabases(c *fiber.Ctx) error {
 			visible = append(visible, all[i])
 		}
 	}
-	return c.JSON(visible)
+	if !c.QueryBool("details", false) {
+		return c.JSON(visible)
+	}
+	// At once, so that a node that doesn't answer holds up only its own
+	details, errs := make([]*DatabaseDetails, len(visible)), make([]error, len(visible))
+	var wg sync.WaitGroup
+	for i := range visible {
+		wg.Go(func() { details[i], errs[i] = h.databaseDetails(&visible[i], 1) })
+	}
+	wg.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+	}
+	return c.JSON(details)
 }
 
 // GetDatabaseOptions godoc
@@ -118,27 +134,41 @@ func (h *Handler) GetDatabaseOptions(c *fiber.Ctx) error {
 // @Failure 404 {object} interface{}
 // @Router /databases/{name} [get]
 func (h *Handler) GetDatabase(c *fiber.Ctx) error {
-	d := pathDatabase(c)
-	ops, err := h.db.ListManagedOperations(d.ID, 10)
+	details, err := h.databaseDetails(pathDatabase(c), 10)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
+	return c.JSON(details)
+}
+
+// databaseDetails asks a database's nodes how it is, and reads its links and
+// that many of its last operations.
+func (h *Handler) databaseDetails(d *database.ManagedDatabase, operations int) (*DatabaseDetails, error) {
+	ops, err := h.db.ListManagedOperations(d.ID, operations)
+	if err != nil {
+		return nil, err
+	}
+	for i := range ops {
+		if ops[i].FinishedAt == nil {
+			ops[i].Phases = managed.Phases(&ops[i])
+		}
+	}
 	links, err := h.db.ListManagedLinks(d.ID)
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return nil, err
 	}
-	details := DatabaseDetails{ManagedDatabase: d, Operations: ops, Links: links}
+	details := &DatabaseDetails{ManagedDatabase: d, Operations: ops, Links: links}
 	endpoint, err := h.db.GetManagedEndpoint(d.ID, database.EndpointPrimary)
 	if err != nil {
-		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		return nil, err
 	}
 	if endpoint != nil {
 		details.Hostname, details.Address = managed.Hostname(d.Name), endpoint.Address
 	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
 	details.Status = h.databases.Status(ctx, d)
-	return c.JSON(details)
+	return details, nil
 }
 
 // databaseRequest reads what a new database should be. ok is false when it
@@ -326,8 +356,6 @@ func (h *Handler) GetDatabaseLogs(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
 	}
-	// A client that went away is only noticed when a line is written, and
-	// an idle database writes none
 	ctx, cancel := context.WithTimeout(context.Background(), console.DefaultMaxDuration)
 	d := pathDatabase(c)
 	logs, err := h.databases.Logs(ctx, d, opts)

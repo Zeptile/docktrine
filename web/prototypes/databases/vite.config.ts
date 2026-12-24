@@ -1,5 +1,5 @@
-// The prototype on its own: the product's parts, styles and sidebar, with a
-// navigation that has Databases in it and an API that isn't there.
+// The prototype on its own: the product's parts, styles and sidebar, with an
+// API that isn't there.
 import { defineConfig } from "vite";
 import { svelte } from "@sveltejs/vite-plugin-svelte";
 import autoprefixer from "autoprefixer";
@@ -15,10 +15,7 @@ export default defineConfig({
   publicDir: path.join(web, "public"),
   plugins: [svelte({ configFile: false })],
   resolve: {
-    alias: [
-      { find: /^\$lib\/nav$/, replacement: path.join(here, "nav.ts") },
-      { find: "$lib", replacement: path.join(web, "src/lib") },
-    ],
+    alias: { $lib: path.join(web, "src/lib") },
   },
   css: {
     postcss: {

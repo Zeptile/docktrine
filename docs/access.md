@@ -18,7 +18,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `backups.manage` | Take, restore and delete backups |
 | `databases.view` | See managed databases, how they are and what was done to them |
 | `databases.manage` | Create, start and stop managed databases, and link apps to them. Linking also needs `apps.deploy` and `secrets.write` on the app, unless its deploy asked for the link |
-| `databases.console` | Open `psql` in a managed database as its superuser, with every app's data (`docktrine db console`). With `containers.shell`, a shell in its container too |
+| `databases.console` | Open `psql` in a managed database as its superuser, with every app's data (its Console tab, or `docktrine db console`). With `containers.shell`, a shell in its container too |
 | `databases.destroy` | Destroy managed databases and delete their data |
 | `containers.view` | See containers |
 | `containers.control` | Start, stop and restart containers, except managed databases', which are started and stopped as databases |

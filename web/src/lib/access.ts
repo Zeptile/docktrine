@@ -68,7 +68,9 @@ export function canGlobally(set: AccessSet | undefined, p: Permission): boolean 
 
 export function canAnywhere(set: AccessSet | undefined, p: Permission): boolean {
   if (!set) return false;
-  return set.all || set.grants.some((g) => has(g, p));
+  // A deployer of one app holds databases.view there, where it does nothing
+  const counts = (s: Scope) => isGlobal(s) || !p.startsWith("databases.") || reaches[s.kind].includes("database");
+  return set.all || set.grants.some((g) => has(g, p) && counts(g.scope));
 }
 
 export function scopeString(s: Scope): string {
@@ -209,5 +211,5 @@ export function preview(current: Grant[], role: Permission[], scope: Scope, cata
 export function countsWhere(p: PermissionInfo): string {
   if (p.global_only) return "everywhere";
   if (p.applies === "database") return "on a database, a node or everywhere";
-  return p.applies === "server" ? "on a node or everywhere" : p.applies === "app" ? "on an app or everywhere" : "more widely";
+  return p.applies === "server" ? "on a node or everywhere" : p.applies === "app" ? "on an app or everywhere" : "on an app, a node or everywhere";
 }

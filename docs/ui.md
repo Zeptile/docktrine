@@ -6,7 +6,7 @@ built from the parts in `web/src/lib/components/ui` and the classes in
 copied markup is how the pages came to differ.
 
 `web/src/lib/ui.test.ts` checks the pages that are on these parts: Routes,
-Firewall, Network, Access and Registry. Add a page to it when you move or
+Firewall, Network, Access, Databases and Registry. Add a page to it when you move or
 write one. The others still have markup of their own.
 
 ## A page, from the top
@@ -17,8 +17,14 @@ write one. The others still have markup of their own.
 | `Readout` | A number that sums the page up, a link to what it counts. Up to four in a riveted grid, under the header |
 | `Tabs` | Names and maybe a count, no icons. Each tab has its own address |
 | `Section` | A titled part, with an optional `lead` under the title and small buttons beside it. `level={3}` in a drawer |
+| `Facts`, `Fact` | The plate at the top of a detail page: up to four things about it now |
+| `State` | A lamp with a word, coloured when it isn't fine, and maybe a second line. The levels are in `ui/state.ts`, for a lamp alone too |
+| `Progress` | A change that's running, over the tabs of what it changes: its steps and its log |
 | `Setting` | One setting on a plate: what it is now, what that means, and a small button to change it |
 | `FormSection` | Settings filled in on the page: fields in two columns on a plate, buttons at the end |
+| `Checks` | What was checked before a change, or what goes and stays with it |
+| `Choice` | One of a few that need a sentence each, the safe one selected. Short ones are `Segments`, up to five; more are a `select` |
+| `TypeName` | Type the name to go on, for what can't be undone |
 | `Table`, `Cell` | Any list with columns |
 | `Empty` | Nothing to show |
 | `Drawer` | One item's details, or a form that adds or changes one, over the page |

@@ -10,7 +10,7 @@
   import { bytes, timeAgo } from "$lib/format";
   import { Database, Plus } from "lucide-svelte";
   import { DATABASES, latest, primary, replicas, usable } from "./data";
-  import State from "./parts/State.svelte";
+  import State from "$lib/components/ui/State.svelte";
 
   let { view }: { view: string } = $props();
 

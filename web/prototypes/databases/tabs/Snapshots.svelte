@@ -11,11 +11,11 @@
   import { bytes } from "$lib/format";
   import { Archive, History, Plus } from "lucide-svelte";
   import { ago, at, DAY, primary, type Db, type Target } from "../data";
-  import Checks from "../parts/Checks.svelte";
-  import Choice from "../parts/Choice.svelte";
+  import Checks from "$lib/components/ui/Checks.svelte";
+  import Choice from "$lib/components/ui/Choice.svelte";
   import DrawerButtons from "../parts/DrawerButtons.svelte";
   import RestoreRange from "../parts/RestoreRange.svelte";
-  import State from "../parts/State.svelte";
+  import State from "$lib/components/ui/State.svelte";
   import Steps from "../parts/Steps.svelte";
 
   let { db, base, item, may }: { db: Db; base: string; item?: string; may: boolean } = $props();

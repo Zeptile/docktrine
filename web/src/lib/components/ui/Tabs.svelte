@@ -11,9 +11,17 @@
     class?: string;
   }
   let { tabs, active, label, class: className }: Props = $props();
+
+  // More than fit on a phone: bring the open one into view
+  let nav = $state<HTMLElement>();
+  $effect(() => {
+    active;
+    const open = nav?.querySelector<HTMLElement>("[aria-current]");
+    if (nav && open) nav.scrollLeft = open.offsetLeft - nav.offsetLeft - (nav.clientWidth - open.offsetWidth) / 2;
+  });
 </script>
 
-<nav class={cn("border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]", className)} aria-label={label}>
+<nav bind:this={nav} class={cn("border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]", className)} aria-label={label}>
   {#each tabs as t (t.id)}
     <a
       href={t.href}

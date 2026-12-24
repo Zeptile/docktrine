@@ -1,11 +1,13 @@
 <script lang="ts">
   import { onMount, onDestroy, tick } from "svelte";
-  import { api, ApiError } from "$lib/api";
+  import { ApiError, type LogsRequest } from "$lib/api";
   import Button from "./ui/Button.svelte";
   import { Pause, Play, ArrowDownToLine } from "lucide-svelte";
 
-  export let app: string;
-  export let env: string;
+  // Asks for them: an environment's, or a managed database's
+  export let read: (opts: LogsRequest, onChunk: (text: string) => void) => Promise<void>;
+  // Where the latest are, when it shows a time
+  export let latest = "";
   // A time to show, as a firewall event links to; otherwise the latest
   export let since: string | undefined = undefined;
   export let until: string | undefined = undefined;
@@ -37,7 +39,7 @@
     streaming = true;
     pinned = true;
     try {
-      await api.apps.logs(app, env, { tail, follow, signal: ctrl.signal, ...(follow ? {} : { since, until }) }, append);
+      await read({ tail, follow, signal: ctrl.signal, ...(follow ? {} : { since, until }) }, append);
     } catch (e) {
       if (!ctrl.signal.aborted) {
         error = e instanceof ApiError ? e.message : "The log stream ended unexpectedly";
@@ -77,7 +79,7 @@
 {#if since || until}
   <p class="text-sm text-muted-foreground mb-3" data-testid="logs-window">
     {follow ? "Following the latest output." : `From ${since ? new Date(since).toLocaleString() : "the start"} to ${until ? new Date(until).toLocaleString() : "now"}.`}
-    <a href="#/apps/{encodeURIComponent(app)}/{encodeURIComponent(env)}/logs" class="text-link hover:underline">Latest logs</a>
+    <a href={latest} class="text-link hover:underline">Latest logs</a>
   </p>
 {/if}
 <div class="rounded-lg overflow-hidden flex flex-col terminal">
