@@ -186,7 +186,17 @@ Change one only with the reason in the notes.
     - **Not tested:** a remote node, snapshots on amd64 beyond the smoke test in CI, a disk that is really full (the reserve was raised instead), a database over 1 GB.
     - **Testing:** two sessions running the Docker tests at once use the same database names and break each other's; run one of them with other names. A test killed by its time limit prints no failures, so it isn't a pass.
     - **With settings (8):** a database counts as `running` while `configure` restarts it, so anything new that works on a running one has to look for an unfinished operation, as `Manager.Snapshot` and the watch do.
-- [ ] **10. S3 targets.** Snapshots and WAL sent to S3-compatible storage, encrypted, with credentials kept as secrets, a connection test, and a clear prompt to save the encryption key. Tested against a local S3 server: wrong key, storage down and back, and a restore on a machine that never had the database.
+- [x] **10. S3 targets.** Snapshots and WAL sent to S3-compatible storage, encrypted, with credentials kept as secrets, a connection test, and a clear prompt to save the encryption key. Tested against a local S3 server: wrong key, storage down and back, and a restore on a machine that never had the database.
+  - **Notes (step 10):**
+    - **What changed:** `internal/managed/s3.go` (set up, confirm the key, test, remove), `postgres/s3.go` (pgBackRest's side), and the watch, schedule, pause and alerts of step 9 now for each place. API under `/databases/:name/snapshots/s3`, `docktrine db s3 set|test|remove`, `S3Form.svelte`. MCP only tests it: setting it up would put keys in a conversation. `docktrine-dbtools` now carries the public CA certificates, which PostgreSQL's images lack.
+    - **Three pgBackRest configs:** `pgbackrest.conf` (both places) is for archiving only, `pgbackrest-node.conf` and `pgbackrest-s3.conf` have one place each, as repository 1. Not every command takes `--repo`, and a snapshot on the node failed when S3 was away. Driver calls get their place through `Places`.
+    - **Storage that hangs holds up the node's own copy too,** `archive-async` or not. So S3 has 10 s to answer while archiving, and is also paused once the node's copy is 15 minutes late. The design is updated.
+    - **A snapshot on demand** is taken on the node, then in S3, each with its own row; the mock-up had one row for both.
+    - **The bucket is never emptied,** also not when a database is destroyed with its data. A folder with this database's snapshots needs their key again.
+    - **For restore (11):** `elsewhere()` in `s3_internal_test.go` restores from S3 alone. The manifest docs have the same by hand, tried with only the saved text and the bucket's keys. Start a restored server with `hot_standby=off` or at least the old `max_connections`, or it stops during recovery.
+    - **For replicas (14):** `restore_command` can read S3's log with `pgbackrest-s3.conf`.
+    - **Found on the way:** the watch could start a snapshot that had just finished, and record it as failed; a job now reads its row again first. Helpers no longer leave their image's unnamed volumes behind.
+    - **Not tested:** a real S3 provider, a remote node, amd64, over 1 GB. The Docker tests' names are fixed; `S3 down` takes 7 minutes.
 - [ ] **11. Restore.** To a snapshot or a chosen time, into a new database or in place, where the old data stays until the restore is confirmed. Tested by dropping a table and getting it back to just before. API, CLI, MCP and UI.
 
 ## Moving and upgrading

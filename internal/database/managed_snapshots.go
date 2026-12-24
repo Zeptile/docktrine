@@ -2,6 +2,7 @@ package database
 
 import (
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"time"
@@ -25,6 +26,11 @@ CREATE TABLE IF NOT EXISTS managed_database_targets (
 	-- Up to when the log is in it
 	archived_to DATETIME,
 	used_bytes INTEGER NOT NULL DEFAULT 0,
+	-- Of S3: where it is (JSON), and its keys, encrypted. Nothing is sent
+	-- until someone confirmed that they saved the encryption key
+	settings TEXT NOT NULL DEFAULT '',
+	credentials BLOB,
+	confirmed_at DATETIME,
 	UNIQUE (database_id, kind)
 );
 CREATE TABLE IF NOT EXISTS managed_database_snapshots (
@@ -58,12 +64,16 @@ CREATE TABLE IF NOT EXISTS managed_database_gaps (
 );
 `
 
-// TargetNode keeps snapshots on the database's own node.
-const TargetNode = "node"
+const (
+	// TargetNode keeps snapshots on the database's own node
+	TargetNode = "node"
+	// TargetS3 sends them to S3-compatible storage, encrypted
+	TargetS3 = "s3"
+)
 
 // States of a target.
 const (
-	// Not archiving yet
+	// Not archiving yet. With S3, it may wait for its key to be confirmed
 	TargetSetup = "setup"
 	TargetOK    = "ok"
 	// It couldn't be set up
@@ -72,7 +82,8 @@ const (
 	TargetBehind = "behind"
 	// As behind, and it would fill the disk within a day
 	TargetFilling = "filling"
-	// Nothing is archived, since the disk is nearly full
+	// Nothing is archived, since the disk is nearly full. S3 also when it
+	// holds up the node's own copy
 	TargetPaused = "paused"
 )
 
@@ -113,6 +124,29 @@ type ManagedTarget struct {
 	// Up to when the log is in it
 	ArchivedTo *time.Time `json:"archived_to,omitempty"`
 	UsedBytes  int64      `json:"used_bytes"`
+	// Only of S3
+	S3 *S3Settings `json:"s3,omitempty"`
+	// Its encryption key isn't confirmed to be saved, so nothing is sent
+	Unconfirmed bool `json:"unconfirmed,omitempty"`
+	// Encrypted
+	Credentials []byte `json:"-"`
+}
+
+// S3Settings is where a bucket is. What opens it is in the credentials.
+type S3Settings struct {
+	// https://host, or with a port
+	Endpoint string `json:"endpoint"`
+	Region   string `json:"region"`
+	Bucket   string `json:"bucket"`
+	// The folder in it, without slashes around it
+	Path string `json:"path"`
+	// The certificate authority to trust instead of the public ones, as PEM
+	CACert string `json:"ca_cert,omitempty"`
+}
+
+// Sends says whether the log goes there now, as far as it's known.
+func (t *ManagedTarget) Sends() bool {
+	return t.State == TargetOK || t.State == TargetBehind || t.State == TargetFilling
 }
 
 // ManagedSnapshot is one snapshot, or a try at one.
@@ -160,14 +194,72 @@ func (db *DB) EnsureManagedTarget(databaseID int64, kind string) (*ManagedTarget
 
 func (db *DB) managedTarget(databaseID int64, kind string) (*ManagedTarget, error) {
 	t := &ManagedTarget{DatabaseID: databaseID, Kind: kind}
-	var paused, archived sql.NullTime
-	if err := db.QueryRow(`SELECT id, keep_days, daily_at, state, message, paused_at, archived_to, used_bytes
+	var paused, archived, confirmed sql.NullTime
+	var settings string
+	if err := db.QueryRow(`SELECT id, keep_days, daily_at, state, message, paused_at, archived_to, used_bytes, settings, credentials, confirmed_at
 		FROM managed_database_targets WHERE database_id = ? AND kind = ?`, databaseID, kind).
-		Scan(&t.ID, &t.KeepDays, &t.DailyAt, &t.State, &t.Message, &paused, &archived, &t.UsedBytes); err != nil {
+		Scan(&t.ID, &t.KeepDays, &t.DailyAt, &t.State, &t.Message, &paused, &archived, &t.UsedBytes, &settings, &t.Credentials, &confirmed); err != nil {
 		return nil, err
+	}
+	if kind == TargetS3 {
+		t.S3, t.Unconfirmed = &S3Settings{}, !confirmed.Valid
+		if err := json.Unmarshal([]byte(settings), t.S3); err != nil {
+			return nil, fmt.Errorf("reading where S3 is: %w", err)
+		}
 	}
 	t.PausedAt, t.ArchivedTo = timeOrNil(paused), timeOrNil(archived)
 	return t, nil
+}
+
+// GetManagedS3 returns a database's S3 target, or nil if it has none.
+func (db *DB) GetManagedS3(databaseID int64) (*ManagedTarget, error) {
+	t, err := db.managedTarget(databaseID, TargetS3)
+	if errors.Is(err, sql.ErrNoRows) {
+		return nil, nil
+	}
+	return t, err
+}
+
+// SaveManagedS3 adds a database's S3 target, or changes where it is, its
+// keys and its schedule. A new one, and one that isn't confirmed, is only
+// used once it's confirmed.
+func (db *DB) SaveManagedS3(t *ManagedTarget) error {
+	settings, err := json.Marshal(t.S3)
+	if err != nil {
+		return err
+	}
+	var confirmed any
+	if !t.Unconfirmed {
+		confirmed = time.Now().UTC()
+	}
+	_, err = db.Exec(`INSERT INTO managed_database_targets (database_id, kind, keep_days, daily_at, state, settings, credentials, confirmed_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT (database_id, kind) DO UPDATE SET keep_days = excluded.keep_days,
+		daily_at = excluded.daily_at, settings = excluded.settings, credentials = excluded.credentials, confirmed_at = excluded.confirmed_at`,
+		t.DatabaseID, TargetS3, t.KeepDays, t.DailyAt, TargetSetup, string(settings), t.Credentials, confirmed)
+	return err
+}
+
+// ConfirmManagedS3 records that its encryption key is saved. It has to be
+// the same as when that was checked.
+func (db *DB) ConfirmManagedS3(t *ManagedTarget) error {
+	res, err := db.Exec(`UPDATE managed_database_targets SET confirmed_at = ? WHERE id = ? AND credentials = ?`,
+		time.Now().UTC(), t.ID, t.Credentials)
+	if err != nil {
+		return err
+	}
+	if n, err := res.RowsAffected(); err != nil {
+		return err
+	} else if n == 0 {
+		return fmt.Errorf("%w: it was changed meanwhile", ErrDatabaseState)
+	}
+	return nil
+}
+
+// DeleteManagedS3 forgets a database's S3 target with its snapshots. What
+// is in the bucket stays.
+func (db *DB) DeleteManagedS3(databaseID int64) error {
+	_, err := db.Exec(`DELETE FROM managed_database_targets WHERE database_id = ? AND kind = ?`, databaseID, TargetS3)
+	return err
 }
 
 func timeOrNil(t sql.NullTime) *time.Time {
@@ -208,9 +300,10 @@ func (db *DB) BeginManagedSnapshot(t *ManagedTarget, reason, note, by string) (*
 	}
 	defer tx.Rollback()
 	var state string
-	var busy bool
-	if err := tx.QueryRow(`SELECT state, EXISTS (SELECT 1 FROM managed_database_snapshots WHERE target_id = ? AND status = ?)
-		FROM managed_databases WHERE id = ?`, t.ID, SnapshotRunning, t.DatabaseID).Scan(&state, &busy); err != nil {
+	var busy, there bool
+	if err := tx.QueryRow(`SELECT state, EXISTS (SELECT 1 FROM managed_database_snapshots WHERE target_id = ? AND status = ?),
+		EXISTS (SELECT 1 FROM managed_database_targets WHERE id = ?)
+		FROM managed_databases WHERE id = ?`, t.ID, SnapshotRunning, t.ID, t.DatabaseID).Scan(&state, &busy, &there); err != nil {
 		return nil, err
 	}
 	if state != ManagedRunning {
@@ -218,6 +311,9 @@ func (db *DB) BeginManagedSnapshot(t *ManagedTarget, reason, note, by string) (*
 	}
 	if busy {
 		return nil, ErrSnapshotRunning
+	}
+	if !there {
+		return nil, fmt.Errorf("%w: the place for it was removed", ErrDatabaseState)
 	}
 	s := &ManagedSnapshot{TargetID: t.ID, Target: t.Kind, Reason: reason, Note: note, CreatedBy: by,
 		Status: SnapshotRunning, StartedAt: time.Now().UTC()}

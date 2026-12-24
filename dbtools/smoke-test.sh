@@ -28,7 +28,8 @@ docker run --rm --network none -v "$volume:/opt/docktrine" "$image"
 before="$(in_volume "$postgres" -c 'ls -i /opt/docktrine/pgbackrest')"
 docker run --rm --network none -v "$volume:/opt/docktrine" "$image"
 [ "$before" = "$(in_volume "$postgres" -c 'ls -i /opt/docktrine/pgbackrest')" ] || { echo "installed again, though nothing changed" >&2; exit 1; }
-[ "$(in_volume "$postgres" -c 'ls -A /opt/docktrine')" = pgbackrest ] || { echo "it leaves more than the tools" >&2; exit 1; }
+[ "$(in_volume "$postgres" -c 'ls -A /opt/docktrine | xargs')" = "ca-certificates.crt pgbackrest" ] || { echo "it leaves more than the tools" >&2; exit 1; }
+in_volume "$postgres" -c 'grep -q "BEGIN CERTIFICATE" /opt/docktrine/ca-certificates.crt' || { echo "no public certificate authorities" >&2; exit 1; }
 echo "ok installed once"
 
 in_volume "$alpine" -c '/opt/docktrine/pgbackrest version'

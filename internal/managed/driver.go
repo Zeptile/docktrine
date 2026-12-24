@@ -132,6 +132,8 @@ type Instance struct {
 	Data, Config, Runtime, Tools string
 	// A directory on the node
 	Snapshots string
+	// Its network on the node, from where S3 is reached
+	Network string
 }
 
 // Container is what an instance runs as.
@@ -155,7 +157,7 @@ type File struct {
 	GID  int
 }
 
-// Helper is a one-off container of an instance, without a network.
+// Helper is a one-off container of an instance.
 type Helper struct {
 	// Its instance's, so that one Docktrine left behind can be found
 	Stanza string
@@ -166,6 +168,8 @@ type Helper struct {
 	// Takes or lists snapshots: it may run beside an operation, which leaves
 	// it alone
 	Snapshot bool
+	// Docker's name for its network; none when empty
+	Network string
 	// Its limit and shared memory, in bytes; 0 for none and the default
 	Memory, ShmSize int64
 }

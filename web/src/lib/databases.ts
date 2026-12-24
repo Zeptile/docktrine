@@ -4,7 +4,7 @@
 import type { DatabaseDetails, DatabaseLink, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, DatabaseUser, ManagedDatabase, SnapshotSummary, SnapshotTarget } from "./api";
 import type { Level, Running } from "./components/ui/state";
 
-// "start" and "remove" do it at once; the others are a tab or drawer of the
+// "start", "remove" and "test-s3" do it at once; the others are a tab or drawer of the
 // database, or "new" with its settings filled in
 export interface Action {
   label: string;
@@ -51,7 +51,9 @@ export function names(list: string[]): string {
 
 // An image's digest says nothing to a reader; the log keeps it
 const short = (s: string) => s.replace(/@sha256:[0-9a-f]+/g, "");
-const sentence = (s: string) => (s ? `${s[0].toUpperCase()}${short(s.slice(1)).replace(/[\s.]+$/, "")}.` : "");
+// A name that begins it stays as it is: s3.example.com
+export const sentence = (s: string) =>
+  s ? `${/^[a-z0-9-]+\.[a-z0-9]/.test(s) ? s[0] : s[0].toUpperCase()}${short(s.slice(1)).replace(/[\s.]+$/, "")}.` : "";
 
 // Why its name can't be used, as internal/managed's CheckName
 export function nameProblem(name: string): string {
@@ -175,7 +177,43 @@ export function snapshotWhy(s: DatabaseSnapshot): string {
   return s.note || (s.reason === "scheduled" ? "daily" : `by ${s.created_by || "someone"}`);
 }
 
+export const targetName = (t: Pick<SnapshotTarget, "kind">) => (t.kind === "s3" ? "S3" : "On the node");
+
+// The times a place can restore, without its gaps
+export function spans(t: SnapshotTarget): [number, number][] {
+  if (!t.from || !t.to) return [];
+  const ms = (iso: string) => new Date(iso).getTime();
+  const out: [number, number][] = [];
+  let from: number | undefined = ms(t.from);
+  for (const g of t.gaps) {
+    if (from !== undefined) out.push([from, ms(g.from)]);
+    from = g.to ? ms(g.to) : undefined;
+  }
+  if (from !== undefined) out.push([from, Math.max(from, ms(t.to))]);
+  return out;
+}
+
+// The times that can be restored from one place or another. What is a hole
+// in one of them doesn't matter when another has it
+export function restorable(targets: SnapshotTarget[]): [number, number][] {
+  const out: [number, number][] = [];
+  // Those that are up to date go on, whenever each was looked at last
+  const newest = Math.max(...targets.filter((t) => t.state === "ok" && t.to).map((t) => new Date(t.to!).getTime()));
+  const all = targets.flatMap((t) => {
+    const own = spans(t);
+    if (t.state === "ok" && own.length && t.gaps.every((g) => g.to)) own[own.length - 1][1] = newest;
+    return own;
+  });
+  for (const [a, b] of all.sort((x, y) => x[0] - y[0])) {
+    const last = out[out.length - 1];
+    if (last && a <= last[1]) last[1] = Math.max(last[1], b);
+    else out.push([a, b]);
+  }
+  return out;
+}
+
 export function targetState(t: SnapshotTarget): { level: Level; text: string } {
+  if (t.unconfirmed) return { level: "warn", text: "waits for its key" };
   return {
     setup: { level: "busy" as const, text: "being set up" },
     ok: { level: "ok" as const, text: "up to date" },
@@ -190,8 +228,24 @@ export function targetState(t: SnapshotTarget): { level: Level; text: string } {
 function snapshotProblems(s: SnapshotSummary, node: string): (Problem & { word: string })[] {
   const list: (Problem & { word: string })[] = [];
   const see: Action = { label: "See the snapshots", to: "snapshots" };
+  const test: Action = { label: "Test the connection", to: "test-s3", needs: "databases.manage" };
   for (const t of s.targets) {
     const why = sentence(t.message ?? "");
+    if (t.kind === "s3") {
+      if (t.state === "paused") {
+        list.push({
+          word: "S3 paused", kind: "error", title: "Snapshots to S3 are paused.",
+          text: `${why} The node still keeps its own copy. S3 goes on by itself with a snapshot; the time between can't be restored from it.`, actions: [test, see],
+        });
+      } else if (t.state === "filling") {
+        list.push({ word: "S3 behind", kind: "error", title: "Its log doesn't get to S3, and fills the disk.", text: `${why} S3 is paused before the disk is full.`, actions: [test, see] });
+      } else if (t.state === "behind") {
+        list.push({ word: "S3 behind", kind: "warning", title: "Its newest changes aren't in S3.", text: `${why} If ${node} is lost now, so are they.`, actions: [test, see] });
+      } else if (t.state === "failing") {
+        list.push({ word: "S3 doesn't work", kind: "warning", title: "Snapshots can't be sent to S3.", text: `${why} It's tried again every minute.`, actions: [test, see] });
+      }
+      continue;
+    }
     if (t.state === "paused") {
       list.push({
         word: "snapshots paused", kind: "error", title: "Snapshots are paused, so that it keeps running.",
@@ -205,10 +259,10 @@ function snapshotProblems(s: SnapshotSummary, node: string): (Problem & { word: 
       list.push({ word: "no snapshots", kind: "warning", title: "Snapshots couldn't be set up.", text: `${why} It's tried again every minute.`, actions: [see] });
     }
   }
-  const paused = s.targets.some((t) => t.state === "paused");
+  const paused = s.targets.some((t) => t.kind === "node" && t.state === "paused");
   const good = s.last ? `The last good one is from ${moment(s.last.started_at)}.` : "There is no good one yet.";
   if (s.failed && !paused) {
-    list.push({ word: "snapshot failed", kind: "warning", title: "The last snapshot failed.", text: `${sentence(s.failed.message ?? "")} ${good}`, actions: [see] });
+    list.push({ word: "snapshot failed", kind: "warning", title: s.failed.target === "s3" ? "The last snapshot to S3 failed." : "The last snapshot failed.", text: `${sentence(s.failed.message ?? "")} ${good}`, actions: [see] });
   } else if (s.overdue) {
     list.push({ word: "snapshot overdue", kind: "warning", title: "The daily snapshot wasn't taken.", text: good, actions: [see] });
   } else if (s.last?.message) {

@@ -3197,7 +3197,7 @@ const docTemplate = `{
         },
         "/databases/{name}/snapshots": {
             "get": {
-                "description": "Where they are kept, which moments can be restored from there, and each snapshot, newest first, with those that failed. Any moment between a target's from and to can be restored but for its gaps, whose log is missing. A target's state is setup, ok, failing (it couldn't be set up), behind (the log waits over 15 minutes), filling (and would fill the disk within a day) or paused (the disk is nearly full).",
+                "description": "Where they are kept, which moments can be restored from there, and each snapshot, newest first, with those that failed. Any moment between a target's from and to can be restored but for its gaps, whose log is missing. A target's state is setup, ok, failing (it couldn't be set up), behind (the log waits over 15 minutes), filling (and would fill the disk within a day) or paused (the disk is nearly full, or S3 holds up the rest). The target s3 is there once it is set up; while it is unconfirmed nothing is sent there.",
                 "produces": [
                     "application/json"
                 ],
@@ -3224,7 +3224,7 @@ const docTemplate = `{
                 }
             },
             "put": {
-                "description": "What is left out stays as it is. Keeping them for fewer days deletes the older ones after the next snapshot; a full one stays until a newer full one is old enough, so that the whole time can be restored.",
+                "description": "For the target node, or s3. What is left out stays as it is. Keeping them for fewer days deletes the older ones after the next snapshot; a full one stays until a newer full one is old enough, so that the whole time can be restored.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3244,7 +3244,7 @@ const docTemplate = `{
                         "required": true
                     },
                     {
-                        "description": "keep_days from 1 to 365, daily_at as HH:MM in UTC",
+                        "description": "target node (the default) or s3, keep_days from 1 to 365, daily_at as HH:MM in UTC",
                         "name": "request",
                         "in": "body",
                         "required": true,
@@ -3271,7 +3271,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "In the background, while it runs and is written to. It's a full one when the last full one is a week old, and else has only what changed. Poll the snapshots until its status is ok, or failed with a message.",
+                "description": "In the background, while it runs and is written to. It's a full one when the last full one is a week old, and else has only what changed. With S3 set up, one is taken there right after, with a row of its own. Poll the snapshots until its status is ok, or failed with a message.",
                 "consumes": [
                     "application/json"
                 ],
@@ -3305,6 +3305,176 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/database.ManagedSnapshot"
                         }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/snapshots/s3": {
+            "put": {
+                "description": "Sets up S3-compatible storage as a second place for snapshots and the log, encrypted before they leave the node, or changes it. What is left out stays as it is. First it's tested from the database's node: a small file is written, read and deleted, which can take a minute. The access and secret key are stored encrypted and never returned. A new one gets an encryption key, in new_key of this answer only: save it, and send it to /snapshots/s3/confirm, before which nothing is sent to S3. With key, the encryption key of snapshots that are there already, it's used at once.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Send a managed database's snapshots to S3 too",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "endpoint like https://s3.example.com, bucket, access_key, secret_key; region is us-east-1, path the database's name and keep_days 30 by default; ca_cert is a private certificate authority as PEM, or none",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.S3Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseS3"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "delete": {
+                "description": "Forgets the bucket and its keys. What is in the bucket stays there: to use it again, set S3 up with its encryption key.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Stop sending a managed database's snapshots to S3",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseSnapshots"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/snapshots/s3/confirm": {
+            "post": {
+                "description": "Takes the key that setting S3 up answered with. From then on the log and snapshots go there, the first snapshot at once. Without that key and without Docktrine nobody can read them.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Confirm that the encryption key of S3 is saved",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The encryption key",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.S3Confirmation"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseSnapshots"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/snapshots/s3/test": {
+            "post": {
+                "description": "From its node, as it is set up: a small file is written, read and deleted. When it answers again after a pause, sending goes on.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Test a managed database's S3",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseSnapshots"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
                     },
                     "409": {
                         "description": "Conflict",
@@ -9371,6 +9541,29 @@ const docTemplate = `{
                 }
             }
         },
+        "database.S3Settings": {
+            "type": "object",
+            "properties": {
+                "bucket": {
+                    "type": "string"
+                },
+                "ca_cert": {
+                    "description": "The certificate authority to trust instead of the public ones, as PEM",
+                    "type": "string"
+                },
+                "endpoint": {
+                    "description": "https://host, or with a port",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "The folder in it, without slashes around it",
+                    "type": "string"
+                },
+                "region": {
+                    "type": "string"
+                }
+            }
+        },
         "database.SecretInfo": {
             "type": "object",
             "properties": {
@@ -11774,6 +11967,54 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.DatabaseS3": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "description": "The newest try, when it failed",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "last": {
+                    "description": "The newest that can be restored",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "new_key": {
+                    "description": "Only for a new one: its encryption key, which no other answer has",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/managed.NewS3Key"
+                        }
+                    ]
+                },
+                "overdue": {
+                    "type": "boolean"
+                },
+                "running": {
+                    "$ref": "#/definitions/database.ManagedSnapshot"
+                },
+                "snapshots": {
+                    "description": "Newest first, with those that failed",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedSnapshot"
+                    }
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.TargetStatus"
+                    }
+                }
+            }
+        },
         "handlers.DatabaseSnapshots": {
             "type": "object",
             "properties": {
@@ -12606,6 +12847,14 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/deploy.RouteState"
                     }
+                }
+            }
+        },
+        "handlers.S3Confirmation": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
                 }
             }
         },
@@ -15477,6 +15726,58 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.NewS3Key": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "recovery": {
+                    "description": "A text to save, with the key and what else it takes to restore\nwithout Docktrine, but for the keys of the bucket",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.S3Request": {
+            "type": "object",
+            "properties": {
+                "access_key": {
+                    "type": "string"
+                },
+                "bucket": {
+                    "type": "string"
+                },
+                "ca_cert": {
+                    "description": "A private certificate authority, as PEM; \"none\" for the public ones",
+                    "type": "string"
+                },
+                "daily_at": {
+                    "description": "HH:MM, UTC",
+                    "type": "string"
+                },
+                "endpoint": {
+                    "description": "https://s3.example.com, or with a port",
+                    "type": "string"
+                },
+                "keep_days": {
+                    "type": "integer"
+                },
+                "key": {
+                    "description": "The encryption key of snapshots that are there already",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "The folder in it, the database's name by default",
+                    "type": "string"
+                },
+                "region": {
+                    "type": "string"
+                },
+                "secret_key": {
+                    "type": "string"
+                }
+            }
+        },
         "managed.Setting": {
             "type": "object",
             "properties": {
@@ -15515,6 +15816,10 @@ const docTemplate = `{
                 },
                 "keep_days": {
                     "type": "integer"
+                },
+                "target": {
+                    "description": "node, which is the default, or s3",
+                    "type": "string"
                 }
             }
         },
@@ -15620,11 +15925,23 @@ const docTemplate = `{
                 "paused_at": {
                     "type": "string"
                 },
+                "s3": {
+                    "description": "Only of S3",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.S3Settings"
+                        }
+                    ]
+                },
                 "state": {
                     "type": "string"
                 },
                 "to": {
                     "type": "string"
+                },
+                "unconfirmed": {
+                    "description": "Its encryption key isn't confirmed to be saved, so nothing is sent",
+                    "type": "boolean"
                 },
                 "used_bytes": {
                     "type": "integer"

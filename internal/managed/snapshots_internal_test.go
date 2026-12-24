@@ -72,6 +72,45 @@ func TestSnapshotDue(t *testing.T) {
 	}
 }
 
+// The watch reads which snapshots run, and one may be finished by the time
+// it starts them.
+func TestFinishedSnapshotIsLeftAlone(t *testing.T) {
+	db := openDB(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	d := &database.ManagedDatabase{Name: "shop-db", Engine: "postgres", Version: "18", Image: "postgres:18", MemoryMB: 512, Stanza: "abc"}
+	_, err := db.CreateManagedDatabase(d, "local", "volume", "test")
+	must(err)
+	if d, err = db.GetManagedDatabase("shop-db"); err != nil {
+		t.Fatal(err)
+	}
+	_, err = db.Exec(`UPDATE managed_databases SET state = ?`, database.ManagedRunning)
+	must(err)
+	place, err := db.EnsureManagedTarget(d.ID, database.TargetNode)
+	must(err)
+	stale, err := db.BeginManagedSnapshot(place, database.SnapshotManual, "", "test")
+	must(err)
+	done, now := *stale, time.Now()
+	done.Status, done.Label, done.FinishedAt = database.SnapshotOK, "20261224-030000F", &now
+	must(db.SaveManagedSnapshot(&done))
+	// So that taking it again ends at once
+	_, err = db.Exec(`UPDATE managed_databases SET state = ?`, database.ManagedStopped)
+	must(err)
+
+	m := New(db, nil)
+	m.startSnapshot(d.ID, stale)
+	m.wg.Wait()
+	list, err := db.ListManagedSnapshots(d.ID)
+	must(err)
+	if len(list) != 1 || list[0].Status != database.SnapshotOK || list[0].Label != done.Label {
+		t.Errorf("a finished snapshot was taken again: %+v", list)
+	}
+}
+
 func TestNeedsFull(t *testing.T) {
 	now := at("2026-12-10 03:00")
 	for name, c := range map[string]struct {
@@ -104,12 +143,12 @@ func TestJudge(t *testing.T) {
 		message string
 	}{
 		"fine":                      {a: Archiving{Data: disk(50), Store: disk(50)}, state: database.TargetOK},
-		"a little behind":           {a: Archiving{Data: disk(50), Store: disk(50), Waiting: 1, WaitingBytes: 16 << 20, Behind: 10 * time.Minute}, state: database.TargetOK},
-		"behind":                    {a: Archiving{Data: disk(90), Store: disk(90), Waiting: 1, WaitingBytes: 16 << 20, Behind: 16 * time.Minute, Error: "no route"}, state: database.TargetBehind, message: "16 minutes already, 16 MB of it: no route"},
-		"piling up fast":            {a: Archiving{Data: disk(50), Store: disk(50), Waiting: 64, WaitingBytes: gb, Behind: 6 * time.Minute}, since: 6 * time.Minute, state: database.TargetFilling, message: "nearly full in 4 hours"},
-		"fast, but only for a bit":  {a: Archiving{Data: disk(50), Store: disk(50), Waiting: 64, WaitingBytes: gb, Behind: 2 * time.Minute}, since: 2 * time.Minute, state: database.TargetOK},
+		"a little behind":           {a: Archiving{Data: disk(50), Store: disk(50), Backlog: Backlog{Waiting: 1, WaitingBytes: 16 << 20, Behind: 10 * time.Minute}}, state: database.TargetOK},
+		"behind":                    {a: Archiving{Data: disk(90), Store: disk(90), Backlog: Backlog{Waiting: 1, WaitingBytes: 16 << 20, Behind: 16 * time.Minute, Error: "no route"}}, state: database.TargetBehind, message: "16 minutes already, 16 MB of it: no route"},
+		"piling up fast":            {a: Archiving{Data: disk(50), Store: disk(50), Backlog: Backlog{Waiting: 64, WaitingBytes: gb, Behind: 6 * time.Minute}}, since: 6 * time.Minute, state: database.TargetFilling, message: "nearly full in 4 hours"},
+		"fast, but only for a bit":  {a: Archiving{Data: disk(50), Store: disk(50), Backlog: Backlog{Waiting: 64, WaitingBytes: gb, Behind: 2 * time.Minute}}, since: 2 * time.Minute, state: database.TargetOK},
 		"nearly full":               {a: Archiving{Data: disk(9), Store: disk(9)}, state: database.TargetPaused, message: "9.0 GB free of 100.0 GB"},
-		"the data's disk, waiting":  {a: Archiving{Data: disk(9), Store: disk(50), Waiting: 1}, state: database.TargetPaused, message: "9.0 GB free"},
+		"the data's disk, waiting":  {a: Archiving{Data: disk(9), Store: disk(50), Backlog: Backlog{Waiting: 1}}, state: database.TargetPaused, message: "9.0 GB free"},
 		"the data's disk, archived": {a: Archiving{Data: disk(9), Store: disk(50)}, state: database.TargetOK},
 		"paused, a bit of room":     {a: Archiving{Data: disk(14), Store: disk(14)}, paused: true, state: database.TargetPaused},
 		"paused, room":              {a: Archiving{Data: disk(16), Store: disk(16)}, paused: true, state: database.TargetOK},
@@ -327,12 +366,12 @@ type heldDriver struct {
 	hold func()
 }
 
-func (h *heldDriver) Snapshot(ctx context.Context, n Node, s Spec, in Instance, full bool) error {
+func (h *heldDriver) Snapshot(ctx context.Context, n Node, s Spec, in Instance, s3 *S3, full bool) error {
 	if h.hold != nil {
 		h.hold()
 		h.hold = nil
 	}
-	return h.Driver.Snapshot(ctx, n, s, in, full)
+	return h.Driver.Snapshot(ctx, n, s, in, s3, full)
 }
 
 // holdNext makes the next snapshot wait until release, or until PostgreSQL stops.

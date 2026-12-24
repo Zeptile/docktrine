@@ -66,6 +66,8 @@ type Manager struct {
 	// running snapshot's is looked at
 	reserve    func(total int64) int64
 	guardEvery time.Duration
+	// How long the log may wait before that is a problem
+	behindFor time.Duration
 	// Tests, as before
 	beforeSnapshot func(s *database.ManagedSnapshot) error
 }
@@ -74,7 +76,7 @@ var errKilled = errors.New("killed")
 
 func New(db *database.DB, driver Driver) *Manager {
 	return &Manager{db: db, driver: driver, active: map[int64]bool{}, snaps: newSnapshotJobs(),
-		reserve: diskReserve, guardEvery: 10 * time.Second}
+		reserve: diskReserve, guardEvery: 10 * time.Second, behindFor: behindFor}
 }
 
 // Run takes up the operations a restart cut short, and then the ones that
@@ -300,10 +302,16 @@ func (m *Manager) PlanDestroy(d *database.ManagedDatabase, deleteData bool) (Des
 			p.Removes = append(p.Removes, "container "+t.in.Container, "network "+networkName(d.Name))
 		}
 		volumes := []string{"volume " + t.in.Data, "volume " + t.in.Config, "volume " + t.in.Runtime}
-		if place, err := m.db.EnsureManagedTarget(d.ID, database.TargetNode); err != nil {
+		place, s3, err := m.targets(d)
+		if err != nil {
 			return p, err
-		} else if place.UsedBytes > 0 {
+		}
+		if place.UsedBytes > 0 {
 			volumes = append(volumes, "snapshots "+t.in.Snapshots)
+		}
+		if s3 != nil && s3.UsedBytes > 0 {
+			// Not ours to delete, and what is left if this was a mistake
+			p.Keeps = append(p.Keeps, "snapshots in S3 "+s3.S3.Endpoint+"/"+s3.S3.Bucket+"/"+s3.S3.Path+", which only their encryption key opens")
 		}
 		if deleteData {
 			p.Removes = append(p.Removes, volumes...)

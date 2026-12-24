@@ -102,7 +102,7 @@ func (m *Manager) watchDatabase(ctx context.Context, d *database.ManagedDatabase
 	} else if len(ops) > 0 && ops[0].FinishedAt == nil {
 		return nil // It may be away for a moment
 	}
-	place, err := m.db.EnsureManagedTarget(d.ID, database.TargetNode)
+	node, s3, err := m.targets(d)
 	if err != nil {
 		return err
 	}
@@ -110,28 +110,27 @@ func (m *Manager) watchDatabase(ctx context.Context, d *database.ManagedDatabase
 	if err != nil {
 		return err
 	}
-	resumed, err := m.watchArchiving(ctx, d, place, list, now)
-	if err != nil {
+	if err := m.watchArchiving(ctx, d, node, s3, list, now); err != nil {
 		return err
 	}
 	if len(running) > 0 {
 		m.startSnapshot(d.ID, &running[0]) // unless it's being taken
-		return nil
 	}
-	if place.State == database.TargetPaused {
-		return nil
+	for _, place := range []*database.ManagedTarget{node, s3} {
+		// Without the node's archiving there is none for S3 either
+		if place == nil || node.State == database.TargetPaused || place.Kind == database.TargetS3 && !place.Sends() ||
+			!snapshotDue(only(list, place.Kind), place, d.CreatedAt, now) {
+			continue
+		}
+		s, err := m.db.BeginManagedSnapshot(place, database.SnapshotScheduled, "", "")
+		if errors.Is(err, database.ErrSnapshotRunning) || errors.Is(err, database.ErrDatabaseState) {
+			continue
+		}
+		if err != nil {
+			return err
+		}
+		m.startSnapshot(d.ID, s)
 	}
-	if !resumed && !snapshotDue(list, place, d.CreatedAt, now) {
-		return nil
-	}
-	s, err := m.db.BeginManagedSnapshot(place, database.SnapshotScheduled, "", "")
-	if errors.Is(err, database.ErrSnapshotRunning) || errors.Is(err, database.ErrDatabaseState) {
-		return nil
-	}
-	if err != nil {
-		return err
-	}
-	m.startSnapshot(d.ID, s)
 	return nil
 }
 
@@ -141,70 +140,195 @@ func (m *Manager) snapshotActive(databaseID int64) bool {
 	return m.snaps.running[databaseID] != nil
 }
 
-// watchArchiving looks at one database's log, and pauses or resumes it, which
-// takes a snapshot at once: nothing after the pause can be restored without
-// one. It updates place.
-func (m *Manager) watchArchiving(ctx context.Context, d *database.ManagedDatabase, place *database.ManagedTarget,
-	list []database.ManagedSnapshot, now time.Time) (resumed bool, err error) {
+// watchArchiving looks at one database's log. It pauses or resumes a target,
+// which makes a snapshot due there: nothing after the pause can be restored
+// without one. It updates node and s3, which is nil without S3.
+func (m *Manager) watchArchiving(ctx context.Context, d *database.ManagedDatabase, node, s3 *database.ManagedTarget,
+	list []database.ManagedSnapshot, now time.Time) error {
 	ctx, cancel := context.WithTimeout(ctx, watchTimeout)
 	defer cancel()
 	t := targetOf(d, d.Primary())
 	n, err := m.node(t.inst.Server)
 	if err != nil {
-		return false, nil // The node's own alert says so
+		return nil // The node's own alert says so
 	}
 	defer n.Close()
 
+	to, err := m.places(node, s3)
+	if err != nil {
+		// The node's copy goes on without it
+		s3.State, s3.Message = database.TargetFailing, err.Error()
+		if s3.PausedAt == nil {
+			s3.PausedAt = &now
+		}
+		if err := m.saveTarget(s3, nil); err != nil {
+			return err
+		}
+	}
 	attempt, stop := context.WithTimeout(ctx, 30*time.Second)
-	a, err := m.driver.Archiving(attempt, n, t.spec, t.in, place.KeepDays)
+	a, err := m.driver.Archiving(attempt, n, t.spec, t.in, to)
 	stop()
 	if err != nil {
 		// It doesn't answer, which isn't about snapshots
-		return false, nil
+		return nil
 	}
-	paused := place.State == database.TargetPaused
+	paused := node.State == database.TargetPaused
 	if !paused && !m.lowOnRoom(a) && (!a.On || m.snaps.toolsDue(t.inst.Server)) {
-		up, err := m.setUp(ctx, n, t, place)
+		up, err := m.setUp(ctx, n, t, to)
 		if errors.Is(err, errCancelled) {
-			return false, nil
+			return nil
 		}
 		if err != nil {
-			place.State, place.Message = database.TargetFailing, err.Error()
-			return false, m.saveTarget(place, nil)
+			node.State, node.Message = database.TargetFailing, err.Error()
+			return m.saveTarget(node, nil)
 		}
 		a = up
 	}
-
 	samples := m.see(d.ID, a, now)
-	state, message := m.judge(a, samples, paused, nextSize(list, now), t.inst.Server)
+
+	if s3 != nil && s3.Sends() && !paused {
+		why, err := m.inTheWay(ctx, n, t, to.S3, a)
+		if err != nil {
+			return err
+		}
+		if why != "" {
+			return m.pauseS3(ctx, n, t, node, s3, why, now)
+		}
+	}
+
+	// The node's own copy
+	view, own := *a, only(list, database.TargetNode)
+	view.Backlog = a.Node
+	state, message := m.judge(&view, samples, paused, nextSize(own, now), t.inst.Server)
+	if s3 != nil && s3.State == database.TargetPaused && s3.PausedAt != nil && now.Sub(*s3.PausedAt) < drainFor &&
+		state == database.TargetPaused && !paused && a.Store.Free > m.reserve(a.Store.Total)/2 && a.Data.Free > m.reserve(a.Data.Total)/2 {
+		// The log that waited for S3 is about to go
+		state, message = database.TargetOK, ""
+	}
 	switch {
 	case state == database.TargetPaused && !paused:
-		m.cancelSnapshot(d.ID, errDiskFull)
+		m.cancelSnapshot(d.ID, "", errDiskFull)
 		if err := func() error {
 			defer m.snaps.lockSetup(d.ID)()
 			return m.driver.PauseArchiving(ctx, n, t.spec, t.in)
 		}(); err != nil {
-			return false, err
+			return err
 		}
 		logger.Warn(fmt.Sprintf("Database %s: %s", d.Name, message))
-		place.PausedAt = &now
-	case state != database.TargetPaused && paused:
-		if _, err := m.setUp(ctx, n, t, place); err != nil {
-			return false, err // Still paused, tried again in a minute
+		node.PausedAt = &now
+		if s3 != nil && s3.Sends() {
+			// The log it would send is thrown away too
+			s3.State, s3.Message, s3.PausedAt = database.TargetPaused, message, &now
+			if err := m.saveTarget(s3, nil); err != nil {
+				return err
+			}
 		}
-		resumed = true
+	case state != database.TargetPaused && paused:
+		if _, err := m.setUp(ctx, n, t, to); err != nil {
+			return err // Still paused, tried again in a minute
+		}
 		logger.Info(fmt.Sprintf("Database %s: archiving goes on", d.Name))
 	}
-	place.State, place.Message = state, message
-	if g := lastGood(list); place.PausedAt != nil && state != database.TargetPaused && g != nil && g.StartedAt.After(*place.PausedAt) {
-		place.PausedAt = nil
+	node.State, node.Message = state, message
+	if err := m.saveArchived(node, own, &view, now); err != nil || s3 == nil || state == database.TargetPaused {
+		return err
 	}
-	if place.PausedAt != nil {
-		// Up to the pause, until there is a snapshot after it
-		return resumed, m.saveTarget(place, nil)
+
+	// S3
+	if !s3.Sends() {
+		return m.resumeS3(ctx, n, t, node, s3, a)
+	}
+	s3.State, s3.Message = m.late(a, samples, t.inst.Server)
+	return m.saveArchived(s3, only(list, database.TargetS3), a, now)
+}
+
+// inTheWay says why the log can't wait for S3 any longer, if so: the disk is
+// nearly full, or storage that hangs keeps the node's own copy waiting.
+func (m *Manager) inTheWay(ctx context.Context, n *node, t target, s3 *S3, a *Archiving) (why string, err error) {
+	if a.Waiting == 0 || a.Behind < min(2*time.Minute, m.behindFor) {
+		return "", nil // The disk is full of something else
+	}
+	late := "its log waits for " + formatDuration(a.Behind) + " already"
+	if a.Error != "" {
+		late = a.Error
+	}
+	if m.lowOnRoom(a) {
+		return fmt.Sprintf("%s, and %s", late, m.pausedMessage(a, t.inst.Server)), nil
+	}
+	if a.Node.Waiting == 0 || a.Node.Behind < m.behindFor {
+		return "", nil
+	}
+	if err := m.joinS3(ctx, n, t, s3); errors.Is(err, errCancelled) || err == nil {
+		return "", nil
+	} else {
+		return fmt.Sprintf("%s, and that held up the node's own copy", err), nil
+	}
+}
+
+// pauseS3 takes S3 out of the way of the log, which goes on to the node.
+func (m *Manager) pauseS3(ctx context.Context, n *node, t target, node, s3 *database.ManagedTarget, why string, now time.Time) error {
+	m.cancelSnapshot(t.db.ID, database.TargetS3, fmt.Errorf("%w paused", errS3Gone))
+	if err := func() error {
+		unlock, err := m.whileRunning(t.db.ID)
+		if err != nil {
+			return err
+		}
+		defer unlock()
+		return m.driver.SetUpSnapshots(ctx, n, t.spec, t.in, Places{KeepDays: node.KeepDays})
+	}(); err != nil {
+		if errors.Is(err, errCancelled) {
+			return nil
+		}
+		return err
+	}
+	logger.Warn(fmt.Sprintf("Database %s: snapshots to S3 are paused: %s", t.db.Name, why))
+	s3.State, s3.Message, s3.PausedAt = database.TargetPaused, why, &now
+	return m.saveTarget(s3, nil)
+}
+
+// resumeS3 sends to S3 if it answers: the first time, or after a pause once
+// there is room for its log to wait again.
+func (m *Manager) resumeS3(ctx context.Context, n *node, t target, node, s3 *database.ManagedTarget, a *Archiving) error {
+	if s3.Unconfirmed {
+		return nil
+	}
+	if s3.State == database.TargetPaused && a.Data.Free < m.reserve(a.Data.Total)*3/2 {
+		s3.Message = m.pausedMessage(a, t.inst.Server)
+		return m.saveTarget(s3, nil)
+	}
+	keys, err := m.openS3(s3)
+	if err == nil {
+		err = m.joinS3(ctx, n, t, keys)
+	}
+	if err == nil {
+		_, err = m.setUp(ctx, n, t, Places{KeepDays: node.KeepDays, S3: keys})
+	}
+	if errors.Is(err, errCancelled) {
+		return nil
+	}
+	if err != nil {
+		if s3.Message = err.Error(); s3.State != database.TargetPaused {
+			s3.State = database.TargetFailing
+		}
+		return m.saveTarget(s3, nil)
+	}
+	logger.Info(fmt.Sprintf("Database %s: its log goes to S3", t.db.Name))
+	s3.State, s3.Message = database.TargetOK, ""
+	return m.saveTarget(s3, nil)
+}
+
+// saveArchived saves a target with up to when its log is in it. PausedAt
+// stays until there is a snapshot after the pause.
+func (m *Manager) saveArchived(p *database.ManagedTarget, own []database.ManagedSnapshot, a *Archiving, now time.Time) error {
+	if g := lastGood(own); p.PausedAt != nil && p.State != database.TargetPaused && g != nil && g.StartedAt.After(*p.PausedAt) {
+		p.PausedAt = nil
+	}
+	if p.PausedAt != nil {
+		// Up to the pause, until then
+		return m.saveTarget(p, nil)
 	}
 	to := archivedTo(a, now)
-	return false, m.saveTarget(place, &to)
+	return m.saveTarget(p, &to)
 }
 
 func (m *Manager) saveTarget(p *database.ManagedTarget, archivedTo *time.Time) error {
@@ -229,6 +353,13 @@ func (m *Manager) see(id int64, a *Archiving, now time.Time) []sample {
 	if s == nil {
 		s = &seen{}
 		m.snaps.seen[id] = s
+	}
+	// The reason is gone while it's tried again, not the problem
+	if last := s.Archiving; last != nil && a.Waiting > 0 && a.Error == "" {
+		a.Error = last.Error
+	}
+	if last := s.Archiving; last != nil && a.Node.Waiting > 0 && a.Node.Error == "" {
+		a.Node.Error = last.Node.Error
 	}
 	s.Archiving, s.at = a, now
 	if a.Waiting == 0 {
@@ -260,6 +391,11 @@ func (m *Manager) judge(a *Archiving, samples []sample, paused bool, next int64,
 	if m.lowOnRoom(a) {
 		return database.TargetPaused, m.pausedMessage(a, node)
 	}
+	return m.late(a, samples, node)
+}
+
+// late says whether the log waits for too long, and why.
+func (m *Manager) late(a *Archiving, samples []sample, node string) (state, message string) {
 	if a.Waiting == 0 {
 		return database.TargetOK, ""
 	}
@@ -276,7 +412,7 @@ func (m *Manager) judge(a *Archiving, samples []sample, paused bool, next int64,
 				formatBytes(a.WaitingBytes), node, formatDuration(left), why)
 		}
 	}
-	if a.Behind > behindFor {
+	if a.Behind > m.behindFor {
 		return database.TargetBehind, fmt.Sprintf("its log waits for %s already, %s of it%s", formatDuration(a.Behind), formatBytes(a.WaitingBytes), why)
 	}
 	return database.TargetOK, ""
@@ -333,12 +469,15 @@ func missing(all []database.ManagedSnapshot, due, created time.Time) bool {
 }
 
 func snapshotDue(all []database.ManagedSnapshot, t *database.ManagedTarget, created, now time.Time) bool {
-	// PausedAt stays until there is one after the pause
-	if t.PausedAt == nil && !missing(all, lastDue(t.DailyAt, now), created) {
+	// The first in S3 doesn't wait for the night: someone has just asked for
+	// it. PausedAt stays until there is one after the pause
+	if first := t.Kind == database.TargetS3 && lastGood(all) == nil; !first && t.PausedAt == nil && !missing(all, lastDue(t.DailyAt, now), created) {
 		return false
 	}
 	for _, s := range all {
-		if s.Status == database.SnapshotFailed && s.FinishedAt != nil && now.Sub(*s.FinishedAt) < snapshotRetry {
+		if s.Status == database.SnapshotFailed && s.FinishedAt != nil && now.Sub(*s.FinishedAt) < snapshotRetry &&
+			// The pause may be what ended it
+			(t.PausedAt == nil || s.FinishedAt.After(t.PausedAt.Add(time.Minute))) {
 			return false
 		}
 	}
@@ -385,7 +524,7 @@ func (m *Manager) snapshotAlerts(all []database.ManagedDatabase, now time.Time) 
 		if d.Primary() == nil || !usable(d) {
 			continue
 		}
-		t, err := m.db.EnsureManagedTarget(d.ID, database.TargetNode)
+		node, s3, err := m.targets(d)
 		if err != nil {
 			return err
 		}
@@ -393,15 +532,24 @@ func (m *Manager) snapshotAlerts(all []database.ManagedDatabase, now time.Time) 
 		if err != nil {
 			return err
 		}
-		if severity, message := snapshotAlert(d, t, list, now); message != "" {
+		// One alert for each kind, with both places in it if need be
+		var snapshot, archive alert
+		for _, t := range []*database.ManagedTarget{node, s3} {
+			if t == nil {
+				continue
+			}
+			snapshot.add(snapshotAlert(d, t, only(list, t.Kind), now))
+			archive.add(archiveAlert(d, t))
+		}
+		if snapshot.message != "" {
 			keepSnapshot = append(keepSnapshot, d.Name)
-			if err := m.db.OpenAlert(database.AlertDatabaseSnapshot, d.Name, severity, message); err != nil {
+			if err := m.db.OpenAlert(database.AlertDatabaseSnapshot, d.Name, snapshot.severity, snapshot.message); err != nil {
 				return err
 			}
 		}
-		if severity, message := archiveAlert(d, t); message != "" {
+		if archive.message != "" {
 			keepArchive = append(keepArchive, d.Name)
-			if err := m.db.OpenAlert(database.AlertDatabaseArchive, d.Name, severity, message); err != nil {
+			if err := m.db.OpenAlert(database.AlertDatabaseArchive, d.Name, archive.severity, archive.message); err != nil {
 				return err
 			}
 		}
@@ -410,25 +558,60 @@ func (m *Manager) snapshotAlerts(all []database.ManagedDatabase, now time.Time) 
 		m.db.ResolveAlerts(database.AlertDatabaseArchive, keepArchive))
 }
 
+type alert struct{ severity, message string }
+
+func (a *alert) add(severity, message string) {
+	if message == "" {
+		return
+	}
+	if a.message != "" {
+		message = a.message + ". " + message
+	}
+	if a.severity == database.AlertCritical {
+		severity = a.severity
+	}
+	a.severity, a.message = severity, message
+}
+
 func snapshotAlert(d *database.ManagedDatabase, t *database.ManagedTarget, all []database.ManagedSnapshot, now time.Time) (severity, message string) {
 	good := "It has no good one"
 	if g := lastGood(all); g != nil {
 		good = "The last good one is from " + g.StartedAt.UTC().Format("2006-01-02 15:04 MST")
 	}
+	of := "The snapshot of the database " + d.Name
+	if t.Kind == database.TargetS3 {
+		if !t.Sends() {
+			return "", "" // The other alert says why there is none
+		}
+		of += " in S3"
+	}
 	last := lastTry(all)
 	switch {
 	case last != nil && last.Status == database.SnapshotFailed:
-		return database.AlertWarning, fmt.Sprintf("The snapshot of the database %s failed: %s. %s", d.Name, last.Message, good)
+		return database.AlertWarning, fmt.Sprintf("%s failed: %s. %s", of, last.Message, good)
 	case last != nil && last.Message == damaged:
 		return database.AlertCritical, fmt.Sprintf("The last snapshot of the database %s says that %s. An older one may still be whole", d.Name, damaged)
 	case overdue(d, t, all, now):
-		return database.AlertWarning, fmt.Sprintf("The snapshot of the database %s is overdue since %s. %s", d.Name,
+		return database.AlertWarning, fmt.Sprintf("%s is overdue since %s. %s", of,
 			lastDue(t.DailyAt, now).Format("2006-01-02 15:04 MST"), good)
 	}
 	return "", ""
 }
 
 func archiveAlert(d *database.ManagedDatabase, t *database.ManagedTarget) (severity, message string) {
+	if t.Kind == database.TargetS3 {
+		switch t.State {
+		case database.TargetFailing:
+			return database.AlertWarning, fmt.Sprintf("Snapshots of the database %s can't be sent to S3: %s", d.Name, t.Message)
+		case database.TargetBehind:
+			return database.AlertWarning, fmt.Sprintf("The newest changes of the database %s aren't in S3, and are lost if its node is: %s", d.Name, t.Message)
+		case database.TargetFilling:
+			return database.AlertCritical, fmt.Sprintf("The database %s doesn't get its log to S3: %s. Then S3 is paused", d.Name, t.Message)
+		case database.TargetPaused:
+			return database.AlertCritical, fmt.Sprintf("Snapshots of the database %s to S3 are paused: %s. They go on by themselves, and what is written until then can't be restored from S3", d.Name, t.Message)
+		}
+		return "", ""
+	}
 	switch t.State {
 	case database.TargetFailing:
 		return database.AlertWarning, fmt.Sprintf("Snapshots of the database %s couldn't be set up: %s", d.Name, t.Message)
@@ -473,7 +656,7 @@ type SnapshotSummary struct {
 // Snapshots returns a database's snapshots, newest first, and how they are.
 // It asks nothing of the node.
 func (m *Manager) Snapshots(d *database.ManagedDatabase, now time.Time) (*SnapshotSummary, []database.ManagedSnapshot, error) {
-	place, err := m.db.EnsureManagedTarget(d.ID, database.TargetNode)
+	node, s3, err := m.targets(d)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -481,35 +664,59 @@ func (m *Manager) Snapshots(d *database.ManagedDatabase, now time.Time) (*Snapsh
 	if err != nil {
 		return nil, nil, err
 	}
-	gaps, err := m.db.ListManagedGaps(place.ID)
-	if err != nil {
-		return nil, nil, err
-	}
-	t := TargetStatus{ManagedTarget: *place, Gaps: gaps, NextAt: lastDue(place.DailyAt, now).AddDate(0, 0, 1)}
-	m.snaps.mu.Lock()
-	if s := m.snaps.seen[d.ID]; s != nil {
-		t.WaitingBytes, t.DiskFree, t.DiskTotal = s.WaitingBytes, s.Store.Free, s.Store.Total
-	}
-	m.snaps.mu.Unlock()
-	for i := range list {
-		if s := &list[i]; s.Status == database.SnapshotOK && s.FinishedAt != nil && (t.From == nil || s.FinishedAt.Before(*t.From)) {
-			t.From = s.FinishedAt
+	sum := &SnapshotSummary{Targets: []TargetStatus{}, Last: lastGood(list)}
+	for _, place := range []*database.ManagedTarget{node, s3} {
+		if place == nil {
+			continue
 		}
-	}
-	if t.From != nil {
-		t.To = place.ArchivedTo
-		if last := lastGood(list); last.FinishedAt != nil && (t.To == nil || t.To.Before(*last.FinishedAt)) {
-			t.To = last.FinishedAt
+		own := only(list, place.Kind)
+		t, err := m.targetStatus(d, place, own, now)
+		if err != nil {
+			return nil, nil, err
 		}
+		sum.Targets = append(sum.Targets, *t)
+		if place.Kind == database.TargetS3 && !place.Sends() {
+			continue // Its state says it
+		}
+		if last := lastTry(own); last != nil && last.Status == database.SnapshotFailed && sum.Failed == nil {
+			sum.Failed = last
+		}
+		sum.Overdue = sum.Overdue || overdue(d, place, own, now)
 	}
-	sum := &SnapshotSummary{Targets: []TargetStatus{t}, Last: lastGood(list), Overdue: overdue(d, place, list, now)}
-	if last := lastTry(list); last != nil && last.Status == database.SnapshotFailed {
-		sum.Failed = last
-	}
+	// The oldest first: that's the one being taken
 	for i := range list {
 		if list[i].Status == database.SnapshotRunning {
 			sum.Running = &list[i]
 		}
 	}
 	return sum, list, nil
+}
+
+func (m *Manager) targetStatus(d *database.ManagedDatabase, place *database.ManagedTarget, own []database.ManagedSnapshot, now time.Time) (*TargetStatus, error) {
+	gaps, err := m.db.ListManagedGaps(place.ID)
+	if err != nil {
+		return nil, err
+	}
+	t := &TargetStatus{ManagedTarget: *place, Gaps: gaps, NextAt: lastDue(place.DailyAt, now).AddDate(0, 0, 1)}
+	m.snaps.mu.Lock()
+	if s := m.snaps.seen[d.ID]; s != nil {
+		if place.Kind == database.TargetNode {
+			t.WaitingBytes, t.DiskFree, t.DiskTotal = s.Node.WaitingBytes, s.Store.Free, s.Store.Total
+		} else if place.Sends() {
+			t.WaitingBytes = s.WaitingBytes
+		}
+	}
+	m.snaps.mu.Unlock()
+	for i := range own {
+		if s := &own[i]; s.Status == database.SnapshotOK && s.FinishedAt != nil && (t.From == nil || s.FinishedAt.Before(*t.From)) {
+			t.From = s.FinishedAt
+		}
+	}
+	if t.From != nil {
+		t.To = place.ArchivedTo
+		if last := lastGood(own); last.FinishedAt != nil && (t.To == nil || t.To.Before(*last.FinishedAt)) {
+			t.To = last.FinishedAt
+		}
+	}
+	return t, nil
 }

@@ -418,6 +418,11 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	databases.Get("/:name/snapshots", onDatabase(access.DatabasesView), handler.ListDatabaseSnapshots)
 	databases.Post("/:name/snapshots", act("database.snapshot", "database"), onDatabase(access.DatabasesManage), handler.TakeDatabaseSnapshot)
 	databases.Put("/:name/snapshots", act("database.snapshot_settings", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseSnapshots)
+	// These test the storage from the node, and the first answers with a key
+	databases.Put("/:name/snapshots/s3", act("database.s3_set", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseS3)
+	databases.Post("/:name/snapshots/s3/confirm", act("database.s3_confirm", "database"), onDatabase(access.DatabasesManage), handler.ConfirmDatabaseS3)
+	databases.Post("/:name/snapshots/s3/test", act("database.s3_test", "database"), onDatabase(access.DatabasesManage), handler.TestDatabaseS3)
+	databases.Delete("/:name/snapshots/s3", act("database.s3_remove", "database"), onDatabase(access.DatabasesManage), handler.RemoveDatabaseS3)
 	databases.Get("/:name/console", act("database.console_open", "database"), onDatabase(access.DatabasesConsole), handler.DatabaseConsoleUpgrade, handler.DatabaseConsole())
 	// Those that touch an app's secret or deploy it check that in the
 	// handler. Deleting the data takes databases.destroy, and asks

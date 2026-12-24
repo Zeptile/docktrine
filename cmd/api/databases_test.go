@@ -2,6 +2,7 @@ package main
 
 import (
 	"encoding/json"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -392,5 +393,57 @@ func TestDatabaseSnapshots(t *testing.T) {
 	}
 	if code, text := s.do("admin", "POST", path, ""); code != 409 || !strings.Contains(text, "paused") {
 		t.Errorf("while paused: %d %s", code, text)
+	}
+}
+
+func TestDatabaseS3(t *testing.T) {
+	s := newServer(t)
+	const path = "/api/databases/shop-db/snapshots/s3"
+	secret := strings.Repeat("5", 40)
+	for _, c := range []struct {
+		method, path, body string
+		code               int
+		says               string
+	}{
+		{"POST", path + "/test", "", 404, "has no S3"},
+		{"POST", path + "/confirm", `{"key": "x"}`, 404, "has no S3"},
+		{"DELETE", path, "", 404, "has no S3"},
+		{"PUT", "/api/databases/shop-db/snapshots", `{"target": "s3", "keep_days": 14}`, 409, ""},
+		{"PUT", path, `{"endpoint": "http://s3.example.com", "bucket": "backups", "access_key": "a", "secret_key": "` + secret + `"}`, 400, "has to be HTTPS"},
+		{"PUT", path, `{"endpoint": "https://s3.example.com", "access_key": "a", "secret_key": "` + secret + `"}`, 400, "bucket"},
+		// It's tested from the node before it's saved, and this one has none
+		{"PUT", path, `{"endpoint": "https://s3.example.com", "bucket": "backups", "access_key": "a", "secret_key": "` + secret + `"}`, 409, ""},
+	} {
+		if code, text := s.do("admin", c.method, c.path, c.body); code != c.code || !strings.Contains(text, c.says) || strings.Contains(text, secret) {
+			t.Errorf("%s %s %s: %d %s, want %d with %q", c.method, c.path, c.body, code, text, c.code, c.says)
+		}
+	}
+
+	// Saved, its keys are in no answer
+	d, err := s.db.GetManagedDatabase("shop-db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := s.db.SaveManagedS3(&database.ManagedTarget{DatabaseID: d.ID, KeepDays: 30, DailyAt: "03:00", Unconfirmed: true,
+		S3: &database.S3Settings{Endpoint: "https://s3.example.com", Bucket: "backups"}, Credentials: []byte(secret)}); err != nil {
+		t.Fatal(err)
+	}
+	code, text := s.do("admin", "GET", "/api/databases/shop-db/snapshots", "")
+	if code != 200 || !strings.Contains(text, `"unconfirmed":true`) || !strings.Contains(text, `"bucket":"backups"`) || strings.Contains(strings.ToLower(text), "credentials") {
+		t.Errorf("%d %s", code, text)
+	}
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range events {
+		found = found || e.Action == "database.s3_set" && e.Target == "database:shop-db" && e.Detail["bucket"] == "backups"
+		if strings.Contains(fmt.Sprint(e), secret) {
+			t.Errorf("a key in the audit log: %+v", e)
+		}
+	}
+	if !found {
+		t.Errorf("not in the audit log: %+v", events)
 	}
 }

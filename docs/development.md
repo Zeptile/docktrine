@@ -51,11 +51,14 @@ go test ./...
 `go test ./internal/managed` leaves Docker alone. With
 `DOCKTRINE_DATABASE_TEST=1` it also runs real PostgreSQL on the local Docker:
 every version, snapshots under constant writes that are restored and
-compared, a snapshot that is killed or has no room, a create that fails or is killed at each phase, a destroy
-that is killed, and linking, rotating and unlinking apps, also killed at each
+compared, a snapshot that is killed or has no room, S3 that refuses, stops,
+hangs and comes back, a restore from S3 alone, a create that fails or is
+killed at each phase, a destroy that is killed, and linking, rotating and unlinking apps, also killed at each
 phase. Snapshots need the tools: build them with `docker build -t
 docktrine-dbtools:dev dbtools` and set
-`DOCKTRINE_DBTOOLS_IMAGE=docktrine-dbtools:dev`. It removes what it makes. The names are fixed, so don't run
+`DOCKTRINE_DBTOOLS_IMAGE=docktrine-dbtools:dev`. The S3 is a
+local [Versity Gateway](https://github.com/versity/versitygw) that the tests
+start; never use a real bucket. `S3 down` takes about 7 minutes. It removes what it makes. The names are fixed, so don't run
 it twice at once, unless each run has other tests (`-run
 'TestDocker/^create_killed'`), which is also how to make it faster.
 

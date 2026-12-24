@@ -185,6 +185,7 @@ on a database destroyed before.`,
 	db.AddCommand(databaseLinkCommands()...)
 	db.AddCommand(databaseContentsCommands()...)
 	db.AddCommand(databaseSnapshotCommands()...)
+	db.AddCommand(databaseS3Command())
 	return db
 }
 
@@ -290,14 +291,22 @@ func printDestroyPlan(w io.Writer, name string, p *managed.DestroyPlan) {
 		fmt.Fprintf(w, "Nothing of %s is on %s: only its entry in the list goes.\n", name, p.Node)
 		return
 	}
+	var onNode, elsewhere []string
+	for _, x := range p.Keeps {
+		if strings.HasPrefix(x, "snapshots in S3 ") {
+			elsewhere = append(elsewhere, x)
+		} else {
+			onNode = append(onNode, x)
+		}
+	}
 	for _, part := range []struct {
 		title string
 		list  []string
-	}{{"Removes from", p.Removes}, {"Keeps on", p.Keeps}} {
+	}{{"Removes from " + p.Node, p.Removes}, {"Keeps on " + p.Node, onNode}, {"Keeps", elsewhere}} {
 		if len(part.list) == 0 {
 			continue
 		}
-		fmt.Fprintf(w, "%s %s:\n", part.title, p.Node)
+		fmt.Fprintf(w, "%s:\n", part.title)
 		for _, x := range part.list {
 			fmt.Fprintf(w, "  %s\n", x)
 		}

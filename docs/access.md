@@ -17,9 +17,9 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `secrets.write` | Set and delete secrets. Nobody can read a value back |
 | `backups.manage` | Take, restore and delete backups |
 | `databases.view` | See managed databases, how they are and what was done to them |
-| `databases.manage` | Create, start and stop managed databases, change their settings, users and extensions, take their snapshots, and link apps to them. Linking also needs `apps.deploy` and `secrets.write` on the app, unless its deploy asked for the link |
+| `databases.manage` | Create, start and stop managed databases, change their settings, users and extensions, take their snapshots, keep them in S3, and link apps to them. Linking also needs `apps.deploy` and `secrets.write` on the app, unless its deploy asked for the link |
 | `databases.connect` | From one's own [devices](network.md#your-devices) or [`docktrine connect`](network.md#docktrine-connect), reach managed databases. Signing in takes a [user](manifest.md#users-and-settings) too |
-| `databases.console` | Open `psql` in a managed database as its superuser, with every app's data (its Console tab, or `docktrine db console`). With `containers.shell`, a shell in its container too |
+| `databases.console` | Open `psql` in a managed database as its superuser, with every app's data and the keys of its S3 storage (its Console tab, or `docktrine db console`). With `containers.shell`, a shell in its container too |
 | `databases.destroy` | Destroy managed databases, delete their data and snapshots, and drop one of the databases in them |
 | `containers.view` | See containers |
 | `containers.control` | Start, stop and restart containers, except managed databases', which are started and stopped as databases |

@@ -49,7 +49,8 @@ func (o *outside) deploy(spec *manifest.Spec, by string) (*database.Deployment, 
 }
 
 func (o *outside) connect(m *Manager) {
-	m.Connect(Outside{Firewall: o, LoadBalancer: o, Deploy: o.deploy, Encrypt: func(s string) ([]byte, error) { return []byte(s), nil }})
+	m.Connect(Outside{Firewall: o, LoadBalancer: o, Deploy: o.deploy, Encrypt: func(s string) ([]byte, error) { return []byte(s), nil },
+		Decrypt: func(b []byte) (string, error) { return string(b), nil }})
 }
 
 // runs records an environment as deployed.

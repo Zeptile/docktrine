@@ -77,6 +77,12 @@ func RunDockerTests(t *testing.T, driver Driver) {
 	t.Run("snapshot cut short", func(t *testing.T) { open(t, "test-snap-cut").snapshotCutShort() })
 	t.Run("snapshots without a place", func(t *testing.T) { open(t, "test-snap-place").snapshotNoPlace() })
 	t.Run("snapshots without room", func(t *testing.T) { open(t, "test-snap-room").snapshotNoRoom() })
+	for _, v := range driver.Versions() {
+		t.Run("S3 restored elsewhere "+v.Major, func(t *testing.T) { open(t, "test-s3-"+v.Major).s3Restore(v.Major) })
+	}
+	t.Run("S3 refused", func(t *testing.T) { open(t, "test-s3-refused").s3Refused() })
+	t.Run("S3 down", func(t *testing.T) { open(t, "test-s3-down").s3Down() })
+	t.Run("S3 hangs", func(t *testing.T) { open(t, "test-s3-hangs").s3Hangs() })
 	t.Run("destroy killed", func(t *testing.T) { open(t, "test-destroy").destroyKilled() })
 }
 

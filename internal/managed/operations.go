@@ -474,7 +474,7 @@ func (j *job) crashed(c *container.InspectResponse) error {
 
 func (j *job) stop(ctx context.Context) error {
 	// A snapshot has its volumes, and can't go on without it
-	j.m.cancelSnapshot(j.db.ID, errCancelled)
+	j.m.cancelSnapshot(j.db.ID, "", errCancelled)
 	defer j.m.snaps.lockSetup(j.db.ID)()
 	if err := j.n.removeSnapshotHelpers(ctx, j.db.Stanza); err != nil {
 		return err

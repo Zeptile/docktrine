@@ -58,28 +58,37 @@ func TestPlain(t *testing.T) {
 }
 
 func TestParseArchiving(t *testing.T) {
-	const conf = "a config\n"
-	out := conf + separator + "\ntools\ndocker-init\n" + separator + "\n  100 1000\n  50 500\n" + separator + "\n103\nunable to write\nmore\n\n" + separator + "\n" +
+	const conf = "abc"
+	out := conf + "  -\n" + separator + "\ntools\ndocker-init\n" + separator + "\n  100 1000\n  50 500\n" + separator + "\n103\nunable to write\nmore\n\n" + separator + "\n1 40\n" + separator + "\n" +
 		`{"command" : "` + archiveCommand + `", "waiting" : 3, "behind" : 90.5}`
-	a, err := parseArchiving(out, conf)
+	a, err := parseArchiving(out, conf, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
-	want := managed.Archiving{On: true, Waiting: 3, WaitingBytes: 3 * segmentBytes, Behind: 90500 * time.Millisecond, Error: "unable to write",
+	behind := managed.Backlog{Waiting: 3, WaitingBytes: 3 * segmentBytes, Behind: 90500 * time.Millisecond, Error: "unable to write"}
+	want := managed.Archiving{On: true, Backlog: behind, Node: behind,
 		Data: managed.Disk{Free: 100, Total: 1000}, Store: managed.Disk{Free: 50, Total: 500}}
 	if *a != want {
 		t.Errorf("%+v", *a)
 	}
-	if a, err := parseArchiving(out, "another\n"); err != nil || a.On {
+	if a, err := parseArchiving(out, "another", nil); err != nil || a.On {
 		t.Errorf("with another config: %+v %v", a, err)
 	}
 	// PostgreSQL as the first process, and a command from before
 	for old, instead := range map[string]string{"docker-init": "postgres", archiveCommand: "true"} {
-		if a, err := parseArchiving(strings.Replace(out, old, instead, 1), conf); err != nil || a.On || !a.Outdated {
+		if a, err := parseArchiving(strings.Replace(out, old, instead, 1), conf, nil); err != nil || a.On || !a.Outdated {
 			t.Errorf("with %s: %+v %v", instead, a, err)
 		}
 	}
-	if _, err := parseArchiving("nonsense", conf); err == nil {
+	// With S3, the node has some of what waits already, or all of it
+	some := managed.Backlog{Waiting: 2, WaitingBytes: 2 * segmentBytes, Behind: 40 * time.Second, Error: "unable to write"}
+	if a, err := parseArchiving(out, conf, &managed.S3{}); err != nil || a.Backlog != behind || a.Node != some {
+		t.Errorf("with S3: %+v %v", a, err)
+	}
+	if a, err := parseArchiving(strings.Replace(out, "1 40", "3 -1", 1), conf, &managed.S3{}); err != nil || a.Waiting != 3 || a.Node != (managed.Backlog{}) {
+		t.Errorf("all on the node: %+v %v", a, err)
+	}
+	if _, err := parseArchiving("nonsense", conf, nil); err == nil {
 		t.Error("nonsense is read")
 	}
 }
