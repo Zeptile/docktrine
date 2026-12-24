@@ -106,7 +106,7 @@ func (m *Manager) watchDatabase(ctx context.Context, d *database.ManagedDatabase
 	if ops, err := m.db.ListManagedOperations(d.ID, 1); err != nil {
 		return err
 	} else if len(ops) > 0 && ops[0].FinishedAt == nil {
-		if ops[0].Kind == database.OperationRestore && besideStill(ops[0].Phase) {
+		if ops[0].Kind == database.OperationRestore && besideStill(ops[0].Phase) || ops[0].Kind == database.OperationUpgrade && !upgradeBegan(ops[0].Phase) {
 			// That can take hours, in which nothing happens to it
 			return m.watchLog(ctx, d, now)
 		}

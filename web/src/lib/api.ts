@@ -1462,6 +1462,26 @@ export interface ManagedDatabase {
   // Beside the primary: one that is being restored, or, until that is
   // confirmed, the one it replaced (retired)
   instances: { number: number; server: string; role: string; volume: string; restored_to?: string; retired_at?: string }[];
+  // The newest minor version, when that isn't what it has
+  upgrade?: DatabaseUpgrade;
+}
+
+export interface DatabaseUpgrade {
+  version: string;
+  // An address: what changed in it
+  notes: string;
+  // Why it can't be taken
+  problem?: string;
+}
+
+export interface UpgradePlan {
+  checks: Check[];
+  from: string;
+  // Empty when it has the newest already
+  to: string;
+  notes?: string;
+  node: string;
+  apps: string[];
 }
 
 export interface DatabaseStatus {
@@ -1485,7 +1505,7 @@ export interface DatabaseStatus {
 
 export interface DatabaseOperation {
   id: number;
-  kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate" | "restore" | "restore-confirm" | "restore-undo";
+  kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate" | "restore" | "restore-confirm" | "restore-undo" | "upgrade";
   phase: string;
   // While it runs
   phases?: string[];
@@ -1500,6 +1520,7 @@ export interface DatabaseOperation {
     config?: { memory_mb: number; cpus: number };
     // Of restore, and of a create that begins with restored data
     restore?: { database: string; target: "node" | "s3"; moment: string; snapshot: string };
+    upgrade?: { from: string; to: string };
   };
   status: "running" | "undoing" | "succeeded" | "failed";
   message?: string;
@@ -1534,6 +1555,8 @@ export interface DatabaseDetails extends ManagedDatabase {
   address?: string;
   links: DatabaseLink[];
   snapshots: SnapshotSummary;
+  // When it was last looked up which versions are out
+  releases_at?: string;
 }
 
 // One snapshot, or a try at one
@@ -1543,7 +1566,7 @@ export interface DatabaseSnapshot {
   target: string;
   label?: string;
   type?: "full" | "incremental";
-  reason: "scheduled" | "manual" | "restore" | "restore-undo";
+  reason: "scheduled" | "manual" | "restore" | "restore-undo" | "upgrade";
   note?: string;
   created_by: string;
   // Cancelled when the database was stopped meanwhile
@@ -2929,6 +2952,9 @@ export const api = {
     preflightSettings: (name: string, body: DatabaseSettingsRequest, signal?: AbortSignal): Promise<{ checks: Check[]; changed: string[]; restart: boolean }> =>
       request(`/databases/${enc(name)}/settings/preflight`, { ...json("POST", body), signal }),
     setSettings: (name: string, body: DatabaseSettingsRequest): Promise<DatabaseChange> => request(`/databases/${enc(name)}/settings`, json("PATCH", body)),
+    preflightUpgrade: (name: string, version: string, signal?: AbortSignal): Promise<UpgradePlan> =>
+      request(`/databases/${enc(name)}/upgrade/preflight`, { ...json("POST", { version }), signal }),
+    upgrade: (name: string, version: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/upgrade`, json("POST", { version })),
     destroy: (name: string, deleteData: boolean): Promise<DatabaseChange> =>
       request(`/databases/${enc(name)}?delete_data=${deleteData}`, json("DELETE")),
     planDestroy: (name: string, deleteData: boolean): Promise<{ node: string; removes: string[]; keeps: string[]; apps: string[] }> =>

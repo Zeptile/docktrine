@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -171,8 +172,7 @@ func (n *node) Helper(ctx context.Context, h Helper) (string, error) {
 
 // failure is a command's error: the end of what it printed.
 func failure(output string, code int) error {
-	lines := strings.Split(strings.TrimSpace(output), "\n")
-	text := strings.TrimSpace(strings.Join(lines[max(0, len(lines)-5):], "; "))
+	text := excerpt(output)
 	if text == "" {
 		text = fmt.Sprintf("exited with %d", code)
 		if code == 137 {
@@ -180,6 +180,18 @@ func failure(output string, code int) error {
 		}
 	}
 	return errors.New(text)
+}
+
+// excerpt is the last few lines of an output as one, without empty ones, and
+// with a line that comes again only where it came last.
+func excerpt(output string) string {
+	var lines []string
+	for line := range strings.SplitSeq(output, "\n") {
+		if line = strings.TrimSpace(line); line != "" {
+			lines = append(slices.DeleteFunc(lines, func(l string) bool { return l == line }), line)
+		}
+	}
+	return strings.Join(lines[max(0, len(lines)-5):], "; ")
 }
 
 func (n *node) logs(ctx context.Context, id, tail string) (string, error) {
@@ -433,4 +445,12 @@ func (n *node) removeVolumes(ctx context.Context, t target) error {
 		}
 	}
 	return nil
+}
+
+func (n *node) hasImage(ctx context.Context, image string) (bool, error) {
+	_, _, err := n.cli.ImageInspectWithRaw(ctx, image)
+	if errdefs.IsNotFound(err) {
+		return false, nil
+	}
+	return err == nil, err
 }

@@ -52,6 +52,8 @@ type Manager struct {
 	// What opens the way to databases, and starts apps with a new password
 	// (Connect); without it no app can be linked
 	net Outside
+	// Which versions are out
+	releases releases
 
 	mu sync.Mutex
 	// Operations this process works on
@@ -84,6 +86,7 @@ func New(db *database.DB, driver Driver) *Manager {
 // couldn't clean up, until ctx is done.
 func (m *Manager) Run(ctx context.Context) {
 	go m.runSnapshots(ctx)
+	go m.runReleases(ctx)
 	t := time.NewTicker(resumeEvery)
 	defer t.Stop()
 	for {
@@ -215,20 +218,24 @@ func (m *Manager) Create(ctx context.Context, req CreateRequest, by string) (*da
 	if err != nil {
 		return nil, nil, err
 	}
-	return m.create(checks, req, nil, database.OperationParams{}, by)
+	return m.create(checks, req, "", nil, database.OperationParams{}, by)
 }
 
-// create begins with a database whose checks were made.
-func (m *Manager) create(checks []deploy.Check, req CreateRequest, settings map[string]string, params database.OperationParams, by string) (*database.ManagedDatabase, *database.ManagedOperation, error) {
+// create begins with a database whose checks were made. Its image is the one
+// for its version if it's empty.
+func (m *Manager) create(checks []deploy.Check, req CreateRequest, image string, settings map[string]string, params database.OperationParams, by string) (*database.ManagedDatabase, *database.ManagedOperation, error) {
 	if failed(checks) {
 		return nil, nil, &PreflightError{checks}
+	}
+	if image == "" {
+		image = m.version(req.Version).Image
 	}
 	id := make([]byte, 8)
 	if _, err := rand.Read(id); err != nil {
 		return nil, nil, err
 	}
 	op, err := m.db.CreateManagedDatabase(&database.ManagedDatabase{
-		Name: req.Name, Engine: PostgreSQL, Version: req.Version, Image: m.version(req.Version).Image,
+		Name: req.Name, Engine: PostgreSQL, Version: req.Version, Image: image,
 		MemoryMB: req.MemoryMB, CPUs: req.CPUs, Settings: settings, Stanza: hex.EncodeToString(id),
 	}, req.Node, containerName(req.Name, 1), params, by)
 	if err != nil {

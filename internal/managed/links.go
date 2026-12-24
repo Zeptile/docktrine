@@ -51,6 +51,13 @@ type Outside struct {
 	// The secrets' box
 	Encrypt func(string) ([]byte, error)
 	Decrypt func([]byte) (string, error)
+	// The registry the engine's images are in: a repository's tags, and the
+	// digest of an image. Without them only the versions that Docktrine
+	// comes with are known
+	Tags   func(ctx context.Context, repository string) ([]string, error)
+	Digest func(ctx context.Context, image string) (string, error)
+	// How often it's asked by itself; 0 for only when someone does
+	ReleasesEvery time.Duration
 }
 
 // Connect gives the manager what linking apps takes.

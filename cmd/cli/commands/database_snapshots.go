@@ -212,6 +212,8 @@ func snapshotWhy(s *database.ManagedSnapshot) string {
 		return "before a restore"
 	case s.Reason == database.SnapshotRestoreUndo:
 		return "before going back"
+	case s.Reason == database.SnapshotUpgrade:
+		return "before an upgrade"
 	}
 	return strings.TrimSpace("by " + s.CreatedBy)
 }

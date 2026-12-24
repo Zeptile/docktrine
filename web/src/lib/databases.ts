@@ -100,6 +100,7 @@ export function what(op: DatabaseOperation): string {
   const app = op.params.app ? consumer({ app: op.params.app, environment: op.params.environment ?? "" }) : "";
   const kept = op.params.delete_data ? " with its data" : ", data kept";
   const from = op.params.restore;
+  const up = op.params.upgrade;
   const [done, doing] = {
     create: from ? [`Restored from ${from.database} as of ${moment(from.moment)}`, `Restoring it from ${from.database}`] : ["Created", "Creating it"],
     start: ["Started", "Starting it"],
@@ -115,6 +116,7 @@ export function what(op: DatabaseOperation): string {
     restore: [`Restored to ${from ? moment(from.moment) : ""}`, `Restoring it to ${from ? moment(from.moment) : ""}`],
     "restore-confirm": ["Deleted the data that a restore replaced", "Deleting the data that a restore replaced"],
     "restore-undo": ["Went back to before the restore", "Putting it back to before the restore"],
+    upgrade: [`Upgraded from ${up?.from} to ${up?.to}`, `Upgrading it to ${up?.to}`],
   }[op.kind];
   return op.status === "succeeded" ? done : doing;
 }
@@ -122,7 +124,7 @@ export function what(op: DatabaseOperation): string {
 export function opState(op: DatabaseOperation): { level: Level; text: string } {
   return {
     running: { level: "busy" as const, text: "running" },
-    undoing: { level: "busy" as const, text: op.kind === "configure" ? "going back" : "cleaning up" },
+    undoing: { level: "busy" as const, text: ["configure", "upgrade"].includes(op.kind) ? "going back" : "cleaning up" },
     succeeded: { level: "ok" as const, text: "done" },
     failed: { level: "bad" as const, text: "failed" },
   }[op.status];
@@ -154,6 +156,10 @@ const steps: Partial<Record<DatabaseOperation["kind"], Record<string, string>>> 
     snapshot: "Take a snapshot of now", start: "Start the one from before", users: "Start the one from before",
     switch: place, publish: place, container: place, ready: place, tidy: place,
   },
+  upgrade: {
+    image: "Get the new version", try: "Try it on an empty server", snapshot: "Take a snapshot",
+    switch: "Start it: apps can't connect for a few seconds", ready: "Start it: apps can't connect for a few seconds", check: "Check it",
+  },
   rotate: { password: "Set a new password", deploy: "Deploy the app", retire: "End the old password" },
 };
 
@@ -164,6 +170,10 @@ export function progress(name: string, op: DatabaseOperation): Running & { id: n
   const title = what(op).replace(/\bit\b/, name);
   if (op.status === "undoing" && op.kind === "configure") {
     return { id: op.id, title: `Putting back the settings that ${name} had`, phases: ["Go back to the old settings"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
+  }
+  if (op.status === "undoing" && op.kind === "upgrade") {
+    const { from, to } = op.params.upgrade!;
+    return { id: op.id, title: `Going back to ${from}, as ${to} doesn't work`, phases: [`Start ${from} on the same data`], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
   }
   if (op.status === "undoing") {
     const failed = op.kind === "restore-undo" ? "going back" : op.kind === "restore" || op.params.restore ? `restoring ${name}` : `creating ${name}`;
@@ -195,7 +205,7 @@ export function utcTime(local: string, now = new Date()): string {
 }
 
 export function snapshotWhy(s: DatabaseSnapshot): string {
-  const own = { scheduled: "daily", manual: `by ${s.created_by || "someone"}`, restore: "before a restore", "restore-undo": "before going back" };
+  const own = { scheduled: "daily", manual: `by ${s.created_by || "someone"}`, restore: "before a restore", "restore-undo": "before going back", upgrade: "before an upgrade" };
   return s.note || own[s.reason];
 }
 

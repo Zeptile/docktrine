@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
@@ -102,6 +101,16 @@ func phasesOf(op *database.ManagedOperation) []phase {
 		}
 	case database.OperationRestoreConfirm:
 		return []phase{{"data", (*job).removeRetired}}
+	case database.OperationUpgrade:
+		// Nothing happens to it before the switch
+		return []phase{
+			{"image", (*job).upgradeImage},
+			{"try", (*job).tryUpgrade},
+			{"snapshot", (*job).snapshotUpgrade},
+			{"switch", (*job).switchImage},
+			{"ready", (*job).ready},
+			{"check", (*job).checkUpgrade},
+		}
 	case database.OperationStop:
 		return []phase{{"stop", (*job).stop}}
 	case database.OperationDestroy:
@@ -152,7 +161,7 @@ func (m *Manager) work(op *database.ManagedOperation) error {
 		return j.undo()
 	}
 	timeout := operationTimeout
-	if op.Params.Restore != nil || op.Kind == database.OperationRestoreUndo {
+	if op.Params.Restore != nil || op.Kind == database.OperationRestoreUndo || op.Kind == database.OperationUpgrade {
 		timeout = restoreTimeout
 	}
 	if op.Params.Instance != 0 {
@@ -167,6 +176,9 @@ func (m *Manager) work(op *database.ManagedOperation) error {
 	defer cancel()
 	if op.Kind == database.OperationConfigure {
 		j.use(op.Params.Config)
+	}
+	if op.Kind == database.OperationUpgrade {
+		j.spec.Image, j.patience = op.Params.Upgrade.Image, upgradePatience
 	}
 	err = j.phases(ctx)
 	if errors.Is(err, errKilled) {
@@ -270,7 +282,7 @@ func (j *job) finish(failed error) error {
 			return nil
 		case database.OperationRestoreConfirm:
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", j.op.Params.Before)
-		case database.OperationLink, database.OperationUnlink, database.OperationRotate, database.OperationConfigure:
+		case database.OperationLink, database.OperationUnlink, database.OperationRotate, database.OperationConfigure, database.OperationUpgrade:
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
 		}
 		if j.op.Params.DeleteData {
@@ -290,11 +302,14 @@ func (j *job) finish(failed error) error {
 	if j.op.Kind == database.OperationRestoreConfirm {
 		return db.FinishManagedOperation(j.op, database.OperationFailed, failed.Error(), j.op.Params.Before)
 	}
+	if j.op.Kind == database.OperationUpgrade && !upgradeBegan(j.op.Phase) {
+		return db.FinishManagedOperation(j.op, database.OperationFailed, failed.Error()+". Nothing was changed in "+j.db.Name, j.found())
+	}
 	switched, err := j.switched()
 	if err != nil {
 		return err
 	}
-	if j.op.Kind == database.OperationCreate || j.op.Kind == database.OperationConfigure && j.op.Phase != "" && j.op.Phase != "try" ||
+	if j.op.Kind == database.OperationCreate || j.op.Kind == database.OperationUpgrade || j.op.Kind == database.OperationConfigure && j.op.Phase != "" && j.op.Phase != "try" ||
 		(j.op.Kind == database.OperationRestore || j.op.Kind == database.OperationRestoreUndo) && !switched {
 		j.op.Message = failed.Error()
 		if err := db.UndoManagedOperation(j.op.ID, j.op.Message); err != nil {
@@ -315,8 +330,12 @@ func (j *job) finish(failed error) error {
 // (they carry its ID) and nobody was told that the database is ready, so
 // there is no data to lose.
 func (j *job) undo() error {
-	if j.op.Kind == database.OperationConfigure {
-		return j.undoConfigure()
+	switch j.op.Kind {
+	case database.OperationConfigure:
+		return j.undoInPlace("the old settings", "are back", configurePatience, j.putBack)
+	case database.OperationUpgrade:
+		// With as long as after a crash: it may not have been stopped cleanly
+		return j.undoInPlace("PostgreSQL "+j.op.Params.Upgrade.From, "is back", readyTimeout, j.oldImage)
 	}
 	if j.op.Params.Instance != 0 {
 		return j.undoSwitch()
@@ -529,8 +548,8 @@ func (j *job) crashed(c *container.InspectResponse) error {
 	if c.State.OOMKilled {
 		why += ", for lack of memory"
 	}
-	if out, err := j.n.logs(ctx, c.ID, "5"); err == nil && out != "" {
-		why += ": " + strings.Join(strings.Split(out, "\n"), "; ")
+	if out, err := j.n.logs(ctx, c.ID, "10"); err == nil && excerpt(out) != "" {
+		why += ": " + excerpt(out)
 	}
 	if err := j.n.cli.ContainerStop(ctx, c.ID, container.StopOptions{}); err != nil {
 		why += fmt.Sprintf(" (and stopping it failed: %v)", err)
