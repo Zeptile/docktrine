@@ -153,6 +153,8 @@ type DatabaseLink struct {
 	Name string `yaml:"name" json:"name"`
 	// The secret its connection string goes in; DATABASE_URL when empty
 	Secret string `yaml:"secret,omitempty" json:"secret,omitempty"`
+	// One more secret, only to read, that leads to its replicas
+	ReplicasSecret string `yaml:"replicas_secret,omitempty" json:"replicas_secret,omitempty"`
 	// The database in the server; the app's name when empty
 	Database string `yaml:"database,omitempty" json:"database,omitempty"`
 }
@@ -192,6 +194,19 @@ func validateDatabases(links []DatabaseLink, env map[string]string, preview bool
 			return fmt.Errorf("%s.database isn't available for previews: each has a database of its own", field)
 		}
 		names[l.Name], secrets[secret] = true, true
+		if secret = l.ReplicasSecret; secret == "" {
+			continue
+		}
+		_, inEnv = env[secret]
+		switch {
+		case !variablePattern.MatchString(secret):
+			return fmt.Errorf("%s.replicas_secret: %q can't be the name of a secret", field, secret)
+		case secrets[secret]:
+			return fmt.Errorf("%s.replicas_secret: %s is a secret of a database already: give each its own", field, secret)
+		case inEnv:
+			return fmt.Errorf("%s.replicas_secret: env sets %s too: remove it there, or choose another name", field, secret)
+		}
+		secrets[secret] = true
 	}
 	return nil
 }

@@ -46,11 +46,14 @@ const (
 	// A managed database's log isn't archived: it waits, or was paused as
 	// the disk is nearly full. The subject is the database's name
 	AlertDatabaseArchive = "database-archive"
+	// A managed database's replica stopped, is behind, or can't go on. The
+	// subject is the database's name
+	AlertDatabaseReplica = "database-replica"
 )
 
 // SourceAlertKinds are the kinds above.
 var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain,
-	AlertDatabaseSnapshot, AlertDatabaseArchive}
+	AlertDatabaseSnapshot, AlertDatabaseArchive, AlertDatabaseReplica}
 
 // gain is access that a change gives: to whom, and in a sentence.
 type gain struct{ subject, message string }

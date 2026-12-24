@@ -205,7 +205,7 @@ func (m *Manager) devicesAccess() (*deviceAccess, error) {
 		return nil, err
 	}
 	for _, a := range databases {
-		d.names[a.Address] = a.Database + ".internal"
+		d.names[a.Address] = a.Hostname
 	}
 	server := map[int64]string{}
 	byID := map[int64]database.Environment{}

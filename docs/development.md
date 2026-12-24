@@ -65,7 +65,12 @@ that is killed, no room and a source that wants to be superuser. Snapshots need 
 docktrine-dbtools:dev dbtools` and set
 `DOCKTRINE_DBTOOLS_IMAGE=docktrine-dbtools:dev`. The S3 is a
 local [Versity Gateway](https://github.com/versity/versitygw) that the tests
-start; never use a real bucket. `S3 down` takes about 7 minutes. It removes what it makes. The names are fixed, so don't run
+start; never use a real bucket. `S3 down` takes about 7 minutes. It removes what it makes.
+Replicas (`TestDocker/^replicas$`) need a second node: a privileged
+`docker:dind` container that the tests start, freeze and kill. Name a volume
+in `DOCKTRINE_TEST_NODE_VOLUME` and it keeps its images between runs. For the
+real private network, `lb/bench/failover.sh up` has a gateway and three
+nodes. The names are fixed, so don't run
 it twice at once, unless each run has other tests (`-run
 'TestDocker/^create_killed'`), which is also how to make it faster.
 

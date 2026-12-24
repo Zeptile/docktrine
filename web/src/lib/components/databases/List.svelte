@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, ApiError, type DatabaseDetails, type ManagedDatabase } from "$lib/api";
-  import { byUrgency, consumer, linked, primary, statusOf, summary, usable, version } from "$lib/databases";
+  import { byUrgency, consumer, linked, names, primary, replicas, statusOf, summary, usable, version } from "$lib/databases";
   import { bytes, timeAgo } from "$lib/format";
   import { can } from "$lib/session";
   import { Database, Plus } from "lucide-svelte";
@@ -88,7 +88,7 @@
           <span class="block text-[12px] text-muted-foreground">PostgreSQL {version(d)}{#if d.upgrade && usable(d)}, {d.upgrade.version} is out{/if}</span>
         </Cell>
         <Cell col="state" class="whitespace-nowrap"><State level={s.level} text={s.text} /></Cell>
-        <Cell col="where">{primary(d)?.server ?? ""}</Cell>
+        <Cell col="where">{primary(d)?.server ?? ""}{#if replicas(d).length}<span class="block text-[12px] text-muted-foreground">replica{replicas(d).length > 1 ? "s" : ""} on {names(replicas(d).map((r) => r.server))}</span>{/if}</Cell>
         <Cell col="links">{#if links.length}{consumer(links[0])}{#if links.length > 1}<span class="block text-[12px] text-muted-foreground">and {links.length - 1} more</span>{/if}{/if}</Cell>
         <Cell col="snapshot" class="whitespace-nowrap {d.snapshots && usable(d) && (d.snapshots.failed || d.snapshots.overdue) ? 'text-warning' : 'text-muted-foreground'}">
           {#if d.snapshots?.last}{timeAgo(d.snapshots.last.started_at)}{:else if d.snapshots && usable(d)}none yet{/if}

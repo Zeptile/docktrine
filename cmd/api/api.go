@@ -405,6 +405,11 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	databases.Post("/:name/restart", act("database.restart", "database"), onDatabase(access.DatabasesManage), handler.RestartDatabase)
 	databases.Post("/:name/upgrade/preflight", act("database.upgrade_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseUpgrade)
 	databases.Post("/:name/upgrade", act("database.upgrade", "database"), onDatabase(access.DatabasesManage), handler.UpgradeDatabase)
+	// Adding one checks the new node in its handler
+	databases.Post("/:name/replicas/preflight", act("database.replica_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseReplica)
+	databases.Post("/:name/replicas", act("database.replica_add", "database"), onDatabase(access.DatabasesManage), handler.AddDatabaseReplica)
+	databases.Post("/:name/replicas/:number/rebuild", act("database.replica_rebuild", "database"), onDatabase(access.DatabasesManage), handler.RebuildDatabaseReplica)
+	databases.Delete("/:name/replicas/:number", act("database.replica_remove", "database"), onDatabase(access.DatabasesManage), handler.RemoveDatabaseReplica)
 	databases.Get("/:name/settings", onDatabase(access.DatabasesView), handler.GetDatabaseSettings)
 	databases.Post("/:name/settings/preflight", act("database.settings_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseSettings)
 	databases.Patch("/:name/settings", act("database.settings", "database"), onDatabase(access.DatabasesManage), handler.ChangeDatabaseSettings)

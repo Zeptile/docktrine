@@ -56,6 +56,18 @@ CREATE TABLE IF NOT EXISTS managed_database_instances (
 	restored_to DATETIME,
 	-- Since when another one has its place
 	retired_at DATETIME,
+	-- The rest is about replicas, as last seen (ReplicaStatus)
+	state TEXT NOT NULL DEFAULT '',
+	message TEXT NOT NULL DEFAULT '',
+	lag_bytes INTEGER NOT NULL DEFAULT 0,
+	lag_seconds REAL NOT NULL DEFAULT 0,
+	lag_at DATETIME,
+	streamed_at DATETIME,
+	held_bytes INTEGER NOT NULL DEFAULT 0,
+	held_limit INTEGER NOT NULL DEFAULT 0,
+	reads BOOLEAN NOT NULL DEFAULT 0,
+	-- Which config it runs with, as a sum
+	applied TEXT NOT NULL DEFAULT '',
 	UNIQUE (database_id, number)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS managed_database_one_primary
@@ -116,6 +128,11 @@ const (
 	OperationImport = "import"
 	// A newer minor version, on the same data
 	OperationUpgrade = "upgrade"
+	// A copy on another node that follows the primary
+	OperationReplicaAdd = "replica-add"
+	// The same once more, for one that can't catch up
+	OperationReplicaRebuild = "replica-rebuild"
+	OperationReplicaRemove  = "replica-remove"
 )
 
 // Statuses of an operation. Undoing is a failed create that still has to
@@ -135,6 +152,11 @@ const (
 	// It was the primary before a restore, or before going back from one.
 	// Only its volumes are left
 	RoleRetired = "retired"
+	// It follows the primary, on another node
+	RoleReplica = "replica"
+	// It was one. Its node didn't answer when it was removed, so what it has
+	// there still has to go. It isn't among a database's instances
+	RoleRemoved = "removed"
 )
 
 var (
@@ -191,6 +213,10 @@ type ManagedInstance struct {
 	RestoredTo *time.Time `json:"restored_to,omitempty"`
 	// Since when another one has its place
 	RetiredAt *time.Time `json:"retired_at,omitempty"`
+	// Of a replica
+	ReplicaStatus
+	// Which config it runs with, as a sum
+	Applied string `json:"-"`
 }
 
 // Primary is the instance that takes writes.
@@ -260,8 +286,10 @@ type OperationParams struct {
 	Restore *RestorePoint `json:"restore,omitempty"`
 	// What an import copies, and once it's done what came of it
 	Import *ImportParams `json:"import,omitempty"`
-	// The number of the instance that takes the primary's place
-	Instance int `json:"instance,omitempty"`
+	// The number of the instance that takes the primary's place, or of the
+	// replica it is about, which is on Node
+	Instance int    `json:"instance,omitempty"`
+	Node     string `json:"node,omitempty"`
 	// What an upgrade goes from and to
 	Upgrade *UpgradeStep `json:"upgrade,omitempty"`
 	// The state before it, for when it fails and the node can't be asked
@@ -344,11 +372,12 @@ func (db *DB) CreateManagedDatabase(d *ManagedDatabase, server, volume string, p
 // of the states from, and moves it to state. ErrDatabaseBusy when another
 // one isn't finished.
 func (db *DB) BeginManagedOperation(id int64, kind, state string, from []string, params OperationParams, by string) (*ManagedOperation, error) {
-	return db.beginOperation(id, kind, state, from, params, by, nil)
+	return db.beginOperation(id, kind, state, from, &params, by, nil)
 }
 
-// beginOperation also makes a change of its own, in the same transaction.
-func (db *DB) beginOperation(id int64, kind, state string, from []string, params OperationParams, by string, also func(*sql.Tx) error) (*ManagedOperation, error) {
+// beginOperation also makes a change of its own, in the same transaction,
+// which may still fill in the parameters.
+func (db *DB) beginOperation(id int64, kind, state string, from []string, params *OperationParams, by string, also func(*sql.Tx) error) (*ManagedOperation, error) {
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
@@ -379,7 +408,7 @@ func (db *DB) beginOperation(id int64, kind, state string, from []string, params
 	if _, err := tx.Exec(`UPDATE managed_databases SET state = ?, message = '', updated_at = ? WHERE id = ?`, state, now, id); err != nil {
 		return nil, err
 	}
-	op, err := insertOperation(tx, id, kind, params, by, now)
+	op, err := insertOperation(tx, id, kind, *params, by, now)
 	if err != nil {
 		return nil, err
 	}
@@ -444,7 +473,8 @@ func (db *DB) FinishManagedOperation(op *ManagedOperation, status, message, stat
 		}
 	}
 	switch op.Kind {
-	case OperationLink, OperationUnlink, OperationRotate, OperationRestore, OperationRestoreConfirm, OperationRestoreUndo, OperationImport:
+	case OperationLink, OperationUnlink, OperationRotate, OperationRestore, OperationRestoreConfirm, OperationRestoreUndo, OperationImport,
+		OperationReplicaAdd, OperationReplicaRebuild, OperationReplicaRemove:
 		// About one app, or undone: nothing is wrong with the database
 		message = ""
 	case OperationConfigure, OperationUpgrade:
@@ -523,8 +553,9 @@ func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabas
 	}
 	rows.Close()
 
-	instances, err := db.Query(`SELECT id, database_id, number, server, role, volume, bridge, node_port, restored_to, retired_at
-		FROM managed_database_instances ORDER BY database_id, number`)
+	instances, err := db.Query(`SELECT id, database_id, number, server, role, volume, bridge, node_port, restored_to, retired_at,
+		state, message, lag_bytes, lag_seconds, lag_at, streamed_at, held_bytes, held_limit, reads, applied
+		FROM managed_database_instances WHERE role != ? ORDER BY database_id, number`, RoleRemoved)
 	if err != nil {
 		return nil, err
 	}
@@ -532,11 +563,12 @@ func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabas
 	for instances.Next() {
 		var in ManagedInstance
 		var id int64
-		var restored, retired sql.NullTime
-		if err := instances.Scan(&in.ID, &id, &in.Number, &in.Server, &in.Role, &in.Volume, &in.Bridge, &in.NodePort, &restored, &retired); err != nil {
+		var restored, retired, lag, streamed sql.NullTime
+		if err := instances.Scan(&in.ID, &id, &in.Number, &in.Server, &in.Role, &in.Volume, &in.Bridge, &in.NodePort, &restored, &retired,
+			&in.State, &in.Message, &in.LagBytes, &in.LagSeconds, &lag, &streamed, &in.HeldBytes, &in.HeldLimit, &in.Reads, &in.Applied); err != nil {
 			return nil, err
 		}
-		in.RestoredTo, in.RetiredAt = timeOrNil(restored), timeOrNil(retired)
+		in.RestoredTo, in.RetiredAt, in.LagAt, in.StreamedAt = timeOrNil(restored), timeOrNil(retired), timeOrNil(lag), timeOrNil(streamed)
 		if i, ok := index[id]; ok {
 			list[i].Instances = append(list[i].Instances, in)
 		}

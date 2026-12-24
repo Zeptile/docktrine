@@ -1,7 +1,7 @@
 // What the Databases pages say of a managed database: how it is in a word,
 // what's wrong and where that's solved, and what is being done to it. The
 // API answers with facts; the words are here, in one place for every page.
-import type { DatabaseDetails, DatabaseLink, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, DatabaseUser, ManagedDatabase, SnapshotSummary, SnapshotTarget } from "./api";
+import type { DatabaseDetails, DatabaseInstance, DatabaseLink, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, DatabaseUser, ManagedDatabase, SnapshotSummary, SnapshotTarget } from "./api";
 import type { Level, Running } from "./components/ui/state";
 
 // "start", "remove" and "test-s3" do it at once; the others are a tab or drawer of the
@@ -29,6 +29,7 @@ export interface Summary {
 }
 
 export const primary = (d: ManagedDatabase) => d.instances.find((i) => i.role === "primary");
+export const replicas = (d: ManagedDatabase) => d.instances.filter((i) => i.role === "replica");
 // What a restore in place replaced, until someone confirms it
 export const retired = (d: ManagedDatabase) => d.instances.find((i) => i.role === "retired");
 // After going back, when no snapshot could be taken: it's what was restored
@@ -103,6 +104,7 @@ export function what(op: DatabaseOperation): string {
   const copy = op.params.import;
   const source = copy ? `${copy.source} from ${copy.app ? consumer({ app: copy.app, environment: copy.environment ?? "" }) : copy.address}` : "a database";
   const up = op.params.upgrade;
+  const on = op.params.node ?? "another node";
   const [done, doing] = {
     create: from ? [`Restored from ${from.database} as of ${moment(from.moment)}`, `Restoring it from ${from.database}`] : ["Created", "Creating it"],
     start: ["Started", "Starting it"],
@@ -120,6 +122,9 @@ export function what(op: DatabaseOperation): string {
     "restore-undo": ["Went back to before the restore", "Putting it back to before the restore"],
     import: [`Imported ${source}`, `Importing ${source}`],
     upgrade: [`Upgraded from ${up?.from} to ${up?.to}`, `Upgrading it to ${up?.to}`],
+    "replica-add": [`Added a replica on ${on}`, `Adding a replica on ${on}`],
+    "replica-rebuild": [`Built the replica on ${on} again`, `Building the replica on ${on} again`],
+    "replica-remove": [`Removed the replica on ${on}`, `Removing the replica on ${on}`],
   }[op.kind];
   return op.status === "succeeded" ? done : doing;
 }
@@ -135,16 +140,20 @@ export function opState(op: DatabaseOperation): { level: Level; text: string } {
 
 // Phases as steps someone recognizes; those with the same words are one
 const place = "Put it in its place: apps can't connect for a few seconds";
+const replica = {
+  stop: "Stop it", image: "Get PostgreSQL", network: "Make its volumes", volumes: "Make its volumes", copy: "Copy the primary's data",
+  publish: "Start it", container: "Start it", ready: "Start it", follow: "Catch up with the primary",
+};
 const steps: Partial<Record<DatabaseOperation["kind"], Record<string, string>>> = {
   create: {
     image: "Get PostgreSQL", network: "Make its volumes", volumes: "Make its volumes", init: "Make an empty cluster", restore: "Restore and check the data",
     publish: "Start it", container: "Start it", ready: "Wait until it answers",
   },
   start: { image: "Prepare", network: "Prepare", volumes: "Prepare", publish: "Start it", container: "Start it", ready: "Wait until it answers" },
-  stop: { stop: "Stop it" },
+  stop: { stop: "Stop it", replicas: "Stop its replicas" },
   restart: { stop: "Stop it", image: "Start it", network: "Start it", volumes: "Start it", publish: "Start it", container: "Start it", ready: "Wait until it answers" },
   configure: { try: "Try them on an empty server", apply: "Apply them", ready: "Wait until it answers" },
-  destroy: { stop: "Stop it", container: "Remove the server", network: "Remove the server", data: "Delete its data" },
+  destroy: { replicas: "Remove its replicas", stop: "Stop it", container: "Remove the server", network: "Remove the server", data: "Delete its data" },
   link: {
     image: "Check the server", network: "Check the server", volumes: "Check the server", publish: "Check the server",
     container: "Check the server", ready: "Check the server", access: "Make its database and user", open: "Let it through the firewall",
@@ -161,9 +170,12 @@ const steps: Partial<Record<DatabaseOperation["kind"], Record<string, string>>> 
     switch: place, publish: place, container: place, ready: place, tidy: place,
   },
   upgrade: {
-    image: "Get the new version", try: "Try it on an empty server", snapshot: "Take a snapshot",
+    image: "Get the new version", try: "Try it on an empty server", snapshot: "Take a snapshot", replicas: "Upgrade its replicas",
     switch: "Start it: apps can't connect for a few seconds", ready: "Start it: apps can't connect for a few seconds", check: "Check it",
   },
+  "replica-add": replica,
+  "replica-rebuild": replica,
+  "replica-remove": { remove: "Delete its copy of the data" },
   rotate: { password: "Set a new password", deploy: "Deploy the app", retire: "End the old password" },
 };
 
@@ -180,7 +192,7 @@ export function progress(name: string, op: DatabaseOperation): Running & { id: n
     return { id: op.id, title: `Going back to ${from}, as ${to} doesn't work`, phases: [`Start ${from} on the same data`], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
   }
   if (op.status === "undoing") {
-    const failed = op.kind === "import" ? "the import" : op.kind === "restore-undo" ? "going back" : op.kind === "restore" || op.params.restore ? `restoring ${name}` : `creating ${name}`;
+    const failed = op.kind === "replica-add" ? "adding a replica" : op.kind === "import" ? "the import" : op.kind === "restore-undo" ? "going back" : op.kind === "restore" || op.params.restore ? `restoring ${name}` : `creating ${name}`;
     return { id: op.id, title: `Cleaning up after ${failed} failed`, phases: ["Remove what was made"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
   }
   const phases: string[] = [];
@@ -327,6 +339,67 @@ function snapshotProblems(s: SnapshotSummary, node: string): (Problem & { word: 
   return list;
 }
 
+// How far it's behind, in words
+export function behind(seconds: number): string {
+  if (seconds < 1) return "under a second";
+  const [n, unit] = seconds < 120 ? [seconds, "second"] : seconds < 7200 ? [seconds / 60, "minute"] : seconds < 172_800 ? [seconds / 3600, "hour"] : [seconds / 86_400, "day"];
+  const whole = Math.round(n);
+  return `${whole} ${unit}${whole === 1 ? "" : "s"}`;
+}
+
+// From when the API tells someone (internal/managed's lagsFor)
+const LATE = 5 * 60;
+
+export function replicaState(d: ManagedDatabase, r: DatabaseInstance): { level: Level; text: string; note: string } {
+  const why = sentence(r.message ?? "").slice(0, -1);
+  // It was stopped with its primary
+  if (d.state === "stopped" && r.state !== "lost") return { level: "off", text: "stopped", note: "" };
+  switch (r.state) {
+    case "streaming":
+      if (!r.reads) return { level: "warn", text: "behind", note: "Nobody reads from it until it's less behind" };
+      return { level: "ok", text: "up to date", note: why };
+    case "catching-up":
+      return { level: "warn", text: "catching up", note: why || "It isn't connected to the primary, and takes what it missed" };
+    case "stopped":
+      return { level: "bad", text: "not running", note: why };
+    case "unreachable":
+      return { level: "bad", text: "doesn't answer", note: why };
+    case "no-primary":
+      return { level: "warn", text: "has no primary", note: `${primary(d)?.server ?? "The primary"} doesn't answer, so nothing new comes` };
+    case "lost":
+      return { level: "bad", text: "can't catch up", note: why };
+    case "outdated":
+      return { level: "busy", text: "to be copied again", note: "The primary was restored. It's copied again by itself" };
+    default:
+      return { level: "busy", text: "being copied", note: "" };
+  }
+}
+
+// Of the replicas, worst first, with a word for the list. One that stops for
+// a moment, as in a restart, is only in the tab
+function replicaProblems(d: ManagedDatabase, now = Date.now()): (Problem & { word: string })[] {
+  const see: Action = { label: "See the replicas", to: "replicas" };
+  const bad: (Problem & { word: string })[] = [], late: typeof bad = [];
+  for (const r of replicas(d)) {
+    const why = sentence(r.message ?? "");
+    if (r.state === "lost") {
+      bad.push({
+        word: "replica lost", kind: "error", title: `The replica on ${r.server} can't catch up any more.`,
+        text: `${why} ${d.name} itself isn't touched. Nobody reads from the replica until it's built again.`.trim(), actions: [{ ...see, label: "Build it again", needs: "databases.manage" }],
+      });
+    } else if (["stopped", "unreachable", "catching-up"].includes(r.state ?? "")) {
+      if (r.streamed_at && now - new Date(r.streamed_at).getTime() < 3 * 60_000) continue;
+      late.push({
+        word: "replica stopped", kind: "warning", title: `The replica on ${r.server} doesn't get the changes.`,
+        text: `${why} ${r.streamed_at ? `It last did at ${moment(r.streamed_at)}.` : ""}`.trim(), actions: [see],
+      });
+    } else if (r.state === "streaming" && (r.lag_seconds ?? 0) > LATE) {
+      late.push({ word: "replica behind", kind: "warning", title: `The replica on ${r.server} is ${behind(r.lag_seconds!)} behind.`, text: "Nobody reads from it until it has caught up.", actions: [see] });
+    }
+  }
+  return [...bad, ...late];
+}
+
 // A restore in place that nobody has confirmed: the data from before is
 // still there, or, after going back, what was restored
 function openRestore(d: ManagedDatabase): Problem | undefined {
@@ -378,7 +451,9 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
   }
 
   // What went wrong last, until something else is done
-  if (last?.status === "failed" && last.kind !== "create") {
+  // The replica that couldn't be built again says why itself
+  const said = last?.kind === "replica-rebuild" && replicas(d).some((r) => r.state === "lost" && r.server === last.params.node);
+  if (last?.status === "failed" && last.kind !== "create" && !said) {
     problems.push({
       kind: "warning", title: `${what(last).replace(/\bit\b/, d.name)} failed.`, text: sentence(last.message ?? ""),
       actions: [{ label: "See its log", to: `overview/op-${last.id}` }],
@@ -425,7 +500,8 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
     problems.push({ kind: "error", title: "Some of the restored data is damaged.", text: sentence(last.message.replace(/^Some of the restored data is damaged: /, "")), actions: [{ label: "See its log", to: `overview/op-${last.id}` }] });
   }
   if (restored) problems.push(restored);
-  const about = d.snapshots ? snapshotProblems(d.snapshots, node) : [];
+  // Its own snapshots matter more than a replica that is behind
+  const about = [...(d.snapshots ? snapshotProblems(d.snapshots, node) : []), ...replicaProblems(d)].sort((a, b) => Number(b.kind === "error") - Number(a.kind === "error"));
   problems.push(...about.map(({ word: _, ...p }) => p));
   if (bad) return { level: "bad", text: bad, problems };
   if (about[0]?.kind === "error") return { level: "warn", text: about[0].word, problems };

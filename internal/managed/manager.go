@@ -65,12 +65,17 @@ type Manager struct {
 	before func(op *database.ManagedOperation, phase string) error
 
 	snaps *snapshotJobs
+	// Read replicas
+	replicas *replicaWatch
 	// The room of a disk that is left to the database, and how often a
 	// running snapshot's is looked at
 	reserve    func(total int64) int64
 	guardEvery time.Duration
 	// How long the log may wait before that is a problem
 	behindFor time.Duration
+	// The most of its log a primary keeps for a replica, 0 for what its disk
+	// allows
+	keepMost int64
 	// Tests, as before
 	beforeSnapshot func(s *database.ManagedSnapshot) error
 }
@@ -78,7 +83,7 @@ type Manager struct {
 var errKilled = errors.New("killed")
 
 func New(db *database.DB, driver Driver) *Manager {
-	return &Manager{db: db, driver: driver, active: map[int64]bool{}, snaps: newSnapshotJobs(),
+	return &Manager{db: db, driver: driver, active: map[int64]bool{}, snaps: newSnapshotJobs(), replicas: newReplicaWatch(),
 		reserve: diskReserve, guardEvery: 10 * time.Second, behindFor: behindFor}
 }
 
@@ -86,6 +91,7 @@ func New(db *database.DB, driver Driver) *Manager {
 // couldn't clean up, until ctx is done.
 func (m *Manager) Run(ctx context.Context) {
 	go m.runSnapshots(ctx)
+	go m.runReplicas(ctx)
 	go m.runReleases(ctx)
 	t := time.NewTicker(resumeEvery)
 	defer t.Stop()
@@ -310,6 +316,11 @@ func (m *Manager) PlanDestroy(d *database.ManagedDatabase, deleteData bool) (Des
 	for i := range d.Instances {
 		t := targetOf(d, &d.Instances[i])
 		volumes := []string{"volume " + t.in.Data, "volume " + t.in.Config, "volume " + t.in.Runtime}
+		if t.inst.Role == database.RoleReplica {
+			// A copy of what the primary has. Its place on the node goes too
+			p.Removes = append(p.Removes, fmt.Sprintf("replica on %s, with its copy of the data", t.inst.Server))
+			continue
+		}
 		if t.inst.Role != database.RolePrimary {
 			// From before a restore
 			if deleteData {

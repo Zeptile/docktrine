@@ -556,11 +556,15 @@ func addLogFlags(cmd *cobra.Command) {
 }
 
 // printLogs prints the logs of what is at path, as addLogFlags' flags say.
-func printLogs(cmd *cobra.Command, path string) error {
+// printLogs streams the logs at path, with more parameters for its query.
+func printLogs(cmd *cobra.Command, path string, more ...string) error {
 	follow, _ := cmd.Flags().GetBool("follow")
 	tail, _ := cmd.Flags().GetInt("tail")
 
 	path = fmt.Sprintf("%s%s/logs?tail=%d&follow=%t", apiURL, path, tail, follow)
+	for _, m := range more {
+		path += "&" + m
+	}
 	for _, name := range []string{"since", "until"} {
 		v, _ := cmd.Flags().GetString(name)
 		if v == "" {

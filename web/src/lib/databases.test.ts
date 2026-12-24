@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { DatabaseDetails, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, SnapshotSummary, SnapshotTarget } from "./api.ts";
-import { byUrgency, innerProblem, linkState, localTime, mayWords, nameProblem, names, progress, restorable, restoreFrom, sentence, settingChanges, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
+import type { DatabaseDetails, DatabaseInstance, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, SnapshotSummary, SnapshotTarget } from "./api.ts";
+import { behind, byUrgency, innerProblem, linkState, localTime, mayWords, nameProblem, names, progress, replicaState, restorable, restoreFrom, sentence, settingChanges, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
 
 const op = (o: Partial<DatabaseOperation> = {}): DatabaseOperation => ({
   id: 7, kind: "create", phase: "", params: {}, status: "succeeded", log: "", created_by: "sam",
@@ -266,4 +266,53 @@ test("an upgrade says where it goes, and that it goes back", () => {
   assert.match(failed.problems[0].text, /18\.6 is back\.$/);
   assert.equal(what(op({ kind: "upgrade", params: { upgrade } })), "Upgraded from 18.6 to 18.7");
   assert.equal(snapshotWhy(snap({ reason: "upgrade" })), "before an upgrade");
+});
+
+const withReplica = (r: Partial<DatabaseInstance>, d: Partial<DatabaseDetails> = {}) => db({
+  instances: [db().instances[0], { number: 2, server: "tor-2", role: "replica", volume: "v2", state: "streaming", reads: true, ...r }], ...d,
+});
+
+test("a replica says what it does", () => {
+  const cases: [Partial<DatabaseInstance>, string, string][] = [
+    [{}, "ok", "up to date"],
+    [{ reads: false, lag_seconds: 90 }, "warn", "behind"],
+    [{ state: "catching-up" }, "warn", "catching up"],
+    [{ state: "unreachable", message: "no route to host" }, "bad", "doesn't answer"],
+    [{ state: "lost" }, "bad", "can't catch up"],
+    [{ state: "copying", reads: false }, "busy", "being copied"],
+    // One that was just added
+    [{ state: undefined, reads: false }, "busy", "being copied"],
+  ];
+  for (const [r, level, text] of cases) {
+    const d = withReplica(r);
+    const s = replicaState(d, d.instances[1]);
+    assert.deepEqual([s.level, s.text], [level, text]);
+  }
+  const off = withReplica({ state: "stopped" }, { state: "stopped" });
+  assert.equal(replicaState(off, off.instances[1]).level, "off");
+  assert.deepEqual([0, 1, 90, 150, 7300, 400_000].map(behind), ["under a second", "1 second", "90 seconds", "3 minutes", "2 hours", "5 days"]);
+});
+
+test("a replica that is lost or late is a problem of the database, not one that restarts", () => {
+  const ago = (s: number) => new Date(Date.now() - s * 1000).toISOString();
+  assert.equal(summary(withReplica({})).level, "ok");
+  assert.equal(summary(withReplica({ state: "stopped", streamed_at: ago(30) })).level, "ok");
+  const lost = summary(withReplica({ state: "lost", reads: false, message: "the primary no longer has what it needs" }));
+  assert.deepEqual([lost.level, lost.text, lost.problems[0].kind, lost.problems[0].actions[0].to], ["warn", "replica lost", "error", "replicas"]);
+  assert.match(lost.problems[0].text, /^The primary no longer has what it needs\. shop-db itself isn't touched/);
+  const again = op({ kind: "replica-rebuild", status: "failed", message: "no room", params: { node: "tor-2" } });
+  assert.equal(summary(withReplica({ state: "lost", message: "copying it again failed: no room" }, { operations: [again] })).problems.length, 1);
+  assert.equal(summary(withReplica({ state: "unreachable", streamed_at: ago(600) })).text, "replica stopped");
+  assert.equal(summary(withReplica({ lag_seconds: 3600, reads: false })).text, "replica behind");
+  // The primary being gone is what matters
+  assert.equal(summary(withReplica({ state: "no-primary" }, { status: [{ ...healthy, container: "unknown", healthy: false }] })).level, "bad");
+  assert.equal(summary(withReplica({ state: "stopped" }, { state: "stopped" })).text, "stopped");
+});
+
+test("replica changes read as what they do", () => {
+  const params = { node: "tor-2" };
+  assert.equal(what(op({ kind: "replica-add", params })), "Added a replica on tor-2");
+  const p = progress("shop-db", running({ kind: "replica-add", params, phases: ["image", "network", "volumes", "copy", "publish", "container", "ready", "follow"], phase: "copy" }));
+  assert.deepEqual([p.title, p.phases, p.at], ["Adding a replica on tor-2", ["Get PostgreSQL", "Make its volumes", "Copy the primary's data", "Start it", "Catch up with the primary"], 2]);
+  assert.equal(progress("shop-db", running({ kind: "replica-add", status: "undoing", params })).title, "Cleaning up after adding a replica failed");
 });

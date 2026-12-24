@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; database-snapshot and database-archive (a managed database's snapshots) need databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; database-snapshot, database-archive and database-replica (a managed database's) need databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -3112,7 +3112,7 @@ const docTemplate = `{
         },
         "/databases/{name}/logs": {
             "get": {
-                "description": "Plain-text logs of its primary. PostgreSQL writes the statements that failed, whole, in them. Following ends after 12 hours.",
+                "description": "Plain-text logs of its primary, or of a replica. PostgreSQL writes the statements that failed, whole, in them. Following ends after 12 hours.",
                 "produces": [
                     "text/plain"
                 ],
@@ -3127,6 +3127,12 @@ const docTemplate = `{
                         "name": "name",
                         "in": "path",
                         "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of the instance (default: the primary)",
+                        "name": "instance",
+                        "in": "query"
                     },
                     {
                         "type": "integer",
@@ -3154,6 +3160,192 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas": {
+            "post": {
+                "description": "Copies the database to another node in the background, while it runs, and has the copy follow it over the private network. The second name (-ro) then leads to it while it's less than a minute behind, and to the primary when no replica is. A copy that fails leaves nothing behind. 4 replicas at most, one on a node. Needs databases.manage on that node too.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Add a read replica",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Where it goes",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ReplicaRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas/preflight": {
+            "post": {
+                "description": "Whether both nodes are on the private network and have the same kind of processor, and the node's disk and memory. Adding one checks the same, and refuses when a check failed. Needs databases.manage on that node too.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check whether a node can take a read replica",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Where it goes",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ReplicaRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.ReplicaPlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas/{number}": {
+            "delete": {
+                "description": "In the background, with its copy of the data; the primary isn't touched. If its node doesn't answer it's out of the database at once, and what it has there is deleted when the node is back.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Remove a read replica",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "The replica's number, from its instances",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas/{number}/rebuild": {
+            "post": {
+                "description": "In the background: deletes the replica's copy and copies the primary again, for one that is lost. Nobody reads from it until it's done.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Build a read replica again",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "The replica's number, from its instances",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
                     "409": {
                         "description": "Conflict",
                         "schema": {}
@@ -9485,8 +9677,32 @@ const docTemplate = `{
         "database.ManagedInstance": {
             "type": "object",
             "properties": {
+                "held_bytes": {
+                    "description": "What the primary keeps of its log for it, and at how much it gives up",
+                    "type": "integer"
+                },
+                "held_limit": {
+                    "type": "integer"
+                },
+                "lag_at": {
+                    "type": "string"
+                },
+                "lag_bytes": {
+                    "description": "How far it's behind the primary, measured at LagAt. While the primary\nor the replica can't be asked it stays what it was",
+                    "type": "integer"
+                },
+                "lag_seconds": {
+                    "type": "number"
+                },
+                "message": {
+                    "type": "string"
+                },
                 "number": {
                     "type": "integer"
+                },
+                "reads": {
+                    "description": "The replicas' name leads to it",
+                    "type": "boolean"
                 },
                 "restored_to": {
                     "description": "The moment its data was restored to",
@@ -9500,6 +9716,13 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "server": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "streamed_at": {
+                    "description": "When it was last seen streaming",
                     "type": "string"
                 },
                 "volume": {
@@ -9539,6 +9762,10 @@ const docTemplate = `{
                 },
                 "preview": {
                     "type": "boolean"
+                },
+                "replicas_secret": {
+                    "description": "The one with the replicas' name, if it has one",
+                    "type": "string"
                 },
                 "revoked": {
                     "description": "Unlinked by someone: a deploy doesn't link it again",
@@ -9805,8 +10032,11 @@ const docTemplate = `{
                     ]
                 },
                 "instance": {
-                    "description": "The number of the instance that takes the primary's place",
+                    "description": "The number of the instance that takes the primary's place, or of the\nreplica it is about, which is on Node",
                     "type": "integer"
+                },
+                "node": {
+                    "type": "string"
                 },
                 "restart": {
                     "type": "boolean"
@@ -12451,6 +12681,13 @@ const docTemplate = `{
                 },
                 "releases_at": {
                     "description": "When it was last looked up which versions are out",
+                    "type": "string"
+                },
+                "replicas_address": {
+                    "type": "string"
+                },
+                "replicas_hostname": {
+                    "description": "The one that is only to read, once it had a replica",
                     "type": "string"
                 },
                 "settings": {
@@ -16422,6 +16659,10 @@ const docTemplate = `{
                 "environment": {
                     "type": "string"
                 },
+                "replicas_secret": {
+                    "description": "One more, only to read, that leads to the replicas; none when empty.\nNull leaves it as it is",
+                    "type": "string"
+                },
                 "secret": {
                     "description": "The secret for the connection string; DATABASE_URL when empty",
                     "type": "string"
@@ -16454,6 +16695,32 @@ const docTemplate = `{
                 },
                 "recovery": {
                     "description": "A text to save, with the key and what else it takes to restore\nwithout Docktrine, but for the keys of the bucket",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.ReplicaPlan": {
+            "type": "object",
+            "properties": {
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "node": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "description": "What is copied",
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.ReplicaRequest": {
+            "type": "object",
+            "properties": {
+                "node": {
                     "type": "string"
                 }
             }
@@ -17026,6 +17293,10 @@ const docTemplate = `{
                 },
                 "name": {
                     "description": "The managed database",
+                    "type": "string"
+                },
+                "replicas_secret": {
+                    "description": "One more secret, only to read, that leads to its replicas",
                     "type": "string"
                 },
                 "secret": {

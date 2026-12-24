@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/links"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/manifest"
@@ -48,7 +49,7 @@ func (d *Deployer) usesHosts(spec *manifest.Spec) ([]string, error) {
 		return nil, err
 	}
 	for _, a := range databases {
-		hosts = append(hosts, a.Database+".internal:"+a.Address)
+		hosts = append(hosts, database.ManagedHostname(a.Database, a.Kind)+":"+a.Address)
 	}
 	return hosts, nil
 }

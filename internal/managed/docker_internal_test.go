@@ -113,6 +113,7 @@ func RunDockerTests(t *testing.T, driver Driver) {
 	t.Run("upgrade with apps", func(t *testing.T) { open(t, "test-up-apps").upgradeLinked(open(t, "test-up-copy")) })
 	t.Run("upgrade broken", func(t *testing.T) { open(t, "test-up-broken").upgradeBroken() })
 	t.Run("upgrade refused", func(t *testing.T) { open(t, "test-up-no").upgradeRefused() })
+	t.Run("replicas", func(t *testing.T) { replicaTests(t, open) })
 	t.Run("destroy killed", func(t *testing.T) { open(t, "test-destroy").destroyKilled() })
 }
 

@@ -68,7 +68,8 @@ func (h *Handler) LinkDatabase(c *fiber.Ctx) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
-	if asked == nil || asked.State != database.LinkPending || req.Secret != "" && req.Secret != asked.SecretKey {
+	if asked == nil || asked.State != database.LinkPending || req.Secret != "" && req.Secret != asked.SecretKey ||
+		req.ReplicasSecret != nil && *req.ReplicasSecret != asked.ReplicasKey {
 		if ok, err := h.needOnApp(c, req.App, req.Environment); !ok {
 			return err
 		}

@@ -148,7 +148,7 @@ func (d Driver) Contents(ctx context.Context, n managed.Node, in managed.Instanc
 				c.Users = append(c.Users, managed.User{Name: name, Kind: managed.UserApp, Database: name, Limit: r.Limit})
 			}
 			c.Users[i].Connections += r.Connections
-		case r.Comment != owned && r.Comment != importRoleMark && r.Login:
+		case r.Comment != owned && r.Comment != importRoleMark && !isReplicaRole(r.Name) && r.Login:
 			c.Users = append(c.Users, managed.User{Name: r.Name, Kind: managed.UserOther, Connections: r.Connections, Limit: r.Limit})
 		}
 	}

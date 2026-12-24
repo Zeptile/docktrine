@@ -19,7 +19,10 @@ var ErrNoContainer = errors.New("it has no container")
 // primary connects to the primary's node and finds its container there.
 // Close the node when err is nil.
 func (m *Manager) primary(ctx context.Context, d *database.ManagedDatabase) (*node, target, *container.InspectResponse, error) {
-	inst := d.Primary()
+	return m.instance(ctx, d, d.Primary())
+}
+
+func (m *Manager) instance(ctx context.Context, d *database.ManagedDatabase, inst *database.ManagedInstance) (*node, target, *container.InspectResponse, error) {
 	if inst == nil {
 		return nil, target{}, nil, ErrNoContainer
 	}
@@ -39,7 +42,7 @@ func (m *Manager) primary(ctx context.Context, d *database.ManagedDatabase) (*no
 	return n, t, c, nil
 }
 
-// Logs are the primary's, opened: Copy or Close them.
+// Logs are an instance's, opened: Copy or Close them.
 type Logs struct {
 	n *node
 	r io.ReadCloser
@@ -47,7 +50,16 @@ type Logs struct {
 
 // Logs opens the logs of the primary's container. They end with ctx.
 func (m *Manager) Logs(ctx context.Context, d *database.ManagedDatabase, opts deploy.LogsOptions) (*Logs, error) {
-	n, _, c, err := m.primary(ctx, d)
+	return m.LogsOf(ctx, d, 0, opts)
+}
+
+// LogsOf is Logs of the instance with a number; 0 is the primary.
+func (m *Manager) LogsOf(ctx context.Context, d *database.ManagedDatabase, number int, opts deploy.LogsOptions) (*Logs, error) {
+	inst := d.Primary()
+	if number != 0 {
+		inst = d.Instance(number)
+	}
+	n, _, c, err := m.instance(ctx, d, inst)
 	if err != nil {
 		return nil, err
 	}

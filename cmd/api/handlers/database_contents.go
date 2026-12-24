@@ -381,7 +381,7 @@ func (h *Handler) connectDatabases(p *middleware.Principal) ([]ConnectService, e
 	out := []ConnectService{}
 	for _, a := range addresses {
 		if p.Can(access.DatabasesConnect, access.Resource{Server: a.Server, Database: a.Database}) {
-			out = append(out, ConnectService{Name: managed.Hostname(a.Database), Database: a.Database, Server: a.Server, Address: a.Address,
+			out = append(out, ConnectService{Name: a.Hostname, Database: a.Database, Server: a.Server, Address: a.Address,
 				Ports: []ConnectServicePort{{Port: a.Port, Protocol: "tcp"}}})
 		}
 	}

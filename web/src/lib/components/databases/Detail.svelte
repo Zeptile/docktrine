@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { api, ApiError, type DatabaseChange, type DatabaseDetails } from "$lib/api";
   import { confirmAction } from "$lib/confirm";
-  import { consumer, primary, sentence, summary, usable, version, what, type Action } from "$lib/databases";
+  import { consumer, primary, replicas, sentence, summary, usable, version, what, type Action } from "$lib/databases";
   import { can } from "$lib/session";
   import { toast } from "$lib/toast";
   import { Archive, Link, Play } from "lucide-svelte";
@@ -22,6 +22,7 @@
   import Data from "./Data.svelte";
   import Destroy from "./Destroy.svelte";
   import Overview from "./Overview.svelte";
+  import Replicas from "./Replicas.svelte";
   import Settings from "./Settings.svelte";
   import Snapshots from "./Snapshots.svelte";
 
@@ -41,6 +42,10 @@
   let mayDestroy = $derived($can("databases.destroy", on));
   let s = $derived(db ? summary(db) : null);
   let node = $derived(db ? primary(db)?.server : undefined);
+
+  // Whose logs are shown: 0 is the primary
+  let logsOf = $state(0);
+  let copies = $derived(db ? replicas(db) : []);
 
   let left = false;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -140,6 +145,7 @@
     { id: "overview", label: "Overview", href: base },
     { id: "data", label: "Data and users", href: `${base}/data` },
     { id: "snapshots", label: "Snapshots", href: `${base}/snapshots` },
+    { id: "replicas", label: "Replicas", href: `${base}/replicas`, count: copies.length },
     { id: "settings", label: "Settings", href: `${base}/settings` },
     { id: "logs", label: "Logs", href: `${base}/logs` },
     ...(mayConsole ? [{ id: "console", label: "Console", href: `${base}/console` }] : []),
@@ -154,7 +160,7 @@
 {:else}
   <PageHeader title={db.name} back={{ href: "#/databases", label: "Databases" }}>
     {#snippet light()}<span class="light {lamp[s.level]}" title={s.text}></span>{/snippet}
-    PostgreSQL {version(db)}{#if node}{" "}on {node}{/if}.
+    PostgreSQL {version(db)}{#if node}{" "}on {node}{/if}{#if copies.length}, with {copies.length === 1 ? "a replica" : `${copies.length} replicas`}{/if}.
     {#snippet actions()}
       {#if may && db && usable(db)}
         {@const off = !!s.running || db.state !== "running" || s.level === "bad"}
@@ -195,10 +201,21 @@
     {#if tab === "overview"}<Overview {db} {base} {item} {may} busy={!!s.running} {change} />
     {:else if tab === "data"}<Data {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "snapshots"}<Snapshots {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} changed={load} />
+    {:else if tab === "replicas"}<Replicas {db} {base} {item} {may} busy={!!s.running} {change} />
     {:else if tab === "settings"}<Settings {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "logs"}
-      {#key db.state}<LogsPanel read={(opts, onChunk) => api.databases.logs(name, opts, onChunk)} />{/key}
-      <p class="hint">PostgreSQL writes the statements that failed in it, whole. From a terminal: <code>docktrine db logs {db.name}</code></p>
+      {@const of = copies.find((r) => r.number === logsOf)}
+      {#if copies.length}
+        <div class="mb-4 max-w-xs">
+          <label class="label" for="logs-of">Logs of</label>
+          <select id="logs-of" class="input" bind:value={logsOf}>
+            <option value={0}>the primary, on {node}</option>
+            {#each copies as r (r.number)}<option value={r.number}>the replica on {r.server}</option>{/each}
+          </select>
+        </div>
+      {/if}
+      {#key `${db.state} ${of?.number}`}<LogsPanel read={(opts, onChunk) => api.databases.logs(name, { ...opts, instance: of?.number }, onChunk)} />{/key}
+      <p class="hint">PostgreSQL writes the statements that failed in it, whole. From a terminal: <code>docktrine db logs {db.name}{of ? ` --replica ${of.server}` : ""}</code></p>
     {:else if tab === "console" && mayConsole}
       {#if db.state !== "running"}
         <Empty>The console opens once {db.name} runs.</Empty>

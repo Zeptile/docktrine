@@ -2,7 +2,7 @@
   // Going back to a moment, into a new database or in place, and what ends a
   // restore in place: keeping it, or going back to the data from before
   import { api, ApiError, type Check, type DatabaseChange, type DatabaseDetails, type DatabaseSnapshots, type RestoreRequest } from "$lib/api";
-  import { consumer, linked, nameProblem, names, primary, restoreFrom, retired, wentBack } from "$lib/databases";
+  import { consumer, linked, nameProblem, names, primary, replicas, restoreFrom, retired, wentBack } from "$lib/databases";
   import { bytes, timeAgo } from "$lib/format";
   import { can } from "$lib/session";
   import { toast } from "$lib/toast";
@@ -32,6 +32,7 @@
 
   let node = $derived(primary(db)?.server ?? "");
   let old = $derived(retired(db));
+  let copied = $derived(replicas(db).length ? [{ text: `The data is copied again to ${names(replicas(db).map((r) => r.server))}`, note: "Until then, what reads from replicas reads from the primary." }] : []);
   let sending = $state(false);
   let refused = $state("");
 
@@ -161,6 +162,7 @@
           { text: `It's restored beside ${db.name}, which goes on`, note: "Then checked: that it stopped at the right moment, and that nothing is damaged." },
           ...(db.state === "running" ? [{ text: "A snapshot is taken of how it is now" }] : []),
           { text: `The restored one takes the place of ${db.name}`, note: apps ? `${apps} can't connect for a few seconds.` : "Nobody can connect for a few seconds." },
+          ...copied,
           { text: "The data of now is kept", note: "Until you say that all is well, you can go back to it." },
         ]} />
       </Section>
@@ -185,6 +187,7 @@
       <Steps steps={[
         ...(db.state === "running" ? [{ text: "A snapshot is taken of how it is now" }] : []),
         { text: `${db.name} gets ${kept}`, note: apps ? `${apps} can't connect for a few seconds.` : "Nobody can connect for a few seconds." },
+        ...copied,
         { text: "The data of now is removed", note: "Unless no snapshot could be taken of it." },
       ]} />
     {:else}

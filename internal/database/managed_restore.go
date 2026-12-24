@@ -21,14 +21,9 @@ var ErrNoRestore = fmt.Errorf("%w: there is no restore to confirm or to go back 
 // BeginManagedRestore starts restoring a database in place, into an instance
 // of its own on the same node, whose volume name gives.
 func (db *DB) BeginManagedRestore(d *ManagedDatabase, p *RestorePoint, volume func(number int) string, by string) (*ManagedOperation, error) {
-	// Neither reused after one that is gone
-	number := d.Epoch
-	for _, in := range d.Instances {
-		number = max(number, in.Number)
-	}
-	number++
+	params := OperationParams{Restore: p}
 	return db.beginOperation(d.ID, OperationRestore, d.State, []string{ManagedRunning, ManagedStopped},
-		OperationParams{Restore: p, Instance: number}, by, func(tx *sql.Tx) error {
+		&params, by, func(tx *sql.Tx) error {
 			var others int
 			if err := tx.QueryRow(`SELECT COUNT(*) FROM managed_database_instances WHERE database_id = ? AND role IN (?, ?)`,
 				d.ID, RoleRetired, RoleRestoring).Scan(&others); err != nil {
@@ -37,7 +32,12 @@ func (db *DB) BeginManagedRestore(d *ManagedDatabase, p *RestorePoint, volume fu
 			if others > 0 {
 				return ErrRestoreOpen
 			}
-			_, err := tx.Exec(`INSERT INTO managed_database_instances (database_id, number, server, role, volume, restored_to)
+			number, err := nextInstance(tx, d.ID)
+			if err != nil {
+				return err
+			}
+			params.Instance = number
+			_, err = tx.Exec(`INSERT INTO managed_database_instances (database_id, number, server, role, volume, restored_to)
 				SELECT database_id, ?, server, ?, ?, ? FROM managed_database_instances WHERE database_id = ? AND role = ?`,
 				number, RoleRestoring, volume(number), p.Moment.UTC(), d.ID, RolePrimary)
 			return err
@@ -50,7 +50,7 @@ func (db *DB) BeginManagedRestoreEnd(d *ManagedDatabase, kind, by string) (*Mana
 	if retired == nil {
 		return nil, ErrNoRestore
 	}
-	return db.beginOperation(d.ID, kind, d.State, []string{ManagedRunning, ManagedStopped}, OperationParams{Instance: retired.Number}, by, func(tx *sql.Tx) error {
+	return db.beginOperation(d.ID, kind, d.State, []string{ManagedRunning, ManagedStopped}, &OperationParams{Instance: retired.Number}, by, func(tx *sql.Tx) error {
 		var role string
 		err := tx.QueryRow(`SELECT role FROM managed_database_instances WHERE id = ?`, retired.ID).Scan(&role)
 		if errors.Is(err, sql.ErrNoRows) || err == nil && role != RoleRetired {
@@ -63,7 +63,7 @@ func (db *DB) BeginManagedRestoreEnd(d *ManagedDatabase, kind, by string) (*Mana
 // SwitchManagedPrimary makes the instance with a number the primary, and
 // retires the one that was. Its log goes on from another point, so nothing
 // from at on can be restored until there is a new snapshot: that is what a
-// target's pause means as well.
+// target's pause means as well. Replicas have to be copied again.
 func (db *DB) SwitchManagedPrimary(databaseID int64, number int, at time.Time) error {
 	tx, err := db.Begin()
 	if err != nil {
@@ -83,6 +83,11 @@ func (db *DB) SwitchManagedPrimary(databaseID int64, number int, at time.Time) e
 	}
 	if _, err := tx.Exec(`UPDATE managed_database_instances SET role = ?, retired_at = NULL, node_port = 0 WHERE database_id = ? AND number = ?`,
 		RolePrimary, databaseID, number); err != nil {
+		return err
+	}
+	// They follow the one that was, and have what it had
+	if _, err := tx.Exec(`UPDATE managed_database_instances SET state = ?, message = '', reads = 0 WHERE database_id = ? AND role = ?`,
+		ManagedReplicaOutdated, databaseID, RoleReplica); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE managed_database_targets SET paused_at = ? WHERE database_id = ?`, at.UTC(), databaseID); err != nil {

@@ -387,6 +387,7 @@ environments:
       - name: shop-db
         secret: DATABASE_URL     # the default
         database: shop           # the default: the app's name
+        replicas_secret: DATABASE_RO_URL   # optional: to read from replicas
 ```
 
 - **The deploy links it:** it makes the database and its user, opens the
@@ -498,6 +499,34 @@ itself.
 **Another major version**, such as from 18 to 19, is refused: PostgreSQL
 changes how its files are laid out between those, so the new one doesn't
 start on the old data. Create a new database with it and copy the data there.
+
+### Read replicas
+
+A replica is a copy on another node that has every change within moments. Apps
+can read from it. Add one on the database's **Replicas** tab, or with
+`docktrine db replica add shop-db --node par-1`: the data is copied while the
+database runs. Up to 4, each on its own node, all on the [WireGuard
+network](network.md).
+
+- **Reading from them:** `shop-db-ro.internal` leads to the replicas that are
+  less than a minute behind, and to the primary when there are none. Set
+  `replicas_secret`, or `docktrine db link shop-db shop/prod --replicas-secret
+  DATABASE_RO_URL`, and the app gets a second connection string for it, from
+  its next deploy. It can only read, wherever it leads.
+- **What is read there can be a moment old.** Someone who just saved something
+  may not see it yet: read that from `DATABASE_URL`.
+- **A replica isn't a [snapshot](#snapshots).** A table that is dropped is gone
+  there too, a moment later.
+- **One that stops or falls behind** never holds up the primary. Within 3
+  minutes, or once it's 5 minutes behind, there is an
+  [alert](alerts.md) (`database-replica`). The primary keeps its log for it, up
+  to a tenth of its disk and less when that is filling up. After that the
+  replica catches up from [S3](#a-second-copy-in-s3) by itself, or without S3
+  has to be built again: **Build again**, or `docktrine db replica rebuild`.
+- After a restore in place the replicas are copied again by themselves. Until
+  then reads go to the primary.
+- If the primary's node is lost, a replica doesn't take over: nothing can be
+  written until the node is back.
 
 Docktrine finds new versions in Docker Hub, every
 [`DOCKTRINE_UPDATE_INTERVAL`](server.md), and knows those it comes with.

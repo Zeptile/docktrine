@@ -613,6 +613,79 @@ func TestUpgradeDatabase(t *testing.T) {
 	}
 }
 
+// Adding a replica takes databases.manage on its node as well as on the
+// database, and what is refused says why.
+func TestDatabaseReplicas(t *testing.T) {
+	s := newServer(t)
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	const path = "/api/databases/shop-db/replicas"
+	ops, err := s.db.UnfinishedManagedOperations()
+	must(err)
+	for i := range ops {
+		must(s.db.FinishManagedOperation(&ops[i], database.OperationSucceeded, "", database.ManagedRunning))
+	}
+	d, err := s.db.GetManagedDatabase("shop-db")
+	must(err)
+	home := d.Primary().Server
+	must(s.db.CreateServer(&database.Server{Name: "elsewhere", Host: "tcp://127.0.0.1:1"}))
+	_, err = s.db.CreateRole("keeper", "", []access.Permission{access.DatabasesView, access.DatabasesManage})
+	must(err)
+	u, _, err := s.db.CreateUser("keeper", "", []database.NewGrant{{Role: "keeper", Scope: "server:" + home}}, nil, "test")
+	must(err)
+	k, err := s.db.CreateLimitedAPIKey("keeper", &u.ID, database.KeyLimits{})
+	must(err)
+	s.keys["keeper"] = k.Key
+
+	op, err := s.db.BeginManagedReplica(d, "n9", func(int) string { return "v" }, "test")
+	must(err)
+	number := op.Params.Instance
+	if code, text := s.do("admin", "POST", path, `{"node": "elsewhere"}`); code != 409 {
+		t.Errorf("while it's busy: %d %s", code, text)
+	}
+	must(s.db.FinishManagedOperation(op, database.OperationSucceeded, "", database.ManagedRunning))
+	d, err = s.db.GetManagedDatabase("shop-db")
+	must(err)
+	must(s.db.SetReplicaCopied(d.Instance(number).ID, database.ReplicaStatus{State: database.ManagedReplicaLost, Message: "too far behind"}))
+
+	for _, c := range []struct {
+		who, method, path, body string
+		code                    int
+		says                    string
+	}{
+		{"viewer", "POST", path, `{"node": "elsewhere"}`, 403, "databases.manage"},
+		{"viewer", "DELETE", fmt.Sprintf("%s/%d", path, number), "", 403, "databases.manage"},
+		// On the primary's node alone
+		{"keeper", "POST", path, `{"node": "elsewhere"}`, 403, "databases.manage"},
+		{"keeper", "POST", path + "/preflight", `{"node": "elsewhere"}`, 403, "databases.manage"},
+		{"admin", "POST", path, `{}`, 400, "which node"},
+		{"admin", "POST", path, `{"node": 3}`, 400, "invalid request"},
+		{"admin", "POST", path, `{"node": "nowhere"}`, 400, "there is no node called nowhere"},
+		{"admin", "POST", path, `{"node": "` + home + `"}`, 409, "The primary is on " + home},
+		{"admin", "POST", path + "/preflight", `{"node": "` + home + `"}`, 200, `"status":"failed"`},
+		{"admin", "POST", path, `{"node": "elsewhere"}`, 409, `"checks"`},
+		{"admin", "DELETE", path + "/1", "", 404, "no such replica"},
+		{"admin", "DELETE", path + "/77", "", 404, "no such replica"},
+		{"admin", "POST", path + "/x/rebuild", "", 400, "number"},
+		{"viewer", "GET", "/api/databases/shop-db", "", 200, `"state":"lost","message":"too far behind"`},
+	} {
+		if code, text := s.do(c.who, c.method, c.path, c.body); code != c.code || !strings.Contains(text, c.says) {
+			t.Errorf("%s %s %s as %s: %d %s, want %d with %q", c.method, c.path, c.body, c.who, code, text, c.code, c.says)
+		}
+	}
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 40, Action: "database.replica_add"})
+	must(err)
+	if !slices.ContainsFunc(events, func(e database.AuditEvent) bool {
+		return e.Target == "database:shop-db" && e.Detail["node"] == "elsewhere" && e.Outcome == database.AuditDenied
+	}) {
+		t.Errorf("not in the audit log: %+v", events)
+	}
+}
+
 // Importing an app's own database reads all of it, as a shell in it does.
 func TestImportDatabase(t *testing.T) {
 	s := newServer(t)

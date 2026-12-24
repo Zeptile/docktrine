@@ -31,8 +31,11 @@ type databaseDetails struct {
 	Operations []database.ManagedOperation `json:"operations"`
 	Hostname   string                      `json:"hostname"`
 	Address    string                      `json:"address"`
-	Links      []database.ManagedLink      `json:"links"`
-	Snapshots  *managed.SnapshotSummary    `json:"snapshots"`
+	// The name that is only to read
+	ReplicasHostname string                   `json:"replicas_hostname"`
+	ReplicasAddress  string                   `json:"replicas_address"`
+	Links            []database.ManagedLink   `json:"links"`
+	Snapshots        *managed.SnapshotSummary `json:"snapshots"`
 }
 
 // How often to look how an operation is going
@@ -122,10 +125,19 @@ waits until it answers. One that fails leaves nothing on the node.
 		Short: "Show a database's PostgreSQL log",
 		Args:  cobra.ExactArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
-			return printLogs(cmd, databasePath(args[0]))
+			node, _ := cmd.Flags().GetString("replica")
+			if node == "" {
+				return printLogs(cmd, databasePath(args[0]))
+			}
+			r, err := replicaOn(args[0], node)
+			if err != nil {
+				return err
+			}
+			return printLogs(cmd, databasePath(args[0]), fmt.Sprintf("instance=%d", r.Number))
 		},
 	}
 	addLogFlags(logs)
+	logs.Flags().String("replica", "", "Those of the replica on this node, instead of the primary's")
 
 	consoleCmd := &cobra.Command{
 		Use:   "console <name>",
@@ -185,7 +197,7 @@ on a database destroyed before.`,
 	db.AddCommand(databaseLinkCommands()...)
 	db.AddCommand(databaseContentsCommands()...)
 	db.AddCommand(databaseSnapshotCommands()...)
-	db.AddCommand(databaseS3Command(), databaseRestoreCommand(), databaseUpgradeCommand(), databaseImportCommand())
+	db.AddCommand(databaseS3Command(), databaseRestoreCommand(), databaseUpgradeCommand(), databaseImportCommand(), databaseReplicaCommand())
 	return db
 }
 
@@ -478,6 +490,16 @@ func printDatabase(w io.Writer, d *databaseDetails) error {
 	}
 	if d.Hostname != "" {
 		fmt.Fprintf(w, "Linked apps reach it at %s:5432 (%s)\n", d.Hostname, d.Address)
+	}
+	if d.ReplicasHostname != "" {
+		fmt.Fprintf(w, "Only to read, at %s:5432 (%s)\n", d.ReplicasHostname, d.ReplicasAddress)
+	}
+	if len(d.Replicas()) > 0 {
+		fmt.Fprintln(w)
+		if err := printReplicas(w, d); err != nil {
+			return err
+		}
+		fmt.Fprintln(w)
 	}
 	if s := d.Snapshots; s != nil {
 		line := "none yet"

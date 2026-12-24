@@ -62,6 +62,9 @@ type DatabaseDetails struct {
 	// Its name on the private network; empty until apps can be linked
 	Hostname string `json:"hostname,omitempty"`
 	Address  string `json:"address,omitempty"`
+	// The one that is only to read, once it had a replica
+	ReplicasHostname string `json:"replicas_hostname,omitempty"`
+	ReplicasAddress  string `json:"replicas_address,omitempty"`
 	// The apps linked to it, those that wait for approval, and those whose
 	// data is still there
 	Links []database.ManagedLink `json:"links"`
@@ -182,6 +185,12 @@ func (h *Handler) databaseDetails(d *database.ManagedDatabase, operations int) (
 	if endpoint != nil {
 		details.Hostname, details.Address = managed.Hostname(d.Name), endpoint.Address
 	}
+	if endpoint, err = h.db.GetManagedEndpoint(d.ID, database.EndpointReplicas); err != nil {
+		return nil, err
+	}
+	if endpoint != nil {
+		details.ReplicasHostname, details.ReplicasAddress = database.ManagedHostname(d.Name, database.EndpointReplicas), endpoint.Address
+	}
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	details.Status = h.databases.Status(ctx, d)
@@ -269,7 +278,7 @@ func databaseChanged(c *fiber.Ctx, d *database.ManagedDatabase, op *database.Man
 	switch {
 	case errors.As(err, &invalid):
 		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
-	case errors.Is(err, managed.ErrNotLinked):
+	case errors.Is(err, managed.ErrNotLinked), errors.Is(err, database.ErrNoReplica):
 		return c.Status(404).JSON(fiber.Map{"error": err.Error()})
 	case errors.As(err, &refused), errors.Is(err, managed.ErrLink):
 		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
@@ -358,10 +367,11 @@ func (h *Handler) NotADatabase(c *fiber.Ctx) error {
 
 // GetDatabaseLogs godoc
 // @Summary Stream a managed database's logs
-// @Description Plain-text logs of its primary. PostgreSQL writes the statements that failed, whole, in them. Following ends after 12 hours.
+// @Description Plain-text logs of its primary, or of a replica. PostgreSQL writes the statements that failed, whole, in them. Following ends after 12 hours.
 // @Tags databases
 // @Produce plain
 // @Param name path string true "Database name"
+// @Param instance query int false "Number of the instance (default: the primary)"
 // @Param tail query int false "Lines of history (default 200)"
 // @Param follow query bool false "Keep streaming new lines"
 // @Param since query string false "Only lines from this time on (RFC 3339)"
@@ -375,7 +385,7 @@ func (h *Handler) GetDatabaseLogs(c *fiber.Ctx) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), console.DefaultMaxDuration)
 	d := pathDatabase(c)
-	logs, err := h.databases.Logs(ctx, d, opts)
+	logs, err := h.databases.LogsOf(ctx, d, c.QueryInt("instance"), opts)
 	if err != nil {
 		cancel()
 		if errors.Is(err, managed.ErrNoContainer) {

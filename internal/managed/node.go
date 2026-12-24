@@ -151,7 +151,7 @@ func (n *node) makeHelper(ctx context.Context, h Helper, joined int) (id string,
 		labels[labelSnapshot] = "true"
 	}
 	config := &container.Config{Image: h.Image, Entrypoint: h.Cmd[:1], Cmd: h.Cmd[1:], Env: h.Env, User: "root", Labels: labels}
-	host := &container.HostConfig{Binds: h.Binds, NetworkMode: "none", ShmSize: h.ShmSize, Resources: container.Resources{Memory: h.Memory}}
+	host := &container.HostConfig{Binds: h.Binds, ExtraHosts: h.Hosts, NetworkMode: "none", ShmSize: h.ShmSize, Resources: container.Resources{Memory: h.Memory}}
 	if h.Network != "" {
 		host.NetworkMode = container.NetworkMode(h.Network)
 	}
@@ -485,6 +485,7 @@ func (n *node) createContainer(ctx context.Context, t target, c Container) error
 	host := &container.HostConfig{
 		Init:        &init,
 		Binds:       c.Binds,
+		ExtraHosts:  c.Hosts,
 		NetworkMode: container.NetworkMode(networkName(t.db.Name)),
 		// With replicas it will be "no", see the design
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
