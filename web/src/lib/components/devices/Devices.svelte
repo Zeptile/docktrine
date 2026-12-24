@@ -8,7 +8,11 @@
   import Alert from "../ui/Alert.svelte";
   import Loading from "../ui/Loading.svelte";
   import NewDevice from "./NewDevice.svelte";
-  import { Plus, RefreshCw, Trash2 } from "lucide-svelte";
+  import { Laptop, Plus, RefreshCw, Trash2 } from "lucide-svelte";
+  import Cell from "../ui/Cell.svelte";
+  import Empty from "../ui/Empty.svelte";
+  import Table from "../ui/Table.svelte";
+  import type { Column } from "../ui/table";
 
   // Devices on the WireGuard network: your own (My devices), or everyone's
   // for network.manage on the Network page.
@@ -101,6 +105,16 @@
       load();
     }
   }
+
+  const columns: Column[] = [
+    { id: "device", label: "Device" },
+    { id: "address", label: "Address" },
+    { id: "seen", label: "Last seen", card: "corner" },
+    { id: "from", label: "Connects from", wide: true },
+    { id: "expires", label: "Key expires" },
+    { id: "traffic", label: "Received / sent", align: "right", wide: true },
+    { id: "actions", label: "Actions", quiet: true },
+  ];
 </script>
 
 {#if !everyone}
@@ -115,88 +129,50 @@
 {#if devices === null && !error}
   <Loading label="Loading devices" />
 {:else if devices && devices.length === 0}
-  <p class="text-sm text-muted-foreground" data-testid="no-devices">
-    {everyone ? "Nobody has added a device yet." : "No devices yet. Add your laptop or phone to reach your private services from it."}
-  </p>
+  <Empty title="No devices yet" icon={Laptop} data-testid="no-devices">
+    {everyone ? "Nobody has added a laptop or phone." : "Add your laptop or phone to reach your private services from it."}
+  </Empty>
 {:else if devices}
-  <!-- Phones: a card each -->
-  <ul class="md:hidden riveted px-4 py-1" data-testid="device-cards">
+  <Table {columns} data-testid="devices">
     {#each devices as d (d.id)}
       {@const b = busy[d.id]}
-      <li class="border-b last:border-0 py-3.5" data-device={d.name} data-owner={d.owner}>
-        <div class="flex items-center justify-between gap-3">
-          <span class="font-medium truncate">{d.name}{#if everyone}<span class="font-normal text-muted-foreground">{` · ${d.owner}`}</span>{/if}</span>
-          <span class="inline-flex items-center gap-2 text-sm shrink-0" data-testid="last-seen">
+      <tr data-device={d.name} data-owner={d.owner}>
+        <Cell col="device">
+          <span class="font-medium">{d.name}</span>
+          {#if everyone}<span class="block text-[12px] text-muted-foreground">{d.owner}</span>{/if}
+          {#if d.temporary}<span class="block text-[12px] text-muted-foreground">docktrine connect</span>{/if}
+        </Cell>
+        <Cell col="address" class="font-mono">{d.address}</Cell>
+        <Cell col="seen" class="whitespace-nowrap" data-testid="last-seen">
+          <span class="inline-flex items-center gap-2">
             <span class="light {light(d)}"></span>
-            {d.last_handshake_at ? timeAgo(d.last_handshake_at) : "never seen"}<span class="sr-only">, {statusText(d)}</span>
+            {#if d.last_handshake_at}<span title={new Date(d.last_handshake_at).toLocaleString()}>{timeAgo(d.last_handshake_at)}</span>
+            {:else}<span class="text-muted-foreground">never</span>{/if}
           </span>
-        </div>
-        <p class="mt-1 text-[13px] text-muted-foreground">
-          <span class="font-mono">{d.address}</span> · key expires
-          <span class={d.status === "expired" ? "text-destructive" : d.expires_soon ? "text-warning" : ""} data-testid="expiry">{expiry(d)}</span>
-        </p>
-        <div class="mt-2 flex gap-1.5">
-          {#if d.expires_at}
-            <Button size="sm" variant={d.expires_soon ? "outline" : "ghost"} disabled={!!b} onclick={() => renew(d)}><RefreshCw /> {b === "renewing" ? "Renewing…" : "Renew"}</Button>
-          {/if}
-          <Button size="sm" variant="ghost" disabled={!!b} onclick={() => remove(d)} aria-label="Remove {d.name}"><Trash2 /> {b === "removing" ? "Removing…" : "Remove"}</Button>
-        </div>
-      </li>
+          <span class="block text-[12px] text-muted-foreground">{statusText(d)}</span>
+        </Cell>
+        <Cell col="from" class="font-mono text-muted-foreground">{d.endpoint}</Cell>
+        <Cell col="expires" data-testid="expiry">
+          <span class={d.status === "expired" ? "text-destructive" : d.expires_soon ? "text-warning" : ""} title={d.expires_at ? new Date(d.expires_at).toLocaleString() : undefined}>{expiry(d)}</span>
+          {#if d.expires_soon && d.status !== "expired"}<span class="block text-[12px] text-warning">renew it soon</span>{/if}
+          {#if d.status === "expired"}<span class="block text-[12px] text-muted-foreground">renew to use the same config again</span>{/if}
+        </Cell>
+        <Cell col="traffic" class="whitespace-nowrap">{bytes(d.rx_bytes)} / {bytes(d.tx_bytes)}</Cell>
+        <Cell col="actions">
+          <div class="row-actions">
+            {#if d.expires_at}
+              <Button size="sm" variant={d.expires_soon ? "outline" : "ghost"} disabled={!!b} onclick={() => renew(d)} title="It lasts its full time again from now">
+                <RefreshCw /> {b === "renewing" ? "Renewing…" : "Renew"}
+              </Button>
+            {/if}
+            <Button size="sm" variant="ghost" disabled={!!b} onclick={() => remove(d)} aria-label="Remove {d.name}">
+              <Trash2 /> {b === "removing" ? "Removing…" : "Remove"}
+            </Button>
+          </div>
+        </Cell>
+      </tr>
     {/each}
-  </ul>
-  <div class="hidden md:block riveted overflow-x-auto">
-    <table class="w-full text-sm" data-testid="devices">
-      <thead>
-        <tr class="text-left text-[12px] uppercase tracking-[0.1em] text-muted-foreground">
-          <th class="px-4 py-2.5 font-medium">Device</th>
-          <th class="px-4 py-2.5 font-medium">Address</th>
-          <th class="px-4 py-2.5 font-medium">Last seen</th>
-          <th class="px-4 py-2.5 font-medium">Key expires</th>
-          <th class="px-4 py-2.5 font-medium text-right">Received / sent</th>
-          <th class="px-4 py-2.5 font-medium"><span class="sr-only">Actions</span></th>
-        </tr>
-      </thead>
-      <tbody>
-        {#each devices as d (d.id)}
-          {@const b = busy[d.id]}
-          <tr class="border-t align-top" data-device={d.name} data-owner={d.owner}>
-            <td class="px-4 py-3">
-              <span class="font-medium">{d.name}</span>
-              {#if everyone}<span class="block text-[12px] text-muted-foreground">{d.owner}</span>{/if}
-              {#if d.temporary}<span class="block text-[12px] text-muted-foreground">docktrine connect</span>{/if}
-            </td>
-            <td class="px-4 py-3 font-mono text-[13px]">{d.address}</td>
-            <td class="px-4 py-3 whitespace-nowrap" data-testid="last-seen">
-              <span class="inline-flex items-center gap-2">
-                <span class="light {light(d)}"></span>
-                {#if d.last_handshake_at}<span title={new Date(d.last_handshake_at).toLocaleString()}>{timeAgo(d.last_handshake_at)}</span>
-                {:else}<span class="text-muted-foreground">never</span>{/if}
-              </span>
-              <span class="block text-[12px] text-muted-foreground">{statusText(d)}{#if d.endpoint}, from <span class="font-mono">{d.endpoint}</span>{/if}</span>
-            </td>
-            <td class="px-4 py-3 whitespace-nowrap" data-testid="expiry">
-              <span class={d.status === "expired" ? "text-destructive" : d.expires_soon ? "text-warning" : ""} title={d.expires_at ? new Date(d.expires_at).toLocaleString() : undefined}>{expiry(d)}</span>
-              {#if d.expires_soon && d.status !== "expired"}<span class="block text-[12px] text-warning">renew it soon</span>{/if}
-              {#if d.status === "expired"}<span class="block text-[12px] text-muted-foreground">renew to use the same config again</span>{/if}
-            </td>
-            <td class="px-4 py-3 text-right tabular-nums whitespace-nowrap">{bytes(d.rx_bytes)} / {bytes(d.tx_bytes)}</td>
-            <td class="px-4 py-3">
-              <div class="flex justify-end gap-1.5">
-                {#if d.expires_at}
-                  <Button size="sm" variant={d.expires_soon ? "outline" : "ghost"} disabled={!!b} onclick={() => renew(d)} title="It lasts its full time again from now">
-                    <RefreshCw /> {b === "renewing" ? "Renewing…" : "Renew"}
-                  </Button>
-                {/if}
-                <Button size="sm" variant="ghost" disabled={!!b} onclick={() => remove(d)} aria-label="Remove {d.name}">
-                  <Trash2 /> {b === "removing" ? "Removing…" : "Remove"}
-                </Button>
-              </div>
-            </td>
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
+  </Table>
 {/if}
 
 <NewDevice open={adding} onclose={() => (adding = false)} onadded={load} />

@@ -4,9 +4,9 @@
   import { api, ApiError, type LBCertificates, type LBSettings } from "$lib/api";
   import { toast } from "$lib/toast";
   import Button from "../ui/Button.svelte";
-  import Alert from "../ui/Alert.svelte";
   import { LoaderCircle } from "lucide-svelte";
   import { lines } from "./util";
+  import FormSection from "../ui/FormSection.svelte";
 
   let { certs, settings, manage, onchange }: { certs: LBCertificates; settings: LBSettings; manage: boolean; onchange: () => void } = $props();
 
@@ -69,13 +69,9 @@
 </script>
 
 {#if !manage}<p class="text-sm text-muted-foreground mb-4" data-testid="read-only">You can see these settings; changing them needs <code>routes.manage</code>.</p>{/if}
-<section>
-  <h2 class="section-title mb-3">Certificates</h2>
-  <p class="text-sm text-muted-foreground mb-3">
-    Where Caddy gets certificates. A default certificate (an uploaded wildcard, or one Caddy gets by DNS-01) covers many hostnames at once.
-  </p>
-  <form class="riveted px-4 sm:px-6 py-4" onsubmit={(e) => { e.preventDefault(); saveCertSettings(); }} data-testid="cert-settings">
-   <fieldset disabled={!manage} class="grid gap-4 sm:grid-cols-2">
+<div class="space-y-8">
+  <FormSection title="Certificates" readonly={!manage} error={certFormError} onsubmit={saveCertSettings} data-testid="cert-settings">
+    {#snippet lead()}Where Caddy gets certificates. A default certificate (an uploaded wildcard, or one Caddy gets by DNS-01) covers many hostnames at once.{/snippet}
     <div>
       <label class="label" for="c-ca">Certificate authority</label>
       <select id="c-ca" bind:value={certForm.acme_ca} class="input">
@@ -112,27 +108,21 @@
         <textarea id="c-wild" bind:value={certForm.dns_wildcards} class="input font-mono h-16 py-2" placeholder="*.apps.example.com" spellcheck="false"></textarea>
       </div>
     {/if}
-    {#if certFormError}<div class="sm:col-span-2"><Alert>{certFormError}</Alert></div>{/if}
-    {#if manage}<div class="sm:col-span-2 flex justify-end gap-2">
+    {#snippet actions()}
       <Button variant="outline" type="button" onclick={() => (certForm = fromSettings())}>Reset</Button>
       <Button type="submit" disabled={savingCerts}>{#if savingCerts}<LoaderCircle class="animate-spin" />{/if} Save</Button>
-    </div>{/if}
-   </fieldset>
-  </form>
-</section>
+    {/snippet}
+  </FormSection>
 
-<section class="mt-10">
-  <h2 class="section-title mb-3">Ports apps may take</h2>
-  <p class="text-sm text-muted-foreground mb-3">
-    Gateway ports an app's <code>docktrine.yaml</code> can ask for under <code>routes:</code>, for databases, game servers and
-    anything else that isn't HTTP. Leave it empty and only custom routes open ports.
-  </p>
-  <form class="riveted px-4 sm:px-6 py-4 flex flex-wrap items-end gap-3" onsubmit={(e) => { e.preventDefault(); saveAppPorts(); }} data-testid="app-ports">
-    <div class="grow min-w-48">
+  <FormSection title="Ports apps may take" readonly={!manage} error={appPortsError} onsubmit={saveAppPorts} data-testid="app-ports">
+    {#snippet lead()}Gateway ports an app's <code>docktrine.yaml</code> can ask for under <code>routes:</code>, for databases, game servers and
+      anything else that isn't HTTP. Leave it empty and only custom routes open ports.{/snippet}
+    <div>
       <label class="label" for="app-ports">Ports and ranges</label>
-      <input id="app-ports" disabled={!manage} bind:value={appPorts} class="input font-mono" placeholder="5432,6379,27000-27100" autocomplete="off" spellcheck="false" />
+      <input id="app-ports" bind:value={appPorts} class="input font-mono" placeholder="5432,6379,27000-27100" autocomplete="off" spellcheck="false" />
     </div>
-    {#if manage}<Button type="submit" disabled={savingAppPorts}>{#if savingAppPorts}<LoaderCircle class="animate-spin" />{/if} Save</Button>{/if}
-    {#if appPortsError}<div class="basis-full"><Alert>{appPortsError}</Alert></div>{/if}
-  </form>
-</section>
+    {#snippet actions()}
+      <Button type="submit" disabled={savingAppPorts}>{#if savingAppPorts}<LoaderCircle class="animate-spin" />{/if} Save</Button>
+    {/snippet}
+  </FormSection>
+</div>

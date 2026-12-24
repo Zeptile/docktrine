@@ -27,7 +27,7 @@
     Send it to them privately. It works once, for the next 7 days, and isn't shown again.
   </p>
   <div class="flex flex-wrap gap-2">
-    <input readonly value={url} aria-label="Invite link" class="input h-9 font-mono text-[12.5px] flex-1 min-w-56" onfocus={(e) => e.currentTarget.select()} />
+    <input readonly value={url} aria-label="Invite link" class="input h-9 font-mono text-[12px] flex-1 min-w-56" onfocus={(e) => e.currentTarget.select()} />
     <Button size="sm" class="h-9" onclick={copy}>
       {#if copied}<Check /> Copied{:else}<Copy /> Copy link{/if}
     </Button>

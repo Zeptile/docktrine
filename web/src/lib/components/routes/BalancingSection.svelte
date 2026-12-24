@@ -12,6 +12,7 @@
   import ReplicasPanel from "../ReplicasPanel.svelte";
   import { LoaderCircle, Copy, RotateCcw } from "lucide-svelte";
   import { balanceLabel, balanceHelp, policy, lines, backupProblem } from "./util";
+  import Section from "../ui/Section.svelte";
 
   let { route, manage, refused = false, onchange }: { route: LBRoute; manage: boolean; refused?: boolean; onchange: () => void } = $props();
 
@@ -221,12 +222,10 @@
     else if (custom) resetCustom();
   });
 
-  const hint = "text-[12.5px] text-muted-foreground mt-1";
+  const hint = "text-[12px] text-muted-foreground mt-1";
 </script>
 
-<section class="mt-8" aria-labelledby="balancing-title" data-testid="balancing-section">
-  <h2 class="section-title mb-3" id="balancing-title">Load balancing</h2>
-
+<Section title="Load balancing" class="mt-8" data-testid="balancing-section">
   {#if app}
     {#if !seesApp}
       <p class="text-sm text-muted-foreground" data-testid="balancing-hidden">{policy(route) || (route.backends.length > 1 ? "Round robin." : "One backend.")} Its replicas and settings are shown to people who can see {route.app}/{route.env}.</p>
@@ -361,7 +360,7 @@
             {/each}
           </ul>
           <p class={hint}>A backend with weight 3 gets three times the share of weight 1. Addresses change in Edit. {#if route.kind !== "udp"}A backup is used only when every other backend is down.{:else}UDP has no backups: a dead UDP backend looks like a quiet one.{/if}</p>
-          <p class="text-[12.5px] text-warning mt-1" aria-live="polite" data-testid="backups-problem">{problem}</p>
+          <p class="text-[12px] text-warning mt-1" aria-live="polite" data-testid="backups-problem">{problem}</p>
         </div>
         <div class="grid gap-4 sm:grid-cols-2">
           <div class="sm:col-span-2">
@@ -370,7 +369,7 @@
               {#each Object.entries(balanceLabel) as [v, l]}<option value={v}>{l}</option>{/each}
             </select>
             <p class={hint}>{balanceHelp[cf.balance]}</p>
-            {#if cf.balance !== "round_robin" && cf.weights.some((w) => Number(w.weight) > 1)}<p class="text-[12.5px] text-warning mt-1">Weights only count with Round robin: set them back to 1, or keep Round robin.</p>{/if}
+            {#if cf.balance !== "round_robin" && cf.weights.some((w) => Number(w.weight) > 1)}<p class="text-[12px] text-warning mt-1">Weights only count with Round robin: set them back to 1, or keep Round robin.</p>{/if}
           </div>
           <div>
             <label class="label" for="c-sticky">Sticky sessions</label>
@@ -437,4 +436,4 @@
   {:else}
     <p class="text-sm text-muted-foreground">{policy(route) || "Docktrine's own route: its balancing isn't changed here."}</p>
   {/if}
-</section>
+</Section>

@@ -39,7 +39,7 @@
               <div>
                 {#each h.permissions as p, i}<span class={isPowerful(p.id) ? "font-semibold" : ""} title={p.description}>{p.label}</span>{i < h.permissions.length - 1 ? ", " : ""}{/each}
               </div>
-              <ul class="text-[12.5px] text-muted-foreground">
+              <ul class="text-[12px] text-muted-foreground">
                 {#each h.sources as s}
                   <li class="break-words">
                     <span class="text-foreground">{scopePhrase(s.scope)}</span>, from {s.role}{#if s.team}

@@ -23,6 +23,7 @@
   import { Users, DoorOpen, Split, Server, CornerUpRight, ShieldCheck, ShieldAlert, ShieldOff } from "lucide-svelte";
   import AppIcon from "../ui/AppIcon.svelte";
   import { targets, isL4, policy, balanceLabel, count, levelClass, health, manyErrors } from "./util";
+  import Section from "../ui/Section.svelte";
 
   // href: a link to the route's page, where the diagram isn't on it
   let { route, live, stateError, tlsText, waf, heading = "Where requests go", href }: {
@@ -99,11 +100,10 @@
     : `The firewall ${waf.mode === "block" ? "blocks" : "logs, without blocking,"} requests that match the OWASP Core Rule Set at paranoia ${waf.paranoia}${waf.excluded ? `, with ${waf.excluded} rule${waf.excluded === 1 ? "" : "s"} turned off` : ""}${waf.stopped !== null ? `; ${count(waf.stopped)} in the last 24 hours` : ""}`);
 </script>
 
-<section class="mt-8" aria-labelledby="diagram-title-{route.id}" data-testid="route-diagram">
-  <div class="flex items-baseline justify-between gap-3 mb-3">
-    <h2 class="section-title" id="diagram-title-{route.id}">{heading}</h2>
+<Section title={heading} class="mt-8" data-testid="route-diagram">
+  {#snippet actions()}
     {#if href}<a {href} class="text-[13px] text-link hover:underline">Open the route</a>{/if}
-  </div>
+  {/snippet}
   <div class="riveted px-3 sm:px-6 py-5">
     <div bind:clientWidth={width} class="min-w-0">
       {#if width}
@@ -176,4 +176,4 @@
       {/if}
     </div>
   </div>
-</section>
+</Section>

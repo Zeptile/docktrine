@@ -4,61 +4,60 @@
   import { bytes, timeAgo } from "$lib/format";
   import { light, nodeHref, tone, type NodeRow } from "./util";
   import { ChevronRight, Lock, LockOpen } from "lucide-svelte";
+  import Cell from "../ui/Cell.svelte";
+  import Table from "../ui/Table.svelte";
+  import type { Column } from "../ui/table";
 
   // on: the network is
   let { rows, on }: { rows: NodeRow[]; on: boolean } = $props();
+
+  let columns = $derived<Column[]>([
+    { id: "node", label: "Node" },
+    ...(on
+      ? [
+          { id: "status", label: "Status", card: "corner" as const },
+          { id: "from", label: "Connects from", wide: true },
+          { id: "traffic", label: "Received / sent" },
+        ]
+      : []),
+    { id: "apps", label: "Apps" },
+    { id: "open", label: "Open", quiet: true, card: "hide" },
+  ]);
 </script>
 
-<div class="riveted relative overflow-x-auto">
-  <table class="w-full text-sm" data-testid="nodes">
-    <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-      <tr class="border-b">
-        <th class="font-medium px-4 py-2.5">Node</th>
-        {#if on}
-          <th class="font-medium px-3 py-2.5">Status</th>
-          <th class="font-medium px-3 py-2.5 hidden lg:table-cell">Connects from</th>
-          <th class="font-medium px-3 py-2.5 hidden md:table-cell">Received / sent</th>
-        {/if}
-        <th class="font-medium px-3 py-2.5 {on ? 'hidden sm:table-cell' : ''}">Apps</th>
-        <th class="px-3 py-2.5"><span class="sr-only">Open</span></th>
-      </tr>
-    </thead>
-    <tbody>
-      {#each rows as r (r.name)}
-        {@const m = r.member}
-        <!-- The name's link covers the row -->
-        <tr class="group relative border-b last:border-0 hover:bg-muted/40" data-node={r.name}>
-          <td class="px-4 py-3">
-            <a href={nodeHref(r.name)} class="font-medium group-hover:text-link after:absolute after:inset-0">{r.name}</a>
-            {#if m}<span class="block font-mono text-[12.5px] text-muted-foreground">{m.address}</span>{/if}
-          </td>
-          {#if on}
-            <td class="px-3 py-3" data-testid="status">
-              {#if m}
-                <span class="inline-flex items-center gap-2">
-                  <span class="light {light(m.status)}"></span>
-                  <span class={tone(m.status)}>{m.status}</span>
-                </span>
-                <span class="block text-[12.5px] text-muted-foreground whitespace-nowrap">
-                  {m.last_handshake_at ? timeAgo(m.last_handshake_at) : "never seen"}{#if m.intermittent && m.status !== "asleep"}, intermittent{/if}
-                </span>
-                {#if m.rotation}<span class="block text-[12.5px] text-warning" data-testid="rotation">key rotation {m.rotation}</span>{/if}
-                {#if m.rotation_error}<span class="block text-[12.5px] text-destructive" data-testid="rotation-error">last key rotation failed</span>{/if}
-              {:else}
-                <span class="text-muted-foreground">not on the network</span>
-              {/if}
-              <span class="sm:hidden block mt-1">{@render isolation(r)}</span>
-            </td>
-            <td class="px-3 py-3 font-mono text-[13px] text-muted-foreground hidden lg:table-cell">{m?.endpoint ?? ""}</td>
-            <td class="px-3 py-3 tabular-nums whitespace-nowrap text-muted-foreground hidden md:table-cell">{#if m}{bytes(m.rx_bytes)} / {bytes(m.tx_bytes)}{/if}</td>
+<Table {columns} data-testid="nodes">
+  {#each rows as r (r.name)}
+    {@const m = r.member}
+    <!-- The name's link covers the row -->
+    <tr class="group relative" data-node={r.name}>
+      <Cell col="node">
+        <a href={nodeHref(r.name)} class="font-medium group-hover:text-link after:absolute after:inset-0">{r.name}</a>
+        {#if m}<span class="block font-mono text-[12px] text-muted-foreground">{m.address}</span>{/if}
+      </Cell>
+      {#if on}
+        <Cell col="status" data-testid="status">
+          {#if m}
+            <span class="inline-flex items-center gap-2">
+              <span class="light {light(m.status)}"></span>
+              <span class={tone(m.status)}>{m.status}</span>
+            </span>
+            <span class="block text-[12px] text-muted-foreground whitespace-nowrap">
+              {m.last_handshake_at ? timeAgo(m.last_handshake_at) : "never seen"}{#if m.intermittent && m.status !== "asleep"}, intermittent{/if}
+            </span>
+            {#if m.rotation}<span class="block text-[12px] text-warning" data-testid="rotation">key rotation {m.rotation}</span>{/if}
+            {#if m.rotation_error}<span class="block text-[12px] text-destructive" data-testid="rotation-error">last key rotation failed</span>{/if}
+          {:else}
+            <span class="text-muted-foreground">not on the network</span>
           {/if}
-          <td class="px-3 py-3 {on ? 'hidden sm:table-cell' : ''}" data-testid="isolation-state">{@render isolation(r)}</td>
-          <td class="px-3 py-3 w-8"><ChevronRight class="size-4 text-muted-foreground group-hover:text-foreground" aria-hidden="true" /></td>
-        </tr>
-      {/each}
-    </tbody>
-  </table>
-</div>
+        </Cell>
+        <Cell col="from" class="font-mono text-muted-foreground">{m?.endpoint}</Cell>
+        <Cell col="traffic" class="whitespace-nowrap tabular-nums text-muted-foreground">{#if m}{bytes(m.rx_bytes)} / {bytes(m.tx_bytes)}{/if}</Cell>
+      {/if}
+      <Cell col="apps" data-testid="isolation-state">{@render isolation(r)}</Cell>
+      <Cell col="open" class="w-8"><ChevronRight class="size-4 text-muted-foreground group-hover:text-foreground" aria-hidden="true" /></Cell>
+    </tr>
+  {/each}
+</Table>
 
 {#snippet isolation(r: NodeRow)}
   {#if r.server?.isolated}

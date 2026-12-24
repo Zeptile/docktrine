@@ -18,6 +18,9 @@
   import { matchTags, sortTags } from "./registry/util";
   import { Sparkles, LoaderCircle, Search, Upload } from "lucide-svelte";
   import AppIcon from "./ui/AppIcon.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Section from "./ui/Section.svelte";
 
   // The repository to show, as in #/registry/shop/worker
   let { repo: wanted }: { repo?: string } = $props();
@@ -96,17 +99,14 @@
   const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
 </script>
 
-<header class="flex flex-wrap items-end justify-between gap-4 mb-6">
-  <div class="min-w-0">
-    <h1 class="page-title">Registry</h1>
-    <p class="text-muted-foreground mt-1.5">
-      Your own images, kept by Docktrine{#if host}{" at "}<span class="font-mono text-[14px] text-foreground break-all">{host}</span>{/if}.
-    </p>
-  </div>
-  {#if overview?.enabled && repos.length}
-    <Button onclick={() => (pushing = true)} data-testid="push"><Upload /> Push an image</Button>
-  {/if}
-</header>
+<PageHeader title="Registry">
+  Your own images, kept by Docktrine{#if host}{" at "}<span class="font-mono text-sm text-foreground break-words">{host}</span>{/if}.
+  {#snippet actions()}
+    {#if overview?.enabled && repos.length}
+      <Button onclick={() => (pushing = true)} data-testid="push"><Upload /> Push an image</Button>
+    {/if}
+  {/snippet}
+</PageHeader>
 
 {#if error}
   <Alert class="mb-6">{error}</Alert>
@@ -134,18 +134,17 @@
   {/if}
 
   {#if !repos.length}
-    <section class="riveted px-5 sm:px-8 py-7 max-w-3xl" aria-labelledby="first-push" data-testid="registry-empty">
-      <h2 class="section-title" id="first-push">Push your first image</h2>
-      <p class="text-sm text-muted-foreground mt-1 mb-5">It shows up here, ready to launch on any of your nodes.</p>
+    <Section title="Push your first image" class="riveted px-4 sm:px-6 py-5 max-w-3xl" data-testid="registry-empty">
+      {#snippet lead()}It shows up here, ready to launch on any of your nodes.{/snippet}
       <PushGuide {overview} example="myapp" />
-    </section>
+    </Section>
   {:else}
     <!-- What's stored, and how much of it could go -->
     <div class="riveted mb-6 grid lg:grid-cols-[minmax(0,1fr)_auto] lg:divide-x" data-testid="storage">
       <div class="px-5 sm:px-6 py-4 flex flex-wrap items-center gap-x-6 gap-y-3">
         <div class="grow basis-64 min-w-0">
           <p class="flex flex-wrap items-baseline gap-x-2.5">
-            <span class="font-slab font-bold text-[1.6rem] leading-tight tabular-nums">{bytes(stored)}</span>
+            <span class="figure">{bytes(stored)}</span>
             <span class="text-sm text-muted-foreground">stored{#if unused}, <span class="text-brass font-medium">{bytes(unused)} unused</span>{/if}</span>
           </p>
           <div class="mt-2 h-2 rounded-full bg-muted overflow-hidden flex" aria-hidden="true">
@@ -177,16 +176,15 @@
     </div>
 
     {#if searching}
-      <section aria-label="Search results">
-        <h2 class="section-title mb-3" aria-live="polite">{plural(shown.length, "tag matches", "tags match")}</h2>
+      <Section title={plural(shown.length, "tag matches", "tags match")} aria-live="polite">
         {#if shown.length}
           <TagTable tags={shown} showRepo scanning={!!overview.scanner} ondelete={remove} />
         {:else}
-          <p class="text-sm text-muted-foreground">
+          <Empty>
             Nothing here is called that. <button class="text-link hover:underline" onclick={() => (query = "")}>Clear the search</button>
-          </p>
+          </Empty>
         {/if}
-      </section>
+      </Section>
     {:else}
       <div class="grid lg:grid-cols-[16rem_minmax(0,1fr)] gap-x-8 gap-y-5">
         <!-- Repositories: a list beside the tags, a select above them on phones -->
@@ -204,8 +202,8 @@
                   {#if on}<span class="absolute inset-y-0 left-0 w-[3px] bg-brass"></span>{/if}
                   <span class="light {runningIn.has(r.name) ? 'light-live' : 'light-off'} !w-2 !h-2 mt-2" title={runningIn.has(r.name) ? "Running somewhere" : "Not running"}></span>
                   <span class="min-w-0 grow">
-                    <span class="engraved text-[16px] block truncate" title={r.name}><AppIcon image={r.name} class="inline size-4 -mt-1 mr-1.5 text-brass" />{r.name}</span>
-                    <span class="flex justify-between gap-2 text-[12.5px] text-muted-foreground tabular-nums">
+                    <span class="engraved text-[15px] block truncate" title={r.name}><AppIcon image={r.name} class="inline size-4 -mt-1 mr-1.5 text-brass" />{r.name}</span>
+                    <span class="flex justify-between gap-2 text-[12px] text-muted-foreground tabular-nums">
                       <span class="truncate">{plural(r.tags, "tag", "tags")}{#if r.pushed_at}{` · ${timeAgo(r.pushed_at)}`}{/if}</span>
                       <span class="whitespace-nowrap">{bytes(r.size)}</span>
                     </span>
@@ -223,7 +221,7 @@
               <TagTable tags={shown} scanning={!!overview.scanner} ondelete={remove} />
             {/key}
           {:else}
-            <p class="text-sm text-muted-foreground">No tags. Its images are untagged; cleaning up removes them.</p>
+            <Empty>No tags. Its images are untagged; cleaning up removes them.</Empty>
           {/if}
         </section>
       </div>
