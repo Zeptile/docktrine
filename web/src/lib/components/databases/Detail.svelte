@@ -8,7 +8,7 @@
   import { consumer, primary, summary, usable, version, what, type Action } from "$lib/databases";
   import { can } from "$lib/session";
   import { toast } from "$lib/toast";
-  import { Link, Play } from "lucide-svelte";
+  import { Archive, Link, Play } from "lucide-svelte";
   import LogsPanel from "../LogsPanel.svelte";
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
@@ -23,6 +23,7 @@
   import Destroy from "./Destroy.svelte";
   import Overview from "./Overview.svelte";
   import Settings from "./Settings.svelte";
+  import Snapshots from "./Snapshots.svelte";
 
   let { name, tab = "overview", item }: { name: string; tab?: string; item?: string } = $props();
 
@@ -48,12 +49,15 @@
     clearTimeout(timer);
     const mine = ++asking;
     const running = s?.running?.id;
+    const taking = db?.snapshots.running?.id;
     try {
       const now = await api.databases.get(name);
       // Asked again meanwhile, after a change: this may be from before it
       if (left || mine !== asking) return;
       db = now;
       error = null;
+      // One that failed is over the tabs
+      if (taking && now.snapshots.last?.id === taking) toast(`The snapshot of ${name} is taken`);
       const done = running && now.operations.find((o) => o.id === running && o.finished_at);
       if (done && done.status === "succeeded") {
         const app = done.params.app ? consumer({ app: done.params.app, environment: done.params.environment ?? "" }) : "";
@@ -71,7 +75,7 @@
       }
       error = e instanceof ApiError ? e.message : "the server didn't answer";
     }
-    timer = setTimeout(poll, s?.running ? 1500 : 15_000);
+    timer = setTimeout(poll, s?.running || db?.snapshots.running ? 1500 : 15_000);
   }
   function poll() {
     if (document.hidden) timer = setTimeout(poll, 2000);
@@ -98,6 +102,16 @@
     }
   }
 
+  async function snapshot() {
+    try {
+      const running = await api.databases.snapshot(name);
+      if (db) db = { ...db, snapshots: { ...db.snapshots, running } };
+    } catch (e) {
+      toast(e instanceof ApiError ? e.message : "Couldn't take a snapshot: the server didn't answer", "error");
+    }
+    load();
+  }
+
   async function act(a: Action) {
     if (a.to === "start") await change(() => api.databases.start(name));
     else if (await confirmAction({ title: `Remove ${name} from the list?`, message: "It couldn't be created, and nothing of it is left on the node. Its log goes too.", confirmLabel: "Remove it", danger: true })) {
@@ -110,6 +124,7 @@
   let tabs = $derived([
     { id: "overview", label: "Overview", href: base },
     { id: "data", label: "Data and users", href: `${base}/data` },
+    { id: "snapshots", label: "Snapshots", href: `${base}/snapshots` },
     { id: "settings", label: "Settings", href: `${base}/settings` },
     { id: "logs", label: "Logs", href: `${base}/logs` },
     ...(mayConsole ? [{ id: "console", label: "Console", href: `${base}/console` }] : []),
@@ -128,6 +143,8 @@
     {#snippet actions()}
       {#if may && db && usable(db)}
         {@const off = !!s.running || db.state !== "running" || s.level === "bad"}
+        {@const taking = !!db.snapshots.running}
+        <Button variant="outline" disabled={off || taking || db.snapshots.targets.some((t) => t.state === "paused")} onclick={snapshot}><Archive /> {taking ? "Taking a snapshot…" : "Take a snapshot"}</Button>
         <Button href={off ? undefined : `${base}/overview/link`} disabled={off}><Link /> Link an app</Button>
       {/if}
     {/snippet}
@@ -138,7 +155,7 @@
       {#if error}<Alert>Couldn't load {name} again: {error}</Alert>{/if}
       {#if s.running}<Progress running={s.running} log="{base}/overview/op-{s.running.id}" />{/if}
       {#each s.problems as p (p.title)}
-        {@const actions = p.actions.filter(allowed)}
+        {@const actions = p.actions.filter((a) => allowed(a) && a.to !== tab)}
         <Alert kind={p.kind}>
           <div data-testid="problem">
             <strong>{p.title}</strong> {p.text}
@@ -162,6 +179,7 @@
     <Tabs {tabs} active={tab} label={db.name} />
     {#if tab === "overview"}<Overview {db} {base} {item} {may} busy={!!s.running} {change} />
     {:else if tab === "data"}<Data {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
+    {:else if tab === "snapshots"}<Snapshots {db} {base} {item} {may} />
     {:else if tab === "settings"}<Settings {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "logs"}
       {#key db.state}<LogsPanel read={(opts, onChunk) => api.databases.logs(name, opts, onChunk)} />{/key}

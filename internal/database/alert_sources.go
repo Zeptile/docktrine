@@ -40,10 +40,17 @@ const (
 	AlertNodeUnreachable = "node-unreachable"
 	// The audit log doesn't match its hashes
 	AlertAuditChain = "audit-chain"
+	// A managed database's last snapshot failed, or none was taken when it
+	// was due; the subject is the database's name
+	AlertDatabaseSnapshot = "database-snapshot"
+	// A managed database's log isn't archived: it waits, or was paused as
+	// the disk is nearly full. The subject is the database's name
+	AlertDatabaseArchive = "database-archive"
 )
 
 // SourceAlertKinds are the kinds above.
-var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain}
+var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain,
+	AlertDatabaseSnapshot, AlertDatabaseArchive}
 
 // gain is access that a change gives: to whom, and in a sentence.
 type gain struct{ subject, message string }

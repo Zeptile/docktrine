@@ -50,9 +50,12 @@ go test ./...
 
 `go test ./internal/managed` leaves Docker alone. With
 `DOCKTRINE_DATABASE_TEST=1` it also runs real PostgreSQL on the local Docker:
-every version, a create that fails or is killed at each phase, a destroy
+every version, snapshots under constant writes that are restored and
+compared, a snapshot that is killed or has no room, a create that fails or is killed at each phase, a destroy
 that is killed, and linking, rotating and unlinking apps, also killed at each
-phase. It removes what it makes. The names are fixed, so don't run
+phase. Snapshots need the tools: build them with `docker build -t
+docktrine-dbtools:dev dbtools` and set
+`DOCKTRINE_DBTOOLS_IMAGE=docktrine-dbtools:dev`. It removes what it makes. The names are fixed, so don't run
 it twice at once, unless each run has other tests (`-run
 'TestDocker/^create_killed'`), which is also how to make it faster.
 
@@ -70,7 +73,7 @@ night, on demand, and on pull requests that change dependencies:
 | --- | --- | --- |
 | `go` | `govulncheck` over the Go code | Anything the code reaches |
 | `npm` | `npm audit` of the UI's lockfile | High or critical |
-| `images` | Trivy, on the three images as built from the branch | High or critical with a fix |
+| `images` | Trivy, on the four images as built from the branch | High or critical with a fix |
 | `released` | Trivy, on the latest released images | The same |
 
 A failed night opens an issue, and a clean one closes it. If only

@@ -33,7 +33,7 @@ func TestInstance(t *testing.T) {
 			t.Errorf("%s: %v", version, c.Binds)
 		}
 		conf := New().Files(db, in)[0].Data
-		for _, line := range []string{"archive_mode = 'on'", "archive_command = 'true'", "shared_buffers = '256MB'", "max_connections = '100'"} {
+		for _, line := range []string{"archive_mode = 'on'", "archive_command = '" + archiveCommand + "'", "shared_buffers = '256MB'", "max_connections = '100'"} {
 			if !strings.Contains(conf, line+"\n") {
 				t.Errorf("%s lacks %s:\n%s", version, line, conf)
 			}

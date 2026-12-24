@@ -82,6 +82,8 @@ type Driver interface {
 
 	// URL is the connection string. Pure
 	URL(host string, port int, database, role, password string) string
+
+	SnapshotDriver
 }
 
 // Node is what a driver may do on a node: Docker, wrapped.
@@ -161,6 +163,9 @@ type Helper struct {
 	Cmd    []string
 	Env    []string
 	Binds  []string
+	// Takes or lists snapshots: it may run beside an operation, which leaves
+	// it alone
+	Snapshot bool
 	// Its limit and shared memory, in bytes; 0 for none and the default
 	Memory, ShmSize int64
 }

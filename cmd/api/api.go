@@ -415,6 +415,9 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	databases.Patch("/:name/users/:login", act("database.user_limit", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseUserLimit)
 	databases.Delete("/:name/users/:login", act("database.user_remove", "database"), onDatabase(access.DatabasesManage), handler.RemoveDatabaseUser)
 	databases.Get("/:name/logs", onDatabase(access.DatabasesView), handler.GetDatabaseLogs)
+	databases.Get("/:name/snapshots", onDatabase(access.DatabasesView), handler.ListDatabaseSnapshots)
+	databases.Post("/:name/snapshots", act("database.snapshot", "database"), onDatabase(access.DatabasesManage), handler.TakeDatabaseSnapshot)
+	databases.Put("/:name/snapshots", act("database.snapshot_settings", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseSnapshots)
 	databases.Get("/:name/console", act("database.console_open", "database"), onDatabase(access.DatabasesConsole), handler.DatabaseConsoleUpgrade, handler.DatabaseConsole())
 	// Those that touch an app's secret or deploy it check that in the
 	// handler. Deleting the data takes databases.destroy, and asks

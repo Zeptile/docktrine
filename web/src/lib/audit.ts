@@ -74,6 +74,8 @@ const verbs: Record<string, string> = {
   "database.start": "started",
   "database.stop": "stopped",
   "database.destroy": "destroyed",
+  "database.snapshot": "took a snapshot of",
+  "database.snapshot_settings": "changed the snapshots of",
   "database.link": "linked an app to",
   "database.unlink": "unlinked an app from",
   "database.rotate": "rotated an app's password in",

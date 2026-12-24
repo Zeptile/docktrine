@@ -65,6 +65,8 @@ type DatabaseDetails struct {
 	// The apps linked to it, those that wait for approval, and those whose
 	// data is still there
 	Links []database.ManagedLink `json:"links"`
+	// How its snapshots are; GET /databases/{name}/snapshots lists them
+	Snapshots *managed.SnapshotSummary `json:"snapshots"`
 }
 
 // DatabaseOptions are what a new database can have.
@@ -158,6 +160,9 @@ func (h *Handler) databaseDetails(d *database.ManagedDatabase, operations int) (
 		return nil, err
 	}
 	details := &DatabaseDetails{ManagedDatabase: d, Operations: ops, Links: links}
+	if details.Snapshots, _, err = h.databases.Snapshots(d, time.Now()); err != nil {
+		return nil, err
+	}
 	endpoint, err := h.db.GetManagedEndpoint(d.ID, database.EndpointPrimary)
 	if err != nil {
 		return nil, err

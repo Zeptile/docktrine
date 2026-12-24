@@ -1,8 +1,8 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, ApiError, type DatabaseDetails, type ManagedDatabase } from "$lib/api";
-  import { byUrgency, consumer, linked, primary, statusOf, summary, version } from "$lib/databases";
-  import { bytes } from "$lib/format";
+  import { byUrgency, consumer, linked, primary, statusOf, summary, usable, version } from "$lib/databases";
+  import { bytes, timeAgo } from "$lib/format";
   import { can } from "$lib/session";
   import { Database, Plus } from "lucide-svelte";
   import Alert from "../ui/Alert.svelte";
@@ -50,7 +50,7 @@
 </script>
 
 <PageHeader title="Databases">
-  PostgreSQL on your nodes, on the private network only. Each linked app has a database and user of its own.
+  PostgreSQL on your nodes, on the private network only. Each linked app has a database and user of its own, and snapshots are taken while it runs.
   {#snippet actions()}{#if may && all?.length}<Button href="#/databases/new"><Plus /> Create a database</Button>{/if}{/snippet}
 </PageHeader>
 
@@ -76,6 +76,7 @@
       { id: "state", label: "State", card: "corner" },
       { id: "where", label: "Runs on" },
       { id: "links", label: "Linked apps" },
+      { id: "snapshot", label: "Last snapshot" },
       { id: "connections", label: "Connections", align: "right", wide: true },
       { id: "size", label: "Size", align: "right" },
     ]}
@@ -89,6 +90,9 @@
         <Cell col="state" class="whitespace-nowrap"><State level={s.level} text={s.text} /></Cell>
         <Cell col="where">{primary(d)?.server ?? ""}</Cell>
         <Cell col="links">{#if links.length}{consumer(links[0])}{#if links.length > 1}<span class="block text-[12px] text-muted-foreground">and {links.length - 1} more</span>{/if}{/if}</Cell>
+        <Cell col="snapshot" class="whitespace-nowrap {d.snapshots && usable(d) && (d.snapshots.failed || d.snapshots.overdue) ? 'text-warning' : 'text-muted-foreground'}">
+          {#if d.snapshots?.last}{timeAgo(d.snapshots.last.started_at)}{:else if d.snapshots && usable(d)}none yet{/if}
+        </Cell>
         <Cell col="connections">{now?.connections ?? ""}</Cell>
         <Cell col="size" class="whitespace-nowrap">{now ? bytes(now.size_bytes) : ""}</Cell>
       </tr>

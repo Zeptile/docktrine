@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; database-snapshot and database-archive (a managed database's snapshots) need databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -3187,6 +3187,124 @@ const docTemplate = `{
                     "400": {
                         "description": "Bad Request",
                         "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/snapshots": {
+            "get": {
+                "description": "Where they are kept, which moments can be restored from there, and each snapshot, newest first, with those that failed. Any moment between a target's from and to can be restored but for its gaps, whose log is missing. A target's state is setup, ok, failing (it couldn't be set up), behind (the log waits over 15 minutes), filling (and would fill the disk within a day) or paused (the disk is nearly full).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "A managed database's snapshots",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseSnapshots"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "What is left out stays as it is. Keeping them for fewer days deletes the older ones after the next snapshot; a full one stays until a newer full one is old enough, so that the whole time can be restored.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Change when snapshots are taken, and how long they're kept",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "keep_days from 1 to 365, daily_at as HH:MM in UTC",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.SnapshotSchedule"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseSnapshots"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "post": {
+                "description": "In the background, while it runs and is written to. It's a full one when the last full one is a week old, and else has only what changed. Poll the snapshots until its status is ok, or failed with a message.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Take a snapshot of a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "A note for the list",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SnapshotRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
                     },
                     "409": {
                         "description": "Conflict",
@@ -8742,6 +8860,18 @@ const docTemplate = `{
                 }
             }
         },
+        "database.ManagedGap": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string"
+                },
+                "to": {
+                    "description": "None while there is no snapshot after it",
+                    "type": "string"
+                }
+            }
+        },
         "database.ManagedInstance": {
             "type": "object",
             "properties": {
@@ -8843,6 +8973,53 @@ const docTemplate = `{
                     }
                 },
                 "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.ManagedSnapshot": {
+            "type": "object",
+            "properties": {
+                "created_by": {
+                    "type": "string"
+                },
+                "data_bytes": {
+                    "type": "integer"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "description": "What it added to the target, and the data it is of",
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "target": {
+                    "description": "The kind of target it's in",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "full or incremental",
                     "type": "string"
                 }
             }
@@ -11551,6 +11728,14 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "snapshots": {
+                    "description": "How its snapshots are; GET /databases/{name}/snapshots lists them",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/managed.SnapshotSummary"
+                        }
+                    ]
+                },
                 "state": {
                     "type": "string"
                 },
@@ -11585,6 +11770,46 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/managed.Version"
+                    }
+                }
+            }
+        },
+        "handlers.DatabaseSnapshots": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "description": "The newest try, when it failed",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "last": {
+                    "description": "The newest that can be restored",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "overdue": {
+                    "type": "boolean"
+                },
+                "running": {
+                    "$ref": "#/definitions/database.ManagedSnapshot"
+                },
+                "snapshots": {
+                    "description": "Newest first, with those that failed",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedSnapshot"
+                    }
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.TargetStatus"
                     }
                 }
             }
@@ -12401,6 +12626,15 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "handlers.SnapshotRequest": {
+            "type": "object",
+            "properties": {
+                "note": {
+                    "description": "Why it is taken, for the list",
+                    "type": "string"
                 }
             }
         },
@@ -15272,6 +15506,51 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.SnapshotSchedule": {
+            "type": "object",
+            "properties": {
+                "daily_at": {
+                    "description": "HH:MM, UTC",
+                    "type": "string"
+                },
+                "keep_days": {
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.SnapshotSummary": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "description": "The newest try, when it failed",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "last": {
+                    "description": "The newest that can be restored",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "overdue": {
+                    "type": "boolean"
+                },
+                "running": {
+                    "$ref": "#/definitions/database.ManagedSnapshot"
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.TargetStatus"
+                    }
+                }
+            }
+        },
         "managed.Status": {
             "type": "object",
             "properties": {
@@ -15293,6 +15572,65 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "number": {
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.TargetStatus": {
+            "type": "object",
+            "properties": {
+                "archived_to": {
+                    "description": "Up to when the log is in it",
+                    "type": "string"
+                },
+                "daily_at": {
+                    "description": "HH:MM, UTC",
+                    "type": "string"
+                },
+                "disk_bytes": {
+                    "type": "integer"
+                },
+                "disk_free_bytes": {
+                    "description": "The disk they are on, as last seen; 0 before that",
+                    "type": "integer"
+                },
+                "from": {
+                    "description": "Any moment between them can be restored, but for the gaps",
+                    "type": "string"
+                },
+                "gaps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedGap"
+                    }
+                },
+                "keep_days": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "next_at": {
+                    "description": "When the next one is due",
+                    "type": "string"
+                },
+                "paused_at": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "used_bytes": {
+                    "type": "integer"
+                },
+                "waiting_bytes": {
+                    "description": "What of the log waits to be archived, as last seen",
                     "type": "integer"
                 }
             }

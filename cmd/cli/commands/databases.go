@@ -32,6 +32,7 @@ type databaseDetails struct {
 	Hostname   string                      `json:"hostname"`
 	Address    string                      `json:"address"`
 	Links      []database.ManagedLink      `json:"links"`
+	Snapshots  *managed.SnapshotSummary    `json:"snapshots"`
 }
 
 // How often to look how an operation is going
@@ -183,6 +184,7 @@ on a database destroyed before.`,
 	db.AddCommand(create, list, status, logs, consoleCmd, start, stop, restart, destroy, databaseSettingsCommand())
 	db.AddCommand(databaseLinkCommands()...)
 	db.AddCommand(databaseContentsCommands()...)
+	db.AddCommand(databaseSnapshotCommands()...)
 	return db
 }
 
@@ -458,6 +460,23 @@ func printDatabase(w io.Writer, d *databaseDetails) error {
 	}
 	if d.Hostname != "" {
 		fmt.Fprintf(w, "Linked apps reach it at %s:5432 (%s)\n", d.Hostname, d.Address)
+	}
+	if s := d.Snapshots; s != nil {
+		line := "none yet"
+		if s.Last != nil {
+			line = "last " + ago(s.Last.StartedAt)
+		}
+		if s.Failed != nil {
+			line += "; the newest failed: " + s.Failed.Message
+		} else if s.Overdue {
+			line += "; the last daily one wasn't taken"
+		}
+		for _, t := range s.Targets {
+			if t.Message != "" {
+				line += "; " + targetState(t.State) + ": " + t.Message
+			}
+		}
+		fmt.Fprintf(w, "Snapshots: %s\n", line)
 	}
 	if len(d.Links) > 0 {
 		fmt.Fprintln(w)

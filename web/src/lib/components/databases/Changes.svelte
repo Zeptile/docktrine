@@ -1,7 +1,7 @@
 <script lang="ts">
   // What was done to a database, by whom, with its log in a drawer
   import type { DatabaseDetails } from "$lib/api";
-  import { opState, what } from "$lib/databases";
+  import { moment, opState, what } from "$lib/databases";
   import { duration, timeAgo } from "$lib/format";
   import Alert from "../ui/Alert.svelte";
   import Cell from "../ui/Cell.svelte";
@@ -12,7 +12,6 @@
 
   let { db, base, item }: { db: DatabaseDetails; base: string; item?: string } = $props();
   let op = $derived(db.operations.find((o) => `op-${o.id}` === item));
-  const at = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
 </script>
 
 <div>
@@ -31,7 +30,7 @@
     </Table>
     {#if db.operations.length === 10}<p class="hint">The last 10. Older ones are in the audit log.</p>{/if}
   </Section>
-  <Drawer open={!!op} title={op ? what(op) : ""} subtitle={op ? `${db.name}, ${at(op.created_at)}${op.created_by ? `, by ${op.created_by}` : ""}` : ""} onclose={() => (location.hash = base)}>
+  <Drawer open={!!op} title={op ? what(op) : ""} subtitle={op ? `${db.name}, ${moment(op.created_at)}${op.created_by ? `, by ${op.created_by}` : ""}` : ""} onclose={() => (location.hash = base)}>
     {#if op}
       {@const s = opState(op)}
       <div class="space-y-5">

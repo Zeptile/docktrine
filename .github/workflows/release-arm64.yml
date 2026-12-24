@@ -5,8 +5,8 @@ name: Release arm64
 #   gh workflow run release-arm64.yml -f tag=v0.4.0
 # Every image tag that points at the release (v0.4.0, 0.4.0, 0.4, latest)
 # is moved to the new multi-arch image; tags that have since moved on to a
-# newer release are left alone. The same is done for docktrine-lb (lb/)
-# and docktrine-wg (wg/), each skipped for releases made before it existed. See
+# newer release are left alone. The same is done for docktrine-lb (lb/),
+# docktrine-wg (wg/) and docktrine-dbtools (dbtools/), each skipped for releases made before it existed. See
 # docs/releasing.md.
 on:
   workflow_dispatch:
@@ -47,6 +47,11 @@ jobs:
             context: .
             file: wg/Dockerfile
             cache: arm64-wg
+          - suffix: -dbtools
+            title: docktrine-dbtools
+            context: dbtools
+            file: dbtools/Dockerfile
+            cache: arm64-dbtools
     steps:
       - name: Check the tag
         run: |
