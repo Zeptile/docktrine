@@ -17,9 +17,10 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `secrets.write` | Set and delete secrets. Nobody can read a value back |
 | `backups.manage` | Take, restore and delete backups |
 | `databases.view` | See managed databases, how they are and what was done to them |
-| `databases.manage` | Create, start and stop managed databases, and link apps to them. Linking also needs `apps.deploy` and `secrets.write` on the app, unless its deploy asked for the link |
+| `databases.manage` | Create, start and stop managed databases, change their settings, users and extensions, and link apps to them. Linking also needs `apps.deploy` and `secrets.write` on the app, unless its deploy asked for the link |
+| `databases.connect` | From one's own [devices](network.md#your-devices) or [`docktrine connect`](network.md#docktrine-connect), reach managed databases. Signing in takes a [user](manifest.md#users-and-settings) too |
 | `databases.console` | Open `psql` in a managed database as its superuser, with every app's data (its Console tab, or `docktrine db console`). With `containers.shell`, a shell in its container too |
-| `databases.destroy` | Destroy managed databases and delete their data |
+| `databases.destroy` | Destroy managed databases, delete their data, and drop one of the databases in them |
 | `containers.view` | See containers |
 | `containers.control` | Start, stop and restart containers, except managed databases', which are started and stopped as databases |
 | `containers.create` | Run any container on a node, without volumes unless `apps.deploy_host` is held there too |
@@ -129,7 +130,7 @@ read its own files there:
 | Role | Permissions |
 | --- | --- |
 | viewer | `apps.view`, `databases.view`, `containers.view`, `servers.view`, `registry.pull` |
-| deployer | A viewer's, plus `apps.deploy`, `apps.connect`, `apps.destroy`, `secrets.write`, `backups.manage`, `databases.manage`, `databases.console`, `databases.destroy`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
+| deployer | A viewer's, plus `apps.deploy`, `apps.connect`, `apps.destroy`, `secrets.write`, `backups.manage`, `databases.manage`, `databases.connect`, `databases.console`, `databases.destroy`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
 | admin | Everything |
 
 The viewer and the deployer don't have `routes.view`: they see their apps'

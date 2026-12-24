@@ -190,7 +190,8 @@ environments:
 </picture>
 
 - **A managed database** has a name here too, `shop-db.internal`, open only
-  to the environments [linked to it](manifest.md#managed-databases).
+  to the environments [linked to it](manifest.md#managed-databases) and to the
+  devices of whoever has `databases.connect` on it.
 - **Links** are allowed (both sides agree), pending (`uses` without the
   provider's `allow`: the deploy log warns, connections are refused) or
   revoked. An environment's page shows its private services, what it uses and
@@ -292,6 +293,7 @@ private services to local ports, for as long as it runs:
 docktrine connect shop-db/prod                 # 127.0.0.1:5432
 docktrine connect shop-db/prod --port 15432    # 127.0.0.1:15432
 docktrine connect shop-db/prod cache/prod      # both
+docktrine connect shop-db                      # a managed database
 docktrine connect                              # pick from a list
 ```
 

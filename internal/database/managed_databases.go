@@ -26,6 +26,8 @@ CREATE TABLE IF NOT EXISTS managed_databases (
 	memory_mb INTEGER NOT NULL,
 	-- 0 for no limit
 	cpus REAL NOT NULL DEFAULT 0,
+	-- The engine's own that someone changed, by name
+	settings TEXT NOT NULL DEFAULT '{}',
 	state TEXT NOT NULL,
 	message TEXT NOT NULL DEFAULT '',
 	-- A random ID: marks what is this database's on the node, and names its
@@ -92,6 +94,9 @@ const (
 	OperationLink    = "link"
 	OperationUnlink  = "unlink"
 	OperationRotate  = "rotate"
+	OperationRestart = "restart"
+	// Other settings, memory or CPUs
+	OperationConfigure = "configure"
 )
 
 // Statuses of an operation. Undoing is a failed create that still has to
@@ -120,7 +125,9 @@ type ManagedDatabase struct {
 	Image    string `json:"image"`
 	MemoryMB int    `json:"memory_mb"`
 	// 0 for no limit
-	CPUs      float64           `json:"cpus"`
+	CPUs float64 `json:"cpus"`
+	// The engine's own settings that someone changed, by name
+	Settings  map[string]string `json:"settings"`
 	State     string            `json:"state"`
 	Message   string            `json:"message,omitempty"`
 	Stanza    string            `json:"-"`
@@ -177,6 +184,11 @@ type OperationParams struct {
 	// Whose link it is about
 	App         string `json:"app,omitempty"`
 	Environment string `json:"environment,omitempty"`
+	// What a configure changes it to, the names of the settings that differ,
+	// and whether it restarts for them
+	Config  *ManagedConfig `json:"config,omitempty"`
+	Changed []string       `json:"changed,omitempty"`
+	Restart bool           `json:"restart,omitempty"`
 	// The state before it, for when it fails and the node can't be asked
 	Before string `json:"before,omitempty"`
 }
@@ -319,8 +331,13 @@ func (db *DB) FinishManagedOperation(op *ManagedOperation, status, message, stat
 		status, message, now, op.ID); err != nil {
 		return err
 	}
-	if op.Kind == OperationLink || op.Kind == OperationUnlink || op.Kind == OperationRotate {
-		// About one app: nothing is wrong with the database
+	if op.Kind == OperationConfigure && status == OperationSucceeded {
+		if err := setManagedConfig(tx, op.DatabaseID, op.Params.Config); err != nil {
+			return err
+		}
+	}
+	if op.Kind == OperationLink || op.Kind == OperationUnlink || op.Kind == OperationRotate || op.Kind == OperationConfigure && state == ManagedRunning {
+		// About one app, or undone: nothing is wrong with the database
 		message = ""
 	}
 	if _, err := tx.Exec(`UPDATE managed_databases SET state = ?, message = ?, updated_at = ? WHERE id = ?`,
@@ -365,7 +382,7 @@ func (db *DB) ListManagedDatabases() ([]ManagedDatabase, error) {
 }
 
 func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabase, error) {
-	rows, err := db.Query(`SELECT id, name, engine, version, image, memory_mb, cpus, state, message, stanza,
+	rows, err := db.Query(`SELECT id, name, engine, version, image, memory_mb, cpus, settings, state, message, stanza,
 		created_by, created_at, updated_at FROM managed_databases `+where+` ORDER BY name`, args...)
 	if err != nil {
 		return nil, err
@@ -375,9 +392,13 @@ func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabas
 	index := map[int64]int{}
 	for rows.Next() {
 		d := ManagedDatabase{Instances: []ManagedInstance{}}
-		if err := rows.Scan(&d.ID, &d.Name, &d.Engine, &d.Version, &d.Image, &d.MemoryMB, &d.CPUs, &d.State, &d.Message,
+		var settings string
+		if err := rows.Scan(&d.ID, &d.Name, &d.Engine, &d.Version, &d.Image, &d.MemoryMB, &d.CPUs, &settings, &d.State, &d.Message,
 			&d.Stanza, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt); err != nil {
 			return nil, err
+		}
+		if err := json.Unmarshal([]byte(settings), &d.Settings); err != nil {
+			return nil, fmt.Errorf("database %s: reading its settings: %w", d.Name, err)
 		}
 		index[d.ID] = len(list)
 		list = append(list, d)

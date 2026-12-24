@@ -26,6 +26,8 @@ type job struct {
 	op *database.ManagedOperation
 	n  *node
 	target
+	// How long it may take to answer; readyTimeout when 0
+	patience time.Duration
 }
 
 func (j *job) logf(format string, args ...any) {
@@ -60,6 +62,13 @@ func phasesOf(op *database.ManagedOperation) []phase {
 		}
 	case database.OperationStart:
 		return start
+	case database.OperationRestart:
+		return append([]phase{{"stop", (*job).stop}}, start...)
+	case database.OperationConfigure:
+		if op.Params.Restart {
+			return []phase{{"try", (*job).try}, {"apply", (*job).reconfigure}, {"ready", (*job).ready}}
+		}
+		return []phase{{"apply", (*job).reload}}
 	case database.OperationStop:
 		return []phase{{"stop", (*job).stop}}
 	case database.OperationDestroy:
@@ -111,6 +120,9 @@ func (m *Manager) work(op *database.ManagedOperation) error {
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), operationTimeout)
 	defer cancel()
+	if op.Kind == database.OperationConfigure {
+		j.use(op.Params.Config)
+	}
 	err = j.phases(ctx)
 	if errors.Is(err, errKilled) {
 		return err
@@ -157,6 +169,7 @@ func (j *job) phases(ctx context.Context) error {
 		if err := j.m.db.SetManagedOperationPhase(j.op.ID, p.name); err != nil {
 			return err
 		}
+		j.op.Phase = p.name
 		if j.m.before != nil {
 			if err := j.m.before(j.op, p.name); err != nil {
 				return err
@@ -197,12 +210,12 @@ func (j *job) finish(failed error) error {
 	db := j.m.db
 	if failed == nil {
 		switch j.op.Kind {
-		case database.OperationCreate, database.OperationStart:
+		case database.OperationCreate, database.OperationStart, database.OperationRestart:
 			j.logf("Ready")
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
 		case database.OperationStop:
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedStopped)
-		case database.OperationLink, database.OperationUnlink, database.OperationRotate:
+		case database.OperationLink, database.OperationUnlink, database.OperationRotate, database.OperationConfigure:
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
 		}
 		if j.op.Params.DeleteData {
@@ -219,7 +232,7 @@ func (j *job) finish(failed error) error {
 	}
 
 	j.logf("Failed: %v", failed)
-	if j.op.Kind == database.OperationCreate {
+	if j.op.Kind == database.OperationCreate || j.op.Kind == database.OperationConfigure && j.op.Phase != "" && j.op.Phase != "try" {
 		j.op.Message = failed.Error()
 		if err := db.UndoManagedOperation(j.op.ID, j.op.Message); err != nil {
 			return err
@@ -239,6 +252,9 @@ func (j *job) finish(failed error) error {
 // (they carry its ID) and nobody was told that the database is ready, so
 // there is no data to lose.
 func (j *job) undo() error {
+	if j.op.Kind == database.OperationConfigure {
+		return j.undoConfigure()
+	}
 	err := j.clean()
 	if errors.Is(err, errNodeRemoved) {
 		j.logf("Its node %s was removed from Docktrine: whatever is left of it there stays", j.inst.Server)
@@ -405,7 +421,11 @@ func (j *job) ready(ctx context.Context) error {
 	if !running {
 		j.logf("Started %s, waiting for it to answer", j.in.Container)
 	}
-	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
+	patience := j.patience
+	if patience == 0 {
+		patience = readyTimeout
+	}
+	ctx, cancel := context.WithTimeout(ctx, patience)
 	defer cancel()
 	var last error
 	for {
@@ -458,7 +478,7 @@ func (j *job) stop(ctx context.Context) error {
 		return err
 	}
 	if c == nil {
-		if j.op.Kind == database.OperationDestroy {
+		if j.op.Kind != database.OperationStop {
 			return nil
 		}
 		return errors.New("its container is gone: start it to make it again")

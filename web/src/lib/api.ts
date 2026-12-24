@@ -1483,11 +1483,20 @@ export interface DatabaseStatus {
 
 export interface DatabaseOperation {
   id: number;
-  kind: "create" | "start" | "stop" | "destroy" | "link" | "unlink" | "rotate";
+  kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate";
   phase: string;
   // While it runs
   phases?: string[];
-  params: { delete_data?: boolean; app?: string; environment?: string; before?: DatabaseState };
+  params: {
+    delete_data?: boolean;
+    app?: string;
+    environment?: string;
+    before?: DatabaseState;
+    // Of configure: the settings that change, and what it runs with after
+    changed?: string[];
+    restart?: boolean;
+    config?: { memory_mb: number; cpus: number };
+  };
   status: "running" | "undoing" | "succeeded" | "failed";
   message?: string;
   log: string;
@@ -1534,6 +1543,79 @@ export interface DatabaseChange {
   database: ManagedDatabase;
   // Nothing had to run without one
   operation: DatabaseOperation | null;
+}
+
+// What is in a server, asked of PostgreSQL itself
+export interface InnerDatabase {
+  name: string;
+  owner: string;
+  size_bytes: number;
+  extensions: string[];
+  // Not one that someone made in the console
+  ours: boolean;
+  // Linked to it, or was
+  app?: string;
+  linked?: boolean;
+}
+
+export interface DatabaseUser {
+  name: string;
+  // other: made in the console, and only shown
+  kind: "app" | "person" | "other";
+  database?: string;
+  rights?: "read" | "write";
+  connections: number;
+  // 0 for none of its own
+  limit: number;
+  password_at?: string;
+  app?: string;
+}
+
+export interface DatabaseExtension {
+  name: string;
+  about: string;
+  // Not in the image
+  missing?: boolean;
+}
+
+export interface DatabaseContents {
+  databases: InnerDatabase[];
+  users: DatabaseUser[];
+  max_connections: number;
+  extensions: DatabaseExtension[];
+}
+
+// Shown once: Docktrine doesn't keep it
+export interface NewDatabasePassword {
+  user: string;
+  database: string;
+  password: string;
+  // Not there while the database isn't on the private network
+  url?: string;
+}
+
+export interface DatabaseSetting {
+  name: string;
+  type?: "bool" | "integer" | "real" | "enum" | "string";
+  about?: string;
+  // Without a change; empty while the database doesn't run
+  preset?: string;
+  options?: string[];
+  restart?: boolean;
+}
+
+export interface DatabaseSettings {
+  memory_mb: number;
+  cpus: number;
+  changed: (DatabaseSetting & { value: string })[];
+  available?: DatabaseSetting[];
+}
+
+// What is left out stays; a setting that is null goes back to the preset
+export interface DatabaseSettingsRequest {
+  memory_mb?: number;
+  cpus?: number;
+  settings?: Record<string, string | null>;
 }
 
 export type DNSStatus = "ok" | "warning" | "mismatch" | "proxied" | "missing" | "error" | "unknown" | "invalid";
@@ -1852,7 +1934,7 @@ export interface RegistryGCResult {
 export type Role = string;
 export type Permission =
   | "apps.view" | "apps.deploy" | "apps.deploy_host" | "apps.connect" | "apps.destroy" | "secrets.write" | "backups.manage"
-  | "databases.view" | "databases.manage" | "databases.console" | "databases.destroy"
+  | "databases.view" | "databases.manage" | "databases.connect" | "databases.console" | "databases.destroy"
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage"
   | "registry.pull" | "registry.push" | "registry.delete"
@@ -2722,6 +2804,26 @@ export const api = {
     create: (body: DatabaseRequest): Promise<DatabaseChange> => request("/databases", json("POST", body)),
     start: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/start`, json("POST")),
     stop: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/stop`, json("POST")),
+    restart: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restart`, json("POST")),
+    contents: (name: string): Promise<DatabaseContents> => request(`/databases/${enc(name)}/contents`),
+    addInner: (name: string, inner: string): Promise<void> => request(`/databases/${enc(name)}/databases`, json("POST", { name: inner })),
+    setExtensions: (name: string, inner: string, body: { add: string[]; remove: string[] }): Promise<void> =>
+      request(`/databases/${enc(name)}/databases/${enc(inner)}`, json("PATCH", body)),
+    planDropInner: (name: string, inner: string): Promise<{ size_bytes: number; users: string[]; app?: string }> =>
+      request(`/databases/${enc(name)}/databases/${enc(inner)}?dry_run=true`, json("DELETE")),
+    dropInner: (name: string, inner: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/databases/${enc(inner)}`, json("DELETE")),
+    addUser: (name: string, body: { name: string; database: string; rights: "read" | "write"; limit: number }): Promise<NewDatabasePassword> =>
+      request(`/databases/${enc(name)}/users`, json("POST", body)),
+    setUserPassword: (name: string, user: string): Promise<NewDatabasePassword> =>
+      request(`/databases/${enc(name)}/users/${enc(user)}/password`, json("POST")),
+    setUserLimit: (name: string, user: string, limit: number): Promise<void> =>
+      request(`/databases/${enc(name)}/users/${enc(user)}`, json("PATCH", { limit })),
+    removeUser: (name: string, user: string): Promise<void> => request(`/databases/${enc(name)}/users/${enc(user)}`, json("DELETE")),
+    // all: also those that can be changed, which takes a running database
+    settings: (name: string, all = false): Promise<DatabaseSettings> => request(`/databases/${enc(name)}/settings${all ? "?all=true" : ""}`),
+    preflightSettings: (name: string, body: DatabaseSettingsRequest, signal?: AbortSignal): Promise<{ checks: Check[]; changed: string[]; restart: boolean }> =>
+      request(`/databases/${enc(name)}/settings/preflight`, { ...json("POST", body), signal }),
+    setSettings: (name: string, body: DatabaseSettingsRequest): Promise<DatabaseChange> => request(`/databases/${enc(name)}/settings`, json("PATCH", body)),
     destroy: (name: string, deleteData: boolean): Promise<DatabaseChange> =>
       request(`/databases/${enc(name)}?delete_data=${deleteData}`, json("DELETE")),
     planDestroy: (name: string, deleteData: boolean): Promise<{ node: string; removes: string[]; keeps: string[]; apps: string[] }> =>

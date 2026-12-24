@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -205,6 +206,27 @@ func (a *args) number(name string) float64 {
 	return f
 }
 
+// texts reads a list of strings.
+func (a *args) texts(name string) []string {
+	out := []string{}
+	v, ok := a.m[name]
+	if !ok || v == nil {
+		return out
+	}
+	all, ok := v.([]any)
+	if !ok {
+		a.fail("%s must be a list", name)
+	}
+	for _, x := range all {
+		s, ok := x.(string)
+		if !ok {
+			a.fail("%s must be a list of strings", name)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // logLines reads which lines of a log to return.
 func (a *args) logLines() url.Values {
 	tail, ok := a.integer("tail")
@@ -257,6 +279,10 @@ func (a *args) env() string {
 
 func (a *args) database() string { return "/api/databases/" + a.segment("name", true) }
 
+func (a *args) innerDatabase() string { return a.database() + "/databases/" + a.segment("inner", true) }
+
+func (a *args) databaseUser() string { return a.database() + "/users/" + a.segment("user", true) }
+
 func (a *args) databaseLink() string {
 	return a.database() + "/links/" + a.segment("app", true) + "/" + a.segment("env", true)
 }
@@ -287,6 +313,8 @@ func obj(desc string) map[string]any { return map[string]any{"type": "object", "
 
 var (
 	appProp     = str("App name")
+	innerProp   = str("The PostgreSQL database in it, e.g. shop")
+	userProp    = str("The user's name, e.g. maria")
 	envProp     = str("Environment name, e.g. production")
 	serverProp  = str("Node name; the default node if left out")
 	confirmProp = str(`Must repeat the target as "<app>/<env>", to confirm`)
@@ -687,7 +715,7 @@ var tools = []tool{
 	},
 	{
 		Name: "get_database", Title: "Get a database",
-		Description: "How a managed database is right now (does it answer, connections, size on disk) and its name on the private network, the apps linked to it (pending ones wait for approval with link_database), and its last operations with their logs. Poll this after create, start, stop, destroy, link, unlink or rotate until the newest operation is succeeded or failed; not found after destroying with delete_data means it's gone.",
+		Description: "How a managed database is right now (does it answer, connections, size on disk) and its name on the private network, the apps linked to it (pending ones wait for approval with link_database), and its last operations with their logs. Poll this after create, start, stop, restart, destroy, link, unlink, rotate or a change of settings until the newest operation is succeeded or failed; not found after destroying with delete_data means it's gone.",
 		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
 		Properties: databaseProps(nil), Required: []string{"name"},
 		Build: func(a *args) request { return request{method: "GET", path: a.database()} },
@@ -739,6 +767,147 @@ var tools = []tool{
 		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
 		Properties: databaseProps(nil), Required: []string{"name"},
 		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/stop"} },
+	},
+	{
+		Name: "restart_database", Title: "Restart a database",
+		Description: "Stop a managed database and start it again, in the background. Apps can't connect for a few seconds.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/restart"} },
+	},
+	{
+		Name: "get_database_settings", Title: "Get a database's settings",
+		Description: "A managed database's memory and CPUs, and PostgreSQL's settings that someone changed from the preset for its memory, with what each would be without that. all also lists every setting that can be changed: its preset, what it does and whether it needs a restart.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"all": flag("Also every setting that can be changed (about 200)")}), Required: []string{"name"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("all") {
+				q.Set("all", "true")
+			}
+			return request{method: "GET", path: a.database() + "/settings", query: q}
+		},
+	},
+	{
+		Name: "set_database_settings", Title: "Change a database's settings",
+		Description: "Change a managed database's memory, CPUs or PostgreSQL settings, in the background; what is left out stays. PostgreSQL checks each value first. With dry_run it only returns the checks, which say what needs a restart: call it with that first, and tell the user when apps can't connect for a few seconds. One that needs a restart is tried on an empty server first, and if PostgreSQL doesn't start with it the old settings come back.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{
+			"settings":  obj(`PostgreSQL's settings by name, e.g. {"work_mem": "16MB"}; null puts one back to the preset`),
+			"memory_mb": num("Its memory limit in MB, from 512; the presets follow it"),
+			"cpus":      map[string]any{"type": "number", "description": "Its CPU limit, e.g. 1.5; 0 for none"},
+			"dry_run":   flag("Only check the values"),
+		}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			body := map[string]any{}
+			if s := a.object("settings", false); s != nil {
+				for name, v := range s {
+					switch v.(type) {
+					case nil, string:
+					case bool, float64:
+						// As it was written: 1000000, not 1e+06
+						text, _ := json.Marshal(v)
+						s[name] = string(text)
+					default:
+						a.fail("settings: %s must be a string", name)
+					}
+				}
+				body["settings"] = s
+			}
+			if memory, ok := a.integer("memory_mb"); ok {
+				body["memory_mb"] = memory
+			}
+			if v, ok := a.m["cpus"]; ok && v != nil {
+				body["cpus"] = a.number("cpus")
+			}
+			if a.boolean("dry_run") {
+				return request{method: "POST", path: a.database() + "/settings/preflight", body: body}
+			}
+			return request{method: "PATCH", path: a.database() + "/settings", body: body}
+		},
+	},
+	{
+		Name: "get_database_contents", Title: "List what is in a database",
+		Description: "The PostgreSQL databases inside a managed database, with their size, extensions and the app linked to each, the users that may sign in (linked apps', people's, and those made by hand) with their connections and limits, and the extensions on offer. No passwords.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "GET", path: a.database() + "/contents"} },
+	},
+	{
+		Name: "add_inner_database", Title: "Add a PostgreSQL database",
+		Description: "Add an empty PostgreSQL database inside a managed database. Linked apps get theirs from link_database: this is for anything else, or to fill one before linking an app to it by name.",
+		Permission:  access.DatabasesManage,
+		Properties:  databaseProps(map[string]any{"inner": innerProp}), Required: []string{"name", "inner"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.database() + "/databases", body: map[string]any{"name": a.segment("inner", true)}}
+		},
+	},
+	{
+		Name: "set_database_extensions", Title: "Turn extensions on or off",
+		Description: "Turn PostgreSQL extensions on or off in one of the databases inside a managed database. get_database_contents lists those on offer. Turning one off is refused while something uses it.",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(map[string]any{"inner": innerProp, "add": list("Extensions to turn on, e.g. pg_trgm"), "remove": list("Extensions to turn off")}),
+		Required:   []string{"name", "inner"},
+		Build: func(a *args) request {
+			return request{method: "PATCH", path: a.innerDatabase(), body: map[string]any{"add": a.texts("add"), "remove": a.texts("remove")}}
+		},
+	},
+	{
+		Name: "drop_inner_database", Title: "Delete a PostgreSQL database",
+		Description: "Delete one of the PostgreSQL databases inside a managed database, with all its data and the users that were for it alone, for good. Refused while an app is linked to it. Call it with dry_run first and show the user what goes.",
+		Permission:  access.DatabasesDestroy, Destructive: true,
+		Properties: databaseProps(map[string]any{"inner": innerProp, "dry_run": flag("Only say what would go"),
+			"confirm": str("Must repeat name/inner, to confirm; not needed with dry_run")}),
+		Required: []string{"name", "inner"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			} else {
+				a.confirm(a.str("name") + "/" + a.str("inner"))
+			}
+			return request{method: "DELETE", path: a.innerDatabase(), query: q}
+		},
+	},
+	{
+		Name: "add_database_user", Title: "Add a database user",
+		Description: "Add a user for a person, or something that isn't an app here, to one of the PostgreSQL databases inside a managed database. It has no password yet, so that none shows up here: tell the user to get one with \"docktrine db user password <name> <user>\" or on the database's page, under Data and users. Linked apps have their own user already.",
+		Permission:  access.DatabasesManage,
+		Properties: databaseProps(map[string]any{"user": userProp, "inner": innerProp,
+			"rights": map[string]any{"type": "string", "enum": []string{"read", "write"}, "description": "read every table (the default), or write: also change rows, not tables"},
+			"limit":  num("Connections it can have at once; no limit if left out")}),
+		Required: []string{"name", "user", "inner"},
+		Build: func(a *args) request {
+			limit, _ := a.integer("limit")
+			return request{method: "POST", path: a.database() + "/users", body: map[string]any{"name": a.segment("user", true),
+				"database": a.segment("inner", true), "rights": a.str("rights"), "limit": limit, "without_password": true}}
+		},
+	},
+	{
+		Name: "set_database_user_limit", Title: "Limit a database user's connections",
+		Description: "Limit how many connections a user of a managed database has at once. A linked app's user is named as its database.",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(map[string]any{"user": userProp, "limit": num("At most this many; 0 for no limit of its own")}),
+		Required:   []string{"name", "user", "limit"},
+		Build: func(a *args) request {
+			limit, ok := a.integer("limit")
+			if !ok {
+				a.fail("limit is required")
+			}
+			return request{method: "PATCH", path: a.databaseUser(), body: map[string]any{"limit": limit}}
+		},
+	},
+	{
+		Name: "remove_database_user", Title: "Remove a database user",
+		Description: "Remove a person's user from a managed database, and cut its connections. The data stays. For a linked app's use unlink_database.",
+		Permission:  access.DatabasesManage, Destructive: true,
+		Properties: databaseProps(map[string]any{"user": userProp, "confirm": str("Must repeat the user's name, to confirm")}),
+		Required:   []string{"name", "user", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("user"))
+			return request{method: "DELETE", path: a.databaseUser()}
+		},
 	},
 	{
 		Name: "link_database", Title: "Link an app to a database",
@@ -904,7 +1073,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_private_services", Title: "List the private services you can reach",
-		Description: "The private services of the environments you have apps.connect on: what your devices and docktrine connect reach. Each has its name (<environment>.<app>.internal), app, environment, node, address on the network and ports (port and protocol). From a device on the network, connect to the name or the address.",
+		Description: "The private services of the environments you have apps.connect on, and the managed databases you have databases.connect on (database, without app and environment): what your devices and docktrine connect reach. Each has its name (<environment>.<app>.internal), app, environment, node, address on the network and ports (port and protocol). From a device on the network, connect to the name or the address.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/network/services"} },
 	},

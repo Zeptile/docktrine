@@ -417,6 +417,23 @@ its logs, and `psql` in the browser. Change the password there, or with
 the app again, and both passwords work until that is done. Connections still
 open with the old one are cut 2 minutes after the deploy.
 
+### Users and settings
+
+On the database's page, or with [`docktrine db`](cli.md):
+
+- **Users** for people and for tools that aren't apps here. Each is for one
+  database: it reads every table, also those made later, or changes rows too,
+  never tables. Its password is shown once and not kept. It connects from a
+  device on the [private network](network.md#your-devices), or through
+  `docktrine connect shop-db`, by someone with `databases.connect`.
+- **Extensions** that come with PostgreSQL and can't read files, run programs
+  or connect elsewhere. PostGIS and pgvector aren't in its image.
+- **Settings** follow from the memory you give it. Those you change are read by
+  PostgreSQL first; ones that need a restart are tried on an empty server, and
+  the old ones come back if it doesn't start. Those that its snapshots, its
+  replicas or its safety depend on can't be changed. More memory or CPUs
+  restarts it too.
+
 ## Images and tags
 
 With `build`, `docktrine deploy` builds `<registry>/<app>:<tag>` for the
