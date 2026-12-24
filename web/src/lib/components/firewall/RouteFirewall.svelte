@@ -12,6 +12,7 @@
   import { MODE_TEXT, describeLimit } from "./limits";
   import ModeBadge from "./ModeBadge.svelte";
   import { bytes, describe, effective, followsDefault, settable, type PageFilter } from "./util";
+  import Section from "../ui/Section.svelte";
 
   let { route, settings, routes, manage, onchange }: {
     route: LBRoute;
@@ -32,8 +33,7 @@
   let fw = $derived(settings ? effective(route, settings.firewall ?? {}) : null);
 </script>
 
-<section class="mt-8" aria-labelledby="firewall-title">
-  <h2 class="section-title mb-3" id="firewall-title">Firewall</h2>
+<Section title="Firewall" class="mt-8">
   <div class="riveted px-4 sm:px-6 py-4 mb-4 flex flex-wrap items-center gap-x-5 gap-y-3" data-testid="route-firewall">
     <div class="min-w-0 grow text-sm">
       <p class="flex flex-wrap items-center gap-2.5">
@@ -80,7 +80,7 @@
     </div>
   {/if}
   <EventLog {filter} onfilter={(f) => (filter = f)} {routes} fixedRoute={route.id} manage={manage && settable(route)} {onchange} />
-</section>
+</Section>
 
 {#if removing}
   <ExclusionForm open {route} remove={removing} onclose={() => (removing = null)} onsaved={() => { removing = null; onchange(); }} />

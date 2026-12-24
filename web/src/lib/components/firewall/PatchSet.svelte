@@ -7,6 +7,10 @@
   import { timeAgo } from "$lib/format";
   import Button from "../ui/Button.svelte";
   import { RefreshCw, PackageCheck } from "lucide-svelte";
+  import Cell from "../ui/Cell.svelte";
+  import Section from "../ui/Section.svelte";
+  import Table from "../ui/Table.svelte";
+  import type { Column } from "../ui/table";
 
   let { manage = false }: { manage?: boolean } = $props();
 
@@ -50,16 +54,22 @@
     unsupported: "Not available",
     error: "Check failed",
   };
+
+  const columns: Column[] = [
+    { id: "id", label: "Patch" },
+    { id: "title", label: "Against", card: "plain" },
+    { id: "software", label: "Software", wide: true },
+    { id: "cves", label: "CVEs" },
+  ];
 </script>
 
-<section class="mb-8" aria-labelledby="fw-patches-title">
-  <div class="flex items-baseline justify-between gap-3 mb-1">
-    <h2 class="section-title" id="fw-patches-title">Virtual patches</h2>
+<Section title="Virtual patches">
+  {#snippet lead()}Rules for known, exploited CVEs. They run on every inspected route and follow its mode, until the software behind it is updated.{/snippet}
+  {#snippet actions()}
     {#if manage && set?.updates}
       <Button size="sm" variant="ghost" onclick={check} disabled={checking} data-testid="patch-set-check"><RefreshCw class={checking ? "animate-spin" : ""} /> {checking ? "Checking…" : "Check now"}</Button>
     {/if}
-  </div>
-  <p class="text-sm text-muted-foreground mb-3">Rules for known, exploited CVEs. They run on every inspected route and follow its mode, until the software behind it is updated.</p>
+  {/snippet}
   {#if error}
     <p class="text-sm text-destructive">{error}</p>
   {:else if set}
@@ -87,23 +97,20 @@
         <p class="px-4 sm:px-6 py-2 text-[13px] text-destructive border-b" data-testid="patch-set-refused">Set {r.version} was refused, and isn't used: {r.error}</p>
       {/each}
       {#if list.length}
-        <table class="w-full text-[13px]" data-testid="patch-set-list">
-          <tbody>
-            {#each shown as p (p.id)}
-              <tr class="border-b last:border-0">
-                <td class="pl-4 sm:pl-6 pr-3 py-2 whitespace-nowrap font-mono align-top sm:align-middle">{p.id}</td>
-                <td class="px-3 py-2">
-                  {p.title}
-                  {#if changes?.added.includes(p.id)}<span class="ml-1.5 rounded-full border border-success/40 bg-success/[0.08] px-1.5 text-[11px] text-success">new in {set.version}</span>
-                  {:else if changes?.changed.includes(p.id)}<span class="ml-1.5 rounded-full border border-warning/50 bg-warning/[0.08] px-1.5 text-[11px] text-warning">updated</span>{/if}
-                  <span class="block sm:hidden">{@render cves(p.cves)}</span>
-                </td>
-                <td class="px-3 py-2 text-muted-foreground hidden lg:table-cell">{p.software}</td>
-                <td class="pl-3 pr-4 sm:pr-6 py-2 text-right hidden sm:table-cell">{@render cves(p.cves)}</td>
-              </tr>
-            {/each}
-          </tbody>
-        </table>
+        <Table bare {columns} data-testid="patch-set-list">
+          {#each shown as p (p.id)}
+            <tr>
+              <Cell col="id" class="font-mono whitespace-nowrap">{p.id}</Cell>
+              <Cell col="title">
+                {p.title}
+                {#if changes?.added.includes(p.id)}<span class="ml-1.5 rounded-full border border-success/40 bg-success/[0.08] px-1.5 text-[11px] text-success whitespace-nowrap">new in {set.version}</span>
+                {:else if changes?.changed.includes(p.id)}<span class="ml-1.5 rounded-full border border-warning/50 bg-warning/[0.08] px-1.5 text-[11px] text-warning">updated</span>{/if}
+              </Cell>
+              <Cell col="software" class="text-muted-foreground">{p.software}</Cell>
+              <Cell col="cves">{@render cves(p.cves)}</Cell>
+            </tr>
+          {/each}
+        </Table>
         {#if list.length > FEW}
           <button class="w-full border-t px-4 py-2 text-[13px] text-link hover:bg-muted/40" onclick={() => (all = !all)}>{all ? "Show fewer" : `Show all ${list.length} patches`}</button>
         {/if}
@@ -113,7 +120,7 @@
       {/if}
     </div>
   {/if}
-</section>
+</Section>
 
 {#snippet cves(list: string[])}
   {#each list as c, i}{#if i}{", "}{/if}<a class="font-mono text-[12px] text-link hover:underline whitespace-nowrap" href="https://nvd.nist.gov/vuln/detail/{c}" target="_blank" rel="noreferrer">{c}</a>{/each}

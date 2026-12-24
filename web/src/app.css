@@ -119,6 +119,14 @@
   .section-title {
     @apply font-slab text-lg font-semibold;
   }
+  /* What a column or a number is, small and spaced out */
+  .smallcaps {
+    @apply text-[11px] uppercase tracking-[0.12em] font-medium text-muted-foreground;
+  }
+  /* A number that sums something up */
+  .figure {
+    @apply font-slab font-bold text-[1.6rem] leading-tight tabular-nums;
+  }
   .input {
     @apply w-full h-10 px-3 rounded-md border border-input bg-card text-foreground text-sm
       placeholder:text-muted-foreground/70 transition-colors

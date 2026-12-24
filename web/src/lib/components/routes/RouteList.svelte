@@ -7,9 +7,13 @@
   import Spark from "../dashboard/Spark.svelte";
   import RoutesDiagram from "./RoutesDiagram.svelte";
   import TestURL from "./TestURL.svelte";
-  import { Search, X, ChevronLeft, ChevronRight } from "lucide-svelte";
+  import { Search, Waypoints, X, ChevronLeft, ChevronRight } from "lucide-svelte";
   import { sourceLabel, targets, to, policy, portState, portLabel, certSummary, health, manyErrors, errorRate, levelClass, count, isL4 } from "./util";
   import AppIcon from "../ui/AppIcon.svelte";
+  import Cell from "../ui/Cell.svelte";
+  import Empty from "../ui/Empty.svelte";
+  import Table from "../ui/Table.svelte";
+  import type { Column } from "../ui/table";
 
   let { routes, status, certs, live, sparks, query }: {
     routes: LBRoute[];
@@ -123,12 +127,20 @@
   const dayTotal = (id: number) => sparkOf.get(id)?.counts.reduce<number>((a, c) => a + (c ?? 0), 0) ?? 0;
 
   const selectClass = "input h-9 w-auto py-0 pr-8 text-sm";
+
+  let columns = $derived<Column[]>([
+    { id: "route", label: "Route", class: "w-[30%]" },
+    { id: "to", label: "Where to", card: "plain" },
+    { id: "policy", label: "Balancing", card: "hide", wide: true, class: "w-[17%]" },
+    { id: "day", label: "Last day", card: "corner", class: "w-36" },
+    ...(certs ? [{ id: "cert", label: "Certificate", card: "hide" as const, class: "w-32" }] : []),
+  ]);
 </script>
 
 <TestURL />
 
 {#if routes.length === 0}
-  <p class="text-sm text-muted-foreground">No routes yet. Apps get theirs when they're deployed through the load balancer.</p>
+  <Empty title="No routes yet" icon={Waypoints}>Apps get theirs when they're deployed through the load balancer.</Empty>
 {:else}
   <div class="flex flex-wrap items-center gap-2 mb-3" bind:this={listTop} role="search" aria-label="Routes">
     <div class="relative grow basis-64 max-w-md">
@@ -165,59 +177,54 @@
   {/if}
 
   {#if shown.length === 0}
-    <p class="text-sm text-muted-foreground py-6">No routes match. <a href="#/routes" class="text-link hover:underline">Show them all</a></p>
+    <Empty>No routes match. <a href="#/routes" class="text-link hover:underline">Show them all</a></Empty>
   {:else}
-    <div class="riveted relative">
-      <div class="hidden md:grid grid-cols-[minmax(0,1.6fr)_minmax(0,1.8fr)_minmax(0,1.1fr)_9rem_5.5rem] gap-x-4 px-4 py-2.5 border-b text-[11px] uppercase tracking-[0.12em] text-muted-foreground font-medium" aria-hidden="true">
-        <span>Route</span><span>Where to</span><span>Balancing</span><span>Last day</span><span>{certs ? "Certificate" : ""}</span>
-      </div>
-      <ul data-testid="routes">
-        {#each pageRows as { r, st, problems: probs } (r.id)}
-          {@const h = health(r, st, live?.error ?? null)}
-          {@const t = targets(r)}
-          {@const c = certSummary(r, served)}
-          {@const pts = sparkPoints(r.id)}
-          <li class="relative border-b last:border-0 px-4 py-2.5 grid gap-x-4 gap-y-1 grid-cols-[minmax(0,1fr)_auto] md:grid-cols-[minmax(0,1.6fr)_minmax(0,1.8fr)_minmax(0,1.1fr)_9rem_5.5rem] hover:bg-muted/50 focus-within:bg-muted/50" data-testid="route-row">
-            <div class="min-w-0">
-              <div class="flex items-center gap-2 min-w-0">
-                <span title={h.title} class="shrink-0"><StatusBadge status={light[h.level]} label={false} /></span>
-                <AppIcon app={r.app ? `${r.app}/${r.env}` : r.name} class="size-4 text-brass" />
-                <a href="#/routes/{r.id}" class="font-semibold truncate after:absolute after:inset-0 focus-visible:outline-none" title={r.name}>{r.name}</a>
+    <Table {columns} class="table-fixed" data-testid="routes">
+      {#each pageRows as { r, st, problems: probs } (r.id)}
+        {@const h = health(r, st, live?.error ?? null)}
+        {@const t = targets(r)}
+        {@const c = certSummary(r, served)}
+        {@const pts = sparkPoints(r.id)}
+        <tr class="relative" data-testid="route-row">
+          <Cell col="route">
+            <div class="flex items-center gap-2 min-w-0">
+              <span title={h.title} class="shrink-0"><StatusBadge status={light[h.level]} label={false} /></span>
+              <AppIcon app={r.app ? `${r.app}/${r.env}` : r.name} class="size-4 text-brass" />
+              <a href="#/routes/{r.id}" class="font-semibold truncate after:absolute after:inset-0 focus-visible:outline-none" title={r.name}>{r.name}</a>
+            </div>
+            <div class="text-[12px] text-muted-foreground pl-5 md:truncate">
+              {#if r.source === "generated" && r.app}<a href="#/apps/{encodeURIComponent(r.app)}/{encodeURIComponent(r.env ?? '')}" class="relative z-[1] text-link hover:underline">app {r.app}/{r.env}</a>{:else}{sourceLabel[r.source]}{/if}
+              · {r.kind.toUpperCase()} ·
+              <span class={levelClass[h.level]} title={h.title} data-testid="route-health">{h.text}</span>
+              {#if probs.some((p) => p !== h.text)}<span class="text-destructive"> · {probs.filter((p) => p !== h.text).join(", ")}</span>{/if}
+            </div>
+          </Cell>
+          <Cell col="to" class="font-mono">
+            <div class="truncate" title={t.join("\n")}>{t[0] ?? "-"}{#if t.length > 1}<span class="text-muted-foreground font-sans"> +{t.length - 1} more</span>{/if}</div>
+            <div class="truncate text-muted-foreground" title={to(r)}>→ {to(r) || "-"}</div>
+          </Cell>
+          <Cell col="policy" class="text-muted-foreground" data-testid="route-policy">
+            <span class="line-clamp-2" title={policy(r)}>{policy(r) || (r.backends.length > 1 ? `${r.backends.length} backends, round robin` : r.options.redirect ? "-" : "one backend")}</span>
+          </Cell>
+          <Cell col="day" class="w-28 text-[12px]" data-testid="route-traffic">
+            {#if r.enabled}
+              <div class="text-muted-foreground" title="Requests {isL4(r) ? '(connections)' : ''} per hour over the last day">
+                <Spark points={pts} title="{r.name}: {count(dayTotal(r.id))} {isL4(r) ? (r.kind === 'udp' ? 'sessions' : 'connections') : 'requests'} in the last day" />
               </div>
-              <div class="text-[12px] text-muted-foreground pl-5 md:truncate">
-                {#if r.source === "generated" && r.app}<a href="#/apps/{encodeURIComponent(r.app)}/{encodeURIComponent(r.env ?? '')}" class="relative z-[1] text-link hover:underline">app {r.app}/{r.env}</a>{:else}{sourceLabel[r.source]}{/if}
-                · {r.kind.toUpperCase()} ·
-                <span class={levelClass[h.level]} title={h.title} data-testid="route-health">{h.text}</span>
-                {#if probs.some((p) => p !== h.text)}<span class="text-destructive"> · {probs.filter((p) => p !== h.text).join(", ")}</span>{/if}
+              <div class="flex justify-between gap-2 tabular-nums">
+                {#if st && !st.traffic.measured}<span class="text-muted-foreground" title={st.traffic.why}>not measured</span>
+                {:else if st}
+                  {@const n = isL4(r) ? st.traffic.connections : st.traffic.requests}
+                  <span title="In the last {Math.round(st.traffic.seconds / 60)} minutes">{count(n)}<span class="text-muted-foreground"> /5m</span></span>
+                  {#if manyErrors(st)}<span class="text-destructive">{Math.round(errorRate(st) * 100)}% 5xx</span>{:else if st.traffic.p95_ms !== null}<span class="text-muted-foreground" title="p95 latency">{Math.round(st.traffic.p95_ms)} ms</span>{/if}
+                {:else}<span class="text-muted-foreground">-</span>{/if}
               </div>
-            </div>
-            <div class="min-w-0 col-span-2 md:col-span-1 order-3 md:order-none font-mono text-[12.5px] pl-5 md:pl-0">
-              <div class="truncate" title={t.join("\n")}>{t[0] ?? "-"}{#if t.length > 1}<span class="text-muted-foreground font-sans"> +{t.length - 1} more</span>{/if}</div>
-              <div class="truncate text-muted-foreground" title={to(r)}>→ {to(r) || "-"}</div>
-            </div>
-            <div class="hidden md:block min-w-0 text-[12.5px] text-muted-foreground" data-testid="route-policy">
-              <span class="line-clamp-2" title={policy(r)}>{policy(r) || (r.backends.length > 1 ? `${r.backends.length} backends, round robin` : r.options.redirect ? "-" : "one backend")}</span>
-            </div>
-            <div class="min-w-0 w-28 md:w-auto text-[12px]" data-testid="route-traffic">
-              {#if r.enabled}
-                <div class="text-muted-foreground" title="Requests {isL4(r) ? '(connections)' : ''} per hour over the last day">
-                  <Spark points={pts} title="{r.name}: {count(dayTotal(r.id))} {isL4(r) ? (r.kind === 'udp' ? 'sessions' : 'connections') : 'requests'} in the last day" />
-                </div>
-                <div class="flex justify-between gap-2 tabular-nums">
-                  {#if st && !st.traffic.measured}<span class="text-muted-foreground" title={st.traffic.why}>not measured</span>
-                  {:else if st}
-                    {@const n = isL4(r) ? st.traffic.connections : st.traffic.requests}
-                    <span title="In the last {Math.round(st.traffic.seconds / 60)} minutes">{count(n)}<span class="text-muted-foreground"> /5m</span></span>
-                    {#if manyErrors(st)}<span class="text-destructive">{Math.round(errorRate(st) * 100)}% 5xx</span>{:else if st.traffic.p95_ms !== null}<span class="text-muted-foreground" title="p95 latency">{Math.round(st.traffic.p95_ms)} ms</span>{/if}
-                  {:else}<span class="text-muted-foreground">-</span>{/if}
-                </div>
-              {:else}<span class="text-muted-foreground">off</span>{/if}
-            </div>
-            <div class="hidden md:block text-[12.5px] whitespace-nowrap {c ? levelClass[c.level] : ''}" title={c?.title} data-testid="cert-cell">{c?.text ?? ""}</div>
-          </li>
-        {/each}
-      </ul>
-    </div>
+            {:else}<span class="text-muted-foreground">off</span>{/if}
+          </Cell>
+          {#if certs}<Cell col="cert" class="whitespace-nowrap {c ? levelClass[c.level] : ''}" title={c?.title} data-testid="cert-cell">{c?.text ?? ""}</Cell>{/if}
+        </tr>
+      {/each}
+    </Table>
     <nav class="mt-3 flex items-center justify-between gap-3 text-sm text-muted-foreground" aria-label="Pages of routes">
       <span>{(current - 1) * PAGE + 1}–{Math.min(current * PAGE, shown.length)} of {shown.length}{filtered ? ` (${routes.length} in all)` : ""}</span>
       {#if pages > 1}

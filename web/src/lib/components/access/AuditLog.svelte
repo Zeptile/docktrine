@@ -8,6 +8,7 @@
   import Segments from "../ui/Segments.svelte";
   import Loading from "../ui/Loading.svelte";
   import { Search, Download, ShieldCheck, ShieldX, ChevronRight, KeyRound, Bot, Monitor, X, LoaderCircle } from "lucide-svelte";
+  import Empty from "../ui/Empty.svelte";
 
   interface Props {
     // Filters to start with, as a query string ("actor_id=3")
@@ -181,8 +182,8 @@
         disabled={!tile.act}
         onclick={tile.act}
       >
-        <div class="text-[12px] uppercase tracking-wider text-muted-foreground">{tile.label}</div>
-        <div class="font-slab text-2xl font-bold tabular-nums {tile.warn ? 'text-destructive' : ''}">{tile.n}</div>
+        <div class="smallcaps">{tile.label}</div>
+        <div class="figure {tile.warn ? 'text-destructive' : ''}">{tile.n}</div>
       </button>
     {/each}
     <div class="col-span-2 lg:col-span-1 riveted px-4 py-3 flex flex-col justify-between gap-2 min-w-56">
@@ -247,7 +248,7 @@
 {#if !loaded}
   {#if !error}<Loading label="Loading the audit log" />{/if}
 {:else if !events.length}
-  <p class="text-muted-foreground py-10 text-center">{filtered ? "Nothing matches these filters." : "Nothing recorded yet."}</p>
+  <Empty>{filtered ? "Nothing matches these filters." : "Nothing recorded yet."}</Empty>
 {:else}
   <div class="space-y-8">
     {#each days as day (day.label)}
@@ -269,10 +270,10 @@
                   <span class="text-sm">
                     <strong class="font-semibold">{e.actor || "someone"}</strong>
                     {#if e.outcome !== "ok" && !e.action.startsWith("auth.")}
-                      <span class="inline-block align-[1px] px-1.5 rounded text-[10.5px] font-semibold uppercase tracking-wider bg-destructive/15 text-destructive">{e.outcome === "denied" ? "refused" : "failed"}</span>
+                      <span class="inline-block align-[1px] px-1.5 rounded text-[11px] font-semibold uppercase tracking-[0.12em] bg-destructive/15 text-destructive">{e.outcome === "denied" ? "refused" : "failed"}</span>
                     {/if}
                     {#if isDryRun(e)}
-                      <span class="inline-block align-[1px] px-1.5 rounded text-[10.5px] font-semibold uppercase tracking-wider bg-muted text-muted-foreground">dry run</span>
+                      <span class="inline-block align-[1px] px-1.5 rounded text-[11px] font-semibold uppercase tracking-[0.12em] bg-muted text-muted-foreground">dry run</span>
                     {/if}
                     {verb(e.action)}
                     {#if e.target && !isSelf(e)}
@@ -281,7 +282,7 @@
                     {/if}
                   </span>
                   {#if details.length}
-                    <span class="block text-[12.5px] text-muted-foreground truncate">{details.join(" · ")}</span>
+                    <span class="block text-[12px] text-muted-foreground truncate">{details.join(" · ")}</span>
                   {/if}
                 </span>
                 <span class="hidden sm:flex items-center gap-1.5 text-[12px] text-muted-foreground shrink-0 pt-0.5">
@@ -293,7 +294,7 @@
                 <ChevronRight class="w-4 h-4 text-muted-foreground shrink-0 mt-0.5 transition-transform {expanded === e.id ? 'rotate-90' : ''}" />
               </button>
               {#if expanded === e.id}
-                <dl class="px-4 pb-3 pl-[5.75rem] grid sm:grid-cols-[8rem_1fr] gap-x-4 gap-y-1 text-[12.5px]">
+                <dl class="px-4 pb-3 pl-[5.75rem] grid sm:grid-cols-[8rem_1fr] gap-x-4 gap-y-1 text-[12px]">
                   <dt class="text-muted-foreground">When</dt><dd>{new Date(e.at).toLocaleString()}</dd>
                   <dt class="text-muted-foreground">Action</dt><dd><code>{e.action}</code> → {e.outcome} ({e.status || "—"})</dd>
                   {#if e.target}<dt class="text-muted-foreground">Target</dt><dd><code>{e.target}</code></dd>{/if}

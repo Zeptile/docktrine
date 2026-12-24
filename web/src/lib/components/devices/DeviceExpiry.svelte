@@ -5,6 +5,7 @@
   import { toast } from "$lib/toast";
   import Button from "../ui/Button.svelte";
   import { Pencil } from "lucide-svelte";
+  import Setting from "../ui/Setting.svelte";
 
   let { days: current, onchange }: { days: number; onchange: () => void } = $props();
 
@@ -40,8 +41,8 @@
   }
 </script>
 
-<div class="riveted px-5 sm:px-6 py-4" data-testid="device-expiry">
-  {#if editing}
+{#if editing}
+  <div class="riveted px-4 sm:px-6 py-4" data-testid="device-expiry">
     <form class="flex flex-wrap items-center gap-x-4 gap-y-3" onsubmit={save}>
       <div class="flex items-center gap-2">
         <label for="expiry-days" class="text-sm font-semibold">Keys last</label>
@@ -57,15 +58,10 @@
         A new length counts from when a device is next added or renewed. Turning expiry off also covers the devices that haven't expired yet.
       </p>
     </form>
-  {:else}
-    <div class="flex flex-wrap items-center gap-x-5 gap-y-3">
-      <div class="min-w-0 grow basis-64">
-        <p class="text-sm font-semibold">{current ? `Keys last ${current} days` : "Keys never expire"}</p>
-        <p class="text-[13px] text-muted-foreground mt-1">
-          {current ? "From when a device is added or renewed. Owners are warned 7 days before." : "A device stays until someone removes it."}
-        </p>
-      </div>
-      <Button size="sm" variant="outline" onclick={edit}><Pencil /> Change</Button>
-    </div>
-  {/if}
-</div>
+  </div>
+{:else}
+  <Setting title={current ? `Keys last ${current} days` : "Keys never expire"} data-testid="device-expiry">
+    <p>{current ? "From when a device is added or renewed. Owners are warned 7 days before." : "A device stays until someone removes it."}</p>
+    {#snippet action()}<Button size="sm" variant="outline" onclick={edit}><Pencil /> Change</Button>{/snippet}
+  </Setting>
+{/if}

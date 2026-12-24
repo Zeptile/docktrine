@@ -12,6 +12,8 @@
   import Drawer from "../ui/Drawer.svelte";
   import { ChevronRight, ExternalLink, Power, ShieldAlert, ShieldCheck, ShieldOff, Trash2 } from "lucide-svelte";
   import { localPatchEvents, localPatchState, writeQuery } from "./util";
+  import Empty from "../ui/Empty.svelte";
+  import Section from "../ui/Section.svelte";
 
   let { manage = false }: { manage?: boolean } = $props();
 
@@ -104,16 +106,15 @@
 </script>
 
 {#if error || list}
-  <section class="mb-8" aria-labelledby="fw-local-title">
-    <h2 class="section-title mb-1" id="fw-local-title">Local patches</h2>
-    <p class="text-sm text-muted-foreground mb-3">Virtual patches added to this install only. A new one just logs at first, then follows each route's mode.</p>
+  <Section title="Local patches">
+    {#snippet lead()}Virtual patches added to this install only. A new one just logs at first, then follows each route's mode.{/snippet}
     {#if error}
       <p class="text-sm text-destructive">{error}</p>
     {:else if !list?.length}
-      <div class="riveted px-4 sm:px-6 py-4 text-sm text-muted-foreground" data-testid="local-patches-empty">
-        None yet. Add one with <code class="font-mono text-[13px] text-foreground">docktrine waf patch add</code>, or have an assistant write it from a CVE.
+      <Empty data-testid="local-patches-empty">
+        None yet. Add one with <code>docktrine waf patch add</code>, or have an assistant write it from a CVE.
         <a href="#/docs/firewall/local-patches" class="text-link hover:underline whitespace-nowrap">How to</a>
-      </div>
+      </Empty>
     {:else}
       <div class="riveted" data-testid="local-patches">
         {#if logging.length}
@@ -149,7 +150,7 @@
         </ul>
       </div>
     {/if}
-  </section>
+  </Section>
 {/if}
 
 <Drawer open={!!selected} title={selected ? `${selected.id} · ${selected.file.cves.join(", ")}` : ""} subtitle="Local patch, on this install only" onclose={() => (openId = null)} footer={manage ? actions : undefined}>

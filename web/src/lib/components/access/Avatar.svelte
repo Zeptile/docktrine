@@ -11,7 +11,7 @@
     const words = name.split(/[\s._-]+/).filter(Boolean);
     return ((words[0]?.[0] ?? "?") + (words[1]?.[0] ?? "")).toUpperCase();
   });
-  const sizes = { sm: "w-7 h-7 text-[10px]", md: "w-9 h-9 text-xs", lg: "w-14 h-14 text-base" };
+  const sizes = { sm: "w-7 h-7 text-[11px]", md: "w-9 h-9 text-[12px]", lg: "w-14 h-14 text-base" };
 </script>
 
 <span
