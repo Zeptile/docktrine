@@ -5,7 +5,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"net/url"
 	"slices"
 	"strings"
 	"time"
@@ -260,6 +259,10 @@ func (m *Manager) PlanRestore(ctx context.Context, d *database.ManagedDatabase, 
 			Detail: "It's stopped, so it can't be asked who may sign in now. Linked apps keep theirs."}
 	}
 	p.Checks = append(p.Checks, users)
+	if n := len(d.Replicas()); n > 0 {
+		p.Checks = append(p.Checks, deploy.Check{ID: "replicas", Status: deploy.CheckInfo, Title: "Its replicas are copied again afterwards",
+			Detail: "They have the data from before the restore. Until they're done, reads go to the primary."})
+	}
 	return p, nil
 }
 
@@ -641,22 +644,10 @@ func (j *job) takeLink(ctx context.Context, l *database.ManagedLink) error {
 		_, err := d.DisableRoles(ctx, j.n, j.in, d.LoginRole(l.DBName, "a"), d.LoginRole(l.DBName, "b"))
 		return err
 	}
-	secrets, err := j.m.db.ManagedLinkSecrets(l.App, l.Environment)
+	password, err := j.m.linkPassword(l)
 	if err != nil {
 		return err
 	}
-	if j.m.net.Decrypt == nil {
-		return errors.New("there is nothing to decrypt its secret with")
-	}
-	value, err := j.m.net.Decrypt(secrets[l.SecretKey])
-	if err != nil {
-		return errors.New("its secret can't be decrypted")
-	}
-	u, err := url.Parse(value)
-	if err != nil || u.User == nil {
-		return errors.New("its secret isn't a connection string") // which isn't in the error
-	}
-	password, _ := u.User.Password()
 	if err := d.EnableRole(ctx, j.n, j.in, d.LoginRole(l.DBName, l.Active), password); err != nil {
 		return err
 	}

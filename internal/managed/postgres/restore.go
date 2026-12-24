@@ -221,7 +221,8 @@ func parseRestored(out string) (*managed.Restored, error) {
 }
 
 // The first superuser signs in by its socket alone, and pg_ roles not at all.
-const logins = `FROM pg_authid WHERE oid != 10 AND rolname !~ '^pg_'`
+// Replicas are copied again after a restore, with roles of their own.
+const logins = `FROM pg_authid WHERE oid != 10 AND rolname !~ '^(pg_|` + replicaPrefix + `[0-9]+$)'`
 
 func (Driver) Access(ctx context.Context, n managed.Node, in managed.Instance) ([]managed.Login, error) {
 	out, err := sql(ctx, n, in, `SELECT COALESCE(json_agg(json_build_object('name', rolname, 'verifier', COALESCE(rolpassword, ''),

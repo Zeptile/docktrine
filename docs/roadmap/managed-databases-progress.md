@@ -242,7 +242,18 @@ Change one only with the reason in the notes.
 
 ## Replicas
 
-- [ ] **14. Read replicas.** Add and remove replicas on other nodes over the private network, with lag and state shown, a read-only name, and an alert when one falls behind or stops. A lost replica must not fill the primary's disk. Tested with two local nodes.
+- [x] **14. Read replicas.** Add and remove replicas on other nodes over the private network, with lag and state shown, a read-only name, and an alert when one falls behind or stops. A lost replica must not fill the primary's disk. Tested with two local nodes.
+  - **Notes (step 14):**
+    - **What changed:** `internal/managed/replicas.go` (add, rebuild, remove; operations `replica-*`), `replica_watch.go` (every 30 s), the engine's side `ReplicaDriver` in `postgres/replicas.go`, `database/managed_replicas.go`. API `/databases/:name/replicas`, `docktrine db replica`, three MCP tools, `Replicas.svelte`, alert `database-replica`, `replicas_secret` for links. A replica needs `databases.manage` on its node too.
+    - **The watch does all the reconciling:** container, config, image, slot, the `-ro` route. An operation only does the first copy. So after a promotion (15) most of it follows by itself once `Primary()` is another instance; `lookAtReplicas()` has it look at once.
+    - **Each replica has its own role and slot** (`docktrine_replica_<n>`, `docktrine_<n>`). Its password is only in its config volume and new with each copy. Roles and slots of numbers that aren't replicas are dropped by the watch, also on a new primary, where the slots have to be made (`AllowReplica`).
+    - **Trap: a frozen node stopped the primary's checkpoints,** and with them the slot's limit, so the log grew past it. The replicas' own `primary_conninfo` asks for `tcp_user_timeout`; keep that in anything that connects for replication.
+    - **Trap: `max_connections` and four more can't be lower on a replica** than what it has replayed (`Least`), or it stops. `Reload` no longer takes "needs a restart" for a bad config.
+    - **For promotion (15):** the restart policy is still `unless-stopped`: `no` comes with fencing. The last lag is kept while the primary is away (`lag_at`, `streamed_at`, state `no-primary`). A restore marks replicas `outdated` and they're copied again: a promotion must not, they can follow. The prototype's Replicas tab has the promotion's drawers, left out here.
+    - **For monitoring (16):** only the last lag is stored, no history.
+    - **Upgrades take replicas first** now (phase `replicas`).
+    - **Testing:** `TestDocker/^replicas$/^follows$` and so on, with a `docker:dind` as the other node, 1 to 4 minutes each; other names can run at once with another `DOCKTRINE_TEST_NODE_VOLUME`. On `lb/bench/failover.sh` run `sshd` by hand in a node after `docker start`. With under a tenth of the disk (or 10 GB) free, snapshots pause and a replica that is away is given up early, which looks like a bug.
+    - **Not tested:** amd64, over 1 GB, a slow link between nodes.
 - [ ] **15. Promotion.** Promote a replica by hand: planned, with nothing lost, or after losing the primary. Fences the old primary, moves the name, keeps snapshots and WAL going, and rebuilds the old primary as a replica. Tested with the primary's node cut off and then coming back: it must never take writes again. <!-- step: parallel -->
 - [ ] **16. Monitoring.** Size, connections, slow queries, lag and days until the disk is full, on the database's page and the dashboard, with alerts through the existing channels. <!-- step: parallel -->
 

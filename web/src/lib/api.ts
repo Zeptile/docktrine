@@ -1461,9 +1461,31 @@ export interface ManagedDatabase {
   created_at: string;
   // Beside the primary: one that is being restored, or, until that is
   // confirmed, the one it replaced (retired)
-  instances: { number: number; server: string; role: string; volume: string; restored_to?: string; retired_at?: string }[];
+  instances: DatabaseInstance[];
   // The newest minor version, when that isn't what it has
   upgrade?: DatabaseUpgrade;
+}
+
+export interface DatabaseInstance {
+  number: number;
+  server: string;
+  role: string;
+  volume: string;
+  restored_to?: string;
+  retired_at?: string;
+  // Of a replica, as it was when it was last looked at
+  state?: "copying" | "streaming" | "catching-up" | "stopped" | "unreachable" | "no-primary" | "lost" | "outdated";
+  message?: string;
+  // How far it's behind, measured at lag_at. Left out when it's 0
+  lag_bytes?: number;
+  lag_seconds?: number;
+  lag_at?: string;
+  streamed_at?: string;
+  // What the primary keeps of its log for it, and at how much it gives up
+  held_bytes?: number;
+  held_limit?: number;
+  // The replicas' name leads to it
+  reads?: boolean;
 }
 
 export interface DatabaseUpgrade {
@@ -1505,7 +1527,8 @@ export interface DatabaseStatus {
 
 export interface DatabaseOperation {
   id: number;
-  kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate" | "restore" | "restore-confirm" | "restore-undo" | "import" | "upgrade";
+  kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate" | "restore" | "restore-confirm" | "restore-undo" | "import" | "upgrade"
+    | "replica-add" | "replica-rebuild" | "replica-remove";
   phase: string;
   // While it runs
   phases?: string[];
@@ -1522,6 +1545,8 @@ export interface DatabaseOperation {
     restore?: { database: string; target: "node" | "s3"; moment: string; snapshot: string };
     import?: DatabaseImport;
     upgrade?: { from: string; to: string };
+    // Of a replica: where it is
+    node?: string;
   };
   status: "running" | "undoing" | "succeeded" | "failed";
   message?: string;
@@ -1540,6 +1565,8 @@ export interface DatabaseLink {
   preview?: boolean;
   dbname?: string;
   secret: string;
+  // One more, only to read, that leads to the replicas
+  replicas_secret?: string;
   state: "pending" | "approved" | "linking" | "linked" | "unlinking" | "unlinked";
   old_password_works?: boolean;
   revoked?: boolean;
@@ -1554,6 +1581,9 @@ export interface DatabaseDetails extends ManagedDatabase {
   // On the private network; not there before the first link when that was off
   hostname?: string;
   address?: string;
+  // The name that is only to read, once it had a replica
+  replicas_hostname?: string;
+  replicas_address?: string;
   links: DatabaseLink[];
   snapshots: SnapshotSummary;
   // When it was last looked up which versions are out
@@ -2457,6 +2487,8 @@ export async function shellRefusal(target: ShellTarget): Promise<{ again: boolea
 // Plain-text logs, calling onChunk as text arrives. With follow, it keeps
 // streaming until the signal aborts.
 export interface LogsRequest {
+  // Of a managed database: one of its replicas, instead of the primary
+  instance?: number;
   tail?: number;
   follow?: boolean;
   since?: string;
@@ -2469,6 +2501,7 @@ async function streamLogs(path: string, opts: LogsRequest, onChunk: (text: strin
   if (opts.follow) params.set("follow", "true");
   if (opts.since) params.set("since", opts.since);
   if (opts.until) params.set("until", opts.until);
+  if (opts.instance) params.set("instance", String(opts.instance));
   const response = await fetch(`${API_BASE}${path}?${params}`, { headers: headers(), signal: opts.signal });
   if (!response.ok || !response.body) {
     const body = await response.json().catch(() => ({}));
@@ -3012,6 +3045,11 @@ export const api = {
     preflightUpgrade: (name: string, version: string, signal?: AbortSignal): Promise<UpgradePlan> =>
       request(`/databases/${enc(name)}/upgrade/preflight`, { ...json("POST", { version }), signal }),
     upgrade: (name: string, version: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/upgrade`, json("POST", { version })),
+    preflightReplica: (name: string, node: string, signal?: AbortSignal): Promise<{ checks: Check[]; node: string; size_bytes: number }> =>
+      request(`/databases/${enc(name)}/replicas/preflight`, { ...json("POST", { node }), signal }),
+    addReplica: (name: string, node: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/replicas`, json("POST", { node })),
+    rebuildReplica: (name: string, number: number): Promise<DatabaseChange> => request(`/databases/${enc(name)}/replicas/${number}/rebuild`, json("POST")),
+    removeReplica: (name: string, number: number): Promise<DatabaseChange> => request(`/databases/${enc(name)}/replicas/${number}`, json("DELETE")),
     destroy: (name: string, deleteData: boolean): Promise<DatabaseChange> =>
       request(`/databases/${enc(name)}?delete_data=${deleteData}`, json("DELETE")),
     planDestroy: (name: string, deleteData: boolean): Promise<{ node: string; removes: string[]; keeps: string[]; apps: string[] }> =>
@@ -3039,7 +3077,7 @@ export const api = {
     removeS3: (name: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots/s3`, json("DELETE")),
     logs: (name: string, opts: LogsRequest, onChunk: (text: string) => void) => streamLogs(`/databases/${enc(name)}/logs`, opts, onChunk),
     // Also approves one that a deploy asked for
-    link: (name: string, body: { app: string; environment: string; dbname?: string; secret?: string }): Promise<DatabaseChange> =>
+    link: (name: string, body: { app: string; environment: string; dbname?: string; secret?: string; replicas_secret?: string }): Promise<DatabaseChange> =>
       request(`/databases/${enc(name)}/links`, json("POST", body)),
     // Also refuses one
     unlink: (name: string, app: string, env: string): Promise<DatabaseChange> =>

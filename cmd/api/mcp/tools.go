@@ -314,6 +314,7 @@ func obj(desc string) map[string]any { return map[string]any{"type": "object", "
 var (
 	appProp     = str("App name")
 	innerProp   = str("The PostgreSQL database in it, e.g. shop")
+	replicaProp = num("The replica's number, from instances in get_database")
 	userProp    = str("The user's name, e.g. maria")
 	envProp     = str("Environment name, e.g. production")
 	serverProp  = str("Node name; the default node if left out")
@@ -790,6 +791,38 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "add_database_replica", Title: "Add a read replica",
+		Description: "Copy a managed database to another node in the background, while it runs, and have the copy follow it over the private network. Apps read from it at the database's second name (shop-db-ro.internal; replicas_secret of link_database gives an app that). It checks the node first and refuses when it can't take it: with dry_run it only returns those checks. A database has one replica on a node, and 4 at most. get_database says in instances how each is (state, lag_seconds, message).",
+		Permission:  access.DatabasesManage,
+		Properties:  databaseProps(map[string]any{"node": str("The node it goes on, not the primary's; list_nodes has them"), "dry_run": flag("Only check whether the node can take it")}),
+		Required:    []string{"name", "node"},
+		Build: func(a *args) request {
+			r := request{method: "POST", path: a.database() + "/replicas", body: map[string]any{"node": a.segment("node", true)}}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+			}
+			return r
+		},
+	},
+	{
+		Name: "rebuild_database_replica", Title: "Build a read replica again",
+		Description: "Copy the primary to a replica again, in the background, for one whose state is lost: the primary no longer has the changes it missed. Its old copy is deleted first, and nobody reads from it meanwhile.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"replica": replicaProp}), Required: []string{"name", "replica"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.database() + "/replicas/" + a.id("replica") + "/rebuild"}
+		},
+	},
+	{
+		Name: "remove_database_replica", Title: "Remove a read replica",
+		Description: "Remove a replica of a managed database with its copy of the data, in the background. The database itself isn't touched. Apps that read from replicas go on with the others, or with the database itself.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"replica": replicaProp}), Required: []string{"name", "replica"},
+		Build: func(a *args) request {
+			return request{method: "DELETE", path: a.database() + "/replicas/" + a.id("replica")}
+		},
+	},
+	{
 		Name: "get_database_settings", Title: "Get a database's settings",
 		Description: "A managed database's memory and CPUs, and PostgreSQL's settings that someone changed from the preset for its memory, with what each would be without that. all also lists every setting that can be changed: its preset, what it does and whether it needs a restart.",
 		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
@@ -1052,12 +1085,17 @@ var tools = []tool{
 		Description: "Give an app's environment a database and user of its own in a managed database, in the background: opens the private network to it and sets the connection string as a secret, which applies on the environment's next deploy. The value is never shown. Also approves a link that a deploy asked for (pending in get_database), and renames a link's secret. Environment preview approves every preview of the app: each gets its own when it's deployed. The first link may restart the database, for a few seconds. In docktrine.yaml the same is databases: [{name: shop-db}].",
 		Permission:  access.DatabasesManage, Idempotent: true,
 		Properties: databaseProps(map[string]any{"app": str("App name"), "env": str("Environment, or preview for all previews"),
-			"secret": str("The secret for the connection string (default DATABASE_URL)"),
-			"dbname": str("The app's database in the server (default: the app's name)")}),
+			"secret":          str("The secret for the connection string (default DATABASE_URL)"),
+			"replicas_secret": str("One more secret, only to read, that leads to the database's replicas, e.g. DATABASE_RO_URL"),
+			"dbname":          str("The app's database in the server (default: the app's name)")}),
 		Required: []string{"name", "app", "env"},
 		Build: func(a *args) request {
-			return request{method: "POST", path: a.database() + "/links", body: map[string]any{"app": a.segment("app", true),
-				"environment": a.segment("env", true), "secret": a.str("secret"), "dbname": a.str("dbname")}}
+			body := map[string]any{"app": a.segment("app", true),
+				"environment": a.segment("env", true), "secret": a.str("secret"), "dbname": a.str("dbname")}
+			if key := a.str("replicas_secret"); key != "" {
+				body["replicas_secret"] = key
+			}
+			return request{method: "POST", path: a.database() + "/links", body: body}
 		},
 	},
 	{

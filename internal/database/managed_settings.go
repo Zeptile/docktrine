@@ -30,6 +30,8 @@ func setManagedConfig(tx *sql.Tx, id int64, c *ManagedConfig) error {
 // ManagedAddress is where a database answers on the private network.
 type ManagedAddress struct {
 	Database string
+	// Its name there, the replicas' or its own
+	Hostname string
 	// The primary's node
 	Server  string
 	Address string
@@ -38,10 +40,10 @@ type ManagedAddress struct {
 
 // ListManagedAddresses returns those of every database that has one.
 func (db *DB) ListManagedAddresses() ([]ManagedAddress, error) {
-	rows, err := db.Query(`SELECT d.name, i.server, e.address, e.port FROM managed_database_endpoints e
+	rows, err := db.Query(`SELECT d.name, e.kind, i.server, e.address, e.port FROM managed_database_endpoints e
 		JOIN managed_databases d ON d.id = e.database_id
 		JOIN managed_database_instances i ON i.database_id = d.id AND i.role = ?
-		WHERE e.kind = ? ORDER BY d.name`, RolePrimary, EndpointPrimary)
+		ORDER BY d.name, e.kind`, RolePrimary)
 	if err != nil {
 		return nil, err
 	}
@@ -49,9 +51,11 @@ func (db *DB) ListManagedAddresses() ([]ManagedAddress, error) {
 	list := []ManagedAddress{}
 	for rows.Next() {
 		var a ManagedAddress
-		if err := rows.Scan(&a.Database, &a.Server, &a.Address, &a.Port); err != nil {
+		var kind string
+		if err := rows.Scan(&a.Database, &kind, &a.Server, &a.Address, &a.Port); err != nil {
 			return nil, err
 		}
+		a.Hostname = ManagedHostname(a.Database, kind)
 		list = append(list, a)
 	}
 	return list, rows.Err()

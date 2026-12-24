@@ -61,7 +61,8 @@
       {#if db.hostname}
         <p class="font-mono text-[13px] break-all">{address}
           <button class="align-middle p-1 -my-1 text-muted-foreground hover:text-foreground" aria-label="Copy the address" onclick={copy}><Copy class="size-3.5" /></button></p>
-        <p class="text-[12px] text-muted-foreground">for linked apps</p>
+        {#if db.replicas_hostname}<p class="font-mono text-[12px] text-muted-foreground break-all">{db.replicas_hostname}, to read</p>
+        {:else}<p class="text-[12px] text-muted-foreground">for linked apps</p>{/if}
       {:else}
         <p>none yet</p>
         <p class="text-[12px] text-muted-foreground">it gets one on the <a href="#/network" class="text-link hover:underline">private network</a>, with its first link</p>
@@ -100,7 +101,7 @@
             <Cell col="app"><a href="{base}/overview/link/{l.app}/{l.environment}" class="font-medium group-hover:text-link after:absolute after:inset-0"><AppIcon app={consumer(l)} class="inline size-4 -mt-0.5 mr-2 text-muted-foreground" />{consumer(l)}</a></Cell>
             <Cell col="state"><State level={state.level} text={state.text} /></Cell>
             <Cell col="db" class={l.dbname ? "font-mono" : "text-muted-foreground"}>{l.dbname || (l.state === "approved" ? "one per preview" : "")}</Cell>
-            <Cell col="secret" class="font-mono break-all">{l.secret}</Cell>
+            <Cell col="secret" class="font-mono break-all">{l.secret}{#if l.replicas_secret}<span class="block text-[12px] text-muted-foreground">{l.replicas_secret}</span>{/if}</Cell>
             <Cell col="n">{connections(l)}</Cell>
             <Cell col="do">{#if may && l.state === "pending"}<div class="row-actions relative z-10"><Button size="sm" variant="ghost" disabled={busy} onclick={() => refuse(l)}>Refuse</Button><Button size="sm" variant="outline" disabled={busy || db.state !== "running"} onclick={() => approve(l)}>Approve</Button></div>{/if}</Cell>
           </tr>

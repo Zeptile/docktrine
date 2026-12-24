@@ -1,7 +1,7 @@
 <script lang="ts">
   // Links an app's environment, or every preview of an app
   import { api, ApiError, type AppSummary, type DatabaseChange, type DatabaseDetails } from "$lib/api";
-  import { consumer } from "$lib/databases";
+  import { consumer, replicas } from "$lib/databases";
   import { can } from "$lib/session";
   import { toast } from "$lib/toast";
   import Alert from "../ui/Alert.svelte";
@@ -22,12 +22,15 @@
   let app = $state("");
   let dbname = $state("");
   let secret = $state("");
+  let reads = $state(false);
+  let readSecret = $state("");
   let sending = $state(false);
   let refused = $state("");
 
   $effect(() => {
     if (!open) return;
-    app = dbname = secret = refused = "";
+    app = dbname = secret = readSecret = refused = "";
+    reads = false;
     sending = false;
     api.apps.list().then((list) => { apps = list; error = null; }, (e) => (error = e instanceof ApiError ? e.message : "the server didn't answer"));
   });
@@ -44,6 +47,7 @@
   let chosen = $derived(app || environments[0] || previews[0] || "");
   let name = $derived(chosen.split("/")[0]);
   let preview = $derived(chosen.endsWith("/preview"));
+  const READS = "DATABASE_RO_URL";
   // Linked before: its data is still there, under this name
   let before = $derived(db.links.find((l) => consumer(l) === chosen && l.dbname));
 
@@ -52,7 +56,7 @@
     sending = true;
     refused = "";
     const [a, environment] = chosen.split("/");
-    const ok = await change(() => api.databases.link(db.name, { app: a, environment, dbname: preview || before ? undefined : dbname.trim() || undefined, secret: secret.trim() || undefined }), (why) => (refused = why));
+    const ok = await change(() => api.databases.link(db.name, { app: a, environment, dbname: preview || before ? undefined : dbname.trim() || undefined, secret: secret.trim() || undefined, replicas_secret: reads ? readSecret.trim() || before?.replicas_secret || READS : undefined }), (why) => (refused = why));
     sending = false;
     if (!ok) return;
     onclose();
@@ -90,6 +94,18 @@
       <label class="label" for="secret">Secret for the connection string</label>
       <input id="secret" class="input font-mono" placeholder={before?.secret ?? "DATABASE_URL"} autocomplete="off" autocapitalize="off" spellcheck="false" bind:value={secret} />
       <p class="hint">Docktrine sets it and changes it with the password. The app has it from its next deploy.</p>
+    </div>
+    <div class="space-y-3">
+      <label class="flex items-start gap-2.5 text-sm {replicas(db).length ? '' : 'opacity-60'}">
+        <input type="checkbox" class="mt-1" bind:checked={reads} disabled={!replicas(db).length} />
+        <span>Also one for reading from replicas<span class="block text-[13px] text-muted-foreground">{replicas(db).length ? "What it reads there can be a moment old." : `${db.name} has no replicas.`}</span></span>
+      </label>
+      {#if reads}
+        <div>
+          <label class="label" for="read-secret">Secret for reading</label>
+          <input id="read-secret" class="input font-mono" placeholder={before?.replicas_secret || READS} autocomplete="off" autocapitalize="off" spellcheck="false" bind:value={readSecret} />
+        </div>
+      {/if}
     </div>
     {#if !db.hostname}<Alert kind="warning">{db.name} restarts for this first link, to be on the private network.</Alert>{/if}
     <p class="text-[13px] text-muted-foreground border-t pt-4">Or in the app's <code>docktrine.yaml</code>: <code>databases: [&#123; name: {db.name} &#125;]</code></p>

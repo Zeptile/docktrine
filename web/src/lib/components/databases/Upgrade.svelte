@@ -1,7 +1,7 @@
 <script lang="ts">
   // To the newest minor version, on the same data
   import { api, type Check, type DatabaseChange, type DatabaseDetails, type DatabaseOperation } from "$lib/api";
-  import { consumer, linked, names, primary, sentence, version } from "$lib/databases";
+  import { consumer, linked, names, primary, replicas, sentence, version } from "$lib/databases";
   import Preflight from "../launch/Preflight.svelte";
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
@@ -57,6 +57,7 @@
       <Steps steps={[
         { text: `${to} is tried on an empty server`, note: "With this database's settings and memory." },
         { text: "A snapshot is taken" },
+        ...(replicas(db).length ? [{ text: `The replica${replicas(db).length > 1 ? "s" : ""} on ${names(replicas(db).map((r) => r.server))} go${replicas(db).length > 1 ? "" : "es"} first`, note: "What reads from it reads from another one meanwhile, or from the primary." }] : []),
         { text: `${db.name} stops, and starts with ${to} on the same data`, note: `${apps ? `${apps} can't` : "Nobody can"} connect for about 10 seconds.` },
         { text: "It's checked", note: `If it doesn't answer within 2 minutes, ${from} comes back by itself.` },
       ]} />

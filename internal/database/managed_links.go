@@ -50,6 +50,8 @@ CREATE TABLE IF NOT EXISTS managed_database_links (
 	-- that nobody chose yet
 	dbname TEXT NOT NULL DEFAULT '',
 	secret_key TEXT NOT NULL,
+	-- The secret with the replicas' name in it, if it wants one
+	replicas_key TEXT NOT NULL DEFAULT '',
 	state TEXT NOT NULL,
 	-- Which of the two roles that sign in is in the secret: a or b
 	active TEXT NOT NULL DEFAULT '',
@@ -68,8 +70,22 @@ CREATE TABLE IF NOT EXISTS managed_database_links (
 CREATE INDEX IF NOT EXISTS managed_database_links_consumer ON managed_database_links (app, environment);
 `
 
-// EndpointPrimary is the name writes go to.
-const EndpointPrimary = "primary"
+// Kinds of endpoint.
+const (
+	// The name writes go to
+	EndpointPrimary = "primary"
+	// The one that is only to read, and leads to replicas. Once there it
+	// stays: without a replica it leads to the primary
+	EndpointReplicas = "replicas"
+)
+
+// ManagedHostname is the name of a kind of endpoint on the private network.
+func ManagedHostname(database, kind string) string {
+	if kind == EndpointReplicas {
+		database += "-ro"
+	}
+	return database + ".internal"
+}
 
 // States of a link.
 const (
@@ -116,8 +132,10 @@ type ManagedLink struct {
 	DBName string `json:"dbname,omitempty"`
 	// The secret with the connection string
 	SecretKey string `json:"secret"`
-	State     string `json:"state"`
-	Active    string `json:"-"`
+	// The one with the replicas' name, if it has one
+	ReplicasKey string `json:"replicas_secret,omitempty"`
+	State       string `json:"state"`
+	Active      string `json:"-"`
 	// The password before the last rotation still works
 	Retiring bool `json:"old_password_works,omitempty"`
 	// Unlinked by someone: a deploy doesn't link it again
@@ -132,7 +150,7 @@ type ManagedLink struct {
 // Consumer is the environment, as app/environment.
 func (l *ManagedLink) Consumer() string { return l.App + "/" + l.Environment }
 
-const linkColumns = `l.id, l.database_id, d.name, l.app, l.environment, l.preview, l.dbname, l.secret_key, l.state,
+const linkColumns = `l.id, l.database_id, d.name, l.app, l.environment, l.preview, l.dbname, l.secret_key, l.replicas_key, l.state,
 	l.active, l.retiring, l.revoked, l.drop_data, l.decided_by, l.decided_at, l.password_at`
 
 func queryLinks(q interface {
@@ -147,7 +165,7 @@ func queryLinks(q interface {
 	list := []ManagedLink{}
 	for rows.Next() {
 		var l ManagedLink
-		if err := rows.Scan(&l.ID, &l.DatabaseID, &l.Database, &l.App, &l.Environment, &l.Preview, &l.DBName, &l.SecretKey,
+		if err := rows.Scan(&l.ID, &l.DatabaseID, &l.Database, &l.App, &l.Environment, &l.Preview, &l.DBName, &l.SecretKey, &l.ReplicasKey,
 			&l.State, &l.Active, &l.Retiring, &l.Revoked, &l.DropData, &l.By, &l.At, &l.PasswordAt); err != nil {
 			return nil, err
 		}
@@ -186,12 +204,12 @@ func (db *DB) ManagedLinksToClean() ([]ManagedLink, error) {
 func upsertLink(tx *sql.Tx, l *ManagedLink) error {
 	l.At = time.Now().UTC()
 	_, err := tx.Exec(`INSERT INTO managed_database_links
-		(database_id, app, environment, preview, dbname, secret_key, state, active, revoked, decided_by, decided_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
+		(database_id, app, environment, preview, dbname, secret_key, replicas_key, state, active, revoked, decided_by, decided_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, 0, ?, ?)
 		ON CONFLICT (database_id, app, environment) DO UPDATE SET preview = excluded.preview, dbname = excluded.dbname,
-			secret_key = excluded.secret_key, state = excluded.state, revoked = 0, drop_data = 0,
+			secret_key = excluded.secret_key, replicas_key = excluded.replicas_key, state = excluded.state, revoked = 0, drop_data = 0,
 			decided_by = excluded.decided_by, decided_at = excluded.decided_at`,
-		l.DatabaseID, l.App, l.Environment, l.Preview, l.DBName, l.SecretKey, l.State, l.Active, l.By, l.At)
+		l.DatabaseID, l.App, l.Environment, l.Preview, l.DBName, l.SecretKey, l.ReplicasKey, l.State, l.Active, l.By, l.At)
 	return err
 }
 
@@ -223,14 +241,14 @@ func (db *DB) RequestManagedLink(l *ManagedLink) (*ManagedLink, error) {
 }
 
 // ApproveManagedPreviews lets every preview of an app have a link.
-func (db *DB) ApproveManagedPreviews(databaseID int64, app, key, by string) error {
+func (db *DB) ApproveManagedPreviews(databaseID int64, app, key, replicasKey, by string) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback()
 	if err := upsertLink(tx, &ManagedLink{DatabaseID: databaseID, App: app, Environment: manifest.PreviewEnvironment,
-		SecretKey: key, State: LinkApproved, By: by}); err != nil {
+		SecretKey: key, ReplicasKey: replicasKey, State: LinkApproved, By: by}); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -249,7 +267,7 @@ func (db *DB) RefuseManagedLink(id int64, by string) error {
 // takes over what another app left there.
 func (db *DB) BeginManagedLink(l *ManagedLink, fallback, by string) (*ManagedOperation, error) {
 	params := OperationParams{App: l.App, Environment: l.Environment}
-	return db.beginOperation(l.DatabaseID, OperationLink, ManagedRunning, []string{ManagedRunning}, params, by, func(tx *sql.Tx) error {
+	return db.beginOperation(l.DatabaseID, OperationLink, ManagedRunning, []string{ManagedRunning}, &params, by, func(tx *sql.Tx) error {
 		all, err := queryLinks(tx, `WHERE l.database_id = ?`, l.DatabaseID)
 		if err != nil {
 			return err
@@ -290,8 +308,10 @@ func (db *DB) BeginManagedLink(l *ManagedLink, fallback, by string) (*ManagedOpe
 				return err
 			}
 		}
-		if err := freeSecret(tx, l.App, l.Environment, l.SecretKey); err != nil {
-			return err
+		for _, key := range l.secrets() {
+			if err := freeSecret(tx, l.App, l.Environment, key); err != nil {
+				return err
+			}
 		}
 		l.State, l.By = LinkLinking, by
 		return upsertLink(tx, l)
@@ -310,8 +330,27 @@ func freeSecret(tx *sql.Tx, app, env, key string) error {
 	return nil
 }
 
-// FinishManagedLink opens a link, with its connection string encrypted.
-func (db *DB) FinishManagedLink(l *ManagedLink, active string, connection []byte) error {
+// secrets are the names of those a link keeps.
+func (l *ManagedLink) secrets() []string {
+	if l.ReplicasKey == "" {
+		return []string{l.SecretKey}
+	}
+	return []string{l.SecretKey, l.ReplicasKey}
+}
+
+// LinkConnection are a link's connection strings, encrypted. The replicas'
+// is nil when it has none.
+type LinkConnection struct{ Primary, Replicas []byte }
+
+func (c LinkConnection) of(l *ManagedLink, key string) []byte {
+	if key == l.ReplicasKey {
+		return c.Replicas
+	}
+	return c.Primary
+}
+
+// FinishManagedLink opens a link, with its connection strings.
+func (db *DB) FinishManagedLink(l *ManagedLink, active string, connection LinkConnection) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -325,11 +364,41 @@ func (db *DB) FinishManagedLink(l *ManagedLink, active string, connection []byte
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("%s was destroyed or unlinked meanwhile", l.Consumer())
 	}
-	if err := freeSecret(tx, l.App, l.Environment, l.SecretKey); err != nil {
+	for _, key := range l.secrets() {
+		if err := addSecret(tx, l, key, connection.of(l, key)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func addSecret(tx *sql.Tx, l *ManagedLink, key string, value []byte) error {
+	if err := freeSecret(tx, l.App, l.Environment, key); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`INSERT INTO secrets (app, environment, key, value, managed_by) VALUES (?, ?, ?, ?, ?)`,
-		l.App, l.Environment, l.SecretKey, connection, l.ID); err != nil {
+	_, err := tx.Exec(`INSERT INTO secrets (app, environment, key, value, managed_by) VALUES (?, ?, ?, ?, ?)`, l.App, l.Environment, key, value, l.ID)
+	return err
+}
+
+// SetManagedLinkReplicas gives a link a second secret, called key, for the
+// replicas' name, or renames it. An empty key takes it away.
+func (db *DB) SetManagedLinkReplicas(l *ManagedLink, key string, connection []byte) error {
+	tx, err := db.Begin()
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	if l.ReplicasKey != "" {
+		if _, err := tx.Exec(`DELETE FROM secrets WHERE managed_by = ? AND key = ?`, l.ID, l.ReplicasKey); err != nil {
+			return err
+		}
+	}
+	if key != "" {
+		if err := addSecret(tx, l, key, connection); err != nil {
+			return err
+		}
+	}
+	if _, err := tx.Exec(`UPDATE managed_database_links SET replicas_key = ? WHERE id = ? AND state = ?`, key, l.ID, LinkLinked); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -359,7 +428,7 @@ func (db *DB) RenameManagedLinkSecret(l *ManagedLink, key string) error {
 	if err := freeSecret(tx, l.App, l.Environment, key); err != nil {
 		return err
 	}
-	if _, err := tx.Exec(`UPDATE secrets SET key = ?, updated_at = CURRENT_TIMESTAMP WHERE managed_by = ?`, key, l.ID); err != nil {
+	if _, err := tx.Exec(`UPDATE secrets SET key = ?, updated_at = CURRENT_TIMESTAMP WHERE managed_by = ? AND key = ?`, key, l.ID, l.SecretKey); err != nil {
 		return err
 	}
 	if _, err := tx.Exec(`UPDATE managed_database_links SET secret_key = ? WHERE id = ?`, key, l.ID); err != nil {
@@ -371,7 +440,7 @@ func (db *DB) RenameManagedLinkSecret(l *ManagedLink, key string) error {
 // BeginManagedRotation starts giving a link a new password.
 func (db *DB) BeginManagedRotation(l *ManagedLink, by string) (*ManagedOperation, error) {
 	params := OperationParams{App: l.App, Environment: l.Environment}
-	return db.beginOperation(l.DatabaseID, OperationRotate, ManagedRunning, []string{ManagedRunning}, params, by, func(tx *sql.Tx) error {
+	return db.beginOperation(l.DatabaseID, OperationRotate, ManagedRunning, []string{ManagedRunning}, &params, by, func(tx *sql.Tx) error {
 		var state string
 		if err := tx.QueryRow(`SELECT state FROM managed_database_links WHERE id = ?`, l.ID).Scan(&state); err != nil {
 			return err
@@ -385,7 +454,7 @@ func (db *DB) BeginManagedRotation(l *ManagedLink, by string) (*ManagedOperation
 
 // SwitchManagedLink makes active the role in the link's secret. The other
 // one works until RetiredManagedLink.
-func (db *DB) SwitchManagedLink(l *ManagedLink, active string, connection []byte) error {
+func (db *DB) SwitchManagedLink(l *ManagedLink, active string, connection LinkConnection) error {
 	tx, err := db.Begin()
 	if err != nil {
 		return err
@@ -398,8 +467,10 @@ func (db *DB) SwitchManagedLink(l *ManagedLink, active string, connection []byte
 	if n, _ := res.RowsAffected(); n == 0 {
 		return fmt.Errorf("%s was destroyed or unlinked meanwhile", l.Consumer())
 	}
-	if _, err := tx.Exec(`UPDATE secrets SET value = ?, updated_at = CURRENT_TIMESTAMP WHERE managed_by = ?`, connection, l.ID); err != nil {
-		return err
+	for _, key := range l.secrets() {
+		if _, err := tx.Exec(`UPDATE secrets SET value = ?, updated_at = CURRENT_TIMESTAMP WHERE managed_by = ? AND key = ?`, connection.of(l, key), l.ID, key); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }
@@ -425,7 +496,7 @@ func closeLinks(tx *sql.Tx, set, where string, args ...any) error {
 // it is every preview's.
 func (db *DB) BeginManagedUnlink(l *ManagedLink, dropData bool, by string) (*ManagedOperation, error) {
 	params := OperationParams{App: l.App, Environment: l.Environment, DeleteData: dropData}
-	return db.beginOperation(l.DatabaseID, OperationUnlink, ManagedRunning, []string{ManagedRunning}, params, by, func(tx *sql.Tx) error {
+	return db.beginOperation(l.DatabaseID, OperationUnlink, ManagedRunning, []string{ManagedRunning}, &params, by, func(tx *sql.Tx) error {
 		where := `database_id = ? AND app = ? AND (environment = ? OR ? AND preview) AND dbname != '' AND state NOT IN ('` + LinkPending + `')`
 		previews := l.Environment == manifest.PreviewEnvironment
 		args := []any{l.DatabaseID, l.App, l.Environment, previews}
@@ -446,7 +517,7 @@ func (db *DB) BeginManagedUnlink(l *ManagedLink, dropData bool, by string) (*Man
 // BeginManagedCleanup starts the operation for links that closed by
 // themselves: their environment was destroyed.
 func (db *DB) BeginManagedCleanup(databaseID int64, by string) (*ManagedOperation, error) {
-	return db.beginOperation(databaseID, OperationUnlink, ManagedRunning, []string{ManagedRunning}, OperationParams{}, by, nil)
+	return db.beginOperation(databaseID, OperationUnlink, ManagedRunning, []string{ManagedRunning}, &OperationParams{}, by, nil)
 }
 
 // UnlinkedManagedLink records that a link's roles are gone, and forgets one
@@ -502,8 +573,10 @@ func (db *DB) ManagedLinkSecrets(app, env string) (map[string][]byte, error) {
 // ManagedAccess is a port of a database that an environment may open.
 type ManagedAccess struct {
 	Database, App, Environment string
-	Address                    string
-	Port                       int
+	// Which of its names: EndpointPrimary or EndpointReplicas
+	Kind    string
+	Address string
+	Port    int
 }
 
 // ListManagedAccess returns who may open which database's address now.
@@ -517,10 +590,10 @@ func (db *DB) EnvironmentManagedAccess(app, env string) ([]ManagedAccess, error)
 }
 
 func (db *DB) queryManagedAccess(and string, args ...any) ([]ManagedAccess, error) {
-	rows, err := db.Query(`SELECT d.name, l.app, l.environment, e.address, e.port FROM managed_database_links l
+	rows, err := db.Query(`SELECT d.name, l.app, l.environment, e.kind, e.address, e.port FROM managed_database_links l
 		JOIN managed_databases d ON d.id = l.database_id
-		JOIN managed_database_endpoints e ON e.database_id = l.database_id AND e.kind = ?
-		WHERE l.state = ? `+and+` ORDER BY d.name, l.app, l.environment`, append([]any{EndpointPrimary, LinkLinked}, args...)...)
+		JOIN managed_database_endpoints e ON e.database_id = l.database_id
+		WHERE l.state = ? `+and+` ORDER BY d.name, l.app, l.environment, e.kind`, append([]any{LinkLinked}, args...)...)
 	if err != nil {
 		return nil, err
 	}
@@ -528,7 +601,7 @@ func (db *DB) queryManagedAccess(and string, args ...any) ([]ManagedAccess, erro
 	list := []ManagedAccess{}
 	for rows.Next() {
 		var a ManagedAccess
-		if err := rows.Scan(&a.Database, &a.App, &a.Environment, &a.Address, &a.Port); err != nil {
+		if err := rows.Scan(&a.Database, &a.App, &a.Environment, &a.Kind, &a.Address, &a.Port); err != nil {
 			return nil, err
 		}
 		list = append(list, a)

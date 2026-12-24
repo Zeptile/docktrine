@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/url"
 	"os"
+	"slices"
 	"strings"
 	"text/tabwriter"
 
@@ -29,7 +30,11 @@ on its next deploy.
 It also approves a link that a deploy asked for (docktrine.yaml's databases:),
 and with --secret gives the secret of a linked app another name. Linking
 shop/preview lets every preview of shop have a database of its own, deleted
-with the preview.`,
+with the preview.
+
+--replicas-secret sets a second secret, that is only to read: it leads to the
+database's replicas, or to the database itself while there are none. Empty
+takes it away again.`,
 		Args: cobra.ExactArgs(2),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			app, env, err := manifest.ParseAppRef(args[1])
@@ -39,6 +44,10 @@ with the preview.`,
 			req := managed.LinkRequest{App: app, Environment: env}
 			req.DBName, _ = cmd.Flags().GetString("database")
 			req.Secret, _ = cmd.Flags().GetString("secret")
+			if cmd.Flags().Changed("replicas-secret") {
+				key, _ := cmd.Flags().GetString("replicas-secret")
+				req.ReplicasSecret = &key
+			}
 			done := fmt.Sprintf("%s is linked to %s. Deploy it to use the secret.", args[1], args[0])
 			if env == manifest.PreviewEnvironment {
 				done = fmt.Sprintf("Previews of %s are linked to %s as they are deployed.", app, args[0])
@@ -48,6 +57,8 @@ with the preview.`,
 	}
 	link.Flags().String("database", "", "The app's database in the server (default: the app's name)")
 	link.Flags().String("secret", "", "The secret for the connection string (default "+manifest.DefaultDatabaseSecret+")")
+
+	link.Flags().String("replicas-secret", "", "Also set this secret, to read from the replicas, like DATABASE_RO_URL")
 
 	rotate := &cobra.Command{
 		Use:   "rotate <name> <app/environment>",
@@ -149,7 +160,7 @@ func printDatabaseLinks(w io.Writer, links []database.ManagedLink) error {
 		if dbname == "" {
 			dbname = "-"
 		}
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", l.Consumer(), dbname, l.SecretKey, state, l.By, ago(l.At))
+		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\t%s\n", l.Consumer(), dbname, strings.Join(slices.DeleteFunc([]string{l.SecretKey, l.ReplicasKey}, func(s string) bool { return s == "" }), ", "), state, l.By, ago(l.At))
 	}
 	return t.Flush()
 }

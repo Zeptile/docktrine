@@ -109,14 +109,32 @@ func phasesOf(op *database.ManagedOperation) []phase {
 			{"image", (*job).upgradeImage},
 			{"try", (*job).tryUpgrade},
 			{"snapshot", (*job).snapshotUpgrade},
+			{"replicas", (*job).upgradeReplicas},
 			{"switch", (*job).switchImage},
 			{"ready", (*job).ready},
 			{"check", (*job).checkUpgrade},
 		}
 	case database.OperationStop:
-		return []phase{{"stop", (*job).stop}}
+		return []phase{{"stop", (*job).stop}, {"replicas", (*job).stopReplicas}}
+	case database.OperationReplicaAdd, database.OperationReplicaRebuild:
+		phases := []phase{
+			{"image", (*job).image},
+			{"network", (*job).network},
+			{"volumes", (*job).volumes},
+			{"copy", (*job).copyPrimary},
+			{"publish", (*job).publish},
+			{"container", (*job).container},
+			{"ready", (*job).ready},
+			{"follow", (*job).follow},
+		}
+		if op.Kind == database.OperationReplicaRebuild {
+			phases = append([]phase{{"stop", (*job).stopReplica}}, phases...)
+		}
+		return phases
+	case database.OperationReplicaRemove:
+		return []phase{{"remove", (*job).removeReplica}}
 	case database.OperationDestroy:
-		phases := []phase{{"stop", (*job).stop}, {"container", (*job).removeContainer}, {"network", (*job).removeNetwork}}
+		phases := []phase{{"replicas", (*job).removeReplicas}, {"stop", (*job).stop}, {"container", (*job).removeContainer}, {"network", (*job).removeNetwork}}
 		if op.Params.DeleteData {
 			phases = append(phases, phase{"data", (*job).removeData})
 		}
@@ -165,7 +183,7 @@ func (m *Manager) work(op *database.ManagedOperation) error {
 		return j.undo()
 	}
 	timeout := operationTimeout
-	if op.Params.Restore != nil || op.Kind == database.OperationRestoreUndo || op.Kind == database.OperationImport || op.Kind == database.OperationUpgrade {
+	if op.Params.Restore != nil || op.Kind == database.OperationRestoreUndo || op.Kind == database.OperationImport || op.Kind == database.OperationUpgrade || copies(op.Kind) {
 		timeout = restoreTimeout
 	}
 	if op.Params.Instance != 0 {
@@ -175,6 +193,11 @@ func (m *Manager) work(op *database.ManagedOperation) error {
 			return m.db.FinishManagedOperation(op, database.OperationSucceeded, "", op.Params.Before)
 		}
 		j.target = targetOf(d, inst)
+		if inst.Role == database.RoleReplica {
+			if j.target, err = m.replicaTarget(d, inst); err != nil {
+				return err
+			}
+		}
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
@@ -196,8 +219,15 @@ func (j *job) phases(ctx context.Context) error {
 		// Nothing is left of it but its row
 		return nil
 	}
+	if j.op.Kind == database.OperationReplicaRemove {
+		// Its node may never answer again
+		return j.runPhases(ctx, phasesOf(j.op))
+	}
 	n, err := j.m.node(j.inst.Server)
 	if errors.Is(err, errNodeRemoved) && j.op.Kind == database.OperationDestroy {
+		if err := j.orphanedReplicas(ctx); err != nil {
+			return err
+		}
 		j.logf("Its node %s was removed from Docktrine: whatever is left of it there stays", j.inst.Server)
 		return nil
 	}
@@ -226,7 +256,15 @@ func (j *job) phases(ctx context.Context) error {
 			return err
 		}
 	}
-	for _, p := range phases[from:] {
+	if err := j.runPhases(ctx, phases[from:]); err != nil {
+		return err
+	}
+	j.forgetOthers(ctx)
+	return nil
+}
+
+func (j *job) runPhases(ctx context.Context, phases []phase) error {
+	for _, p := range phases {
 		if err := j.m.db.SetManagedOperationPhase(j.op.ID, p.name); err != nil {
 			return err
 		}
@@ -269,8 +307,15 @@ func (j *job) reach(ctx context.Context) error {
 // anything else that failed, the state is what's found on the node.
 func (j *job) finish(failed error) error {
 	db := j.m.db
+	// Its replicas follow it wherever it went
+	defer j.m.lookAtReplicas()
 	if failed == nil {
 		switch j.op.Kind {
+		case database.OperationReplicaAdd, database.OperationReplicaRebuild:
+			j.logf("Ready: it follows the primary")
+			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
+		case database.OperationReplicaRemove:
+			return db.FinishManagedOperation(j.op, database.OperationSucceeded, j.op.Message, j.op.Params.Before)
 		case database.OperationCreate, database.OperationStart, database.OperationRestart:
 			j.logf("Ready")
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, j.op.Message, database.ManagedRunning)
@@ -309,6 +354,9 @@ func (j *job) finish(failed error) error {
 	if j.op.Kind == database.OperationUpgrade && !upgradeBegan(j.op.Phase) {
 		return db.FinishManagedOperation(j.op, database.OperationFailed, failed.Error()+". Nothing was changed in "+j.db.Name, j.found())
 	}
+	if copies(j.op.Kind) || j.op.Kind == database.OperationReplicaRemove {
+		return j.failReplica(failed)
+	}
 	switched, err := j.switched()
 	if err != nil {
 		return err
@@ -336,6 +384,8 @@ func (j *job) finish(failed error) error {
 // there is no data to lose.
 func (j *job) undo() error {
 	switch j.op.Kind {
+	case database.OperationReplicaAdd:
+		return j.undoReplica()
 	case database.OperationConfigure:
 		return j.undoInPlace("the old settings", "are back", configurePatience, j.putBack)
 	case database.OperationUpgrade:
@@ -429,7 +479,7 @@ func (j *job) network(ctx context.Context) error {
 // volumes makes the volumes and writes the config. The data's is only made
 // by a create: an empty one in its place later would look like lost data.
 func (j *job) volumes(ctx context.Context) error {
-	if j.op.Kind == database.OperationCreate || j.op.Kind == database.OperationRestore {
+	if j.op.Kind == database.OperationCreate || j.op.Kind == database.OperationRestore || copies(j.op.Kind) {
 		if err := j.n.ensureVolume(ctx, j.target, j.in.Data); err != nil {
 			return err
 		}
@@ -598,6 +648,9 @@ func (j *job) stop(ctx context.Context) error {
 
 func (j *job) removeContainer(ctx context.Context) error {
 	for i := range j.db.Instances {
+		if j.db.Instances[i].Server != j.inst.Server {
+			continue // A replica's, which removeReplicas took care of
+		}
 		if err := j.n.removeContainer(ctx, targetOf(j.db, &j.db.Instances[i])); err != nil {
 			return err
 		}
@@ -612,6 +665,9 @@ func (j *job) removeNetwork(ctx context.Context) error {
 func (j *job) removeData(ctx context.Context) error {
 	j.logf("Deleting its data")
 	for i := range j.db.Instances {
+		if j.db.Instances[i].Server != j.inst.Server {
+			continue // A replica's, which removeReplicas took care of
+		}
 		if err := j.n.removeVolumes(ctx, targetOf(j.db, &j.db.Instances[i])); err != nil {
 			return err
 		}

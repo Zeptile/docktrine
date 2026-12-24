@@ -87,6 +87,7 @@ type Driver interface {
 	RestoreDriver
 	ImportDriver
 	UpgradeDriver
+	ReplicaDriver
 }
 
 // Node is what a driver may do on a node: Docker, wrapped.
@@ -140,6 +141,10 @@ type Instance struct {
 	Snapshots string
 	// Its network on the node, from where S3 is reached
 	Network string
+	// Of a replica: where its primary is, and the settings it can't start
+	// with less of (Least)
+	Upstream *Upstream
+	Least    map[string]int
 }
 
 // Container is what an instance runs as.
@@ -149,6 +154,8 @@ type Container struct {
 	Cmd   []string
 	Env   []string
 	Binds []string
+	// Names it knows, as name:address
+	Hosts []string
 	// Bytes
 	ShmSize     int64
 	StopTimeout time.Duration
@@ -178,6 +185,8 @@ type Helper struct {
 	Snapshot bool
 	// Docker's name for its network; none when empty
 	Network string
+	// Names it knows, as name:address
+	Hosts []string
 	// Its limit and shared memory, in bytes; 0 for none and the default
 	Memory, ShmSize int64
 }

@@ -55,10 +55,10 @@ to existing ones are the two marked below.
 | Table | Holds |
 | --- | --- |
 | `managed_databases` | `name`, `engine`, `version` (major), `image` (tag and digest), `memory_mb`, `cpus`, `settings` (JSON, only what differs from the preset), `state`, `message`, `epoch` (the highest [timeline](#restore) ever used), `stanza`, `created_by`, times |
-| `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary, replica, restoring or retired; an index allows one primary), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_at`, `fence` (none, pending, done), `restored_to`, `retired_at` |
+| `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary, replica, restoring, retired, or removed: a replica whose node was away, until what it has there is deleted; an index allows one primary), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_seconds`, `lag_at`, `streamed_at`, `held_bytes`, `reads`, `fence` (none, pending, done), `restored_to`, `retired_at` |
 | `managed_database_endpoints` | `database_id`, `kind` (primary or replicas), `address`, `port`, `gateway_port`. Same address pool and gateway ports (20000 to 24999) as private services |
 | `managed_database_links` | `database_id`, `app`, `environment`, `dbname`, `active` (a or b, see [passwords](#passwords)), `secret_key`, `state` (pending, approved, linking, linked, unlinking, unlinked), `retiring` (the old password still works), `drop_data`, `revoked`, who and when. The role is named as the database. By name, as `app_links`: a revocation outlives the consumer |
-| `managed_database_credentials` | (Not made yet: a link's password is only in its secret, a person's is shown once, and users are kept in PostgreSQL.) `database_id`, `role`, `kind` (app, person, replication), `value` encrypted with the secrets' box |
+| `managed_database_credentials` | (Not made yet: a link's password is only in its secret, a person's is shown once, users are kept in PostgreSQL, and a replica's is only in its own config volume and made new with each copy.) `database_id`, `role`, `kind` (app, person, replication), `value` encrypted with the secrets' box |
 | `managed_database_targets` | `database_id`, `kind` (node or s3), `keep_days`, `daily_at` (UTC), `state` (setup, ok, failing, behind, filling, paused), `paused_at`, `archived_to`, `settings` (S3's address, bucket and so on), `credentials` (its keys and the encryption key, encrypted with the secrets' box), `confirmed_at` (the key was given back) |
 | `managed_database_snapshots` | `target_id`, `label`, `type`, `reason`, `note`, `created_by`, size, WAL and times, `status` (running, ok, failed, cancelled). A copy of what `pgbackrest info` says plus who and why; the repository is the truth |
 | `managed_database_gaps` | `target_id`, `from`, `to`: times that can't be restored to |
@@ -155,7 +155,9 @@ type Driver interface {
 	EnsureRole(ctx context.Context, n Node, in Instance, r Role) error
 	EnsureDatabase(ctx context.Context, n Node, in Instance, d Database) error
 
-	SeedReplica(ctx context.Context, n Node, from Endpoint, in Instance) error
+	AllowReplica(ctx context.Context, n Node, primary Instance, number int, password string) error
+	CopyPrimary(ctx context.Context, n Node, db Spec, replica Instance, reserve int64) error
+	Following(ctx context.Context, n Node, db Spec, primary Instance) (*Following, error) // its replicas
 	StopClean(ctx context.Context, n Node, in Instance) (Position, error) // where it ended
 	Promote(ctx context.Context, n Node, in Instance) error
 	Rejoin(ctx context.Context, n Node, in Instance, primary Endpoint) error
@@ -226,8 +228,8 @@ step 13 adds what it knows of versions by their images (`Minor`,
 - **Privileges:** the container runs as `postgres` from the start, without
   capabilities.
 - **Stopping:** the image's own signal (a fast shutdown) and two minutes.
-- **Restart policy:** `unless-stopped` with one instance. With replicas,
-  `no`: after a crash or a reboot the keeper starts it, once it has checked
+- **Restart policy:** `unless-stopped`. From promotion on (step 15), with
+  replicas, `no`: after a crash or a reboot the keeper starts it, once it has checked
   that it's still the primary (see [fencing](#fencing)). The price is that it
   stays down while Docktrine is. `on-failure` isn't enough: Docker 29 started
   such a container again after a clean reboot and after a power cut.
@@ -285,7 +287,7 @@ environments:
     databases:
       - name: shop-db
         secret: DATABASE_URL       # the default
-        replicas_secret: DATABASE_RO_URL   # optional, comes with replicas (step 14)
+        replicas_secret: DATABASE_RO_URL   # optional
         database: shop             # the default: the app's name
 ```
 
@@ -500,15 +502,41 @@ paused), and PostgreSQL would use the number again and write over that log.
 
 - **Adding one:** a slot, `pg_basebackup` through `shop-db.internal`, then
   streaming. With S3 set up, `restore_command` reads WAL from there when it
-  has fallen too far behind to stream.
+  has fallen too far behind to stream. A copy that fails leaves nothing. 4
+  replicas at most, one on a node, on the same kind of processor.
+- **Each replica signs in as a role of its own**, `docktrine_replica_<n>` with
+  the slot `docktrine_<n>`. Removing one, or building it again, ends its
+  password: a node that comes back later can't follow with an old one.
+- **A watch looks every 30 seconds** at both sides and puts right what
+  differs: the container, its config and image, the slot, which replicas the
+  second name leads to. So a node that was away is brought up to date, and a
+  replica that was removed meanwhile is deleted there.
+- **A replica ends the connections of users who may no longer sign in.** Roles
+  are replicated, but nobody there cuts who is connected already.
+- **A setting can't be lower than the primary's** (`max_connections` and four
+  more), or the replica stops. A higher value goes to the replicas first; a
+  lower one waits there until they have replayed the primary's change.
+- After a restore in place the replicas have other data than the primary:
+  they're stopped and copied again by themselves, one at a time.
 - Streaming is asynchronous: commits don't wait for the other node. What a
   lost primary can cost is the lag, which is always shown.
-- **`max_slot_wal_keep_size`** is set (a tenth of the disk, 1 GB at least),
-  so a lost replica can't fill the primary's disk. Past it the slot is
-  invalid (tried: `lost`, `wal_removed`): the replica catches up from S3, or
-  is built again. The alert comes before that, at half.
-- Lag is sampled every 30 seconds in bytes and seconds and kept, since after
-  losing the primary the last sample is all there is to show.
+- **`max_slot_wal_keep_size`** is set, so a lost replica can't fill the
+  primary's disk: a tenth of the disk or half of what is free beyond the
+  reserve, the smaller, 1 GB at least, and adjusted as the disk fills. Past it
+  the slot is invalid (tried: `lost`, `wal_removed`): the replica catches up
+  from S3, or is built again when someone says so. When the disk is into its
+  reserve, a slot that holds over 64 MB is given up at once. The alert comes
+  before that, at half.
+- **The limit only works at a checkpoint,** and a node that froze stopped
+  those: the primary's sender hung on writing to a dead connection, and the
+  checkpoint waited for it for minutes while the log grew. The replicas'
+  connections have `tcp_user_timeout` (60 seconds) for that, asked for in their
+  own `primary_conninfo`: for every connection it would cut slow apps, and
+  `wal_sender_timeout` doesn't help a sender that hangs in a write.
+- Lag is measured every 30 seconds in bytes and seconds, and the last one is
+  kept: after losing the primary it's all there is to show. The seconds are
+  since the primary had written what the replica has replayed, so they grow
+  also when nothing comes any more.
 
 ## Promotion
 
@@ -636,7 +664,10 @@ snapshots are paused, can't be upgraded. The one on the node is enough.
 
 The database's `image` changes only when all of it worked. A restore into a
 new database gets the newer of the first one's image and Docktrine's own.
-With replicas (step 14), those are upgraded first, then the primary.
+Replicas are upgraded first, one after the other, then the primary: a newer
+standby can follow an older primary. If one doesn't start with it, the primary
+keeps what it has and the replica goes back too. One whose node is away is
+upgraded when it's back.
 
 ## Screens
 
@@ -754,6 +785,10 @@ question whether everything is there stays over the tabs until it's answered.
 ![Restored in place, waiting to be confirmed](../assets/designs/databases/restored.webp)
 
 ### Replicas and promotion
+
+A replica is added in a drawer that checks the node first. Its row says how
+it is and how far behind, and **Build again** is there for one that can't
+catch up. The logs of each are in the Logs tab.
 
 One drawer for both promotions: with the primary there it's planned, without
 it it's by force. Nobody has to choose which, or can force one by mistake.

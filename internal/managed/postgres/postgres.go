@@ -89,6 +89,7 @@ func (Driver) Container(db managed.Spec, in managed.Instance) managed.Container 
 			"-c", "unix_socket_directories=/var/run/postgresql," + runtimeDir},
 		Env:   []string{"PGDATA=" + dataDir(db.Version)},
 		Binds: binds(db, in),
+		Hosts: hosts(in),
 		// Parallel queries share memory here; Docker's 64 MB is too little
 		ShmSize:     int64(max(db.MemoryMB/4, 128)) << 20,
 		StopTimeout: 2 * time.Minute,
@@ -170,9 +171,13 @@ func (Driver) Files(db managed.Spec, in managed.Instance) []managed.File {
 	set("max_wal_senders", 10)
 	set("max_replication_slots", 10)
 	set("hot_standby", "on")
+	// Without a limit a replica that is gone fills the disk with its log
+	set("max_slot_wal_keep_size", fmt.Sprintf("%dMB", leastKept>>20))
+	b.WriteString("include_if_exists '" + keepConf + "'\n")
 	set("shared_preload_libraries", "pg_stat_statements")
 
 	b.WriteString("\n# What someone changed, last so that it counts\ninclude 'settings.conf'\n")
+	b.WriteString("\n# On a replica, where its primary is\ninclude_if_exists '" + replicaConf + "'\n")
 
 	hba := `# Written by Docktrine: changes here are lost
 # The superuser only signs in inside the container, and has no password. The
@@ -186,7 +191,7 @@ host  all all all scram-sha-256
 	file := func(name, data string) managed.File {
 		return managed.File{Name: name, Data: data, Mode: 0o640, UID: 0, GID: uid}
 	}
-	return []managed.File{file("postgresql.conf", b.String()), file("pg_hba.conf", hba), file("pg_ident.conf", ""), file("settings.conf", settingsFile(db.Settings))}
+	return []managed.File{file("postgresql.conf", b.String()), file("pg_hba.conf", hba), file("pg_ident.conf", ""), file("settings.conf", settingsFile(db.Settings)), file(replicaConf, replicaFile(db, in))}
 }
 
 func helper(db managed.Spec, in managed.Instance, script string) managed.Helper {

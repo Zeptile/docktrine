@@ -50,6 +50,7 @@ var alertKinds = []AlertKind{
 	{database.AlertBackupFailed, "An environment's latest backup failed"},
 	{database.AlertDatabaseSnapshot, "A managed database's snapshot failed, or is overdue"},
 	{database.AlertDatabaseArchive, "A managed database's log isn't archived, or was filling the disk"},
+	{database.AlertDatabaseReplica, "A managed database's replica stopped, is behind, or has to be built again"},
 	{database.AlertNewAdmin, "Someone became an admin, or can manage everyone's access"},
 	{database.AlertNewGrant, "A user, a team or a role was given more access"},
 	{database.AlertNewKey, "An API key was made, renewed or opened to more addresses"},

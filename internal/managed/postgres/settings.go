@@ -265,7 +265,8 @@ exit 1`}}
 }
 
 func (Driver) Reload(ctx context.Context, n managed.Node, in managed.Instance, checked []managed.SettingCheck) error {
-	wrong, err := sql(ctx, n, in, "SELECT pg_reload_conf()\n\\g /dev/null\nSELECT string_agg(COALESCE(name, sourcefile) || ': ' || error, '; ') FROM pg_file_settings WHERE error IS NOT NULL")
+	// What only waits for a restart is no mistake
+	wrong, err := sql(ctx, n, in, "SELECT pg_reload_conf()\n\\g /dev/null\nSELECT string_agg(COALESCE(name, sourcefile) || ': ' || error, '; ') FROM pg_file_settings WHERE error IS NOT NULL AND error != 'setting could not be applied'")
 	if err != nil {
 		return err
 	}

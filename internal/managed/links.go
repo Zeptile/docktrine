@@ -7,9 +7,8 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"net"
+	"net/url"
 	"regexp"
-	"strconv"
 	"strings"
 	"time"
 
@@ -122,7 +121,11 @@ func (j *job) publish(ctx context.Context) error {
 		j.logf("It has no name on the private network yet, so apps can't be linked: %s", why)
 		return nil
 	}
-	endpoint, err := j.m.db.EnsureManagedEndpoint(j.db.ID, database.EndpointPrimary, j.m.driver.Port())
+	kind := database.EndpointPrimary
+	if j.inst.Role == database.RoleReplica {
+		kind = database.EndpointReplicas
+	}
+	endpoint, err := j.m.db.EnsureManagedEndpoint(j.db.ID, kind, j.m.driver.Port())
 	if err != nil {
 		return err
 	}
@@ -131,17 +134,15 @@ func (j *job) publish(ctx context.Context) error {
 		return err
 	}
 	j.publishedAt(address)
-	name := Hostname(j.db.Name)
-	changed, err := j.m.db.SetManagedRoutes(j.db.ID, []lb.Route{lb.DatabaseRoute(name, j.db.ID,
-		net.JoinHostPort(endpoint.Address, strconv.Itoa(endpoint.Port)), endpoint.GatewayPort,
-		net.JoinHostPort(address, strconv.Itoa(j.inst.NodePort)))})
+	changed, err := j.m.setRoutes(j.db.ID)
 	if err != nil {
 		return err
 	}
-	if !changed {
+	// No name leads to a replica yet
+	if !changed && kind == database.EndpointPrimary {
 		return nil
 	}
-	j.logf("Its name is %s (%s)", name, endpoint.Address)
+	j.logf("Its name is %s (%s)", database.ManagedHostname(j.db.Name, kind), endpoint.Address)
 	// The node's firewall first: its port is the gateway's alone
 	s, err := j.m.db.GetServerByName(j.inst.Server)
 	if err != nil {
@@ -185,24 +186,28 @@ func (j *job) nextPort(ctx context.Context) error {
 }
 
 func (j *job) publishedAt(address string) {
-	port := nat.Port(strconv.Itoa(j.m.driver.Port()) + "/tcp")
-	j.published = nat.PortMap{port: {{HostIP: address, HostPort: strconv.Itoa(j.inst.NodePort)}}}
+	j.published = j.m.portAt(address, j.inst.NodePort)
 }
 
 // load gives the load balancer the routes. One that doesn't answer gets
 // them later, by itself.
 func (j *job) load(ctx context.Context) error {
+	warning, err := j.m.loadRoutes(ctx, j.db.Name)
+	if warning != nil {
+		j.logf("WARNING: the load balancer: %v; it gets the route once it answers", warning)
+	}
+	return err
+}
+
+func (m *Manager) loadRoutes(ctx context.Context, name string) (warning, err error) {
 	ctx, cancel := context.WithTimeout(ctx, time.Minute)
 	defer cancel()
-	_, err := j.m.net.LoadBalancer.Apply(ctx, "database:"+j.db.Name)
+	_, err = m.net.LoadBalancer.Apply(ctx, "database:"+name)
 	var refused *lb.AdminError
 	if errors.As(err, &refused) {
-		return fmt.Errorf("the load balancer refused its route: %s", refused.Message)
+		return nil, fmt.Errorf("the load balancer refused its route: %s", refused.Message)
 	}
-	if err != nil {
-		j.logf("WARNING: the load balancer: %v; it gets the route once it answers", err)
-	}
-	return nil
+	return err, nil
 }
 
 // findPublished is for an operation that goes on after its publish phase.
@@ -281,18 +286,26 @@ func (j *job) theLink() (*database.ManagedLink, error) {
 }
 
 // connection makes a password for one of a link's roles, and returns the
-// connection string with it, encrypted.
-func (j *job) connection(ctx context.Context, l *database.ManagedLink, slot string) ([]byte, error) {
+// connection strings with it, encrypted.
+func (j *job) connection(ctx context.Context, l *database.ManagedLink, slot string) (c database.LinkConnection, err error) {
 	password, err := newPassword()
 	if err != nil {
-		return nil, err
+		return c, err
 	}
 	d := j.m.driver
 	role := d.LoginRole(l.DBName, slot)
 	if err := d.EnableRole(ctx, j.n, j.in, role, password); err != nil {
-		return nil, fmt.Errorf("setting the password of %s: %w", role, err)
+		return c, fmt.Errorf("setting the password of %s: %w", role, err)
 	}
-	return j.m.net.Encrypt(d.URL(Hostname(j.db.Name), d.Port(), l.DBName, role, password))
+	if c.Primary, err = j.m.net.Encrypt(d.URL(Hostname(j.db.Name), d.Port(), l.DBName, role, password)); err != nil || l.ReplicasKey == "" {
+		return c, err
+	}
+	c.Replicas, err = j.m.replicasConnection(j.db.Name, l, role, password)
+	return c, err
+}
+
+func (m *Manager) replicasConnection(name string, l *database.ManagedLink, role, password string) ([]byte, error) {
+	return m.net.Encrypt(m.driver.ReplicaURL(database.ManagedHostname(name, database.EndpointReplicas), m.driver.Port(), l.DBName, role, password))
 }
 
 // link makes the app's database and its way to sign in, and sets its
@@ -319,6 +332,11 @@ func (j *job) link(ctx context.Context) error {
 	value, err := j.connection(ctx, l, "a")
 	if err != nil {
 		return err
+	}
+	if l.ReplicasKey != "" {
+		if err := j.m.nameReplicas(ctx, j.db.ID); err != nil {
+			return err
+		}
 	}
 	if err := j.m.db.FinishManagedLink(l, "a", value); err != nil {
 		return err
@@ -503,6 +521,16 @@ type LinkRequest struct {
 	DBName string `json:"dbname"`
 	// The secret for the connection string; DATABASE_URL when empty
 	Secret string `json:"secret"`
+	// One more, only to read, that leads to the replicas; none when empty.
+	// Null leaves it as it is
+	ReplicasSecret *string `json:"replicas_secret"`
+}
+
+func (r *LinkRequest) replicas() string {
+	if r.ReplicasSecret == nil {
+		return ""
+	}
+	return *r.ReplicasSecret
 }
 
 var secretPattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
@@ -513,6 +541,11 @@ func (m *Manager) normalizeLink(req *LinkRequest) error {
 	}
 	if !secretPattern.MatchString(req.Secret) {
 		return fmt.Errorf("%q can't be the name of a secret", req.Secret)
+	}
+	if r := req.replicas(); r != "" && !secretPattern.MatchString(r) {
+		return fmt.Errorf("%q can't be the name of a secret", r)
+	} else if r == req.Secret {
+		return fmt.Errorf("the replicas need a secret of their own: %s is the primary's", r)
 	}
 	if _, env, err := manifest.ParseAppRef(req.App + "/" + req.Environment); err != nil {
 		return err
@@ -553,14 +586,17 @@ func (m *Manager) Link(d *database.ManagedDatabase, req LinkRequest, by string) 
 		// The one it has, or that was asked for
 		req.Secret = l.SecretKey
 	}
+	if l != nil && req.ReplicasSecret == nil {
+		req.ReplicasSecret = &l.ReplicasKey
+	}
 	if err := m.normalizeLink(&req); err != nil {
 		return nil, nil, &InvalidError{err}
 	}
 	if req.Environment == manifest.PreviewEnvironment {
-		return d, nil, m.db.ApproveManagedPreviews(d.ID, req.App, req.Secret, by)
+		return d, nil, m.db.ApproveManagedPreviews(d.ID, req.App, req.Secret, req.replicas(), by)
 	}
 	if l != nil && l.State == database.LinkLinked {
-		return d, nil, m.changeLink(l, req)
+		return d, nil, m.changeLink(d, l, req)
 	}
 	e, err := m.db.GetEnvironment(req.App, req.Environment)
 	if err != nil {
@@ -580,22 +616,64 @@ func (m *Manager) beginLink(d *database.ManagedDatabase, req LinkRequest, previe
 		}
 	}
 	op, err := m.db.BeginManagedLink(&database.ManagedLink{DatabaseID: d.ID, Database: d.Name, App: req.App, Environment: req.Environment,
-		Preview: preview, DBName: req.DBName, SecretKey: req.Secret}, fallback, by)
+		Preview: preview, DBName: req.DBName, SecretKey: req.Secret, ReplicasKey: req.replicas()}, fallback, by)
 	if err != nil {
 		return nil, nil, err
 	}
 	return m.begun(op)
 }
 
-// changeLink changes what can be changed of a link: its secret's name.
-func (m *Manager) changeLink(l *database.ManagedLink, req LinkRequest) error {
+// changeLink changes what can be changed of a link: its secrets' names, and
+// whether it has the one for replicas.
+func (m *Manager) changeLink(d *database.ManagedDatabase, l *database.ManagedLink, req LinkRequest) error {
 	if req.DBName != "" && req.DBName != l.DBName {
 		return fmt.Errorf("%w: %s is linked to the database %s in %s already; unlink it first", ErrLink, l.Consumer(), l.DBName, l.Database)
+	}
+	if key := req.replicas(); req.ReplicasSecret != nil && key != l.ReplicasKey {
+		var value []byte
+		if key != "" {
+			password, err := m.linkPassword(l)
+			if err != nil {
+				return fmt.Errorf("the password of %s: %w", l.Consumer(), err)
+			}
+			if value, err = m.replicasConnection(d.Name, l, m.driver.LoginRole(l.DBName, l.Active), password); err != nil {
+				return err
+			}
+			ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
+			defer cancel()
+			if err := m.nameReplicas(ctx, d.ID); err != nil {
+				return err
+			}
+		}
+		if err := m.db.SetManagedLinkReplicas(l, key, value); err != nil {
+			return err
+		}
 	}
 	if req.Secret == l.SecretKey {
 		return nil
 	}
 	return m.db.RenameManagedLinkSecret(l, req.Secret)
+}
+
+// linkPassword is what a linked app signs in with, from its secret.
+func (m *Manager) linkPassword(l *database.ManagedLink) (string, error) {
+	secrets, err := m.db.ManagedLinkSecrets(l.App, l.Environment)
+	if err != nil {
+		return "", err
+	}
+	if m.net.Decrypt == nil {
+		return "", errors.New("there is nothing to decrypt its secret with")
+	}
+	value, err := m.net.Decrypt(secrets[l.SecretKey])
+	if err != nil {
+		return "", errors.New("its secret can't be decrypted")
+	}
+	u, err := url.Parse(value)
+	if err != nil || u.User == nil {
+		return "", errors.New("its secret isn't a connection string") // which isn't in the error
+	}
+	password, _ := u.User.Password()
+	return password, nil
 }
 
 // InvalidError is a request that no database would take.
@@ -749,6 +827,9 @@ func (m *Manager) LinkForDeploy(ctx context.Context, spec *manifest.Spec, may fu
 
 func (m *Manager) linkForDeploy(ctx context.Context, spec *manifest.Spec, want manifest.DatabaseLink, may func(*database.ManagedDatabase) bool, by string, fromFile bool, logf func(string, ...any)) (string, error) {
 	req := LinkRequest{App: spec.App, Environment: spec.Environment, DBName: want.Database, Secret: want.SecretName()}
+	if want.ReplicasSecret != "" {
+		req.ReplicasSecret = &want.ReplicasSecret
+	}
 	if spec.Preview {
 		req.DBName = ""
 	}
@@ -775,7 +856,7 @@ func (m *Manager) linkForDeploy(ctx context.Context, spec *manifest.Spec, want m
 			if !fromFile {
 				return "", nil
 			}
-			return "", m.changeLink(l, req)
+			return "", m.changeLink(d, l, req)
 		}
 
 		// Whether it may: previews are decided on together
@@ -790,7 +871,7 @@ func (m *Manager) linkForDeploy(ctx context.Context, spec *manifest.Spec, want m
 		}
 		approved := spec.Preview && decided != nil && decided.State == database.LinkApproved
 		if !approved && (may == nil || !may(d)) {
-			ask := &database.ManagedLink{DatabaseID: d.ID, App: req.App, Environment: req.Environment, DBName: req.DBName, SecretKey: req.Secret, By: by}
+			ask := &database.ManagedLink{DatabaseID: d.ID, App: req.App, Environment: req.Environment, DBName: req.DBName, SecretKey: req.Secret, ReplicasKey: req.replicas(), By: by}
 			if spec.Preview {
 				ask.Environment = manifest.PreviewEnvironment
 			}

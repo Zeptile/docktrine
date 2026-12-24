@@ -183,7 +183,7 @@ func (m *Manager) NodeConfig(s *database.Server, member *wgnet.Member) (*wgnet.C
 		return nil, err
 	}
 	access := NodeAccess(s, member)
-	if access.Routes, access.Services, err = m.routePorts(member.Address); err != nil {
+	if access.Routes, access.Services, err = m.routePorts(s.Name, member.Address); err != nil {
 		return nil, err
 	}
 	if s.Isolated {
@@ -247,11 +247,11 @@ func (m *Manager) Sample(ctx context.Context, s *database.Server, seconds int) (
 }
 
 // routePorts are the node ports of the load balancer's tcp and udp routes
-// to address, which deploys publish there (docktrine.yaml's routes:), and
+// to address, the server's, which deploys publish there (docktrine.yaml's routes:), and
 // the node's side of private services: once there is one anywhere, every
 // node gets it, with its replicas' node ports (private:) as Published and
 // what its consumers may open as Links.
-func (m *Manager) routePorts(address string) ([]wgnet.Port, *wgnet.NodeServices, error) {
+func (m *Manager) routePorts(server, address string) ([]wgnet.Port, *wgnet.NodeServices, error) {
 	routes, err := m.db.ListLBRoutes()
 	if err != nil {
 		return nil, nil, err
@@ -279,6 +279,10 @@ func (m *Manager) routePorts(address string) ([]wgnet.Port, *wgnet.NodeServices,
 				if host, port, err := net.SplitHostPort(r.Options.Service); err == nil && r.Enabled {
 					sp, _ := strconv.Atoi(port)
 					key := serviceKey{host, r.Kind, sp}
+					if b.Backup {
+						// Only the gateway knows whether the others are down
+						continue
+					}
 					local[key] = append(local[key], n)
 				}
 			} else {
@@ -287,6 +291,14 @@ func (m *Manager) routePorts(address string) ([]wgnet.Port, *wgnet.NodeServices,
 		}
 	}
 	if services != nil {
+		// A database's replica that no name leads to is closed as well
+		databases, err := m.db.ManagedNodePorts()
+		if err != nil {
+			return nil, nil, err
+		}
+		for _, n := range databases[server] {
+			services.Published = append(services.Published, wgnet.Port{Protocol: lb.KindTCP, Port: n})
+		}
 		services.Published = wgnet.SortPorts(services.Published)
 		// What its consumers may open
 		access, err := m.serviceAccess()

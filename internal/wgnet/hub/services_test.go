@@ -70,7 +70,7 @@ func TestGatewayServices(t *testing.T) {
 	}
 
 	// The node: the service's node port is Published, the route's a route
-	routes, services, err := m.routePorts("10.88.0.17")
+	routes, services, err := m.routePorts("n1", "10.88.0.17")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestGatewayServices(t *testing.T) {
 		t.Errorf("node: routes %+v, services %+v", routes, services)
 	}
 	// Another node gets the services' rules too, with nothing published
-	if _, services, _ := m.routePorts("10.88.0.18"); services == nil || len(services.Published) != 0 {
+	if _, services, _ := m.routePorts("n1", "10.88.0.18"); services == nil || len(services.Published) != 0 {
 		t.Errorf("other node: %+v", services)
 	}
 
@@ -99,7 +99,7 @@ func TestGatewayServices(t *testing.T) {
 	if served() || hasRule(agent.applied, wgnet.ChainServiceTCP, "--dport 20000") {
 		t.Errorf("rules left: %+v", agent.applied.Firewall)
 	}
-	if _, services, _ := m.routePorts("10.88.0.17"); services != nil {
+	if _, services, _ := m.routePorts("n1", "10.88.0.17"); services != nil {
 		t.Errorf("no service left, node still has %+v", services)
 	}
 }
@@ -311,7 +311,7 @@ func TestDatabaseLinkRules(t *testing.T) {
 	}
 	l, err = db.GetManagedLink(create.DatabaseID, "shop", "prod")
 	must(err)
-	must(db.FinishManagedLink(l, "a", []byte("x")))
+	must(db.FinishManagedLink(l, "a", database.LinkConnection{Primary: []byte("x")}))
 	must(db.FinishManagedOperation(op, database.OperationSucceeded, "", database.ManagedRunning))
 	if !opens("br-shop") || opens("br-other") {
 		t.Error("open to the wrong app")
