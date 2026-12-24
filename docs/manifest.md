@@ -543,8 +543,40 @@ network](network.md).
   has to be built again: **Build again**, or `docktrine db replica rebuild`.
 - After a restore in place the replicas are copied again by themselves. Until
   then reads go to the primary.
-- If the primary's node is lost, a replica doesn't take over: nothing can be
-  written until the node is back.
+- If the primary's node is lost, a replica doesn't take over by itself:
+  [promote](#promoting-a-replica) it.
+
+#### Promoting a replica
+
+**Promote** on the Replicas tab, or `docktrine db replica promote shop-db
+par-1`, makes a replica the primary. The name `shop-db.internal` moves with
+it, so apps change nothing. It first shows its checks and what happens
+(`--dry-run` only does that).
+
+- **While the primary is there, nothing is lost.** It stops, the replica is
+  checked to have everything it wrote, takes its place, and the old primary
+  comes back as a replica. Apps can't connect for a few seconds. If anything
+  goes wrong before the replica has taken over, the primary starts again.
+- **When the primary doesn't answer** nobody knows whether it stopped, so it's
+  refused unless you force it. It shows how far behind the replica was when
+  that was last known: that, and what was written since, can be lost. Forcing
+  needs `databases.destroy` and the database's name typed (`--force`; an API
+  key's owner approves it).
+- **After forcing it,** apps get to the new primary at once, and the old one is
+  cut off at the gateway. If its node was only cut off, apps *on that same
+  node* can still write to the old primary, and those changes are lost. It's
+  stopped within seconds of the node answering again, and doesn't start after
+  a reboot. Until then there is a critical [alert](alerts.md)
+  (`database-fence`).
+- **Then its node gets a new replica.** The old primary's data stays there for
+  7 days, in the volume that the promotion left, in case a change that didn't
+  make it matters. **Delete its data** frees the room earlier.
+- **Snapshots** on the old node can't be restored any more, so a new one is
+  taken right away. Those in [S3](#a-second-copy-in-s3) go on, and can still be
+  restored to moments from before.
+- A primary with replicas isn't started by Docker after a crash or a reboot,
+  but by Docktrine, within a minute: only it knows whether another one took
+  over meanwhile. So while Docktrine is down it stays down.
 
 Docktrine finds new versions in Docker Hub, every
 [`DOCKTRINE_UPDATE_INTERVAL`](server.md), and knows those it comes with.

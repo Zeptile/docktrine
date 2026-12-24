@@ -58,7 +58,7 @@ DO $x$ BEGIN PERFORM '`+secret+`', pg_sleep(0.3); END $x$;`)
 		d.Errorf("the DO isn't there: %+v", r.Queries)
 	}
 	health := d.m.Status(ctx, db)[0].Health
-	if len(r.Size) != 1 || r.MeasuredAt == nil || r.DiskFree <= 0 || r.DiskTotal <= r.DiskFree || r.Size[0].Value < float64(health.SizeBytes)*0.9 {
+	if len(r.Size) == 0 || r.MeasuredAt == nil || r.DiskFree <= 0 || r.DiskTotal <= r.DiskFree || r.Size[len(r.Size)-1].Value < float64(health.SizeBytes)*0.9 {
 		d.Errorf("measured: %s", out)
 	}
 	// Nothing ran since: it isn't counted twice, and neither after a restart

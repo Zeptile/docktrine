@@ -28,7 +28,7 @@ func TestPrintMonitoring(t *testing.T) {
 	if err := printMonitoring(&b, "shop-db", 7, r); err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"3.0 GiB, grows 5.0 MiB a day", "20.0 GiB free of 100.0 GiB, full in about 9 days", "12, at most 40 in the last 7 days",
+	for _, want := range []string{"3.0 GiB, grows 5.0 MiB a day", "20.0 GiB free of 100.0 GiB, full in about 9 days", "at most 40 in the last 7 days",
 		"on n2: 300ms behind, at most 1m30s", "41%", "12.5 ms", "é…"} {
 		if !strings.Contains(b.String(), want) {
 			t.Errorf("lacks %q:\n%s", want, b.String())

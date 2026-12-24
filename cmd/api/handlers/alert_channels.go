@@ -54,6 +54,7 @@ var alertKinds = []AlertKind{
 	{database.AlertDatabaseDown, "A managed database doesn't answer"},
 	{database.AlertDatabaseDisk, "The disk of a managed database is full within days"},
 	{database.AlertDatabaseConnections, "Most of a managed database's connections are taken"},
+	{database.AlertDatabaseFence, "The old primary of a managed database that was replaced by force isn't known to be stopped"},
 	{database.AlertNewAdmin, "Someone became an admin, or can manage everyone's access"},
 	{database.AlertNewGrant, "A user, a team or a role was given more access"},
 	{database.AlertNewKey, "An API key was made, renewed or opened to more addresses"},

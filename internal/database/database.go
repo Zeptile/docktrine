@@ -288,6 +288,7 @@ func (db *DB) migrate() error {
 		{"managed_database_instances", "held_limit", "INTEGER NOT NULL DEFAULT 0"},
 		{"managed_database_instances", "reads", "BOOLEAN NOT NULL DEFAULT 0"},
 		{"managed_database_instances", "applied", "TEXT NOT NULL DEFAULT ''"},
+		{"managed_database_instances", "fence", "TEXT NOT NULL DEFAULT ''"},
 		{"managed_database_links", "replicas_key", "TEXT NOT NULL DEFAULT ''"},
 		{"managed_database_operations", "secret", "BLOB"},
 		{"managed_database_targets", "settings", "TEXT NOT NULL DEFAULT ''"},

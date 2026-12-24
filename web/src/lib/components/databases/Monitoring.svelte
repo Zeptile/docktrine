@@ -103,7 +103,7 @@
         {#if m.size.length < 2}
           <Empty>{m.size.length ? "The charts begin in a few minutes." : `Nothing was measured in the last ${over}.`}</Empty>
         {:else}
-          <div class="riveted px-4 sm:px-6 py-4 grid lg:grid-cols-2 gap-x-10 gap-y-6" data-testid="charts">
+          <div class="riveted px-4 sm:px-6 py-4 grid grid-cols-1 lg:grid-cols-2 gap-x-10 gap-y-6" data-testid="charts">
             <div>
               <h3 class="text-sm font-semibold mb-2">Size {#if (soon.grows_bytes ?? 0) >= 2 ** 20}<span class="font-normal text-muted-foreground">grows {bytes(soon.grows_bytes)} a day</span>{/if}</h3>
               <TimeChart height={130} {from} {to} yMax={size.max} yTicks={size.ticks} unit={size.unit} {xTicks} areas={[{ top: m.size, cls: "text-muted-foreground", opacity: 0.18, stroke: true }]} label="Size over {over}, now {bytes(last)}" />

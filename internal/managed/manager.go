@@ -68,6 +68,8 @@ type Manager struct {
 	monitor *monitorWatch
 	// Read replicas
 	replicas *replicaWatch
+	// Old primaries that have to be stopped
+	fences *fences
 	// The room of a disk that is left to the database, and how often a
 	// running snapshot's is looked at
 	reserve    func(total int64) int64
@@ -84,7 +86,7 @@ type Manager struct {
 var errKilled = errors.New("killed")
 
 func New(db *database.DB, driver Driver) *Manager {
-	return &Manager{db: db, driver: driver, active: map[int64]bool{}, snaps: newSnapshotJobs(), monitor: newMonitorWatch(), replicas: newReplicaWatch(),
+	return &Manager{db: db, driver: driver, active: map[int64]bool{}, snaps: newSnapshotJobs(), monitor: newMonitorWatch(), replicas: newReplicaWatch(), fences: newFences(),
 		reserve: diskReserve, guardEvery: 10 * time.Second, behindFor: behindFor}
 }
 
@@ -94,6 +96,7 @@ func (m *Manager) Run(ctx context.Context) {
 	go m.runSnapshots(ctx)
 	go m.runReplicas(ctx)
 	go m.runMonitor(ctx)
+	go m.runFences(ctx)
 	go m.runReleases(ctx)
 	t := time.NewTicker(resumeEvery)
 	defer t.Stop()
@@ -324,7 +327,7 @@ func (m *Manager) PlanDestroy(d *database.ManagedDatabase, deleteData bool) (Des
 			continue
 		}
 		if t.inst.Role != database.RolePrimary {
-			// From before a restore
+			// From before a restore or a promotion
 			if deleteData {
 				p.Removes = append(p.Removes, volumes...)
 			} else {

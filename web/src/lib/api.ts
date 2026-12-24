@@ -1486,6 +1486,20 @@ export interface DatabaseInstance {
   held_limit?: number;
   // The replicas' name leads to it
   reads?: boolean;
+  // Of an old primary that was replaced by force: not seen stopped yet, stopped,
+  // or only its data is left
+  fence?: "pending" | "stopped" | "kept";
+}
+
+// What promoting a replica would do
+export interface PromotionPlan {
+  checks: Check[];
+  from: string;
+  node: string;
+  // The primary can't be asked to stop, so it takes force; and why
+  force: boolean;
+  why?: string;
+  apps: string[];
 }
 
 export interface DatabaseUpgrade {
@@ -1528,7 +1542,7 @@ export interface DatabaseStatus {
 export interface DatabaseOperation {
   id: number;
   kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate" | "restore" | "restore-confirm" | "restore-undo" | "import" | "upgrade"
-    | "replica-add" | "replica-rebuild" | "replica-remove";
+    | "replica-add" | "replica-rebuild" | "replica-remove" | "promote";
   phase: string;
   // While it runs
   phases?: string[];
@@ -1545,6 +1559,8 @@ export interface DatabaseOperation {
     restore?: { database: string; target: "node" | "s3"; moment: string; snapshot: string };
     import?: DatabaseImport;
     upgrade?: { from: string; to: string };
+    // Which primary a replica replaces
+    promotion?: { from: string; old: number; force?: boolean };
     // Of a replica: where it is
     node?: string;
   };
@@ -3095,6 +3111,10 @@ export const api = {
     addReplica: (name: string, node: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/replicas`, json("POST", { node })),
     rebuildReplica: (name: string, number: number): Promise<DatabaseChange> => request(`/databases/${enc(name)}/replicas/${number}/rebuild`, json("POST")),
     removeReplica: (name: string, number: number): Promise<DatabaseChange> => request(`/databases/${enc(name)}/replicas/${number}`, json("DELETE")),
+    // Changes nothing
+    planPromotion: (name: string, number: number): Promise<PromotionPlan> => request(`/databases/${enc(name)}/replicas/${number}/promote/preflight`, json("POST")),
+    promote: (name: string, number: number, force: boolean): Promise<DatabaseChange> =>
+      request(`/databases/${enc(name)}/replicas/${number}/promote`, json("POST", { force })),
     destroy: (name: string, deleteData: boolean): Promise<DatabaseChange> =>
       request(`/databases/${enc(name)}?delete_data=${deleteData}`, json("DELETE")),
     planDestroy: (name: string, deleteData: boolean): Promise<{ node: string; removes: string[]; keeps: string[]; apps: string[] }> =>

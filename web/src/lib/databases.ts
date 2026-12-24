@@ -31,6 +31,12 @@ export interface Summary {
 
 export const primary = (d: ManagedDatabase) => d.instances.find((i) => i.role === "primary");
 export const replicas = (d: ManagedDatabase) => d.instances.filter((i) => i.role === "replica");
+// Primaries that another one took the place of by force
+export const fenced = (d: ManagedDatabase) => d.instances.filter((i) => i.role === "fenced");
+// Those that have a whole copy of the data
+export const promotable = (r: DatabaseInstance) => r.role === "replica" && !!r.state && !["copying", "outdated"].includes(r.state);
+// Until when the data of an old primary stays (KeepFenced)
+const keptUntil = (i: DatabaseInstance) => (i.retired_at ? new Date(new Date(i.retired_at).getTime() + 7 * 86_400_000).toISOString() : "");
 // What a restore in place replaced, until someone confirms it
 export const retired = (d: ManagedDatabase) => d.instances.find((i) => i.role === "retired");
 // After going back, when no snapshot could be taken: it's what was restored
@@ -126,6 +132,7 @@ export function what(op: DatabaseOperation): string {
     "replica-add": [`Added a replica on ${on}`, `Adding a replica on ${on}`],
     "replica-rebuild": [`Built the replica on ${on} again`, `Building the replica on ${on} again`],
     "replica-remove": [`Removed the replica on ${on}`, `Removing the replica on ${on}`],
+    promote: [`Promoted the replica on ${on}`, `Promoting the replica on ${on}`],
   }[op.kind];
   return op.status === "succeeded" ? done : doing;
 }
@@ -133,7 +140,7 @@ export function what(op: DatabaseOperation): string {
 export function opState(op: DatabaseOperation): { level: Level; text: string } {
   return {
     running: { level: "busy" as const, text: "running" },
-    undoing: { level: "busy" as const, text: ["configure", "upgrade"].includes(op.kind) ? "going back" : "cleaning up" },
+    undoing: { level: "busy" as const, text: ["configure", "upgrade", "promote"].includes(op.kind) ? "going back" : "cleaning up" },
     succeeded: { level: "ok" as const, text: "done" },
     failed: { level: "bad" as const, text: "failed" },
   }[op.status];
@@ -177,8 +184,15 @@ const steps: Partial<Record<DatabaseOperation["kind"], Record<string, string>>> 
   "replica-add": replica,
   "replica-rebuild": replica,
   "replica-remove": { remove: "Delete its copy of the data" },
+  promote: {
+    prepare: "Prepare its snapshots", fence: "Stop the primary", compare: "Check that nothing is missing", promote: "Let it take writes",
+    switch: "Move the name to it", rejoin: "Make the old primary a replica",
+  },
   rotate: { password: "Set a new password", deploy: "Deploy the app", retire: "End the old password" },
 };
+
+// By force the primary can't be stopped, nor compared with
+const forced: Record<string, string> = { prepare: "Prepare its snapshots", fence: "Let it take writes", compare: "Let it take writes", promote: "Let it take writes", switch: "Move the name to it", rejoin: "Move the name to it" };
 
 // Without the time
 const lastLine = (log: string) => short((log.trimEnd().split("\n").pop() ?? "").replace(/^\d\d:\d\d:\d\d /, ""));
@@ -192,6 +206,9 @@ export function progress(name: string, op: DatabaseOperation): Running & { id: n
     const { from, to } = op.params.upgrade!;
     return { id: op.id, title: `Going back to ${from}, as ${to} doesn't work`, phases: [`Start ${from} on the same data`], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
   }
+  if (op.status === "undoing" && op.kind === "promote") {
+    return { id: op.id, title: `Going back to the primary on ${op.params.promotion?.from}`, phases: ["Start it again"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
+  }
   if (op.status === "undoing") {
     const failed = op.kind === "replica-add" ? "adding a replica" : op.kind === "import" ? "the import" : op.kind === "restore-undo" ? "going back" : op.kind === "restore" || op.params.restore ? `restoring ${name}` : `creating ${name}`;
     return { id: op.id, title: `Cleaning up after ${failed} failed`, phases: ["Remove what was made"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
@@ -199,7 +216,7 @@ export function progress(name: string, op: DatabaseOperation): Running & { id: n
   const phases: string[] = [];
   let at = 0;
   for (const p of op.phases ?? []) {
-    const step = steps[op.kind]?.[p] ?? p;
+    const step = (op.params.promotion?.force ? forced : steps[op.kind])?.[p] ?? p;
     if (phases[phases.length - 1] !== step) phases.push(step);
     if (p === op.phase) at = phases.length - 1;
   }
@@ -399,6 +416,28 @@ export function replicaState(d: ManagedDatabase, r: DatabaseInstance): { level: 
   }
 }
 
+// Of an old primary
+export function fenceState(i: DatabaseInstance): { level: Level; text: string; note: string } {
+  const why = sentence(i.message ?? "").slice(0, -1);
+  switch (i.fence) {
+    case "pending":
+      return { level: "bad", text: "not confirmed stopped", note: `It's stopped the moment ${i.server} answers. Its data is kept, as it may have writes that nobody else has` };
+    case "stopped":
+      return { level: "busy", text: "stopped", note: why || `A new replica is being built on ${i.server}` };
+    default:
+      return { level: "off", text: "only its data", note: `Kept until ${moment(keptUntil(i))}, as it may have writes that nobody else has${why ? `. ${why}` : ""}` };
+  }
+}
+
+function fenceProblems(d: ManagedDatabase): (Problem & { word: string })[] {
+  const now = primary(d)?.server;
+  return fenced(d).filter((i) => i.fence === "pending").map((i) => ({
+    word: "old primary not stopped", kind: "error" as const, title: `The old primary on ${i.server} isn't confirmed stopped.`,
+    text: `${now} was promoted by force${i.retired_at ? ` at ${moment(i.retired_at)}` : ""}, and ${d.name}.internal goes there. ${i.server} is stopped the moment it answers. Until then apps that run on ${i.server} itself may still write to the old one.`,
+    actions: [{ label: "See both", to: "replicas" }],
+  }));
+}
+
 // Of the replicas, worst first, with a word for the list. One that stops for
 // a moment, as in a restart, is only in the tab
 function replicaProblems(d: ManagedDatabase, late: number, now = Date.now()): (Problem & { word: string })[] {
@@ -522,23 +561,26 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
   }
 
   const logs: Action = { label: "See the logs", to: "logs" };
+  // The one that heard from the primary last takes its place
+  const next = replicas(d).filter(promotable).sort((a, b) => (b.streamed_at ?? "").localeCompare(a.streamed_at ?? "") || (a.lag_bytes ?? 0) - (b.lag_bytes ?? 0))[0];
+  const promote: Action[] = next ? [{ label: `Promote ${next.server}`, to: `replicas/promote-${next.number}`, needs: "databases.manage" }] : [];
   const s = statusOf(d as DatabaseDetails);
   let bad = "";
   if (s?.container === "unknown") {
     bad = `${node} doesn't answer`;
-    problems.unshift({ kind: "error", title: `${bad}.`, text: `It may still run, but Docktrine can't see it. ${sentence(s.error ?? "")}`.trim(), actions: [] });
+    problems.unshift({ kind: "error", title: `${bad}.`, text: `It may still run, but Docktrine can't see it. ${sentence(s.error ?? "")}`.trim(), actions: promote });
   } else if (s?.container === "missing") {
     bad = "container gone";
-    problems.unshift({ kind: "error", title: "Its container is gone.", text: `Starting it makes the container again, on the data that is still on ${node}. ${cant}`.trim(), actions: [start] });
+    problems.unshift({ kind: "error", title: "Its container is gone.", text: `Starting it makes the container again, on the data that is still on ${node}. ${cant}`.trim(), actions: [start, ...promote] });
   } else if (s && !s.healthy && s.container !== "running") {
     bad = s.container === "restarting" ? "keeps restarting" : "not running";
     problems.unshift({
       kind: "error", title: s.container === "restarting" ? "PostgreSQL keeps stopping." : "Its container isn't running.",
-      text: `Nobody stopped it from here; the logs may say why. ${cant}`.trim(), actions: [start, logs],
+      text: `Nobody stopped it from here; the logs may say why. ${cant}`.trim(), actions: [start, logs, ...promote],
     });
   } else if (s && !s.healthy) {
     bad = "doesn't answer";
-    problems.unshift({ kind: "error", title: "PostgreSQL doesn't answer.", text: sentence(s.error ?? ""), actions: [logs] });
+    problems.unshift({ kind: "error", title: "PostgreSQL doesn't answer.", text: sentence(s.error ?? ""), actions: [logs, ...promote] });
   }
   const failed = problems.length > 0;
   // Until something else is done: it isn't about the server
@@ -547,7 +589,7 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
   }
   if (restored) problems.push(restored);
   // Its own snapshots matter more than a replica that is behind
-  const about = [...(d.snapshots ? snapshotProblems(d.snapshots, node) : []), ...(d.monitoring ? measuredProblems(d, d.monitoring, s, node) : []), ...replicaProblems(d, (d.monitoring?.alerts.lag_minutes ?? 5) * 60)].sort((a, b) => Number(b.kind === "error") - Number(a.kind === "error"));
+  const about = [...fenceProblems(d), ...(d.snapshots ? snapshotProblems(d.snapshots, node) : []), ...(d.monitoring ? measuredProblems(d, d.monitoring, s, node) : []), ...replicaProblems(d, (d.monitoring?.alerts.lag_minutes ?? 5) * 60)].sort((a, b) => Number(b.kind === "error") - Number(a.kind === "error"));
   problems.push(...about.map(({ word: _, ...p }) => p));
   if (bad) return { level: "bad", text: bad, problems };
   if (about[0]?.kind === "error") return { level: "warn", text: about[0].word, problems };

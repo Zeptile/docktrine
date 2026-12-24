@@ -117,6 +117,7 @@ func RunDockerTests(t *testing.T, driver Driver) {
 	for _, v := range driver.Versions() {
 		t.Run("monitoring "+v.Major, func(t *testing.T) { open(t, "test-monitor-"+v.Major).monitored(v.Major) })
 	}
+	t.Run("promotion", func(t *testing.T) { promotionTests(t, open) })
 	t.Run("destroy killed", func(t *testing.T) { open(t, "test-destroy").destroyKilled() })
 }
 

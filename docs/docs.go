@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) need databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -3351,7 +3351,7 @@ const docTemplate = `{
         },
         "/databases/{name}/replicas/{number}": {
             "delete": {
-                "description": "In the background, with its copy of the data; the primary isn't touched. If its node doesn't answer it's out of the database at once, and what it has there is deleted when the node is back.",
+                "description": "In the background, with its copy of the data; the primary isn't touched. If its node doesn't answer it's out of the database at once, and what it has there is deleted when the node is back. Also deletes what is kept of an old primary after a promotion by force (role fenced), which may have changes that nobody else has: that needs databases.destroy, and asks to confirm as destroying does. It's refused while that one hasn't been seen stopped.",
                 "produces": [
                     "application/json"
                 ],
@@ -3380,6 +3380,105 @@ const docTemplate = `{
                         "description": "Accepted",
                         "schema": {
                             "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas/{number}/promote": {
+            "post": {
+                "description": "In the background. The primary is stopped first, and the replica only takes its place once it has all that the primary wrote; if it hasn't, the primary goes on. Apps can't connect for a few seconds, the name stays the same, and the old primary becomes a replica. If the primary doesn't answer it's refused, unless force is set: that needs databases.destroy, and loses what the replica hasn't got. The old primary is then stopped as soon as its node answers, and a new replica is built there; its data is kept for 7 days. force is refused while the primary answers. In a browser session force asks to confirm first (/me/confirm), and an API key's owner approves it. Needs databases.manage on the replica's node too.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Make a replica the primary",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "The replica's number, from its instances",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Whether to force it",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.PromotionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas/{number}/promote/preflight": {
+            "post": {
+                "description": "force says that the primary can't be asked to stop (why), so that promoting takes force and may lose data: lag_bytes and lag_seconds are how far behind the replica was at lag_at. apps are the linked ones, and stranded those on the old primary's node, which may go on writing to it while that is cut off. Changes nothing. Needs databases.manage on the replica's node too.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check whether a replica can become the primary",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "The replica's number, from its instances",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.PromotionPlan"
                         }
                     },
                     "404": {
@@ -9778,6 +9877,10 @@ const docTemplate = `{
         "database.ManagedInstance": {
             "type": "object",
             "properties": {
+                "fence": {
+                    "description": "Of an old primary (RoleFenced): whether it was seen stopped",
+                    "type": "string"
+                },
                 "held_bytes": {
                     "description": "What the primary keeps of its log for it, and at how much it gives up",
                     "type": "integer"
@@ -10139,6 +10242,14 @@ const docTemplate = `{
                 "node": {
                     "type": "string"
                 },
+                "promotion": {
+                    "description": "What a promotion replaces",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.PromotionParams"
+                        }
+                    ]
+                },
                 "restart": {
                     "type": "boolean"
                 },
@@ -10224,6 +10335,22 @@ const docTemplate = `{
                 },
                 "value": {
                     "type": "number"
+                }
+            }
+        },
+        "database.PromotionParams": {
+            "type": "object",
+            "properties": {
+                "force": {
+                    "description": "Without knowing that it stopped, or that nothing is lost",
+                    "type": "boolean"
+                },
+                "from": {
+                    "description": "The node and number of the primary that it replaces",
+                    "type": "string"
+                },
+                "old": {
+                    "type": "integer"
                 }
             }
         },
@@ -13536,6 +13663,15 @@ const docTemplate = `{
                 "version": {
                     "description": "\"bundled\" for the image's own, or the published set's date",
                     "type": "string"
+                }
+            }
+        },
+        "handlers.PromotionRequest": {
+            "type": "object",
+            "properties": {
+                "force": {
+                    "description": "Without knowing that the old primary stopped: what the replica hasn't\ngot is lost",
+                    "type": "boolean"
                 }
             }
         },
@@ -16925,6 +17061,54 @@ const docTemplate = `{
                 },
                 "recovery": {
                     "description": "A text to save, with the key and what else it takes to restore\nwithout Docktrine, but for the keys of the bucket",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.PromotionPlan": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "description": "Linked apps, and those on the primary's own node, which may go on\nwriting to it while it's cut off",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "force": {
+                    "description": "The primary can't be asked to stop, and why",
+                    "type": "boolean"
+                },
+                "from": {
+                    "description": "From where to where",
+                    "type": "string"
+                },
+                "lag_at": {
+                    "type": "string"
+                },
+                "lag_bytes": {
+                    "description": "How far behind the replica was when that was last known. By force this\nis lost, and what was written since",
+                    "type": "integer"
+                },
+                "lag_seconds": {
+                    "type": "number"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "stranded": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "why": {
                     "type": "string"
                 }
             }

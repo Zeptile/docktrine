@@ -211,6 +211,13 @@ func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgne
 	if err := c.ServeToNodes(append(slices.Clone(m.ports), docktrine), services); err != nil {
 		return nil, err
 	}
+	fenced, err := m.fencedPorts(members)
+	if err != nil {
+		return nil, err
+	}
+	if err := c.CutOff(fenced); err != nil {
+		return nil, err
+	}
 	if err := c.ServeHostnames(devices.hostDevices()); err != nil {
 		return nil, err
 	}

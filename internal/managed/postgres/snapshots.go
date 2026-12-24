@@ -120,7 +120,9 @@ func (Driver) SetUpSnapshots(ctx context.Context, n managed.Node, db managed.Spe
 	// it's there: a snapshot may be running, and has the lock
 	if _, err := n.Helper(ctx, snapshotHelper(db, in, `s=`+snapshots+`
 if [ ! -f $s/archive/`+in.Stanza+`/archive.info ] || [ ! -f $s/backup/`+in.Stanza+`/backup.info ]; then
-	exec gosu postgres `+backrest(in, nodeConf, "stanza-create")+`
+	# A replica can't be asked about its data, but the files say it
+	online=; [ ! -f "$PGDATA/standby.signal" ] || online=--no-online
+	exec gosu postgres `+backrest(in, nodeConf, "stanza-create")+` $online
 fi`)); err != nil {
 		return fmt.Errorf("preparing the place for snapshots: %w", err)
 	}

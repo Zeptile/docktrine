@@ -130,7 +130,7 @@ func printMonitoring(w io.Writer, name string, days int, r *managed.Monitoring) 
 		fmt.Fprintf(w, "Disk         %s free of %s, %s\n", humanBytes(r.DiskFree), humanBytes(r.DiskTotal), full)
 	}
 	if n := len(r.Connections); n > 0 {
-		fmt.Fprintf(w, "Connections  %.0f, at most %.0f in %s\n", r.Connections[n-1].Value, highest(r.Connections), over)
+		fmt.Fprintf(w, "Connections  at most %.0f in %s\n", highest(r.Connections), over)
 	}
 	for _, l := range r.Lag {
 		if n := len(l.Points); n > 0 {

@@ -89,6 +89,7 @@ type Driver interface {
 	ImportDriver
 	UpgradeDriver
 	ReplicaDriver
+	PromotionDriver
 }
 
 // Node is what a driver may do on a node: Docker, wrapped.

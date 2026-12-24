@@ -845,8 +845,29 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "promote_database_replica", Title: "Make a replica the primary",
+		Description: "Have a replica of a managed database take the primary's place, in the background: to move it to another node with nothing lost, or after losing the primary's node. The primary stops first and the replica has to have everything it wrote, or the primary goes on; apps can't connect for a few seconds, their connection strings stay the same, and the old primary becomes a replica. Always call it with dry_run first and show the user the checks. When that says force, the primary can't be asked: what the replica hasn't got is lost (lag_bytes, lag_seconds, as of lag_at), so only force it when the user, told so, asks for it, and not if the node may be back soon. Poll get_database until its last operation is finished.",
+		Permission:  access.DatabasesManage, Destructive: true,
+		Properties: databaseProps(map[string]any{"replica": replicaProp, "dry_run": flag("Only check it"),
+			"force":   flag("The primary is lost: go on without it. Needs databases.destroy, and is refused while the primary answers"),
+			"confirm": str("With force, must repeat the database's name; not needed with dry_run")}), Required: []string{"name", "replica"},
+		Build: func(a *args) request {
+			r := request{method: "POST", path: a.database() + "/replicas/" + a.id("replica") + "/promote"}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+				return r
+			}
+			force := a.boolean("force")
+			if force {
+				a.confirm(a.str("name"))
+			}
+			r.body = map[string]any{"force": force}
+			return r
+		},
+	},
+	{
 		Name: "remove_database_replica", Title: "Remove a read replica",
-		Description: "Remove a replica of a managed database with its copy of the data, in the background. The database itself isn't touched. Apps that read from replicas go on with the others, or with the database itself.",
+		Description: "Remove a replica of a managed database with its copy of the data, in the background. The database itself isn't touched. Apps that read from replicas go on with the others, or with the database itself. An instance with the role fenced is an old primary that was replaced by force: removing it deletes its data, which may have changes nobody else has, and needs databases.destroy. That goes by itself after 7 days.",
 		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
 		Properties: databaseProps(map[string]any{"replica": replicaProp}), Required: []string{"name", "replica"},
 		Build: func(a *args) request {

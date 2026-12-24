@@ -52,6 +52,8 @@ type monitorWatch struct {
 type monitored struct {
 	last *Measured
 	at   time.Time
+	// Where that was: a promotion moves the primary to another disk
+	server string
 	// The most since it was last kept: the connections, and by how many
 	// seconds each replica was behind, by its number
 	connections int
@@ -172,6 +174,9 @@ func (m *Manager) measure(ctx context.Context, d *database.ManagedDatabase, now 
 		return nil
 	}
 	s.last, s.at, s.away, s.why = got, now, time.Time{}, ""
+	if on := d.Primary().Server; on != s.server {
+		s.server, s.diskGrows, s.kept = on, nil, time.Time{}
+	}
 	s.connections = max(s.connections, got.Connections)
 	for _, r := range d.Replicas() {
 		if r.LagAt != nil && now.Sub(*r.LagAt) < 2*time.Minute && r.State != database.ManagedReplicaCopying &&

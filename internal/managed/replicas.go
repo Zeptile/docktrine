@@ -85,11 +85,13 @@ func (m *Manager) PlanReplica(ctx context.Context, d *database.ManagedDatabase, 
 	}
 	for i := range d.Instances {
 		in := &d.Instances[i]
-		if in.Server != server.Name {
+		if in.Server != server.Name || in.Role == database.RoleFenced && in.Fence != database.FencePending {
 			continue
 		}
 		if in.Role == database.RoleReplica {
 			add("node", deploy.CheckFailed, "There is a replica on "+server.Name+" already", "")
+		} else if in.Role == database.RoleFenced {
+			add("node", deploy.CheckFailed, "The old primary on "+server.Name+" hasn't been seen stopped yet", "")
 		} else {
 			add("node", deploy.CheckFailed, "The primary is on "+server.Name, "A replica is for when that node is lost, or busy: choose another one.")
 		}
@@ -614,6 +616,10 @@ func (m *Manager) cleanInstance(ctx context.Context, d *database.ManagedDatabase
 		if err := n.removeNetwork(ctx, t); err != nil {
 			return err
 		}
+		// From when it was the primary
+		if err := n.removeSnapshots(ctx, t); err != nil {
+			return err
+		}
 	}
 	return m.db.DeleteManagedInstance(inst.ID)
 }
@@ -660,6 +666,9 @@ func (j *job) removeReplicas(ctx context.Context) error {
 		return err
 	}
 	all := j.db.Replicas()
+	if j.op.Params.DeleteData {
+		all = append(all, j.db.Fenced()...)
+	}
 	for i := range removed {
 		all = append(all, &removed[i])
 	}
@@ -671,7 +680,7 @@ func (j *job) removeReplicas(ctx context.Context) error {
 		}
 	}
 	for _, r := range all {
-		if r.Role == database.RoleReplica {
+		if r.Role != database.RoleRemoved {
 			j.logf("Removing the replica on %s", r.Server)
 			if _, err := j.takeAway(ctx, r); err != nil {
 				return err

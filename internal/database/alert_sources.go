@@ -56,11 +56,14 @@ const (
 	AlertDatabaseDisk = "database-disk"
 	// Most of the connections a managed database can have are taken
 	AlertDatabaseConnections = "database-connections"
+	// The primary that a managed database had before a promotion hasn't been
+	// seen stopped. The subject is the database's name
+	AlertDatabaseFence = "database-fence"
 )
 
 // SourceAlertKinds are the kinds above.
 var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain,
-	AlertDatabaseSnapshot, AlertDatabaseArchive, AlertDatabaseReplica,
+	AlertDatabaseSnapshot, AlertDatabaseArchive, AlertDatabaseReplica, AlertDatabaseFence,
 	AlertDatabaseDown, AlertDatabaseDisk, AlertDatabaseConnections}
 
 // gain is access that a change gives: to whom, and in a sentence.

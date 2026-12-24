@@ -174,6 +174,44 @@ func TestReplicaLagLimit(t *testing.T) {
 	}
 }
 
+// fullDriver is of a database whose disk has little room.
+type fullDriver struct{ awayDriver }
+
+func (fullDriver) Measure(context.Context, Node, Spec, Instance) (*Measured, error) {
+	return &Measured{MaxConnections: 100, Disk: Disk{Free: 1 << 30, Total: 100 << 30}}, nil
+}
+
+func (fullDriver) QueryCounts(context.Context, Node, Instance) (*QueryCounts, error) {
+	return nil, errors.New("not here")
+}
+
+// The disk of the new primary doesn't fill up as fast as the old one's.
+func TestMeasuredAfterPromotion(t *testing.T) {
+	m, d := measuredDB(t)
+	m.driver = fullDriver{}
+	if err := m.db.CreateServer(&database.Server{Name: "n2", Host: "tcp://127.0.0.1:1"}); err != nil {
+		t.Fatal(err)
+	}
+	now := time.Now()
+	samples := []database.Sample{}
+	for hour := range 48 {
+		samples = append(samples, database.Sample{At: now.Add(-time.Duration(hour+1) * time.Hour), Subject: database.ManagedSubject(d.ID),
+			Metric: database.MetricManagedDisk("n1"), Value: float64((99*24 - hour) << 30 / 24)})
+	}
+	if err := m.db.RecordSamples(samples); err != nil {
+		t.Fatal(err)
+	}
+	for i, on := range []string{"n1", "n2"} {
+		d.Primary().Server = on
+		if err := m.measure(t.Context(), d, now.Add(time.Duration(i)*time.Minute)); err != nil {
+			t.Fatal(err)
+		}
+		if got := alertsOf(t, m, now); strings.Contains(got, "database-disk") != (on == "n1") {
+			t.Errorf("the primary is on %s: %q", on, got)
+		}
+	}
+}
+
 func TestRanSince(t *testing.T) {
 	before := &QueryCounts{All: 1000, Queries: []QueryCount{{"1", "shop", 10, 500}, {"2", "shop", 5, 400}, {"3", "shop", 9, 900}}}
 	all, list := ranSince(before, &QueryCounts{All: 1700, Queries: []QueryCount{{"1", "shop", 12, 600}, {"2", "shop", 5, 400}, {"3", "shop", 2, 150}, {"1", "other", 1, 300}}})

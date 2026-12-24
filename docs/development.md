@@ -68,7 +68,11 @@ local [Versity Gateway](https://github.com/versity/versitygw) that the tests
 start; never use a real bucket. `S3 down` takes about 7 minutes. It removes what it makes.
 Replicas (`TestDocker/^replicas$`) need a second node: a privileged
 `docker:dind` container that the tests start, freeze and kill. Name a volume
-in `DOCKTRINE_TEST_NODE_VOLUME` and it keeps its images between runs. For the
+in `DOCKTRINE_TEST_NODE_VOLUME` and it keeps its images between runs.
+Promotion (`TestDocker/^promotion$`) makes three such nodes, which are cut
+off, killed and rebooted while an app writes. With `DOCKTRINE_TEST_LAB=11`
+they stay for the next run (remove `docktrine-test-promotion-1-*` yourself);
+numbers with the same tens share nodes, others can run at the same time. For the
 real private network, `lb/bench/failover.sh up` has a gateway and three
 nodes. The names are fixed, so don't run
 it twice at once, unless each run has other tests (`-run

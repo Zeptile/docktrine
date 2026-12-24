@@ -92,7 +92,9 @@ type s3Server struct {
 	cert string
 }
 
-func (d *dockerTest) s3() *s3Server {
+func (d *dockerTest) s3() *s3Server { return d.s3On(networkName(d.name)) }
+
+func (d *dockerTest) s3On(net string) *s3Server {
 	d.Helper()
 	d.m.Connect(Outside{Encrypt: func(s string) ([]byte, error) { return []byte("box:" + s), nil },
 		Decrypt: func(b []byte) (string, error) { return strings.TrimPrefix(string(b), "box:"), nil }})
@@ -104,8 +106,8 @@ func (d *dockerTest) s3() *s3Server {
 	created, err := d.n.cli.ContainerCreate(ctx, &container.Config{Image: s3Image, User: "root", Entrypoint: []string{"sh"}, Cmd: []string{"-c",
 		`mkdir -p /data/bucket; s=$(command -v versitygw || echo /usr/local/bin/versitygw)
 while :; do [ -f /down ] || "$s" --port :443 --access access --secret ` + s3Secret + ` --cert /cert.pem --key /key.pem posix /data; sleep 0.2; done`}},
-		&container.HostConfig{NetworkMode: container.NetworkMode(networkName(d.name))},
-		&network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{networkName(d.name): {Aliases: []string{"s3.test"}}}}, nil, d.name+"-s3")
+		&container.HostConfig{NetworkMode: container.NetworkMode(net)},
+		&network.NetworkingConfig{EndpointsConfig: map[string]*network.EndpointSettings{net: {Aliases: []string{"s3.test"}}}}, nil, d.name+"-s3")
 	d.must(err)
 	s.id = created.ID
 	d.Cleanup(func() { d.n.remove(s.id) })
