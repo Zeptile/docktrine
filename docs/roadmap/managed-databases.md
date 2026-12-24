@@ -440,6 +440,159 @@ Details are for their steps. What this design fixes:
   `pg_stat_statements` is preloaded from the start, since adding it needs a
   restart.
 
+## Screens
+
+Every screen of the milestone is in a prototype with made-up data,
+[`web/prototypes/databases`](../../web/prototypes/databases/README.md), made
+with the product's own parts. A step that builds a feature copies it from
+there and connects it, in the place this section gives it. The prototype is
+the reference for order, wording and spacing; this section says why. A step
+that has to do it differently changes both.
+
+### Where everything is
+
+**Databases** is under Data in the navigation, before Registry, for whoever
+holds `databases.view` anywhere. Every tab and drawer has an address, so Back
+works and an alert can link to the place that solves it.
+
+| Address | What | Built in step |
+| --- | --- | --- |
+| `#/databases` | Four numbers and a table, what's wrong first | 7 |
+| `#/databases/new` | One form, with its checks | 7 |
+| `#/databases/<name>` | **Overview:** address, state, last snapshot, size; linked apps; changes with their logs | 7 (links from 5) |
+| `…/data` | **Data and users:** PostgreSQL databases with their extensions, users, import | 8, import 12 |
+| `…/snapshots` | **Snapshots:** what it can be restored to, where that's kept, each snapshot | 9, S3 10, restore 11 |
+| `…/replicas` | **Replicas:** where it runs, how far each is behind, promotion, the two names | 14, promotion 15 |
+| `…/monitoring` | **Monitoring:** size, connections, lag, slow queries, when to alert | 16 |
+| `…/settings` | **Settings:** version and upgrade, memory and CPUs, PostgreSQL's settings, restart, stop, destroy | 7 (stop, destroy), 8, upgrade 13 |
+| `…/logs`, `…/console` | As an environment's Logs and Shell, with a node to choose for the logs | 7 |
+| `#/dashboard` | A card with a line for each database that has a problem | 16 |
+
+A tab appears with the step that fills it: no empty tabs, no "coming soon".
+
+![The list of databases, those with a problem first](../assets/designs/databases/list.webp)
+
+![A database's overview: facts, linked apps, changes](../assets/designs/databases/overview.webp)
+
+### Rules
+
+- **What's wrong is over the tabs,** so it's seen from each of them: what
+  happened, what it means for the apps, and a button that goes to where it's
+  solved. Not repeated as a toast or a second banner in the tab.
+- **A running change is there too** (`Progress`): its steps, the one it's at,
+  the time, its log. Meanwhile the header's buttons are off, as there is one
+  operation at a time.
+- **The list says what's wrong in the state itself** ("old primary not
+  stopped"), never a red "running".
+- **Changing something opens a drawer,** with the page still behind it. Only
+  creating a database has a page. A plain yes or no (stop, unlink, remove a
+  replica) is the confirm dialog.
+- **A drawer for something risky** has, in this order: what can be lost, the
+  checks, what happens step by step with how long apps can't connect, and a
+  button that says what it does ("Promote mtl-1 by force", not "OK"). It's
+  red if data goes. The name is typed only for what can't be undone: deleting
+  data, and a promotion by force.
+- **The safe choice is the one selected:** restore into a new database, keep
+  the data when destroying.
+- **Often used is in the header** (take a snapshot, link an app). Rare or
+  harmful is at the end of Settings.
+- **Without a running server there are no tabs:** while it's created, when
+  that failed, and once destroyed, there is the reason, what one can do, and
+  the changes.
+- **Not allowed means not shown.** A viewer has every tab but Console, and no
+  buttons.
+
+![A database with two problems, over its tabs](../assets/designs/databases/problems.webp)
+
+![An upgrade that is running, step 4 of 5](../assets/designs/databases/upgrading.webp)
+
+### Creating
+
+One plate. Only the name has no default. Snapshots, S3, links and replicas
+aren't asked, since they can be added at any time; the checks say what it
+starts with. After "Create" its page shows the progress.
+
+![No databases yet](../assets/designs/databases/empty.webp)
+
+![The form, with a check that fails](../assets/designs/databases/create.webp)
+
+![While it is created](../assets/designs/databases/creating.webp)
+
+![A new database with nothing linked yet](../assets/designs/databases/new.webp)
+
+![Linking an app](../assets/designs/databases/link.webp)
+
+### Data and users
+
+![PostgreSQL databases and users](../assets/designs/databases/data.webp)
+
+![Importing from an app](../assets/designs/databases/import.webp)
+
+### Snapshots and restore
+
+The bars show what can be restored to, one for each place: filled where any
+moment works, empty where nothing does, a tick for each snapshot. The restore
+drawer has the same bars with the chosen moment on them, and refuses one that
+nothing has, naming the nearest that work.
+
+![Snapshots, with a gap in S3 and one that failed](../assets/designs/databases/snapshots.webp)
+
+![Restoring, into a new database](../assets/designs/databases/restore.webp)
+
+![Restored in place, waiting to be confirmed](../assets/designs/databases/restored.webp)
+
+### Replicas and promotion
+
+One drawer for both promotions: with the primary there it's planned, without
+it it's by force. Nobody has to choose which, or can force one by mistake.
+
+![Where it runs, and its names](../assets/designs/databases/replicas.webp)
+
+![A planned promotion](../assets/designs/databases/promote.webp)
+
+![Promoting by force after losing the primary](../assets/designs/databases/promote-force.webp)
+
+![The old primary isn't confirmed stopped](../assets/designs/databases/fencing.webp)
+
+### Monitoring and settings
+
+![Monitoring](../assets/designs/databases/monitoring.webp)
+
+![Settings, with an upgrade to take](../assets/designs/databases/settings.webp)
+
+![Changing PostgreSQL settings](../assets/designs/databases/settings-edit.webp)
+
+![Destroying, with its data kept](../assets/designs/databases/destroy.webp)
+
+### Phones and dark
+
+Tables become cards, a running change shows only the step it's at, and a
+drawer takes the whole width.
+
+![On a phone: the list, problems, snapshots, monitoring](../assets/designs/databases/phone.webp)
+
+![On a phone: creating, restoring, promoting, an upgrade](../assets/designs/databases/phone-drawers.webp)
+
+![The overview in dark](../assets/designs/databases/overview-dark.webp)
+
+### New shared parts
+
+In the prototype's `parts`. The step that first needs one moves it to
+`web/src/lib/components/ui` and adds it to [ui.md](../ui.md):
+
+| Part | For | First in step |
+| --- | --- | --- |
+| `Facts`, `Fact` | The plate at the top of a detail page; a route's summary is the same | 7 |
+| `State` | A lamp with a word and a second line | 7 |
+| `Checks` | Checks before a change, and what goes or stays; Launch's preflight has the same list | 7 |
+| `Progress` | A running change over the tabs | 7 |
+| `Choice` | One of a few that need a sentence each | 7 |
+| `TypeName` | Type the name to go on | 7 |
+| `Steps` | What a change will do, in order | 11 or 13 |
+| `RestoreRange` | What can be restored to. Only for databases, so in their folder | 9 |
+
+`Tabs` has to scroll the open tab into view: eight don't fit on a phone.
+
 ## The trial: pgBackRest and WAL-G
 
 December 2026, on one arm64 machine with Docker 29: PostgreSQL 18.7 from the
