@@ -78,6 +78,14 @@ func (l *viewLog) add(key string, now time.Time) {
 	l.seen[key] = now
 }
 
+// opensShell says whether a path is a container's shell or a database's
+// console, also when it isn't asked for as a WebSocket. A database may be
+// called console: /api/databases/console is its page.
+func opensShell(path string) bool {
+	path = strings.TrimRight(path, "/")
+	return strings.HasSuffix(path, "/shell") || strings.HasSuffix(path, "/console") && path != "/api/databases/console"
+}
+
 // viewAs answers the admin's request as someone else. What it doesn't
 // allow is refused, never answered as the admin: they'd take what they see
 // for what the other sees.
@@ -104,9 +112,9 @@ func viewAs(db *database.DB, log *viewLog, c *fiber.Ctx, admin *Principal, as st
 	c.Locals("principal", p)
 	AuditDetail(c, "viewing_as", p.ViewAs.target())
 
-	// A shell is a GET, and types into a container
+	// A shell and a database's console are GETs, and type into a container
 	if m := c.Method(); m != fiber.MethodGet && m != fiber.MethodHead ||
-		c.Get(fiber.HeaderUpgrade) != "" || strings.HasSuffix(strings.TrimRight(c.Path(), "/"), "/shell") {
+		c.Get(fiber.HeaderUpgrade) != "" || opensShell(c.Path()) {
 		return refuse(403, "You're viewing as "+p.ViewAs.Name+", which is read-only. Stop viewing to do this yourself")
 	}
 
