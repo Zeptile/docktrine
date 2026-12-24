@@ -11,9 +11,11 @@
   import Cell from "../ui/Cell.svelte";
   import Empty from "../ui/Empty.svelte";
   import Loading from "../ui/Loading.svelte";
+  import Range from "../ui/Range.svelte";
   import Readout from "../ui/Readout.svelte";
   import Section from "../ui/Section.svelte";
   import Setting from "../ui/Setting.svelte";
+  import Summary from "../ui/Summary.svelte";
   import Table from "../ui/Table.svelte";
   import AlertsForm from "./AlertsForm.svelte";
 
@@ -27,7 +29,7 @@
   let { db, base, item, may, changed }: Props = $props();
   let here = $derived(`${base}/monitoring`);
 
-  const ranges = [{ days: 1, label: "24 hours" }, { days: 7, label: "7 days" }, { days: 30, label: "30 days" }];
+  const ranges = [{ value: 1, label: "24 hours" }, { value: 7, label: "7 days" }, { value: 30, label: "30 days" }];
   let days = $state(7);
   let m = $state<DatabaseMonitoring | null>(null);
   let error = $state<string | null>(null);
@@ -69,14 +71,14 @@
   let lags = $derived((m?.lag ?? []).filter((l) => l.points.length > 1));
   let seconds = $derived(axis(Math.max(0, ...lags.map((l) => highest(l.points))), TIMES));
   const shades = ["text-muted-foreground", "text-brass", "text-foreground", "text-link"];
-  let over = $derived(ranges.find((r) => r.days === days)!.label);
+  let over = $derived(ranges.find((r) => r.value === days)!.label);
 
   const mean = (ms: number) => (ms < 0.1 ? "<0.1 ms" : `${ms < 10 ? ms.toFixed(1) : Math.round(ms).toLocaleString("en")} ms`);
   const share = (p: number) => (p < 1 ? "<1%" : `${Math.round(p)}%`);
   const some = (n: number, what: string) => `${n} ${what}${n === 1 ? "" : "s"}`;
 </script>
 
-{#if error}<Alert class="mb-6">Couldn't load how it was: {error}</Alert>{/if}
+{#if error}<Alert class="mb-6">Couldn't load what was measured: {error}</Alert>{/if}
 {#if !m}
   {#if !error}<Loading />{/if}
 {:else}
@@ -86,20 +88,16 @@
         {db.state === "running" ? `${db.name} is measured every minute while it answers. The charts begin after a few of them.` : `${db.name} is only measured while it runs.`}
       </Empty>
     {:else}
-      <div class="riveted px-3 sm:px-4 py-2 grid grid-cols-2 sm:grid-cols-4 sm:divide-x" data-testid="readouts">
+      <Summary data-testid="readouts">
         <Readout id="size" label="Size" value={bytes(health?.size_bytes ?? last)} />
-        <Readout id="full" label="Disk full in" value={left !== undefined ? (left < 1 ? "hours" : some(left, "day")) : soon.disk_grows_bytes !== undefined ? "over a year" : "—"}
+        <Readout id="full" label="Disk full in" value={left !== undefined ? (left < 1 ? "hours" : some(left, "day")) : soon.disk_grows_bytes !== undefined ? "over a year" : ""}
           of={soon.disk_grows_bytes === undefined ? "known after a day" : ""} tone={soon.disk_soon ? (left! <= 3 ? "text-destructive" : "text-warning") : ""} />
         <Readout id="connections" label="Connections" value={health?.connections ?? "—"} of={health ? `of ${health.max_connections}` : ""} tone={soon.connections_high ? "text-warning" : ""} />
-        <Readout id="lag" label="Furthest behind" value={behind.length ? lag(furthest) : "—"} of={copies.length ? "" : "no replicas"} tone={furthest > soon.alerts.lag_minutes * 60 ? "text-warning" : ""} />
-      </div>
+        <Readout id="lag" label="Furthest behind" value={behind.length ? lag(furthest) : copies.length ? "—" : ""} of={copies.length ? "" : "no replicas"} tone={furthest > soon.alerts.lag_minutes * 60 ? "text-warning" : ""} />
+      </Summary>
 
       <Section title="Over time">
-        {#snippet actions()}
-          <div class="flex gap-1 text-[13px]" role="group" aria-label="Time range">
-            {#each ranges as r (r.days)}<button class="px-2.5 h-7 rounded-md {days === r.days ? 'brass-fill font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}" aria-pressed={days === r.days} onclick={() => (days = r.days)}>{r.label}</button>{/each}
-          </div>
-        {/snippet}
+        {#snippet actions()}<Range {ranges} bind:value={days} />{/snippet}
         {#if m.size.length < 2}
           <Empty>{m.size.length ? "The charts begin in a few minutes." : `Nothing was measured in the last ${over}.`}</Empty>
         {:else}
@@ -132,8 +130,8 @@
           <Table columns={[{ id: "q", label: "Query" }, { id: "db", label: "Database", wide: true }, { id: "calls", label: "Calls", align: "right" }, { id: "mean", label: "Average", align: "right" }, { id: "share", label: "Of all time", align: "right" }]} data-testid="queries">
             {#each m.queries as q}
               <tr>
-                <Cell col="q" class="font-mono text-[12px]"><span class="line-clamp-2 max-w-2xl break-words" title={q.text}>{q.text}</span></Cell>
-                <Cell col="db" class="font-mono">{q.database}</Cell>
+                <Cell col="q" class="font-mono text-[12px]"><span class="line-clamp-2 max-w-2xl [overflow-wrap:anywhere]" title={q.text}>{q.text}</span></Cell>
+                <Cell col="db" class="font-mono max-w-56 [overflow-wrap:anywhere]">{q.database}</Cell>
                 <Cell col="calls">{q.calls.toLocaleString("en")}</Cell>
                 <Cell col="mean" class="whitespace-nowrap">{mean(q.ms / Math.max(1, q.calls))}</Cell>
                 <Cell col="share">{share(q.share)}</Cell>

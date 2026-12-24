@@ -64,13 +64,11 @@
       </Alert>
     {/if}
   </form>
-  {#snippet footer()}
-    <div class="flex justify-end gap-2">
-      <Button variant="outline" onclick={onclose}>Cancel</Button>
-      <Button type="submit" form="proxies-form" disabled={saving || (next !== null && next.join() === (settings.trusted_proxies ?? []).join())}>
-        {#if saving}<LoaderCircle class="animate-spin" />{/if}
-        {next ? "Apply" : "Check"}
-      </Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={onclose}>Cancel</Button>
+    <Button type="submit" form="proxies-form" disabled={saving || (next !== null && next.join() === (settings.trusted_proxies ?? []).join())}>
+      {#if saving}<LoaderCircle class="animate-spin" />{/if}
+      {next ? "Apply" : "Check"}
+    </Button>
   {/snippet}
 </Drawer>

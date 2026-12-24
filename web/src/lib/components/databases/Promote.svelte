@@ -102,10 +102,8 @@
       {/if}
     {/if}
   </div>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" onclick={close}>Cancel</Button>
-      <Button variant={plan?.force ? "destructive" : "default"} disabled={!ready} onclick={promote}>{sending ? "Starting…" : plan?.force ? `Promote ${node} by force` : `Promote ${node}`}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={close}>Cancel</Button>
+    <Button variant={plan?.force ? "destructive" : "default"} disabled={!ready} onclick={promote}>{sending ? "Starting…" : plan?.force ? `Promote ${node} by force` : `Promote ${node}`}</Button>
   {/snippet}
 </Drawer>

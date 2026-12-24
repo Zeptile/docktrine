@@ -279,5 +279,14 @@ Change one only with the reason in the notes.
 
 ## Finish
 
-- [ ] **17. The UI as one piece.** Go through all the database screens in one sitting, beside Routes and an app's page, in light, dark and phone width, with real, empty, failing and very long data. Fix spacing, wording, order and anything built outside the shared parts, and compare with step 6's design. No new features.
+- [x] **17. The UI as one piece.** Go through all the database screens in one sitting, beside Routes and an app's page, in light, dark and phone width, with real, empty, failing and very long data. Fix spacing, wording, order and anything built outside the shared parts, and compare with step 6's design. No new features.
+  - **Notes (step 17):**
+    - **Shared parts:** new `Summary`, `Range`, `Drawer`'s `actions`, `Facts bare`, `Preflight`'s `idle`, `.footnote` and `$lib/copy.ts`, also used by Firewall and Routes. `ui.test.ts` refuses the old markup. `docs/ui.md` has them, and what to do with long names.
+    - **Back to the design:** red problems first, "With a second copy" in the list, S3's state and "full in N days" in the overview's plate, the replicas' nodes under the name. Over three problems, the yellow rest is folded.
+    - **Titles wrap** instead of being cut off, on every page with `PageHeader` or `Drawer`.
+    - **Bug fixed:** a restored copy of a database with a 40-letter name was offered that same name.
+    - **The prototype is gone** (`web/prototypes`); its pictures stay in the design and differ in details. For the guide (18), take new ones.
+    - **How it was tested:** a mock of the API inside Playwright (`page.route`), with a database per situation, isn't in the repository. What only a real server showed: a new database whose snapshots are paused.
+    - **Left as they are:** the API says "7.8 GB" where the UI says "7.8 GiB", for the same number (messages about room). The list's lamp for an old primary that isn't stopped is yellow, in the design red: red there also turns off the header's buttons.
+    - **For 18:** the console wasn't opened here, only its page; `Launch`, `Nodes` and an app's page still have markup of their own.
 - [ ] **18. Rehearsal and docs.** The whole flow on throwaway nodes: create, link, import, snapshot to S3, upgrade, replicate, lose the primary, promote, restore. Fix small problems and list the rest. A `docs/databases.md` guide, README, roadmap and its graphic, the skill, and an upgrade test from the last release.

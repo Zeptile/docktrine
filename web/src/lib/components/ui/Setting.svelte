@@ -20,7 +20,7 @@
 <section class={cn("riveted px-4 sm:px-6 py-4 flex flex-wrap items-center gap-x-5 gap-y-3", className)} aria-labelledby={id} {...props}>
   <div class="min-w-0 grow basis-64">
     <h2 class="text-sm font-semibold flex flex-wrap items-center gap-2.5" {id}>{title} {@render badge?.()}</h2>
-    {#if children}<div class="text-[13px] text-muted-foreground mt-1 space-y-1">{@render children()}</div>{/if}
+    {#if children}<div class="text-[13px] text-muted-foreground mt-1 space-y-1 [overflow-wrap:anywhere]">{@render children()}</div>{/if}
   </div>
   {@render action?.()}
 </section>

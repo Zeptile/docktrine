@@ -172,6 +172,10 @@
   .hint {
     @apply text-[13px] text-muted-foreground mt-1.5;
   }
+  /* What a form doesn't ask but one should know, under its fields */
+  .footnote {
+    @apply text-[13px] text-muted-foreground border-t pt-4;
+  }
   .terminal {
     background: rgb(var(--terminal));
     color: rgb(var(--terminal-foreground));

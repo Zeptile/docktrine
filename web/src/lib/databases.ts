@@ -61,6 +61,9 @@ export function names(list: string[]): string {
   return list.length < 2 ? (list[0] ?? "") : `${list.slice(0, -1).join(", ")} and ${list[list.length - 1]}`;
 }
 
+// The same for a title: the first three when there are more
+const few = (list: string[]) => (list.length > 4 ? names([...list.slice(0, 3), `${list.length - 3} more settings`]) : names(list));
+
 // An image's digest says nothing to a reader; the log keeps it
 const short = (s: string) => s.replace(/@sha256:[0-9a-f]+/g, "");
 // A name that begins it stays as it is: s3.example.com
@@ -75,6 +78,13 @@ export function nameProblem(name: string): string {
   if (["options", "preflight", "new"].includes(name)) return `${name} can't be used as a name`;
   return "";
 }
+
+// What a restored copy is called at first, never as the one it is of
+export const copyName = (name: string) => `${name.slice(0, 31).replace(/-+$/, "")}-restored`;
+
+// Whether it's still there when its node is lost
+export const copied = (d: ManagedDatabase & Partial<Pick<DatabaseDetails, "snapshots">>) =>
+  replicas(d).some(promotable) || !!d.snapshots?.targets.some((t) => t.kind === "s3" && t.from);
 
 // Why a database in a server, or a user, can't be called so, as the driver
 export function innerProblem(name: string): string {
@@ -118,7 +128,7 @@ export function what(op: DatabaseOperation): string {
     stop: ["Stopped", "Stopping it"],
     restart: ["Restarted", "Restarting it"],
     configure: op.params.changed?.length
-      ? [`Settings changed: ${op.params.changed.join(", ")}`, `Changing settings: ${op.params.changed.join(", ")}`]
+      ? [`Changed ${few(op.params.changed)}`, `Changing ${few(op.params.changed)}`]
       : ["Memory and CPUs changed", "Changing memory and CPUs"],
     destroy: [`Destroyed${kept}`, `Destroying it${kept}`],
     link: [`Linked ${app}`, `Linking ${app}`],
@@ -280,16 +290,16 @@ export function restorable(targets: SnapshotTarget[]): [number, number][] {
 
 // The place a moment is restored from, or why none has it
 export function restoreFrom(targets: SnapshotTarget[], at: number, now = Date.now()): { from?: SnapshotTarget; why: string } {
+  const all = targets.flatMap(spans);
+  if (!all.length) return { why: "There is no snapshot to restore from yet" };
   if (Number.isNaN(at)) return { why: "Choose a time" };
   if (at > now) return { why: "That time hasn't come yet" };
   const from = targets.find((t) => spans(t).some(([a, b]) => at >= a && at <= b));
   if (from) return { from, why: "" };
-  const all = targets.flatMap(spans);
   const say = (ms: number) => second(new Date(ms).toISOString());
   const before = Math.max(...all.map(([, b]) => b).filter((b) => b < at));
   // Up to the whole second, which is what the field has
   const after = Math.ceil(Math.min(...all.map(([a]) => a).filter((a) => a > at)) / 1000) * 1000;
-  if (!all.length) return { why: "There is no snapshot to restore from yet" };
   if (before === -Infinity) return { why: `Too long ago: the oldest that works is ${say(after)}` };
   if (after === Infinity) return { why: `Not in the snapshots yet: the newest that works is ${say(before)}` };
   return { why: `Its log is missing for that moment. The nearest that work are ${say(before)} and ${say(after)}` };
@@ -591,6 +601,8 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
   // Its own snapshots matter more than a replica that is behind
   const about = [...fenceProblems(d), ...(d.snapshots ? snapshotProblems(d.snapshots, node) : []), ...(d.monitoring ? measuredProblems(d, d.monitoring, s, node) : []), ...replicaProblems(d, (d.monitoring?.alerts.lag_minutes ?? 5) * 60)].sort((a, b) => Number(b.kind === "error") - Number(a.kind === "error"));
   problems.push(...about.map(({ word: _, ...p }) => p));
+  // The worst first, whatever it's about
+  problems.sort((a, b) => Number(b.kind === "error") - Number(a.kind === "error"));
   if (bad) return { level: "bad", text: bad, problems };
   if (about[0]?.kind === "error") return { level: "warn", text: about[0].word, problems };
   if (failed) return { level: "warn", text: "last change failed", problems };

@@ -178,10 +178,8 @@
       {#if uploadError}<Alert>{uploadError}</Alert>{/if}
     </form>
   {/if}
-  {#snippet footer()}
-    <div class="flex justify-end gap-2">
-      <Button variant="outline" onclick={() => (upload = null)}>Cancel</Button>
-      <Button type="submit" form="upload-form" disabled={uploading}>{#if uploading}<LoaderCircle class="animate-spin" />{/if} Upload</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={() => (upload = null)}>Cancel</Button>
+    <Button type="submit" form="upload-form" disabled={uploading}>{#if uploading}<LoaderCircle class="animate-spin" />{/if} Upload</Button>
   {/snippet}
 </Drawer>

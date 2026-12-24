@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { DatabaseDetails, DatabaseInstance, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, SnapshotSummary, SnapshotTarget } from "./api.ts";
-import { axis, behind, byUrgency, fenceState, fullIn, innerProblem, lag, linkState, localTime, mayWords, nameProblem, names, progress, promotable, replicaState, restorable, restoreFrom, sentence, settingChanges, SIZES, snapshotWhy, summary, TIMES, usable, utcTime, version, what } from "./databases.ts";
+import { axis, behind, byUrgency, copied, copyName, fenceState, fullIn, innerProblem, lag, linkState, localTime, mayWords, nameProblem, names, progress, promotable, replicaState, restorable, restoreFrom, sentence, settingChanges, SIZES, snapshotWhy, summary, TIMES, usable, utcTime, version, what } from "./databases.ts";
 
 const op = (o: Partial<DatabaseOperation> = {}): DatabaseOperation => ({
   id: 7, kind: "create", phase: "", params: {}, status: "succeeded", log: "", created_by: "sam",
@@ -126,7 +126,10 @@ test("only the settings that differ are sent", () => {
 test("changed settings, and going back to the old ones", () => {
   const phases = ["try", "apply", "ready"];
   const o = running({ kind: "configure", phase: "apply", phases, params: { changed: ["max_connections", "work_mem"] } });
-  assert.equal(progress("shop-db", o).title, "Changing settings: max_connections, work_mem");
+  assert.equal(progress("shop-db", o).title, "Changing max_connections and work_mem");
+  const many = ["a", "b", "c", "d", "e"];
+  assert.equal(what(op({ kind: "configure", params: { changed: many } })), "Changed a, b, c and 2 more settings");
+  assert.equal(what(op({ kind: "configure", params: { changed: many.slice(0, 4) } })), "Changed a, b, c and d");
   assert.deepEqual([progress("shop-db", o).phases.length, progress("shop-db", o).at], [3, 1]);
   assert.equal(what(op({ kind: "configure", params: { config: { memory_mb: 2048, cpus: 0 } } })), "Memory and CPUs changed");
   const back = summary(db({ operations: [{ ...o, status: "undoing", message: "it didn't start" }] }));
@@ -385,4 +388,36 @@ test("an old primary that may still run is a problem until it's seen stopped", (
   assert.equal(of(old({ fence: "kept" })).level, "ok");
   assert.deepEqual(["pending", "stopped", "kept"].map((fence) => fenceState(old({ fence: fence as "kept" })).level), ["bad", "busy", "off"]);
   assert.match(fenceState(old({ fence: "kept", message: "no room there" })).note, /^Kept until .*No room there$/);
+});
+
+test("the worst is said first, also before a change that failed", () => {
+  const s = summary(db({
+    operations: [op({ kind: "configure", status: "failed", params: { changed: ["work_mem"] }, message: "it didn't start" })],
+    snapshots: { targets: [place(), place({ kind: "s3", state: "paused", message: "no answer" })], last: snap(), overdue: false },
+  }));
+  assert.deepEqual(s.problems.map((p) => [p.kind, p.title]), [["error", "Snapshots to S3 are paused."], ["warning", "Changing work_mem failed."]]);
+  assert.equal(s.text, "S3 paused");
+});
+
+test("a second copy is a replica that has all of it, or S3 once something is there", () => {
+  const replica = (state: DatabaseInstance["state"]) => db({ instances: [...db().instances, { number: 2, server: "tor-2", role: "replica", volume: "w", state }] });
+  const s3 = (t: Partial<SnapshotTarget>) => db({ snapshots: { targets: [place(), place({ kind: "s3", ...t })], overdue: false } });
+  assert.equal(copied(db()), false);
+  assert.equal(copied(replica("streaming")), true);
+  assert.equal(copied(replica("copying")), false);
+  assert.equal(copied(s3({})), false);
+  assert.equal(copied(s3({ from: "2026-12-20T03:00:00Z" })), true);
+});
+
+test("with no snapshot at all, that's what is said, not that a time is missing", () => {
+  assert.match(restoreFrom([place()], NaN).why, /no snapshot/);
+  assert.equal(restoreFrom([place({ from: "2026-12-20T03:00:00Z", to: "2026-12-21T03:00:00Z" })], NaN).why, "Choose a time");
+});
+
+test("a restored copy never gets the name of the one it is of", () => {
+  assert.equal(copyName("shop-db"), "shop-db-restored");
+  for (const name of ["a".repeat(40), `${"a".repeat(30)}-${"b".repeat(9)}`]) {
+    assert.notEqual(copyName(name), name);
+    assert.equal(nameProblem(copyName(name)), "");
+  }
 });

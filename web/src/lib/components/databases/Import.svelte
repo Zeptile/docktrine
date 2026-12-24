@@ -122,10 +122,8 @@
     <Alert kind="success">The source is only read, and stays as it is. When the copy is done and its rows are counted, you see how to switch the app over, and how to go back.</Alert>
     {#if refused}<Alert>{refused}</Alert>{/if}
   </form>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" onclick={onclose}>Cancel</Button>
-      <Button type="submit" form="import-form" disabled={!ready}>{sending ? "Starting…" : "Import"}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={onclose}>Cancel</Button>
+    <Button type="submit" form="import-form" disabled={!ready}>{sending ? "Starting…" : "Import"}</Button>
   {/snippet}
 </Drawer>

@@ -157,16 +157,14 @@
       {#if refused}<Alert>{refused}</Alert>{/if}
     </form>
   {/if}
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      {#if plan && one}
-        <Button variant="outline" onclick={() => { plan = null; refused = ""; }}>Back</Button>
-        <Button variant="destructive" disabled={typed !== one.name || sending || busy} onclick={() => drop(one.name)}>Delete {one.name}</Button>
-      {:else}
-        <Button variant="outline" onclick={onclose}>{adding || (may && one?.ours) ? "Cancel" : "Close"}</Button>
-        {#if adding}<Button type="submit" form="inner-form" disabled={!name || !!wrong || sending || busy}>Add {wrong ? "it" : name || "it"}</Button>
-        {:else if may && one?.ours}<Button type="submit" form="inner-form" disabled={!(add.length || remove.length) || sending || busy}>Save</Button>{/if}
-      {/if}
-    </div>
+  {#snippet actions()}
+    {#if plan && one}
+      <Button variant="outline" onclick={() => { plan = null; refused = ""; }}>Back</Button>
+      <Button variant="destructive" disabled={typed !== one.name || sending || busy} onclick={() => drop(one.name)}>Delete {one.name}</Button>
+    {:else}
+      <Button variant="outline" onclick={onclose}>{adding || (may && one?.ours) ? "Cancel" : "Close"}</Button>
+      {#if adding}<Button type="submit" form="inner-form" disabled={!name || !!wrong || sending || busy}>Add {wrong ? "it" : name || "it"}</Button>
+      {:else if may && one?.ours}<Button type="submit" form="inner-form" disabled={!(add.length || remove.length) || sending || busy}>Save</Button>{/if}
+    {/if}
   {/snippet}
 </Drawer>

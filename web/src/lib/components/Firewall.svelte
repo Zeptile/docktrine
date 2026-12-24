@@ -11,6 +11,7 @@
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
   import Readout from "./ui/Readout.svelte";
+  import Summary from "./ui/Summary.svelte";
   import { Pencil, FileCode, Gauge } from "lucide-svelte";
   import Bans from "./firewall/Bans.svelte";
   import EventLog from "./firewall/EventLog.svelte";
@@ -139,12 +140,12 @@
 {:else}
   {#if settings}
     <!-- Today at a glance; each one opens what it counts -->
-    <div class="riveted px-3 sm:px-4 py-2 grid grid-cols-2 sm:grid-cols-4 sm:divide-x mb-6" data-testid="firewall-summary">
+    <Summary class="mb-6" data-testid="firewall-summary">
       <Readout id="blocked" label="Blocked · 24h" value={count(total.blocked)} href={events({ action: "blocked" })} tone={total.blocked ? "text-destructive" : ""} />
       <Readout id="would-block" label="Would block · 24h" value={count(would)} href={events({ action: "would_block" })} tone={would ? "text-warning" : ""} />
       <Readout id="blocking" label="Routes blocking" value={count(modes.filter((m) => m === "block").length)} of="of {http.length}" />
       <Readout id="off" label="Routes not inspected" value={count(modes.filter((m) => m === "off").length)} of="of {http.length}" />
-    </div>
+    </Summary>
   {/if}
 
   <Tabs {tabs} {active} label="Firewall" />

@@ -8,7 +8,6 @@
   import Preflight from "../launch/Preflight.svelte";
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
-  import Checks from "../ui/Checks.svelte";
   import FormSection from "../ui/FormSection.svelte";
   import Loading from "../ui/Loading.svelte";
   import PageHeader from "../ui/PageHeader.svelte";
@@ -114,15 +113,12 @@
       </div>
       <Size sizes={options.memory_mb} bind:memory bind:cpus />
       <div class="sm:col-span-2" data-testid="checks">
-        {#if request}
-          <Preflight {request} check={api.databases.preflight} bind:checks bind:checking />
-        {:else}
-          <div class="mt-5 pt-5 border-t"><Checks checks={[{ status: "info", title: wrong ? "Give it another name first" : "Give it a name, and the node is checked for room" }]} /></div>
-        {/if}
+        <Preflight {request} check={api.databases.preflight} bind:checks bind:checking
+          idle={{ status: "info", title: wrong ? "Give it another name first" : "Give it a name, and the node is checked for room" }} />
       </div>
       {#snippet actions()}
         <Button variant="outline" href="#/databases">Cancel</Button>
-        <Button type="submit" disabled={!ready || creating}>{creating ? "Creating" : "Create"} {wrong ? "it" : name || "it"}</Button>
+        <Button type="submit" disabled={!ready || creating}>{creating ? "Creating…" : `Create ${wrong ? "it" : name || "it"}`}</Button>
       {/snippet}
     </FormSection>
   </div>

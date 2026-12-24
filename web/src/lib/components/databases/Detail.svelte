@@ -5,7 +5,7 @@
   import { onMount } from "svelte";
   import { api, ApiError, type DatabaseChange, type DatabaseDetails } from "$lib/api";
   import { confirmAction } from "$lib/confirm";
-  import { consumer, primary, replicas, sentence, summary, usable, version, what, type Action } from "$lib/databases";
+  import { consumer, names, primary, replicas, sentence, summary, usable, version, what, type Action } from "$lib/databases";
   import { can } from "$lib/session";
   import { toast } from "$lib/toast";
   import { Archive, Link, Play } from "lucide-svelte";
@@ -43,6 +43,15 @@
   let mayDestroy = $derived($can("databases.destroy", on));
   let s = $derived(db ? summary(db) : null);
   let node = $derived(db ? primary(db)?.server : undefined);
+
+  // The tabs have to stay in reach: what is red, up to three of them, and
+  // the rest on demand. One alone takes as much room as the button for it
+  let every = $state(false);
+  let shown = $derived.by(() => {
+    const all = s?.problems ?? [];
+    const first = all.filter((p, i) => p.kind === "error" || i < 3);
+    return every || all.length - first.length < 2 ? all : first;
+  });
 
   // Whose logs are shown: 0 is the primary
   let logsOf = $state(0);
@@ -162,7 +171,7 @@
 {:else}
   <PageHeader title={db.name} back={{ href: "#/databases", label: "Databases" }}>
     {#snippet light()}<span class="light {lamp[s.level]}" title={s.text}></span>{/snippet}
-    PostgreSQL {version(db)}{#if node}{" "}on {node}{/if}{#if copies.length}, with {copies.length === 1 ? "a replica" : `${copies.length} replicas`}{/if}.
+    PostgreSQL {version(db)}{#if node}{" "}on {node}{/if}{#if copies.length}, with {copies.length === 1 ? "a replica" : `${copies.length} replicas`} on {names(copies.map((r) => r.server))}{/if}.
     {#snippet actions()}
       {#if may && db && usable(db)}
         {@const off = !!s.running || db.state !== "running" || s.level === "bad"}
@@ -177,7 +186,7 @@
     <div class="space-y-3 mb-6">
       {#if error}<Alert>Couldn't load {name} again: {error}</Alert>{/if}
       {#if s.running}<Progress running={s.running} log="{base}/overview/op-{s.running.id}" />{/if}
-      {#each s.problems as p (p.title)}
+      {#each shown as p (p.title)}
         {@const actions = p.actions.filter((a) => allowed(a) && a.to !== tab)}
         <Alert kind={p.kind}>
           <div data-testid="problem">
@@ -192,6 +201,7 @@
           </div>
         </Alert>
       {/each}
+      {#if shown.length < s.problems.length}<Button size="sm" variant="ghost" onclick={() => (every = true)}>Show {s.problems.length - shown.length} more problems</Button>{/if}
     </div>
   {/if}
 

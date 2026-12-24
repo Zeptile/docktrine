@@ -2,7 +2,7 @@
   // Going back to a moment, into a new database or in place, and what ends a
   // restore in place: keeping it, or going back to the data from before
   import { api, ApiError, type Check, type DatabaseChange, type DatabaseDetails, type DatabaseSnapshots, type RestoreRequest } from "$lib/api";
-  import { consumer, linked, nameProblem, names, primary, replicas, restoreFrom, retired, wentBack } from "$lib/databases";
+  import { consumer, copyName, linked, nameProblem, names, primary, replicas, restoreFrom, retired, wentBack } from "$lib/databases";
   import { bytes, timeAgo } from "$lib/format";
   import { can } from "$lib/session";
   import { toast } from "$lib/toast";
@@ -56,7 +56,7 @@
       filled = item!;
       const newest = Math.max(...all.targets.filter((t) => t.to).map((t) => ms(t.to!)));
       when = snapshot?.finished_at ? field(ms(snapshot.finished_at)) : Number.isFinite(newest) ? field(newest) : "";
-      [into, copy, where, refused, sending] = ["new", `${db.name}-restored`.slice(0, 40), node, "", false];
+      [into, copy, where, refused, sending] = ["new", copyName(db.name), node, "", false];
     }
   });
 
@@ -135,7 +135,7 @@
       <label class="label" for="when">Moment, in your time</label>
       <input id="when" class="input" type="datetime-local" step="1" bind:value={when} aria-invalid={!!source.why} aria-describedby="when-hint" />
       <p class="hint {source.why ? 'text-destructive' : ''}" id="when-hint">{source.why || `From the snapshots ${into === "new" && where !== node ? "in S3" : source.from?.kind === "s3" ? "in S3" : "on the node"}. What was committed after it isn't in the result.`}</p>
-      <div class="mt-4"><RestoreRange targets={all.targets} snapshots={all.snapshots} picked={Number.isNaN(at) ? undefined : at} /></div>
+      {#if all.targets.some((t) => t.from)}<div class="mt-4"><RestoreRange targets={all.targets} snapshots={all.snapshots} picked={Number.isNaN(at) ? undefined : at} /></div>{/if}
     </div>
     <Choice legend="Into" bind:value={into} options={[
       { id: "new", label: "A new database", text: `${db.name} keeps running and nothing changes for its apps. Look at the copy, or take a table from it.` },
@@ -172,11 +172,9 @@
     </div>
     {#if refused}<Alert>{refused}</Alert>{/if}
   </form>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" href={here}>Cancel</Button>
-      <Button type="submit" form="restore-form" variant={into === "place" ? "destructive" : "default"} disabled={!ready}>{sending ? "Starting…" : into === "new" ? "Restore into a new database" : `Replace the data of ${db.name}`}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" href={here}>Cancel</Button>
+    <Button type="submit" form="restore-form" variant={into === "place" ? "destructive" : "default"} disabled={!ready}>{sending ? "Starting…" : into === "new" ? "Restore into a new database" : `Replace the data of ${db.name}`}</Button>
   {/snippet}
 </Drawer>
 
@@ -195,10 +193,8 @@
     {/if}
     {#if refused}<Alert>{refused}</Alert>{/if}
   </div>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" href={here}>Cancel</Button>
-      <Button variant="destructive" disabled={sending || busy} onclick={end}>{item === "undo" ? "Go back" : back ? "Delete it" : "Delete the old data"}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" href={here}>Cancel</Button>
+    <Button variant="destructive" disabled={sending || busy} onclick={end}>{item === "undo" ? "Go back" : back ? "Delete it" : "Delete the old data"}</Button>
   {/snippet}
 </Drawer>
