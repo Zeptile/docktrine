@@ -124,7 +124,18 @@ Change one only with the reason in the notes.
 ## Using a database
 
 - [ ] **5. Names and linked apps.** The stable private name, and linking an app's environment: its own database and user, access opened in the node firewall, and the connection string set as a secret. Rotate the password, and unlink. From `docktrine.yaml`, API, CLI and MCP. Tested with an app on another node and one that must be refused. <!-- step: parallel -->
-- [ ] **6. Database screens, designed as a whole.** Prototype every screen of this milestone with made-up data, outside the product code: list, create, and a detail page with a settled place for users, settings, snapshots, restore, upgrades, replicas, promotion and monitoring, with empty, loading, failing and phone versions. Built from step 3's parts. The agreed screenshots and layout go in the design; the user reviews this pull request before step 7. <!-- step: parallel -->
+- [x] **6. Database screens, designed as a whole.** Prototype every screen of this milestone with made-up data, outside the product code: list, create, and a detail page with a settled place for users, settings, snapshots, restore, upgrades, replicas, promotion and monitoring, with empty, loading, failing and phone versions. Built from step 3's parts. The agreed screenshots and layout go in the design; the user reviews this pull request before step 7. <!-- step: parallel -->
+  - **Notes (step 6):**
+    - The design's new "Screens" section has every feature's place, the rules, the pictures and which step builds what. The prototype, `web/prototypes/databases`, runs with `npx vite --config prototypes/databases/vite.config.ts` in `web`; `#/` lists its 48 screens. **Copy markup from it** instead of starting over. It isn't in the build; step 17 or 18 removes it, and the design's pictures with it if they no longer match.
+    - Tabs: Overview, Data and users, Snapshots, Replicas, Monitoring, Settings, Logs, Console. Linked apps are on Overview; import is under Data and users; upgrade, stop and destroy under Settings; promotion under Replicas. A tab comes with the step that fills it.
+    - For step 7: `parts/` (Facts, State, Checks, Progress, Choice, TypeName) moves to `web/src/lib/components/ui` and into `docs/ui.md`. `Tabs` has to scroll the open tab into view (the effect is in the prototype's `Detail.svelte`). Add the pages to `ui.test.ts`.
+    - Search field and pager stay unshared: databases need neither (the snapshots have "Show older"). Step 17 can decide with Routes at hand.
+    - Only described, not drawn: the S3 key shown once and asked for again (step 10), how to switch an app after an import (12), new passwords shown once (8), the database on an app's own page (5/7: beside "Uses" in `EnvLinks`), and choosing `db:<name>` in Access's grant form.
+    - The API needs, for these screens: the bridge from a problem to its text and address (`problems` in `data.ts`), an operation's list of phases with the one it's at, and the ranges and gaps per target.
+    - Traps: `Button` with an `href` ignores `disabled`: leave the `href` out. A row whose name's link covers it needs `relative z-10` on its buttons. Svelte drops the space at the start of `<span> of 60</span>`: use `{" "}`.
+    - `docs/assets/designs/*/*.webp` is built into the server (1.2 MB) so the in-app guide shows the pictures; a test checks each one.
+    - `check.mjs` covers all screens at 3 widths in 2 themes and 11 uses, in about 10 seconds. `playwright-core` isn't a dependency: set `PLAYWRIGHT` to its `index.mjs`.
+    - `TestTunnelAndForwards` (`internal/wgnet/connect`) failed once in a full `go test ./...` run beside `go vet`, then passed 16 times alone. Not touched by this step.
 - [ ] **7. Databases in the UI.** As designed in step 6: the Databases page under Data in the navigation, a create form with preflight, and a detail page with status, linked apps, logs and console. Tested with Playwright.
 
 ## Settings and snapshots
