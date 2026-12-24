@@ -217,6 +217,12 @@ func (m *Manager) PlanRestore(ctx context.Context, d *database.ManagedDatabase, 
 		if err != nil {
 			return nil, &InvalidError{err}
 		}
+		// The version it gets is the first one's, if that is newer than ours
+		for i, c := range checks {
+			if v := m.version(d.Version); c.ID == "version" && v != nil {
+				checks[i].Title = strings.Replace(c.Title, v.Minor, m.driver.Minor(m.imageFor(d)), 1)
+			}
+		}
 		p.Node = p.create.Node
 		p.Checks = append(append([]deploy.Check{have}, checks...), deploy.Check{ID: "links", Status: "info", Title: "No app is linked to it",
 			Detail: "Its users and their passwords are those of that moment. " + d.Name + " and its apps don't notice."})

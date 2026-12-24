@@ -84,7 +84,7 @@ func (m *Manager) PlanPromotion(ctx context.Context, d *database.ManagedDatabase
 	var health *Health
 	err := m.answers(ctx, primary.Server)
 	if err != nil {
-		p.Force, p.Why = true, fmt.Sprintf("%s doesn't answer: %v", primary.Server, err)
+		p.Force, p.Why = true, fmt.Sprintf("%s doesn't answer: %s", primary.Server, silence(err))
 	} else if d.State != database.ManagedRunning {
 		add("running", deploy.CheckFailed, d.Name+" is stopped", "Start it first: its primary's node answers.")
 		return p, nil
@@ -103,7 +103,7 @@ func (m *Manager) PlanPromotion(ctx context.Context, d *database.ManagedDatabase
 			}
 		}
 		if err != nil {
-			p.Force, p.Why = true, fmt.Sprintf("The primary on %s doesn't answer: %v", primary.Server, err)
+			p.Force, p.Why = true, fmt.Sprintf("The primary on %s doesn't answer: %s", primary.Server, silence(err))
 		}
 	}
 

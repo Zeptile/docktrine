@@ -213,7 +213,7 @@ test("a restore reads as what it does", () => {
   assert.match(what(op({ kind: "restore", params: { restore } })), /^Restored to /);
   assert.match(what(op({ params: { restore } })), /^Restored from shop-db as of /);
   const p = progress("shop-db", running({ kind: "restore", params: { restore }, phase: "switch",
-    phases: ["image", "network", "volumes", "restore", "snapshot", "start", "users", "switch", "publish", "container", "ready", "tidy"] }));
+    phases: ["image", "network", "volumes", "restore", "snapshot", "start", "users", "switch", "publish", "container", "ready", "refuse", "tidy"] }));
   assert.deepEqual([p.phases.length, p.at], [5, 4]);
   assert.match(p.title, /^Restoring shop-db to /);
   assert.equal(progress("copy", op({ status: "undoing", params: { restore } })).title, "Cleaning up after restoring copy failed");

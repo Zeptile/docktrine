@@ -1,7 +1,8 @@
 # Milestone 5: Managed databases
 
-**Status:** designed · **Depends on:** [load balancer](load-balancer.md),
-[private services](private-network.md) · **Order of work:**
+**Status:** built · **Depends on:** [load balancer](load-balancer.md),
+[private services](private-network.md) · **Using it:**
+[managed databases](../databases.md) · **Steps:**
 [progress](managed-databases-progress.md)
 
 A managed database is to databases what an app is to containers: it runs in
@@ -523,6 +524,9 @@ paused), and PostgreSQL would use the number again and write over that log.
 - **A setting can't be lower than the primary's** (`max_connections` and four
   more), or the replica stops. A higher value goes to the replicas first; a
   lower one waits there until they have replayed the primary's change.
+- After a restore in place the gateway refuses the old server's port, as long
+  as its data is kept. The load balancer has no limit on dialing, and who
+  connected at that moment waited 2 minutes for a port where nothing listens.
 - After a restore in place the replicas have other data than the primary:
   they're stopped and copied again by themselves, one at a time.
 - Streaming is asynchronous: commits don't wait for the other node. What a

@@ -88,6 +88,7 @@ func phasesOf(op *database.ManagedOperation) []phase {
 			{"publish", (*job).publish},
 			{"container", (*job).container},
 			{"ready", (*job).ready},
+			{"refuse", (*job).open}, // The old one's port, at the gateway
 			{"tidy", (*job).tidy},
 		}
 	case database.OperationRestoreUndo:
@@ -99,6 +100,7 @@ func phasesOf(op *database.ManagedOperation) []phase {
 			{"publish", (*job).publish},
 			{"container", (*job).container},
 			{"ready", (*job).ready},
+			{"refuse", (*job).open}, // The old one's port, at the gateway
 			{"tidy", (*job).tidy},
 		}
 	case database.OperationRestoreConfirm:

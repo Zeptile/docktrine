@@ -51,6 +51,7 @@ func TestImportTrouble(t *testing.T) {
 		"<<target: pg_restore: error: could not execute query: ERROR:  duplicate key value\tDETAIL:  Key (mail)=(a@b.c) already exists.\t>>":                                                                     "putting it in: duplicate key value",
 		"<<target: pg_restore: error: COPY failed for table \"t\": ERROR:  value too long\tCONTEXT:  COPY t, line 1: \"private\"\t>>; <<source: pg_dump: error: could not write to output file: Broken pipe\t>>": "putting it in: value too long",
 		"<<source: pg_dump: error: query failed: server closed the connection unexpectedly\t>>; <<target: pg_restore: error: could not read from input file: end of file\t>>":                                    "the source: query failed: server closed the connection unexpectedly",
+		"<<target: pg_restore: error: could not execute query: ERROR:  unrecognized parameter \"pg_attver\"\t>>":                                                                                                 "putting it in: unrecognized parameter \"pg_attver\", which a newer minor version made: upgrade this database to its newest one, then import again",
 		"<<target: \t>>; docktrine: the disk is nearly full": managed.ErrDiskFull.Error(),
 		"<<source: >>":                   "the copy was cut short",
 		"exited with 137: it was killed": "exited with 137: it was killed",

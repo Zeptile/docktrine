@@ -77,7 +77,8 @@ func (db *DB) SwitchManagedPrimary(databaseID int64, number int, at time.Time) e
 	if role == RolePrimary {
 		return nil
 	}
-	if _, err := tx.Exec(`UPDATE managed_database_instances SET role = ?, retired_at = ?, node_port = 0 WHERE database_id = ? AND role = ?`,
+	// It keeps its port, for the gateway to refuse (ManagedFencedPorts)
+	if _, err := tx.Exec(`UPDATE managed_database_instances SET role = ?, retired_at = ? WHERE database_id = ? AND role = ?`,
 		RoleRetired, at.UTC(), databaseID, RolePrimary); err != nil {
 		return err
 	}

@@ -19,6 +19,7 @@ const DOCS = [
   { group: "Running apps", items: [
     { slug: "launching", path: "docs/launching.md", title: "Launching apps", blurb: "Known apps, Git stacks, preflight, updates" },
     { slug: "operations", path: "docs/operations.md", title: "Deploys, backups & shells", blurb: "How deploys work, backups and restores" },
+    { slug: "databases", path: "docs/databases.md", title: "Managed databases", blurb: "PostgreSQL for your apps: links, snapshots, restore, replicas, a lost node" },
     { slug: "dashboard", path: "docs/dashboard.md", title: "Dashboard", blurb: "What needs attention, usage and disk projections" },
     { slug: "import-portainer", path: "docs/import-portainer.md", title: "Moving from Portainer", blurb: "Take over stacks and containers, data included" },
   ]},
@@ -38,7 +39,7 @@ const DOCS = [
     { slug: "load-balancer", path: "docs/roadmap/load-balancer.md", title: "Load balancer (shipped)", blurb: "Why it exists and the decisions behind it" },
     { slug: "waf", path: "docs/roadmap/waf.md", title: "Web application firewall", blurb: "Blocked attacks, CVE patches and an event log" },
     { slug: "security", path: "docs/roadmap/security.md", title: "Security", blurb: "Alerts, second factor, approvals, limits and bans: why, and the decisions" },
-    { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases", blurb: "Replicas, snapshots and hostnames, like RDS" },
+    { slug: "managed-databases", path: "docs/roadmap/managed-databases.md", title: "Managed databases (built)", blurb: "Why it exists and the decisions behind it" },
     { slug: "blob-storage", path: "docs/roadmap/blob-storage.md", title: "Blob storage", blurb: "Object storage spread across your nodes" },
     { slug: "static-hosting", path: "docs/roadmap/static-hosting.md", title: "Static hosting and CDN", blurb: "Sites served from blob storage, like CloudFront" },
     { slug: "compute-queue", path: "docs/roadmap/compute-queue.md", title: "Compute queue", blurb: "Jobs on any node with room, spare machines included" },
@@ -374,10 +375,10 @@ function renderHome() {
     <div class="section-head">
       <span class="eyebrow">What's next</span>
       <h2>From deploys to a small platform.</h2>
-      <p>Traffic, data, files, sites and background work, each managed the way apps already are, from the UI, the CLI and the API. The <a href="#/docs/load-balancer">load balancer</a> is built. Next up: <a href="#/docs/managed-databases">managed databases</a>, <a href="#/docs/blob-storage">blob storage</a>, <a href="#/docs/static-hosting">static hosting</a> and a <a href="#/docs/compute-queue">compute queue</a>, each leaning on the ones before it.</p>
+      <p>Traffic, data, files, sites and background work, each managed the way apps already are, from the UI, the CLI and the API. The <a href="#/docs/load-balancer">load balancer</a>, the <a href="#/docs/waf">firewall</a>, the <a href="#/docs/network">private network</a>, <a href="#/docs/security">security</a> and <a href="#/docs/databases">managed databases</a> are built. Next up: <a href="#/docs/blob-storage">blob storage</a>, <a href="#/docs/static-hosting">static hosting</a> and a <a href="#/docs/compute-queue">compute queue</a>, each leaning on the ones before it.</p>
     </div>
     <div class="arch">
-      <img class="theme-img-light" src="docs/assets/roadmap.svg" alt="Roadmap: shipped today and the load balancer, then a web application firewall (next), managed databases, blob storage, static hosting and a compute queue" loading="lazy">
+      <img class="theme-img-light" src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, the load balancer, a web application firewall, private services, security and managed databases, then blob storage (next), static hosting and a compute queue" loading="lazy">
       <img class="theme-img-dark" src="docs/assets/roadmap-dark.svg" alt="" loading="lazy">
     </div>
   </section>

@@ -349,8 +349,8 @@ func (m *Manager) pushNode(ctx context.Context, s *database.Server, member *wgne
 	return m.applyNode(ctx, agent, member, config)
 }
 
-// fencedPorts are where the old primaries of databases are published that
-// haven't been seen stopped yet.
+// fencedPorts are where the old primaries of databases were published that
+// nobody may be led to any more.
 func (m *Manager) fencedPorts(members []wgnet.Member) ([]wgnet.NodePort, error) {
 	fenced, err := m.db.ManagedFencedPorts()
 	if err != nil || len(fenced) == 0 {

@@ -130,7 +130,7 @@ func (m *Manager) fenceOne(ctx context.Context, d *database.ManagedDatabase, in 
 	case database.FencePending:
 		if err := m.stopFenced(ctx, d, in); err != nil {
 			return m.db.OpenAlert(database.AlertDatabaseFence, d.Name, database.AlertCritical,
-				fmt.Sprintf("The old primary of the database %s on %s isn't known to be stopped: %v. Nothing leads to it any more but apps on that node, whose changes there are lost. It's stopped once the node answers", d.Name, in.Server, err))
+				fmt.Sprintf("The old primary of the database %s on %s isn't known to be stopped: %s. Nothing leads to it any more but apps on that node, whose changes there are lost. It's stopped once the node answers", d.Name, in.Server, silence(err)))
 		}
 		m.fences.look()
 		return nil

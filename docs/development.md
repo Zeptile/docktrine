@@ -74,7 +74,10 @@ off, killed and rebooted while an app writes. With `DOCKTRINE_TEST_LAB=11`
 they stay for the next run (remove `docktrine-test-promotion-1-*` yourself);
 numbers with the same tens share nodes, others can run at the same time. For the
 real private network, `lb/bench/failover.sh up` has a gateway and three
-nodes. The names are fixed, so don't run
+nodes. They use this machine's own Docker, whatever `DOCKER_HOST` says. When its
+disk is slow or nearly full, build them with `go test -c` (static) and run them
+inside a `docker:dind` container, with its `/var/lib/docker` in memory: that made
+the restores five times as fast. The names are fixed, so don't run
 it twice at once, unless each run has other tests (`-run
 'TestDocker/^create_killed'`), which is also how to make it faster.
 

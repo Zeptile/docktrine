@@ -89,6 +89,9 @@ docktrine rollback prod
   `docktrine.yaml` what they offer (`private:`) and what they use (`uses:`),
   reach each other by name (`prod.shop-db.internal:5432`), and everything
   else is refused in each node's firewall.
+- **[Managed databases](docs/databases.md)**: PostgreSQL in one step, linked to
+  an app with its own user, with snapshots on the node and in S3, restore to any
+  second, replicas on other nodes, and promotion when a node is lost.
 - **Dial in** from your laptop or phone with the WireGuard app, or with
   `docktrine connect`, and reach the private services and hostnames your
   access allows.
@@ -206,16 +209,16 @@ reload, see [Development](docs/development.md).
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg">
-    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a built-in load balancer, a web application firewall with an event log, private services with dial-in from your devices, and security with passkeys, alerts, rate limits and bans, then managed databases with replicas and snapshots (next), blob storage spread across nodes, static hosting with a CDN, and a compute queue" width="100%">
+    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a built-in load balancer, a web application firewall with an event log, private services with dial-in from your devices, security with passkeys, alerts, rate limits and bans, and managed databases with snapshots, restores and replicas, then blob storage spread across nodes (next), static hosting with a CDN, and a compute queue" width="100%">
   </picture>
 </p>
 
 The [load balancer](docs/roadmap/load-balancer.md), the
 [web application firewall](docs/roadmap/waf.md),
-[private services with dial-in](docs/roadmap/private-network.md) and
-[security](docs/roadmap/security.md) have shipped. Next:
-[managed databases](docs/roadmap/managed-databases.md), then
-[blob storage](docs/roadmap/blob-storage.md),
+[private services with dial-in](docs/roadmap/private-network.md),
+[security](docs/roadmap/security.md) and
+[managed databases](docs/roadmap/managed-databases.md) have shipped. Next:
+[blob storage](docs/roadmap/blob-storage.md), then
 [static hosting](docs/roadmap/static-hosting.md) and a
 [compute queue](docs/roadmap/compute-queue.md), each building on the ones
 before it. The [roadmap](docs/roadmap.md) says why in that order.
@@ -235,6 +238,7 @@ and under **Docs** in the web UI.
 | Running it | |
 | --- | --- |
 | [Deploys, backups and shells](docs/operations.md) | How deploys work, backups and restores |
+| [Managed databases](docs/databases.md) | PostgreSQL: links, users, import, snapshots, restore, replicas, a lost node |
 | [Routes and the load balancer](docs/routes.md) | Custom routes, TCP and UDP, certificates, troubleshooting |
 | [The firewall](docs/firewall.md) | Detect and block, exclusions, virtual patches, rate limits, bans, image scanning |
 | [Private network](docs/network.md) | WireGuard, private services, isolation, your devices, `docktrine connect` |

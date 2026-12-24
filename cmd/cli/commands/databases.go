@@ -542,7 +542,7 @@ func printDatabase(w io.Writer, d *databaseDetails) error {
 	t := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	fmt.Fprintln(t, "OPERATION\tSTATUS\tBY\tWHEN\tMESSAGE")
 	for _, op := range d.Operations {
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\n", op.Kind, op.Status, op.CreatedBy, ago(op.CreatedAt), op.Message)
+		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\n", op.Kind, op.Status, op.CreatedBy, ago(op.CreatedAt), inCell(op.Message))
 	}
 	if err := t.Flush(); err != nil {
 		return err
@@ -553,3 +553,6 @@ func printDatabase(w io.Writer, d *databaseDetails) error {
 	}
 	return nil
 }
+
+// inCell keeps a message on its table's line: Docker's errors can have more.
+func inCell(message string) string { return strings.Join(strings.Fields(message), " ") }

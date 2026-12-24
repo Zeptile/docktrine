@@ -177,7 +177,7 @@ func printReplicas(w io.Writer, d *databaseDetails) error {
 		if r.Reads {
 			reads = "yes"
 		}
-		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\n", r.Server, strings.ReplaceAll(r.State, "-", " "), replicaLag(r), reads, r.Message)
+		fmt.Fprintf(t, "%s\t%s\t%s\t%s\t%s\n", r.Server, strings.ReplaceAll(r.State, "-", " "), replicaLag(r), reads, inCell(r.Message))
 	}
 	return t.Flush()
 }

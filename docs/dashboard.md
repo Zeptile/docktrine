@@ -33,7 +33,7 @@ Below that it shows:
 | --- | --- |
 | Traffic | HTTP requests over the last 24 hours, hour by hour with 5xx answers marked, the error rate, p95 and p50 to the first byte, and the five busiest routes. A dashed hour wasn't measured. TCP and UDP routes have no requests, so they aren't in it |
 | Load balancer | Whether it's live, paused, reverted or in safe mode, whether it runs what the routes say, healthy backends out of those something checks, replicated routes short of replicas, and the next certificate to expire. Each line opens its place on the Routes page |
-| Databases | A line for each [managed database](manifest.md#managed-databases) that needs a look, up to four, with what's wrong, and one for the rest. Hidden while there is none you can see |
+| Databases | A line for each [managed database](databases.md) that needs a look, up to four, with what's wrong, and one for the rest. Hidden while there is none you can see |
 | Nodes | Each node's CPU, memory and disk now and over the last 24 hours, and how many containers run |
 | Disk, last 30 days | Every node's disk use, and a dashed line to the day a filling disk runs out |
 | Deploys | Deploys per day for two weeks, failures marked, and the latest six |
