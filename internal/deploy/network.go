@@ -145,7 +145,8 @@ func (d *Deployer) GetIngressBinding(ctx context.Context, s *database.Server) (*
 // StartIngress starts the node's ingress when it's there but failed to start: one
 // bound to the node's private address fails to start at boot when Docker
 // starts it before wg0 is up, and Docker doesn't try again. The same goes
-// for apps with tcp and udp routes, whose node ports are on that address.
+// for apps with tcp and udp routes and for managed databases, whose node
+// ports are on that address.
 // It returns the names of what it started.
 func (d *Deployer) StartIngress(ctx context.Context, s *database.Server) ([]string, error) {
 	cli, err := connect(s)
@@ -176,13 +177,17 @@ func (d *Deployer) StartIngress(ctx context.Context, s *database.Server) ([]stri
 	if err := start(IngressContainer, func(e string) bool { return e != "" }); err != nil {
 		return started, err
 	}
-	apps, err := cli.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(
-		filters.Arg("label", LabelApp), filters.Arg("status", "exited"), filters.Arg("status", "created"))})
-	if err != nil {
-		return started, err
+	stopped := []container.Summary{}
+	for _, label := range []string{LabelApp, "docktrine.role=database"} {
+		list, err := cli.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(
+			filters.Arg("label", label), filters.Arg("status", "exited"), filters.Arg("status", "created"))})
+		if err != nil {
+			return started, err
+		}
+		stopped = append(stopped, list...)
 	}
 	var failed []error
-	for _, c := range apps {
+	for _, c := range stopped {
 		if err := start(c.ID, unbound); err != nil {
 			failed = append(failed, err)
 		}

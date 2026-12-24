@@ -2597,6 +2597,201 @@ const docTemplate = `{
                 }
             }
         },
+        "/databases/{name}/links": {
+            "get": {
+                "description": "By state: pending (a deploy asked for it, and someone who may manage the database has to approve it), approved (an app's previews, each linked as it's deployed), linking, linked, unlinking, or unlinked with the data still there. No passwords.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "List the apps linked to a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/database.ManagedLink"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Makes a database and user of its own in it, opens the private network to it and sets the connection string as a secret, for the environment's next deploy. In the background; without an operation in the answer it's done. Also approves a link that a deploy asked for, and changes the name of a link's secret. The environment preview approves every preview of the app: each gets a database when it's deployed, deleted with it. Also needs apps.deploy and secrets.write on the environment, unless it asked. The first link makes the database's container again when it was created before the private network was on.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Link an environment to a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to link",
+                        "name": "link",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.LinkRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/links/{app}/{env}": {
+            "delete": {
+                "description": "Closes the network to it, cuts its connections, takes its user's password and removes the secret. Deploys don't link it again until someone does. Its data stays, unless delete_data=true, which also works on one unlinked before and needs databases.destroy; in a browser session that asks to confirm first (/me/confirm), and an API key's owner approves it. The environment preview is every preview's. dry_run=true only says what would go and stay. Refuses a link that waits for approval.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Unlink an environment from a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also delete its data, for good",
+                        "name": "delete_data",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what it would do",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.UnlinkPlan"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/links/{app}/{env}/rotate": {
+            "post": {
+                "description": "In the background: sets it in the secret, deploys the environment again as it is, and ends the old password once nothing uses it. Both work meanwhile. When the deploy fails the old one keeps working, and rotating again finishes it. Also needs apps.deploy and secrets.write on the environment.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Give a linked environment a new password",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/databases/{name}/logs": {
             "get": {
                 "description": "Plain-text logs of its primary. PostgreSQL writes the statements that failed, whole, in them. Following ends after 12 hours.",
@@ -8006,6 +8201,48 @@ const docTemplate = `{
                 }
             }
         },
+        "database.ManagedLink": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "database": {
+                    "type": "string"
+                },
+                "dbname": {
+                    "description": "The database in the server, and the role that owns it",
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "old_password_works": {
+                    "description": "The password before the last rotation still works",
+                    "type": "boolean"
+                },
+                "preview": {
+                    "type": "boolean"
+                },
+                "revoked": {
+                    "description": "Unlinked by someone: a deploy doesn't link it again",
+                    "type": "boolean"
+                },
+                "secret": {
+                    "description": "The secret with the connection string",
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                }
+            }
+        },
         "database.ManagedOperation": {
             "type": "object",
             "properties": {
@@ -8147,13 +8384,20 @@ const docTemplate = `{
         "database.OperationParams": {
             "type": "object",
             "properties": {
+                "app": {
+                    "description": "Whose link it is about",
+                    "type": "string"
+                },
                 "before": {
                     "description": "The state before it, for when it fails and the node can't be asked",
                     "type": "string"
                 },
                 "delete_data": {
-                    "description": "Destroying deletes the data too",
+                    "description": "Destroying or unlinking deletes the data too",
                     "type": "boolean"
+                },
+                "environment": {
+                    "type": "string"
                 }
             }
         },
@@ -8367,6 +8611,10 @@ const docTemplate = `{
         "database.SecretInfo": {
             "type": "object",
             "properties": {
+                "database": {
+                    "description": "The managed database whose connection string it is: it can't be\nchanged or deleted by hand",
+                    "type": "string"
+                },
                 "key": {
                     "type": "string"
                 },
@@ -10626,6 +10874,9 @@ const docTemplate = `{
         "handlers.DatabaseDetails": {
             "type": "object",
             "properties": {
+                "address": {
+                    "type": "string"
+                },
                 "cpus": {
                     "description": "0 for no limit",
                     "type": "number"
@@ -10639,6 +10890,10 @@ const docTemplate = `{
                 "engine": {
                     "type": "string"
                 },
+                "hostname": {
+                    "description": "Its name on the private network; empty until apps can be linked",
+                    "type": "string"
+                },
                 "id": {
                     "type": "integer"
                 },
@@ -10649,6 +10904,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/database.ManagedInstance"
+                    }
+                },
+                "links": {
+                    "description": "The apps linked to it, those that wait for approval, and those whose\ndata is still there",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedLink"
                     }
                 },
                 "memory_mb": {
@@ -11426,6 +11688,10 @@ const docTemplate = `{
                 },
                 "listen_port": {
                     "description": "tcp and udp only: the gateway port they take, 1-65535",
+                    "type": "integer"
+                },
+                "managed_database_id": {
+                    "description": "The managed database a route of source database leads to",
                     "type": "integer"
                 },
                 "match": {
@@ -13690,6 +13956,10 @@ const docTemplate = `{
                     "description": "tcp and udp only: the gateway port they take, 1-65535",
                     "type": "integer"
                 },
+                "managed_database_id": {
+                    "description": "The managed database a route of source database leads to",
+                    "type": "integer"
+                },
                 "match": {
                     "$ref": "#/definitions/lb.Match"
                 },
@@ -14062,6 +14332,13 @@ const docTemplate = `{
         "managed.DestroyPlan": {
             "type": "object",
             "properties": {
+                "apps": {
+                    "description": "Linked environments, which lose it",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "keeps": {
                     "type": "array",
                     "items": {
@@ -14102,6 +14379,25 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.LinkRequest": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "dbname": {
+                    "description": "The app's database in the server; the app's name when empty, or the\none it had",
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "secret": {
+                    "description": "The secret for the connection string; DATABASE_URL when empty",
+                    "type": "string"
+                }
+            }
+        },
         "managed.Status": {
             "type": "object",
             "properties": {
@@ -14124,6 +14420,30 @@ const docTemplate = `{
                 },
                 "number": {
                     "type": "integer"
+                }
+            }
+        },
+        "managed.UnlinkPlan": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "description": "Environments that lose the database",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "deletes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "keeps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -14189,6 +14509,23 @@ const docTemplate = `{
                 },
                 "sticky": {
                     "description": "off, cookie or client_ip",
+                    "type": "string"
+                }
+            }
+        },
+        "manifest.DatabaseLink": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "description": "The database in the server; the app's name when empty",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "The managed database",
+                    "type": "string"
+                },
+                "secret": {
+                    "description": "The secret its connection string goes in; DATABASE_URL when empty",
                     "type": "string"
                 }
             }
@@ -14576,6 +14913,13 @@ const docTemplate = `{
                 },
                 "compose": {
                     "type": "string"
+                },
+                "databases": {
+                    "description": "The managed databases it's linked to",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/manifest.DatabaseLink"
+                    }
                 },
                 "drain": {
                     "description": "How long a replica drains before it stops, e.g. 10s",

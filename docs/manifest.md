@@ -53,6 +53,7 @@ environments:
 | `routes` | TCP and UDP ports on the gateway that reach the app through the load balancer. See [TCP and UDP routes](#tcp-and-udp-routes). Not available for previews. |
 | `private` | Ports other apps reach on the WireGuard network, at `<environment>.<app>.internal`, and who may: `allow`. See [Private services](#private-services). Not available for previews. |
 | `uses` | The private services the app connects to, as `app/environment`. See [Private services](#private-services). Previews inherit it. |
+| `databases` | The [managed databases](#managed-databases) the environment has a database in: `name`, and optionally `secret` and `database`. Previews inherit it. |
 | `env` | Plain environment variables, committed with the repository. |
 | `secrets` | Names of secrets to inject as environment variables. Values live in Docktrine, never in the repository. |
 | `volumes` | `name:/path` is a volume of the environment's own (`invoicer-prod-data`), kept across deploys. `/host/path:/path` mounts a node directory. |
@@ -371,6 +372,47 @@ environments:
   Connect permission on its environment: through a [device](network.md#your-devices)
   on the network, by name, or with `docktrine connect shop-db/prod`, on
   `127.0.0.1:5432`.
+
+## Managed databases
+
+An environment gets a database and a user of its own in a PostgreSQL server
+that Docktrine runs (`docktrine db create shop-db`):
+
+```yaml
+app: shop
+environments:
+  prod:
+    databases:
+      - name: shop-db
+        secret: DATABASE_URL     # the default
+        database: shop           # the default: the app's name
+```
+
+- **The deploy links it:** it makes the database and its user, opens the
+  private network to this environment only, and gives the container
+  `DATABASE_URL=postgresql://…@shop-db.internal:5432/shop?sslmode=disable`.
+  The name stays the same wherever the database runs, and connections are
+  encrypted between nodes by WireGuard. Other apps are refused.
+- **The secret is Docktrine's to keep.** It doesn't need to be under
+  `secrets:`, and can't be set or deleted by hand. In a compose app, pass it
+  on as `${DATABASE_URL}`.
+- **Whoever deploys needs `databases.manage`** on the database the first
+  time. Otherwise the link is *pending*: the deploy goes on with a warning
+  and without the secret, until someone approves it with `docktrine db link
+  shop-db shop/prod`. List the secret under `secrets:` too and the deploy
+  fails instead.
+- **Each preview has its own database**, empty at first and deleted with the
+  preview. `database` can't be set for them. Approve `shop/preview` once for
+  all previews.
+- **Removing the lines doesn't unlink**, and a destroyed environment leaves
+  its data. `docktrine db unlink` closes it and `--delete-data` deletes the
+  data. After an unlink, deploys don't link again: `docktrine db link` does.
+- Both nodes must be on the [WireGuard network](network.md), and the gateway
+  must run Docktrine's load balancer.
+
+Change the password with `docktrine db rotate shop-db shop/prod`: it deploys
+the app again, and both passwords work until that is done. Connections still
+open with the old one are cut 2 minutes after the deploy.
 
 ## Images and tags
 

@@ -61,6 +61,7 @@ type Environment struct {
 	// The environments whose private services this one connects to, as
 	// app/environment
 	Uses        []string          `yaml:"uses,omitempty"`
+	Databases   []DatabaseLink    `yaml:"databases,omitempty"`
 	Env         map[string]string `yaml:"env,omitempty"`
 	Secrets     []string          `yaml:"secrets,omitempty"`
 	Volumes     []string          `yaml:"volumes,omitempty"`
@@ -208,7 +209,9 @@ type Spec struct {
 	Private []PrivateService `json:"private,omitempty"`
 	// The environments whose private services this one connects to, as
 	// app/environment
-	Uses        []string          `json:"uses,omitempty"`
+	Uses []string `json:"uses,omitempty"`
+	// The managed databases it's linked to
+	Databases   []DatabaseLink    `json:"databases,omitempty"`
 	Env         map[string]string `json:"env,omitempty"`
 	Secrets     []string          `json:"secrets,omitempty"`
 	Volumes     []string          `json:"volumes,omitempty"`
@@ -344,6 +347,9 @@ func (m *Manifest) Validate() error {
 		if err := validateUses(m.App, name, env.Uses); err != nil {
 			return fmt.Errorf("environments.%s.%w", name, err)
 		}
+		if err := validateDatabases(env.Databases, env.Env, name == PreviewEnvironment); err != nil {
+			return fmt.Errorf("environments.%s.%w", name, err)
+		}
 		if env.Backup != nil {
 			if err := env.Backup.Validate(); err != nil {
 				return fmt.Errorf("environments.%s.%w", name, err)
@@ -415,6 +421,7 @@ func (m *Manifest) Resolve(envName, branch, image string) (*Spec, error) {
 		Routes:      env.Routes,
 		Private:     env.Private,
 		Uses:        env.Uses,
+		Databases:   env.Databases,
 		Env:         env.Env,
 		Secrets:     env.Secrets,
 		Volumes:     env.Volumes,
@@ -583,6 +590,9 @@ func (s *Spec) Validate() error {
 		}
 	}
 	if err := validateUses(s.App, s.Environment, s.Uses); err != nil {
+		return err
+	}
+	if err := validateDatabases(s.Databases, s.Env, s.Preview); err != nil {
 		return err
 	}
 	if s.TTL != "" {

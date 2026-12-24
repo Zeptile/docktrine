@@ -257,6 +257,10 @@ func (a *args) env() string {
 
 func (a *args) database() string { return "/api/databases/" + a.segment("name", true) }
 
+func (a *args) databaseLink() string {
+	return a.database() + "/links/" + a.segment("app", true) + "/" + a.segment("env", true)
+}
+
 // confirm makes destructive tools name what they act on, so a call made
 // with the wrong target or by mistake fails instead.
 func (a *args) confirm(want string) {
@@ -497,7 +501,7 @@ var tools = []tool{
 	},
 	{
 		Name: "deploy", Title: "Deploy",
-		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny, firewall: {mode: off|detect|block, paranoia: 1-4, body_limit: \"256KB\", over_limit: {uploads, others: pass|refuse}, exclusions: [{rule, path}]}, rate_limits: [{preset: sign-in, path, methods, requests, per: \"1m\", mode: off|detect|block}]} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
+		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny, firewall: {mode: off|detect|block, paranoia: 1-4, body_limit: \"256KB\", over_limit: {uploads, others: pass|refuse}, exclusions: [{rule, path}]}, rate_limits: [{preset: sign-in, path, methods, requests, per: \"1m\", mode: off|detect|block}]} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), databases ([{name, secret, database}]: managed databases to link it to), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
 		Permission:  access.AppsDeploy, OpenWorld: true,
 		Properties: map[string]any{"spec": obj("The environment spec")}, Required: []string{"spec"},
 		Build: func(a *args) request {
@@ -683,7 +687,7 @@ var tools = []tool{
 	},
 	{
 		Name: "get_database", Title: "Get a database",
-		Description: "How a managed database is right now (does it answer, connections, size on disk) and its last operations with their logs. Poll this after create, start, stop or destroy until the newest operation is succeeded or failed; not found after destroying with delete_data means it's gone.",
+		Description: "How a managed database is right now (does it answer, connections, size on disk) and its name on the private network, the apps linked to it (pending ones wait for approval with link_database), and its last operations with their logs. Poll this after create, start, stop, destroy, link, unlink or rotate until the newest operation is succeeded or failed; not found after destroying with delete_data means it's gone.",
 		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
 		Properties: databaseProps(nil), Required: []string{"name"},
 		Build: func(a *args) request { return request{method: "GET", path: a.database()} },
@@ -735,6 +739,48 @@ var tools = []tool{
 		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
 		Properties: databaseProps(nil), Required: []string{"name"},
 		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/stop"} },
+	},
+	{
+		Name: "link_database", Title: "Link an app to a database",
+		Description: "Give an app's environment a database and user of its own in a managed database, in the background: opens the private network to it and sets the connection string as a secret, which applies on the environment's next deploy. The value is never shown. Also approves a link that a deploy asked for (pending in get_database), and renames a link's secret. Environment preview approves every preview of the app: each gets its own when it's deployed. The first link may restart the database, for a few seconds. In docktrine.yaml the same is databases: [{name: shop-db}].",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(map[string]any{"app": str("App name"), "env": str("Environment, or preview for all previews"),
+			"secret": str("The secret for the connection string (default DATABASE_URL)"),
+			"dbname": str("The app's database in the server (default: the app's name)")}),
+		Required: []string{"name", "app", "env"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.database() + "/links", body: map[string]any{"app": a.segment("app", true),
+				"environment": a.segment("env", true), "secret": a.str("secret"), "dbname": a.str("dbname")}}
+		},
+	},
+	{
+		Name: "rotate_database_password", Title: "Rotate a linked app's database password",
+		Description: "Give a linked environment a new database password, in the background: changes its secret, deploys it again as it is, and then ends the old password. Both work meanwhile. If the deploy fails the old one keeps working; call it again to finish.",
+		Permission:  access.DatabasesManage,
+		Properties:  databaseProps(map[string]any{"app": str("App name"), "env": str("Environment")}), Required: []string{"name", "app", "env"},
+		Build: func(a *args) request { return request{method: "POST", path: a.databaseLink() + "/rotate"} },
+	},
+	{
+		Name: "unlink_database", Title: "Unlink an app from a database",
+		Description: "Take a managed database away from an app's environment, in the background: closes the network, cuts its connections, disables its user and removes the secret. Its data is kept, unless delete_data, which deletes it for good and also works on one unlinked before. Also refuses a pending link. Deploys don't link it again; link_database does. Call it with dry_run first and show the user what goes and what stays.",
+		Permission:  access.DatabasesManage, Destructive: true,
+		Properties: databaseProps(map[string]any{"app": str("App name"), "env": str("Environment, or preview for all previews"),
+			"delete_data": flag("Also delete its data, for good"),
+			"dry_run":     flag("Only say what it would do"),
+			"confirm":     str("Must repeat app/env, to confirm; not needed with dry_run")}),
+		Required: []string{"name", "app", "env"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("delete_data") {
+				q.Set("delete_data", "true")
+			}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			} else {
+				a.confirm(a.str("app") + "/" + a.str("env"))
+			}
+			return request{method: "DELETE", path: a.databaseLink(), query: q}
+		},
 	},
 	{
 		Name: "destroy_database", Title: "Destroy a database",

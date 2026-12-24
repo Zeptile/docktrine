@@ -42,6 +42,14 @@ func (d *Deployer) usesHosts(spec *manifest.Spec) ([]string, error) {
 			hosts = append(hosts, links.Name(links.Ref{App: app, Environment: env})+":"+s.Address)
 		}
 	}
+	// And of the databases it's linked to
+	databases, err := d.db.EnvironmentManagedAccess(spec.App, spec.Environment)
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range databases {
+		hosts = append(hosts, a.Database+".internal:"+a.Address)
+	}
 	return hosts, nil
 }
 
@@ -136,7 +144,19 @@ func (d *Deployer) recordBridge(t target, bridge string) error {
 	if err != nil || e == nil {
 		return err
 	}
-	return d.db.SetEnvironmentBridge(e.ID, t.server.Name, bridge)
+	if err := d.db.SetEnvironmentBridge(e.ID, t.server.Name, bridge); err != nil {
+		return err
+	}
+	// On a node it's new to, its databases open only now that the bridge is
+	// known, and it may need them to start
+	databases, err := d.db.EnvironmentManagedAccess(e.App, e.Name)
+	if err != nil || len(databases) == 0 {
+		return err
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	d.syncServices(ctx, nil)
+	return nil
 }
 
 // ServiceFirewall pushes who may open private services

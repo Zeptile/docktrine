@@ -85,6 +85,8 @@ type Deployer struct {
 	lb LoadBalancer
 	// Opens routes' node ports on nodes; nil without the WireGuard hub
 	nodeFirewall NodeFirewall
+	// Links the managed databases a deploy declares; nil without them
+	databases Databases
 
 	updates *updateState
 	// Dynamic routes' backends that drain, from the replica rows
@@ -165,6 +167,9 @@ type Access struct {
 	Unconfirmed bool
 	// Pull a repository of the built-in registry (registry.pull), on any node
 	Pull func(repo string) bool
+	// Link the environment to a managed database without anyone else's
+	// approval. A nil func allows none
+	Database func(*database.ManagedDatabase) bool
 }
 
 // environmentReplicas are an existing environment's replicas; none for a
@@ -354,6 +359,11 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 
 	if err := d.db.SetDeploymentStatus(dep.ID, database.DeploymentRunning, ""); err != nil {
 		logger.Error(err, "Failed to update deployment status")
+	}
+	// Its databases are there, and their secrets set
+	if err := d.linkDatabases(spec, dep.CreatedBy, opts, log); err != nil {
+		fail(err)
+		return
 	}
 	// What it's coming to use is open before its containers start
 	defer d.deployingUses(spec, log)()
@@ -557,6 +567,17 @@ func (d *Deployer) environmentVariables(spec *manifest.Spec) (map[string]string,
 	for k, v := range spec.Env {
 		values[k] = v
 	}
+	// Linked databases' connection strings, listed or not. A preview has
+	// its own, not the ones previews share
+	linked, err := d.db.ManagedLinkSecrets(spec.App, spec.Environment)
+	if err != nil {
+		return nil, err
+	}
+	for key, encrypted := range linked {
+		if values[key], err = d.box.Decrypt(encrypted); err != nil {
+			return nil, err
+		}
+	}
 	if len(spec.Secrets) == 0 {
 		return values, nil
 	}
@@ -568,8 +589,14 @@ func (d *Deployer) environmentVariables(spec *manifest.Spec) (map[string]string,
 
 	missing := []string{}
 	for _, key := range spec.Secrets {
+		if _, ok := linked[key]; ok {
+			continue
+		}
 		encrypted, ok := stored[key]
 		if !ok {
+			if name := databaseOf(spec, key); name != "" {
+				return nil, fmt.Errorf("%s is the connection string of the database %s, which %s/%s isn't linked to yet", key, name, spec.App, spec.Environment)
+			}
 			missing = append(missing, key)
 			continue
 		}
@@ -733,6 +760,9 @@ func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool)
 	}
 	// Its links go with it, as consumer and as provider
 	d.syncServices(ctx, nil)
+	if d.databases != nil {
+		d.databases.EnvironmentGone()
+	}
 	return purged, nil
 }
 

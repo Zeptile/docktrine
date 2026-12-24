@@ -99,12 +99,17 @@ type access struct {
 }
 
 // serviceAccess works out who may open which service: each allowed port
-// of an allowed link, from each node a replica of the consumer is on, by
+// of an allowed link, and each managed database's port for the apps linked
+// to it, from each node a replica of the consumer is on, by
 // its environment's bridge there. A node off the network has no way in.
 func (m *Manager) serviceAccess() (*access, error) {
 	a := &access{members: map[serviceKey][]string{}, bridges: map[serviceKey][]string{}, nodes: map[string][]wgnet.ServiceLink{}}
 	all, err := m.links()
-	if err != nil || len(all) == 0 {
+	if err != nil {
+		return a, err
+	}
+	databases, err := m.db.ListManagedAccess()
+	if err != nil || len(all)+len(databases) == 0 {
 		return a, err
 	}
 	services, err := m.db.ListPrivateServices()
@@ -147,6 +152,19 @@ func (m *Manager) serviceAccess() (*access, error) {
 		}
 	}
 
+	open := func(consumer links.Ref, key serviceKey) {
+		for _, b := range placed[consumer] {
+			node := where[b.Server]
+			switch {
+			case node == nil:
+			case *node == "":
+				a.bridges[key] = append(a.bridges[key], b.Bridge)
+			default:
+				a.members[key] = append(a.members[key], *node)
+				a.nodes[*node] = append(a.nodes[*node], wgnet.ServiceLink{Bridge: b.Bridge, Address: key.address, Protocol: key.protocol, Port: key.port})
+			}
+		}
+	}
 	for _, l := range all {
 		address := addresses[l.Provider]
 		if l.State != links.StateAllowed || address == "" {
@@ -156,19 +174,11 @@ func (m *Manager) serviceAccess() (*access, error) {
 			if !p.Allowed {
 				continue
 			}
-			key := serviceKey{address, p.Protocol, p.Port}
-			for _, b := range placed[l.Consumer] {
-				node := where[b.Server]
-				switch {
-				case node == nil:
-				case *node == "":
-					a.bridges[key] = append(a.bridges[key], b.Bridge)
-				default:
-					a.members[key] = append(a.members[key], *node)
-					a.nodes[*node] = append(a.nodes[*node], wgnet.ServiceLink{Bridge: b.Bridge, Address: address, Protocol: p.Protocol, Port: p.Port})
-				}
-			}
+			open(l.Consumer, serviceKey{address, p.Protocol, p.Port})
 		}
+	}
+	for _, l := range databases {
+		open(links.Ref{App: l.App, Environment: l.Environment}, serviceKey{l.Address, "tcp", l.Port})
 	}
 	return a, nil
 }

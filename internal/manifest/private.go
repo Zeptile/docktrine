@@ -2,6 +2,7 @@ package manifest
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
@@ -137,6 +138,60 @@ func validateUses(app, env string, uses []string) error {
 			return fmt.Errorf("uses: %s is listed twice", u)
 		}
 		seen[u] = true
+	}
+	return nil
+}
+
+// DefaultDatabaseSecret is the secret a linked database's connection string
+// goes in when docktrine.yaml names none.
+const DefaultDatabaseSecret = "DATABASE_URL"
+
+// DatabaseLink is a managed database the environment uses, with a database
+// and user of its own in it.
+type DatabaseLink struct {
+	// The managed database
+	Name string `yaml:"name" json:"name"`
+	// The secret its connection string goes in; DATABASE_URL when empty
+	Secret string `yaml:"secret,omitempty" json:"secret,omitempty"`
+	// The database in the server; the app's name when empty
+	Database string `yaml:"database,omitempty" json:"database,omitempty"`
+}
+
+// SecretName is the secret its connection string goes in.
+func (l DatabaseLink) SecretName() string {
+	if l.Secret == "" {
+		return DefaultDatabaseSecret
+	}
+	return l.Secret
+}
+
+var variablePattern = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+
+// validateDatabases checks the databases an environment links. Whether they
+// exist, and allow it, is only known when it deploys.
+func validateDatabases(links []DatabaseLink, env map[string]string, preview bool) error {
+	names, secrets := map[string]bool{}, map[string]bool{}
+	for i, l := range links {
+		field := fmt.Sprintf("databases[%d]", i)
+		secret := l.SecretName()
+		_, inEnv := env[secret]
+		switch {
+		case l.Name == "":
+			return fmt.Errorf("%s.name is required: the managed database, e.g. shop-db", field)
+		case !namePattern.MatchString(l.Name) || len(l.Name) > maxLabel:
+			return fmt.Errorf("%s.name: %q isn't a database's name (lowercase letters, digits and dashes)", field, l.Name)
+		case names[l.Name]:
+			return fmt.Errorf("%s: %s is listed twice", field, l.Name)
+		case !variablePattern.MatchString(secret):
+			return fmt.Errorf("%s.secret: %q can't be the name of a secret", field, secret)
+		case secrets[secret]:
+			return fmt.Errorf("%s.secret: %s is another database's already: give each its own", field, secret)
+		case inEnv:
+			return fmt.Errorf("%s.secret: env sets %s too: remove it there, or choose another name", field, secret)
+		case preview && l.Database != "":
+			return fmt.Errorf("%s.database isn't available for previews: each has a database of its own", field)
+		}
+		names[l.Name], secrets[secret] = true, true
 	}
 	return nil
 }

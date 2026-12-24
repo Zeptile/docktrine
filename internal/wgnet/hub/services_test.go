@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -257,5 +258,70 @@ func TestDeployingUses(t *testing.T) {
 	m.SetDeploying(ref, nil)
 	if _, err := m.SyncServices(ctx); err != nil || !opens() {
 		t.Fatalf("closed after a good deploy: %v", err)
+	}
+}
+
+// A managed database opens to the environments linked to it, and closes
+// when they aren't any more.
+func TestDatabaseLinkRules(t *testing.T) {
+	ns := setupNodes(t)
+	ctx := context.Background()
+	ns.self.reachable["10.88.0.16:2222"] = true
+	if _, err := ns.m.MoveNode(ctx, ns.server, nil); err != nil {
+		t.Fatal(err)
+	}
+	db, m := ns.db, ns.m
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	create, err := db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: "postgresql", Version: "18", Image: "postgres", Stanza: "s"}, "n1", "v", "test")
+	must(err)
+	must(db.FinishManagedOperation(create, database.OperationSucceeded, "", database.ManagedRunning))
+	e, err := db.EnsureManagedEndpoint(create.DatabaseID, database.EndpointPrimary, 5432)
+	must(err)
+	_, err = db.SetManagedRoutes(create.DatabaseID, []lb.Route{lb.DatabaseRoute("shop-db.internal", create.DatabaseID, e.Address+":5432", e.GatewayPort, "10.88.0.16:40000")})
+	must(err)
+	deployedOn(t, db, manifest.Spec{App: "shop", Environment: "prod"}, "n1", "br-shop")
+	deployedOn(t, db, manifest.Spec{App: "other", Environment: "prod"}, "n1", "br-other")
+	opens := func(bridge string) bool {
+		t.Helper()
+		if _, err := m.SyncServices(ctx); err != nil {
+			t.Fatal(err)
+		}
+		open := hasRule(ns.node.applied, wgnet.ChainServiceForward, "-i "+bridge, "-d "+e.Address+"/32", "--dport 5432", "RETURN")
+		// Its own node: straight to the container
+		l := ns.node.applied.Local
+		if straight := len(l) == 1 && slices.Contains(l[0].Bridges, bridge); straight != open {
+			t.Errorf("%s: open %t, local %+v", bridge, open, l)
+		}
+		return open
+	}
+	if opens("br-shop") || opens("br-other") {
+		t.Error("open to apps that aren't linked")
+	}
+
+	l := &database.ManagedLink{DatabaseID: create.DatabaseID, App: "shop", Environment: "prod", SecretKey: "DATABASE_URL"}
+	op, err := db.BeginManagedLink(l, "shop", "test")
+	must(err)
+	if opens("br-shop") {
+		t.Error("open before the link is made")
+	}
+	l, err = db.GetManagedLink(create.DatabaseID, "shop", "prod")
+	must(err)
+	must(db.FinishManagedLink(l, "a", []byte("x")))
+	must(db.FinishManagedOperation(op, database.OperationSucceeded, "", database.ManagedRunning))
+	if !opens("br-shop") || opens("br-other") {
+		t.Error("open to the wrong app")
+	}
+	if !hasRule(ns.gw.applied, wgnet.ChainServiceTCP, "-s 10.88.0.16/32", "--dport "+strconv.Itoa(e.GatewayPort), "ACCEPT") {
+		t.Errorf("gateway: %+v", ns.gw.applied.Firewall)
+	}
+	_, err = db.BeginManagedUnlink(l, false, "test")
+	must(err)
+	if opens("br-shop") || hasRule(ns.gw.applied, wgnet.ChainServiceTCP, "ACCEPT") {
+		t.Error("still open after unlinking")
 	}
 }

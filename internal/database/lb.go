@@ -30,7 +30,9 @@ CREATE TABLE IF NOT EXISTS lb_routes (
 	created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 	updated_at DATETIME DEFAULT CURRENT_TIMESTAMP,
 	-- JSON; NULL follows lb_settings.firewall
-	firewall TEXT
+	firewall TEXT,
+	-- Of source database
+	managed_database_id INTEGER REFERENCES managed_databases(id) ON DELETE CASCADE
 );
 CREATE INDEX IF NOT EXISTS lb_routes_environment ON lb_routes (environment_id);
 
@@ -118,7 +120,7 @@ CREATE UNIQUE INDEX IF NOT EXISTS alerts_open ON alerts (kind, subject) WHERE re
 `
 
 const lbRouteColumns = `id, name, kind, hostnames, listen_port, match, backends, tls, options,
-	priority, source, environment_id, enabled, created_at, updated_at, firewall`
+	priority, source, environment_id, enabled, created_at, updated_at, firewall, managed_database_id`
 
 func scanLBRoute(row interface{ Scan(...any) error }) (*lb.Route, error) {
 	var r lb.Route
@@ -126,7 +128,7 @@ func scanLBRoute(row interface{ Scan(...any) error }) (*lb.Route, error) {
 	var listenPort sql.NullInt64
 	var firewall sql.NullString
 	err := row.Scan(&r.ID, &r.Name, &r.Kind, &hostnames, &listenPort, &match, &backends, &r.TLS,
-		&options, &r.Priority, &r.Source, &r.EnvironmentID, &r.Enabled, &r.CreatedAt, &r.UpdatedAt, &firewall)
+		&options, &r.Priority, &r.Source, &r.EnvironmentID, &r.Enabled, &r.CreatedAt, &r.UpdatedAt, &firewall, &r.ManagedDatabaseID)
 	if err != nil {
 		return nil, err
 	}
@@ -275,7 +277,7 @@ func (db *DB) SaveLBRoute(r *lb.Route) error {
 
 // DeleteLBRoute deletes a route. System routes can't be deleted.
 func (db *DB) DeleteLBRoute(id int64) error {
-	res, err := db.Exec(`DELETE FROM lb_routes WHERE id = ? AND source != ?`, id, lb.SourceSystem)
+	res, err := db.Exec(`DELETE FROM lb_routes WHERE id = ? AND source NOT IN (?, ?)`, id, lb.SourceSystem, lb.SourceDatabase)
 	if err != nil {
 		return err
 	}
@@ -597,10 +599,10 @@ func (db *DB) replaceLBRoutes(old func(lb.Route) bool, routes []lb.Route, also f
 			id = &r.ID
 		}
 		res, err := tx.Exec(`INSERT INTO lb_routes (id, name, kind, hostnames, listen_port, match, backends,
-			tls, options, priority, source, environment_id, enabled, created_at, updated_at, firewall)
-			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			tls, options, priority, source, environment_id, enabled, created_at, updated_at, firewall, managed_database_id)
+			VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			id, r.Name, r.Kind, j.hostnames, listenPort, j.match, j.backends, r.TLS, j.options,
-			r.Priority, r.Source, r.EnvironmentID, r.Enabled, r.CreatedAt, r.UpdatedAt, j.firewall)
+			r.Priority, r.Source, r.EnvironmentID, r.Enabled, r.CreatedAt, r.UpdatedAt, j.firewall, r.ManagedDatabaseID)
 		if err != nil {
 			return nil, err
 		}

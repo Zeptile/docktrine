@@ -57,8 +57,8 @@ to existing ones are the two marked below.
 | `managed_databases` | `name`, `engine`, `version` (major), `image` (tag and digest), `memory_mb`, `cpus`, `settings` (JSON, only what differs from the preset), `state`, `message`, `epoch` (goes up with each promotion or restore in place), `stanza`, `created_by`, times |
 | `managed_database_instances` | `database_id`, `number` (never reused), `server`, `role` (primary or replica; an index allows one primary), `state`, `volume`, `node_port`, `bridge`, `image`, `lag_bytes`, `lag_at`, `fence` (none, pending, done), `retired_at` |
 | `managed_database_endpoints` | `database_id`, `kind` (primary or replicas), `address`, `port`, `gateway_port`. Same address pool and gateway ports (20000 to 24999) as private services |
-| `managed_database_links` | `database_id`, `app`, `environment`, `dbname`, `role`, `active` (a or b, see [passwords](#passwords)), `secret_key`, `replicas_secret_key`, `revoked`, who and when. By name, as `app_links`: a revocation outlives the consumer |
-| `managed_database_credentials` | `database_id`, `role`, `kind` (app, person, replication, encryption key), `value` encrypted with the secrets' box |
+| `managed_database_links` | `database_id`, `app`, `environment`, `dbname`, `active` (a or b, see [passwords](#passwords)), `secret_key`, `state` (pending, approved, linking, linked, unlinking, unlinked), `retiring` (the old password still works), `drop_data`, `revoked`, who and when. The role is named as the database. By name, as `app_links`: a revocation outlives the consumer |
+| `managed_database_credentials` | (Not made yet: a link's password is only in its secret.) `database_id`, `role`, `kind` (app, person, replication, encryption key), `value` encrypted with the secrets' box |
 | `managed_database_targets` | `database_id`, `kind` (node or s3), settings, encrypted credentials, retention, schedule, `state` (ok, failing, paused), `paused_at` |
 | `managed_database_snapshots` | `target_id`, `label`, `type`, `reason`, `by`, `size`, WAL and times, `status`. A copy of what `pgbackrest info` says plus who and why; the repository is the truth |
 | `managed_database_gaps` | `target_id`, `from`, `to`: times that can't be restored to |
@@ -154,7 +154,9 @@ its `String` leaves out.
 
 The interface has only the methods that are used so far; each step adds its
 own. Step 2 has `Versions`, `Container`, `Files`, `DiskMB`, `Prepare`, `Init`
-and `Health`; step 4 adds `Console`, the engine's own client.
+and `Health`; step 4 adds `Console`, the engine's own client;
+step 5 adds `CheckDatabase`, `Port`, `LoginRole`, `URL`, `EnsureDatabase`,
+`EnableRole`, `DisableRoles`, `Connections` and `DropDatabase`.
 
 ## PostgreSQL on a node
 
@@ -239,7 +241,7 @@ environments:
     databases:
       - name: shop-db
         secret: DATABASE_URL       # the default
-        replicas_secret: DATABASE_RO_URL   # optional
+        replicas_secret: DATABASE_RO_URL   # optional, comes with replicas (step 14)
         database: shop             # the default: the app's name
 ```
 
@@ -256,14 +258,33 @@ the database approves it. Previews need `shop/preview` to be approved, and
 each gets a database of its own, dropped with the preview.
 
 Unlinking closes the firewall, cuts connections, disables the role and
-removes the secret. The data stays until it is dropped by name.
+removes the secret. The data stays until it is dropped by name. Deploys don't
+link again what someone unlinked. Removing the lines from `docktrine.yaml`
+doesn't unlink: a lost line must not cost an app its database. Destroying a
+normal environment closes its link and keeps the data; a preview's is dropped.
+
+- A link, an unlink and a rotation are operations with phases, like a create,
+  and go on after a restart. One that fails doesn't change the database's
+  own state.
+- The connection string says `sslmode=disable`: WireGuard encrypts between
+  nodes, and the containers have no certificate.
+- The container is published on the node's private address, on a port from
+  40000 to 40999; one that turns out to be taken gives way to the next. A
+  database made before the network was on gets its container made again, on
+  the same data, at its first link: a few seconds away, once.
+- A name held by a linked app, or a role Docktrine didn't make, is refused.
+  The data of an unlinked app goes to another app only if it names it.
+- `PUBLIC` has no rights on `postgres`, `template1` or an app's database, so
+  people's roles (step 8) need theirs granted.
 
 ### Passwords
 
 Each link has an owner role that can't sign in (`shop`) and two that can
 (`shop_a`, `shop_b`), which act as the owner, so tables belong to `shop`
 whoever makes them. Rotating gives the idle one a new password, changes the
-secret, deploys the app, and disables the other once nothing uses it. No
+secret, deploys the app, and disables the other once nothing uses it, or
+after 2 minutes, cutting what is left. If the deploy fails both work, and
+rotating again finishes with the same new password. No
 moment has only a wrong password. Tried: `shop_b` could change a table that
 `shop_a` had made, and another app's role couldn't connect.
 
@@ -276,7 +297,7 @@ instance there. `access.Resource` gains `Database`.
 | --- | --- | --- |
 | `databases.view` | Status, settings, links, snapshots, logs | viewer, deployer, admin |
 | `databases.manage` | Create, start, stop, settings, users, links, snapshots and targets, restore into a new database, replicas, planned promotion, upgrade | deployer, admin |
-| `databases.connect` | Open it from one's own devices | deployer, admin |
+| `databases.connect` (step 8) | Open it from one's own devices | deployer, admin |
 | `databases.console` | `psql` as the superuser: every app's data, and the container itself | deployer, admin |
 | `databases.destroy` | Destroy, delete data or snapshots, restore in place, forced promotion | deployer, admin |
 

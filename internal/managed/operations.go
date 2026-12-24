@@ -37,6 +37,14 @@ func (j *job) logf(format string, args ...any) {
 }
 
 func phasesOf(op *database.ManagedOperation) []phase {
+	start := []phase{
+		{"image", (*job).image},
+		{"network", (*job).network},
+		{"volumes", (*job).volumes},
+		{"publish", (*job).publish},
+		{"container", (*job).container},
+		{"ready", (*job).ready},
+	}
 	switch op.Kind {
 	case database.OperationCreate:
 		return []phase{
@@ -46,17 +54,12 @@ func phasesOf(op *database.ManagedOperation) []phase {
 			// Deletes what is in the data volume, so nothing may have run
 			// on it before: only a create that hasn't got further is here
 			{"init", (*job).init},
+			{"publish", (*job).publish},
 			{"container", (*job).container},
 			{"ready", (*job).ready},
 		}
 	case database.OperationStart:
-		return []phase{
-			{"image", (*job).image},
-			{"network", (*job).network},
-			{"volumes", (*job).volumes},
-			{"container", (*job).container},
-			{"ready", (*job).ready},
-		}
+		return start
 	case database.OperationStop:
 		return []phase{{"stop", (*job).stop}}
 	case database.OperationDestroy:
@@ -65,6 +68,13 @@ func phasesOf(op *database.ManagedOperation) []phase {
 			phases = append(phases, phase{"data", (*job).removeData})
 		}
 		return phases
+	case database.OperationLink:
+		// Its container is made again if it isn't published yet
+		return append(start, phase{"access", (*job).link}, phase{"open", (*job).open})
+	case database.OperationUnlink:
+		return []phase{{"open", (*job).open}, {"access", (*job).unlink}}
+	case database.OperationRotate:
+		return []phase{{"password", (*job).newPassword}, {"deploy", (*job).deployConsumer}, {"retire", (*job).retirePassword}}
 	}
 	return nil
 }
@@ -128,6 +138,12 @@ func (j *job) phases(ctx context.Context) error {
 			j.logf("Docktrine was restarted: going on from %q", p.name)
 		}
 	}
+	if from > 0 {
+		// The phases skipped would have said where it's published
+		if err := j.findPublished(ctx); err != nil {
+			return err
+		}
+	}
 	for _, p := range phases[from:] {
 		if err := j.m.db.SetManagedOperationPhase(j.op.ID, p.name); err != nil {
 			return err
@@ -177,10 +193,17 @@ func (j *job) finish(failed error) error {
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
 		case database.OperationStop:
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedStopped)
+		case database.OperationLink, database.OperationUnlink, database.OperationRotate:
+			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
 		}
 		if j.op.Params.DeleteData {
 			logger.Info(fmt.Sprintf("Database %s: destroyed with its data", j.db.Name))
-			return db.DeleteManagedDatabase(j.db.ID)
+			if err := db.DeleteManagedDatabase(j.db.ID); err != nil {
+				return err
+			}
+			// Its name, and the way to it
+			j.m.closed()
+			return nil
 		}
 		j.logf("Destroyed. Its data is kept in the volume %s on %s", j.in.Data, j.inst.Server)
 		return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedDestroyed)
@@ -194,6 +217,11 @@ func (j *job) finish(failed error) error {
 		}
 		j.op.Status = database.OperationUndoing
 		return j.undo()
+	}
+	if j.op.Kind == database.OperationLink {
+		if err := j.failLink(); err != nil {
+			return err
+		}
 	}
 	return db.FinishManagedOperation(j.op, database.OperationFailed, failed.Error(), j.found())
 }
@@ -210,6 +238,10 @@ func (j *job) undo() error {
 	if err != nil {
 		return fmt.Errorf("cleaning up after creating database %s failed: %w", j.db.Name, err)
 	}
+	if err := j.m.db.DropManagedEndpoints(j.db.ID); err != nil {
+		return err
+	}
+	j.m.closed()
 	j.logf("Removed what was made of it")
 	return j.m.db.FinishManagedOperation(j.op, database.OperationFailed, j.op.Message, database.ManagedFailed)
 }
@@ -324,8 +356,20 @@ func (j *job) init(ctx context.Context) error {
 }
 
 func (j *job) container(ctx context.Context) error {
-	if c, err := j.n.container(ctx, j.target); err != nil || c != nil {
+	c, err := j.n.container(ctx, j.target)
+	if err != nil || c != nil && j.isPublished(c) {
 		return err
+	}
+	if c != nil {
+		// Docker can't change where a container is published. Its data is
+		// in the volumes
+		j.logf("Making its container again, to change where it's published: it's away for a few seconds")
+		if err := j.stop(ctx); err != nil {
+			return err
+		}
+		if err := j.n.removeContainer(ctx, j.target); err != nil {
+			return err
+		}
 	}
 	if err := j.n.createContainer(ctx, j.target, j.m.driver.Container(j.spec, j.in)); err != nil {
 		return fmt.Errorf("creating its container: %w", err)
@@ -335,10 +379,23 @@ func (j *job) container(ctx context.Context) error {
 
 // ready starts the container and waits until the engine answers.
 func (j *job) ready(ctx context.Context) error {
-	if err := j.n.cli.ContainerStart(ctx, j.in.Container, container.StartOptions{}); err != nil {
+	running := false // linking an app to a database that runs
+	if c, err := j.n.cli.ContainerInspect(ctx, j.in.Container); err == nil && c.State != nil {
+		running = c.State.Running
+	}
+	err := j.n.cli.ContainerStart(ctx, j.in.Container, container.StartOptions{})
+	for tries := 0; err != nil && portTaken(err) && len(j.published) > 0 && tries < 10; tries++ {
+		if err := j.nextPort(ctx); err != nil {
+			return err
+		}
+		err = j.n.cli.ContainerStart(ctx, j.in.Container, container.StartOptions{})
+	}
+	if err != nil {
 		return fmt.Errorf("starting its container: %w", err)
 	}
-	j.logf("Started %s, waiting for it to answer", j.in.Container)
+	if !running {
+		j.logf("Started %s, waiting for it to answer", j.in.Container)
+	}
 	ctx, cancel := context.WithTimeout(ctx, readyTimeout)
 	defer cancel()
 	var last error

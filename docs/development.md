@@ -50,8 +50,9 @@ go test ./...
 
 `go test ./internal/managed` leaves Docker alone. With
 `DOCKTRINE_DATABASE_TEST=1` it also runs real PostgreSQL on the local Docker:
-every version, a create that fails or is killed at each phase, and a destroy
-that is killed. It removes what it makes. The names are fixed, so don't run
+every version, a create that fails or is killed at each phase, a destroy
+that is killed, and linking, rotating and unlinking apps, also killed at each
+phase. It removes what it makes. The names are fixed, so don't run
 it twice at once, unless each run has other tests (`-run
 'TestDocker/^create_killed'`), which is also how to make it faster.
 

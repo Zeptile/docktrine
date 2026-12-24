@@ -118,7 +118,7 @@ func (d *Deployer) stackHostAccess(t target) ([]string, error) {
 	if err := os.MkdirAll(root, 0700); err != nil {
 		return nil, err
 	}
-	if t.env, err = d.environmentVariables(t.spec); err != nil {
+	if t.env, err = d.environmentVariables(d.beforeLinks(t.spec)); err != nil {
 		return nil, err
 	}
 	composePath, _, err := stackFiles(ctx, t.spec, root, quiet{})

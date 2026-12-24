@@ -66,6 +66,8 @@ func (d *Deployer) SaveRoute(ctx context.Context, r *lb.Route, dryRun bool) (*Ro
 			return nil, fmt.Errorf("route %q comes from %s's deploys: change its hostnames in docktrine.yaml", before.Name, before.Name)
 		case lb.SourceSystem:
 			return nil, fmt.Errorf("route %q is Docktrine's own and can't be changed", before.Name)
+		case lb.SourceDatabase:
+			return nil, fmt.Errorf("route %q is a managed database's, which keeps it", before.Name)
 		}
 		p.Action, p.Before = "update", before
 		// Imported stays imported: the migration screen shows it
@@ -257,6 +259,9 @@ func (d *Deployer) changeRoute(ctx context.Context, id int64, where string, dryR
 	if before.Source == lb.SourceGenerated {
 		return nil, fmt.Errorf("route %q comes from deploys, which rewrite it: set its %s and deploy", before.Name, where)
 	}
+	if before.Source == lb.SourceDatabase {
+		return nil, fmt.Errorf("route %q is a managed database's, which keeps it", before.Name)
+	}
 	r := *before
 	change(&r)
 	if err := lb.Validate(&r); err != nil {
@@ -358,6 +363,8 @@ func (d *Deployer) DeleteRoute(ctx context.Context, id int64, dryRun bool) (*Rou
 		return nil, fmt.Errorf("route %q comes from deploys: remove the hostnames from docktrine.yaml, or destroy the environment", before.Name)
 	case lb.SourceSystem:
 		return nil, fmt.Errorf("route %q is Docktrine's own and can't be deleted", before.Name)
+	case lb.SourceDatabase:
+		return nil, fmt.Errorf("route %q is a managed database's: it goes with the database", before.Name)
 	}
 	p := &RoutePlan{Action: "delete", Before: before, DryRun: dryRun}
 	if routes, err := d.db.ListLBRoutes(); err == nil {

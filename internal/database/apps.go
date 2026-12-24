@@ -295,6 +295,9 @@ func (db *DB) DeleteEnvironment(id int64) error {
 	if err := dropConsumerGrants(tx, app, name); err != nil {
 		return err
 	}
+	if err := releaseManagedLinks(tx, app, name); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
 

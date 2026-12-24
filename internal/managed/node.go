@@ -6,6 +6,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"strconv"
 	"strings"
 	"time"
@@ -20,6 +21,7 @@ import (
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/errdefs"
 	"github.com/docker/docker/pkg/stdcopy"
+	"github.com/docker/go-connections/nat"
 )
 
 const (
@@ -80,7 +82,16 @@ func (n *node) WriteFiles(ctx context.Context, vol string, files []File) error {
 }
 
 func (n *node) Exec(ctx context.Context, name, user string, cmd ...string) (string, error) {
-	created, err := n.cli.ContainerExecCreate(ctx, name, container.ExecOptions{User: user, Cmd: cmd, AttachStdout: true, AttachStderr: true})
+	return n.exec(ctx, name, user, nil, cmd)
+}
+
+func (n *node) Input(ctx context.Context, name, user, input string, cmd ...string) (string, error) {
+	return n.exec(ctx, name, user, &input, cmd)
+}
+
+func (n *node) exec(ctx context.Context, name, user string, input *string, cmd []string) (string, error) {
+	created, err := n.cli.ContainerExecCreate(ctx, name, container.ExecOptions{User: user, Cmd: cmd,
+		AttachStdin: input != nil, AttachStdout: true, AttachStderr: true})
 	if err != nil {
 		return "", err
 	}
@@ -92,6 +103,13 @@ func (n *node) Exec(ctx context.Context, name, user string, cmd ...string) (stri
 	// Reading doesn't end with the context by itself
 	stop := context.AfterFunc(ctx, attached.Close)
 	defer stop()
+	if input != nil {
+		go func() {
+			// A command that ended early says why by itself
+			io.WriteString(attached.Conn, *input)
+			attached.CloseWrite()
+		}()
+	}
 	var stdout, stderr bytes.Buffer
 	if _, err := stdcopy.StdCopy(&stdout, &stderr, attached.Reader); err != nil {
 		if ctx.Err() != nil {
@@ -187,6 +205,8 @@ type target struct {
 	inst *database.ManagedInstance
 	spec Spec
 	in   Instance
+	// Where its port is published; none until apps can be linked
+	published nat.PortMap
 }
 
 func containerName(database string, number int) string {
@@ -303,8 +323,14 @@ func (n *node) createContainer(ctx context.Context, t target, c Container) error
 		LogConfig:   container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "5"}},
 		Resources:   container.Resources{Memory: int64(t.db.MemoryMB) << 20, NanoCPUs: int64(t.db.CPUs * 1e9)},
 	}
-	_, err := n.cli.ContainerCreate(ctx, &container.Config{Image: c.Image, User: c.User, Cmd: c.Cmd, Env: c.Env,
-		StopTimeout: &stop, Labels: t.labels()}, host, nil, nil, t.in.Container)
+	config := &container.Config{Image: c.Image, User: c.User, Cmd: c.Cmd, Env: c.Env, StopTimeout: &stop, Labels: t.labels()}
+	if len(t.published) > 0 {
+		host.PortBindings, config.ExposedPorts = t.published, nat.PortSet{}
+		for port := range t.published {
+			config.ExposedPorts[port] = struct{}{}
+		}
+	}
+	_, err := n.cli.ContainerCreate(ctx, config, host, nil, nil, t.in.Container)
 	return err
 }
 

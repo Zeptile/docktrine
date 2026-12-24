@@ -49,7 +49,11 @@ Secrets set on "preview" are shared by every preview of the app.`,
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
 			fmt.Fprintln(w, "KEY\tUPDATED")
 			for _, s := range secrets {
-				fmt.Fprintf(w, "%s\t%s\n", s.Key, ago(s.UpdatedAt))
+				from := ""
+				if s.Database != "" {
+					from = " (from the linked database " + s.Database + ")"
+				}
+				fmt.Fprintf(w, "%s\t%s%s\n", s.Key, ago(s.UpdatedAt), from)
 			}
 			return w.Flush()
 		},

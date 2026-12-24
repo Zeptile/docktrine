@@ -137,6 +137,7 @@
   {#if route.source === "generated" && route.app}
     The route of app <a href="#/apps/{encodeURIComponent(route.app)}/{encodeURIComponent(route.env ?? '')}" class="text-link hover:underline"><AppIcon app="{route.app}/{route.env}" class="inline size-4 -mt-0.5 mr-1" />{route.app}/{route.env}</a>, from its deploys.
   {:else if route.source === "system"}Docktrine's own route.
+  {:else if route.source === "database"}The private name of a managed database, for the apps linked to it.
   {:else}A {sourceLabel[route.source]} route.{/if}
   {route.kind.toUpperCase()}, {route.enabled ? "on" : "off"}.
   {#snippet actions()}

@@ -236,6 +236,10 @@ var endpoints = []endpoint{
 	{"POST /api/databases/:name/stop", access.DatabasesManage, guard, "no", "yes", "no", ""},
 	{"GET /api/databases/:name/logs", access.DatabasesView, guard, "yes", "yes", "no", ""},
 	{"GET /api/databases/:name/console", access.DatabasesConsole, guard, "no", "yes", "no", "asks to confirm; checked again in the socket"},
+	{"GET /api/databases/:name/links", access.DatabasesView, guard, "yes", "yes", "no", ""},
+	{"POST /api/databases/:name/links", access.DatabasesManage, guard, "no", "yes", "no", "also apps.deploy and secrets.write on the app, unless it asked"},
+	{"POST /api/databases/:name/links/:app/:env/rotate", access.DatabasesManage, guard, "no", "yes", "no", "also apps.deploy and secrets.write on the app"},
+	{"DELETE /api/databases/:name/links/:app/:env", access.DatabasesManage, guard, "no", "yes", "no", "databases.destroy with delete_data, which asks to confirm"},
 	{"DELETE /api/databases/:name", access.DatabasesDestroy, guard, "no", "yes", "no", "asks to confirm, except for a dry run"},
 
 	// Routes. Without routes.view, an app's routes come with apps.view on
@@ -366,6 +370,10 @@ var mcpTools = []struct {
 	{"create_database", "POST /api/databases/preflight", `{"name": "shop-db", "dry_run": true}`},
 	{"start_database", "POST /api/databases/:name/start", `{"name": "shop-db"}`},
 	{"stop_database", "POST /api/databases/:name/stop", `{"name": "shop-db"}`},
+	{"link_database", "POST /api/databases/:name/links", `{"name": "shop-db", "app": "shop", "env": "production"}`},
+	{"rotate_database_password", "POST /api/databases/:name/links/:app/:env/rotate", `{"name": "shop-db", "app": "shop", "env": "production"}`},
+	{"unlink_database", "DELETE /api/databases/:name/links/:app/:env", `{"name": "shop-db", "app": "shop", "env": "production", "confirm": "shop/production"}`},
+	{"unlink_database", "DELETE /api/databases/:name/links/:app/:env", `{"name": "shop-db", "app": "shop", "env": "production", "delete_data": true, "dry_run": true}`},
 	{"destroy_database", "DELETE /api/databases/:name", `{"name": "shop-db", "confirm": "shop-db"}`},
 	{"destroy_database", "DELETE /api/databases/:name", `{"name": "shop-db", "delete_data": true, "dry_run": true}`},
 	{"list_network", "GET /api/network/", `{}`},

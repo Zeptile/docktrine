@@ -404,6 +404,12 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	databases.Post("/:name/stop", act("database.stop", "database"), onDatabase(access.DatabasesManage), handler.StopDatabase)
 	databases.Get("/:name/logs", onDatabase(access.DatabasesView), handler.GetDatabaseLogs)
 	databases.Get("/:name/console", act("database.console_open", "database"), onDatabase(access.DatabasesConsole), handler.DatabaseConsoleUpgrade, handler.DatabaseConsole())
+	// Those that touch an app's secret or deploy it check that in the
+	// handler. Deleting the data takes databases.destroy, and asks
+	databases.Get("/:name/links", onDatabase(access.DatabasesView), handler.ListDatabaseLinks)
+	databases.Post("/:name/links", act("database.link", "database"), onDatabase(access.DatabasesManage), handler.LinkDatabase)
+	databases.Post("/:name/links/:app/:env/rotate", act("database.rotate", "database"), onDatabase(access.DatabasesManage), handler.RotateDatabasePassword)
+	databases.Delete("/:name/links/:app/:env", act("database.unlink", "database"), onDatabase(access.DatabasesManage), handler.UnlinkDatabase)
 	databases.Delete("/:name", act("database.destroy", "database"), onDatabase(access.DatabasesDestroy), handler.DestroyDatabase)
 
 	api.All("/*", func(c *fiber.Ctx) error {

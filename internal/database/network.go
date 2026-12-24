@@ -330,7 +330,8 @@ func networkAddresses(tx *sql.Tx) (given map[netip.Addr]time.Time, held map[neti
 	if err := rows.Err(); err != nil {
 		return nil, nil, err
 	}
-	inUse, err := tx.Query(`SELECT address FROM network_members UNION SELECT address FROM private_services`)
+	inUse, err := tx.Query(`SELECT address FROM network_members UNION SELECT address FROM private_services
+		UNION SELECT address FROM managed_database_endpoints`)
 	if err != nil {
 		return nil, nil, err
 	}
