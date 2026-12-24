@@ -46,7 +46,8 @@
   let size = $derived(statusOf(db)?.health?.size_bytes);
   let data = $derived(size ? `${bytes(size)} of data` : "its data");
   const volumes = (list: string[]) => list.filter((x) => x.startsWith("volume ")).map((x) => x.slice(7)).join(", ");
-  const others = (list: string[]) => list.filter((x) => !x.startsWith("volume ")).join(", ");
+  const snapshots = (list: string[]) => (list.some((x) => x.startsWith("snapshots ")) ? " and its snapshots" : "");
+  const others = (list: string[]) => list.filter((x) => !x.startsWith("volume ") && !x.startsWith("snapshots ")).join(", ");
   let ready = $derived(!!plan && !sending && (!all || typed === db.name));
 
   async function destroy() {
@@ -67,7 +68,7 @@
       <Alert kind="warning"><strong>{names(plan.apps)} still {plan.apps.length > 1 ? "use" : "uses"} it</strong> and will fail without it.</Alert>
     {/if}
     {#if !gone}
-      <Choice legend="Its data" bind:value={what} options={[{ id: "keep", label: "Keep it on the node", text: "Start it again whenever you like. The name stays taken." }, { id: "delete", label: "Delete it", text: "This can't be undone." }]} />
+      <Choice legend="Its data" bind:value={what} options={[{ id: "keep", label: "Keep it on the node", text: "Start it again whenever you like. The name stays taken." }, { id: "delete", label: "Delete it", text: "Also its snapshots on the node. This can't be undone." }]} />
     {/if}
     {#if plan}
       <Section title="What goes, what stays" level={3}>
@@ -75,8 +76,8 @@
           <Checks checks={[
             ...(gone ? [] : [{ status: "info" as const, title: `Goes: the server on ${plan.node}`, detail: others(plan.removes) }]),
             all
-              ? { status: "failed" as const, title: `Goes: ${data}, for good`, detail: volumes(plan.removes) }
-              : { status: "ok" as const, title: `Stays: ${data} on ${plan.node}`, detail: volumes(plan.keeps) },
+              ? { status: "failed" as const, title: `Goes: ${data}${snapshots(plan.removes)}, for good`, detail: volumes(plan.removes) }
+              : { status: "ok" as const, title: `Stays: ${data}${snapshots(plan.keeps)} on ${plan.node}`, detail: volumes(plan.keeps) },
             ...(plan.apps.length ? [all
               ? { status: "failed" as const, title: `Goes: the users and secrets of ${names(plan.apps)}` }
               : { status: "ok" as const, title: `Stays: the users and secrets of ${names(plan.apps)}`, detail: "They work again once it's started." }] : []),

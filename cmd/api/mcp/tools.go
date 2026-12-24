@@ -741,6 +741,33 @@ var tools = []tool{
 		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/stop"} },
 	},
 	{
+		Name: "list_database_snapshots", Title: "List a database's snapshots",
+		Description: "The snapshots of a managed database, newest first, with those that failed and why; where they are kept, for how many days, and which moments can be restored (any between a target's from and to, but for its gaps). A target's state is ok, setup, failing (couldn't be set up), behind (its log waits over 15 minutes), filling (and would fill the disk within a day) or paused (the disk is nearly full).",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "GET", path: a.database() + "/snapshots"} },
+	},
+	{
+		Name: "take_database_snapshot", Title: "Take a snapshot of a database",
+		Description: "Take a snapshot of a managed database, in the background, while it runs and is written to. One is taken every day anyway: this is for before something risky, like a migration. Poll list_database_snapshots until its status is ok or failed.",
+		Permission:  access.DatabasesManage,
+		Properties:  databaseProps(map[string]any{"note": str("Why, for the list, e.g. before the migration")}), Required: []string{"name"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.database() + "/snapshots", body: map[string]any{"note": a.str("note")}}
+		},
+	},
+	{
+		Name: "set_database_snapshots", Title: "Change when a database's snapshots are taken and kept",
+		Description: "Change at what time a managed database's daily snapshot is taken, and for how many days they are kept. What is left out stays. Fewer days deletes the older ones after the next snapshot: ask the user first.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"keep_days": num("Days to keep them, 1 to 365"), "daily_at": str("Time of day in UTC, like 03:00")}),
+		Required:   []string{"name"},
+		Build: func(a *args) request {
+			keep, _ := a.integer("keep_days")
+			return request{method: "PUT", path: a.database() + "/snapshots", body: map[string]any{"keep_days": keep, "daily_at": a.str("daily_at")}}
+		},
+	},
+	{
 		Name: "link_database", Title: "Link an app to a database",
 		Description: "Give an app's environment a database and user of its own in a managed database, in the background: opens the private network to it and sets the connection string as a secret, which applies on the environment's next deploy. The value is never shown. Also approves a link that a deploy asked for (pending in get_database), and renames a link's secret. Environment preview approves every preview of the app: each gets its own when it's deployed. The first link may restart the database, for a few seconds. In docktrine.yaml the same is databases: [{name: shop-db}].",
 		Permission:  access.DatabasesManage, Idempotent: true,

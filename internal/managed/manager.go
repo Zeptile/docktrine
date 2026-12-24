@@ -60,17 +60,27 @@ type Manager struct {
 	// Tests stop an operation dead at a phase with it (errKilled, as if
 	// Docktrine was killed) or make the phase fail
 	before func(op *database.ManagedOperation, phase string) error
+
+	snaps *snapshotJobs
+	// The room of a disk that is left to the database, and how often a
+	// running snapshot's is looked at
+	reserve    func(total int64) int64
+	guardEvery time.Duration
+	// Tests, as before
+	beforeSnapshot func(s *database.ManagedSnapshot) error
 }
 
 var errKilled = errors.New("killed")
 
 func New(db *database.DB, driver Driver) *Manager {
-	return &Manager{db: db, driver: driver, active: map[int64]bool{}}
+	return &Manager{db: db, driver: driver, active: map[int64]bool{}, snaps: newSnapshotJobs(),
+		reserve: diskReserve, guardEvery: 10 * time.Second}
 }
 
 // Run takes up the operations a restart cut short, and then the ones that
 // couldn't clean up, until ctx is done.
 func (m *Manager) Run(ctx context.Context) {
+	go m.runSnapshots(ctx)
 	t := time.NewTicker(resumeEvery)
 	defer t.Stop()
 	for {
@@ -297,6 +307,11 @@ func (m *Manager) PlanDestroy(d *database.ManagedDatabase, deleteData bool) (Des
 			p.Removes = append(p.Removes, "container "+t.in.Container, "network "+networkName(d.Name))
 		}
 		volumes := []string{"volume " + t.in.Data, "volume " + t.in.Config, "volume " + t.in.Runtime}
+		if place, err := m.db.EnsureManagedTarget(d.ID, database.TargetNode); err != nil {
+			return p, err
+		} else if place.UsedBytes > 0 {
+			volumes = append(volumes, "snapshots "+t.in.Snapshots)
+		}
 		if deleteData {
 			p.Removes = append(p.Removes, volumes...)
 		} else {

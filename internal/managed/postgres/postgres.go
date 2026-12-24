@@ -82,7 +82,11 @@ func (Driver) Container(db managed.Spec, in managed.Instance) managed.Container 
 	return managed.Container{
 		Image: db.Image,
 		User:  user,
-		Cmd:   []string{"postgres", "-c", "config_file=" + configDir + "/postgresql.conf"},
+		// A second socket, for the helpers that take snapshots. Not in the
+		// config: another server started with that, to try it, would take
+		// the socket away from this one
+		Cmd: []string{"postgres", "-c", "config_file=" + configDir + "/postgresql.conf",
+			"-c", "unix_socket_directories=/var/run/postgresql," + runtimeDir},
 		Env:   []string{"PGDATA=" + dataDir(db.Version)},
 		Binds: binds(db, in),
 		// Parallel queries share memory here; Docker's 64 MB is too little
@@ -155,11 +159,13 @@ func (Driver) Files(db managed.Spec, in managed.Instance) []managed.File {
 	set("max_wal_size", fmt.Sprintf("%dMB", t.maxWAL))
 
 	b.WriteString("\n# For snapshots, replicas and monitoring: each takes a restart to change,\n" +
-		"# so they are on from the start. An empty archive_command would keep the log\n" +
-		"# forever; true throws it away until there are snapshots\n")
+		"# so they are on from the start. Until there are snapshots the command does\n" +
+		"# nothing, which throws the log away: an empty one would keep it forever\n")
 	set("wal_level", "replica")
 	set("archive_mode", "on")
-	set("archive_command", "true")
+	set("archive_command", archiveCommand)
+	// So that a quiet database can be restored to a minute ago as well
+	set("archive_timeout", "60s")
 	set("wal_log_hints", "on")
 	set("max_wal_senders", 10)
 	set("max_replication_slots", 10)

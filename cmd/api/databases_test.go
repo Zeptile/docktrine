@@ -238,3 +238,72 @@ func TestLinkDatabaseTakesBothSides(t *testing.T) {
 		t.Errorf("audit: %+v, %v", events, err)
 	}
 }
+
+func TestDatabaseSnapshots(t *testing.T) {
+	s := newServer(t)
+	const path = "/api/databases/shop-db/snapshots"
+	d, err := s.db.GetManagedDatabase("shop-db")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ops, err := s.db.UnfinishedManagedOperations()
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := range ops {
+		if err := s.db.FinishManagedOperation(&ops[i], database.OperationSucceeded, "", database.ManagedRunning); err != nil {
+			t.Fatal(err)
+		}
+	}
+	place, err := s.db.EnsureManagedTarget(d.ID, database.TargetNode)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range []struct {
+		method, body string
+		code         int
+		says         string
+	}{
+		{"GET", "", 200, `"keep_days":7,"daily_at":"03:00"`},
+		{"PUT", `{"keep_days": 14}`, 200, `"keep_days":14,"daily_at":"03:00"`},
+		{"PUT", `{"daily_at": "22:15"}`, 200, `"keep_days":14,"daily_at":"22:15"`},
+		{"PUT", `{"keep_days": 366}`, 400, "between 1 and 365"},
+		{"PUT", `{"keep_days": -1}`, 400, "between 1 and 365"},
+		{"PUT", `{"daily_at": "3:00"}`, 400, "03:00"},
+		{"PUT", `{"daily_at": "25:00"}`, 400, "03:00"},
+		{"POST", `{"note": "two\nlines"}`, 400, "one line"},
+	} {
+		if code, text := s.do("admin", c.method, path, c.body); code != c.code || !strings.Contains(text, c.says) {
+			t.Errorf("%s %s: %d %s, want %d with %q", c.method, c.body, code, text, c.code, c.says)
+		}
+	}
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 20})
+	if err != nil {
+		t.Fatal(err)
+	}
+	found := false
+	for _, e := range events {
+		found = found || e.Action == "database.snapshot_settings" && e.Target == "database:shop-db" && e.Outcome == database.AuditOK && e.Detail["daily_at"] == "22:15"
+	}
+	if !found {
+		t.Errorf("not in the audit log: %+v", events)
+	}
+
+	// Who sees the database sees its alerts, and nobody else
+	if err := s.db.OpenAlert(database.AlertDatabaseArchive, "shop-db", database.AlertCritical, "paused"); err != nil {
+		t.Fatal(err)
+	}
+	for who, sees := range map[string]bool{"admin": true, "database": true, "node": true, "otherdb": false, "env": false} {
+		if _, text := s.do(who, "GET", "/api/alerts", ""); strings.Contains(text, database.AlertDatabaseArchive) != sees {
+			t.Errorf("alerts as %s: %s", who, text)
+		}
+	}
+
+	// Paused or stopped, none is taken
+	if err := s.db.SetManagedTargetState(place.ID, database.TargetPaused, "", nil, nil); err != nil {
+		t.Fatal(err)
+	}
+	if code, text := s.do("admin", "POST", path, ""); code != 409 || !strings.Contains(text, "paused") {
+		t.Errorf("while paused: %d %s", code, text)
+	}
+}

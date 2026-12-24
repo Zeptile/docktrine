@@ -59,8 +59,8 @@ to existing ones are the two marked below.
 | `managed_database_endpoints` | `database_id`, `kind` (primary or replicas), `address`, `port`, `gateway_port`. Same address pool and gateway ports (20000 to 24999) as private services |
 | `managed_database_links` | `database_id`, `app`, `environment`, `dbname`, `active` (a or b, see [passwords](#passwords)), `secret_key`, `state` (pending, approved, linking, linked, unlinking, unlinked), `retiring` (the old password still works), `drop_data`, `revoked`, who and when. The role is named as the database. By name, as `app_links`: a revocation outlives the consumer |
 | `managed_database_credentials` | (Not made yet: a link's password is only in its secret.) `database_id`, `role`, `kind` (app, person, replication, encryption key), `value` encrypted with the secrets' box |
-| `managed_database_targets` | `database_id`, `kind` (node or s3), settings, encrypted credentials, retention, schedule, `state` (ok, failing, paused), `paused_at` |
-| `managed_database_snapshots` | `target_id`, `label`, `type`, `reason`, `by`, `size`, WAL and times, `status`. A copy of what `pgbackrest info` says plus who and why; the repository is the truth |
+| `managed_database_targets` | `database_id`, `kind` (node or s3), `keep_days`, `daily_at` (UTC), `state` (setup, ok, failing, behind, filling, paused), `paused_at`, `archived_to`. S3's settings and encrypted credentials come with it |
+| `managed_database_snapshots` | `target_id`, `label`, `type`, `reason`, `note`, `created_by`, size, WAL and times, `status` (running, ok, failed, cancelled). A copy of what `pgbackrest info` says plus who and why; the repository is the truth |
 | `managed_database_gaps` | `target_id`, `from`, `to`: times that can't be restored to |
 | `managed_database_operations` | One row per create, restart, restore, upgrade, promotion and so on: `kind`, `phase`, `params`, `status`, `log`, who, times |
 | `lb_routes` (changed) | gains `managed_database_id`, nullable, and the source `database` |
@@ -98,9 +98,13 @@ phases that can be repeated safely, and the phase is saved before it starts.
 After a restart of Docktrine an operation goes on from its phase; it is never
 left half done and unreported.
 
+- **Snapshots aren't operations:** they have their own rows, one running at a
+  time per target and one per node, and aren't among the changes. Stopping,
+  destroying or remaking the container cancels one, which isn't a failure.
+  One that a restart of Docktrine cut short is taken up again.
 - **A create that fails** removes everything it made, again every minute
-  while the node doesn't answer, and leaves the database as `failed` with the
-  reason. Its name can be used again at once.
+  while the node doesn't answer, and leaves the database as `failed` with
+  the reason. Its name can be used again at once.
 - **Whose is it?** Everything on the node carries the stanza as the label
   `docktrine.database.id`. Something with the right name and another ID, or
   none, is never used nor removed: a create refuses and says what is there.
@@ -176,13 +180,23 @@ step 5 adds `CheckDatabase`, `Port`, `LoginRole`, `URL`, `EnsureDatabase`,
   the replication role, all with `scram-sha-256`. PostgreSQL sees the
   gateway's address, not the app's, so which app may connect is up to the
   firewall and the password.
-- **From the start:** `archive_mode=on` with `archive_command='true'` until
-  there are snapshots. Turning archiving on later needs a restart; changing
-  the command doesn't. An *empty* command would keep WAL forever. Also
+- **From the start:** `archive_mode=on` with a command that runs a script in
+  the config volume if there is something in it, and else does nothing,
+  which throws the log away. So archiving is turned on, paused and resumed
+  by writing that file, and nothing in PostgreSQL changes. An *empty*
+  command would keep WAL forever. `archive_timeout` is a minute. Also
   `wal_log_hints=on`, which `pg_rewind` needs, and data checksums.
 - **`initdb` is run by Docktrine,** not by the image's entrypoint: that one
   takes a directory where `initdb` was cut short for a finished cluster, and
   wants a password for the superuser.
+- **An init is the first process** (Docker's own), never PostgreSQL. With
+  `archive-async` pgBackRest leaves a process in the background, which the
+  first process inherits. When archiving failed, PostgreSQL took that
+  process's exit for a crash of its own and restarted, again and again, with
+  every connection lost. Archiving isn't turned on in a container without it.
+- **A second socket** in the runtime volume, for the helpers that take
+  snapshots. It's on the command line, not in the config: another server
+  started on the same volumes to try settings must not take it away.
 - **Privileges:** the container runs as `postgres` from the start, without
   capabilities.
 - **Stopping:** the image's own signal (a fast shutdown) and two minutes.
@@ -325,7 +339,11 @@ and killing it doesn't hurt the database.
 - **Schedule:** a full one each week, an incremental each day, and on demand.
   Retention in days, 7 on the node and 30 on S3 by default. WAL is sent at
   least every 60 seconds, so that is the most a lost node costs with S3 set
-  up.
+  up. pgBackRest deletes a full one only once a newer full one is old enough,
+  so up to a week more than asked is kept.
+- **A failed one** is tried again every hour. Alerts: `database-snapshot`
+  (failed, more than 2 hours late, or damaged pages found) and
+  `database-archive` (see below).
 - **The key** for S3 is made by Docktrine, shown once with a prompt to save
   it, and asked for again before the target counts as set up. Without it and
   without Docktrine, the snapshots are lost.
@@ -346,17 +364,21 @@ What the trial showed, and what follows from it:
   old data.
 - Instead Docktrine watches the queue (`.ready` files) and the disk. It
   alerts when WAL is over 15 minutes behind, and again when the disk would
-  be full within a day. At 10% free it **pauses the S3 target**: its lines
+  be full within a day. "Full" is a tenth of the disk free, or 10 GB of a
+  large one. Then it **pauses the S3 target**: its lines
   leave the config, the next push sees that, and the queue drains to the
   node. Tried: 10 waiting segments were gone in 3 seconds, with no gap on
   the node.
-- When storage is back, the target resumes with a full snapshot, and the time
-  between is a recorded gap. If the node's own copy is what doesn't fit,
-  archiving is paused as a whole, with a critical alert: a database that
-  runs without new snapshots is better than one that is down.
+- When storage is back, the target resumes with a snapshot at once, and the
+  time between is a recorded gap. An incremental one will do: it compares
+  the files, not the WAL, and a disk that was just full has little room. If
+  the node's own copy is what doesn't fit, archiving is paused as a whole,
+  with a critical alert: a database that runs without new snapshots is
+  better than one that is down. It goes on by itself with half as much room
+  again, and enough for the next snapshot.
 
-Docktrine lists the WAL in each repository itself every day and compares: the
-tool doesn't report gaps.
+Docktrine lists the WAL in each repository itself after every snapshot and
+looks for holes: the tool doesn't report gaps.
 
 ## Restore
 
@@ -492,7 +514,7 @@ works and an alert can link to the place that solves it.
 A tab appears with the step that fills it: no empty tabs, no "coming soon".
 Until then, a number that isn't measured yet leaves its place to one that is:
 the list has the connections where "with a second copy" goes (steps 10 and
-14), and the overview the memory where the last snapshot goes (step 9).
+14). The snapshots' tab has no S3 before step 10 and no Restore before 11.
 
 ![The list of databases, those with a problem first](../assets/designs/databases/list.webp)
 
@@ -503,9 +525,10 @@ the list has the connections where "with a second copy" goes (steps 10 and
 - **What's wrong is over the tabs,** so it's seen from each of them: what
   happened, what it means for the apps, and a button that goes to where it's
   solved. Not repeated as a toast or a second banner in the tab.
-- **A running change is there too** (`Progress`): its steps, the one it's at,
-  the time, its log. Meanwhile the header's buttons are off, as there is one
-  operation at a time.
+- **A running change is there too** (`Progress`), but not a snapshot, which
+  holds up nothing: its button says that one is being taken. In `Progress`:
+  its steps, the one it's at, the time, its log. Meanwhile the header's
+  buttons are off, as there is one operation at a time.
 - **The list says what's wrong in the state itself** ("old primary not
   stopped"), never a red "running".
 - **Changing something opens a drawer,** with the page still behind it. Only

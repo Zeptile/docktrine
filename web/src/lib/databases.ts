@@ -1,7 +1,7 @@
 // What the Databases pages say of a managed database: how it is in a word,
 // what's wrong and where that's solved, and what is being done to it. The
 // API answers with facts; the words are here, in one place for every page.
-import type { DatabaseDetails, DatabaseLink, DatabaseOperation, DatabaseStatus, ManagedDatabase } from "./api";
+import type { DatabaseDetails, DatabaseLink, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, ManagedDatabase, SnapshotSummary, SnapshotTarget } from "./api";
 import type { Level, Running } from "./components/ui/state";
 
 // "start" and "remove" do it at once; the others are a tab or drawer of the
@@ -122,7 +122,69 @@ export function progress(name: string, op: DatabaseOperation): Running & { id: n
   return { id: op.id, title, phases, at, since: op.created_at, note: lastLine(op.log) || undefined };
 }
 
-export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "status" | "links" | "operations">>): Summary {
+export const moment = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+
+// The daily time is UTC in the API, and the reader's own on the screen
+export function localTime(utc: string, now = new Date()): string {
+  const [h, m] = utc.split(":").map(Number);
+  const d = new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate(), h, m));
+  return `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+}
+export function utcTime(local: string, now = new Date()): string {
+  const [h, m] = local.split(":").map(Number);
+  return new Date(now.getFullYear(), now.getMonth(), now.getDate(), h, m).toISOString().slice(11, 16);
+}
+
+export function snapshotWhy(s: DatabaseSnapshot): string {
+  return s.note || (s.reason === "scheduled" ? "daily" : `by ${s.created_by || "someone"}`);
+}
+
+export function targetState(t: SnapshotTarget): { level: Level; text: string } {
+  return {
+    setup: { level: "busy" as const, text: "being set up" },
+    ok: { level: "ok" as const, text: "up to date" },
+    failing: { level: "bad" as const, text: "not set up" },
+    behind: { level: "warn" as const, text: "behind" },
+    filling: { level: "bad" as const, text: "behind, and filling the disk" },
+    paused: { level: "bad" as const, text: "paused" },
+  }[t.state];
+}
+
+// What's wrong with its snapshots, worst first, with a word for the list
+function snapshotProblems(s: SnapshotSummary, node: string): (Problem & { word: string })[] {
+  const list: (Problem & { word: string })[] = [];
+  const see: Action = { label: "See the snapshots", to: "snapshots" };
+  for (const t of s.targets) {
+    const why = sentence(t.message ?? "");
+    if (t.state === "paused") {
+      list.push({
+        word: "snapshots paused", kind: "error", title: "Snapshots are paused, so that it keeps running.",
+        text: `${why} They go on by themselves once there is room. What's written until then can't be restored.`, actions: [see],
+      });
+    } else if (t.state === "filling") {
+      list.push({ word: "filling the disk", kind: "error", title: "Its log isn't archived, and fills the disk.", text: why, actions: [see] });
+    } else if (t.state === "behind") {
+      list.push({ word: "archiving is behind", kind: "warning", title: "It can't be restored to its newest state.", text: why, actions: [see] });
+    } else if (t.state === "failing") {
+      list.push({ word: "no snapshots", kind: "warning", title: "Snapshots couldn't be set up.", text: `${why} It's tried again every minute.`, actions: [see] });
+    }
+  }
+  const paused = s.targets.some((t) => t.state === "paused");
+  const good = s.last ? `The last good one is from ${moment(s.last.started_at)}.` : "There is no good one yet.";
+  if (s.failed && !paused) {
+    list.push({ word: "snapshot failed", kind: "warning", title: "The last snapshot failed.", text: `${sentence(s.failed.message ?? "")} ${good}`, actions: [see] });
+  } else if (s.overdue) {
+    list.push({ word: "snapshot overdue", kind: "warning", title: "The daily snapshot wasn't taken.", text: good, actions: [see] });
+  } else if (s.last?.message) {
+    list.unshift({
+      word: "damaged data", kind: "error", title: "The last snapshot found damaged data.",
+      text: `PostgreSQL's checksums don't match in some of it, which mostly means that the disk of ${node} is failing. An older snapshot may still be whole.`, actions: [see],
+    });
+  }
+  return list;
+}
+
+export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "status" | "links" | "operations" | "snapshots">>): Summary {
   const last = d.operations?.[0];
   const node = primary(d)?.server ?? "its node";
   const apps = (d.links ?? []).filter((l) => l.state === "linked").map(consumer);
@@ -185,8 +247,13 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
     bad = "doesn't answer";
     problems.unshift({ kind: "error", title: "PostgreSQL doesn't answer.", text: sentence(s.error ?? ""), actions: [logs] });
   }
+  const failed = problems.length > 0;
+  const about = d.snapshots ? snapshotProblems(d.snapshots, node) : [];
+  problems.push(...about.map(({ word: _, ...p }) => p));
   if (bad) return { level: "bad", text: bad, problems };
-  if (problems.length) return { level: "warn", text: "last change failed", problems };
+  if (about[0]?.kind === "error") return { level: "warn", text: about[0].word, problems };
+  if (failed) return { level: "warn", text: "last change failed", problems };
+  if (about.length) return { level: "warn", text: about[0].word, problems };
   return { level: "ok", text: "running", problems };
 }
 

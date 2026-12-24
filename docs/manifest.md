@@ -417,6 +417,27 @@ its logs, and `psql` in the browser. Change the password there, or with
 the app again, and both passwords work until that is done. Connections still
 open with the old one are cut 2 minutes after the deploy.
 
+### Snapshots
+
+Every managed database is copied once a day while it runs, and its log all
+the time, so that it can be restored to any moment and not only to when a
+snapshot was taken. Nothing needs to be turned on.
+
+- **When:** every day at 03:00 UTC, kept for 7 days; a full one each week,
+  and in between only what changed. Change both on the database's
+  **Snapshots** tab or with `docktrine db snapshots shop-db --at 02:30
+  --keep-days 14`. A full one stays until the next full one is old enough
+  too, so up to a week more is kept.
+- **Take one yourself** before something risky: **Take a snapshot**, or
+  `docktrine db snapshot shop-db --note "before the migration"`.
+- **Where:** on the node, in `/var/lib/docktrine/databases`. They are lost
+  with it, so they don't replace a copy elsewhere.
+- **When the disk is nearly full** (a tenth of it free, or 10 GB of a large
+  one) snapshots pause so that the database keeps running, with an
+  [alert](alerts.md). They go on by themselves once there is room. What was
+  written meanwhile can't be restored, and the tab shows that hole.
+- Destroying a database keeps them, unless its data is deleted too.
+
 ## Images and tags
 
 With `build`, `docktrine deploy` builds `<registry>/<app>:<tag>` for the

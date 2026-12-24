@@ -54,6 +54,8 @@ type Driver interface {
 	DropDatabase(ctx context.Context, n Node, in Instance, name string) error
 	// URL is the connection string. Pure
 	URL(host string, port int, database, role, password string) string
+
+	SnapshotDriver
 }
 
 // Node is what a driver may do on a node: Docker, wrapped.
@@ -131,6 +133,11 @@ type Helper struct {
 	Cmd    []string
 	Env    []string
 	Binds  []string
+	// Takes or lists snapshots: it may run beside an operation, which leaves
+	// it alone
+	Snapshot bool
+	// Its limit; none when 0
+	MemoryMB int
 }
 
 // Health is how an instance is, by its own account.

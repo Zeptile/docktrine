@@ -2,9 +2,8 @@
   // How it is now, who uses it, and what was done to it
   import type { DatabaseChange, DatabaseDetails, DatabaseLink } from "$lib/api";
   import { api } from "$lib/api";
-  import { consumer, linkState, primary, statusOf, summary } from "$lib/databases";
-  import { bytes } from "$lib/format";
-  import { formatMB } from "$lib/launch";
+  import { consumer, linkState, moment, primary, statusOf, summary, targetState } from "$lib/databases";
+  import { bytes, timeAgo } from "$lib/format";
   import { toast } from "$lib/toast";
   import { Copy, Link as LinkIcon } from "lucide-svelte";
   import AppIcon from "../ui/AppIcon.svelte";
@@ -32,6 +31,7 @@
 
   let s = $derived(summary(db));
   let now = $derived(statusOf(db)?.health);
+  let place = $derived(db.snapshots.targets[0]);
   let address = $derived(`${db.name}.internal:5432`);
   let link = $derived(item?.startsWith("link/") ? db.links.find((l) => `link/${consumer(l)}` === item) : undefined);
   const connections = (l: DatabaseLink) => (l.state === "linked" && l.dbname && now ? (now.apps?.[l.dbname] ?? 0) : "");
@@ -70,13 +70,18 @@
       <p class="font-semibold"><State level={s.level === "warn" ? "ok" : s.level} text={s.level === "warn" ? "running" : s.text} /></p>
       <p class="text-[12px] text-muted-foreground">{now ? `${now.connections} of ${now.max_connections} connections` : "connections unknown"}</p>
     </Fact>
+    <Fact label="Last snapshot">
+      {#if db.snapshots.last}
+        <p>{timeAgo(db.snapshots.last.started_at)}</p>
+        <p class="text-[12px] {place && targetState(place).level === 'bad' ? 'text-destructive' : 'text-muted-foreground'}">on the node{#if place && !["ok", "setup"].includes(place.state)}, {targetState(place).text}{/if}</p>
+      {:else}
+        <p>none yet</p>
+        {#if place}<p class="text-[12px] text-muted-foreground">the first is due {moment(place.next_at)}</p>{/if}
+      {/if}
+    </Fact>
     <Fact label="Size">
       <p>{now ? bytes(now.size_bytes) : "unknown"}</p>
       <p class="text-[12px] text-muted-foreground">on {primary(db)?.server}</p>
-    </Fact>
-    <Fact label="Memory">
-      <p>{formatMB(db.memory_mb)}</p>
-      <p class="text-[12px] text-muted-foreground">{db.cpus ? `${db.cpus} ${db.cpus === 1 ? "CPU" : "CPUs"} at most` : "no limit on CPUs"}</p>
     </Fact>
   </Facts>
 

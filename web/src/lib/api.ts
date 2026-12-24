@@ -1520,6 +1520,63 @@ export interface DatabaseDetails extends ManagedDatabase {
   hostname?: string;
   address?: string;
   links: DatabaseLink[];
+  snapshots: SnapshotSummary;
+}
+
+// One snapshot, or a try at one
+export interface DatabaseSnapshot {
+  id: number;
+  // The target it's in
+  target: string;
+  label?: string;
+  type?: "full" | "incremental";
+  reason: "scheduled" | "manual";
+  note?: string;
+  created_by: string;
+  // Cancelled when the database was stopped meanwhile
+  status: "running" | "ok" | "failed" | "cancelled";
+  // With ok: that damaged pages were found
+  message?: string;
+  // What it added to the target, and the data it is of
+  size_bytes: number;
+  data_bytes: number;
+  started_at: string;
+  finished_at?: string;
+}
+
+// A place snapshots are kept in
+export interface SnapshotTarget {
+  kind: string;
+  keep_days: number;
+  // HH:MM, UTC
+  daily_at: string;
+  state: "setup" | "ok" | "failing" | "behind" | "filling" | "paused";
+  message?: string;
+  paused_at?: string;
+  used_bytes: number;
+  // Any moment between them can be restored, but for the gaps
+  from?: string;
+  to?: string;
+  gaps: { from: string; to?: string }[];
+  next_at: string;
+  waiting_bytes: number;
+  disk_free_bytes: number;
+  disk_bytes: number;
+}
+
+export interface SnapshotSummary {
+  targets: SnapshotTarget[];
+  // The newest that can be restored
+  last?: DatabaseSnapshot;
+  // The newest try, when it failed
+  failed?: DatabaseSnapshot;
+  running?: DatabaseSnapshot;
+  overdue: boolean;
+}
+
+export interface DatabaseSnapshots extends SnapshotSummary {
+  // Newest first
+  snapshots: DatabaseSnapshot[];
 }
 
 export interface DatabaseRequest {
@@ -2726,6 +2783,11 @@ export const api = {
       request(`/databases/${enc(name)}?delete_data=${deleteData}`, json("DELETE")),
     planDestroy: (name: string, deleteData: boolean): Promise<{ node: string; removes: string[]; keeps: string[]; apps: string[] }> =>
       request(`/databases/${enc(name)}?dry_run=true&delete_data=${deleteData}`, json("DELETE")),
+    snapshots: (name: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots`),
+    snapshot: (name: string, note = ""): Promise<DatabaseSnapshot> => request(`/databases/${enc(name)}/snapshots`, json("POST", { note })),
+    // What is left out stays
+    setSnapshots: (name: string, body: { keep_days?: number; daily_at?: string }): Promise<DatabaseSnapshots> =>
+      request(`/databases/${enc(name)}/snapshots`, json("PUT", body)),
     logs: (name: string, opts: LogsRequest, onChunk: (text: string) => void) => streamLogs(`/databases/${enc(name)}/logs`, opts, onChunk),
     // Also approves one that a deploy asked for
     link: (name: string, body: { app: string; environment: string; dbname?: string; secret?: string }): Promise<DatabaseChange> =>

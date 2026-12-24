@@ -203,6 +203,7 @@ func (db *DB) createTables() error {
 		privateTables,
 		replicasTable,
 		managedDatabaseTables,
+		managedSnapshotTables,
 		managedLinkTables,
 	}
 

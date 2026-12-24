@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -34,6 +35,8 @@ const (
 	LabelInstance = "docktrine.database.instance"
 	// The stanza: whose it really is, whatever its name
 	LabelID = "docktrine.database.id"
+	// On helpers for snapshots, which run beside operations
+	labelSnapshot = "docktrine.database.snapshot"
 
 	toolsVolume = "docktrine-dbtools"
 )
@@ -128,10 +131,13 @@ func (n *node) exec(ctx context.Context, name, user string, input *string, cmd [
 }
 
 func (n *node) Helper(ctx context.Context, h Helper) (string, error) {
+	labels := map[string]string{deploy.LabelRole: roleHelper, LabelID: h.Stanza}
+	if h.Snapshot {
+		labels[labelSnapshot] = "true"
+	}
 	created, err := n.cli.ContainerCreate(ctx,
-		&container.Config{Image: h.Image, Entrypoint: h.Cmd[:1], Cmd: h.Cmd[1:], Env: h.Env, User: "root",
-			Labels: map[string]string{deploy.LabelRole: roleHelper, LabelID: h.Stanza}},
-		&container.HostConfig{Binds: h.Binds, NetworkMode: "none"}, nil, nil, "")
+		&container.Config{Image: h.Image, Entrypoint: h.Cmd[:1], Cmd: h.Cmd[1:], Env: h.Env, User: "root", Labels: labels},
+		&container.HostConfig{Binds: h.Binds, NetworkMode: "none", Resources: container.Resources{Memory: int64(h.MemoryMB) << 20}}, nil, nil, "")
 	if err != nil {
 		return "", fmt.Errorf("creating the helper container: %w", err)
 	}
@@ -145,9 +151,12 @@ func (n *node) Helper(ctx context.Context, h Helper) (string, error) {
 	case res := <-wait:
 		code = res.StatusCode
 	case err := <-errs:
+		if ctx.Err() != nil {
+			err = context.Cause(ctx)
+		}
 		return "", err
 	case <-ctx.Done():
-		return "", ctx.Err()
+		return "", context.Cause(ctx)
 	}
 	out, err := n.logs(ctx, created.ID, "all")
 	if code != 0 {
@@ -162,6 +171,9 @@ func failure(output string, code int) error {
 	text := strings.TrimSpace(strings.Join(lines[max(0, len(lines)-5):], "; "))
 	if text == "" {
 		text = fmt.Sprintf("exited with %d", code)
+		if code == 137 {
+			text += ": it was killed, by someone or for lack of memory"
+		}
 	}
 	return errors.New(text)
 }
@@ -184,14 +196,26 @@ func (n *node) remove(id string) {
 }
 
 // removeHelpers removes what a run of Docktrine that was cut short left
-// going, before anything else touches the same volumes.
+// going, before anything else touches the same volumes. Those for snapshots
+// are for removeSnapshotHelpers.
 func (n *node) removeHelpers(ctx context.Context, stanza string) error {
+	return n.removeHelpersOf(ctx, stanza, false)
+}
+
+func (n *node) removeSnapshotHelpers(ctx context.Context, stanza string) error {
+	return n.removeHelpersOf(ctx, stanza, true)
+}
+
+func (n *node) removeHelpersOf(ctx context.Context, stanza string, snapshot bool) error {
 	list, err := n.cli.ContainerList(ctx, container.ListOptions{All: true, Filters: filters.NewArgs(
 		filters.Arg("label", deploy.LabelRole+"="+roleHelper), filters.Arg("label", LabelID+"="+stanza))})
 	if err != nil {
 		return err
 	}
 	for _, c := range list {
+		if (c.Labels[labelSnapshot] != "") != snapshot {
+			continue
+		}
 		if err := n.cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
 			return fmt.Errorf("removing a helper left behind: %w", err)
 		}
@@ -238,6 +262,9 @@ func (t target) networkLabels() map[string]string {
 func notOurs(kind, name string) error {
 	return fmt.Errorf("the node has a %s %s %w: remove or rename it first", kind, name, errNotOurs)
 }
+
+// What Create makes
+var stanzaPattern = regexp.MustCompile(`^[0-9a-f]{16}$`)
 
 var errNotOurs = errors.New("that isn't this database's")
 
@@ -311,7 +338,12 @@ func (n *node) ensureNetwork(ctx context.Context, t target) (string, error) {
 
 func (n *node) createContainer(ctx context.Context, t target, c Container) error {
 	stop := int(c.StopTimeout.Seconds())
+	// Not the engine as the first process: that one inherits what the
+	// archiving tool leaves in the background, and PostgreSQL takes a failure
+	// of it for a crash of its own and restarts, over and over
+	init := true
 	host := &container.HostConfig{
+		Init:        &init,
 		Binds:       c.Binds,
 		NetworkMode: container.NetworkMode(networkName(t.db.Name)),
 		// With replicas it will be "no", see the design
@@ -365,7 +397,8 @@ func (n *node) removeNetwork(ctx context.Context, t target) error {
 }
 
 // removeData removes the instance's volumes, those that are its own, and
-// its snapshots' directory if nothing is in it.
+// its snapshots on the node: their directory is named by the stanza, which no
+// other database ever has.
 func (n *node) removeData(ctx context.Context, t target) error {
 	list, err := n.cli.VolumeList(ctx, volume.ListOptions{Filters: filters.NewArgs(filters.Arg("label", LabelID+"="+t.db.Stanza))})
 	if err != nil {
@@ -379,7 +412,12 @@ func (n *node) removeData(ctx context.Context, t target) error {
 			return fmt.Errorf("removing the volume %s: %w", v.Name, err)
 		}
 	}
-	_, err = deploy.RunHelper(ctx, n.cli, []string{SnapshotsDir() + ":/databases"},
-		"sh", "-c", `rmdir "/databases/$1" 2>/dev/null || true`, "sh", t.db.Stanza)
-	return err
+	if !stanzaPattern.MatchString(t.db.Stanza) {
+		return fmt.Errorf("%q isn't the name of a snapshots' directory", t.db.Stanza)
+	}
+	if _, err = deploy.RunHelper(ctx, n.cli, []string{SnapshotsDir() + ":/databases"},
+		"rm", "-rf", "/databases/"+t.db.Stanza); err != nil {
+		return fmt.Errorf("removing its snapshots: %w", err)
+	}
+	return nil
 }

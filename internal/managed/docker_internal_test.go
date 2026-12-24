@@ -65,6 +65,12 @@ func RunDockerTests(t *testing.T, driver Driver) {
 	t.Run("someone else's volume", func(t *testing.T) { open(t, "test-theirs").theirVolume() })
 	t.Run("linking", func(t *testing.T) { open(t, "test-link").linking() })
 	t.Run("linking killed", func(t *testing.T) { open(t, "test-killed-link").linkKilled() })
+	for _, v := range driver.Versions() {
+		t.Run("snapshots "+v.Major, func(t *testing.T) { open(t, "test-snap-"+v.Major).snapshots(v.Major) })
+	}
+	t.Run("snapshot cut short", func(t *testing.T) { open(t, "test-snap-cut").snapshotCutShort() })
+	t.Run("snapshots without a place", func(t *testing.T) { open(t, "test-snap-place").snapshotNoPlace() })
+	t.Run("snapshots without room", func(t *testing.T) { open(t, "test-snap-room").snapshotNoRoom() })
 	t.Run("destroy killed", func(t *testing.T) { open(t, "test-destroy").destroyKilled() })
 }
 
@@ -166,7 +172,7 @@ func (d *dockerTest) lifecycle(version string) {
 	if db.Primary().Bridge == "" {
 		d.Error("its bridge isn't recorded")
 	}
-	for setting, want := range map[string]string{"archive_mode": "on", "archive_command": "true", "wal_log_hints": "on",
+	for setting, want := range map[string]string{"archive_mode": "on", "archive_timeout": "1min", "wal_log_hints": "on",
 		"data_checksums": "on", "shared_preload_libraries": "pg_stat_statements", "shared_buffers": "128MB",
 		"config_file": "/etc/docktrine/postgresql.conf", "hba_file": "/etc/docktrine/pg_hba.conf", "server_encoding": "UTF8"} {
 		if got := d.sql("SHOW " + setting); got != want {

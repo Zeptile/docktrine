@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import type { DatabaseDetails, DatabaseOperation, DatabaseStatus } from "./api.ts";
-import { byUrgency, linkState, nameProblem, names, progress, summary, usable, version, what } from "./databases.ts";
+import type { DatabaseDetails, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, SnapshotSummary, SnapshotTarget } from "./api.ts";
+import { byUrgency, linkState, localTime, nameProblem, names, progress, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
 
 const op = (o: Partial<DatabaseOperation> = {}): DatabaseOperation => ({
   id: 7, kind: "create", phase: "", params: {}, status: "succeeded", log: "", created_by: "sam",
@@ -12,10 +12,17 @@ const healthy: DatabaseStatus = {
   number: 1, node: "tor-1", container: "running", healthy: true,
   health: { version: "18.7", primary: true, started_at: "", size_bytes: 1, connections: 0, max_connections: 100, apps: {} },
 };
+const place = (t: Partial<SnapshotTarget> = {}): SnapshotTarget => ({
+  kind: "node", keep_days: 7, daily_at: "03:00", state: "ok", used_bytes: 1, gaps: [], next_at: "", waiting_bytes: 0, disk_free_bytes: 1, disk_bytes: 2, ...t,
+});
+const snap = (s: Partial<DatabaseSnapshot> = {}): DatabaseSnapshot => ({
+  id: 3, target: "node", reason: "scheduled", created_by: "", status: "ok", size_bytes: 1, data_bytes: 1, started_at: "2026-12-24T03:00:00Z", ...s,
+});
 const db = (d: Partial<DatabaseDetails> = {}): DatabaseDetails => ({
   id: 1, name: "shop-db", engine: "postgresql", version: "18", image: "postgres:18.6-trixie@sha256:abc", memory_mb: 1024, cpus: 0, state: "running",
   created_by: "sam", created_at: "", instances: [{ number: 1, server: "tor-1", role: "primary", volume: "v" }],
-  status: [healthy], operations: [op()], links: [{ database: "shop-db", app: "shop", environment: "prod", dbname: "shop", secret: "DATABASE_URL", state: "linked", at: "" }], ...d,
+  status: [healthy], operations: [op()], links: [{ database: "shop-db", app: "shop", environment: "prod", dbname: "shop", secret: "DATABASE_URL", state: "linked", at: "" }],
+  snapshots: { targets: [place()], last: snap(), overdue: false }, ...d,
 });
 
 test("nothing is wrong with one that answers", () => {
@@ -103,4 +110,29 @@ test("the list has what's wrong first", () => {
   assert.deepEqual(rows.map((d) => ({ d, s: summary(d) })).sort(byUrgency).map((r) => r.d.name), ["z", "a", "b", "0"]);
   assert.equal(names(["a", "b", "c"]), "a, b and c");
   assert.equal(version(db({ status: [] })), "18.6");
+});
+
+test("what's wrong with snapshots is said, worst first", () => {
+  const cases: [Partial<SnapshotSummary>, string, string[]][] = [
+    [{ targets: [place({ state: "setup" })], last: undefined }, "running", []],
+    [{ targets: [place({ state: "paused", message: "the disk of tor-1 has only 1 GB free" })], failed: snap({ status: "failed" }) }, "snapshots paused", ["error"]],
+    [{ targets: [place({ state: "filling", message: "x" })] }, "filling the disk", ["error"]],
+    [{ targets: [place({ state: "behind", message: "x" })], failed: snap({ status: "failed" }) }, "archiving is behind", ["warning", "warning"]],
+    [{ targets: [place({ state: "failing", message: "x" })], last: undefined }, "no snapshots", ["warning"]],
+    [{ failed: snap({ id: 4, status: "failed", message: "no room" }) }, "snapshot failed", ["warning"]],
+    [{ overdue: true }, "snapshot overdue", ["warning"]],
+    [{ last: snap({ message: "damaged pages were found" }) }, "damaged data", ["error"]],
+  ];
+  for (const [part, text, kinds] of cases) {
+    const s = summary(db({ snapshots: { targets: [place()], last: snap(), overdue: false, ...part } }));
+    assert.deepEqual([s.text, s.problems.map((p) => p.kind)], [text, kinds]);
+    assert.equal(s.level, kinds.length ? "warn" : "ok");
+  }
+  // A stopped one takes none, which is fine
+  assert.equal(summary(db({ state: "stopped", snapshots: { targets: [place()], overdue: false, failed: snap({ status: "failed" }) } })).problems.length, 1);
+  assert.deepEqual([snapshotWhy(snap()), snapshotWhy(snap({ reason: "manual", created_by: "sam" })), snapshotWhy(snap({ note: "before it" }))], ["daily", "by sam", "before it"]);
+});
+
+test("the daily time goes to UTC and back", () => {
+  for (const t of ["00:00", "03:00", "12:30", "23:45"]) assert.equal(localTime(utcTime(t)), t);
 });
