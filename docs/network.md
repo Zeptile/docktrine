@@ -247,8 +247,8 @@ access](access.md#host-access), aren't covered either way.
 A device is one of your machines on the network: a laptop or a phone, with
 the WireGuard app for it. It reaches the private services, and the [private
 hostnames](manifest.md#private-hostnames), of the environments you have the **Connect**
-permission (`apps.connect`, which deployers and admins have) on, as your
-access changes. Nothing else: not nodes, not Docktrine, not other devices.
+permission (`apps.connect`, which deployers and admins have) on, and the managed
+databases you have `databases.connect` on, as your access changes. Nothing else: not nodes, not Docktrine, not other devices.
 Only the network's range goes through the tunnel.
 
 <picture>
