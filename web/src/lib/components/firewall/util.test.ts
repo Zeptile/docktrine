@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { LBRoute, WAFEventCount } from "$lib/api";
-import { apiFilter, bytes, describe, effective, exclusionPath, followsDefault, localPatchEvents, localPatchState, pageLink, parseBytes, readQuery, ruleLabel, settable, writeQuery } from "./util.ts";
+import { apiFilter, bytes, describe, effective, exclusionPath, followsDefault, groupExclusions, matches, localPatchEvents, localPatchState, pageLink, parseBytes, readQuery, ruleLabel, settable, writeQuery } from "./util.ts";
 
 const route = (o: Partial<LBRoute> = {}): LBRoute => ({
   id: 1, name: "r", kind: "http", hostnames: ["a.example.com"], match: {}, tls: "auto", options: {}, priority: 0, source: "custom", enabled: true, created_at: "", updated_at: "",
@@ -93,4 +93,16 @@ test("names what isn't a firewall rule", () => {
   assert.equal(ruleLabel({ rule_id: 429 }), "Rate limit");
   assert.equal(ruleLabel({ rule_id: 0, over_limit: "refuse" }), "Body over the limit (refused)");
   assert.equal(ruleLabel({ rule_id: 942100 }), "942100");
+});
+
+test("exclusions group by rule or by path", () => {
+  const list = [{ rule: 911100, path: "/b" }, { rule: 930120, path: "/a" }, { rule: 911100, path: "/a" }, { rule: 942100 }];
+  assert.deepEqual(groupExclusions(list, "rule").map((g) => [g.key, g.items.map((x) => x.path)]), [["911100", ["/a", "/b"]], ["930120", ["/a"]], ["942100", [undefined]]]);
+  assert.deepEqual(groupExclusions(list, "path").map((g) => [g.key, g.items.map((x) => x.rule)]), [["", [942100]], ["/a", [911100, 930120]], ["/b", [911100]]]);
+});
+
+test("a search matches every word, anywhere", () => {
+  assert.ok(matches("", "x"));
+  assert.ok(matches("log4 2021", "Log4Shell", "CVE-2021-44228"));
+  assert.ok(!matches("log4 2022", "Log4Shell", "CVE-2021-44228"));
 });

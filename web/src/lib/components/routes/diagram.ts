@@ -91,6 +91,50 @@ export function groups(backends: BackendState[]): Group[] {
   return out;
 }
 
+// The backends of an environment's routes, as one: they share replicas, so
+// each is there once, with the port every route has on it. on[i] is what
+// route i has there.
+export interface SharedSpot extends Omit<Spot, "share" | "requests" | "takes"> {
+  on: (Spot | null)[];
+  // Its ports there, when routes have different ones; sub is then the host
+  ports: string[];
+}
+export interface SharedGroup extends Omit<Group, "spots"> { spots: SharedSpot[] }
+
+const host = (address: string) => address.replace(/:\d+$/, "");
+export function merge(routes: Group[][]): SharedGroup[] {
+  const severity: Record<Level, number> = { none: 0, ok: 1, warn: 2, bad: 3 };
+  const out: SharedGroup[] = [];
+  routes.forEach((gs, i) => gs.forEach((g) => {
+    let into = out.find((x) => x.key === g.key);
+    if (!into) out.push((into = { ...g, spots: [] }));
+    into.note ||= g.note;
+    for (const s of g.spots) {
+      // Without a replica (the state isn't known) the machine is all there is
+      const key = s.sub || s.key.includes("@") ? s.key : host(s.key);
+      let spot = into.spots.find((x) => x.key === key && !x.on[i]);
+      if (!spot) into.spots.push((spot = { ...s, key: into.spots.some((x) => x.key === key) ? `${key}#${into.spots.length}` : key, label: s.sub ? s.label : host(s.label), sub: "", ports: [], on: routes.map(() => null) }));
+      spot.on[i] = s;
+    }
+  }));
+  for (const spot of out.flatMap((g) => g.spots)) {
+    const on = spot.on.filter((s) => !!s);
+    const worst = on.reduce((a, b) => (severity[b.level] > severity[a.level] ? b : a));
+    const same = on.filter((s) => s.status === worst.status).length;
+    spot.level = worst.level;
+    spot.icon = worst.icon;
+    // Routes with checks and routes without don't make it half healthy
+    spot.status = same === on.length || severity[worst.level] < 2 ? worst.status : `${worst.status} on ${same} of ${on.length} routes`;
+    const addresses = on.map((s) => (s.key.includes("@") ? s.sub : s.label)).filter((a) => a && a !== "-");
+    const hosts = [...new Set(addresses.map(host))];
+    const ports = [...new Set(addresses.map((a) => a.slice(host(a).length)))].filter(Boolean);
+    if (hosts.length === 1 && ports.length > 1) [spot.sub, spot.ports] = [hosts[0], ports];
+    else spot.sub = [...new Set(addresses)].join(" ");
+    if (spot.sub === spot.label) spot.sub = "";
+  }
+  return out;
+}
+
 // Requests, or connections, over the window; null when not measured
 export const volume = (t: RouteTraffic | undefined) => (t?.measured ? (t.requests ?? t.connections) : null);
 
@@ -226,6 +270,109 @@ export function layoutRoute(width: number, sizes: number[], hasApp: boolean, has
       inside: across(waf ?? gateway, route),
       to: ss.map((g) => g.map((b) => across(route, b))),
       on: app ? ss.map((g) => g.map((b) => across(b, app))) : [],
+    },
+  };
+}
+
+// An environment with several routes: who comes in (the internet, the
+// WireGuard network), one gateway with a port per route, a lane per route
+// with its firewall, and the replicas they share.
+export const NARROW_ENV = 820;
+export const NARROW_ENV_WAF = 980;
+export interface Lane { private: boolean; waf: boolean }
+export interface EnvLayout {
+  height: number;
+  narrow: boolean;
+  // Who comes in, and the lanes each has; the public ones first
+  sources: { private: boolean; box: Box }[];
+  gateway: Box;
+  // Inside the gateway: each lane's port. Empty when narrow.
+  ports: Box[];
+  wafs: (Box | null)[];
+  routes: Box[];
+  groups: Box[];
+  spots: Box[][];
+  lines: { enter: string[]; guard: string[]; inside: string[]; to: string[] };
+}
+
+// links: [lane, group, spot]. Lanes come with the public ones first.
+export function layoutEnv(width: number, lanes: Lane[], sizes: number[], links: [number, number, number][]): EnvLayout {
+  const hasWaf = lanes.some((l) => l.waf);
+  const narrow = width < (hasWaf ? NARROW_ENV_WAF : NARROW_ENV);
+  const kinds = [false, true].filter((p) => lanes.some((l) => l.private === p));
+  const heights = sizes.map((n) => HEAD + n * ROW + PAD);
+  const stack = heights.reduce((a, h) => a + h + GAP, 0) - (sizes.length ? GAP : 0);
+  const place = (x: number, y: number, w: number) => {
+    const groups: Box[] = [], spots: Box[][] = [];
+    heights.forEach((h, i) => {
+      groups.push({ x, y, w, h });
+      spots.push(Array.from({ length: sizes[i] }, (_, j) => ({ x: x + PAD, y: y + HEAD + j * ROW, w: w - 2 * PAD, h: ROW - 4 })));
+      y += h + GAP;
+    });
+    return { groups, spots };
+  };
+  if (narrow) {
+    const count = sizes.reduce((a, n) => a + n, 0);
+    const step = Math.min(8, 48 / Math.max(1, count));
+    const right = count ? 12 + count * step : 0;
+    const sw = (width - 12 * (kinds.length - 1)) / kinds.length;
+    const sources = kinds.map((p, i) => ({ private: p, box: { x: i * (sw + 12), y: 0, w: sw, h: 48 } }));
+    const gateway = { x: 0, y: 72, w: width, h: 44 };
+    const h = 66;
+    const routes = lanes.map((_, i) => ({ x: 22, y: 134 + i * (h + 8), w: width - 22 - right, h }));
+    const top = 134 + lanes.length * (h + 8) + 12;
+    const { groups, spots } = place(22, top, width - 22 - right);
+    const before = sizes.map((_, i) => sizes.slice(0, i).reduce((a, n) => a + n, 0));
+    return {
+      narrow, sources, gateway, ports: [], wafs: lanes.map(() => null), routes, groups, spots, height: sizes.length ? top + stack : top - 20,
+      lines: {
+        enter: sources.map((s) => down(s.box, gateway)),
+        guard: lanes.map(() => ""),
+        inside: routes.map((b) => leftLane(gateway, b, 8)),
+        to: links.map(([l, g, s]) => rightLane(routes[l], spots[g][s], width - right + 12 + (before[g] + s) * step)),
+      },
+    };
+  }
+  const LANE = 58, BETWEEN = 10, APART = 22, TITLE = 40, FOOT = 8;
+  // Where each lane starts: the private ones a little apart
+  const tops = lanes.map((l, i) => i * (LANE + BETWEEN) + (l.private && kinds.length > 1 ? APART - BETWEEN : 0));
+  const inner = tops[tops.length - 1] + LANE;
+  const tall = TITLE + inner + FOOT;
+  const height = Math.max(tall, stack);
+  const y0 = (height - tall) / 2 + TITLE;
+  const src = 104, gw = 148, fw = hasWaf ? 116 : 0;
+  const n = hasWaf ? 5 : 4; // gaps, the one before the replicas counted twice
+  const MIN = 28;
+  // Hostnames are what gets cut short: the routes get most of the room
+  const RW = 236, NW = 220;
+  const spare = width - src - gw - fw - RW - NW - n * MIN;
+  const gap = Math.min(96, MIN + (spare * 0.25) / n);
+  const left = width - src - gw - fw - n * gap;
+  const rw = Math.min(340, RW + (left - RW - NW) * 0.55);
+  const nw = Math.min(330, left - rw);
+  let x = (width - src - gw - fw - rw - nw - n * gap) / 2;
+  const sources = kinds.map((p) => {
+    const mine = tops.filter((_, i) => lanes[i].private === p);
+    const centre = y0 + (mine[0] + mine[mine.length - 1] + LANE) / 2;
+    return { private: p, box: { x, y: centre - 29, w: src, h: 58 } };
+  });
+  x += src + gap;
+  const gateway = { x, y: y0 - TITLE, w: gw, h: tall };
+  const ports = tops.map((t) => ({ x: gateway.x + 8, y: y0 + t + 4, w: gw - 16, h: LANE - 8 }));
+  const edge = (i: number) => ({ x: gateway.x, y: y0 + tops[i], w: gw, h: LANE });
+  x += gw + gap;
+  const wafs = lanes.map((l, i) => (l.waf ? { x, y: y0 + tops[i], w: fw, h: LANE } : null));
+  if (hasWaf) x += fw + gap;
+  const routes = tops.map((t) => ({ x, y: y0 + t, w: rw, h: LANE }));
+  x += rw + 2 * gap;
+  const { groups, spots } = place(x, (height - stack) / 2, nw);
+  return {
+    narrow, sources, gateway, ports, wafs, routes, groups, spots, height,
+    lines: {
+      enter: sources.map((s) => across(s.box, { ...gateway, y: s.box.y, h: s.box.h })),
+      guard: wafs.map((w, i) => (w ? across(edge(i), w) : "")),
+      inside: routes.map((r, i) => across(wafs[i] ?? edge(i), r)),
+      to: links.map(([l, g, s]) => across(routes[l], spots[g][s])),
     },
   };
 }

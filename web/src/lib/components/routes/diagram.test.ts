@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { BackendState } from "$lib/api";
-import { describe, shares, groups, speed, thickness, pick, layoutRoute, layoutAll, volume, type Box } from "./diagram.ts";
+import { describe, shares, groups, speed, thickness, pick, merge, layoutRoute, layoutEnv, layoutAll, volume, type Box } from "./diagram.ts";
 
 const b = (o: Partial<BackendState>): BackendState => ({ address: "10.0.0.1:80", state: "healthy", takes_traffic: true, in_flight: 0, requests: 0, errors_5xx: 0, ...o });
 const rep = (ordinal: number, o = {}) => ({ ordinal, state: "running", node_status: "up", ...o });
@@ -54,6 +54,26 @@ test("a lost replica keeps its place", () => {
   assert.equal(new Set(same).size, 2);
 });
 
+test("routes to the same replica share its box", () => {
+  const at = (port: number, o: Partial<BackendState> = {}) => groups([b({ address: `10.0.0.1:${port}`, node: "n1", replica: rep(1), ...o })]);
+  const [g, ...more] = merge([at(80), at(4001), at(4002, { address: undefined, state: "unknown", takes_traffic: false, replica: rep(1, { lost: true }) })]);
+  assert.equal(more.length, 0);
+  assert.equal(g.spots.length, 1);
+  assert.deepEqual([g.spots[0].sub, g.spots[0].ports], ["10.0.0.1", [":80", ":4001"]]);
+  assert.equal(merge([at(80)])[0].spots[0].sub, "10.0.0.1:80");
+  assert.equal(merge([at(80), at(81, { state: "not_checked" })])[0].spots[0].status, "healthy");
+  assert.equal(g.spots[0].status, "lost on 1 of 3 routes");
+  assert.equal(g.spots[0].level, "bad");
+  assert.deepEqual(merge([at(80), at(81)])[0].spots[0].status, "healthy");
+  // Before the gateway answers there are only addresses: still one box
+  const plain = (port: number) => groups([b({ address: `10.0.0.1:${port}`, state: "unknown", takes_traffic: null })]);
+  const early = merge([plain(80), plain(81)]);
+  assert.deepEqual(early.flatMap((x) => x.spots.map((s) => [s.label, s.sub, s.ports])), [["10.0.0.1", "", [":80", ":81"]]]);
+  // Another replica, and a route that isn't on it
+  const two = merge([at(80), groups([b({ address: "10.0.0.2:80", node: "n2", replica: rep(2) })])]);
+  assert.deepEqual(two.map((x) => x.spots[0].on.map((s) => !!s)), [[true, false], [false, true]]);
+});
+
 test("stands still without measured traffic", () => {
   const none = { measured: false, seconds: 300, requests: null, errors_4xx: null, errors_5xx: null, p50_ms: null, p95_ms: null, connections: null };
   assert.equal(volume(none), null);
@@ -101,6 +121,17 @@ test("nothing overlaps or leaves the drawing, at any width", () => {
           assert.equal(!!l.waf, waf);
           if (waf) assert.ok(l.lines.guard && l.lines.stop && !/NaN|undefined/.test(l.lines.guard + l.lines.stop), `firewall lines at ${w}`);
         }
+      }
+    }
+    for (const sizes of [[], [1], [1, 1], [4, 1, 2]]) {
+      for (const lanes of ["pp", "pv", "Pv", "Ppvv", "vv", "PPpppvvv"]) {
+        const ls = [...lanes].map((c) => ({ private: c === "v", waf: c === "P" }));
+        const links = sizes.flatMap((n, g) => Array.from({ length: n }, (_, s) => ls.map((_, i): [number, number, number] => [i, g, s])).flat());
+        const l = layoutEnv(w, ls, sizes, links);
+        tidy([...l.sources.map((s) => s.box), l.gateway, ...l.wafs.filter((x) => !!x), ...l.routes, ...l.groups], w, l.height);
+        tidy([...l.spots.flat(), ...l.ports], w, l.height);
+        assert.equal(l.lines.to.length, links.length);
+        assert.ok(!/NaN|undefined/.test(Object.values(l.lines).flat().join()));
       }
     }
     for (const [r, n] of [[0, 0], [1, 1], [9, 3], [2, 9]]) {

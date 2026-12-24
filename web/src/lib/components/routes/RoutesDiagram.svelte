@@ -5,9 +5,9 @@
   import type { LBRoute, RouteState, RoutesState } from "$lib/api";
   import { groups, layoutAll, pick, speed, thickness, volume, NARROW_ALL, type Box, type Level } from "./diagram";
   import FlowLines, { type Line } from "./FlowLines.svelte";
-  import { DoorOpen, Server, ChevronDown, Layers, CircleCheck, CircleX, CircleAlert, CircleDashed } from "lucide-svelte";
+  import { DoorOpen, Server, ChevronDown, Layers, CircleCheck, CircleX, CircleAlert, CircleDashed, Lock } from "lucide-svelte";
   import AppIcon from "../ui/AppIcon.svelte";
-  import { health, isL4, count, levelClass } from "./util";
+  import { health, isL4, count, levelClass, isPrivate } from "./util";
 
   type Row = { r: LBRoute; st?: RouteState; problems: string[] };
   let { rows, live, filter, nodeHref }: { rows: Row[]; live: RoutesState | null; filter: string; nodeHref: (node: string) => string } = $props();
@@ -107,7 +107,7 @@
     const lines: Line[] = [
       ...boxes.map((b, i): Line => {
         const n = sum(b.of);
-        return { key: `g>${b.key}`, d: l.into[i], level: "none", width: thickness(total ? n / total : 0), speed: speed(n, b.of[0].seconds), dashed: b.of.every((x) => !x.enabled), dim: !!valid && b.key !== valid && !rowsLit.has(b.key) };
+        return { key: `g>${b.key}`, d: l.into[i], level: "none", width: thickness(total ? n / total : 0), speed: speed(n, b.of[0].seconds), dashed: b.of.every((x) => !x.enabled), tunnel: b.of.every((x) => isPrivate(x.r)), dim: !!valid && b.key !== valid && !rowsLit.has(b.key) };
       }),
       ...links.map((k, i): Line => ({ key: k.key, d: l.links[i], level: k.level, width: thickness(k.share), speed: k.takes ? k.speed : 0, dashed: k.idle && !!live && !live.error, backup: k.backup, dim: !on(k) })),
     ];
@@ -128,7 +128,7 @@
   const amount = (x: (typeof all)[number]) => (!x.enabled ? "" : x.unmeasured ? "not measured" : x.volume === null ? "" : `${count(x.volume)} /5m`);
   function say(x: (typeof all)[number]) {
     const where = [...x.on].map(([n, k]) => `${n}${k.backup ? " (backup)" : ""}${k.takes === false ? " (no traffic now)" : x.volume && k.share !== null ? ` ${Math.round(k.share * 100)}%` : ""}`).join(", ");
-    return `${x.name}: ${x.text}${x.unmeasured ? ", traffic not measured" : x.volume === null ? "" : `, ${count(x.volume)} ${noun(x.r)} in 5 minutes`}${where ? `, to ${where}` : ""}`;
+    return `${x.name}: ${isPrivate(x.r) ? "only on the WireGuard network, " : ""}${x.text}${x.unmeasured ? ", traffic not measured" : x.volume === null ? "" : `, ${count(x.volume)} ${noun(x.r)} in 5 minutes`}${where ? `, to ${where}` : ""}`;
   }
   const at = (b: Box) => `left:${b.x}px;top:${b.y}px;width:${b.w}px;height:${b.h}px`;
   const card = "absolute rounded-md border bg-background px-3 flex min-w-0 transition-opacity duration-100";
@@ -166,7 +166,7 @@
                 {@const I = icons[x.level]}
                 <a href="#/routes/{x.id}" class="{card} items-center gap-2.5 hover:border-brass focus-visible:border-brass" class:opacity-30={!bright.has(b.key)} style={at(l.routes[i])} aria-label={say(x)} title={say(x)} data-testid="diagram-route" data-id={x.id} {...hover(b.key)}>
                   <I class="size-4 shrink-0 {levelClass[x.level]}" aria-hidden="true" />
-                  <span class="min-w-0 grow"><span class="flex items-center gap-1.5 font-medium"><AppIcon app={x.r.app ? `${x.r.app}/${x.r.env}` : x.r.name} class="size-3.5 text-brass" /><span class="truncate">{x.name}</span></span><span class="block truncate text-[12px] {x.problem ? levelClass[x.level] : 'text-muted-foreground'}">{x.text}</span></span>
+                  <span class="min-w-0 grow"><span class="flex items-center gap-1.5 font-medium"><AppIcon app={x.r.app ? `${x.r.app}/${x.r.env}` : x.r.name} class="size-3.5 text-brass" /><span class="truncate">{x.name}</span>{#if isPrivate(x.r)}<Lock class="size-3 shrink-0 text-brass" aria-hidden="true" />{/if}</span><span class="block truncate text-[12px] {x.problem ? levelClass[x.level] : 'text-muted-foreground'}">{x.text}</span></span>
                   <span class="shrink-0 text-[12px] tabular-nums text-muted-foreground">{amount(x)}</span>
                 </a>
               {/if}
@@ -189,7 +189,7 @@
         {#if pinnedNode}
           <span class="text-foreground font-medium">{pinnedNode.name}</span>: {pinnedNode.routes.slice(0, 5).join(", ")}{pinnedNode.routes.length > 5 ? ` and ${pinnedNode.routes.length - 5} more` : ""}.
           {#if pinnedNode.id !== OTHER}<a href={nodeHref(pinnedNode.id)} class="text-link hover:underline">Show only its routes</a>{/if}
-        {:else}Pick a route to open it, or a node to see what it serves.{/if}
+        {:else}Pick a route to open it, or a node to see what it serves.{#if all.some((x) => isPrivate(x.r))}{" "}<Lock class="inline size-3 -mt-0.5 text-brass" aria-hidden="true" /> is only on the WireGuard network.{/if}{/if}
       </p>
     </div>
   {/if}

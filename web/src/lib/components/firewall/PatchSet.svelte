@@ -1,11 +1,14 @@
 <script lang="ts">
-  // The virtual patch set on the Firewall page: which one the gateway gets
+  // The Firewall page's Virtual patches tab: which one the gateway gets
   // (the image's, or a newer one published between releases), what it
   // changed, and the patches in it. routes.manage may look for a newer one.
   import { onMount } from "svelte";
   import { api, ApiError, type PatchSetView, type WAFPatch } from "$lib/api";
   import { timeAgo } from "$lib/format";
   import Button from "../ui/Button.svelte";
+  import Pager from "../ui/Pager.svelte";
+  import SearchBox from "../ui/SearchBox.svelte";
+  import { matches } from "./util";
   import { RefreshCw, PackageCheck } from "lucide-svelte";
 
   let { manage = false }: { manage?: boolean } = $props();
@@ -35,11 +38,14 @@
   onMount(() => load());
 
   let changes = $derived(set?.current?.changes);
-  // A long list shows its new and changed patches first
-  const FEW = 8;
-  let all = $state(false);
-  let ordered = $derived([...list].sort((a, b) => rank(b.id) - rank(a.id)));
-  let shown = $derived(all ? ordered : ordered.slice(0, FEW));
+  // New and changed patches first, a page at a time
+  const PAGE = 25;
+  let q = $state("");
+  let page = $state(1);
+  let found = $derived(list.filter((p) => matches(q, p.id, p.title, p.software, ...p.cves)).sort((a, b) => rank(b.id) - rank(a.id)));
+  let current = $derived(Math.min(page, Math.max(1, Math.ceil(found.length / PAGE))));
+  let shown = $derived(found.slice((current - 1) * PAGE, current * PAGE));
+  $effect(() => { void q; page = 1; });
   const rank = (id: string) => (changes?.added.includes(id) ? 2 : changes?.changed.includes(id) ? 1 : 0);
   let refused = $derived((set?.history ?? []).filter((h) => h.status === "refused").slice(0, 3));
   const results: Record<string, string> = {
@@ -86,7 +92,12 @@
       {#each refused as r (r.id)}
         <p class="px-4 sm:px-6 py-2 text-[13px] text-destructive border-b" data-testid="patch-set-refused">Set {r.version} was refused, and isn't used: {r.error}</p>
       {/each}
-      {#if list.length}
+      {#if list.length > 10}
+        <div class="px-4 sm:px-6 py-2.5 border-b"><SearchBox bind:value={q} label="Search virtual patches" placeholder="Search {list.length} patches: name, CVE, software" /></div>
+      {/if}
+      {#if list.length && !found.length}
+        <p class="px-4 sm:px-6 py-4 text-sm text-muted-foreground">No patch matches.</p>
+      {:else if list.length}
         <table class="w-full text-[13px]" data-testid="patch-set-list">
           <tbody>
             {#each shown as p (p.id)}
@@ -104,14 +115,12 @@
             {/each}
           </tbody>
         </table>
-        {#if list.length > FEW}
-          <button class="w-full border-t px-4 py-2 text-[13px] text-link hover:bg-muted/40" onclick={() => (all = !all)}>{all ? "Show fewer" : `Show all ${list.length} patches`}</button>
-        {/if}
       {/if}
       {#if changes?.removed.length}
         <p class="px-4 sm:px-6 py-2 text-[13px] text-muted-foreground border-t" data-testid="patch-set-changes">Removed in {set.version}: {changes.removed.join(", ")}</p>
       {/if}
     </div>
+    <Pager bind:page size={PAGE} total={found.length} label="Pages of virtual patches" />
   {/if}
 </section>
 
