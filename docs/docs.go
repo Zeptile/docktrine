@@ -1956,6 +1956,26 @@ const docTemplate = `{
                 }
             }
         },
+        "/changelog": {
+            "get": {
+                "description": "What changed in the running release and those before it, from the notes built into the server. With docktrine.update, also in the releases an update would install, read from GitHub. An item's text can have **bold**, ` + "`" + `code` + "`" + ` and [links](url).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "system"
+                ],
+                "summary": "Change log",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.Changelog"
+                        }
+                    }
+                }
+            }
+        },
         "/config": {
             "get": {
                 "description": "Settings the CLI needs to build and push images. registry is where images go: DOCKTRINE_REGISTRY if set, else the built-in registry's host (registry_builtin).",
@@ -4112,7 +4132,7 @@ const docTemplate = `{
         },
         "/me": {
             "get": {
-                "description": "The user (if any) and role behind this request, and whether they have a second factor",
+                "description": "The user (if any) and role behind this request, and whether they have a second factor. While an admin views as someone else (X-Docktrine-View-As), that someone, with viewing_as.",
                 "produces": [
                     "application/json"
                 ],
@@ -7080,6 +7100,41 @@ const docTemplate = `{
                 }
             }
         },
+        "changelog.Release": {
+            "type": "object",
+            "properties": {
+                "date": {
+                    "type": "string"
+                },
+                "sections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/changelog.Section"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "changelog.Section": {
+            "type": "object",
+            "properties": {
+                "items": {
+                    "description": "Each is one line of text, with only **bold**, ` + "`" + `code` + "`" + ` and [links](url)",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
         "database.Alert": {
             "type": "object",
             "properties": {
@@ -9727,6 +9782,32 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/lb.Certificate"
+                    }
+                }
+            }
+        },
+        "handlers.Changelog": {
+            "type": "object",
+            "properties": {
+                "current": {
+                    "type": "string"
+                },
+                "newer": {
+                    "description": "Releases an update would install, newest first; only for those who\nmay update Docktrine",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/changelog.Release"
+                    }
+                },
+                "newer_error": {
+                    "description": "Why Newer is missing, when it is",
+                    "type": "string"
+                },
+                "releases": {
+                    "description": "The running release and those before it, newest first",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/changelog.Release"
                     }
                 }
             }

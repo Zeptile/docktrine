@@ -8,6 +8,7 @@
   import Spark from "./dashboard/Spark.svelte";
   import TimeChart from "./dashboard/TimeChart.svelte";
   import SelfUpdate from "./dashboard/SelfUpdate.svelte";
+  import ChangeLog from "./dashboard/ChangeLog.svelte";
   import TrafficCard from "./dashboard/TrafficCard.svelte";
   import BalancerCard from "./dashboard/BalancerCard.svelte";
   import { canEverywhere } from "$lib/session";
@@ -22,6 +23,7 @@
   let alerts = $state<AlertRow[]>([]);
   let error = $state<string | null>(null);
   let loading = $state(false);
+  let changelogOpen = $state(false);
 
   async function load() {
     loading = true;
@@ -479,6 +481,8 @@
   const actionLabel: Record<Attention["kind"], string> = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log", backend: "Open the route", errors: "Open the route", "on-backups": "Open the route", "backup-backend": "Open the route", blocks: "Its events", "waf-client": "Its events" };
 </script>
 
+<ChangeLog open={changelogOpen} onclose={() => (changelogOpen = false)} />
+
 <svelte:window onpointermove={move} onpointerup={up} onpointercancel={up} onclickcapture={swallowClick} />
 
 {#if error && !dash}
@@ -492,7 +496,13 @@
       <p class="text-muted-foreground mt-1.5">{subline}</p>
     </div>
     <div class="flex items-center gap-2 shrink-0 text-[13px] text-muted-foreground">
-      <span>Checked {timeAgo(dash.at)}</span>
+      <button
+        class="inline-flex items-center gap-1.5 h-9 px-3 rounded-md text-[13px] font-medium text-foreground border border-input bg-card hover:bg-muted hover:border-foreground/30"
+        onclick={() => (changelogOpen = true)}
+      >
+        <ScrollText class="w-4 h-4" /> Change log
+      </button>
+      <span class="ml-1">Checked {timeAgo(dash.at)}</span>
       <button
         class="inline-flex items-center justify-center h-10 w-10 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground"
         title="Refresh" aria-label="Refresh" onclick={load} disabled={loading}
@@ -504,7 +514,7 @@
 
   {#if error}<div class="mb-4"><Alert kind="error">{error}</Alert></div>{/if}
 
-  {#if $canEverywhere("docktrine.update")}<SelfUpdate />{/if}
+  {#if $canEverywhere("docktrine.update")}<SelfUpdate onnotes={() => (changelogOpen = true)} />{/if}
 
   <div class="riveted px-3 sm:px-4 py-2 grid grid-cols-2 sm:grid-cols-4 lg:flex lg:divide-x">
     {#each [

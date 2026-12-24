@@ -104,6 +104,7 @@ var endpoints = []endpoint{
 	{"GET /api/permissions", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/roles", "", signedIn, "yes", "yes", "yes", ""},
 	{"GET /api/config", "", signedIn, "yes", "yes", "yes", ""},
+	{"GET /api/changelog", "", signedIn, "yes", "yes", "yes", "docktrine.update for releases newer than this one"},
 	{"GET /api/firewall/patches", "", signedIn, "yes", "yes", "yes", "the virtual patches the gateway runs: public facts"},
 	{"GET /api/firewall/patch-set", "", signedIn, "yes", "yes", "yes", "which public patch set runs, and what it changed"},
 	// One's own keys; keys.manage for everyone's
