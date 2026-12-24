@@ -205,6 +205,7 @@ func (db *DB) createTables() error {
 		managedDatabaseTables,
 		managedSnapshotTables,
 		managedLinkTables,
+		managedMonitoringTables,
 	}
 
 	for _, query := range queries {

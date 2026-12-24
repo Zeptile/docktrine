@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; database-snapshot, database-archive and database-replica (a managed database's) need databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) need databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -2566,6 +2566,51 @@ const docTemplate = `{
                 }
             }
         },
+        "/databases/{name}/alerts": {
+            "patch": {
+                "description": "When its disk is full within so many days (14), a replica is so many minutes behind (5), or so much of its connections is taken (80%). What is left out stays. It goes by them within a minute. That it doesn't answer, or a snapshot failed, always alerts.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Change when a managed database alerts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "disk_days from 1 to 90, lag_minutes from 1 to 1440, connections_percent from 10 to 100",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.AlertLimitsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.MonitorSummary"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/databases/{name}/console": {
             "get": {
                 "description": "psql in its primary, as the superuser. The same WebSocket protocol as a container's shell (/containers/{id}/shell). In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.",
@@ -3162,6 +3207,45 @@ const docTemplate = `{
                 "responses": {
                     "409": {
                         "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/monitoring": {
+            "get": {
+                "description": "Its size, the most connections and how far each replica was behind, measured every minute and kept every 5 for 30 days, and the queries that took the most time together, without the values in them. Also the room on its disk, how fast that goes and when it's full at that rate, once there is a day to go by, and when it alerts. Connections and queries are the primary's.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "How a managed database was over some days",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "1, 7 (the default) or 30",
+                        "name": "days",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.Monitoring"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
                         "schema": {}
                     }
                 }
@@ -9081,6 +9165,23 @@ const docTemplate = `{
                 }
             }
         },
+        "database.AlertLimits": {
+            "type": "object",
+            "properties": {
+                "connections_percent": {
+                    "description": "So many of the connections there can be are taken",
+                    "type": "integer"
+                },
+                "disk_days": {
+                    "description": "The disk is full within so many days",
+                    "type": "integer"
+                },
+                "lag_minutes": {
+                    "description": "A replica is this far behind",
+                    "type": "integer"
+                }
+            }
+        },
         "database.AuditStats": {
             "type": "object",
             "properties": {
@@ -12670,6 +12771,14 @@ const docTemplate = `{
                 "message": {
                     "type": "string"
                 },
+                "monitoring": {
+                    "description": "What was last measured, and when it alerts; GET\n/databases/{name}/monitoring has how it was before",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/managed.MonitorSummary"
+                        }
+                    ]
+                },
                 "name": {
                     "type": "string"
                 },
@@ -16230,6 +16339,20 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.AlertLimitsRequest": {
+            "type": "object",
+            "properties": {
+                "connections_percent": {
+                    "type": "integer"
+                },
+                "disk_days": {
+                    "type": "integer"
+                },
+                "lag_minutes": {
+                    "type": "integer"
+                }
+            }
+        },
         "managed.AppSource": {
             "type": "object",
             "properties": {
@@ -16669,6 +16792,113 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.MonitorSummary": {
+            "type": "object",
+            "properties": {
+                "alerts": {
+                    "$ref": "#/definitions/database.AlertLimits"
+                },
+                "connections_high": {
+                    "type": "boolean"
+                },
+                "disk_bytes": {
+                    "type": "integer"
+                },
+                "disk_free_bytes": {
+                    "description": "Of the disk its data is on, for everything on it",
+                    "type": "integer"
+                },
+                "disk_full_at": {
+                    "description": "When the disk is full at that rate, if that's within a year",
+                    "type": "string"
+                },
+                "disk_grows_bytes": {
+                    "description": "How much more of the disk is used each day, and how much the database\nitself grows, over the last week. Left out before there is a day of it",
+                    "type": "integer"
+                },
+                "disk_soon": {
+                    "description": "Their alerts are open",
+                    "type": "boolean"
+                },
+                "grows_bytes": {
+                    "type": "integer"
+                },
+                "measured_at": {
+                    "description": "Nil before the first time. The rest is of then",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.Monitoring": {
+            "type": "object",
+            "properties": {
+                "alerts": {
+                    "$ref": "#/definitions/database.AlertLimits"
+                },
+                "connections": {
+                    "description": "The most in each part of it",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "connections_high": {
+                    "type": "boolean"
+                },
+                "disk_bytes": {
+                    "type": "integer"
+                },
+                "disk_free_bytes": {
+                    "description": "Of the disk its data is on, for everything on it",
+                    "type": "integer"
+                },
+                "disk_full_at": {
+                    "description": "When the disk is full at that rate, if that's within a year",
+                    "type": "string"
+                },
+                "disk_grows_bytes": {
+                    "description": "How much more of the disk is used each day, and how much the database\nitself grows, over the last week. Left out before there is a day of it",
+                    "type": "integer"
+                },
+                "disk_soon": {
+                    "description": "Their alerts are open",
+                    "type": "boolean"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "grows_bytes": {
+                    "type": "integer"
+                },
+                "lag": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.ReplicaLag"
+                    }
+                },
+                "measured_at": {
+                    "description": "Nil before the first time. The rest is of then",
+                    "type": "string"
+                },
+                "queries": {
+                    "description": "Those that took the most time together, in whole hours, on the primary",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.SlowQuery"
+                    }
+                },
+                "size": {
+                    "description": "Bytes, at the end of each part of the time",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
         "managed.NewPassword": {
             "type": "object",
             "properties": {
@@ -16696,6 +16926,23 @@ const docTemplate = `{
                 "recovery": {
                     "description": "A text to save, with the key and what else it takes to restore\nwithout Docktrine, but for the keys of the bucket",
                     "type": "string"
+                }
+            }
+        },
+        "managed.ReplicaLag": {
+            "type": "object",
+            "properties": {
+                "node": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
                 }
             }
         },
@@ -16851,6 +17098,28 @@ const docTemplate = `{
                 },
                 "type": {
                     "description": "bool, integer, real, enum or string",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.SlowQuery": {
+            "type": "object",
+            "properties": {
+                "calls": {
+                    "type": "integer"
+                },
+                "database": {
+                    "description": "The PostgreSQL database it ran in",
+                    "type": "string"
+                },
+                "ms": {
+                    "type": "number"
+                },
+                "share": {
+                    "description": "Of what all queries took, in percent",
+                    "type": "number"
+                },
+                "text": {
                     "type": "string"
                 }
             }

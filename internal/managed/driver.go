@@ -83,6 +83,7 @@ type Driver interface {
 	// URL is the connection string. Pure
 	URL(host string, port int, database, role, password string) string
 
+	MonitorDriver
 	SnapshotDriver
 	RestoreDriver
 	ImportDriver

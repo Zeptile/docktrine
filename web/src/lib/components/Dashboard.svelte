@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount, untrack } from "svelte";
-  import { api, ApiError, type AppSummary, type Dashboard, type DashboardServer, type RegistryOverview, type Attention, type AlertRow } from "$lib/api";
+  import { api, ApiError, type AppSummary, type Dashboard, type DashboardServer, type RegistryOverview, type Attention, type AlertRow, type DatabaseDetails } from "$lib/api";
   import { timeAgo, bytes, shortImage } from "$lib/format";
   import { shortCommit, shortDigest, newImages } from "$lib/updates";
   import Alert from "./ui/Alert.svelte";
@@ -9,6 +9,7 @@
   import TimeChart from "./dashboard/TimeChart.svelte";
   import SelfUpdate from "./dashboard/SelfUpdate.svelte";
   import TrafficCard from "./dashboard/TrafficCard.svelte";
+  import DatabasesCard from "./dashboard/DatabasesCard.svelte";
   import BalancerCard from "./dashboard/BalancerCard.svelte";
   import { canEverywhere } from "$lib/session";
   import {
@@ -20,11 +21,14 @@
   let apps = $state<AppSummary[]>([]);
   let registry = $state<RegistryOverview | null>(null);
   let alerts = $state<AlertRow[]>([]);
+  let databases = $state<DatabaseDetails[]>([]);
   let error = $state<string | null>(null);
   let loading = $state(false);
 
   async function load() {
     loading = true;
+    // Asks their nodes, and one that doesn't answer mustn't hold up the rest
+    api.databases.details().then((list) => (databases = list), () => {});
     try {
       const [d, a, r, al] = await Promise.all([
         api.dashboard(), api.apps.list(), api.registry.get().catch(() => null), api.alerts().catch(() => [] as AlertRow[]),
@@ -209,7 +213,7 @@
   // down instead. Every layout is computed from where the cards stood when
   // the gesture began, so it's the same for the same pointer position and
   // never flickers. Kept per browser.
-  type BlockId = "attention" | "nodes" | "deploys" | "updates" | "backups" | "access" | "registry" | "traffic" | "balancer";
+  type BlockId = "attention" | "nodes" | "deploys" | "updates" | "backups" | "access" | "registry" | "traffic" | "balancer" | "databases";
   type Tile = { id: BlockId; x: number; y: number; w: number };
   type Box = Tile & { h: number };
   const COLS = 3;
@@ -217,14 +221,14 @@
   const GAP = 32;
   const TITLES: Record<BlockId, string> = {
     attention: "Needs attention", nodes: "Nodes", deploys: "Deploys", updates: "Updates out",
-    backups: "Backups", access: "Access", registry: "Registry", traffic: "Traffic", balancer: "Load balancer",
+    backups: "Backups", access: "Access", registry: "Registry", traffic: "Traffic", balancer: "Load balancer", databases: "Databases",
   };
   // Rows grow as content is measured; the starting y only sets the order
   const DEFAULT: Tile[] = [
     { id: "attention", x: 0, y: 0, w: 2 }, { id: "updates", x: 2, y: 0, w: 1 },
     { id: "traffic", x: 0, y: 1, w: 2 }, { id: "balancer", x: 2, y: 1, w: 1 },
-    { id: "nodes", x: 0, y: 2, w: 2 }, { id: "backups", x: 2, y: 2, w: 1 },
-    { id: "deploys", x: 0, y: 3, w: 2 }, { id: "access", x: 2, y: 3, w: 1 }, { id: "registry", x: 2, y: 4, w: 1 },
+    { id: "nodes", x: 0, y: 2, w: 2 }, { id: "databases", x: 2, y: 2, w: 1 }, { id: "backups", x: 2, y: 3, w: 1 },
+    { id: "deploys", x: 0, y: 3, w: 2 }, { id: "access", x: 2, y: 4, w: 1 }, { id: "registry", x: 2, y: 5, w: 1 },
   ];
   const KEY = "docktrine.dashboard.layout.v3";
 
@@ -277,7 +281,7 @@
   const rowsOf = (id: BlockId) => Math.ceil(((heights[id] ?? 160) + GAP) / ROW);
   // Cards of something that's off are hidden
   const shown = (id: BlockId) =>
-    id === "registry" ? !!registry?.enabled : id === "traffic" || id === "balancer" ? !!dash?.load_balancer : true;
+    id === "registry" ? !!registry?.enabled : id === "traffic" || id === "balancer" ? !!dash?.load_balancer : id === "databases" ? databases.length > 0 : true;
   const boxesOf = (ts: Tile[]): Box[] =>
     ts.filter((t) => shown(t.id)).map((t) => ({ ...t, h: rowsOf(t.id) }));
 
@@ -553,7 +557,7 @@
               <p class="text-[13px] text-muted-foreground mt-0.5 break-words">{al.message}</p>
             </div>
             <span class="col-start-2 sm:col-start-auto text-[12px] text-muted-foreground whitespace-nowrap" title="Last seen {new Date(al.last_seen).toLocaleString()}">since {timeAgo(al.first_seen)}
-              {#if al.kind.startsWith("cert-") || al.kind.startsWith("lb-")} · <a href="#/routes" class="text-link hover:underline">Routes</a>{/if}{#if al.kind.startsWith("network-")} · <a href="#/network" class="text-link hover:underline">Network</a>{/if}{#if al.kind.startsWith("key-")} · <a href="#/account" class="text-link hover:underline">API keys</a>{/if}{#if (al.kind === "alert-channel" || al.kind === "heartbeat") && $canEverywhere("alerts.manage")} · <a href="#/alerts" class="text-link hover:underline">{al.kind === "heartbeat" ? "Heartbeat" : "Channels"}</a>{/if}</span>
+              {#if al.kind.startsWith("cert-") || al.kind.startsWith("lb-")} · <a href="#/routes" class="text-link hover:underline">Routes</a>{/if}{#if al.kind.startsWith("network-")} · <a href="#/network" class="text-link hover:underline">Network</a>{/if}{#if al.kind.startsWith("database-")} · <a href="#/databases/{encodeURIComponent(al.subject)}" class="text-link hover:underline">Database</a>{/if}{#if al.kind.startsWith("key-")} · <a href="#/account" class="text-link hover:underline">API keys</a>{/if}{#if (al.kind === "alert-channel" || al.kind === "heartbeat") && $canEverywhere("alerts.manage")} · <a href="#/alerts" class="text-link hover:underline">{al.kind === "heartbeat" ? "Heartbeat" : "Channels"}</a>{/if}</span>
           </li>
         {/each}
       </ol>
@@ -658,6 +662,7 @@
   {:else if id === "access"}{@render accessBlock(dash)}
   {:else if id === "registry" && registry}{@render registryBlock(registry)}
   {:else if id === "traffic" && dash.load_balancer}<TrafficCard lb={dash.load_balancer} />
+  {:else if id === "databases"}<DatabasesCard all={databases} />
   {:else if id === "balancer" && dash.load_balancer}<BalancerCard lb={dash.load_balancer} at={dash.at} />
   {/if}
 {/snippet}

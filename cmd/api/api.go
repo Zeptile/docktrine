@@ -425,6 +425,8 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	databases.Get("/:name/import/sources", onDatabase(access.DatabasesManage), handler.ListDatabaseImportSources)
 	databases.Post("/:name/import/preflight", act("database.import_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseImport)
 	databases.Post("/:name/import", act("database.import", "database"), onDatabase(access.DatabasesManage), handler.ImportDatabase)
+	databases.Get("/:name/monitoring", onDatabase(access.DatabasesView), handler.GetDatabaseMonitoring)
+	databases.Patch("/:name/alerts", act("database.alerts", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseAlerts)
 	databases.Get("/:name/logs", onDatabase(access.DatabasesView), handler.GetDatabaseLogs)
 	databases.Get("/:name/snapshots", onDatabase(access.DatabasesView), handler.ListDatabaseSnapshots)
 	databases.Post("/:name/snapshots", act("database.snapshot", "database"), onDatabase(access.DatabasesManage), handler.TakeDatabaseSnapshot)

@@ -83,7 +83,7 @@
     </Fact>
     <Fact label="Size">
       <p>{now ? bytes(now.size_bytes) : "unknown"}</p>
-      <p class="text-[12px] text-muted-foreground">on {primary(db)?.server}</p>
+      <p class="text-[12px] text-muted-foreground">{#if db.monitoring.measured_at}{bytes(db.monitoring.disk_free_bytes)} free{" "}{/if}on {primary(db)?.server}</p>
     </Fact>
   </Facts>
 

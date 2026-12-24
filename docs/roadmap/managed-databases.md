@@ -61,6 +61,8 @@ to existing ones are the two marked below.
 | `managed_database_credentials` | (Not made yet: a link's password is only in its secret, a person's is shown once, users are kept in PostgreSQL, and a replica's is only in its own config volume and made new with each copy.) `database_id`, `role`, `kind` (app, person, replication), `value` encrypted with the secrets' box |
 | `managed_database_targets` | `database_id`, `kind` (node or s3), `keep_days`, `daily_at` (UTC), `state` (setup, ok, failing, behind, filling, paused), `paused_at`, `archived_to`, `settings` (S3's address, bucket and so on), `credentials` (its keys and the encryption key, encrypted with the secrets' box), `confirmed_at` (the key was given back) |
 | `managed_database_snapshots` | `target_id`, `label`, `type`, `reason`, `note`, `created_by`, size, WAL and times, `status` (running, ok, failed, cancelled). A copy of what `pgbackrest info` says plus who and why; the repository is the truth |
+| `managed_database_alerts` | `database_id`, `disk_days`, `lag_minutes`, `connections_percent`: only where someone changed them |
+| `managed_database_queries`, `managed_database_query_hours` | A query's ID, database and text without values; its calls and milliseconds in each hour. The query with the empty ID is all of them together |
 | `managed_database_gaps` | `target_id`, `from`, `to`: times that can't be restored to |
 | `managed_database_operations` | One row per create, restart, restore, upgrade, promotion and so on: `kind`, `phase`, `params`, `status`, `log`, who, times. `secret`: the connection string of an import, encrypted with the secrets' box, until it's done |
 | `lb_routes` (changed) | gains `managed_database_id`, nullable, and the source `database` |
@@ -185,6 +187,7 @@ what is inside (`Contents`, `Extensions`, `ChangeExtensions`, `CheckUser`,
 `SetAccess`; step 12 adds `ParseSource`, `SourceIn`, `ListSource`, `LookAtSource`,
 `CopyDatabase`, `CountDatabase`, `EndImport` and `MarkImported`, and `Pipe` to
 `Node`: one helper's output into another's input, also between nodes;
+step 16 adds `Measure`, `QueryCounts` and `QueryTexts`;
 step 13 adds what it knows of versions by their images (`Minor`,
 `Newest`, `CheckMinor`, `ReleaseNotes`, `Repository`).
 
@@ -631,9 +634,8 @@ switched over: its own compose file says where it connects.
 Details are for their steps. What this design fixes:
 
 - **Minor upgrade:** [below](#minor-upgrades).
-- **Monitoring** reads `pg_stat_*` through the container's socket.
-  `pg_stat_statements` is preloaded from the start, since adding it needs a
-  restart.
+- **Monitoring:** [below](#monitoring). `pg_stat_statements` is preloaded from
+  the start, since adding it needs a restart.
 
 ### Minor upgrades
 
@@ -668,6 +670,25 @@ Replicas are upgraded first, one after the other, then the primary: a newer
 standby can follow an older primary. If one doesn't start with it, the primary
 keeps what it has and the replica goes back too. One whose node is away is
 upgraded when it's back.
+
+### Monitoring
+
+A watch of its own asks every running primary each minute, through the
+container's socket, for its size, connections and the room on its disk. Every
+5 minutes that is kept for 30 days as `metric_samples`, with the dashboard's:
+the most connections and the most lag since the last time, not those of the
+moment.
+
+- **Days until the disk is full** go by everything on the disk, since other
+  apps fill it too: a line through the last week, after a day at least.
+- **Queries:** `pg_stat_statements` counts from its last reset, so what is kept
+  is the difference between two looks, by the hour. The extension is made in
+  the database `postgres`, where no app gets. PostgreSQL leaves values out of
+  most texts, not of all; Docktrine removes the rest before it stores one.
+- **Alerts** are `database-down`, `database-disk` and `database-connections`;
+  `database-replica` goes by the database's own limit. The limits are in
+  `managed_database_alerts`. An open alert stays open while nothing newer is
+  known, and resolves some way under its limit, so that it doesn't flap.
 
 ## Screens
 

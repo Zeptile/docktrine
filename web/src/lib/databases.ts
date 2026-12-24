@@ -1,7 +1,8 @@
 // What the Databases pages say of a managed database: how it is in a word,
 // what's wrong and where that's solved, and what is being done to it. The
 // API answers with facts; the words are here, in one place for every page.
-import type { DatabaseDetails, DatabaseInstance, DatabaseLink, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, DatabaseUser, ManagedDatabase, SnapshotSummary, SnapshotTarget } from "./api";
+import type { DatabaseDetails, DatabaseInstance, DatabaseLink, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, DatabaseUser, ManagedDatabase, MonitorSummary, SnapshotSummary, SnapshotTarget } from "./api";
+import { bytes } from "./format.ts";
 import type { Level, Running } from "./components/ui/state";
 
 // "start", "remove" and "test-s3" do it at once; the others are a tab or drawer of the
@@ -347,8 +348,31 @@ export function behind(seconds: number): string {
   return `${whole} ${unit}${whole === 1 ? "" : "s"}`;
 }
 
-// From when the API tells someone (internal/managed's lagsFor)
-const LATE = 5 * 60;
+// The same, short: for a number on its own
+export function lag(seconds: number): string {
+  if (seconds < 0.1) return "0 s";
+  if (seconds < 120) return `${seconds < 10 ? Math.round(seconds * 10) / 10 : Math.round(seconds)} s`;
+  return seconds < 7200 ? `${Math.round(seconds / 60)} min` : `${Math.round(seconds / 3600)} h`;
+}
+
+// In how many days its disk is full; undefined when that isn't known, or in
+// more than a year
+export function fullIn(m: MonitorSummary | undefined, now = Date.now()): number | undefined {
+  return m?.disk_full_at ? Math.max(0, Math.ceil((new Date(m.disk_full_at).getTime() - now) / 86_400_000)) : undefined;
+}
+
+// A chart's axis from 0: a round number above the highest value that halves
+// well, in the largest unit that fits
+export const SIZES: [number, string][] = [[1, "B"], [1024, "KiB"], [1024 ** 2, "MiB"], [1024 ** 3, "GiB"], [1024 ** 4, "TiB"]];
+export const TIMES: [number, string][] = [[1, "s"], [60, "min"], [3600, "h"]];
+export function axis(highest: number, units: [number, string][] = [[1, ""]]): { max: number; ticks: number[]; unit: (v: number) => string } {
+  const [size, name] = [...units].reverse().find(([n]) => highest >= n * (units === TIMES ? 2 : 1)) ?? units[0];
+  let step = 1;
+  const above = () => [2, 4, 6, 10].map((n) => n * step).find((n) => n * size >= highest);
+  while (!above()) step *= 10;
+  const max = above()! * size;
+  return { max, ticks: [0, max / 2, max], unit: (v) => (v ? `${v / size} ${name}`.trim() : "0") };
+}
 
 export function replicaState(d: ManagedDatabase, r: DatabaseInstance): { level: Level; text: string; note: string } {
   const why = sentence(r.message ?? "").slice(0, -1);
@@ -377,9 +401,9 @@ export function replicaState(d: ManagedDatabase, r: DatabaseInstance): { level: 
 
 // Of the replicas, worst first, with a word for the list. One that stops for
 // a moment, as in a restart, is only in the tab
-function replicaProblems(d: ManagedDatabase, now = Date.now()): (Problem & { word: string })[] {
+function replicaProblems(d: ManagedDatabase, late: number, now = Date.now()): (Problem & { word: string })[] {
   const see: Action = { label: "See the replicas", to: "replicas" };
-  const bad: (Problem & { word: string })[] = [], late: typeof bad = [];
+  const bad: (Problem & { word: string })[] = [], slow: typeof bad = [];
   for (const r of replicas(d)) {
     const why = sentence(r.message ?? "");
     if (r.state === "lost") {
@@ -389,15 +413,37 @@ function replicaProblems(d: ManagedDatabase, now = Date.now()): (Problem & { wor
       });
     } else if (["stopped", "unreachable", "catching-up"].includes(r.state ?? "")) {
       if (r.streamed_at && now - new Date(r.streamed_at).getTime() < 3 * 60_000) continue;
-      late.push({
+      slow.push({
         word: "replica stopped", kind: "warning", title: `The replica on ${r.server} doesn't get the changes.`,
         text: `${why} ${r.streamed_at ? `It last did at ${moment(r.streamed_at)}.` : ""}`.trim(), actions: [see],
       });
-    } else if (r.state === "streaming" && (r.lag_seconds ?? 0) > LATE) {
-      late.push({ word: "replica behind", kind: "warning", title: `The replica on ${r.server} is ${behind(r.lag_seconds!)} behind.`, text: "Nobody reads from it until it has caught up.", actions: [see] });
+    } else if (r.state === "streaming" && (r.lag_seconds ?? 0) > late) {
+      slow.push({ word: "replica behind", kind: "warning", title: `The replica on ${r.server} is ${behind(r.lag_seconds!)} behind.`, text: "Nobody reads from it until it has caught up.", actions: [see] });
     }
   }
-  return [...bad, ...late];
+  return [...bad, ...slow];
+}
+
+// Its disk and its connections, once there is an alert about them
+function measuredProblems(d: ManagedDatabase, m: MonitorSummary, s: DatabaseStatus | undefined, node: string): (Problem & { word: string })[] {
+  const list: (Problem & { word: string })[] = [];
+  const days = fullIn(m);
+  if (m.disk_soon && days !== undefined) {
+    list.push({
+      word: "disk fills up", kind: days <= 3 ? "error" : "warning", title: `The disk of ${node} is full ${days <= 1 ? "within a day" : `in about ${days} days`}.`,
+      text: `${bytes(m.disk_free_bytes)} free, and ${bytes(m.disk_grows_bytes)} more are used each day${(m.grows_bytes ?? 0) >= 2 ** 20 ? `, ${bytes(m.grows_bytes)} of it by ${d.name}'s data` : ""}.`,
+      actions: [{ label: "See the growth", to: "monitoring" }],
+    });
+  }
+  const h = s?.health;
+  if (m.connections_high && h) {
+    list.push({
+      word: "connections run out", kind: "warning", title: "Most of its connections are taken.",
+      text: `${h.connections} of ${h.max_connections}. Once none is left, apps can't connect.`,
+      actions: [{ label: "See them over time", to: "monitoring" }],
+    });
+  }
+  return list;
 }
 
 // A restore in place that nobody has confirmed: the data from before is
@@ -419,7 +465,7 @@ function openRestore(d: ManagedDatabase): Problem | undefined {
   };
 }
 
-export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "status" | "links" | "operations" | "snapshots">>): Summary {
+export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "status" | "links" | "operations" | "snapshots" | "monitoring">>): Summary {
   const last = d.operations?.[0];
   const node = primary(d)?.server ?? "its node";
   const apps = (d.links ?? []).filter((l) => l.state === "linked").map(consumer);
@@ -501,7 +547,7 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
   }
   if (restored) problems.push(restored);
   // Its own snapshots matter more than a replica that is behind
-  const about = [...(d.snapshots ? snapshotProblems(d.snapshots, node) : []), ...replicaProblems(d)].sort((a, b) => Number(b.kind === "error") - Number(a.kind === "error"));
+  const about = [...(d.snapshots ? snapshotProblems(d.snapshots, node) : []), ...(d.monitoring ? measuredProblems(d, d.monitoring, s, node) : []), ...replicaProblems(d, (d.monitoring?.alerts.lag_minutes ?? 5) * 60)].sort((a, b) => Number(b.kind === "error") - Number(a.kind === "error"));
   problems.push(...about.map(({ word: _, ...p }) => p));
   if (bad) return { level: "bad", text: bad, problems };
   if (about[0]?.kind === "error") return { level: "warn", text: about[0].word, problems };
