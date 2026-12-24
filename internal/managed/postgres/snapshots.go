@@ -369,12 +369,17 @@ func segment(name string) (int64, error) {
 // gaps finds what is missing from the archived log since the oldest
 // snapshot: pgBackRest doesn't tell, and a restore stops there without an
 // error. Lines are a file's name and when it was written.
+//
+// A restore only follows the timeline of its snapshot. So one that is left,
+// for a restore in place or a promotion, ends what can be restored until the
+// first snapshot on the next one.
 func gaps(snapshots []managed.StoredSnapshot, files string) ([]managed.Gap, error) {
 	type piece struct {
 		n  int64
 		at time.Time
 	}
-	var pieces []piece
+	pieces := map[string][]piece{} // by timeline
+	newest := time.Time{}
 	for _, line := range strings.Split(strings.TrimSpace(files), "\n") {
 		name, written, ok := strings.Cut(line, " ")
 		if !ok {
@@ -392,13 +397,20 @@ func gaps(snapshots []managed.StoredSnapshot, files string) ([]managed.Gap, erro
 		if err != nil {
 			return nil, fmt.Errorf("when %s was archived: %w", name, err)
 		}
-		pieces = append(pieces, piece{n, time.UnixMilli(int64(seconds * 1000)).UTC()})
+		at := time.UnixMilli(int64(seconds * 1000)).UTC()
+		pieces[name[:8]] = append(pieces[name[:8]], piece{n, at})
+		if at.After(newest) {
+			newest = at
+		}
 	}
-	slices.SortFunc(pieces, func(a, b piece) int { return cmp.Or(cmp.Compare(a.n, b.n), a.at.Compare(b.at)) })
+	for _, list := range pieces {
+		slices.SortFunc(list, func(a, b piece) int { return cmp.Or(cmp.Compare(a.n, b.n), a.at.Compare(b.at)) })
+	}
 
 	type start struct {
-		n    int64
-		stop time.Time
+		timeline string
+		n        int64
+		stop     time.Time
 	}
 	var starts []start
 	for _, s := range snapshots {
@@ -406,29 +418,37 @@ func gaps(snapshots []managed.StoredSnapshot, files string) ([]managed.Gap, erro
 		if err != nil {
 			return nil, err
 		}
-		starts = append(starts, start{n, s.Stop})
+		starts = append(starts, start{s.WALStart[:8], n, s.Stop})
 	}
-	slices.SortFunc(starts, func(a, b start) int { return cmp.Compare(a.n, b.n) })
+	slices.SortFunc(starts, func(a, b start) int { return a.stop.Compare(b.stop) })
 
 	var list []managed.Gap
-	for i := 1; i < len(pieces); i++ {
-		before, after := pieces[i-1], pieces[i]
-		if after.n <= before.n+1 || len(starts) == 0 || after.n <= starts[0].n {
-			continue
+	for i := 0; i < len(starts); {
+		// How far the log goes on from this snapshot without a hole
+		s, own := starts[i], pieces[starts[i].timeline]
+		first, _ := slices.BinarySearchFunc(own, s.n, func(p piece, n int64) int { return cmp.Compare(p.n, n) })
+		last := first
+		for last+1 < len(own) && own[last+1].n <= own[last].n+1 {
+			last++
 		}
-		g := managed.Gap{From: before.at}
-		for _, s := range starts {
-			// The first that needs nothing of what is missing
-			if s.n >= after.n {
-				g.To = &s.stop
-				break
+		next := i + 1
+		for next < len(starts) && last < len(own) && starts[next].timeline == s.timeline && starts[next].n <= own[last].n {
+			next++
+		}
+		// Until the next snapshot that needs something else. A timeline that
+		// was gone back to went on after that
+		end := s.stop
+		for k := first; k <= last && k < len(own); k++ {
+			if own[k].at.After(end) && (next == len(starts) || own[k].at.Before(starts[next].stop)) {
+				end = own[k].at
 			}
 		}
-		// Until the same snapshot: one hole
-		if last := len(list) - 1; last >= 0 && (list[last].To == nil || g.To != nil && list[last].To.Equal(*g.To)) {
-			continue
+		if next < len(starts) {
+			list = append(list, managed.Gap{From: end, To: &starts[next].stop})
+		} else if last+1 < len(own) || newest.After(end) {
+			list = append(list, managed.Gap{From: end})
 		}
-		list = append(list, g)
+		i = next
 	}
 	return list, nil
 }

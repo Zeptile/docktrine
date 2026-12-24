@@ -11,7 +11,7 @@ func newManaged(name, stanza string) *ManagedDatabase {
 
 func TestManagedDatabaseOperations(t *testing.T) {
 	db, _ := openTestDB(t)
-	op, err := db.CreateManagedDatabase(newManaged("shop-db", "a"), "local", "docktrine-db.shop-db.1", "me")
+	op, err := db.CreateManagedDatabase(newManaged("shop-db", "a"), "local", "docktrine-db.shop-db.1", OperationParams{}, "me")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -19,7 +19,7 @@ func TestManagedDatabaseOperations(t *testing.T) {
 	if err != nil || d.State != ManagedCreating || d.Primary() == nil || d.Primary().Server != "local" || d.CreatedBy != "me" {
 		t.Fatalf("%+v, %v", d, err)
 	}
-	if _, err := db.CreateManagedDatabase(newManaged("shop-db", "b"), "local", "v", "me"); !errors.Is(err, ErrDatabaseExists) {
+	if _, err := db.CreateManagedDatabase(newManaged("shop-db", "b"), "local", "v", OperationParams{}, "me"); !errors.Is(err, ErrDatabaseExists) {
 		t.Errorf("the same name: %v", err)
 	}
 	if _, err := db.BeginManagedOperation(d.ID, OperationStop, ManagedStopping, []string{ManagedCreating}, OperationParams{}, "me"); !errors.Is(err, ErrDatabaseBusy) {
@@ -37,7 +37,7 @@ func TestManagedDatabaseOperations(t *testing.T) {
 	}
 
 	// One that failed makes way
-	op, err = db.CreateManagedDatabase(newManaged("shop-db", "b"), "local", "v", "me")
+	op, err = db.CreateManagedDatabase(newManaged("shop-db", "b"), "local", "v", OperationParams{}, "me")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -65,7 +65,7 @@ func TestManagedDatabaseOperations(t *testing.T) {
 
 func TestLocalNodeWithADatabaseStays(t *testing.T) {
 	db, _ := openTestDB(t)
-	if _, err := db.CreateManagedDatabase(newManaged("shop-db", "a"), LocalServerName, "v", "me"); err != nil {
+	if _, err := db.CreateManagedDatabase(newManaged("shop-db", "a"), LocalServerName, "v", OperationParams{}, "me"); err != nil {
 		t.Fatal(err)
 	}
 	if removed, err := db.RemoveUnusableLocalServer(LocalDockerSocket, true); err != nil || removed {

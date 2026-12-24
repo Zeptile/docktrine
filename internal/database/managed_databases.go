@@ -33,6 +33,9 @@ CREATE TABLE IF NOT EXISTS managed_databases (
 	-- A random ID: marks what is this database's on the node, and names its
 	-- snapshots, so a new database can't be taken for an old one of its name
 	stanza TEXT UNIQUE NOT NULL,
+	-- The highest timeline its log ever had: a restore in place or a
+	-- promotion begins the next one, and none is used twice
+	epoch INTEGER NOT NULL DEFAULT 1,
 	created_by TEXT NOT NULL DEFAULT '',
 	created_at DATETIME NOT NULL,
 	updated_at DATETIME NOT NULL
@@ -49,6 +52,10 @@ CREATE TABLE IF NOT EXISTS managed_database_instances (
 	bridge TEXT NOT NULL DEFAULT '',
 	-- Where it's published at the node's private address; 0 for nowhere
 	node_port INTEGER NOT NULL DEFAULT 0,
+	-- The moment its data was restored to, if it was
+	restored_to DATETIME,
+	-- Since when another one has its place
+	retired_at DATETIME,
 	UNIQUE (database_id, number)
 );
 CREATE UNIQUE INDEX IF NOT EXISTS managed_database_one_primary
@@ -97,6 +104,12 @@ const (
 	OperationRestart = "restart"
 	// Other settings, memory or CPUs
 	OperationConfigure = "configure"
+	// Back to an earlier moment, in place: the data from before stays until
+	// a confirm deletes it, or an undo goes back to it. Restored into a new
+	// database, that one's operation is a create
+	OperationRestore        = "restore"
+	OperationRestoreConfirm = "restore-confirm"
+	OperationRestoreUndo    = "restore-undo"
 )
 
 // Statuses of an operation. Undoing is a failed create that still has to
@@ -108,7 +121,15 @@ const (
 	OperationFailed    = "failed"
 )
 
-const RolePrimary = "primary"
+// Roles of an instance.
+const (
+	RolePrimary = "primary"
+	// It's being restored, beside the primary
+	RoleRestoring = "restoring"
+	// It was the primary before a restore, or before going back from one.
+	// Only its volumes are left
+	RoleRetired = "retired"
+)
 
 var (
 	ErrDatabaseExists = errors.New("there is a database with this name already")
@@ -131,6 +152,7 @@ type ManagedDatabase struct {
 	State     string            `json:"state"`
 	Message   string            `json:"message,omitempty"`
 	Stanza    string            `json:"-"`
+	Epoch     int               `json:"-"`
 	CreatedBy string            `json:"created_by"`
 	CreatedAt time.Time         `json:"created_at"`
 	UpdatedAt time.Time         `json:"updated_at"`
@@ -147,12 +169,39 @@ type ManagedInstance struct {
 	Bridge string `json:"-"`
 	// Where it's published at the node's private address; 0 for nowhere
 	NodePort int `json:"-"`
+	// The moment its data was restored to
+	RestoredTo *time.Time `json:"restored_to,omitempty"`
+	// Since when another one has its place
+	RetiredAt *time.Time `json:"retired_at,omitempty"`
 }
 
 // Primary is the instance that takes writes.
-func (d *ManagedDatabase) Primary() *ManagedInstance {
+func (d *ManagedDatabase) Primary() *ManagedInstance { return d.withRole(RolePrimary) }
+
+// Retired is the instance a restore replaced, or one that was gone back
+// from. Its data is kept until someone confirms.
+func (d *ManagedDatabase) Retired() *ManagedInstance { return d.withRole(RoleRetired) }
+
+func (d *ManagedDatabase) withRole(role string) *ManagedInstance {
 	for i := range d.Instances {
-		if d.Instances[i].Role == RolePrimary {
+		if d.Instances[i].Role == role {
+			return &d.Instances[i]
+		}
+	}
+	return nil
+}
+
+// WentBack says that what is retired isn't the data from before a restore,
+// but what was restored, which going back couldn't take a snapshot of.
+func (d *ManagedDatabase) WentBack() bool {
+	old, now := d.Retired(), d.Primary()
+	return old != nil && now != nil && old.Number > now.Number
+}
+
+// Instance is the one with a number, or nil.
+func (d *ManagedDatabase) Instance(number int) *ManagedInstance {
+	for i := range d.Instances {
+		if d.Instances[i].Number == number {
 			return &d.Instances[i]
 		}
 	}
@@ -189,14 +238,31 @@ type OperationParams struct {
 	Config  *ManagedConfig `json:"config,omitempty"`
 	Changed []string       `json:"changed,omitempty"`
 	Restart bool           `json:"restart,omitempty"`
+	// What a create or a restore takes the data from
+	Restore *RestorePoint `json:"restore,omitempty"`
+	// The number of the instance that takes the primary's place
+	Instance int `json:"instance,omitempty"`
 	// The state before it, for when it fails and the node can't be asked
 	Before string `json:"before,omitempty"`
+}
+
+// RestorePoint is a moment of a database, and where its data then is.
+type RestorePoint struct {
+	DatabaseID int64  `json:"database_id"`
+	Database   string `json:"database"`
+	// The kind of target it's restored from
+	Target string    `json:"target"`
+	Moment time.Time `json:"moment"`
+	// The snapshot to begin with, by its label
+	Snapshot string `json:"snapshot"`
+	// As it was at the end of that snapshot, without more of the log
+	Exact bool `json:"exact,omitempty"`
 }
 
 // CreateManagedDatabase records a database with its first instance and the
 // operation that creates it. It takes the place of one of the same name
 // that couldn't be created.
-func (db *DB) CreateManagedDatabase(d *ManagedDatabase, server, volume, by string) (*ManagedOperation, error) {
+func (db *DB) CreateManagedDatabase(d *ManagedDatabase, server, volume string, params OperationParams, by string) (*ManagedOperation, error) {
 	tx, err := db.Begin()
 	if err != nil {
 		return nil, err
@@ -216,11 +282,18 @@ func (db *DB) CreateManagedDatabase(d *ManagedDatabase, server, volume, by strin
 		return nil, err
 	}
 
+	if d.Settings == nil {
+		d.Settings = map[string]string{}
+	}
+	settings, err := json.Marshal(d.Settings)
+	if err != nil {
+		return nil, err
+	}
 	now := time.Now().UTC()
 	res, err := tx.Exec(`INSERT INTO managed_databases
-		(name, engine, version, image, memory_mb, cpus, state, stanza, created_by, created_at, updated_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		d.Name, d.Engine, d.Version, d.Image, d.MemoryMB, d.CPUs, ManagedCreating, d.Stanza, by, now, now)
+		(name, engine, version, image, memory_mb, cpus, settings, state, stanza, created_by, created_at, updated_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		d.Name, d.Engine, d.Version, d.Image, d.MemoryMB, d.CPUs, string(settings), ManagedCreating, d.Stanza, by, now, now)
 	if err != nil {
 		return nil, err
 	}
@@ -231,7 +304,7 @@ func (db *DB) CreateManagedDatabase(d *ManagedDatabase, server, volume, by strin
 		VALUES (?, 1, ?, ?, ?)`, id, server, RolePrimary, volume); err != nil {
 		return nil, err
 	}
-	op, err := insertOperation(tx, id, OperationCreate, OperationParams{}, by, now)
+	op, err := insertOperation(tx, id, OperationCreate, params, by, now)
 	if err != nil {
 		return nil, err
 	}
@@ -336,9 +409,17 @@ func (db *DB) FinishManagedOperation(op *ManagedOperation, status, message, stat
 			return err
 		}
 	}
-	if op.Kind == OperationLink || op.Kind == OperationUnlink || op.Kind == OperationRotate || op.Kind == OperationConfigure && state == ManagedRunning {
+	switch op.Kind {
+	case OperationLink, OperationUnlink, OperationRotate, OperationRestore, OperationRestoreConfirm, OperationRestoreUndo:
 		// About one app, or undone: nothing is wrong with the database
 		message = ""
+	case OperationConfigure:
+		if state == ManagedRunning {
+			message = ""
+		}
+	}
+	if op.Kind == OperationCreate && status == OperationSucceeded {
+		message = "" // About what was restored
 	}
 	if _, err := tx.Exec(`UPDATE managed_databases SET state = ?, message = ?, updated_at = ? WHERE id = ?`,
 		state, message, now, op.DatabaseID); err != nil {
@@ -382,7 +463,7 @@ func (db *DB) ListManagedDatabases() ([]ManagedDatabase, error) {
 }
 
 func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabase, error) {
-	rows, err := db.Query(`SELECT id, name, engine, version, image, memory_mb, cpus, settings, state, message, stanza,
+	rows, err := db.Query(`SELECT id, name, engine, version, image, memory_mb, cpus, settings, state, message, stanza, epoch,
 		created_by, created_at, updated_at FROM managed_databases `+where+` ORDER BY name`, args...)
 	if err != nil {
 		return nil, err
@@ -394,7 +475,7 @@ func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabas
 		d := ManagedDatabase{Instances: []ManagedInstance{}}
 		var settings string
 		if err := rows.Scan(&d.ID, &d.Name, &d.Engine, &d.Version, &d.Image, &d.MemoryMB, &d.CPUs, &settings, &d.State, &d.Message,
-			&d.Stanza, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt); err != nil {
+			&d.Stanza, &d.Epoch, &d.CreatedBy, &d.CreatedAt, &d.UpdatedAt); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(settings), &d.Settings); err != nil {
@@ -408,7 +489,7 @@ func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabas
 	}
 	rows.Close()
 
-	instances, err := db.Query(`SELECT id, database_id, number, server, role, volume, bridge, node_port
+	instances, err := db.Query(`SELECT id, database_id, number, server, role, volume, bridge, node_port, restored_to, retired_at
 		FROM managed_database_instances ORDER BY database_id, number`)
 	if err != nil {
 		return nil, err
@@ -417,9 +498,11 @@ func (db *DB) queryManagedDatabases(where string, args ...any) ([]ManagedDatabas
 	for instances.Next() {
 		var in ManagedInstance
 		var id int64
-		if err := instances.Scan(&in.ID, &id, &in.Number, &in.Server, &in.Role, &in.Volume, &in.Bridge, &in.NodePort); err != nil {
+		var restored, retired sql.NullTime
+		if err := instances.Scan(&in.ID, &id, &in.Number, &in.Server, &in.Role, &in.Volume, &in.Bridge, &in.NodePort, &restored, &retired); err != nil {
 			return nil, err
 		}
+		in.RestoredTo, in.RetiredAt = timeOrNil(restored), timeOrNil(retired)
 		if i, ok := index[id]; ok {
 			list[i].Instances = append(list[i].Instances, in)
 		}

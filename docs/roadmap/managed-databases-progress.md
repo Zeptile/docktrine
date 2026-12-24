@@ -197,7 +197,17 @@ Change one only with the reason in the notes.
     - **For replicas (14):** `restore_command` can read S3's log with `pgbackrest-s3.conf`.
     - **Found on the way:** the watch could start a snapshot that had just finished, and record it as failed; a job now reads its row again first. Helpers no longer leave their image's unnamed volumes behind.
     - **Not tested:** a real S3 provider, a remote node, amd64, over 1 GB. The Docker tests' names are fixed; `S3 down` takes 7 minutes.
-- [ ] **11. Restore.** To a snapshot or a chosen time, into a new database or in place, where the old data stays until the restore is confirmed. Tested by dropping a table and getting it back to just before. API, CLI, MCP and UI.
+- [x] **11. Restore.** To a snapshot or a chosen time, into a new database or in place, where the old data stays until the restore is confirmed. Tested by dropping a table and getting it back to just before. API, CLI, MCP and UI.
+  - **Notes (step 11):**
+    - **What changed:** `internal/managed/restore.go` (plan, both ways, confirm, going back), `postgres/restore.go` (one helper script does it all), `database/managed_restore.go`. API `/databases/:name/restore`, with `/preflight`, `/confirm` and `/undo`; `docktrine db restore`; three MCP tools; `Restore.svelte`, and `Steps` is a shared part now. In place, confirming and going back take `databases.destroy` and ask.
+    - **Changed in the design:** the snapshot is taken after the restore and just before the switch, since a new one can make the one restored from expire. The old data stays until someone confirms, not for 7 days. The design has the phases and why.
+    - **Timelines:** a restore always follows its snapshot's own (`recovery_target_timeline=current`), so `gaps()` works per timeline: a new one is a gap until its first snapshot ends. `epoch` is the highest ever used, and `restore_command` says that those are taken. Without that PostgreSQL uses a number twice when a history file never got to S3.
+    - **For promotion (15):** do what `SwitchManagedPrimary` does: raise `epoch`, set the targets' `paused_at` so that a snapshot is taken at once, and hold `lockWatch`, or a look that began before the switch writes the old state back.
+    - **For import and upgrades (12, 13):** `startBeside`, `switchOver` and `tidy` put any second instance in the primary's place, with `retired` to go back to. A restored server starts unpublished: its node port has no firewall rule until its route is there.
+    - **For replicas (14):** `Instances` can have roles `restoring` and `retired`; only `Primary()` runs. Replicas aren't built again after a restore yet.
+    - **Traps:** `pg_ctl -w` returns when recovery begins if `hot_standby` is off. When S3 doesn't answer pgBackRest says that the snapshot isn't valid, so it's listed first. A quiet database ends with "recovery ended before configured recovery target was reached", which isn't an error by itself. pgBackRest refuses to restore a damaged page without `--no-checksum-page-error`.
+    - **Known:** what a user may do is as it was at the moment, only passwords are those of now. The snapshot right after a restore says "daily".
+    - **Not tested:** a remote node, amd64, over 1 GB. The restore tests take about an hour one by one, 4 at a time 25 minutes.
 
 ## Moving and upgrading
 

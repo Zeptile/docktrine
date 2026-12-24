@@ -99,7 +99,7 @@ func (d *dockerTest) secret(app, env, key string) string {
 
 // as runs a query over TCP with a connection string.
 func (d *dockerTest) as(url, query string) (string, error) {
-	return d.n.Exec(context.Background(), containerName(d.name, 1), "postgres", "psql",
+	return d.n.Exec(context.Background(), containerName(d.name, d.get().Primary().Number), "postgres", "psql",
 		strings.Replace(url, Hostname(d.name), "127.0.0.1", 1), "-XAtq", "-v", "ON_ERROR_STOP=1", "-c", query)
 }
 

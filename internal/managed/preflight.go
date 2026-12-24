@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
@@ -16,6 +17,11 @@ import (
 // version, and the node's memory and disk. It fills in the request's
 // defaults. An error means that the request itself is wrong.
 func (m *Manager) Preflight(ctx context.Context, req *CreateRequest) ([]deploy.Check, error) {
+	return m.preflight(ctx, req, 0)
+}
+
+// preflight is for a database that starts with so many bytes of data.
+func (m *Manager) preflight(ctx context.Context, req *CreateRequest, data int64) ([]deploy.Check, error) {
 	if err := m.Normalize(req); err != nil {
 		return nil, err
 	}
@@ -41,7 +47,11 @@ func (m *Manager) Preflight(ctx context.Context, req *CreateRequest) ([]deploy.C
 		}
 		return append(checks, deploy.Check{ID: "server", Status: deploy.CheckFailed, Title: title, Detail: err.Error()}), nil
 	}
-	checks = append(checks, memoryCheck(usage, req.MemoryMB), diskCheck(usage, m.driver.DiskMB(req.MemoryMB)))
+	disk := diskCheck(usage, m.driver.DiskMB(req.MemoryMB)+int(data>>20))
+	if data > 0 {
+		disk.Detail = strings.Replace(disk.Detail, "For a small database, its log and a snapshot.", "For "+formatBytes(data)+" of data, its log and a snapshot.", 1)
+	}
+	checks = append(checks, memoryCheck(usage, req.MemoryMB), disk)
 	if req.CPUs > float64(usage.CPUs) {
 		checks = append(checks, deploy.Check{ID: "cpus", Status: deploy.CheckFailed,
 			Title: fmt.Sprintf("%s has %d CPUs, fewer than the %g asked for", server.Name, usage.CPUs, req.CPUs)})

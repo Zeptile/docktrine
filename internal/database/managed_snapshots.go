@@ -100,6 +100,9 @@ const (
 const (
 	SnapshotScheduled = "scheduled"
 	SnapshotManual    = "manual"
+	// Before a restore in place, and before going back from one
+	SnapshotRestore     = "restore"
+	SnapshotRestoreUndo = "restore-undo"
 )
 
 const (

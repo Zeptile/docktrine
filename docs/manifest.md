@@ -456,6 +456,45 @@ snapshot was taken. Nothing needs to be turned on.
 - Destroying a database keeps them, unless its data is deleted too. Those in
   S3 stay either way.
 
+### Restore
+
+A migration dropped a table at 09:30? Go back to 09:29:59. **Restore** on the
+Snapshots tab, or `docktrine db restore`, takes any moment the tab shows, to
+the second, or one of the snapshots.
+
+- **Into a new database** (the default): the first one and its apps don't
+  notice. Look at the copy, or take a table out of it. It has the users and
+  passwords of that moment, and no app is linked to it. With S3 it can be on
+  another node, also when the first one's node is lost.
+
+  ```sh
+  docktrine db restore shop-db --to "2026-12-24 09:29:59" --into shop-db-restored
+  ```
+- **In place:** the database itself goes back, and its apps with it. It's
+  restored and checked beside the one that runs, so the node needs room for
+  both. Then a snapshot is taken of how it is now, and the restored one takes
+  its place: apps can't connect for a few seconds. If anything fails before
+  that, nothing has changed.
+
+  ```sh
+  docktrine db restore shop-db --to "2026-12-24 09:29:59" --in-place
+  ```
+
+**After a restore in place, look whether everything is there.** The data from
+before stays on the node until you say so: **Keep the restored data** (or
+`docktrine db restore shop-db --keep`) deletes it, **Go back** (`--undo`)
+returns to it. Going back leaves out what was written since the restore, so a
+snapshot is taken of that first.
+
+- **Passwords stay those of now** after a restore in place, and apps keep
+  their secrets. Whoever was removed since that moment stays out, users added
+  since are gone, and what each may do is as it was then. If the database was
+  stopped, only linked apps keep theirs.
+- An app that was linked after that moment gets an empty database.
+- Settings, memory and the version aren't changed by a restore.
+- The minutes right after a restore in place, until its first snapshot is
+  taken, can't be restored to: the tab shows that hole.
+
 ### A second copy in S3
 
 **Set up S3** on the Snapshots tab, or `docktrine db s3 set shop-db

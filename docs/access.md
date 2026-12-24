@@ -17,10 +17,10 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `secrets.write` | Set and delete secrets. Nobody can read a value back |
 | `backups.manage` | Take, restore and delete backups |
 | `databases.view` | See managed databases, how they are and what was done to them |
-| `databases.manage` | Create, start and stop managed databases, change their settings, users and extensions, take their snapshots, keep them in S3, and link apps to them. Linking also needs `apps.deploy` and `secrets.write` on the app, unless its deploy asked for the link |
+| `databases.manage` | Create, start and stop managed databases, change their settings, users and extensions, take their snapshots, keep them in S3, restore them into a new database, and link apps to them. Linking also needs `apps.deploy` and `secrets.write` on the app, unless its deploy asked for the link |
 | `databases.connect` | From one's own [devices](network.md#your-devices) or [`docktrine connect`](network.md#docktrine-connect), reach managed databases. Signing in takes a [user](manifest.md#users-and-settings) too |
 | `databases.console` | Open `psql` in a managed database as its superuser, with every app's data and the keys of its S3 storage (its Console tab, or `docktrine db console`). With `containers.shell`, a shell in its container too |
-| `databases.destroy` | Destroy managed databases, delete their data and snapshots, and drop one of the databases in them |
+| `databases.destroy` | Destroy managed databases, delete their data and snapshots, restore them in place, and drop one of the databases in them |
 | `containers.view` | See containers |
 | `containers.control` | Start, stop and restart containers, except managed databases', which are started and stopped as databases |
 | `containers.create` | Run any container on a node, without volumes unless `apps.deploy_host` is held there too |
@@ -273,6 +273,8 @@ minutes. Without a second factor, your password is enough. They are:
 - opening a **shell** in a container,
 - **deploys with host access** (what needs `apps.deploy_host`), creating a
   container with volumes, and imports or restores that deploy again,
+- **destroying** a managed database or one in it, restoring one in place, and
+  keeping or undoing that restore,
 - **giving access**: grants, invites, password resets, reinstating someone,
   adding to a team, changing a role, and whether everyone needs a second factor,
 - **new API keys**, and changing a key's owner, expiry or addresses,

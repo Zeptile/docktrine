@@ -1,11 +1,12 @@
 <script lang="ts">
   // The times a database can be restored to, a bar for each place snapshots
   // are kept: filled where any moment works, a hole where nothing does, and
-  // a tick for each snapshot
+  // a tick for each snapshot. Pick a moment with the field in the drawer: a
+  // bar this wide is 40 minutes a pixel
   import type { DatabaseSnapshot, SnapshotTarget } from "$lib/api";
   import { moment, spans, targetName as title } from "$lib/databases";
 
-  let { targets, snapshots }: { targets: SnapshotTarget[]; snapshots: DatabaseSnapshot[] } = $props();
+  let { targets, snapshots, picked }: { targets: SnapshotTarget[]; snapshots: DatabaseSnapshot[]; picked?: number } = $props();
 
   const ms = (iso: string) => new Date(iso).getTime();
   let shown = $derived(targets.filter((t) => t.from && t.to));
@@ -27,13 +28,16 @@
     {#each shown as t (t.kind)}
       <div class="sm:flex items-center gap-4">
         <span class="block sm:w-24 shrink-0 text-muted-foreground mb-1 sm:mb-0">{title(t)}</span>
-        <div class="relative h-6 grow rounded-sm bg-muted overflow-hidden" role="img" aria-label={says(t)}>
+        <div class="relative h-6 grow" role="img" aria-label={says(t)}>
+          <div class="absolute inset-0 rounded-sm bg-muted overflow-hidden">
           {#each spans(t) as [a, b]}
             <span class="absolute inset-y-0 bg-success/40 rounded-sm" style="left: {x(a)}; width: {w(a, b)}"></span>
           {/each}
           {#each ticks(t) as s (s.id)}
             <span class="absolute inset-y-1 w-[2px] bg-success" style="left: {x(ms(s.finished_at!))}" title="{s.type} snapshot, {moment(s.started_at)}"></span>
           {/each}
+          </div>
+          {#if picked && picked <= now && picked >= now - span}<span class="absolute -inset-y-1 w-[3px] -ml-px rounded-full bg-brass" style="left: min({x(picked)}, calc(100% - 2px))" data-testid="picked"></span>{/if}
         </div>
       </div>
     {/each}

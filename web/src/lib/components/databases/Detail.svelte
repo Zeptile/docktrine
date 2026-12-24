@@ -61,7 +61,7 @@
       const done = running && now.operations.find((o) => o.id === running && o.finished_at);
       if (done && done.status === "succeeded") {
         const app = done.params.app ? consumer({ app: done.params.app, environment: done.params.environment ?? "" }) : "";
-        toast(done.kind === "link" ? `${app} is linked. It has the secret from its next deploy` : app ? what(done) : `${name}: ${what(done).toLowerCase()}`);
+        toast(done.kind === "link" ? `${app} is linked. It has the secret from its next deploy` : app ? what(done) : `${name}: ${what(done)[0].toLowerCase()}${what(done).slice(1)}`);
       }
     } catch (e) {
       if (left || mine !== asking) return;
@@ -133,7 +133,7 @@
       await change(() => api.databases.destroy(name, true));
     }
   }
-  const href = (a: Action) => (a.to === "new" ? `#/databases/new/${encodeURIComponent(name)}` : ["start", "remove", "test-s3"].includes(a.to) ? undefined : `${base}/${a.to}`);
+  const href = (a: Action) => (a.to.startsWith("#/") ? a.to : a.to === "new" ? `#/databases/new/${encodeURIComponent(name)}` : ["start", "remove", "test-s3"].includes(a.to) ? undefined : `${base}/${a.to}`);
   const allowed = (a: Action) => !a.needs || (a.needs === "databases.manage" ? may : mayDestroy);
 
   let tabs = $derived([
@@ -194,7 +194,7 @@
     <Tabs {tabs} active={tab} label={db.name} />
     {#if tab === "overview"}<Overview {db} {base} {item} {may} busy={!!s.running} {change} />
     {:else if tab === "data"}<Data {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
-    {:else if tab === "snapshots"}<Snapshots {db} {base} {item} {may} changed={load} />
+    {:else if tab === "snapshots"}<Snapshots {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} changed={load} />
     {:else if tab === "settings"}<Settings {db} {base} {item} {may} {mayDestroy} busy={!!s.running} {change} />
     {:else if tab === "logs"}
       {#key db.state}<LogsPanel read={(opts, onChunk) => api.databases.logs(name, opts, onChunk)} />{/key}

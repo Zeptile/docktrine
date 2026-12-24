@@ -222,7 +222,7 @@ func (m *Manager) SetS3(ctx context.Context, d *database.ManagedDatabase, req S3
 	if t.Unconfirmed {
 		return &NewS3Key{Key: s.Key, Recovery: recovery(d, s, time.Now())}, nil
 	}
-	m.lookSoon(d)
+	m.lookSoon(d.ID)
 	return nil, nil
 }
 
@@ -265,7 +265,7 @@ func (m *Manager) ConfirmS3(d *database.ManagedDatabase, key string) error {
 	if err := m.db.ConfirmManagedS3(t); err != nil {
 		return err
 	}
-	m.lookSoon(d)
+	m.lookSoon(d.ID)
 	return nil
 }
 
@@ -283,7 +283,7 @@ func (m *Manager) TestS3(ctx context.Context, d *database.ManagedDatabase) error
 		return err
 	}
 	if !t.Unconfirmed && !t.Sends() {
-		m.lookSoon(d)
+		m.lookSoon(d.ID)
 	}
 	return nil
 }
@@ -298,7 +298,7 @@ func (m *Manager) RemoveS3(d *database.ManagedDatabase) error {
 	if err := m.db.DeleteManagedS3(d.ID); err != nil {
 		return err
 	}
-	m.lookSoon(d)
+	m.lookSoon(d.ID)
 	return nil
 }
 
@@ -382,10 +382,14 @@ func (m *Manager) joinS3(ctx context.Context, n *node, t target, s *S3) error {
 }
 
 // lookSoon does now what the watch would within a minute.
-func (m *Manager) lookSoon(d *database.ManagedDatabase) {
+func (m *Manager) lookSoon(id int64) {
 	m.wg.Go(func() {
-		if err := m.watchDatabase(context.Background(), d, time.Now()); err != nil {
-			logger.Error(err, "Looking after the snapshots of "+d.Name)
+		d, err := m.db.GetManagedDatabaseByID(id)
+		if err == nil && d != nil {
+			err = m.watchDatabase(context.Background(), d, time.Now())
+		}
+		if err != nil {
+			logger.Error(err, "Looking after a database's snapshots")
 		}
 	})
 }

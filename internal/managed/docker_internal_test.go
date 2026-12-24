@@ -41,10 +41,15 @@ func RunDockerTests(t *testing.T, driver Driver) {
 		d.must(err)
 		t.Cleanup(func() {
 			d.m.wg.Wait()
-			if m, _ := db.GetManagedDatabase(name); m != nil {
-				j := &job{m: d.m, target: targetOf(m, m.Primary())}
-				if err := j.clean(); err != nil {
-					t.Errorf("cleaning up: %v", err)
+			if m, _ := d.db.GetManagedDatabase(name); m != nil {
+				for i := range m.Instances {
+					d.n.removeContainer(context.Background(), targetOf(m, &m.Instances[i]))
+				}
+				for i := range m.Instances {
+					j := &job{m: d.m, target: targetOf(m, &m.Instances[i])}
+					if err := j.clean(); err != nil {
+						t.Errorf("cleaning up: %v", err)
+					}
 				}
 			}
 			d.nothingLeft()
@@ -83,6 +88,20 @@ func RunDockerTests(t *testing.T, driver Driver) {
 	t.Run("S3 refused", func(t *testing.T) { open(t, "test-s3-refused").s3Refused() })
 	t.Run("S3 down", func(t *testing.T) { open(t, "test-s3-down").s3Down() })
 	t.Run("S3 hangs", func(t *testing.T) { open(t, "test-s3-hangs").s3Hangs() })
+	for _, v := range driver.Versions() {
+		t.Run("restore "+v.Major, func(t *testing.T) {
+			open(t, "test-restore-"+v.Major).restores(v.Major, open(t, "test-copy-"+v.Major))
+		})
+	}
+	for _, p := range phasesOf(&database.ManagedOperation{Kind: database.OperationRestore}) {
+		t.Run("restore fails at "+p.name, func(t *testing.T) { open(t, "test-rfail-"+p.name).restoreFails(p.name) })
+		t.Run("restore killed at "+p.name, func(t *testing.T) { open(t, "test-rkill-"+p.name).restoreKilled(p.name) })
+	}
+	t.Run("restore refused", func(t *testing.T) { open(t, "test-restore-no").restoreRefused(open(t, "test-copy-no")) })
+	t.Run("restore while stopped", func(t *testing.T) { open(t, "test-restore-off").restoreStopped() })
+	t.Run("restore damaged", func(t *testing.T) { open(t, "test-restore-bad").restoreDamaged(open(t, "test-copy-bad")) })
+	t.Run("restore with apps", func(t *testing.T) { open(t, "test-restore-apps").restoreLinked() })
+	t.Run("restore from S3", func(t *testing.T) { open(t, "test-restore-s3").restoreS3(open(t, "test-copy-s3")) })
 	t.Run("destroy killed", func(t *testing.T) { open(t, "test-destroy").destroyKilled() })
 }
 
@@ -124,7 +143,7 @@ func (d *dockerTest) expect(state string) *database.ManagedDatabase {
 
 func (d *dockerTest) sql(query string) string {
 	d.Helper()
-	out, err := d.n.Exec(context.Background(), containerName(d.name, 1), "postgres", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-c", query)
+	out, err := d.n.Exec(context.Background(), containerName(d.name, d.get().Primary().Number), "postgres", "psql", "-XAtq", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-c", query)
 	d.must(err)
 	return out
 }
@@ -475,4 +494,8 @@ func (d *dockerTest) destroyKilled() {
 	if d.get() != nil {
 		d.Error("still there")
 	}
+}
+
+func helpersOf(stanza string) container.ListOptions {
+	return container.ListOptions{Filters: filters.NewArgs(filters.Arg("label", LabelID+"="+stanza))}
 }

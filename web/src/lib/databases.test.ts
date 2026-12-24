@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import type { DatabaseDetails, DatabaseOperation, DatabaseSnapshot, DatabaseStatus, SnapshotSummary, SnapshotTarget } from "./api.ts";
-import { byUrgency, innerProblem, linkState, localTime, mayWords, nameProblem, names, progress, restorable, sentence, settingChanges, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
+import { byUrgency, innerProblem, linkState, localTime, mayWords, nameProblem, names, progress, restorable, restoreFrom, sentence, settingChanges, snapshotWhy, summary, usable, utcTime, version, what } from "./databases.ts";
 
 const op = (o: Partial<DatabaseOperation> = {}): DatabaseOperation => ({
   id: 7, kind: "create", phase: "", params: {}, status: "succeeded", log: "", created_by: "sam",
@@ -170,6 +170,56 @@ test("what's wrong with snapshots is said, worst first", () => {
 
 test("the daily time goes to UTC and back", () => {
   for (const t of ["00:00", "03:00", "12:30", "23:45"]) assert.equal(localTime(utcTime(t)), t);
+});
+
+test("which place has a moment, or why none does", () => {
+  const at = (s: string) => new Date(s).getTime();
+  const now = at("2026-12-24T10:00:00Z");
+  const node = place({ from: "2026-12-20T03:00:00Z", to: "2026-12-24T09:59:00Z", gaps: [{ from: "2026-12-21T10:00:00Z", to: "2026-12-21T12:00:00.5Z" }] });
+  const s3 = place({ kind: "s3", from: "2026-12-10T03:00:00Z", to: "2026-12-21T09:00:00Z" });
+  for (const [when, from, why] of [
+    ["2026-12-23T10:00:00Z", "node", /^$/], ["2026-12-11T10:00:00Z", "s3", /^$/], ["2026-12-20T10:00:00Z", "node", /^$/],
+    ["2026-12-01T10:00:00Z", undefined, /Too long ago/], ["2026-12-21T11:00:00Z", undefined, /nearest that work are .*:00:00.* and .*:00:01/],
+    ["2026-12-24T09:59:30Z", undefined, /newest that works/], ["2026-12-25T10:00:00Z", undefined, /hasn't come/], ["", undefined, /Choose/],
+  ] as const) {
+    const r = restoreFrom([node, s3], at(when), now);
+    assert.equal(r.from?.kind, from, when);
+    assert.match(r.why, why);
+  }
+  assert.match(restoreFrom([place()], at("2026-12-23T10:00:00Z"), now).why, /no snapshot/);
+});
+
+test("a restore in place is asked about until it's confirmed", () => {
+  const one = { number: 1, server: "tor-1", role: "retired", volume: "v" };
+  const two = { number: 2, server: "tor-1", role: "primary", volume: "w", restored_to: "2026-12-24T09:29:00Z" };
+  const on = { ...healthy, number: 2 };
+  const restored = summary(db({ instances: [one, two], status: [on] }));
+  assert.deepEqual([restored.level, restored.text], ["warn", "restore to confirm"]);
+  assert.match(restored.problems[0].title, /^Restored to .*Is everything there\?$/);
+  assert.deepEqual(restored.problems[0].actions.map((a) => [a.to, a.needs]), [["snapshots/confirm", "databases.destroy"], ["snapshots/undo", "databases.destroy"]]);
+  assert.equal(summary(db({ state: "stopped", instances: [one, two] })).problems.length, 2);
+  // Gone back, with what was restored still there
+  const back = summary(db({ instances: [{ ...one, role: "primary" }, { ...two, role: "retired" }] }));
+  assert.match(back.problems[0].title, /still on the node/);
+  assert.equal(summary(db({ instances: [two], status: [on] })).level, "ok");
+});
+
+test("a restore reads as what it does", () => {
+  const restore = { database: "shop-db", target: "node" as const, moment: "2026-12-24T09:29:00Z", snapshot: "x" };
+  assert.match(what(op({ kind: "restore", params: { restore } })), /^Restored to /);
+  assert.match(what(op({ params: { restore } })), /^Restored from shop-db as of /);
+  const p = progress("shop-db", running({ kind: "restore", params: { restore }, phase: "switch",
+    phases: ["image", "network", "volumes", "restore", "snapshot", "start", "users", "switch", "publish", "container", "ready", "tidy"] }));
+  assert.deepEqual([p.phases.length, p.at], [5, 4]);
+  assert.match(p.title, /^Restoring shop-db to /);
+  assert.equal(progress("copy", op({ status: "undoing", params: { restore } })).title, "Cleaning up after restoring copy failed");
+  // Trying again is from the database it came from, not an empty one
+  const failed = summary(db({ name: "copy", state: "failed", message: "no room", operations: [op({ status: "failed", params: { restore } })] }));
+  assert.equal(failed.problems[0].actions[0].to, "#/databases/shop-db/snapshots/restore");
+  assert.match(failed.problems[0].text, /Nothing changed in shop-db\.$/);
+  const damaged = summary(db({ operations: [op({ params: { restore }, message: "Some of the restored data is damaged: heap table x" })] }));
+  assert.deepEqual([damaged.text, damaged.problems[0].text], ["damaged data", "Heap table x."]);
+  assert.equal(snapshotWhy(snap({ reason: "restore" })), "before a restore");
 });
 
 test("a hole in one place doesn't matter when another has that time", () => {

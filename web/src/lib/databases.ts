@@ -5,7 +5,7 @@ import type { DatabaseDetails, DatabaseLink, DatabaseOperation, DatabaseSnapshot
 import type { Level, Running } from "./components/ui/state";
 
 // "start", "remove" and "test-s3" do it at once; the others are a tab or drawer of the
-// database, or "new" with its settings filled in
+// database, "new" with its settings filled in, or an address
 export interface Action {
   label: string;
   to: string;
@@ -29,6 +29,10 @@ export interface Summary {
 }
 
 export const primary = (d: ManagedDatabase) => d.instances.find((i) => i.role === "primary");
+// What a restore in place replaced, until someone confirms it
+export const retired = (d: ManagedDatabase) => d.instances.find((i) => i.role === "retired");
+// After going back, when no snapshot could be taken: it's what was restored
+export const wentBack = (d: ManagedDatabase) => (retired(d)?.number ?? 0) > (primary(d)?.number ?? 0);
 export const statusOf = (d: Partial<Pick<DatabaseDetails, "status">> & ManagedDatabase): DatabaseStatus | undefined =>
   d.status?.find((s) => s.number === primary(d)?.number);
 
@@ -95,8 +99,9 @@ export function settingChanges(now: { name: string; value: string }[], rows: { n
 export function what(op: DatabaseOperation): string {
   const app = op.params.app ? consumer({ app: op.params.app, environment: op.params.environment ?? "" }) : "";
   const kept = op.params.delete_data ? " with its data" : ", data kept";
+  const from = op.params.restore;
   const [done, doing] = {
-    create: ["Created", "Creating it"],
+    create: from ? [`Restored from ${from.database} as of ${moment(from.moment)}`, `Restoring it from ${from.database}`] : ["Created", "Creating it"],
     start: ["Started", "Starting it"],
     stop: ["Stopped", "Stopping it"],
     restart: ["Restarted", "Restarting it"],
@@ -107,6 +112,9 @@ export function what(op: DatabaseOperation): string {
     link: [`Linked ${app}`, `Linking ${app}`],
     unlink: app ? [`Unlinked ${app}`, `Unlinking ${app}`] : ["Closed links of removed apps", "Closing links of removed apps"],
     rotate: [`New password for ${app}`, `Changing the password of ${app}`],
+    restore: [`Restored to ${from ? moment(from.moment) : ""}`, `Restoring it to ${from ? moment(from.moment) : ""}`],
+    "restore-confirm": ["Deleted the data that a restore replaced", "Deleting the data that a restore replaced"],
+    "restore-undo": ["Went back to before the restore", "Putting it back to before the restore"],
   }[op.kind];
   return op.status === "succeeded" ? done : doing;
 }
@@ -121,9 +129,10 @@ export function opState(op: DatabaseOperation): { level: Level; text: string } {
 }
 
 // Phases as steps someone recognizes; those with the same words are one
+const place = "Put it in its place: apps can't connect for a few seconds";
 const steps: Partial<Record<DatabaseOperation["kind"], Record<string, string>>> = {
   create: {
-    image: "Get PostgreSQL", network: "Make its volumes", volumes: "Make its volumes", init: "Make an empty cluster",
+    image: "Get PostgreSQL", network: "Make its volumes", volumes: "Make its volumes", init: "Make an empty cluster", restore: "Restore and check the data",
     publish: "Start it", container: "Start it", ready: "Wait until it answers",
   },
   start: { image: "Prepare", network: "Prepare", volumes: "Prepare", publish: "Start it", container: "Start it", ready: "Wait until it answers" },
@@ -136,6 +145,15 @@ const steps: Partial<Record<DatabaseOperation["kind"], Record<string, string>>> 
     container: "Check the server", ready: "Check the server", access: "Make its database and user", open: "Let it through the firewall",
   },
   unlink: { open: "Close the firewall", access: "Turn off its user" },
+  restore: {
+    image: "Prepare", network: "Prepare", volumes: "Prepare", restore: "Restore and check the data, beside it", snapshot: "Take a snapshot of now",
+    start: "Start the restored one", users: "Start the restored one", switch: place, publish: place, container: place, ready: place, tidy: place,
+  },
+  "restore-confirm": { data: "Delete it" },
+  "restore-undo": {
+    snapshot: "Take a snapshot of now", start: "Start the one from before", users: "Start the one from before",
+    switch: place, publish: place, container: place, ready: place, tidy: place,
+  },
   rotate: { password: "Set a new password", deploy: "Deploy the app", retire: "End the old password" },
 };
 
@@ -148,7 +166,8 @@ export function progress(name: string, op: DatabaseOperation): Running & { id: n
     return { id: op.id, title: `Putting back the settings that ${name} had`, phases: ["Go back to the old settings"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
   }
   if (op.status === "undoing") {
-    return { id: op.id, title: `Cleaning up after creating ${name} failed`, phases: ["Remove what was made"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
+    const failed = op.kind === "restore-undo" ? "going back" : op.kind === "restore" || op.params.restore ? `restoring ${name}` : `creating ${name}`;
+    return { id: op.id, title: `Cleaning up after ${failed} failed`, phases: ["Remove what was made"], at: 0, since: op.created_at, note: sentence(op.message ?? "") };
   }
   const phases: string[] = [];
   let at = 0;
@@ -161,6 +180,8 @@ export function progress(name: string, op: DatabaseOperation): Running & { id: n
 }
 
 export const moment = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" });
+// With the seconds, where they matter
+export const second = (iso: string) => new Date(iso).toLocaleString(undefined, { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit", second: "2-digit" });
 
 // The daily time is UTC in the API, and the reader's own on the screen
 export function localTime(utc: string, now = new Date()): string {
@@ -174,7 +195,8 @@ export function utcTime(local: string, now = new Date()): string {
 }
 
 export function snapshotWhy(s: DatabaseSnapshot): string {
-  return s.note || (s.reason === "scheduled" ? "daily" : `by ${s.created_by || "someone"}`);
+  const own = { scheduled: "daily", manual: `by ${s.created_by || "someone"}`, restore: "before a restore", "restore-undo": "before going back" };
+  return s.note || own[s.reason];
 }
 
 export const targetName = (t: Pick<SnapshotTarget, "kind">) => (t.kind === "s3" ? "S3" : "On the node");
@@ -210,6 +232,23 @@ export function restorable(targets: SnapshotTarget[]): [number, number][] {
     else out.push([a, b]);
   }
   return out;
+}
+
+// The place a moment is restored from, or why none has it
+export function restoreFrom(targets: SnapshotTarget[], at: number, now = Date.now()): { from?: SnapshotTarget; why: string } {
+  if (Number.isNaN(at)) return { why: "Choose a time" };
+  if (at > now) return { why: "That time hasn't come yet" };
+  const from = targets.find((t) => spans(t).some(([a, b]) => at >= a && at <= b));
+  if (from) return { from, why: "" };
+  const all = targets.flatMap(spans);
+  const say = (ms: number) => second(new Date(ms).toISOString());
+  const before = Math.max(...all.map(([, b]) => b).filter((b) => b < at));
+  // Up to the whole second, which is what the field has
+  const after = Math.ceil(Math.min(...all.map(([a]) => a).filter((a) => a > at)) / 1000) * 1000;
+  if (!all.length) return { why: "There is no snapshot to restore from yet" };
+  if (before === -Infinity) return { why: `Too long ago: the oldest that works is ${say(after)}` };
+  if (after === Infinity) return { why: `Not in the snapshots yet: the newest that works is ${say(before)}` };
+  return { why: `Its log is missing for that moment. The nearest that work are ${say(before)} and ${say(after)}` };
 }
 
 export function targetState(t: SnapshotTarget): { level: Level; text: string } {
@@ -274,6 +313,25 @@ function snapshotProblems(s: SnapshotSummary, node: string): (Problem & { word: 
   return list;
 }
 
+// A restore in place that nobody has confirmed: the data from before is
+// still there, or, after going back, what was restored
+function openRestore(d: ManagedDatabase): Problem | undefined {
+  const now = primary(d);
+  if (!retired(d) || !now) return;
+  const act = (label: string, to: string): Action => ({ label, to: `snapshots/${to}`, needs: "databases.destroy" });
+  if (wentBack(d)) {
+    return {
+      kind: "warning", title: "What was restored is still on the node.", text: `${d.name} went back to before the restore, and no snapshot could be taken of the restored data. It takes room until it's deleted.`,
+      actions: [act("Delete the restored data", "confirm"), act("Restored data again", "undo")],
+    };
+  }
+  return {
+    kind: "warning", title: `Restored to ${now.restored_to ? moment(now.restored_to) : "an earlier moment"}. Is everything there?`,
+    text: "The data from before the restore is kept until you say so, and you can go back to it. Going back loses what was written since.",
+    actions: [act("Keep the restored data", "confirm"), act("Go back", "undo")],
+  };
+}
+
 export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "status" | "links" | "operations" | "snapshots">>): Summary {
   const last = d.operations?.[0];
   const node = primary(d)?.server ?? "its node";
@@ -289,6 +347,14 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
     return { level: "busy", text: { creating: "being created", destroying: "being destroyed" }[d.state as string] ?? d.state, problems };
   }
 
+  const from = d.operations?.find((o) => o.kind === "create")?.params.restore;
+  if (d.state === "failed" && from) {
+    problems.push({
+      kind: "error", title: `It couldn't be restored from ${from.database}.`, text: `${sentence(d.message ?? "")} Everything made so far was removed. Nothing changed in ${from.database}.`.trim(),
+      actions: [{ label: "Try again", to: `#/databases/${encodeURIComponent(from.database)}/snapshots/restore`, needs: "databases.manage" }, { label: "Remove it from the list", to: "remove", needs: "databases.destroy" }],
+    });
+    return { level: "bad", text: "couldn't be restored", problems };
+  }
   if (d.state === "failed") {
     problems.push({
       kind: "error", title: "It couldn't be created.", text: `${sentence(d.message ?? "")} Everything made so far was removed.`.trim(),
@@ -313,7 +379,9 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
     });
     return { level: "off", text: "destroyed, data kept", problems };
   }
+  const restored = openRestore(d);
   if (d.state === "stopped") {
+    if (restored) problems.push(restored);
     problems.push({ kind: "warning", title: "It's stopped.", text: `Its data stays, and it starts when you say so. ${cant}`.trim(), actions: [start] });
     return { level: "off", text: "stopped", problems };
   }
@@ -338,12 +406,19 @@ export function summary(d: ManagedDatabase & Partial<Pick<DatabaseDetails, "stat
     problems.unshift({ kind: "error", title: "PostgreSQL doesn't answer.", text: sentence(s.error ?? ""), actions: [logs] });
   }
   const failed = problems.length > 0;
+  // Until something else is done: it isn't about the server
+  if (last?.status === "succeeded" && last.kind === "create" && last.message) {
+    problems.push({ kind: "error", title: "Some of the restored data is damaged.", text: sentence(last.message.replace(/^Some of the restored data is damaged: /, "")), actions: [{ label: "See its log", to: `overview/op-${last.id}` }] });
+  }
+  if (restored) problems.push(restored);
   const about = d.snapshots ? snapshotProblems(d.snapshots, node) : [];
   problems.push(...about.map(({ word: _, ...p }) => p));
   if (bad) return { level: "bad", text: bad, problems };
   if (about[0]?.kind === "error") return { level: "warn", text: about[0].word, problems };
   if (failed) return { level: "warn", text: "last change failed", problems };
+  if (restored) return { level: "warn", text: "restore to confirm", problems };
   if (about.length) return { level: "warn", text: about[0].word, problems };
+  if (problems.length) return { level: "warn", text: "damaged data", problems };
   return { level: "ok", text: "running", problems };
 }
 

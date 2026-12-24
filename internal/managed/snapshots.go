@@ -88,6 +88,9 @@ type snapshotJobs struct {
 	nodes map[string]chan struct{}
 	// One thing at a time sets up or pauses a database's archiving
 	setup map[int64]*sync.Mutex
+	// One look at a database at a time, and none while a restore takes its
+	// place: it would write down what it saw of the one before
+	watch map[int64]*sync.Mutex
 	// What the watch saw last, by the database's ID
 	seen map[int64]*seen
 	// When to look again whether a node has this build's tools
@@ -102,7 +105,7 @@ type snapshotJob struct {
 }
 
 func newSnapshotJobs() *snapshotJobs {
-	return &snapshotJobs{running: map[int64]*snapshotJob{}, nodes: map[string]chan struct{}{}, setup: map[int64]*sync.Mutex{}, seen: map[int64]*seen{},
+	return &snapshotJobs{running: map[int64]*snapshotJob{}, nodes: map[string]chan struct{}{}, setup: map[int64]*sync.Mutex{}, watch: map[int64]*sync.Mutex{}, seen: map[int64]*seen{},
 		tools: map[string]time.Time{}}
 }
 
@@ -127,12 +130,16 @@ func (s *snapshotJobs) toolsChecked(node string, again time.Duration) {
 	s.tools[node] = time.Now().Add(again)
 }
 
-func (s *snapshotJobs) lockSetup(id int64) (unlock func()) {
+func (s *snapshotJobs) lockSetup(id int64) (unlock func()) { return s.lock(s.setup, id) }
+
+func (s *snapshotJobs) lockWatch(id int64) (unlock func()) { return s.lock(s.watch, id) }
+
+func (s *snapshotJobs) lock(locks map[int64]*sync.Mutex, id int64) (unlock func()) {
 	s.mu.Lock()
-	if s.setup[id] == nil {
-		s.setup[id] = &sync.Mutex{}
+	if locks[id] == nil {
+		locks[id] = &sync.Mutex{}
 	}
-	l := s.setup[id]
+	l := locks[id]
 	s.mu.Unlock()
 	l.Lock()
 	return l.Unlock
@@ -159,10 +166,11 @@ func (m *Manager) Snapshot(d *database.ManagedDatabase, note, by string) (*datab
 	if node.State == database.TargetPaused {
 		return nil, fmt.Errorf("%w: archiving is paused, since the disk of its node is nearly full", database.ErrDatabaseState)
 	}
-	// New settings may stop it for a moment, while it counts as running
+	// New settings may stop it for a moment, while it counts as running, and
+	// a restore puts another one in its place
 	if ops, err := m.db.ListManagedOperations(d.ID, 1); err != nil {
 		return nil, err
-	} else if len(ops) > 0 && ops[0].FinishedAt == nil && ops[0].Kind == database.OperationConfigure {
+	} else if len(ops) > 0 && ops[0].FinishedAt == nil && (ops[0].Kind == database.OperationConfigure || ops[0].Params.Instance != 0) {
 		return nil, database.ErrDatabaseBusy
 	}
 	s, err := m.db.BeginManagedSnapshot(node, database.SnapshotManual, note, by)
@@ -589,7 +597,7 @@ func (m *Manager) SetSnapshots(d *database.ManagedDatabase, req SnapshotSchedule
 	}
 	// Brings the node's config up to date, and takes one if the new time was
 	// earlier today
-	m.lookSoon(d)
+	m.lookSoon(d.ID)
 	return nil
 }
 

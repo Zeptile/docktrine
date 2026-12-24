@@ -79,6 +79,12 @@ func (m *Manager) WatchSnapshots(ctx context.Context, now time.Time) error {
 }
 
 func (m *Manager) watchDatabase(ctx context.Context, d *database.ManagedDatabase, now time.Time) error {
+	defer m.snaps.lockWatch(d.ID)()
+	// It may have waited, and another instance be the primary now
+	d, err := m.db.GetManagedDatabaseByID(d.ID)
+	if err != nil || d == nil {
+		return err
+	}
 	running, err := m.db.RunningManagedSnapshots(d.ID)
 	if err != nil {
 		return err
@@ -100,6 +106,10 @@ func (m *Manager) watchDatabase(ctx context.Context, d *database.ManagedDatabase
 	if ops, err := m.db.ListManagedOperations(d.ID, 1); err != nil {
 		return err
 	} else if len(ops) > 0 && ops[0].FinishedAt == nil {
+		if ops[0].Kind == database.OperationRestore && besideStill(ops[0].Phase) {
+			// That can take hours, in which nothing happens to it
+			return m.watchLog(ctx, d, now)
+		}
 		return nil // It may be away for a moment
 	}
 	node, s3, err := m.targets(d)
@@ -132,6 +142,19 @@ func (m *Manager) watchDatabase(ctx context.Context, d *database.ManagedDatabase
 		m.startSnapshot(d.ID, s)
 	}
 	return nil
+}
+
+// watchLog looks after a database's log alone.
+func (m *Manager) watchLog(ctx context.Context, d *database.ManagedDatabase, now time.Time) error {
+	node, s3, err := m.targets(d)
+	if err != nil {
+		return err
+	}
+	list, err := m.db.ListManagedSnapshots(d.ID)
+	if err != nil {
+		return err
+	}
+	return m.watchArchiving(ctx, d, node, s3, list, now)
 }
 
 func (m *Manager) snapshotActive(databaseID int64) bool {

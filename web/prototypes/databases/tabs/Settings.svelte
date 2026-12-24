@@ -16,7 +16,7 @@
   import { primary, replicas, type Db } from "../data";
   import Checks from "$lib/components/ui/Checks.svelte";
   import DrawerButtons from "../parts/DrawerButtons.svelte";
-  import Steps from "../parts/Steps.svelte";
+  import Steps from "$lib/components/ui/Steps.svelte";
 
   let { db, base, item, may }: { db: Db; base: string; item?: string; may: boolean } = $props();
   let here = $derived(`${base}/settings`);

@@ -3064,6 +3064,170 @@ const docTemplate = `{
                 }
             }
         },
+        "/databases/{name}/restore": {
+            "post": {
+                "description": "To a time, or to how it was when a snapshot ended, in the background. Into a new database (name), which has the users and passwords of that moment and no linked apps; the answer has that one. Or in place (in_place), which needs databases.destroy: it's restored beside the running one and checked, a snapshot of the present is taken, and then it takes its place, for a few seconds without connections. Passwords stay those of now. The data from before stays on the node until it's confirmed (restore/confirm) or gone back to (restore/undo). When it fails before that, nothing was changed. In a browser session a restore in place asks to confirm first (/me/confirm), and an API key's owner approves it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Restore a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Either time or snapshot (an ID), and either name or in_place. from is node or s3; the node, memory and CPUs are the first one's if left out. Another node needs snapshots in S3",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.RestoreRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/restore/confirm": {
+            "post": {
+                "description": "Deletes the data from before it, for good, in the background. After going back from a restore that no snapshot could be taken of, it deletes the data that was restored. In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Keep what a restore in place brought back",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/restore/preflight": {
+            "post": {
+                "description": "Whether the snapshots have that moment, and the node has room for it. Restoring checks the same, and refuses when a check failed. apps are the linked ones, which go to the restored data when it's in place.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check a restore of a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "As for the restore",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.RestoreRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.RestorePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/restore/undo": {
+            "post": {
+                "description": "In the background, for a few seconds without connections. What was written since the restore isn't in it: a snapshot of that is taken first, and without one the data stays on the node. In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Go back to the data from before a restore in place",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/databases/{name}/settings": {
             "get": {
                 "description": "Its memory and CPUs, and PostgreSQL's settings that someone changed, each with what it would be without that. With all=true also every setting that can be changed, which takes a running database.",
@@ -9048,6 +9212,14 @@ const docTemplate = `{
                 "number": {
                     "type": "integer"
                 },
+                "restored_to": {
+                    "description": "The moment its data was restored to",
+                    "type": "string"
+                },
+                "retired_at": {
+                    "description": "Since when another one has its place",
+                    "type": "string"
+                },
                 "role": {
                     "type": "string"
                 },
@@ -9329,8 +9501,20 @@ const docTemplate = `{
                 "environment": {
                     "type": "string"
                 },
+                "instance": {
+                    "description": "The number of the instance that takes the primary's place",
+                    "type": "integer"
+                },
                 "restart": {
                     "type": "boolean"
+                },
+                "restore": {
+                    "description": "What a create or a restore takes the data from",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.RestorePoint"
+                        }
+                    ]
                 }
             }
         },
@@ -9440,6 +9624,32 @@ const docTemplate = `{
                 },
                 "unknown": {
                     "type": "integer"
+                }
+            }
+        },
+        "database.RestorePoint": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "type": "string"
+                },
+                "database_id": {
+                    "type": "integer"
+                },
+                "exact": {
+                    "description": "As it was at the end of that snapshot, without more of the log",
+                    "type": "boolean"
+                },
+                "moment": {
+                    "type": "string"
+                },
+                "snapshot": {
+                    "description": "The snapshot to begin with, by its label",
+                    "type": "string"
+                },
+                "target": {
+                    "description": "The kind of target it's restored from",
+                    "type": "string"
                 }
             }
         },
@@ -15734,6 +15944,67 @@ const docTemplate = `{
                 },
                 "recovery": {
                     "description": "A text to save, with the key and what else it takes to restore\nwithout Docktrine, but for the keys of the bucket",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.RestorePlan": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "description": "The linked apps, which go to the restored data in place",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "from": {
+                    "type": "string"
+                },
+                "moment": {
+                    "description": "The moment it goes back to, and where that is kept",
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.RestoreRequest": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "type": "number"
+                },
+                "from": {
+                    "description": "node or s3; the first that has it, if empty",
+                    "type": "string"
+                },
+                "in_place": {
+                    "description": "The database itself goes back, instead of a new one that begins there",
+                    "type": "boolean"
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Of the new one. The node and size are the first one's, if left out",
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "snapshot": {
+                    "type": "integer"
+                },
+                "time": {
+                    "description": "Either a time, or the ID of a snapshot, for how it was when that ended",
                     "type": "string"
                 }
             }

@@ -49,13 +49,17 @@ func phasesOf(op *database.ManagedOperation) []phase {
 	}
 	switch op.Kind {
 	case database.OperationCreate:
+		// Deletes what is in the data volume, so nothing may have run on it
+		// before: only a create that hasn't got further is here
+		fill := phase{"init", (*job).init}
+		if op.Params.Restore != nil {
+			fill = phase{"restore", (*job).restore}
+		}
 		return []phase{
 			{"image", (*job).image},
 			{"network", (*job).network},
 			{"volumes", (*job).volumes},
-			// Deletes what is in the data volume, so nothing may have run
-			// on it before: only a create that hasn't got further is here
-			{"init", (*job).init},
+			fill,
 			{"publish", (*job).publish},
 			{"container", (*job).container},
 			{"ready", (*job).ready},
@@ -69,6 +73,35 @@ func phasesOf(op *database.ManagedOperation) []phase {
 			return []phase{{"try", (*job).try}, {"apply", (*job).reconfigure}, {"ready", (*job).ready}}
 		}
 		return []phase{{"apply", (*job).reload}}
+	case database.OperationRestore:
+		// Beside the primary, which has the name until the switch
+		return []phase{
+			{"image", (*job).image},
+			{"network", (*job).network},
+			{"volumes", (*job).volumes},
+			{"restore", (*job).restore},
+			{"snapshot", (*job).snapshotFirst},
+			{"start", (*job).startBeside},
+			{"users", (*job).takeUsers},
+			{"switch", (*job).switchOver},
+			{"publish", (*job).publish},
+			{"container", (*job).container},
+			{"ready", (*job).ready},
+			{"tidy", (*job).tidy},
+		}
+	case database.OperationRestoreUndo:
+		return []phase{
+			{"snapshot", (*job).snapshotFirst},
+			{"start", (*job).startBeside},
+			{"users", (*job).takeUsers},
+			{"switch", (*job).switchOver},
+			{"publish", (*job).publish},
+			{"container", (*job).container},
+			{"ready", (*job).ready},
+			{"tidy", (*job).tidy},
+		}
+	case database.OperationRestoreConfirm:
+		return []phase{{"data", (*job).removeRetired}}
 	case database.OperationStop:
 		return []phase{{"stop", (*job).stop}}
 	case database.OperationDestroy:
@@ -118,7 +151,19 @@ func (m *Manager) work(op *database.ManagedOperation) error {
 	if op.Status == database.OperationUndoing {
 		return j.undo()
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), operationTimeout)
+	timeout := operationTimeout
+	if op.Params.Restore != nil || op.Kind == database.OperationRestoreUndo {
+		timeout = restoreTimeout
+	}
+	if op.Params.Instance != 0 {
+		inst := d.Instance(op.Params.Instance)
+		if inst == nil {
+			// Killed between the last thing it did and saying so
+			return m.db.FinishManagedOperation(op, database.OperationSucceeded, "", op.Params.Before)
+		}
+		j.target = targetOf(d, inst)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
 	if op.Kind == database.OperationConfigure {
 		j.use(op.Params.Config)
@@ -212,9 +257,19 @@ func (j *job) finish(failed error) error {
 		switch j.op.Kind {
 		case database.OperationCreate, database.OperationStart, database.OperationRestart:
 			j.logf("Ready")
-			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
+			return db.FinishManagedOperation(j.op, database.OperationSucceeded, j.op.Message, database.ManagedRunning)
 		case database.OperationStop:
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedStopped)
+		case database.OperationRestore, database.OperationRestoreUndo:
+			j.logf("Ready")
+			if err := db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning); err != nil {
+				return err
+			}
+			// Takes the first snapshot of how it goes on
+			j.m.lookSoon(j.db.ID)
+			return nil
+		case database.OperationRestoreConfirm:
+			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", j.op.Params.Before)
 		case database.OperationLink, database.OperationUnlink, database.OperationRotate, database.OperationConfigure:
 			return db.FinishManagedOperation(j.op, database.OperationSucceeded, "", database.ManagedRunning)
 		}
@@ -232,7 +287,15 @@ func (j *job) finish(failed error) error {
 	}
 
 	j.logf("Failed: %v", failed)
-	if j.op.Kind == database.OperationCreate || j.op.Kind == database.OperationConfigure && j.op.Phase != "" && j.op.Phase != "try" {
+	if j.op.Kind == database.OperationRestoreConfirm {
+		return db.FinishManagedOperation(j.op, database.OperationFailed, failed.Error(), j.op.Params.Before)
+	}
+	switched, err := j.switched()
+	if err != nil {
+		return err
+	}
+	if j.op.Kind == database.OperationCreate || j.op.Kind == database.OperationConfigure && j.op.Phase != "" && j.op.Phase != "try" ||
+		(j.op.Kind == database.OperationRestore || j.op.Kind == database.OperationRestoreUndo) && !switched {
 		j.op.Message = failed.Error()
 		if err := db.UndoManagedOperation(j.op.ID, j.op.Message); err != nil {
 			return err
@@ -254,6 +317,9 @@ func (j *job) finish(failed error) error {
 func (j *job) undo() error {
 	if j.op.Kind == database.OperationConfigure {
 		return j.undoConfigure()
+	}
+	if j.op.Params.Instance != 0 {
+		return j.undoSwitch()
 	}
 	err := j.clean()
 	if errors.Is(err, errNodeRemoved) {
@@ -337,7 +403,7 @@ func (j *job) network(ctx context.Context) error {
 // volumes makes the volumes and writes the config. The data's is only made
 // by a create: an empty one in its place later would look like lost data.
 func (j *job) volumes(ctx context.Context) error {
-	if j.op.Kind == database.OperationCreate {
+	if j.op.Kind == database.OperationCreate || j.op.Kind == database.OperationRestore {
 		if err := j.n.ensureVolume(ctx, j.target, j.in.Data); err != nil {
 			return err
 		}
@@ -505,7 +571,12 @@ func (j *job) stop(ctx context.Context) error {
 }
 
 func (j *job) removeContainer(ctx context.Context) error {
-	return j.n.removeContainer(ctx, j.target)
+	for i := range j.db.Instances {
+		if err := j.n.removeContainer(ctx, targetOf(j.db, &j.db.Instances[i])); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (j *job) removeNetwork(ctx context.Context) error {
@@ -514,5 +585,10 @@ func (j *job) removeNetwork(ctx context.Context) error {
 
 func (j *job) removeData(ctx context.Context) error {
 	j.logf("Deleting its data")
+	for i := range j.db.Instances {
+		if err := j.n.removeVolumes(ctx, targetOf(j.db, &j.db.Instances[i])); err != nil {
+			return err
+		}
+	}
 	return j.n.removeData(ctx, j.target)
 }
