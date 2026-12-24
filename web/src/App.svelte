@@ -22,6 +22,7 @@
   import Migrate from "./lib/components/Migrate.svelte";
   import Firewall from "./lib/components/Firewall.svelte";
   import Header from "./lib/components/Header.svelte";
+  import ViewingAs from "$lib/components/ViewingAs.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import ConfirmDialog from "./lib/components/ui/ConfirmDialog.svelte";
   import ConfirmIdentity from "./lib/components/account/ConfirmIdentity.svelte";
@@ -203,8 +204,9 @@
 
   <!-- Beside the sidebar: as wide as it is, icons or names (Sidebar) -->
   <div class="md:pl-[4.5rem] {$folded ? '' : 'xl:pl-60'}">
+  {#if $me.viewing_as}<ViewingAs view={$me.viewing_as} />{/if}
   <main class="max-w-7xl mx-auto px-4 sm:px-6 py-8 lg:py-10">
-    {#if $me.via === "key" && !$me.user}
+    {#if $me.via === "key" && !$me.user && !$me.viewing_as}
       <p class="mb-8 text-sm text-muted-foreground border-l-[3px] border-brass pl-3">
         You're signed in with the API key {$me.key_name}.
         {#if route.page !== "access"}<a href="#/access/people" class="text-link hover:underline">Invite yourself</a>{:else}Invite yourself{/if}

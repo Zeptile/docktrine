@@ -62,7 +62,8 @@ func (h *Handler) GetApproval(c *fiber.Ctx) error {
 	if a != nil && p.Key != nil && p.Key.ID == a.KeyID {
 		return c.JSON(status())
 	}
-	if a == nil || p.Key != nil || p.User == nil || p.User.ID != a.OwnerID {
+	// Nor to an admin viewing as the owner: a request can hold secret values
+	if a == nil || p.Key != nil || p.User == nil || p.User.ID != a.OwnerID || p.ViewAs != nil {
 		return c.Status(404).JSON(fiber.Map{"error": noApproval})
 	}
 	v := approvalView{approvalStatus: status(), Key: a.KeyName, From: a.IP, Title: h.approvalTitle(a), Reason: a.Reason,

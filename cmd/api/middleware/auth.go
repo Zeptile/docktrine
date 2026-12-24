@@ -31,6 +31,9 @@ type Principal struct {
 	// approve this request: sensitive actions ask first. Never set for an
 	// unattended key.
 	Unconfirmed bool
+	// Set when an admin looks at what someone else sees: the rest is that
+	// someone's (viewAs), and nothing can be changed
+	ViewAs *ViewAs
 }
 
 func (p *Principal) UserID() *int64 {
@@ -72,6 +75,7 @@ func GetPrincipal(c *fiber.Ctx) *Principal {
 
 // Auth accepts an X-API-Key header or a session cookie.
 func Auth(db *database.DB) fiber.Handler {
+	views := &viewLog{seen: map[string]time.Time{}}
 	return func(c *fiber.Ctx) error {
 		if apiKey := c.Get("X-API-Key"); apiKey != "" {
 			return keyAuth(db, c, apiKey)
@@ -80,7 +84,7 @@ func Auth(db *database.DB) fiber.Handler {
 			return keyAuth(db, c, apiKey)
 		}
 		if token := c.Cookies(SessionCookie); token != "" {
-			return sessionAuth(db, c, token)
+			return sessionAuth(db, views, c, token)
 		}
 		return c.Status(401).JSON(fiber.Map{"error": "Sign in or send an API key"})
 	}
@@ -101,6 +105,9 @@ func keyAuth(db *database.DB, c *fiber.Ctx, apiKey string) error {
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to check API key"})
 	}
 	c.Locals("principal", p)
+	if viewAsAsked(c) != "" {
+		return c.Status(403).JSON(fiber.Map{"error": "Sign in with your password to view as someone else: an API key can't"})
+	}
 	if err := useApproval(db, c, p); err != nil {
 		logger.Error(err, "Failed to check approvals")
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to check approvals"})
@@ -108,7 +115,7 @@ func keyAuth(db *database.DB, c *fiber.Ctx, apiKey string) error {
 	return c.Next()
 }
 
-func sessionAuth(db *database.DB, c *fiber.Ctx, token string) error {
+func sessionAuth(db *database.DB, views *viewLog, c *fiber.Ctx, token string) error {
 	session, user, err := db.AuthenticateSession(token)
 	if err != nil {
 		logger.Error(err, "Failed to check session")
@@ -128,7 +135,11 @@ func sessionAuth(db *database.DB, c *fiber.Ctx, token string) error {
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": "Failed to load access"})
 	}
-	c.Locals("principal", &Principal{User: user, SessionID: session.ID, Access: set, Unconfirmed: !session.Confirmed(time.Now())})
+	p := &Principal{User: user, SessionID: session.ID, Access: set, Unconfirmed: !session.Confirmed(time.Now())}
+	c.Locals("principal", p)
+	if as := viewAsAsked(c); as != "" {
+		return viewAs(db, views, c, p, as)
+	}
 	return c.Next()
 }
 

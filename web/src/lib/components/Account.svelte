@@ -9,6 +9,7 @@
   import { toast } from "$lib/toast";
   import { me, canEverywhere, loadMe } from "$lib/session";
   import Button from "./ui/Button.svelte";
+  import { viewingLabel } from "$lib/viewas";
   import Alert from "./ui/Alert.svelte";
   import BuildInfo from "./ui/BuildInfo.svelte";
   import { Copy, Check } from "lucide-svelte";
@@ -135,7 +136,9 @@
 <header class="mb-10">
   <h1 class="page-title">Account</h1>
   <p class="text-muted-foreground mt-1.5">
-    {#if user}
+    {#if $me?.viewing_as && !user}
+      You're viewing as {viewingLabel($me.viewing_as).who}, not as a person, so there's no profile.
+    {:else if user}
       Signed in as <strong class="text-foreground font-medium">{user.username}</strong>.
     {:else}
       Signed in with the API key {$me?.key_name}, which has no owner and may do everything. It has no profile or password.
