@@ -34,8 +34,7 @@ const (
 	// Managed databases. Opening one from one's devices comes with links
 	DatabasesView   Permission = "databases.view"
 	DatabasesManage Permission = "databases.manage"
-	// Inside a database's container one is its superuser, and sees every
-	// app's data
+	// psql as the superuser, or being inside its container: every app's data
 	DatabasesConsole Permission = "databases.console"
 	DatabasesDestroy Permission = "databases.destroy"
 
@@ -104,7 +103,7 @@ var Catalog = []Info{
 
 	{DatabasesView, "Databases", "View databases", "See managed databases, how they are and what was done to them", false, "database"},
 	{DatabasesManage, "Databases", "Manage databases", "Create, start and stop managed databases", false, "database"},
-	{DatabasesConsole, "Databases", "Database console", "With the container shell permission, open a shell in a database's container: as its superuser, with every app's data", false, "database"},
+	{DatabasesConsole, "Databases", "Database console", "Open psql in a managed database as its superuser, with every app's data. With the container shell permission, a shell in its container too", false, "database"},
 	{DatabasesDestroy, "Databases", "Destroy databases", "Remove a managed database, and delete its data", false, "database"},
 
 	{ContainersView, "Containers", "View containers", "See containers and their details", false, "container"},
@@ -337,6 +336,11 @@ func Everything() *Set { return &Set{All: true, Grants: []Grant{}} }
 
 func (g *Grant) has(p Permission) bool {
 	if !g.Scope.IsGlobal() && GlobalOnly(p) {
+		return false
+	}
+	// An app is on no database: such a grant doesn't count as having these
+	// somewhere either
+	if (g.Scope.Kind == "app" || g.Scope.Kind == "env") && catalogByID[p].Applies == "database" {
 		return false
 	}
 	for _, q := range g.Permissions {

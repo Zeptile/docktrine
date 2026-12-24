@@ -50,7 +50,8 @@ func (m *Manager) Preflight(ctx context.Context, req *CreateRequest) ([]deploy.C
 	if err != nil {
 		return nil, err
 	}
-	if leftovers != nil {
+	// With a database of that name, they are that one's
+	if leftovers != nil && checks[0].Status == deploy.CheckOK {
 		checks = append(checks, *leftovers)
 	}
 	networkCheck, err := m.networkCheck(server)

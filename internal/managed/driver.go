@@ -6,6 +6,8 @@ package managed
 import (
 	"context"
 	"time"
+
+	"github.com/Zeptile/docktrine/internal/console"
 )
 
 // Driver knows one database engine, and nothing about Docktrine's tables,
@@ -28,6 +30,8 @@ type Driver interface {
 	// Health asks a running instance how it is; an error when it doesn't
 	// answer (yet)
 	Health(ctx context.Context, n Node, in Instance) (*Health, error)
+	// Console is the engine's own client, as the superuser. Pure
+	Console(db Spec) console.Command
 }
 
 // Node is what a driver may do on a node: Docker, wrapped.

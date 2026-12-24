@@ -174,38 +174,11 @@ if the manifest defines one.`,
 			if err != nil {
 				return err
 			}
-			follow, _ := cmd.Flags().GetBool("follow")
-			tail, _ := cmd.Flags().GetInt("tail")
-
-			path := fmt.Sprintf("%s%s/logs?tail=%d&follow=%t", apiURL, envPath(app, env), tail, follow)
-			for _, name := range []string{"since", "until"} {
-				v, _ := cmd.Flags().GetString(name)
-				if v == "" {
-					continue
-				}
-				t, err := parseTimeFlag(name, v)
-				if err != nil {
-					return err
-				}
-				path += "&" + name + "=" + url.QueryEscape(t.UTC().Format(time.RFC3339))
-			}
-			resp, err := makeRequest("GET", path, nil)
-			if err != nil {
-				return err
-			}
-			defer resp.Body.Close()
-			if err := handleError(resp); err != nil {
-				return err
-			}
-			_, err = io.Copy(os.Stdout, resp.Body)
-			return err
+			return printLogs(cmd, envPath(app, env))
 		},
 	}
 	addAppFlags(logsCmd)
-	logsCmd.Flags().BoolP("follow", "f", false, "Keep streaming new log lines")
-	logsCmd.Flags().Int("tail", 200, "Number of lines to show from the end of the logs")
-	logsCmd.Flags().String("since", "", "Only lines from this time on: 2026-12-18T10:00:00Z, \"2026-12-18 10:00\" (local) or a duration ago, like 1h or 7d")
-	logsCmd.Flags().String("until", "", "Only lines before this time, as --since")
+	addLogFlags(logsCmd)
 
 	rollbackCmd := &cobra.Command{
 		Use:   "rollback <environment>",
@@ -573,6 +546,42 @@ func gitTag() (string, error) {
 		sha += "-dirty-" + time.Now().UTC().Format("20060102150405")
 	}
 	return sha, nil
+}
+
+func addLogFlags(cmd *cobra.Command) {
+	cmd.Flags().BoolP("follow", "f", false, "Keep streaming new log lines")
+	cmd.Flags().Int("tail", 200, "Number of lines to show from the end of the logs")
+	cmd.Flags().String("since", "", "Only lines from this time on: 2026-12-18T10:00:00Z, \"2026-12-18 10:00\" (local) or a duration ago, like 1h or 7d")
+	cmd.Flags().String("until", "", "Only lines before this time, as --since")
+}
+
+// printLogs prints the logs of what is at path, as addLogFlags' flags say.
+func printLogs(cmd *cobra.Command, path string) error {
+	follow, _ := cmd.Flags().GetBool("follow")
+	tail, _ := cmd.Flags().GetInt("tail")
+
+	path = fmt.Sprintf("%s%s/logs?tail=%d&follow=%t", apiURL, path, tail, follow)
+	for _, name := range []string{"since", "until"} {
+		v, _ := cmd.Flags().GetString(name)
+		if v == "" {
+			continue
+		}
+		t, err := parseTimeFlag(name, v)
+		if err != nil {
+			return err
+		}
+		path += "&" + name + "=" + url.QueryEscape(t.UTC().Format(time.RFC3339))
+	}
+	resp, err := makeRequest("GET", path, nil)
+	if err != nil {
+		return err
+	}
+	defer resp.Body.Close()
+	if err := handleError(resp); err != nil {
+		return err
+	}
+	_, err = io.Copy(os.Stdout, resp.Body)
+	return err
 }
 
 // followDeployment prints new deployment log lines until it finishes, and

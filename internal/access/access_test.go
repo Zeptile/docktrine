@@ -156,3 +156,19 @@ func TestExpandAndAdmin(t *testing.T) {
 		}
 	}
 }
+
+// An app's grant gives nothing on databases, not even "somewhere".
+func TestAppGrantsCoverNoDatabase(t *testing.T) {
+	for scope, want := range map[string]bool{"*": true, "node:eu-1": true, "db:shop-db": true, "app:shop": false, "env:shop/prod": false} {
+		at, err := ParseScope(scope)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := &Set{Grants: []Grant{{Scope: at, Role: RoleDeployer, Permissions: BuiltinPermissions(RoleDeployer)}}}
+		for _, p := range []Permission{DatabasesView, DatabasesManage, DatabasesConsole, DatabasesDestroy} {
+			if got := s.CanAnywhere(p); got != want {
+				t.Errorf("%s with %s: %v", p, scope, got)
+			}
+		}
+	}
+}

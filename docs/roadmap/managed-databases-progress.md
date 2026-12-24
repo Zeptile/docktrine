@@ -109,7 +109,17 @@ Change one only with the reason in the notes.
     - Mock API and Playwright scripts (before/after screenshots, 23 interaction checks) are in `~/.local/state/claude-steps/docktrine/steps/3/mock/`: `node shoot.mjs after` and `node use.mjs` after `npm run build`. Paths at the top of the scripts point at this step's worktree and /tmp.
     - The docs' screenshots in `docs/assets/screenshots` still show the old Access tabs and some old tables; left for the final docs step.
     - Tested against the mock only, not a live API: no API call changed.
-- [ ] **4. CLI and MCP.** `docktrine db create, list, status, logs, console, start, stop, destroy` and the matching MCP tools, over step 2's API. Later steps add their own commands to these.
+- [x] **4. CLI and MCP.** `docktrine db create, list, status, logs, console, start, stop, destroy` and the matching MCP tools, over step 2's API. Later steps add their own commands to these.
+  - **Notes (step 4):**
+    - Step 2's API had no logs or console, so they are here: `GET /api/databases/:name/logs` (`databases.view`) and `/console` (a WebSocket with the container shell's protocol, so step 7's page can use the same terminal). Both use the primary; step 14 needs a way to choose an instance.
+    - CLI: `cmd/cli/commands/databases.go`. A new operation uses `changeDatabase`, which sends it, follows its log and has `--detach`. The terminal side is `console.go`.
+    - **The console needs only `databases.console`,** so a deployer can open it, though not a shell in the container (step 2's question). An API key asks for approval. It needs a terminal: there is no way to pipe SQL in, or run one statement.
+    - **No MCP tool for the console,** as MCP leaves out shells. The others: `list_databases`, `get_database`, `get_database_logs`, `create_database`, `start_database`, `stop_database`, `destroy_database`. Creating and destroying have `dry_run`; destroying needs `confirm`.
+    - `Set.CanAnywhere` said yes to `databases.*` for a grant on an app, which would have offered these tools to keys that can't use them. App and environment grants now never give a permission that applies to `database`. Mark new ones so in the catalog.
+    - Traps: what is typed before `psql` is up hides the start marker, so a client has to wait for `ready` (or the first output). The CLI's WebSocket library reads 1024 bytes of a refusal, so keep the approval reason short; a test checks it.
+    - `swag` isn't installed here: `go run github.com/swaggo/swag/cmd/swag@v1.16.6 init -g cmd/api/main.go`.
+    - The Docker test "a config that can't start" (step 2) can fail when the machine is busy: `crashed` keeps the last 5 log lines, and the entrypoint's own can push the reason out. Three runs alone passed.
+    - Not tried: the console on Windows (it only compiles) or on a node over SSH, and amd64.
 
 ## Using a database
 

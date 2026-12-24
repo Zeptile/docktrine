@@ -2558,6 +2558,96 @@ const docTemplate = `{
                 }
             }
         },
+        "/databases/{name}/console": {
+            "get": {
+                "description": "psql in its primary, as the superuser. The same WebSocket protocol as a container's shell (/containers/{id}/shell). In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.",
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Open a managed database's console",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Terminal columns",
+                        "name": "cols",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Terminal rows",
+                        "name": "rows",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/logs": {
+            "get": {
+                "description": "Plain-text logs of its primary. PostgreSQL writes the statements that failed, whole, in them. Following ends after 12 hours.",
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Stream a managed database's logs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Lines of history (default 200)",
+                        "name": "tail",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Keep streaming new lines",
+                        "name": "follow",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only lines from this time on (RFC 3339)",
+                        "name": "since",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only lines before this time (RFC 3339)",
+                        "name": "until",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/databases/{name}/start": {
             "post": {
                 "description": "In the background. Also brings back a destroyed one whose data was kept, and one whose container is gone.",

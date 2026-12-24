@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zeptile/docktrine/internal/console"
 	"github.com/Zeptile/docktrine/internal/managed"
 )
 
@@ -220,4 +221,12 @@ func (Driver) Health(ctx context.Context, n managed.Node, in managed.Instance) (
 	}
 	h.StartedAt = h.StartedAt.UTC()
 	return h, nil
+}
+
+// Console is psql, whose prompt says which server it is on. Neither it nor
+// its pager keeps a history: that would be in the data volume, with the
+// passwords typed in it.
+func (Driver) Console(db managed.Spec) console.Command {
+	return console.Command{User: user, Env: []string{"PSQL_HISTORY=/dev/null", "LESSHISTFILE=-"},
+		Cmd: []string{"psql", "-X", "-d", "postgres", "-v", "PROMPT1=" + db.Name + ":%/%R%x%# ", "-v", "PROMPT2=" + db.Name + ":%/%R%x%# "}}
 }

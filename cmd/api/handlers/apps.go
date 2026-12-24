@@ -3,7 +3,9 @@ package handlers
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io"
 	"regexp"
 	"slices"
 	"sort"
@@ -361,6 +363,17 @@ func (h *Handler) GetAppLogs(c *fiber.Ctx) error {
 	if env == nil {
 		return err
 	}
+	opts, err := logsOptions(c)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	streamLogs(c, ctx, cancel, func(w io.Writer) error { return h.deployer.Logs(ctx, env, opts, w) })
+	return nil
+}
+
+// logsOptions reads which lines of a log are asked for.
+func logsOptions(c *fiber.Ctx) (deploy.LogsOptions, error) {
 	opts := deploy.LogsOptions{Tail: c.QueryInt("tail", 200), Follow: c.QueryBool("follow", false)}
 	for _, q := range []struct {
 		name string
@@ -369,25 +382,28 @@ func (h *Handler) GetAppLogs(c *fiber.Ctx) error {
 		if v := c.Query(q.name); v != "" {
 			t, err := time.Parse(time.RFC3339, v)
 			if err != nil {
-				return c.Status(400).JSON(fiber.Map{"error": q.name + " must be a time like 2026-12-18T10:00:00Z"})
+				return opts, errors.New(q.name + " must be a time like 2026-12-18T10:00:00Z")
 			}
 			*q.to = t
 		}
 	}
+	return opts, nil
+}
 
+// streamLogs answers with what write writes, as it comes. ctx is what write
+// runs with: it's cancelled once the client has gone away.
+func streamLogs(c *fiber.Ctx, ctx context.Context, cancel context.CancelFunc, write func(w io.Writer) error) {
 	c.Set("Content-Type", "text/plain; charset=utf-8")
 	c.Set("Cache-Control", "no-cache")
 	c.Set("X-Accel-Buffering", "no")
 	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
-		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
 		out := &cancelOnError{w: w, cancel: cancel}
-		if err := h.deployer.Logs(ctx, env, opts, out); err != nil && ctx.Err() == nil {
+		if err := write(out); err != nil && ctx.Err() == nil {
 			fmt.Fprintf(w, "error: %v\n", err)
 			w.Flush()
 		}
 	})
-	return nil
 }
 
 // cancelOnError stops log streaming once the client has gone away.

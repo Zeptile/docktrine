@@ -193,6 +193,36 @@ func (a *args) integer(name string) (int64, bool) {
 	return int64(f), true
 }
 
+func (a *args) number(name string) float64 {
+	v, ok := a.m[name]
+	if !ok || v == nil {
+		return 0
+	}
+	f, ok := v.(float64)
+	if !ok {
+		a.fail("%s must be a number", name)
+	}
+	return f
+}
+
+// logLines reads which lines of a log to return.
+func (a *args) logLines() url.Values {
+	tail, ok := a.integer("tail")
+	if !ok {
+		tail = 200
+	}
+	if tail < 1 || tail > 5000 {
+		a.fail("tail must be between 1 and 5000")
+	}
+	q := url.Values{"tail": {strconv.FormatInt(tail, 10)}}
+	for _, k := range []string{"since", "until"} {
+		if v := a.str(k); v != "" {
+			q.Set(k, v)
+		}
+	}
+	return q
+}
+
 func (a *args) boolean(name string) bool {
 	v, ok := a.m[name]
 	if !ok || v == nil {
@@ -225,6 +255,8 @@ func (a *args) env() string {
 	return "/api/apps/" + a.segment("app", true) + "/" + a.segment("env", true)
 }
 
+func (a *args) database() string { return "/api/databases/" + a.segment("name", true) }
+
 // confirm makes destructive tools name what they act on, so a call made
 // with the wrong target or by mistake fails instead.
 func (a *args) confirm(want string) {
@@ -255,6 +287,12 @@ var (
 	serverProp  = str("Node name; the default node if left out")
 	confirmProp = str(`Must repeat the target as "<app>/<env>", to confirm`)
 )
+
+func databaseProps(more map[string]any) map[string]any {
+	p := map[string]any{"name": str("The database's name, e.g. shop-db")}
+	maps.Copy(p, more)
+	return p
+}
 
 func envProps(more map[string]any) map[string]any {
 	p := map[string]any{"app": appProp, "env": envProp}
@@ -333,21 +371,7 @@ var tools = []tool{
 			"since": str("Only lines from this time on, RFC 3339 (2026-12-18T10:00:00Z)"), "until": str("Only lines before this time, RFC 3339")}),
 		Required: []string{"app", "env"},
 		Build: func(a *args) request {
-			path := a.env()
-			tail, ok := a.integer("tail")
-			if !ok {
-				tail = 200
-			}
-			if tail < 1 || tail > 5000 {
-				a.fail("tail must be between 1 and 5000")
-			}
-			q := url.Values{"tail": {strconv.FormatInt(tail, 10)}}
-			for _, k := range []string{"since", "until"} {
-				if v := a.str(k); v != "" {
-					q.Set(k, v)
-				}
-			}
-			return request{method: "GET", path: path + "/logs", query: q}
+			return request{method: "GET", path: a.env() + "/logs", query: a.logLines()}
 		},
 	},
 	{
@@ -646,6 +670,93 @@ var tools = []tool{
 				q.Set("delete_backups", "true")
 			}
 			return request{method: "DELETE", path: path, query: q}
+		},
+	},
+
+	// Managed databases. Their console is a shell, and left out like those
+
+	{
+		Name: "list_databases", Title: "List databases",
+		Description: "The managed PostgreSQL databases: version, size, node and state (creating, running, starting, stopping, stopped, destroying, failed, or destroyed with the data kept).",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/databases"} },
+	},
+	{
+		Name: "get_database", Title: "Get a database",
+		Description: "How a managed database is right now (does it answer, connections, size on disk) and its last operations with their logs. Poll this after create, start, stop or destroy until the newest operation is succeeded or failed; not found after destroying with delete_data means it's gone.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "GET", path: a.database()} },
+	},
+	{
+		Name: "get_database_logs", Title: "Get a database's logs",
+		Description: "The latest lines of a managed database's PostgreSQL log, or those between since and until. Statements that failed are in it.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"tail": num("Lines, 1 to 5000 (default 200)"),
+			"since": str("Only lines from this time on, RFC 3339 (2026-12-18T10:00:00Z)"), "until": str("Only lines before this time, RFC 3339")}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			return request{method: "GET", path: a.database() + "/logs", query: a.logLines()}
+		},
+	},
+	{
+		Name: "create_database", Title: "Create a database",
+		Description: "Create a managed PostgreSQL database on a node, in the background. It checks the node's memory and disk first and refuses when they don't suffice. With dry_run it only returns those checks. One that fails leaves nothing behind.",
+		Permission:  access.DatabasesManage,
+		Properties: map[string]any{
+			"name":      str("Its name: lowercase letters, digits and dashes, e.g. shop-db"),
+			"node":      serverProp,
+			"version":   str("PostgreSQL's major version, e.g. 18; the recommended one if left out"),
+			"memory_mb": num("Its memory limit in MB, from 512 (default 1024)"),
+			"cpus":      map[string]any{"type": "number", "description": "Its CPU limit, e.g. 1.5; no limit if left out"},
+			"dry_run":   flag("Only check whether the node can take it"),
+		},
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			memory, _ := a.integer("memory_mb")
+			r := request{method: "POST", path: "/api/databases", body: map[string]any{"name": a.segment("name", true),
+				"node": a.segment("node", false), "version": a.str("version"), "memory_mb": memory, "cpus": a.number("cpus")}}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+			}
+			return r
+		},
+	},
+	{
+		Name: "start_database", Title: "Start a database",
+		Description: "Start a managed database, in the background. Also brings back a destroyed one whose data was kept.",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/start"} },
+	},
+	{
+		Name: "stop_database", Title: "Stop a database",
+		Description: "Stop a managed database, in the background. Apps that use it lose it until it's started again.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/stop"} },
+	},
+	{
+		Name: "destroy_database", Title: "Destroy a database",
+		Description: "Remove a managed database's container and network, in the background. Its data is kept, and start_database brings it back, unless delete_data, which deletes it for good. Call it with dry_run first and show the user what goes and what stays.",
+		Permission:  access.DatabasesDestroy, Destructive: true,
+		Properties: databaseProps(map[string]any{
+			"delete_data": flag("Also delete its data, for good"),
+			"dry_run":     flag("Only say what it would remove and keep"),
+			"confirm":     str("Must repeat the database's name, to confirm; not needed with dry_run"),
+		}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("delete_data") {
+				q.Set("delete_data", "true")
+			}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			} else {
+				a.confirm(a.str("name"))
+			}
+			return request{method: "DELETE", path: a.database(), query: q}
 		},
 	},
 
