@@ -66,10 +66,8 @@
     <div data-testid="upgrade-checks"><Preflight {request} check={ask} bind:checks bind:checking /></div>
     {#if refused}<Alert>{refused}</Alert>{/if}
   </div>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" onclick={onclose}>Cancel</Button>
-      <Button disabled={!ready} onclick={upgrade}>{sending ? "Starting…" : `Upgrade to ${to}`}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={onclose}>Cancel</Button>
+    <Button disabled={!ready} onclick={upgrade}>{sending ? "Starting…" : `Upgrade to ${to}`}</Button>
   {/snippet}
 </Drawer>

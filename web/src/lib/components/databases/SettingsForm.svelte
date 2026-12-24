@@ -7,7 +7,6 @@
   import Preflight from "../launch/Preflight.svelte";
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
-  import Checks from "../ui/Checks.svelte";
   import Drawer from "../ui/Drawer.svelte";
   import Loading from "../ui/Loading.svelte";
 
@@ -89,19 +88,14 @@
         <p class="hint">One that you take out goes back to what Docktrine sets.</p>
       </div>
       <div data-testid="setting-checks">
-        {#if request}
-          <Preflight {request} check={({ settings }, signal) => api.databases.preflightSettings(db.name, { settings }, signal)} bind:checks bind:checking />
-        {:else}
-          <div class="mt-5 pt-5 border-t"><Checks checks={[twice ? { status: "failed", title: `${twice} is there twice` } : { status: "info", title: "Nothing changed yet" }]} /></div>
-        {/if}
+        <Preflight {request} check={({ settings }, signal) => api.databases.preflightSettings(db.name, { settings }, signal)} bind:checks bind:checking
+          idle={twice ? { status: "failed", title: `${twice} is there twice` } : { status: "info", title: "Nothing changed yet" }} />
       </div>
       {#if refused}<Alert>{refused}</Alert>{/if}
     </form>
   {/if}
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" onclick={onclose}>Cancel</Button>
-      <Button type="submit" form="settings-form" disabled={!ready}>{sending ? "Applying" : request && restart ? "Apply and restart" : "Apply"}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={onclose}>Cancel</Button>
+    <Button type="submit" form="settings-form" disabled={!ready}>{sending ? "Applying…" : request && restart ? "Apply and restart" : "Apply"}</Button>
   {/snippet}
 </Drawer>

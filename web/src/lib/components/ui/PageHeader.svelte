@@ -27,7 +27,7 @@
     <div class="min-w-0 grow basis-80">
       <h1 class="page-title flex items-center gap-3">
         {@render light?.()}
-        <span class="min-w-0 truncate" {title}>{title}</span>
+        <span class="min-w-0 [overflow-wrap:anywhere]">{title}</span>
       </h1>
       {#if children}<p class="text-muted-foreground mt-1.5 max-w-3xl">{@render children()}</p>{/if}
     </div>

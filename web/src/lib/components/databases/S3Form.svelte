@@ -3,6 +3,7 @@
   // one then shows its encryption key, and begins once that comes back
   import { api, ApiError, type DatabaseSnapshots, type NewS3Key, type S3Request, type SnapshotTarget } from "$lib/api";
   import { confirmAction } from "$lib/confirm";
+  import { copy } from "$lib/copy";
   import { localTime, sentence, utcTime } from "$lib/databases";
   import { toast } from "$lib/toast";
   import { ChevronRight, Copy, Download } from "lucide-svelte";
@@ -95,14 +96,6 @@
     });
   }
 
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(made!.key);
-      toast("Copied the encryption key");
-    } catch {
-      toast("Couldn't copy: the browser didn't allow it", "error");
-    }
-  }
   function download() {
     const url = URL.createObjectURL(new Blob([made!.recovery], { type: "text/plain" }));
     const a = Object.assign(document.createElement("a"), { href: url, download: `${name}-s3-key.txt` });
@@ -119,7 +112,7 @@
         <p class="label">Encryption key</p>
         <p class="rounded-md border bg-muted/40 px-3 py-2 font-mono text-[13px] break-all select-all" data-testid="s3-key-value">{made.key}</p>
         <div class="flex flex-wrap gap-2 mt-2.5">
-          <Button size="sm" variant="outline" onclick={copy}><Copy /> Copy</Button>
+          <Button size="sm" variant="outline" onclick={() => copy(made!.key, "the encryption key")}><Copy /> Copy</Button>
           <Button size="sm" variant="outline" onclick={download}><Download /> Download</Button>
         </div>
         <p class="hint">The file also says where the snapshots are and how to restore them without Docktrine. Keep it where your passwords are, not on the server.</p>
@@ -185,12 +178,10 @@
       {#if !used && !f.key.trim()}<Alert kind="warning"><strong>Next you get a key to save.</strong> The snapshots are encrypted with it before they leave {node}. If Docktrine is lost and you don't have it, nobody can read them.</Alert>{/if}
     </form>
   {/if}
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      {#if target && !made}<Button variant="ghost" class="mr-auto text-destructive" disabled={sending} onclick={remove}>Remove S3</Button>{/if}
-      <Button variant="outline" href={here}>{made ? "Later" : "Cancel"}</Button>
-      {#if made}<Button type="submit" form="s3-key-form" disabled={sending || !typed.trim()}>I saved it</Button>
-      {:else}<Button type="submit" form="s3-form" disabled={sending || !ready}>{sending ? "Testing…" : used || f.key.trim() ? "Test and save" : "Test and go on"}</Button>{/if}
-    </div>
+  {#snippet actions()}
+    {#if target && !made}<Button variant="ghost" class="mr-auto text-destructive" disabled={sending} onclick={remove}>Remove S3</Button>{/if}
+    <Button variant="outline" href={here}>{made ? "Later" : "Cancel"}</Button>
+    {#if made}<Button type="submit" form="s3-key-form" disabled={sending || !typed.trim()}>I saved it</Button>
+    {:else}<Button type="submit" form="s3-form" disabled={sending || !ready}>{sending ? "Testing…" : used || f.key.trim() ? "Test and save" : "Test and go on"}</Button>{/if}
   {/snippet}
 </Drawer>

@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { api, ApiError, type DatabaseDetails, type ManagedDatabase } from "$lib/api";
-  import { byUrgency, consumer, linked, names, primary, replicas, statusOf, summary, usable, version } from "$lib/databases";
+  import { byUrgency, consumer, copied, linked, names, primary, replicas, statusOf, summary, usable, version } from "$lib/databases";
   import { bytes, timeAgo } from "$lib/format";
   import { can } from "$lib/session";
   import { Database, Plus } from "lucide-svelte";
@@ -13,6 +13,7 @@
   import PageHeader from "../ui/PageHeader.svelte";
   import Readout from "../ui/Readout.svelte";
   import State from "../ui/State.svelte";
+  import Summary from "../ui/Summary.svelte";
   import Table from "../ui/Table.svelte";
 
   // Names at once, and how each is when the nodes have answered
@@ -46,6 +47,7 @@
 
   let rows = $derived((all ?? []).map((d) => ({ d, s: summary(d), now: statusOf(d)?.health, links: d.links ? linked(d as DatabaseDetails) : [] })).sort(byUrgency));
   let attention = $derived(rows.filter((r) => r.s.level === "bad" || r.s.level === "warn"));
+  let live = $derived(rows.filter((r) => usable(r.d)));
   const sum = (of: (r: (typeof rows)[number]) => number) => rows.reduce((n, r) => n + of(r), 0);
 </script>
 
@@ -63,12 +65,12 @@
     {#snippet action()}{#if may}<Button href="#/databases/new"><Plus /> Create a database</Button>{/if}{/snippet}
   </Empty>
 {:else}
-  <div class="riveted px-3 sm:px-4 py-2 grid grid-cols-2 sm:grid-cols-4 sm:divide-x mb-6" data-testid="summary">
+  <Summary class="mb-6" data-testid="summary">
     <Readout id="attention" label="Need attention" value={asked ? attention.length : "…"} of="of {rows.length}" tone={attention.some((r) => r.s.level === "bad") ? "text-destructive" : attention.length ? "text-warning" : ""} />
     <Readout id="data" label="Data" value={asked ? bytes(sum((r) => r.now?.size_bytes ?? 0)) : "…"} />
     <Readout id="linked" label="Linked apps" value={asked ? sum((r) => r.links.length) : "…"} />
-    <Readout id="connections" label="Connections" value={asked ? sum((r) => r.now?.connections ?? 0) : "…"} />
-  </div>
+    <Readout id="copied" label="With a second copy" value={asked ? live.filter((r) => copied(r.d)).length : "…"} of="of {live.length}" />
+  </Summary>
   <Table
     data-testid="databases"
     columns={[

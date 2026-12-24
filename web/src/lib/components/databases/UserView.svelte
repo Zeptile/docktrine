@@ -8,6 +8,8 @@
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
   import Drawer from "../ui/Drawer.svelte";
+  import Fact from "../ui/Fact.svelte";
+  import Facts from "../ui/Facts.svelte";
   import Section from "../ui/Section.svelte";
   import Setting from "../ui/Setting.svelte";
   import NewPassword from "./NewPassword.svelte";
@@ -79,17 +81,17 @@
   }
 </script>
 
-<Drawer open={!!user} title={user?.name ?? ""} subtitle={user ? `In ${db.name}` : ""} {onclose} footer={made ? copied : undefined}>
+<Drawer open={!!user} title={user?.name ?? ""} subtitle={user ? `In ${db.name}` : ""} {onclose} actions={made ? copied : undefined}>
   {#if user && made}
     <NewPassword {made} server={db.name} />
   {:else if user}
     <div class="space-y-7">
-      <dl class="grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-        <div class="min-w-0"><dt class="text-[13px] text-muted-foreground">For</dt><dd class="mt-0.5 break-words">{user.kind === "app" ? user.app || "an app" : user.kind === "person" ? "a person" : "made in the console"}</dd></div>
-        <div class="min-w-0"><dt class="text-[13px] text-muted-foreground">May</dt><dd class="mt-0.5 break-words">{mayWords(user)}</dd></div>
-        <div><dt class="text-[13px] text-muted-foreground">Connected</dt><dd class="mt-0.5 tabular-nums">{user.connections}{user.limit ? ` of ${user.limit}` : ""}</dd></div>
-        <div><dt class="text-[13px] text-muted-foreground">Password</dt><dd class="mt-0.5">{user.password_at ? `from ${timeAgo(user.password_at)}` : user.kind === "person" ? "none yet, so it can't sign in" : "unknown"}</dd></div>
-      </dl>
+      <Facts bare>
+        <Fact label="For"><p class="[overflow-wrap:anywhere]">{user.kind === "app" ? user.app || "an app" : user.kind === "person" ? "a person" : "made in the console"}</p></Fact>
+        <Fact label="May"><p class="[overflow-wrap:anywhere]">{mayWords(user)}</p></Fact>
+        <Fact label="Connected"><p class="tabular-nums">{user.connections}{user.limit ? ` of ${user.limit}` : ""}</p></Fact>
+        <Fact label="Password"><p>{user.password_at ? `from ${timeAgo(user.password_at)}` : user.kind === "person" ? "none yet, so it can't sign in" : "unknown"}</p></Fact>
+      </Facts>
       {#if user.kind === "other"}
         <p class="text-sm text-muted-foreground">Docktrine didn't make it, so it's changed in the console too.</p>
       {:else if may}
@@ -116,4 +118,4 @@
     </div>
   {/if}
 </Drawer>
-{#snippet copied()}<div class="flex justify-end"><Button onclick={onclose}>I've copied it</Button></div>{/snippet}
+{#snippet copied()}<Button onclick={onclose}>I've copied it</Button>{/snippet}

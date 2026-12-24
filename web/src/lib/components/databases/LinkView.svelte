@@ -8,6 +8,8 @@
   import { toast } from "$lib/toast";
   import Button from "../ui/Button.svelte";
   import Drawer from "../ui/Drawer.svelte";
+  import Fact from "../ui/Fact.svelte";
+  import Facts from "../ui/Facts.svelte";
   import Section from "../ui/Section.svelte";
   import Setting from "../ui/Setting.svelte";
   import State from "../ui/State.svelte";
@@ -78,12 +80,14 @@
     <div class="space-y-7">
       <Section title="Connection" level={3}>
         <p class="text-sm"><State level={state.level} text={state.text} note={state.note} /></p>
-        <dl class="mt-4 grid grid-cols-2 gap-x-6 gap-y-3 text-sm">
-          <div class="min-w-0"><dt class="text-[13px] text-muted-foreground">Its database</dt><dd class="mt-0.5 {link.dbname ? 'font-mono text-[13px] break-all' : ''}">{link.dbname || (link.state === "approved" ? "one per preview" : "none")}</dd></div>
-          <div><dt class="text-[13px] text-muted-foreground">Connections</dt><dd class="mt-0.5 tabular-nums">{connections === "" ? "none" : connections}</dd></div>
-          <div class="min-w-0"><dt class="text-[13px] text-muted-foreground">{link.replicas_secret ? "Secrets" : "Secret"}</dt><dd class="mt-0.5 font-mono text-[13px] break-all">{link.secret}{#if link.replicas_secret}<br />{link.replicas_secret}{/if}</dd></div>
-          <div class="min-w-0"><dt class="text-[13px] text-muted-foreground">{link.state === "pending" ? "Asked" : "Decided"}</dt><dd class="mt-0.5">{timeAgo(link.at)}{link.by ? ` by ${link.by}` : ""}</dd></div>
-        </dl>
+        <div class="mt-4">
+          <Facts bare>
+            <Fact label="Its database"><p class={link.dbname ? "font-mono text-[13px] [overflow-wrap:anywhere]" : ""}>{link.dbname || (link.state === "approved" ? "one per preview" : "none")}</p></Fact>
+            <Fact label="Connections"><p class="tabular-nums">{connections === "" ? "none" : connections}</p></Fact>
+            <Fact label={link.replicas_secret ? "Secrets" : "Secret"}><p class="font-mono text-[13px] [overflow-wrap:anywhere]">{link.secret}{#if link.replicas_secret}<br />{link.replicas_secret}{/if}</p></Fact>
+            <Fact label={link.state === "pending" ? "Asked" : "Decided"}><p>{timeAgo(link.at)}{link.by ? ` by ${link.by}` : ""}</p></Fact>
+          </Facts>
+        </div>
         {#if !previews}<p class="mt-3 text-sm"><a class="text-link hover:underline" href="#/apps/{encodeURIComponent(link.app)}/{encodeURIComponent(link.environment)}">Open {who}</a></p>{/if}
       </Section>
       {#if may}

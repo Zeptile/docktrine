@@ -14,10 +14,10 @@ write one. The others still have markup of their own.
 | Part | For |
 |---|---|
 | `PageHeader` | The page's name, one or two sentences, and its buttons, the main one last. `back` and `light` are for a page under another, such as one route |
-| `Readout` | A number that sums the page up, a link to what it counts. Up to four in a riveted grid, under the header |
+| `Summary`, `Readout` | Up to four numbers that sum the page up, on a plate under the header; each can be a link to what it counts. One that isn't known has no `value`, and says why in `of` |
 | `Tabs` | Names and maybe a count, no icons. Each tab has its own address |
 | `Section` | A titled part, with an optional `lead` under the title and small buttons beside it. `level={3}` in a drawer |
-| `Facts`, `Fact` | The plate at the top of a detail page: up to four things about it now |
+| `Facts`, `Fact` | The plate at the top of a detail page: up to four things about it now. `bare` in a drawer |
 | `State` | A lamp with a word, coloured when it isn't fine, and maybe a second line. The levels are in `ui/state.ts`, for a lamp alone too |
 | `Progress` | A change that's running, over the tabs of what it changes: its steps and its log |
 | `Setting` | One setting on a plate: what it is now, what that means, and a small button to change it |
@@ -28,7 +28,8 @@ write one. The others still have markup of their own.
 | `TypeName` | Type the name to go on, for what can't be undone |
 | `Table`, `Cell` | Any list with columns |
 | `Empty` | Nothing to show |
-| `Drawer` | One item's details, or a form that adds or changes one, over the page |
+| `Drawer` | One item's details, or a form that adds or changes one, over the page. Its buttons are `actions`, the main one last |
+| `Range` | How far back a section's charts go, beside its title |
 | `Alert`, `Loading` | What went wrong, and waiting |
 | `Button` | Also for links that look like one: give it an `href` |
 
@@ -101,9 +102,24 @@ at the size around them.
 ## Forms
 
 `label` over a field, `input` on it, `hint` under it. The button that submits
-is last, on the right, with Cancel or Reset as an `outline` before it.
+is last, on the right, with Cancel or Reset as an `outline` before it. While
+it works it says so, with an ellipsis: "Saving…".
+
+What one should know but isn't asked is a `footnote` under the fields. Why it
+was refused is an `Alert` after that, the last thing before the buttons.
+
+`copy(text, "the address")` in `$lib/copy.ts` copies, and says that it did.
+
+## Long names
+
+Names, addresses and messages can be long, and on a phone there is no
+hovering to read the rest: let them break (`[overflow-wrap:anywhere]`) rather
+than cut them off. `PageHeader`, `Drawer`, `Setting` and cards do. Unlike
+`break-all`, it breaks a word only if it doesn't fit, and lets a table's
+column get narrower.
 
 ## Before opening a pull request
 
 Look at the page in light and dark, at 1440, 820 and 390 pixels wide, with
-data and without, beside one that is on these parts already.
+data, without, with very long names and with an API that fails, beside one
+that is on these parts already.

@@ -90,10 +90,8 @@
     {#if all}<TypeName name={db.name} bind:value={typed} />{/if}
     {#if refused}<Alert>{refused}</Alert>{/if}
   </div>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" href={close}>Cancel</Button>
-      <Button variant="destructive" disabled={!ready} onclick={destroy}>{gone ? "Delete the data" : all ? "Delete everything" : "Destroy, keep the data"}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" href={close}>Cancel</Button>
+    <Button variant="destructive" disabled={!ready} onclick={destroy}>{gone ? "Delete the data" : all ? "Delete everything" : "Destroy, keep the data"}</Button>
   {/snippet}
 </Drawer>

@@ -13,9 +13,11 @@
     // Read by the form, to hold the launch on a failed check
     checks?: Check[];
     checking?: boolean;
+    // Said in their place while there is no request
+    idle?: Omit<Check, "id">;
   }
 
-  let { request, check, checks = $bindable([]), checking = $bindable(false) }: Props = $props();
+  let { request, check, checks = $bindable([]), checking = $bindable(false), idle }: Props = $props();
 
   let error = $state<string | null>(null);
   // The node the shown checks are for
@@ -81,4 +83,6 @@
       </div>
     {/if}
   </div>
+{:else if idle}
+  <div class="mt-5 pt-5 border-t"><Checks checks={[idle]} /></div>
 {/if}

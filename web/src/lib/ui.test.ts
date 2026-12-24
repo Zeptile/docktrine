@@ -24,5 +24,8 @@ for (const f of files) {
   test(`${f} uses the shared parts`, () => {
     if (!ownTable.includes(f)) assert.doesNotMatch(source, /<table\b/, "use ui/Table.svelte");
     if (!f.startsWith("ui/")) assert.doesNotMatch(source, /class="page-title/, "use ui/PageHeader.svelte");
+    if (!f.startsWith("ui/")) assert.doesNotMatch(source, /sm:grid-cols-4 sm:divide-x/, "use ui/Summary.svelte");
+    if (!f.startsWith("ui/")) assert.doesNotMatch(source, /\{#snippet footer\(\)\}\s*<div class="flex (flex-wrap )?justify-end gap-2">/, "use the actions of ui/Drawer.svelte");
+    if (!f.startsWith("ui/")) assert.doesNotMatch(source, /aria-label="Time range"/, "use ui/Range.svelte");
   });
 }

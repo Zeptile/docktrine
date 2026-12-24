@@ -111,7 +111,7 @@
           <Cell col="role">{#if i.role === "primary"}<strong class="font-semibold">primary</strong>{:else if i.role === "fenced"}old primary{:else}replica{/if}</Cell>
           <Cell col="state"><State level={s.level} text={s.text} note={s.note} /></Cell>
           <Cell col="lag" class="whitespace-nowrap">{#if i.role === "replica" && i.lag_at}
-            <span class={(i.lag_seconds ?? 0) > 60 ? "text-destructive" : ""}>{behind(i.lag_seconds ?? 0)}</span>
+            <span class={(i.lag_seconds ?? 0) > db.monitoring.alerts.lag_minutes * 60 ? "text-warning" : ""}>{behind(i.lag_seconds ?? 0)}</span>
             {#if i.lag_bytes || i.state !== "streaming"}<span class="block text-[12px] text-muted-foreground">{bytes(i.lag_bytes ?? 0)}{#if i.state !== "streaming"}, {timeAgo(i.lag_at)}{/if}</span>{/if}
           {/if}</Cell>
           <Cell col="do">
@@ -163,11 +163,9 @@
     <div data-testid="replica-checks"><Preflight {request} check={(r, signal) => api.databases.preflightReplica(db.name, r.node, signal)} bind:checks bind:checking /></div>
     {#if refused}<Alert>{refused}</Alert>{/if}
   </div>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" onclick={close}>Cancel</Button>
-      <Button disabled={!ready} onclick={add}>{sending ? "Starting…" : "Add the replica"}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={close}>Cancel</Button>
+    <Button disabled={!ready} onclick={add}>{sending ? "Starting…" : "Add the replica"}</Button>
   {/snippet}
 </Drawer>
 

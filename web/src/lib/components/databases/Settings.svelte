@@ -80,7 +80,7 @@
         {#snippet action()}{#if may && up && !up.problem}<Button size="sm" variant="outline" href={off ? undefined : `${here}/upgrade`} disabled={off}>Upgrade</Button>{/if}{/snippet}
       </Setting>
       <Setting title="{formatMB(db.memory_mb)} of memory, {db.cpus ? `${db.cpus} ${db.cpus === 1 ? 'CPU' : 'CPUs'} at most` : 'no limit on CPUs'}">
-        PostgreSQL's settings for memory and connections follow from it, but for what you changed below.
+        PostgreSQL's settings for memory and connections follow from it{settings?.changed.length ? ", but for what you changed below" : ""}.
         {#snippet action()}{#if may}<Button size="sm" variant="outline" href={off ? undefined : `${here}/size`} disabled={off}>Change</Button>{/if}{/snippet}
       </Setting>
     </div>

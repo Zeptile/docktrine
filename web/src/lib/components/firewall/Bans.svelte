@@ -169,10 +169,8 @@
     </div>
     {#if addError}<Alert>{addError}</Alert>{/if}
   </form>
-  {#snippet footer()}
-    <div class="flex justify-end gap-2">
-      <Button variant="outline" onclick={() => (adding = false)}>Cancel</Button>
-      <Button type="submit" form="ban-form" disabled={busy || !add.address.trim()}>{#if busy}<LoaderCircle class="animate-spin" />{/if} Ban</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={() => (adding = false)}>Cancel</Button>
+    <Button type="submit" form="ban-form" disabled={busy || !add.address.trim()}>{#if busy}<LoaderCircle class="animate-spin" />{/if} Ban</Button>
   {/snippet}
 </Drawer>

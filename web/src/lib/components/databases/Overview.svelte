@@ -1,8 +1,9 @@
 <script lang="ts">
   // How it is now, who uses it, and what was done to it
-  import type { DatabaseChange, DatabaseDetails, DatabaseLink } from "$lib/api";
+  import type { DatabaseChange, DatabaseDetails, DatabaseLink, SnapshotTarget } from "$lib/api";
   import { api } from "$lib/api";
-  import { consumer, linkState, moment, primary, statusOf, summary, targetState } from "$lib/databases";
+  import { consumer, fullIn, linkState, moment, primary, statusOf, summary, targetState } from "$lib/databases";
+  import { copy } from "$lib/copy";
   import { bytes, timeAgo } from "$lib/format";
   import { toast } from "$lib/toast";
   import { Copy, Link as LinkIcon } from "lucide-svelte";
@@ -32,20 +33,15 @@
   let s = $derived(summary(db));
   let now = $derived(statusOf(db)?.health);
   let place = $derived(db.snapshots.targets.find((t) => t.kind === "node"));
-  let away = $derived(db.snapshots.targets.some((t) => t.kind === "s3" && t.from));
+  let away = $derived(db.snapshots.targets.find((t) => t.kind === "s3" && t.from));
+  // Where they are, and what's wrong there
+  const kept = (where: string, t: SnapshotTarget | undefined) => (!t || ["ok", "setup"].includes(t.state) ? where : `${where} (${targetState(t).text})`);
+  let trouble = $derived([place, away].some((t) => t && targetState(t).level === "bad"));
+  let full = $derived(fullIn(db.monitoring));
   let address = $derived(`${db.name}.internal:5432`);
   let link = $derived(item?.startsWith("link/") ? db.links.find((l) => `link/${consumer(l)}` === item) : undefined);
   const connections = (l: DatabaseLink) => (l.state === "linked" && l.dbname && now ? (now.apps?.[l.dbname] ?? 0) : "");
   const close = () => (location.hash = base);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(address);
-      toast("Copied the address");
-    } catch {
-      toast("Couldn't copy: the browser didn't allow it", "error");
-    }
-  }
 
   async function approve(l: DatabaseLink) {
     if (await change(() => api.databases.link(db.name, { app: l.app, environment: l.environment })) && l.environment === "preview") toast(`Previews of ${l.app} are approved`);
@@ -60,7 +56,7 @@
     <Fact label="Address">
       {#if db.hostname}
         <p class="font-mono text-[13px] break-all">{address}
-          <button class="align-middle p-1 -my-1 text-muted-foreground hover:text-foreground" aria-label="Copy the address" onclick={copy}><Copy class="size-3.5" /></button></p>
+          <button class="align-middle p-1 -my-1 text-muted-foreground hover:text-foreground" aria-label="Copy the address" onclick={() => copy(address, "the address")}><Copy class="size-3.5" /></button></p>
         {#if db.replicas_hostname}<p class="font-mono text-[12px] text-muted-foreground break-all">{db.replicas_hostname}, to read</p>
         {:else}<p class="text-[12px] text-muted-foreground">for linked apps</p>{/if}
       {:else}
@@ -70,20 +66,21 @@
     </Fact>
     <Fact label="State">
       <p class="font-semibold"><State level={s.level === "warn" ? "ok" : s.level} text={s.level === "warn" ? "running" : s.text} /></p>
-      <p class="text-[12px] text-muted-foreground">{now ? `${now.connections} of ${now.max_connections} connections` : "connections unknown"}</p>
+      <p class="text-[12px] text-muted-foreground">{now ? `${now.connections} of ${now.max_connections} connections` : db.state === "stopped" ? "no connections" : "connections unknown"}</p>
     </Fact>
     <Fact label="Last snapshot">
       {#if db.snapshots.last}
         <p>{timeAgo(db.snapshots.last.started_at)}</p>
-        <p class="text-[12px] {place && targetState(place).level === 'bad' ? 'text-destructive' : 'text-muted-foreground'}">on the node{away ? " and in S3" : ""}{#if place && !["ok", "setup"].includes(place.state)}, {targetState(place).text}{/if}</p>
+        <p class="text-[12px] {trouble ? 'text-destructive' : 'text-muted-foreground'}">{kept("on the node", place)}{#if away}{" "}{kept("and in S3", away)}{/if}</p>
       {:else}
         <p>none yet</p>
-        {#if place}<p class="text-[12px] text-muted-foreground">the first is due {moment(place.next_at)}</p>{/if}
+        {#if place}<p class="text-[12px] {trouble ? 'text-destructive' : 'text-muted-foreground'}">{trouble ? targetState(place).text : `the first is due ${moment(place.next_at)}`}</p>{/if}
       {/if}
     </Fact>
     <Fact label="Size">
       <p>{now ? bytes(now.size_bytes) : "unknown"}</p>
-      <p class="text-[12px] text-muted-foreground">{#if db.monitoring.measured_at}{bytes(db.monitoring.disk_free_bytes)} free{" "}{/if}on {primary(db)?.server}</p>
+      <p class="text-[12px] {!db.monitoring.disk_soon ? 'text-muted-foreground' : (full ?? 0) <= 3 ? 'text-destructive' : 'text-warning'}">
+        {#if db.monitoring.measured_at}{bytes(db.monitoring.disk_free_bytes)} free{#if full !== undefined}, full {full <= 1 ? "within a day" : `in ${full} days`}{/if}{:else}on {primary(db)?.server}{/if}</p>
     </Fact>
   </Facts>
 
@@ -100,8 +97,8 @@
           <tr class="group relative">
             <Cell col="app"><a href="{base}/overview/link/{l.app}/{l.environment}" class="font-medium group-hover:text-link after:absolute after:inset-0"><AppIcon app={consumer(l)} class="inline size-4 -mt-0.5 mr-2 text-muted-foreground" />{consumer(l)}</a></Cell>
             <Cell col="state"><State level={state.level} text={state.text} /></Cell>
-            <Cell col="db" class={l.dbname ? "font-mono" : "text-muted-foreground"}>{l.dbname || (l.state === "approved" ? "one per preview" : "")}</Cell>
-            <Cell col="secret" class="font-mono break-all">{l.secret}{#if l.replicas_secret}<span class="block text-[12px] text-muted-foreground">{l.replicas_secret}</span>{/if}</Cell>
+            <Cell col="db" class={l.dbname ? "font-mono [overflow-wrap:anywhere]" : "text-muted-foreground"}>{l.dbname || (l.state === "approved" ? "one per preview" : "")}</Cell>
+            <Cell col="secret" class="font-mono [overflow-wrap:anywhere]">{l.secret}{#if l.replicas_secret}<span class="block text-[12px] text-muted-foreground">{l.replicas_secret}</span>{/if}</Cell>
             <Cell col="n">{connections(l)}</Cell>
             <Cell col="do">{#if may && l.state === "pending"}<div class="row-actions relative z-10"><Button size="sm" variant="ghost" disabled={busy} onclick={() => refuse(l)}>Refuse</Button><Button size="sm" variant="outline" disabled={busy || db.state !== "running"} onclick={() => approve(l)}>Approve</Button></div>{/if}</Cell>
           </tr>

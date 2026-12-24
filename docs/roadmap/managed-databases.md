@@ -709,12 +709,10 @@ moment.
 
 ## Screens
 
-Every screen of the milestone is in a prototype with made-up data,
-[`web/prototypes/databases`](../../web/prototypes/databases/README.md), made
-with the product's own parts. A step that builds a feature copies it from
-there and connects it, in the place this section gives it. The prototype is
-the reference for order, wording and spacing; this section says why. A step
-that has to do it differently changes both.
+Every screen of the milestone was first a prototype with made-up data, made
+with the product's own parts. The pictures here are of that prototype; it was
+removed when the last screen was built. A step that has to do it differently
+changes this section, which says why things are where they are.
 
 ### Where everything is
 
@@ -736,9 +734,8 @@ works and an alert can link to the place that solves it.
 | `#/dashboard` | A card with a line for each database that has a problem | 16 |
 
 A tab appears with the step that fills it: no empty tabs, no "coming soon".
-Until then, a number that isn't measured yet leaves its place to one that is:
-the list has the connections where "with a second copy" goes (steps 10 and
-14).
+In the list, "with a second copy" counts those with a replica that has all of
+the data, or with something in S3.
 
 ![The list of databases, those with a problem first](../assets/designs/databases/list.webp)
 
@@ -748,7 +745,9 @@ the list has the connections where "with a second copy" goes (steps 10 and
 
 - **What's wrong is over the tabs,** so it's seen from each of them: what
   happened, what it means for the apps, and a button that goes to where it's
-  solved. Not repeated as a toast or a second banner in the tab.
+  solved. Not repeated as a toast or a second banner in the tab. The red ones
+  are first. All of those show, and up to three together with the yellow ones;
+  the rest is behind "Show 4 more problems", so that the tabs stay in reach.
 - **A running change is there too** (`Progress`), but not a snapshot, which
   holds up nothing: its button says that one is being taken. In `Progress`:
   its steps, the one it's at, the time, its log. Meanwhile the header's
@@ -863,8 +862,8 @@ drawer takes the whole width.
 ### New shared parts
 
 Those of step 7 are in `web/src/lib/components/ui` and in [ui.md](../ui.md).
-The others are in the prototype's `parts`, and the step that first needs one
-moves it:
+The others came with the step that first needed them. Step 17 added
+`Summary`, `Range` and the `actions` of `Drawer` for what the pages repeated:
 
 | Part | For | First in step |
 | --- | --- | --- |

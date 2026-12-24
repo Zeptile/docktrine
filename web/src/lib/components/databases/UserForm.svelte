@@ -68,17 +68,15 @@
         <input id="limit" class="input" type="number" min="1" max={inside.max_connections} bind:value={limit} />
         <p class="hint">Of the {inside.max_connections} that {db.name} takes. Empty for no limit.</p>
       </div>
+      <p class="footnote">Its password is made here and shown once.</p>
       {#if refused}<Alert>{refused}</Alert>{/if}
-      <p class="text-[13px] text-muted-foreground border-t pt-4">Its password is made here and shown once.</p>
     </form>
   {/if}
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      {#if made}<Button onclick={onclose}>I've copied it</Button>
-      {:else}
-        <Button variant="outline" onclick={onclose}>Cancel</Button>
-        <Button type="submit" form="user-form" disabled={!name || !!wrong || !chosen || sending || busy}>Add {wrong ? "it" : name || "the user"}</Button>
-      {/if}
-    </div>
+  {#snippet actions()}
+    {#if made}<Button onclick={onclose}>I've copied it</Button>
+    {:else}
+      <Button variant="outline" onclick={onclose}>Cancel</Button>
+      <Button type="submit" form="user-form" disabled={!name || !!wrong || !chosen || sending || busy}>Add {wrong ? "it" : name || "the user"}</Button>
+    {/if}
   {/snippet}
 </Drawer>

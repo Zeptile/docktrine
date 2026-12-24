@@ -97,7 +97,7 @@
     </div>
     <div class="space-y-3">
       <label class="flex items-start gap-2.5 text-sm {replicas(db).length ? '' : 'opacity-60'}">
-        <input type="checkbox" class="mt-1" bind:checked={reads} disabled={!replicas(db).length} />
+        <input type="checkbox" class="w-4 h-4 mt-0.5 shrink-0 accent-[rgb(var(--brass))]" bind:checked={reads} disabled={!replicas(db).length} />
         <span>Also one for reading from replicas<span class="block text-[13px] text-muted-foreground">{replicas(db).length ? "What it reads there can be a moment old." : `${db.name} has no replicas.`}</span></span>
       </label>
       {#if reads}
@@ -108,13 +108,11 @@
       {/if}
     </div>
     {#if !db.hostname}<Alert kind="warning">{db.name} restarts for this first link, to be on the private network.</Alert>{/if}
-    <p class="text-[13px] text-muted-foreground border-t pt-4">Or in the app's <code>docktrine.yaml</code>: <code>databases: [&#123; name: {db.name} &#125;]</code></p>
+    <p class="footnote">Or in the app's <code>docktrine.yaml</code>: <code>databases: [&#123; name: {db.name} &#125;]</code></p>
     {#if refused}<Alert>{refused}</Alert>{/if}
   </form>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" onclick={onclose}>Cancel</Button>
-      <Button type="submit" form="link-form" disabled={!chosen || sending || busy}>Link {chosen || "it"}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={onclose}>Cancel</Button>
+    <Button type="submit" form="link-form" disabled={!chosen || sending || busy}>{sending ? "Starting…" : `Link ${chosen || "it"}`}</Button>
   {/snippet}
 </Drawer>

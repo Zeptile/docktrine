@@ -5,7 +5,6 @@
   import Preflight from "../launch/Preflight.svelte";
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
-  import Checks from "../ui/Checks.svelte";
   import Drawer from "../ui/Drawer.svelte";
   import Size from "./Size.svelte";
 
@@ -55,18 +54,13 @@
   <form id="size-form" class="space-y-6" onsubmit={(e) => { e.preventDefault(); apply(); }}>
     {#if sizes}<Size {sizes} bind:memory bind:cpus />{/if}
     <div data-testid="size-checks">
-      {#if request}
-        <Preflight {request} check={({ memory_mb, cpus }, signal) => api.databases.preflightSettings(db.name, { memory_mb, cpus }, signal)} bind:checks bind:checking />
-      {:else}
-        <div class="mt-5 pt-5 border-t"><Checks checks={[{ status: "info", title: "Nothing changed yet" }]} /></div>
-      {/if}
+      <Preflight {request} check={({ memory_mb, cpus }, signal) => api.databases.preflightSettings(db.name, { memory_mb, cpus }, signal)} bind:checks bind:checking
+        idle={{ status: "info", title: "Nothing changed yet" }} />
     </div>
     {#if refused}<Alert>{refused}</Alert>{/if}
   </form>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" onclick={onclose}>Cancel</Button>
-      <Button type="submit" form="size-form" disabled={!ready}>{sending ? "Changing" : "Change and restart"}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={onclose}>Cancel</Button>
+    <Button type="submit" form="size-form" disabled={!ready}>{sending ? "Changing…" : "Change and restart"}</Button>
   {/snippet}
 </Drawer>

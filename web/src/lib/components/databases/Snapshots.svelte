@@ -106,7 +106,8 @@
         </div>
       {:else if place}
         <Empty title="Nothing to restore yet" icon={Archive}>
-          The first snapshot is due {moment(place.next_at)}. From then on you can go back to any minute.{#if may}{" "}Take one now to start earlier.{/if}
+          {#if place.state === "paused"}Snapshots are paused until there is room. Once the first is taken, you can go back to any minute from then on.
+          {:else}The first snapshot is due {moment(place.next_at)}. From then on you can go back to any minute.{#if may}{" "}Take one now to start earlier.{/if}{/if}
         </Empty>
       {/if}
     </Section>
@@ -177,14 +178,12 @@
       </div>
     </div>
     {#if place && keep < place.keep_days}<Alert kind="warning">What is older than {keep} {keep === 1 ? "day" : "days"} is deleted after the next snapshot. It can't be restored then.</Alert>{/if}
+    <p class="footnote">A full one stays until the next full one is old enough too, so up to a week more is kept. They're on the same disk as the database: quick to restore from, and lost with it.</p>
     {#if refused}<Alert>{refused}</Alert>{/if}
-    <p class="text-[13px] text-muted-foreground border-t pt-4">A full one stays until the next full one is old enough too, so up to a week more is kept. They're on the same disk as the database: quick to restore from, and lost with it.</p>
   </form>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" href={here}>Cancel</Button>
-      <Button type="submit" form="snapshots-form" disabled={sending || !place || !time}>Save</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" href={here}>Cancel</Button>
+    <Button type="submit" form="snapshots-form" disabled={sending || !place || !time}>{sending ? "Saving…" : "Save"}</Button>
   {/snippet}
 </Drawer>
 

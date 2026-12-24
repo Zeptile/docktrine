@@ -41,16 +41,14 @@
 
 <Drawer {open} title="Alerts" subtitle={db.name} onclose={close}>
   <form id="alerts-form" class="space-y-5" onsubmit={(e) => { e.preventDefault(); save(); }}>
-    <div><label class="label" for="alert-disk">Disk full within, in days</label><input id="alert-disk" class="input" type="number" required min="1" max="90" bind:value={disk} /></div>
-    <div><label class="label" for="alert-lag">A replica is behind for, in minutes</label><input id="alert-lag" class="input" type="number" required min="1" max="1440" bind:value={late} /></div>
-    <div><label class="label" for="alert-connections">Connections taken, in percent</label><input id="alert-connections" class="input" type="number" required min="10" max="100" bind:value={taken} /></div>
+    <div><label class="label" for="alert-disk">Days until the disk is full</label><input id="alert-disk" class="input" type="number" required min="1" max="90" bind:value={disk} /></div>
+    <div><label class="label" for="alert-lag">Minutes that a replica is behind</label><input id="alert-lag" class="input" type="number" required min="1" max="1440" bind:value={late} /></div>
+    <div><label class="label" for="alert-connections">Percent of its connections taken</label><input id="alert-connections" class="input" type="number" required min="10" max="100" bind:value={taken} /></div>
+    <p class="footnote">A database that doesn't answer, a failed or late snapshot and a replica that stopped always alert.</p>
     {#if refused}<Alert>{refused}</Alert>{/if}
-    <p class="text-[13px] text-muted-foreground border-t pt-4">A database that doesn't answer, a failed or late snapshot and a replica that stopped always alert.</p>
   </form>
-  {#snippet footer()}
-    <div class="flex flex-wrap justify-end gap-2">
-      <Button variant="outline" href={here}>Cancel</Button>
-      <Button type="submit" form="alerts-form" disabled={sending}>{sending ? "Saving" : "Save"}</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" href={here}>Cancel</Button>
+    <Button type="submit" form="alerts-form" disabled={sending}>{sending ? "Saving…" : "Save"}</Button>
   {/snippet}
 </Drawer>

@@ -79,9 +79,8 @@ it twice at once, unless each run has other tests (`-run
 'TestDocker/^create_killed'`), which is also how to make it faster.
 
 The pages are in `web/src/lib/components/databases`, and what they say of a
-database's state in `web/src/lib/databases.ts`. The screens still to be built
-are in a prototype,
-[`web/prototypes/databases`](../web/prototypes/databases/README.md).
+database's state in `web/src/lib/databases.ts`. How they are
+laid out, and why, is in [the design](roadmap/managed-databases.md#screens).
 
 ## Vulnerability scans
 
