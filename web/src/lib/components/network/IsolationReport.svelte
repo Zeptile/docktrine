@@ -4,6 +4,8 @@
   import type { IsolationReport, IsolationTalk } from "$lib/api";
   import { ref, serviceName } from "../links/util";
   import AppIcon from "../ui/AppIcon.svelte";
+  import Cell from "../ui/Cell.svelte";
+  import Table from "../ui/Table.svelte";
 
   let { report: r, onclose }: { report: IsolationReport; onclose: () => void } = $props();
 
@@ -35,29 +37,18 @@
     <button class="text-muted-foreground hover:text-foreground" onclick={onclose}>Close</button>
   </div>
   {#if r.talks.length}
-    <div class="relative overflow-x-auto">
-      <table class="w-full">
-        <thead class="text-muted-foreground text-left">
+    <div class="-mx-4">
+      <Table bare columns={[{ id: "from", label: "From" }, { id: "to", label: "To" }, { id: "port", label: "Port" }, { id: "over", label: "Over" }, { id: "link", label: "Link" }]}>
+        {#each r.talks as t}
           <tr>
-            <th class="font-normal py-1 pr-4">From</th>
-            <th class="font-normal py-1 pr-4">To</th>
-            <th class="font-normal py-1 pr-4">Port</th>
-            <th class="font-normal py-1 pr-4">Over</th>
-            <th class="font-normal py-1">Link</th>
+            <Cell col="from"><a href={envHref(t.consumer)} class="inline-flex items-start gap-1.5 hover:underline"><AppIcon app={ref(t.consumer)} class="size-4 mt-px text-brass" />{ref(t.consumer)}</a></Cell>
+            <Cell col="to"><a href={envHref(t.provider)} class="inline-flex items-start gap-1.5 hover:underline"><AppIcon app={ref(t.provider)} class="size-4 mt-px text-brass" />{ref(t.provider)}</a>{#if t.service}{" "}<span class="text-muted-foreground">({t.service})</span>{/if}</Cell>
+            <Cell col="port" class="font-mono">{t.port}/{t.protocol}</Cell>
+            <Cell col="over">{t.via === "route" ? `route ${t.route ?? ""}` : "shared network"}</Cell>
+            <Cell col="link" class={t.link === "allowed" ? "text-muted-foreground" : "text-warning"}>{talkNote(t)}</Cell>
           </tr>
-        </thead>
-        <tbody>
-          {#each r.talks as t}
-            <tr class="border-t border-border/60">
-              <td class="py-1.5 pr-4"><a href={envHref(t.consumer)} class="inline-flex items-start gap-1.5 hover:underline"><AppIcon app={ref(t.consumer)} class="size-4 mt-px text-brass" />{ref(t.consumer)}</a></td>
-              <td class="py-1.5 pr-4"><a href={envHref(t.provider)} class="inline-flex items-start gap-1.5 hover:underline"><AppIcon app={ref(t.provider)} class="size-4 mt-px text-brass" />{ref(t.provider)}</a>{#if t.service}{" "}<span class="text-muted-foreground">({t.service})</span>{/if}</td>
-              <td class="py-1.5 pr-4 font-mono">{t.port}/{t.protocol}</td>
-              <td class="py-1.5 pr-4">{t.via === "route" ? `route ${t.route ?? ""}` : "shared network"}</td>
-              <td class="py-1.5 {t.link === 'allowed' ? 'text-muted-foreground' : 'text-warning'}">{talkNote(t)}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
+        {/each}
+      </Table>
     </div>
   {/if}
   {#if r.manifest.length}
@@ -67,7 +58,7 @@
         {#each r.manifest as m}
           <div class="min-w-0">
             <p class="font-medium">{ref(m.environment)}</p>
-            <pre class="mt-1 font-mono text-[12.5px] bg-card border rounded-md px-3 py-2 overflow-x-auto">{m.yaml}</pre>
+            <pre class="mt-1 font-mono text-[12px] bg-card border rounded-md px-3 py-2 overflow-x-auto">{m.yaml}</pre>
           </div>
         {/each}
       </div>

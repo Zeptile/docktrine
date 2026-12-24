@@ -42,7 +42,7 @@ go test ./...
 | `internal/npm` | Nginx Proxy Manager API client |
 | `internal/secrets` | Secret encryption |
 | `internal/database` | SQLite storage |
-| `web` | Svelte UI |
+| `web` | Svelte UI; its pages are built from [shared parts](ui.md) |
 | `deploy` | Running Docktrine on the gateway |
 
 ## Vulnerability scans

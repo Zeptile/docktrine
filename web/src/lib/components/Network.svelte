@@ -4,11 +4,16 @@
   // apps may open which private services) and #/network/devices (everyone's, for
   // network.manage). Keys never reach the browser; rotating one is a button.
   import { onMount } from "svelte";
-  import { api, ApiError, type LinksView, type NetworkDevice, type NetworkView, type Server } from "$lib/api";
+  import { api, ApiError, type LinksView, type NetworkDevice, type NetworkView, type Server as Node } from "$lib/api";
   import { canEverywhere } from "$lib/session";
   import Alert from "./ui/Alert.svelte";
+  import Button from "./ui/Button.svelte";
+  import Empty from "./ui/Empty.svelte";
   import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
   import Readout from "./ui/Readout.svelte";
+  import Tabs from "./ui/Tabs.svelte";
+  import { Server } from "lucide-svelte";
   import Devices from "./devices/Devices.svelte";
   import DeviceExpiry from "./devices/DeviceExpiry.svelte";
   import NetworkLinks from "./links/NetworkLinks.svelte";
@@ -21,7 +26,7 @@
   let { tab, item }: { tab?: string; item?: string } = $props();
 
   let view = $state<NetworkView | null>(null);
-  let servers = $state<Server[] | null>(null);
+  let servers = $state<Node[] | null>(null);
   let links = $state<LinksView | null>(null);
   let devices = $state<NetworkDevice[] | null>(null);
   // What couldn't load, by part: the rest still shows
@@ -30,16 +35,16 @@
   let manage = $derived($canEverywhere("network.manage"));
   let on = $derived(!!view?.enabled && !!view.network);
   let active = $derived<Tab>(tab === "links" ? "links" : tab === "devices" && manage && on ? "devices" : "");
-  let tabs = $derived<{ id: Tab; label: string }[]>([
-    { id: "", label: "Nodes" },
-    { id: "links", label: "Links" },
-    ...(manage && on ? [{ id: "devices" as const, label: "Devices" }] : []),
-  ]);
 
   let rows = $derived(nodeRows(on ? view!.members : [], servers ?? []));
   let open = $derived(tab === "nodes" && item ? rows.find((r) => r.name === item) : undefined);
   let members = $derived(rows.flatMap((r) => r.member ?? []));
   let up = $derived(members.filter((m) => m.status === "up").length);
+  let tabs = $derived<{ id: Tab; label: string; href: string; count?: number }[]>([
+    { id: "", label: "Nodes", href: "#/network", count: rows.length },
+    { id: "links", label: "Links", href: "#/network/links", count: links?.links.length },
+    ...(manage && on ? [{ id: "devices" as const, label: "Devices", href: "#/network/devices", count: devices?.length }] : []),
+  ]);
   let isolated = $derived((servers ?? []).filter((s) => s.isolated).length);
   let toApprove = $derived((links?.links ?? []).filter(awaitsApproval).length);
   let online = $derived((devices ?? []).filter((d) => d.status === "up").length);
@@ -81,13 +86,10 @@
   }
 </script>
 
-<header class="mb-6">
-  <h1 class="page-title">Network</h1>
-  <p class="text-muted-foreground mt-1.5 max-w-3xl">
-    A private WireGuard network for your nodes, the services apps share, and your own devices. Nodes dial out to the gateway, so they need no open port.
-    <a href="#/docs/network" class="text-link hover:underline whitespace-nowrap">How it works</a>
-  </p>
-</header>
+<PageHeader title="Network">
+  A private WireGuard network for your nodes, the services apps share, and your own devices. Nodes dial out to the gateway, so they need no open port.
+  <a href="#/docs/network" class="text-link hover:underline whitespace-nowrap">How it works</a>
+</PageHeader>
 
 {#if errors.view}<Alert class="mb-6">{errors.view}</Alert>{/if}
 
@@ -103,29 +105,13 @@
       {#if manage}<Readout id="online" label="Devices online" value={devices ? online : "—"} of={devices ? `of ${devices.length}` : ""} href="#/network/devices" />{/if}
     </div>
   {:else}
-    <section class="riveted px-6 sm:px-8 py-6 mb-6" data-testid="network-off">
-      <p class="font-medium">The network is off.</p>
-      <p class="text-sm text-muted-foreground mt-1">
-        Turn it on with <code class="font-mono text-[13px]">docktrine network enable --endpoint wg.example.com</code>, a public name for the gateway.
-        Nothing changes for your nodes until they join it.
-      </p>
-    </section>
+    <Empty title="The network is off" class="mb-6" data-testid="network-off">
+      Turn it on with <code>docktrine network enable --endpoint wg.example.com</code>, a public name for the gateway.
+      Nothing changes for your nodes until they join it.
+    </Empty>
   {/if}
 
-  <nav class="border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Network">
-    {#each tabs as t (t.id)}
-      {@const n = t.id === "links" ? links?.links.length : t.id === "devices" ? devices?.length : rows.length}
-      <a
-        href={t.id ? `#/network/${t.id}` : "#/network"}
-        aria-current={active === t.id ? "page" : undefined}
-        class="relative shrink-0 whitespace-nowrap py-2.5 text-sm font-medium {active === t.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}"
-      >
-        {t.label}
-        {#if n}<span class="ml-1 text-[12px] tabular-nums text-muted-foreground">{n}</span>{/if}
-        {#if active === t.id}<span class="absolute inset-x-0 bottom-0 h-[3px] bg-brass"></span>{/if}
-      </a>
-    {/each}
-  </nav>
+  <Tabs {tabs} {active} label="Network" />
 
   {#if active === "links"}
     {#if errors.links}<Alert class="mb-4">{errors.links}</Alert>{/if}
@@ -143,7 +129,10 @@
       <NodeTable {rows} {on} />
       <p class="mt-3 text-[13px] text-muted-foreground">Add a node, or move one onto the network, from <a href="#/nodes" class="text-link hover:underline">Nodes</a>.</p>
     {:else if servers}
-      <p class="text-sm text-muted-foreground" data-testid="no-nodes">No nodes yet. <a href="#/nodes" class="text-link hover:underline">Add one</a></p>
+      <Empty title="No nodes yet" icon={Server} data-testid="no-nodes">
+        A node is a machine that runs your apps, reached over SSH.
+        {#snippet action()}<Button href="#/nodes">Add a node</Button>{/snippet}
+      </Empty>
     {:else if !errors.servers}
       <Loading label="Loading the nodes" />
     {/if}

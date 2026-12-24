@@ -23,7 +23,7 @@
 
 <span
   class="inline-flex items-stretch rounded-md border overflow-hidden max-w-full align-middle
-    {size === 'sm' ? 'text-[11.5px] h-6' : 'text-[12.5px] h-7'} {tone[role] ? 'border-border' : 'border-brass/60'}"
+    {size === 'sm' ? 'text-[12px] h-6' : 'text-[12px] h-7'} {tone[role] ? 'border-border' : 'border-brass/60'}"
   title="{role} {global ? 'everywhere' : 'on ' + scopeLabel(scope)}{team ? ', through team ' + team : ''}"
 >
   <span class="px-2 flex items-center font-semibold {tone[role] ?? 'bg-brass/10 text-foreground'}">{role}</span>

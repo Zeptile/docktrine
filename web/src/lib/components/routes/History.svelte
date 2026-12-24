@@ -11,6 +11,10 @@
   import Loading from "../ui/Loading.svelte";
   import Drawer from "../ui/Drawer.svelte";
   import { Undo2, ChevronLeft, ChevronRight } from "lucide-svelte";
+  import Cell from "../ui/Cell.svelte";
+  import Empty from "../ui/Empty.svelte";
+  import Table from "../ui/Table.svelte";
+  import type { Column } from "../ui/table";
 
   let { status, manage, query, onchange }: { status: LBStatus | null; manage: boolean; query: string; onchange: () => void } = $props();
 
@@ -79,54 +83,51 @@
     // Only the changes, with two lines around each
     return out.filter((_, k) => out.slice(Math.max(0, k - 2), k + 3).some((o) => o.kind !== " "));
   }
+
+  let columns = $derived<Column[]>([
+    { id: "version", label: "Version" },
+    { id: "cause", label: "Cause" },
+    { id: "result", label: "Result", card: "corner" },
+    { id: "when", label: "When" },
+    ...(manage ? [{ id: "actions", label: "Actions", quiet: true }] : []),
+  ]);
 </script>
 
-<p class="text-sm text-muted-foreground mb-3">Every config loaded into the load balancer, the last 100 kept.{#if manage} Revert loads an older one and pauses route changes until you resume.{/if}</p>
+<p class="text-sm text-muted-foreground mb-3">Every config loaded into the load balancer, the last 100 kept.{#if manage}{" "}Revert loads an older one and pauses route changes until you resume.{/if}</p>
 {#if error}
   <Alert>{error}</Alert>
 {:else if !history}
   <Loading />
 {:else if history.length === 0}
-  <p class="text-sm text-muted-foreground">Nothing loaded yet.</p>
+  <Empty title="Nothing loaded yet">Each config the load balancer is given shows up here, with what caused it.</Empty>
 {:else}
-  <div class="riveted overflow-x-auto relative">
-    <table class="w-full text-sm" data-testid="history">
-      <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-        <tr class="border-b">
-          <th class="font-medium px-4 py-2.5">Version</th>
-          <th class="font-medium px-3 py-2.5">Cause</th>
-          <th class="font-medium px-3 py-2.5">Result</th>
-          <th class="font-medium px-3 py-2.5">When</th>
-          {#if manage}<th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>{/if}
-        </tr>
-      </thead>
-      <tbody>
-        {#each rows as v (v.id)}
-          {@const i = history.indexOf(v)}
-          <tr class="border-b last:border-0 align-top">
-            <td class="px-4 py-2.5 font-mono">{v.id}{#if status?.pinned?.id === v.id} <span class="text-warning font-sans text-[12px]">(pinned)</span>{/if}</td>
-            <td class="px-3 py-2.5 font-mono text-[13px] break-all">{v.cause}</td>
-            <td class="px-3 py-2.5 text-[13px]">
-              {#if v.accepted === true}<span class="text-success">accepted</span>
-              {:else if v.accepted === false}<span class="text-destructive" title={v.error}>refused</span>
-              {:else}<span class="text-muted-foreground" title={v.error}>no answer</span>{/if}
-            </td>
-            <td class="px-3 py-2.5 text-[13px] whitespace-nowrap" title={new Date(v.created_at).toLocaleString()}>{timeAgo(v.created_at)}</td>
-            {#if manage}<td class="px-3 py-2">
-              <div class="flex items-center justify-end gap-1">
-                {#if history[i + 1]}
-                  <Button size="sm" variant="ghost" onclick={() => diff(history![i + 1].id, v.id)}>Changes</Button>
-                {/if}
-                {#if v.accepted && i > 0}
-                  <Button size="sm" variant="ghost" onclick={() => revert(v)}><Undo2 /> Revert</Button>
-                {/if}
-              </div>
-            </td>{/if}
-          </tr>
-        {/each}
-      </tbody>
-    </table>
-  </div>
+  <Table {columns} data-testid="history">
+    {#each rows as v (v.id)}
+      {@const i = history.indexOf(v)}
+      <tr>
+        <Cell col="version" class="font-mono">{v.id}{#if status?.pinned?.id === v.id} <span class="text-warning font-sans text-[12px]">(pinned)</span>{/if}</Cell>
+        <Cell col="cause" class="font-mono break-words">{v.cause}</Cell>
+        <Cell col="result">
+          {#if v.accepted === true}<span class="text-success">accepted</span>
+          {:else if v.accepted === false}<span class="text-destructive" title={v.error}>refused</span>
+          {:else}<span class="text-muted-foreground" title={v.error}>no answer</span>{/if}
+        </Cell>
+        <Cell col="when" class="whitespace-nowrap" title={new Date(v.created_at).toLocaleString()}>{timeAgo(v.created_at)}</Cell>
+        {#if manage}
+          <Cell col="actions">
+            <div class="row-actions">
+              {#if history[i + 1]}
+                <Button size="sm" variant="ghost" onclick={() => diff(history![i + 1].id, v.id)}>Changes</Button>
+              {/if}
+              {#if v.accepted && i > 0}
+                <Button size="sm" variant="ghost" onclick={() => revert(v)}><Undo2 /> Revert</Button>
+              {/if}
+            </div>
+          </Cell>
+        {/if}
+      </tr>
+    {/each}
+  </Table>
   <nav class="mt-3 flex items-center justify-between gap-3 text-sm text-muted-foreground" aria-label="Pages of history">
     <span>{(current - 1) * PAGE + 1}–{Math.min(current * PAGE, history.length)} of {history.length}</span>
     {#if pages > 1}
@@ -142,7 +143,7 @@
 <Drawer open={!!compare} title={compare ? `Version ${compare.a} → ${compare.b}` : ""} subtitle="The lines that changed in the config" onclose={() => (compare = null)}>
   {#if compare}
     {#if compare.lines.length === 0}
-      <p class="text-sm text-muted-foreground">The two configs are the same.</p>
+      <Empty>The two configs are the same.</Empty>
     {:else}
       <pre class="text-[12px] leading-5 overflow-x-auto" data-testid="diff">{#each compare.lines as l}<span class="block {l.kind === '+' ? 'text-success bg-success/[0.07]' : l.kind === '-' ? 'text-destructive bg-destructive/[0.07]' : 'text-muted-foreground'}">{l.kind} {l.text}</span>{/each}</pre>
     {/if}

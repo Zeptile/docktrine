@@ -14,7 +14,9 @@
   import GrantForm from "./GrantForm.svelte";
   import InviteLink from "./InviteLink.svelte";
   import { personState, name, statusLine, inviteURL } from "./status";
-  import { KeyRound, Ban, RotateCcw, Trash2, Plus, X, ShieldAlert } from "lucide-svelte";
+  import { KeyRound, Ban, RotateCcw, Trash2, Plus, X } from "lucide-svelte";
+  import Empty from "../ui/Empty.svelte";
+  import Section from "../ui/Section.svelte";
 
   interface Props {
     person: UserView | null;
@@ -142,7 +144,7 @@
         <div class="min-w-0">
           <h2 class="font-slab text-xl font-bold truncate">
             {name(person)}
-            {#if isMe}<span class="text-xs font-sans font-normal text-iron-muted ml-1">you</span>{/if}
+            {#if isMe}<span class="text-[12px] font-sans font-normal text-iron-muted ml-1">you</span>{/if}
           </h2>
           <p class="text-sm text-iron-muted truncate font-mono">{person.username}</p>
           <p class="text-[12px] text-iron-muted mt-0.5">{statusLine(person)} · joined {timeAgo(person.created_at)}</p>
@@ -180,16 +182,15 @@
       {/if}
 
       <!-- Access -->
-      <section>
-        <div class="flex items-baseline justify-between gap-3 mb-3">
-          <h3 class="section-title">Grants</h3>
+      <Section title="Grants" level={3}>
+        {#snippet actions()}
           <span class="text-[13px] text-muted-foreground text-right">
             {person.summary === "custom" ? "" : person.summary === "none" ? "no access yet" : `${person.summary} everywhere`}
             {#if person.access.grants.length}
               <button class="text-link hover:underline ml-2" onclick={() => { adds?.scrollIntoView({ block: "start" }); adds?.focus({ preventScroll: true }); }}>What they add up to</button>
             {/if}
           </span>
-        </div>
+        {/snippet}
         {#if person.grants.length}
           <div class="flex flex-wrap gap-1.5 mb-3">
             {#each person.grants as g (g.id)}
@@ -200,27 +201,27 @@
           <p class="text-sm text-muted-foreground mb-3">No grants of their own{teamGrants.length ? "; everything comes from their teams" : ""}.</p>
         {/if}
         {#if teamGrants.length}
-          <p class="text-[12.5px] text-muted-foreground mb-1.5">Through teams</p>
+          <p class="text-[12px] text-muted-foreground mb-1.5">Through teams</p>
           <div class="flex flex-wrap gap-1.5 mb-3">
             {#each teamGrants as g}<GrantChip role={g.role} scope={g.scope} team={g.team} />{/each}
           </div>
         {/if}
         <GrantForm {roles} onadd={grant} current={person.access.grants} />
 
-      </section>
+      </Section>
 
       <!-- What the grants add up to -->
-      <section>
-        <h3 bind:this={adds} tabindex="-1" class="section-title mb-1 !ring-0 !ring-offset-0">What {isMe ? "you" : name(person)} can do</h3>
-        <p class="text-[13px] text-muted-foreground mb-3">
+      <div bind:this={adds} tabindex="-1" class="!ring-0 !ring-offset-0">
+      <Section title="What {isMe ? 'you' : name(person)} can do" level={3}>
+        {#snippet lead()}
           {pstate === "suspended" ? "Nothing while suspended. Once reinstated, all" : "All"} {isMe ? "your" : "their"} grants and teams together, and which each permission comes from.
-        </p>
+        {/snippet}
         <EffectiveAccess grants={person.access.grants} {catalog} />
-      </section>
+      </Section>
+      </div>
 
       <!-- Teams -->
-      <section>
-        <h3 class="section-title mb-3">Teams</h3>
+      <Section title="Teams" level={3}>
         <div class="flex flex-wrap items-center gap-1.5">
           {#each memberOf as t (t.id)}
             <span class="inline-flex items-center h-7 rounded-full border bg-card pl-3 pr-1 text-[13px]">
@@ -252,14 +253,13 @@
             </form>
           {/if}
         </div>
-      </section>
+      </Section>
 
       <!-- Profile -->
-      <section>
-        <h3 class="section-title mb-3">Profile</h3>
+      <Section title="Profile" level={3}>
         <form class="flex flex-wrap items-end gap-2" onsubmit={saveName}>
           <div class="flex-1 min-w-48">
-            <label for="person-name" class="label text-[13px]">Display name</label>
+            <label for="person-name" class="label">Display name</label>
             <input id="person-name" bind:value={displayName} class="input h-9" placeholder={person.username} />
           </div>
           <Button type="submit" size="sm" variant="outline" class="h-9" disabled={displayName.trim() === person.display_name}>Save</Button>
@@ -272,14 +272,11 @@
             Signs in with only a password: no second factor.
           {/if}
         </p>
-      </section>
+      </Section>
 
       {#if $canEverywhere("audit.view")}
-        <section>
-          <div class="flex items-baseline justify-between mb-2">
-            <h3 class="section-title">Recent activity</h3>
-            <a href="#/access/audit/actor_id={person.id}" class="text-[13px] text-link hover:underline">Full history</a>
-          </div>
+        <Section title="Recent activity" level={3}>
+          {#snippet actions()}<a href="#/access/audit/actor_id={person.id}" class="text-[13px] text-link hover:underline">Full history</a>{/snippet}
           {#if activity.length}
             <ol class="text-[13px] divide-y border-y">
               {#each activity as e (e.id)}
@@ -295,18 +292,17 @@
               {/each}
             </ol>
           {:else}
-            <p class="text-sm text-muted-foreground">Nothing recorded yet.</p>
+            <Empty>Nothing recorded yet.</Empty>
           {/if}
-        </section>
+        </Section>
       {/if}
 
       <!-- Account actions -->
-      <section class="border-t pt-6">
-        <h3 class="section-title mb-1 flex items-center gap-2"><ShieldAlert class="w-4 h-4" /> Account</h3>
-        <p class="text-[13px] text-muted-foreground mb-4">Suspending keeps their access and history, and can be undone. Removing can't.</p>
+      <Section title="Account" level={3} class="border-t pt-6">
+        {#snippet lead()}Suspending keeps their access and history, and can be undone. Removing can't.{/snippet}
         {#if suspending}
           <form class="rounded-md border border-destructive/50 bg-card p-3 space-y-2" onsubmit={suspend}>
-            <label for="suspend-reason" class="label text-[13px]">Reason <span class="font-normal text-muted-foreground">(optional, shown to admins)</span></label>
+            <label for="suspend-reason" class="label">Reason <span class="font-normal text-muted-foreground">(optional, shown to admins)</span></label>
             <input id="suspend-reason" bind:value={reason} class="input h-9" placeholder="Left the company" maxlength="200" />
             <div class="flex gap-2 justify-end">
               <Button size="sm" variant="ghost" onclick={() => (suspending = false)}>Cancel</Button>
@@ -326,7 +322,7 @@
             <Button size="sm" variant="ghost" class="hover:text-destructive" onclick={remove}><Trash2 /> Remove</Button>
           </div>
         {/if}
-      </section>
+      </Section>
     </div>
   {/if}
 </Drawer>

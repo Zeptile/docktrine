@@ -14,6 +14,9 @@
   import GrantForm from "./GrantForm.svelte";
   import { name, personState } from "./status";
   import { Plus, Trash2, X, UsersRound, Search } from "lucide-svelte";
+  import Empty from "../ui/Empty.svelte";
+  import FormSection from "../ui/FormSection.svelte";
+  import Section from "../ui/Section.svelte";
 
   interface Props {
     open?: string;
@@ -80,8 +83,7 @@
     }
   }
 
-  async function create(e: SubmitEvent) {
-    e.preventDefault();
+  async function create() {
     error = null;
     try {
       const t = await api.teams.create(newName.trim(), newDescription.trim());
@@ -138,7 +140,7 @@
   </div>
 
   {#if creating}
-    <form class="rounded-lg bg-plate/70 p-4 mb-6 grid sm:grid-cols-[14rem_1fr_auto_auto] gap-3 items-end" onsubmit={create}>
+    <FormSection title="New team" class="mb-6" onsubmit={create}>
       <div>
         <label for="team-name" class="label">Name</label>
         <input id="team-name" bind:value={newName} required pattern="[a-z0-9][a-z0-9._\-]*" maxlength="32" class="input" placeholder="platform" autocomplete="off" autocapitalize="off" title="Lowercase letters, digits, dots, dashes and underscores" />
@@ -147,26 +149,24 @@
         <label for="team-desc" class="label">Description <span class="font-normal text-muted-foreground">(optional)</span></label>
         <input id="team-desc" bind:value={newDescription} class="input" placeholder="Runs the shared infrastructure" />
       </div>
-      <Button type="submit" disabled={!newName.trim()}>Create</Button>
-      <Button variant="ghost" onclick={() => (creating = false)}>Cancel</Button>
-    </form>
+      {#snippet actions()}
+        <Button variant="outline" onclick={() => (creating = false)}>Cancel</Button>
+        <Button type="submit" disabled={!newName.trim()}>Create</Button>
+      {/snippet}
+    </FormSection>
   {/if}
 
   {#if !teams.length && !creating}
-    <div class="riveted px-7 py-10 text-center">
-      <UsersRound class="w-8 h-8 mx-auto text-muted-foreground mb-3" />
-      <p class="font-semibold">No teams yet</p>
-      <p class="text-muted-foreground mt-1 text-sm max-w-md mx-auto">
-        Teams make access manageable as people come and go: give the team "deployer on app shop", then add and remove people.
-      </p>
-    </div>
+    <Empty title="No teams yet" icon={UsersRound}>
+      Teams make access manageable as people come and go: give the team "deployer on app shop", then add and remove people.
+    </Empty>
   {:else}
     <div class="grid md:grid-cols-2 xl:grid-cols-3 gap-4">
       {#each teams as t (t.id)}
         <a href="#/access/teams/{t.id}" class="riveted block px-5 py-4 hover:border-brass/60 transition-colors">
           <div class="flex items-baseline justify-between gap-3">
-            <h3 class="font-slab text-lg font-semibold truncate">{t.name}</h3>
-            <span class="text-[12.5px] text-muted-foreground whitespace-nowrap">{t.members.length} {t.members.length === 1 ? "member" : "members"}</span>
+            <h3 class="section-title truncate">{t.name}</h3>
+            <span class="text-[12px] text-muted-foreground whitespace-nowrap">{t.members.length} {t.members.length === 1 ? "member" : "members"}</span>
           </div>
           {#if t.description}<p class="text-[13px] text-muted-foreground truncate">{t.description}</p>{/if}
           <div class="flex -space-x-1.5 mt-3 h-7">
@@ -177,7 +177,7 @@
             {#if t.members.length > 8}<span class="text-[12px] text-muted-foreground self-center pl-3">+{t.members.length - 8}</span>{/if}
           </div>
           <div class="flex flex-wrap gap-1 mt-3">
-            {#each t.grants as g}<GrantChip size="sm" role={g.role} scope={g.scope} />{:else}<span class="text-[12.5px] text-warning">No grants: membership gives nothing yet</span>{/each}
+            {#each t.grants as g}<GrantChip size="sm" role={g.role} scope={g.scope} />{:else}<span class="text-[12px] text-warning">No grants: membership gives nothing yet</span>{/each}
           </div>
         </a>
       {/each}
@@ -190,9 +190,8 @@
     <div class="space-y-9">
       {#if panelError}<Alert>{panelError}</Alert>{/if}
 
-      <section>
-        <h3 class="section-title mb-1">Access</h3>
-        <p class="text-[13px] text-muted-foreground mb-3">Every member has these.</p>
+      <Section title="Access" level={3}>
+        {#snippet lead()}Every member has these.{/snippet}
         {#if team.grants.length}
           <div class="flex flex-wrap gap-1.5 mb-3">
             {#each team.grants as g (g.id)}
@@ -201,10 +200,9 @@
           </div>
         {/if}
         <GrantForm {roles} current={teamGrants} onadd={(g) => run("add the grant", () => api.teams.grant(team.id, g), `Granted ${g.role} to ${team.name}`)} />
-      </section>
+      </Section>
 
-      <section>
-        <h3 class="section-title mb-3">Members</h3>
+      <Section title="Members" level={3}>
         <div class="relative mb-2">
           <Search class="absolute left-3 top-1/2 -translate-y-1/2 w-4 h-4 text-muted-foreground pointer-events-none" />
           <input bind:value={memberQuery} class="input pl-9 h-9" placeholder="Find someone to add" aria-label="Find someone to add" />
@@ -222,7 +220,7 @@
             {/each}
           </ul>
         {:else if memberQuery.trim()}
-          <p class="text-sm text-muted-foreground mb-4">No one else matches.</p>
+          <Empty class="mb-4">No one else matches.</Empty>
         {/if}
         <ul class="divide-y border-y">
           {#each team.members as id (id)}
@@ -245,10 +243,9 @@
             <li class="py-3 text-sm text-muted-foreground">No members yet.</li>
           {/each}
         </ul>
-      </section>
+      </Section>
 
-      <section>
-        <h3 class="section-title mb-3">Details</h3>
+      <Section title="Details" level={3}>
         <form
           class="space-y-3"
           onsubmit={(e) => {
@@ -258,11 +255,11 @@
         >
           <div class="grid sm:grid-cols-[12rem_1fr] gap-3">
             <div>
-              <label for="edit-team-name" class="label text-[13px]">Name</label>
+              <label for="edit-team-name" class="label">Name</label>
               <input id="edit-team-name" bind:value={editName} class="input h-9" pattern="[a-z0-9][a-z0-9._\-]*" maxlength="32" />
             </div>
             <div>
-              <label for="edit-team-desc" class="label text-[13px]">Description</label>
+              <label for="edit-team-desc" class="label">Description</label>
               <input id="edit-team-desc" bind:value={editDescription} class="input h-9" />
             </div>
           </div>
@@ -271,7 +268,7 @@
             <Button size="sm" variant="outline" type="submit" disabled={editName === team.name && editDescription === team.description}>Save</Button>
           </div>
         </form>
-      </section>
+      </Section>
     </div>
   {/if}
 </Drawer>

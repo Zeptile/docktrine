@@ -222,24 +222,24 @@
         {#if sel}
           <div class="min-w-0 grow">
             <p class="flex flex-wrap items-center gap-x-2 font-semibold break-words">{@render name(sel.from)}<ArrowRight class="size-4 shrink-0 text-muted-foreground" aria-label="opens" />{@render name(sel.to)}</p>
-            <p class="text-[12.5px] text-muted-foreground mt-0.5 break-words"><span class="font-mono">{serviceName(provider(sel))}</span>{sel.ports ? `, ${sel.ports}` : ""}</p>
+            <p class="text-[12px] text-muted-foreground mt-0.5 break-words"><span class="font-mono">{serviceName(provider(sel))}</span>{sel.ports ? `, ${sel.ports}` : ""}</p>
           </div>
           <div class="min-w-0">
             <p class="font-medium {color[sel.level]}" data-testid="link-state">{sel.word}</p>
-            {#if sel.note}<p class="text-[12.5px] text-muted-foreground mt-0.5">{sel.note}</p>{/if}
+            {#if sel.note}<p class="text-[12px] text-muted-foreground mt-0.5">{sel.note}</p>{/if}
           </div>
           {#if canDecide(sel)}
             {@const t = sel}
             <LinkActions link={t.link} decision={t.link ? undefined : t.decision} onchange={() => { picked = t.key; first = me; onchange(); }} />
           {:else}
-            <p class="text-[12.5px] text-muted-foreground" data-testid="links-readonly">Changing it takes deploy access to {sel.to}.</p>
+            <p class="text-[12px] text-muted-foreground" data-testid="links-readonly">Changing it takes deploy access to {sel.to}.</p>
           {/if}
         {:else}
           <p class="text-muted-foreground">Pick the sign on a line to see that link or change it, or another app to bring it to the centre.</p>
         {/if}
       </div>
       {#if o.more.length}
-        <div class="border-t px-5 sm:px-6 py-3 flex flex-wrap items-center gap-1.5 text-[12.5px]" data-testid="more">
+        <div class="border-t px-5 sm:px-6 py-3 flex flex-wrap items-center gap-1.5 text-[12px]" data-testid="more">
           <span class="text-muted-foreground mr-1">Further out</span>
           {#each o.more as a (a)}<a href={linksHref(a)} class="rounded-full border border-dashed bg-background px-2.5 py-0.5 text-muted-foreground hover:text-foreground hover:border-brass max-w-full truncate" data-node={a}>{a}</a>{/each}
         </div>

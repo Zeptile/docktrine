@@ -1,6 +1,6 @@
 <script lang="ts">
   import { cn } from "$lib/utils/cn";
-  import type { HTMLButtonAttributes } from "svelte/elements";
+  import type { HTMLAnchorAttributes, HTMLButtonAttributes } from "svelte/elements";
   import type { Snippet } from "svelte";
 
   interface Props extends HTMLButtonAttributes {
@@ -12,6 +12,8 @@
       | "ghost"
       | "link";
     size?: "default" | "sm" | "lg" | "icon";
+    // Goes somewhere: a link that looks like a button
+    href?: HTMLAnchorAttributes["href"];
     class?: string;
     children?: Snippet;
   }
@@ -19,6 +21,7 @@
   let {
     variant = "default",
     size = "default",
+    href,
     class: className,
     children,
     ...props
@@ -41,7 +44,9 @@
   };
 </script>
 
-<button
+<svelte:element
+  this={href ? "a" : "button"}
+  {href}
   class={cn(
     "inline-flex items-center justify-center whitespace-nowrap rounded-md text-sm font-medium transition-colors active:translate-y-px disabled:pointer-events-none disabled:opacity-50 [&_svg]:size-4 [&_svg]:shrink-0",
     variants[variant],
@@ -53,4 +58,4 @@
   {#if children}
     {@render children()}
   {/if}
-</button>
+</svelte:element>

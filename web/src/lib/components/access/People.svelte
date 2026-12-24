@@ -16,6 +16,10 @@
   import InvitePanel from "./InvitePanel.svelte";
   import { personState, name, statusLine, type PersonState } from "./status";
   import { UserPlus, Search, ChevronRight, Ban, UsersRound, ShieldPlus, X } from "lucide-svelte";
+  import Cell from "../ui/Cell.svelte";
+  import Empty from "../ui/Empty.svelte";
+  import Table from "../ui/Table.svelte";
+  import type { Column } from "../ui/table";
 
   interface Props {
     // The person whose panel is open, by id
@@ -127,6 +131,15 @@
 
   const openPerson = (u: UserView) => (location.hash = `#/access/people/${u.id}`);
   const closePerson = () => (location.hash = "#/access/people");
+
+  const columns: Column[] = [
+    { id: "select", label: "Select", card: "corner", class: "w-10", head: selectAll },
+    { id: "person", label: "Person", title: true },
+    { id: "access", label: "Access" },
+    { id: "teams", label: "Teams", wide: true },
+    { id: "status", label: "Status" },
+    { id: "open", label: "Open", quiet: true, card: "hide", class: "w-8" },
+  ];
 </script>
 
 {#if error}<LoadError {error} retry={loaded ? undefined : load} />{/if}
@@ -151,24 +164,23 @@
           onclick={() => (status = stat.id as typeof status)}
           aria-pressed={status === stat.id}
         >
-          <dt class="text-[12px] uppercase tracking-wider {status === stat.id ? 'text-foreground font-semibold' : 'text-muted-foreground group-hover:text-foreground'}">{stat.label}</dt>
-          <dd class="font-slab text-2xl font-bold tabular-nums {status === stat.id ? 'underline decoration-brass decoration-2 underline-offset-4' : ''}">{stat.n}</dd>
+          <dt class="smallcaps {status === stat.id ? '!text-brass' : 'group-hover:text-foreground'}">{stat.label}</dt>
+          <dd class="figure {status === stat.id ? 'underline decoration-brass decoration-2 underline-offset-4' : ''}">{stat.n}</dd>
         </button>
       {/each}
       <div class="text-left">
-        <dt class="text-[12px] uppercase tracking-wider text-muted-foreground">Seen this week</dt>
-        <dd class="font-slab text-2xl font-bold tabular-nums text-muted-foreground">{counts.recent}</dd>
+        <dt class="smallcaps">Seen this week</dt>
+        <dd class="figure text-muted-foreground">{counts.recent}</dd>
       </div>
     </dl>
     <Button onclick={() => (inviting = true)}><UserPlus /> Invite someone</Button>
   </div>
 
   {#if users.length === 0}
-    <div class="riveted px-7 py-10 text-center">
-      <p class="font-semibold">No one can sign in with a password yet.</p>
-      <p class="text-muted-foreground mt-1 mb-5">Invite yourself first, as an admin, then open the link to choose your password.</p>
-      <Button onclick={() => (inviting = true)}><UserPlus /> Invite yourself</Button>
-    </div>
+    <Empty title="No one can sign in with a password yet">
+      Invite yourself first, as an admin, then open the link to choose your password.
+      {#snippet action()}<Button onclick={() => (inviting = true)}><UserPlus /> Invite yourself</Button>{/snippet}
+    </Empty>
   {:else}
     <SignInPolicy {users} />
     <!-- Filters -->
@@ -240,63 +252,42 @@
     {/if}
 
     <!-- The list -->
-    <div class="relative riveted overflow-x-auto">
-      <table class="w-full text-sm">
-        <thead>
-          <tr class="text-left text-[12px] uppercase tracking-wider text-muted-foreground border-b">
-            <th class="w-11 pl-4 pr-2 py-2.5">
-              <input type="checkbox" checked={allChecked} onchange={toggleAll} aria-label="Select all shown" class="accent-[rgb(var(--brass))]" />
-            </th>
-            <th class="py-2.5 pr-4 font-medium">Person</th>
-            <th class="py-2.5 pr-4 font-medium hidden sm:table-cell">Access</th>
-            <th class="py-2.5 pr-4 font-medium hidden lg:table-cell">Teams</th>
-            <th class="py-2.5 pr-4 font-medium hidden md:table-cell">Status</th>
-            <th class="w-8"><span class="sr-only">Open</span></th>
-          </tr>
-        </thead>
-        <tbody>
-          {#each visible as u (u.id)}
-            {@const st = personState(u)}
-            <tr
-              class="border-b last:border-0 hover:bg-muted/50 cursor-pointer {checked.includes(u.id) ? 'bg-brass/5' : ''} {st === 'suspended' ? 'opacity-70' : ''}"
-              onclick={() => openPerson(u)}
-            >
-              <td class="pl-4 pr-2 py-3" onclick={(e) => e.stopPropagation()}>
-                <input type="checkbox" value={u.id} bind:group={checked} aria-label="Select {name(u)}" class="accent-[rgb(var(--brass))]" />
-              </td>
-              <td class="py-3 pr-4">
-                <div class="flex items-center gap-3 min-w-0 max-sm:max-w-[calc(100vw-9rem)]">
-                  <Avatar name={name(u)} state={st === "suspended" ? "suspended" : st === "active" ? "active" : "invited"} />
-                  <div class="min-w-0">
-                    <a href="#/access/people/{u.id}" class="font-medium truncate block hover:underline" onclick={(e) => e.stopPropagation()}>
-                      {name(u)}
-                      {#if u.id === myId}<span class="text-xs font-normal text-muted-foreground ml-1">you</span>{/if}
-                    </a>
-                    <div class="text-[12.5px] text-muted-foreground truncate font-mono">{u.username}</div>
-                  </div>
+    {#if visible.length}
+      <Table {columns} data-testid="people">
+        {#each visible as u (u.id)}
+          {@const st = personState(u)}
+          <tr class="cursor-pointer {checked.includes(u.id) ? 'bg-brass/5' : ''} {st === 'suspended' ? 'opacity-70' : ''}" onclick={() => openPerson(u)}>
+            <Cell col="select" onclick={(e) => e.stopPropagation()}>
+              <input type="checkbox" value={u.id} bind:group={checked} aria-label="Select {name(u)}" class="accent-[rgb(var(--brass))]" />
+            </Cell>
+            <Cell col="person">
+              <div class="flex items-center gap-3 min-w-0">
+                <Avatar name={name(u)} state={st === "suspended" ? "suspended" : st === "active" ? "active" : "invited"} />
+                <div class="min-w-0">
+                  <a href="#/access/people/{u.id}" class="font-medium truncate block hover:underline" onclick={(e) => e.stopPropagation()}>
+                    {name(u)}
+                    {#if u.id === myId}<span class="text-[12px] font-normal text-muted-foreground ml-1">you</span>{/if}
+                  </a>
+                  <div class="text-[12px] text-muted-foreground truncate font-mono">{u.username}</div>
                 </div>
-                <div class="sm:hidden mt-2 max-w-[calc(100vw-9rem)]">{@render access(u)}</div>
-                {#if st !== "active"}<div class="sm:hidden mt-1.5 text-[12.5px] {st === 'suspended' ? 'text-destructive' : 'text-warning'}">{statusLine(u)}</div>{/if}
-              </td>
-              <td class="py-3 pr-4 hidden sm:table-cell">{@render access(u)}</td>
-              <td class="py-3 pr-4 hidden lg:table-cell text-[13px] text-muted-foreground">
-                {u.teams.map((t) => teamName.get(t)).filter(Boolean).join(", ") || "—"}
-              </td>
-              <td class="py-3 pr-4 hidden md:table-cell text-[13px] whitespace-nowrap">
-                <span class="inline-flex items-center gap-1.5 {st === 'suspended' ? 'text-destructive' : st === 'active' ? 'text-muted-foreground' : 'text-warning'}">
-                  {#if st === "suspended"}<Ban class="w-3.5 h-3.5" />{/if}
-                  {statusLine(u)}
-                </span>
-              </td>
-              <td class="pr-3 text-muted-foreground"><ChevronRight class="w-4 h-4" /></td>
-            </tr>
-          {:else}
-            <tr><td colspan="6" class="py-10 text-center text-muted-foreground">No one matches these filters.</td></tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    <p class="text-[12.5px] text-muted-foreground mt-2">
+              </div>
+            </Cell>
+            <Cell col="access">{@render access(u)}</Cell>
+            <Cell col="teams" class="text-muted-foreground">{u.teams.map((t) => teamName.get(t)).filter(Boolean).join(", ") || "—"}</Cell>
+            <Cell col="status" class="whitespace-nowrap">
+              <span class="inline-flex items-center gap-1.5 {st === 'suspended' ? 'text-destructive' : st === 'active' ? 'text-muted-foreground' : 'text-warning'}">
+                {#if st === "suspended"}<Ban class="size-3.5" />{/if}
+                {statusLine(u)}
+              </span>
+            </Cell>
+            <Cell col="open" class="text-muted-foreground"><ChevronRight class="size-4" aria-hidden="true" /></Cell>
+          </tr>
+        {/each}
+      </Table>
+    {:else}
+      <Empty>No one matches these filters.</Empty>
+    {/if}
+    <p class="text-[12px] text-muted-foreground mt-2">
       {visible.length === users.length ? `${users.length} people` : `${visible.length} of ${users.length} people`}
     </p>
   {/if}
@@ -314,6 +305,13 @@
     {#if viaTeams.length}
       <span class="text-[12px] text-muted-foreground self-center">{own.length ? "+" : ""}{viaTeams.length} via {new Set(viaTeams.map((g) => g.team)).size === 1 ? "team " + viaTeams[0].team : "teams"}</span>
     {/if}
-    {#if !u.access.grants.length}<span class="text-[12.5px] text-warning">no access</span>{/if}
+    {#if !u.access.grants.length}<span class="text-[12px] text-warning">no access</span>{/if}
   </div>
+{/snippet}
+
+{#snippet selectAll()}
+  <label class="inline-flex items-center gap-2 normal-case tracking-normal text-[13px] font-normal cursor-pointer">
+    <span class="cards-only">Select all shown</span>
+    <input type="checkbox" checked={allChecked} onchange={toggleAll} aria-label="Select all shown" class="accent-[rgb(var(--brass))]" />
+  </label>
 {/snippet}

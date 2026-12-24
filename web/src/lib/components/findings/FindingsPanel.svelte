@@ -11,6 +11,8 @@
   import ScannerPanel from "./ScannerPanel.svelte";
   import { countsLine, feedsLine } from "./util";
   import AppIcon from "../ui/AppIcon.svelte";
+  import Empty from "../ui/Empty.svelte";
+  import Section from "../ui/Section.svelte";
 
   let { app, env, server }: { app: string; env: string; server?: string } = $props();
 
@@ -50,15 +52,14 @@
 {:else if !data}
   <Loading label="Loading findings" />
 {:else if !data.scanning}
-  <p class="text-sm text-muted-foreground">Image scanning is off on this install, so there are no findings.</p>
+  <Empty>Image scanning is off on this install, so there are no findings.</Empty>
 {:else}
   <HoldPanel {app} {env} {server} hold={data.hold} alerting={alerting?.findings ?? []} onchange={load} />
 
-  <section class="mb-8" aria-labelledby="vuln-images-title">
-    <h2 class="section-title mb-3" id="vuln-images-title">Images</h2>
+  <Section title="Images" class="mb-8">
     {#if data.scanner}<ScannerPanel scanner={data.scanner} onchange={load} />{/if}
     {#if !data.images.length}
-      <p class="text-sm text-muted-foreground">Not read yet: Docktrine reads which images an environment runs a few minutes after a deploy.</p>
+      <Empty>Not read yet: Docktrine reads which images an environment runs a few minutes after a deploy.</Empty>
     {:else}
       <ul class="riveted divide-y text-[13px]" data-testid="finding-images">
         {#each data.images as img}
@@ -71,11 +72,10 @@
         {/each}
       </ul>
     {/if}
-  </section>
+  </Section>
 
-  <section aria-labelledby="vuln-findings-title">
-    <div class="flex flex-wrap items-baseline justify-between gap-3 mb-3">
-      <h2 class="section-title" id="vuln-findings-title">Vulnerabilities</h2>
+  <Section title="Vulnerabilities">
+    {#snippet actions()}
       <label class="text-sm text-muted-foreground flex items-center gap-2">
         Show
         <select class="input h-8 py-0 text-sm w-auto" bind:value={show} onchange={load} data-testid="findings-filter">
@@ -85,7 +85,7 @@
           <option value="high">high and critical</option>
         </select>
       </label>
-    </div>
+    {/snippet}
     <p class="text-sm mb-3" data-testid="findings-summary">
       {countsLine(data.counts)}.
       {#if data.counts.exploited}<span class="text-destructive font-medium">{data.counts.exploited} exploited in the wild.</span>{/if}
@@ -97,8 +97,8 @@
         <p class="text-[13px] text-muted-foreground mt-3">{data.more.toLocaleString()} more. <button class="text-link hover:underline" onclick={() => { limit = 0; load(); }}>Show all</button></p>
       {/if}
     {:else}
-      <p class="text-sm text-muted-foreground">None{show === "all" ? "" : " that match"}.</p>
+      <Empty>None{show === "all" ? "" : " that match"}.</Empty>
     {/if}
     <p class="text-[13px] text-muted-foreground mt-3">{feedsLine(data)}</p>
-  </section>
+  </Section>
 {/if}
