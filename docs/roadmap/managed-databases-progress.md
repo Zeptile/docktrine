@@ -1,0 +1,112 @@
+# Managed databases: progress
+
+<!-- claude-steps: milestone=managed-databases -->
+
+PostgreSQL as a resource of its own next to apps: created in one step, linked
+to apps, backed up without stopping, restored to any moment, and copied to
+other nodes. The design is in [managed-databases.md](managed-databases.md);
+this is the order to build it in. One pull request per step, in order, except
+that neighbouring steps tagged `parallel` can run at the same time.
+
+## Scope
+
+- **In:** PostgreSQL on one node; linked apps; snapshots on the node and in
+  S3-compatible storage; restore to a point in time; import from an app's
+  own database; minor upgrades; read replicas; promotion by hand;
+  monitoring. Each in the API, CLI, MCP and UI.
+- **Out, for later:** automatic failover, other engines, major upgrades, a
+  query editor, Docktrine's own [blob storage](blob-storage.md) as a target
+  (any S3-compatible storage works meanwhile).
+- **After the run, by hand:** the release, and moving live databases.
+
+## Decisions
+
+Change one only with the reason in the notes.
+
+- **Databases before blob storage:** PostgreSQL needs a local disk and gets
+  its copies by streaming to replicas. Object storage only holds snapshots.
+- **Docktrine's own orchestration over Docker,** no Patroni or etcd: those
+  pay off with automatic failover, which is out of scope. PostgreSQL does the
+  replication and recovery itself.
+- **One driver interface per engine,** with PostgreSQL the only one. Don't
+  generalize further until there is a second engine.
+- **Official PostgreSQL images** and one named volume per instance, labelled
+  as managed so cleanup, backups and imports of apps leave them alone. If the
+  snapshot tool needs an image of our own, step 1 says why.
+- **Names and access reuse [private services](../manifest.md#private-services):**
+  a stable `.internal` name that follows the primary, a second one for
+  replicas, and the same grants and node firewall. Nothing is public.
+- **One database server per app by default;** several apps can share one,
+  each with its own database and user.
+- **An existing tool for snapshots and WAL:** pgBackRest or WAL-G, picked in
+  step 1 by trying both and checking that they are maintained.
+- **Promotion fences the old primary first.** If that can't be confirmed it
+  refuses, unless forced with a warning that says what can be lost.
+- **The UI is designed once, up front.** Step 6 gives every feature its place;
+  later steps fill it in instead of adding panels where they fit. The look
+  stays as it is: this makes it consistent, it doesn't redesign it.
+- **Upgrades change nothing:** an install without managed databases behaves
+  as before.
+
+## For every step
+
+- Before the pull request: `go vet ./... && go test ./...`; for the UI,
+  `npm test` and `npm run build` in `web`, and Playwright on the changed
+  screens in light, dark and phone width.
+- UI: follow `docs/ui.md` and step 6's design. Use the shared parts and theme
+  colours; a missing part is added to the shared ones, not made in the page.
+  Look at the screenshots beside an existing page before opening the pull
+  request, and put them in its description.
+- Test against real PostgreSQL containers, with data written during the
+  operation and compared after it. Test what must fail as well: no room, a
+  killed helper, a lost node, a refused client.
+- Anything that can lose data shows what it will do first, takes a snapshot
+  when it can, and leaves the old data in place until the new is verified.
+- Passwords never appear in logs, errors, command lines, audit events or API
+  answers.
+- Never touch the live gateway, its nodes or their apps, even to look. This
+  shell's `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` point at them, and so
+  do the Docktrine MCP tools: run test CLIs with
+  `env -u DOCKTRINE_API_URL -u DOCKTRINE_API_KEY`.
+- S3 is tested against a local server only, never a real bucket.
+- This repository is public: no real server, app or hostname. A weakness
+  found on the way goes to the user, not into code comments, notes or pull
+  requests.
+- A new API endpoint comes with its permission check, audit event, tests and
+  `./swagger-gen.sh`. Docs change in the step that changes the behaviour.
+
+## Foundations
+
+- [ ] **1. Design.** Turn [managed-databases.md](managed-databases.md) into a design: the resource and its tables, the driver interface, permissions, how names and links map onto private services, snapshots, restore, replication and fencing. Settle its open questions. Try pgBackRest and WAL-G on local containers (snapshot, S3, restore to a time, replica) and record the result and the choice. No product code.
+- [ ] **2. The database resource.** Tables, the PostgreSQL driver and API endpoints to create, list, inspect, start, stop and destroy a database, with permissions and audit. Preflight checks memory, disk and the version. Destroying keeps the data unless told otherwise. Tested against local Docker, including a create that fails halfway and a restart of Docktrine during one. <!-- step: parallel -->
+- [ ] **3. Shared page parts.** The pages copy the same markup and have drifted apart (Access's tabs differ from Routes'). Make components in `web/src/lib/components/ui` for the page header, tabs, tables that become cards on phones, empty states and form sections, from the look most pages have now; settle the text sizes; write it down in `docs/ui.md`. Move Routes, Firewall, Network, Access and Registry onto them, with before and after screenshots showing only intended changes. <!-- step: parallel -->
+- [ ] **4. CLI and MCP.** `docktrine db create, list, status, logs, console, start, stop, destroy` and the matching MCP tools, over step 2's API. Later steps add their own commands to these.
+
+## Using a database
+
+- [ ] **5. Names and linked apps.** The stable private name, and linking an app's environment: its own database and user, access opened in the node firewall, and the connection string set as a secret. Rotate the password, and unlink. From `docktrine.yaml`, API, CLI and MCP. Tested with an app on another node and one that must be refused. <!-- step: parallel -->
+- [ ] **6. Database screens, designed as a whole.** Prototype every screen of this milestone with made-up data, outside the product code: list, create, and a detail page with a settled place for users, settings, snapshots, restore, upgrades, replicas, promotion and monitoring, with empty, loading, failing and phone versions. Built from step 3's parts. The agreed screenshots and layout go in the design; the user reviews this pull request before step 7. <!-- step: parallel -->
+- [ ] **7. Databases in the UI.** As designed in step 6: the Databases page under Data in the navigation, a create form with preflight, and a detail page with status, linked apps, logs and console. Tested with Playwright.
+
+## Settings and snapshots
+
+- [ ] **8. Users, extensions and settings.** Manage databases, users, extensions and connection limits; presets by memory size; settings checked before they're applied, saying which need a restart. A setting that stops PostgreSQL from starting is rolled back. API, CLI, MCP and UI. <!-- step: parallel -->
+- [ ] **9. Snapshots.** Scheduled and on demand, with no downtime, kept on the node with retention and WAL archiving. An alert when one fails or is overdue, or when archiving falls behind and fills the disk. API, CLI, MCP and UI. Tested under constant writes. <!-- step: parallel -->
+- [ ] **10. S3 targets.** Snapshots and WAL sent to S3-compatible storage, encrypted, with credentials kept as secrets, a connection test, and a clear prompt to save the encryption key. Tested against a local S3 server: wrong key, storage down and back, and a restore on a machine that never had the database.
+- [ ] **11. Restore.** To a snapshot or a chosen time, into a new database or in place, where the old data stays until the restore is confirmed. Tested by dropping a table and getting it back to just before. API, CLI, MCP and UI.
+
+## Moving and upgrading
+
+- [ ] **12. Import.** Copy a PostgreSQL database running in an app or at an address into a managed one: checks versions, extensions and room, compares the result, and leaves the source untouched. Shows how to switch the app and how to go back. <!-- step: parallel -->
+- [ ] **13. Minor upgrades.** Notice a newer minor version, take a snapshot, upgrade, check health, and return to the previous image if it fails. Refuses major versions and says why. API, CLI, MCP and UI. <!-- step: parallel -->
+
+## Replicas
+
+- [ ] **14. Read replicas.** Add and remove replicas on other nodes over the private network, with lag and state shown, a read-only name, and an alert when one falls behind or stops. A lost replica must not fill the primary's disk. Tested with two local nodes.
+- [ ] **15. Promotion.** Promote a replica by hand: planned, with nothing lost, or after losing the primary. Fences the old primary, moves the name, keeps snapshots and WAL going, and rebuilds the old primary as a replica. Tested with the primary's node cut off and then coming back: it must never take writes again. <!-- step: parallel -->
+- [ ] **16. Monitoring.** Size, connections, slow queries, lag and days until the disk is full, on the database's page and the dashboard, with alerts through the existing channels. <!-- step: parallel -->
+
+## Finish
+
+- [ ] **17. The UI as one piece.** Go through all the database screens in one sitting, beside Routes and an app's page, in light, dark and phone width, with real, empty, failing and very long data. Fix spacing, wording, order and anything built outside the shared parts, and compare with step 6's design. No new features.
+- [ ] **18. Rehearsal and docs.** The whole flow on throwaway nodes: create, link, import, snapshot to S3, upgrade, replicate, lose the primary, promote, restore. Fix small problems and list the rest. A `docs/databases.md` guide, README, roadmap and its graphic, the skill, and an upgrade test from the last release.
