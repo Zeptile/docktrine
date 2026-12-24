@@ -69,6 +69,10 @@ func (n *node) WriteFiles(ctx context.Context, vol string, files []File) error {
 		return fmt.Errorf("creating the helper container: %w", err)
 	}
 	defer n.remove(created.ID)
+	return n.copyFiles(ctx, created.ID, "/files", files, true)
+}
+
+func (n *node) copyFiles(ctx context.Context, id, dir string, files []File, owners bool) error {
 	var buf bytes.Buffer
 	tw := tar.NewWriter(&buf)
 	for _, f := range files {
@@ -82,7 +86,7 @@ func (n *node) WriteFiles(ctx context.Context, vol string, files []File) error {
 	if err := tw.Close(); err != nil {
 		return err
 	}
-	return n.cli.CopyToContainer(ctx, created.ID, "/files", &buf, container.CopyToContainerOptions{CopyUIDGID: true})
+	return n.cli.CopyToContainer(ctx, id, dir, &buf, container.CopyToContainerOptions{CopyUIDGID: owners})
 }
 
 func (n *node) Exec(ctx context.Context, name, user string, cmd ...string) (string, error) {
@@ -131,43 +135,162 @@ func (n *node) exec(ctx context.Context, name, user string, input *string, cmd [
 	return strings.TrimSpace(stdout.String()), nil
 }
 
-func (n *node) Helper(ctx context.Context, h Helper) (string, error) {
+// How a helper is joined to another one.
+const (
+	alone = iota
+	// Its output is the other's input, too much of it for Docker's logs
+	writes
+	reads
+)
+
+// makeHelper creates a helper's container. It's the caller's to remove, if
+// there is one.
+func (n *node) makeHelper(ctx context.Context, h Helper, joined int) (id string, err error) {
 	labels := map[string]string{deploy.LabelRole: roleHelper, LabelID: h.Stanza}
 	if h.Snapshot {
 		labels[labelSnapshot] = "true"
 	}
-	mode := container.NetworkMode("none")
+	config := &container.Config{Image: h.Image, Entrypoint: h.Cmd[:1], Cmd: h.Cmd[1:], Env: h.Env, User: "root", Labels: labels}
+	host := &container.HostConfig{Binds: h.Binds, NetworkMode: "none", ShmSize: h.ShmSize, Resources: container.Resources{Memory: h.Memory}}
 	if h.Network != "" {
-		mode = container.NetworkMode(h.Network)
+		host.NetworkMode = container.NetworkMode(h.Network)
 	}
-	created, err := n.cli.ContainerCreate(ctx,
-		&container.Config{Image: h.Image, Entrypoint: h.Cmd[:1], Cmd: h.Cmd[1:], Env: h.Env, User: "root", Labels: labels},
-		&container.HostConfig{Binds: h.Binds, NetworkMode: mode, ShmSize: h.ShmSize, Resources: container.Resources{Memory: h.Memory}}, nil, nil, "")
+	switch joined {
+	case writes:
+		host.LogConfig = container.LogConfig{Type: "none"}
+	case reads:
+		config.OpenStdin, config.StdinOnce, config.AttachStdin = true, true, true
+	}
+	created, err := n.cli.ContainerCreate(ctx, config, host, nil, nil, "")
 	if err != nil {
 		return "", fmt.Errorf("creating the helper container: %w", err)
 	}
-	defer n.remove(created.ID)
-	wait, errs := n.cli.ContainerWait(ctx, created.ID, container.WaitConditionNextExit)
-	if err := n.cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
-		return "", fmt.Errorf("starting the helper container: %w", err)
-	}
-	var code int64
-	select {
-	case res := <-wait:
-		code = res.StatusCode
-	case err := <-errs:
-		if ctx.Err() != nil {
-			err = context.Cause(ctx)
+	if len(h.Files) > 0 {
+		// In a container with a user set, that option gives them to that user
+		if err := n.copyFiles(ctx, created.ID, "/tmp", h.Files, false); err != nil {
+			n.remove(created.ID)
+			return "", fmt.Errorf("giving the helper container its files: %w", err)
 		}
-		return "", err
-	case <-ctx.Done():
-		return "", context.Cause(ctx)
 	}
-	out, err := n.logs(ctx, created.ID, "all")
+	return created.ID, nil
+}
+
+// startHelper returns what waits for its end, and says its exit code.
+func (n *node) startHelper(ctx context.Context, id string) (func() (int, error), error) {
+	wait, errs := n.cli.ContainerWait(ctx, id, container.WaitConditionNextExit)
+	if err := n.cli.ContainerStart(ctx, id, container.StartOptions{}); err != nil {
+		return nil, fmt.Errorf("starting the helper container: %w", err)
+	}
+	return func() (int, error) {
+		select {
+		case res := <-wait:
+			return int(res.StatusCode), nil
+		case err := <-errs:
+			if ctx.Err() != nil {
+				err = context.Cause(ctx)
+			}
+			return 0, err
+		case <-ctx.Done():
+			return 0, context.Cause(ctx)
+		}
+	}, nil
+}
+
+func (n *node) Helper(ctx context.Context, h Helper) (string, error) {
+	id, err := n.makeHelper(ctx, h, alone)
+	if err != nil {
+		return "", err
+	}
+	defer n.remove(id)
+	wait, err := n.startHelper(ctx, id)
+	if err != nil {
+		return "", err
+	}
+	code, err := wait()
+	if err != nil {
+		return "", err
+	}
+	out, err := n.logs(ctx, id, "all")
 	if code != 0 {
-		return "", failure(out, int(code))
+		return "", failure(out, code)
 	}
 	return out, err
+}
+
+func (n *node) Pipe(ctx context.Context, from Helper, other Node, into Helper) (string, error) {
+	to, ok := other.(*node)
+	if !ok {
+		return "", errors.New("the other node isn't one of Docker's")
+	}
+	// With one of them gone, nothing waits for the other
+	ctx, cancel := context.WithCancel(ctx)
+	defer cancel()
+	source, err := n.makeHelper(ctx, from, writes)
+	if err != nil {
+		return "", err
+	}
+	defer n.remove(source)
+	target, err := to.makeHelper(ctx, into, reads)
+	if err != nil {
+		return "", err
+	}
+	defer to.remove(target)
+	read, err := n.cli.ContainerAttach(ctx, source, container.AttachOptions{Stream: true, Stdout: true, Stderr: true})
+	if err != nil {
+		return "", fmt.Errorf("reading from the helper container: %w", err)
+	}
+	defer read.Close()
+	write, err := to.cli.ContainerAttach(ctx, target, container.AttachOptions{Stream: true, Stdin: true})
+	if err != nil {
+		return "", fmt.Errorf("writing to the helper container: %w", err)
+	}
+	defer write.Close()
+	defer context.AfterFunc(ctx, func() { read.Close(); write.Close() })()
+
+	targetEnds, err := to.startHelper(ctx, target)
+	if err != nil {
+		return "", err
+	}
+	sourceEnds, err := n.startHelper(ctx, source)
+	if err != nil {
+		return "", err
+	}
+	var said bytes.Buffer
+	carried := make(chan error, 1)
+	go func() {
+		_, err := stdcopy.StdCopy(write.Conn, &said, read.Reader)
+		// It takes this for the end, and knows if there should be more
+		write.CloseWrite()
+		if err != nil {
+			// Nobody reads what the source still prints
+			read.Close()
+		}
+		carried <- err
+	}()
+	targetCode, err := targetEnds()
+	if err != nil {
+		return "", err
+	}
+	if targetCode != 0 {
+		// It has a moment to say that it failed first
+		time.AfterFunc(5*time.Second, func() { n.remove(source) })
+	}
+	carryErr := <-carried
+	sourceCode, sourceErr := sourceEnds()
+	if sourceErr != nil && targetCode == 0 {
+		return "", sourceErr
+	}
+	out, err := to.logs(ctx, target, "all")
+	all := strings.TrimSpace(said.String() + "\n" + out)
+	switch {
+	case targetCode != 0:
+		return "", failure(all, targetCode)
+	case sourceCode != 0:
+		return "", failure(all, sourceCode)
+	case carryErr != nil:
+		return "", fmt.Errorf("carrying it from one node to the other: %w", carryErr)
+	}
+	return all, err
 }
 
 // failure is a command's error: the end of what it printed.

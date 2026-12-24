@@ -2,7 +2,7 @@
   // One PostgreSQL database in the server: its extensions, and the end of
   // it. Or, without one, a new empty one
   import { api, ApiError, type DatabaseChange, type DatabaseContents, type DatabaseDetails, type InnerDatabase } from "$lib/api";
-  import { innerProblem, names } from "$lib/databases";
+  import { innerProblem, moment, names } from "$lib/databases";
   import { bytes } from "$lib/format";
   import { toast } from "$lib/toast";
   import Alert from "../ui/Alert.svelte";
@@ -11,6 +11,7 @@
   import Drawer from "../ui/Drawer.svelte";
   import Section from "../ui/Section.svelte";
   import Setting from "../ui/Setting.svelte";
+  import Steps from "../ui/Steps.svelte";
   import TypeName from "../ui/TypeName.svelte";
 
   interface Props {
@@ -119,6 +120,16 @@
           <p class="hint {wrong ? 'text-destructive' : ''}" id="new-db-hint">{wrong || "With an owner of the same name that can't sign in. Add users to it afterwards."}</p>
         </div>
       {:else if one}
+        {#if one.imported}
+          {@const from = one.imported}
+          <div class="space-y-7" data-testid="imported">
+            <Section title="Switch {from.app ? `${from.app}/${from.environment}` : 'the app'} over" level={3}>
+              {#snippet lead()}A copy of {from.source} from {from.from}{from.moment ? `, as of ${moment(from.moment)}` : ""}: {from.tables} {from.tables === 1 ? "table" : "tables"} with {(from.rows ?? 0).toLocaleString()} {from.rows === 1 ? "row" : "rows"}, the same as there.{/snippet}
+              <Steps steps={from.switch} />
+            </Section>
+            <Section title="Go back" level={3}><Steps steps={from.back} /></Section>
+          </div>
+        {/if}
         <Section title="Extensions" level={3}>
           {#if one.ours}
             <ul class="riveted px-4 py-1 text-sm divide-y">

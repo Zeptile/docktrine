@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -91,6 +92,7 @@ const contentsQuery = `SELECT json_build_object(
 	'max', current_setting('max_connections')::int,
 	'databases', (SELECT COALESCE(json_agg(json_build_object('name', datname, 'owner', pg_get_userbyid(datdba),
 			'size_bytes', pg_database_size(oid), 'extensions', '[]'::json,
+			'comment', COALESCE(shobj_description(oid, 'pg_database'), ''),
 			'ours', pg_get_userbyid(datdba) = datname AND COALESCE(shobj_description(datdba, 'pg_authid'), '') = '` + owned + `') ORDER BY datname), '[]')
 		FROM pg_database WHERE NOT datistemplate AND datallowconn AND datname != 'postgres'),
 	'roles', (SELECT COALESCE(json_agg(json_build_object('name', rolname, 'login', rolcanlogin, 'limit', GREATEST(rolconnlimit, 0),
@@ -105,8 +107,11 @@ func (d Driver) Contents(ctx context.Context, n managed.Node, in managed.Instanc
 	}
 	var got struct {
 		Max       int
-		Databases []managed.InnerDatabase
-		Roles     []struct {
+		Databases []struct {
+			managed.InnerDatabase
+			Comment string
+		}
+		Roles []struct {
 			Name, Comment      string
 			Login              bool
 			Limit, Connections int
@@ -115,7 +120,13 @@ func (d Driver) Contents(ctx context.Context, n managed.Node, in managed.Instanc
 	if err := json.Unmarshal([]byte(out), &got); err != nil {
 		return nil, fmt.Errorf("reading its answer: %w", err)
 	}
-	c := &managed.Contents{Databases: got.Databases, Users: []managed.User{}, MaxConnections: got.Max}
+	c := &managed.Contents{Databases: []managed.InnerDatabase{}, Users: []managed.User{}, MaxConnections: got.Max}
+	for _, db := range got.Databases {
+		if id, ok := strings.CutPrefix(db.Comment, importMark); ok {
+			db.ImportedBy, _ = strconv.ParseInt(id, 10, 64)
+		}
+		c.Databases = append(c.Databases, db.InnerDatabase)
+	}
 	apps := map[string]int{}
 	for _, r := range got.Roles {
 		note, person := strings.CutPrefix(r.Comment, userMark)
@@ -137,7 +148,7 @@ func (d Driver) Contents(ctx context.Context, n managed.Node, in managed.Instanc
 				c.Users = append(c.Users, managed.User{Name: name, Kind: managed.UserApp, Database: name, Limit: r.Limit})
 			}
 			c.Users[i].Connections += r.Connections
-		case r.Comment != owned && r.Login:
+		case r.Comment != owned && r.Comment != importRoleMark && r.Login:
 			c.Users = append(c.Users, managed.User{Name: r.Name, Kind: managed.UserOther, Connections: r.Connections, Limit: r.Limit})
 		}
 	}

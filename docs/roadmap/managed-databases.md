@@ -62,7 +62,7 @@ to existing ones are the two marked below.
 | `managed_database_targets` | `database_id`, `kind` (node or s3), `keep_days`, `daily_at` (UTC), `state` (setup, ok, failing, behind, filling, paused), `paused_at`, `archived_to`, `settings` (S3's address, bucket and so on), `credentials` (its keys and the encryption key, encrypted with the secrets' box), `confirmed_at` (the key was given back) |
 | `managed_database_snapshots` | `target_id`, `label`, `type`, `reason`, `note`, `created_by`, size, WAL and times, `status` (running, ok, failed, cancelled). A copy of what `pgbackrest info` says plus who and why; the repository is the truth |
 | `managed_database_gaps` | `target_id`, `from`, `to`: times that can't be restored to |
-| `managed_database_operations` | One row per create, restart, restore, upgrade, promotion and so on: `kind`, `phase`, `params`, `status`, `log`, who, times |
+| `managed_database_operations` | One row per create, restart, restore, upgrade, promotion and so on: `kind`, `phase`, `params`, `status`, `log`, who, times. `secret`: the connection string of an import, encrypted with the secrets' box, until it's done |
 | `lb_routes` (changed) | gains `managed_database_id`, nullable, and the source `database` |
 | `secrets` (changed) | gains `managed_by`, nullable: a link's secret can't be changed or deleted by hand |
 
@@ -112,6 +112,8 @@ left half done and unreported.
 - **`restore`, `restore-undo`, `restore-confirm`:** see [restore](#restore). A
   restore into a new database is a `create` with `restore` in place of `init`.
   Snapshots go on while the data is restored, but none is begun after.
+- **`import`:** `look`, `copy`, `compare`, see [import](#import). Snapshots go on
+  meanwhile.
 - **`configure`** changes settings, memory and CPUs: `try`, `apply`, `ready`, or
   only `apply` when nothing needs a restart. One that fails goes back to what
   it had, again every minute while the node doesn't answer. **`restart`** is a
@@ -178,7 +180,10 @@ step 5 adds `CheckDatabase`, `Port`, `LoginRole`, `URL`, `EnsureDatabase`,
 what is inside (`Contents`, `Extensions`, `ChangeExtensions`, `CheckUser`,
 `AddUser`, `SetPassword`, `SetLimit`, `RemoveUser`) and the settings (`Settings`,
 `CheckSettings`, `TrySettings`, `Reload`); step 11 adds `Restore`, `Access` and
-`SetAccess`; step 13 adds what it knows of versions by their images (`Minor`,
+`SetAccess`; step 12 adds `ParseSource`, `SourceIn`, `ListSource`, `LookAtSource`,
+`CopyDatabase`, `CountDatabase`, `EndImport` and `MarkImported`, and `Pipe` to
+`Node`: one helper's output into another's input, also between nodes;
+step 13 adds what it knows of versions by their images (`Minor`,
 `Newest`, `CheckMinor`, `ReleaseNotes`, `Repository`).
 
 ## PostgreSQL on a node
@@ -215,7 +220,9 @@ what is inside (`Contents`, `Extensions`, `ChangeExtensions`, `CheckUser`,
   every connection lost. Archiving isn't turned on in a container without it.
 - **A second socket** in the runtime volume, for the helpers that take
   snapshots. It's on the command line, not in the config: another server
-  started on the same volumes to try settings must not take it away.
+  started on the same volumes to try settings must not take it away. An import
+  writes over it too, as a role with a password (`local all all scram-sha-256`,
+  after the superuser's own line).
 - **Privileges:** the container runs as `postgres` from the start, without
   capabilities.
 - **Stopping:** the image's own signal (a fast shutdown) and two minutes.
@@ -350,7 +357,8 @@ instance there. `access.Resource` gains `Database`.
 | `databases.console` | `psql` as the superuser: every app's data, and the container itself | deployer, admin |
 | `databases.destroy` | Destroy, delete data or snapshots, restore in place, forced promotion | deployer, admin |
 
-Linking also needs `apps.deploy` and `secrets.write` on the environment,
+Importing from an app also needs `containers.shell` there, as it reads all its
+data, and is confirmed or approved as a shell is. Linking also needs `apps.deploy` and `secrets.write` on the environment,
 since it sets a secret there. Restoring into a new database needs `manage` on
 both: it is a copy of the data. An API key asks for approval for `console`
 and `destroy`, as for a deploy with host access. Every change is an audit
@@ -557,12 +565,43 @@ seeded, and the old volume is kept for 7 days so they can be looked at. With
 no room for that, `pg_rewind` (tried: works, and discards those writes) is
 offered, saying so.
 
-## Import, upgrades, monitoring
+## Import
+
+A PostgreSQL database that runs in an app's stack, or at an address, is copied
+into a new one in a managed server. The source is only read. The app isn't
+switched over: its own compose file says where it connects.
+
+- **`pg_dump | pg_restore`,** both of the version here, which reads older ones
+  (10 and later). What comes before and after the data travels first, so that
+  indexes are made once the data is in.
+- **One moment.** A session holds a snapshot of the source open. The three
+  parts of the dump and the count of its rows all use it, so the comparison
+  is exact also while the source is written to. That it was is then said.
+- **Where it runs:** in a helper on the database's node. A source in an app is
+  reached through its container's own network, on `127.0.0.1`: nothing is
+  published or joined. If the app is on another node, there is a helper there
+  too, and the stream goes through Docktrine. An address is reached from the
+  database's own network.
+- **Never as the superuser.** Functions of the source run while its indexes
+  and checks are restored. A role of the import's own does that, with the new
+  owner's rights only, and is dropped after. The superuser only makes the
+  extensions, before.
+- **Failing** at any point, also by a full disk, drops the new database. From
+  `copy` on, whatever has the name is the import's own. One that a restart
+  of Docktrine cut short copies again from the start.
+- **Afterwards** the database has a comment with the operation it came from,
+  and from that the steps to switch over and to go back are told, for as long
+  as it's there.
+- **No estimate of the time.** The mock-up below has one, but it depends on two disks
+  and a network that nobody measured. The log says each minute how far it is.
+- **The connection string is kept,** unlike the mock-up says: encrypted, until the
+  import ends, so that one that was cut short can go on.
+- MCP copies only from apps: an address comes with a password.
+
+## Upgrades, monitoring
 
 Details are for their steps. What this design fixes:
 
-- **Import** is `pg_dump | pg_restore` in a helper into a new PostgreSQL
-  database, with row counts compared. The source is only read.
 - **Minor upgrade:** [below](#minor-upgrades).
 - **Monitoring** reads `pg_stat_*` through the container's socket.
   `pg_stat_statements` is preloaded from the start, since adding it needs a

@@ -4,7 +4,7 @@
   import { api, ApiError, type DatabaseChange, type DatabaseContents, type DatabaseDetails } from "$lib/api";
   import { mayWords } from "$lib/databases";
   import { bytes, timeAgo } from "$lib/format";
-  import { Database, Plus } from "lucide-svelte";
+  import { Database, Download, Plus } from "lucide-svelte";
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
   import Cell from "../ui/Cell.svelte";
@@ -12,6 +12,7 @@
   import Loading from "../ui/Loading.svelte";
   import Section from "../ui/Section.svelte";
   import Table from "../ui/Table.svelte";
+  import Import from "./Import.svelte";
   import InnerDatabase from "./InnerDatabase.svelte";
   import UserForm from "./UserForm.svelte";
   import UserView from "./UserView.svelte";
@@ -54,6 +55,8 @@
   });
 
   let one = $derived(item?.startsWith("database/") ? inside?.databases.find((d) => `database/${d.name}` === item) : undefined);
+  // Copied from an app that isn't linked to the copy yet
+  let waiting = $derived((inside?.databases ?? []).filter((d) => d.imported?.app && !d.linked));
   let user = $derived(item?.startsWith("user/") ? inside?.users.find((u) => `user/${u.name}` === item) : undefined);
 </script>
 
@@ -65,18 +68,21 @@
   <div class="space-y-8">
     {#if error}<Alert>Couldn't look into {db.name} again: {error}</Alert>{/if}
     <Section title="Databases">
-      {#snippet actions()}{#if may && inside?.databases.length}<Button size="sm" variant="outline" href={busy ? undefined : `${here}/add-database`} disabled={busy}><Plus /> Add a database</Button>{/if}{/snippet}
+      {#snippet actions()}{#if may && inside?.databases.length}<Button size="sm" variant="outline" href={busy ? undefined : `${here}/import`} disabled={busy}><Download /> Import</Button><Button size="sm" variant="outline" href={busy ? undefined : `${here}/add-database`} disabled={busy}><Plus /> Add a database</Button>{/if}{/snippet}
       {#if !inside.databases.length}
         <Empty title="Nothing in it yet" icon={Database}>
-          Linking an app makes a database for it.
-          {#snippet action()}{#if may}<Button variant="outline" href={busy ? undefined : `${here}/add-database`} disabled={busy}>Add an empty one</Button>{/if}{/snippet}
+          Linking an app makes a database for it. You can also copy one that runs in an app or somewhere else.
+          {#snippet action()}{#if may}<Button href={busy ? undefined : `${here}/import`} disabled={busy}>Import a database</Button><Button variant="outline" href={busy ? undefined : `${here}/add-database`} disabled={busy}>Add an empty one</Button>{/if}{/snippet}
         </Empty>
       {:else}
+        {#each waiting as d (d.name)}
+          <Alert kind="success" class="mb-4"><span class="font-mono">{d.name}</span> is copied from {d.imported!.from}, which isn't linked to it yet. <a class="text-link hover:underline underline-offset-2" href="{here}/database/{encodeURIComponent(d.name)}">Switch it over</a></Alert>
+        {/each}
         <Table columns={[{ id: "name", label: "Database" }, { id: "app", label: "App" }, { id: "ext", label: "Extensions" }, { id: "size", label: "Size", align: "right" }]} data-testid="pg-databases">
           {#each inside.databases as d (d.name)}
             <tr class="group relative">
               <Cell col="name"><a href="{here}/database/{encodeURIComponent(d.name)}" class="font-mono font-medium group-hover:text-link after:absolute after:inset-0">{d.name}</a></Cell>
-              <Cell col="app" class={d.linked ? "" : "text-muted-foreground"}>{!d.ours ? "made in the console" : d.app ? (d.linked ? d.app : `${d.app}, unlinked`) : "none"}</Cell>
+              <Cell col="app" class={d.linked ? "" : "text-muted-foreground"}>{!d.ours ? "made in the console" : d.app ? (d.linked ? d.app : `${d.app}, unlinked`) : d.imported ? `copy of ${d.imported.from}` : "none"}</Cell>
               <Cell col="ext" class="font-mono text-muted-foreground">{d.extensions.filter((x) => x !== "plpgsql").join(", ") || "none"}</Cell>
               <Cell col="size" class="whitespace-nowrap">{bytes(d.size_bytes)}</Cell>
             </tr>
@@ -106,6 +112,7 @@
     </Section>
   </div>
 
+  {#if may}<Import {db} {inside} open={item === "import"} {busy} onclose={close} {change} />{/if}
   <InnerDatabase {db} {inside} {one} adding={may && item === "add-database"} {may} {mayDestroy} {busy} onclose={close} onchange={() => load(name)} {change} />
   {#if may}<UserForm {db} {inside} open={item === "add-user"} {busy} onclose={close} onchange={() => load(name)} />{/if}
   <UserView {db} {base} {inside} {user} {may} {busy} onclose={close} onchange={() => load(name)} />

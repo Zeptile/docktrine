@@ -185,7 +185,7 @@ on a database destroyed before.`,
 	db.AddCommand(databaseLinkCommands()...)
 	db.AddCommand(databaseContentsCommands()...)
 	db.AddCommand(databaseSnapshotCommands()...)
-	db.AddCommand(databaseS3Command(), databaseRestoreCommand(), databaseUpgradeCommand())
+	db.AddCommand(databaseS3Command(), databaseRestoreCommand(), databaseUpgradeCommand(), databaseImportCommand())
 	return db
 }
 

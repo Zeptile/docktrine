@@ -58,8 +58,10 @@ hangs and comes back, a restore from S3 alone, a create that fails or is
 killed at each phase, a minor upgrade of every version that is written to
 meanwhile, one that fails or is killed at each phase, and new versions that
 don't start, crash on the data, hang or are another one than they say (images
-the test makes, as `postgres:18.9x-trixie`), a destroy that is killed, and linking, rotating and unlinking apps, also killed at each
-phase. Snapshots need the tools: build them with `docker build -t
+the test makes, as `postgres:18.9x-trixie`), a destroy that is killed, linking, rotating and unlinking apps, also killed at each
+phase, and imports into every version, from an app, an address and another
+node, while the source is written to, compared, and with a helper or a source
+that is killed, no room and a source that wants to be superuser. Snapshots need the tools: build them with `docker build -t
 docktrine-dbtools:dev dbtools` and set
 `DOCKTRINE_DBTOOLS_IMAGE=docktrine-dbtools:dev`. The S3 is a
 local [Versity Gateway](https://github.com/versity/versitygw) that the tests

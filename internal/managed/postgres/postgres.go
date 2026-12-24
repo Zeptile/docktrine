@@ -175,8 +175,10 @@ func (Driver) Files(db managed.Spec, in managed.Instance) []managed.File {
 	b.WriteString("\n# What someone changed, last so that it counts\ninclude 'settings.conf'\n")
 
 	hba := `# Written by Docktrine: changes here are lost
-# The superuser only signs in inside the container, and has no password
+# The superuser only signs in inside the container, and has no password. The
+# next line is for imports, whose helper has a socket but not the network
 local all postgres peer
+local all all scram-sha-256
 host  all postgres all reject
 host  replication all all scram-sha-256
 host  all all all scram-sha-256

@@ -101,6 +101,8 @@ const verbs: Record<string, string> = {
   "database.restore_preflight": "checked a restore of",
   "database.restore_confirm": "kept the restored data of",
   "database.restore_undo": "went back from a restore of",
+  "database.import": "copied a database into",
+  "database.import_preflight": "checked an import into",
   "database.preflight": "checked whether a node can take a database",
   "container.start": "started",
   "container.stop": "stopped",

@@ -69,6 +69,8 @@ CREATE TABLE IF NOT EXISTS managed_database_operations (
 	status TEXT NOT NULL,
 	message TEXT NOT NULL DEFAULT '',
 	log TEXT NOT NULL DEFAULT '',
+	-- What an import signs in to its source with, encrypted, while it runs
+	secret BLOB,
 	created_by TEXT NOT NULL DEFAULT '',
 	created_at DATETIME NOT NULL,
 	finished_at DATETIME
@@ -110,6 +112,8 @@ const (
 	OperationRestore        = "restore"
 	OperationRestoreConfirm = "restore-confirm"
 	OperationRestoreUndo    = "restore-undo"
+	// A copy of a database from an app or an address, into a new one in it
+	OperationImport = "import"
 	// A newer minor version, on the same data
 	OperationUpgrade = "upgrade"
 )
@@ -254,6 +258,8 @@ type OperationParams struct {
 	Restart bool           `json:"restart,omitempty"`
 	// What a create or a restore takes the data from
 	Restore *RestorePoint `json:"restore,omitempty"`
+	// What an import copies, and once it's done what came of it
+	Import *ImportParams `json:"import,omitempty"`
 	// The number of the instance that takes the primary's place
 	Instance int `json:"instance,omitempty"`
 	// What an upgrade goes from and to
@@ -423,7 +429,7 @@ func (db *DB) FinishManagedOperation(op *ManagedOperation, status, message, stat
 	}
 	defer tx.Rollback()
 	now := time.Now().UTC()
-	if _, err := tx.Exec(`UPDATE managed_database_operations SET status = ?, message = ?, finished_at = ? WHERE id = ?`,
+	if _, err := tx.Exec(`UPDATE managed_database_operations SET status = ?, message = ?, finished_at = ?, secret = NULL WHERE id = ?`,
 		status, message, now, op.ID); err != nil {
 		return err
 	}
@@ -438,7 +444,7 @@ func (db *DB) FinishManagedOperation(op *ManagedOperation, status, message, stat
 		}
 	}
 	switch op.Kind {
-	case OperationLink, OperationUnlink, OperationRotate, OperationRestore, OperationRestoreConfirm, OperationRestoreUndo:
+	case OperationLink, OperationUnlink, OperationRotate, OperationRestore, OperationRestoreConfirm, OperationRestoreUndo, OperationImport:
 		// About one app, or undone: nothing is wrong with the database
 		message = ""
 	case OperationConfigure, OperationUpgrade:

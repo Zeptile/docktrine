@@ -434,6 +434,48 @@ On the database's page, or with [`docktrine db`](cli.md):
   replicas or its safety depend on can't be changed. More memory or CPUs
   restarts it too.
 
+### Import
+
+An app that has PostgreSQL in its own stack, or a database somewhere else, can
+move into a managed one. **Import** on the *Data and users* tab, or:
+
+```sh
+docktrine db import shop-db --list              # what runs in your apps
+docktrine db import shop-db notes/production    # from an app
+docktrine db import shop-db --from-url          # asks for postgres://user:password@host/name
+```
+
+It makes a copy, and only reads the source. First it checks that the version
+isn't newer than this one (PostgreSQL 10 or later), that the source's
+extensions are here, that the user you gave may read every table, and that
+there is room. Then it copies, and counts the rows of every table on both
+sides. If anything fails or differs, the copy is removed and the source is as
+it was.
+
+- **What is written while it's copied doesn't come along.** The copy is of one
+  moment, and Docktrine says which. For a move without loss, stop the app
+  first, import, then switch it over. An import tells you if it saw changes.
+- **What comes along:** tables, indexes, sequences, views, functions, triggers,
+  policies and large objects, all owned by the new database's owner.
+  Users with their passwords and rights, publications and subscriptions don't. Nor do
+  settings made with `ALTER DATABASE`, which the checks name.
+- **An address** has to be reachable from the database's node. Its connection
+  string is kept encrypted until the import is done, and then deleted.
+
+**Switching the app over** is up to you, and the database's drawer shows the
+steps with their commands (also `docktrine db import shop-db --guide notes`):
+
+1. Stop what writes to the old one, if you haven't.
+2. Link the app to the copy: `docktrine db link shop-db notes/production
+   --database notes`.
+3. Have it connect with `${DATABASE_URL}` instead of its own server.
+4. Deploy, and look whether all is there.
+5. Leave the old database where it is for a while.
+
+**Going back** is the same the other way: have the app connect as before,
+deploy it, and unlink it. The old database has what it had when you switched;
+what was written since is only in the copy.
+
 ### Newer versions
 
 PostgreSQL fixes bugs and security holes in minor versions, about every three

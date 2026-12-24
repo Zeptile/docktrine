@@ -1022,6 +1022,32 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "list_database_import_sources", Title: "List databases that can be imported",
+		Description: "The PostgreSQL servers that run in apps' own stacks, with their version, databases and sizes: what import_into_database can copy. Only of environments where you have containers.shell.",
+		Permission:  access.DatabasesManage, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "GET", path: a.database() + "/import/sources"} },
+	},
+	{
+		Name: "import_into_database", Title: "Import an app's own database",
+		Description: "Copy the PostgreSQL database that runs in an app's own stack into a new one in a managed database, in the background. The source is only read and stays as it is, and the rows of each table are compared. Also needs containers.shell on the app. Call it with dry_run first, and show the user the checks: what is written while it's copied doesn't come along, so they may want to stop the app first. It doesn't switch the app over: poll get_database until the import is done, then get_database_contents says under imported how to switch, and how to go back. A database at an address elsewhere takes its password, so a person imports that, in the web UI or with docktrine db import.",
+		Permission:  access.DatabasesManage,
+		Properties: databaseProps(map[string]any{"app": str("App name"), "env": str("Environment"),
+			"service":         str("The service in its stack, if more than one has PostgreSQL"),
+			"source_database": str("The database in there; the one it was made with if left out"),
+			"database":        str("What the copy is called; the app's name if left out"),
+			"dry_run":         flag("Only check it")}),
+		Required: []string{"name", "app", "env"},
+		Build: func(a *args) request {
+			r := request{method: "POST", path: a.database() + "/import", body: map[string]any{"app": a.segment("app", true), "environment": a.segment("env", true),
+				"service": a.str("service"), "source_database": a.str("source_database"), "database": a.str("database")}}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+			}
+			return r
+		},
+	},
+	{
 		Name: "link_database", Title: "Link an app to a database",
 		Description: "Give an app's environment a database and user of its own in a managed database, in the background: opens the private network to it and sets the connection string as a secret, which applies on the environment's next deploy. The value is never shown. Also approves a link that a deploy asked for (pending in get_database), and renames a link's secret. Environment preview approves every preview of the app: each gets its own when it's deployed. The first link may restart the database, for a few seconds. In docktrine.yaml the same is databases: [{name: shop-db}].",
 		Permission:  access.DatabasesManage, Idempotent: true,

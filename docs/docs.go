@@ -2785,6 +2785,136 @@ const docTemplate = `{
                 }
             }
         },
+        "/databases/{name}/import": {
+            "post": {
+                "description": "In the background, into a new PostgreSQL database in the server: from one that runs in an app here (app, environment, and service if it has several), which also needs containers.shell on it, or from any that the server's node can reach (url, a connection string, kept encrypted until it's done and never shown). The source is only read. The rows of every table are counted on both sides, at the moment that the copy is of; when they differ or anything fails, nothing of the copy stays. Users and rights don't come along. The app isn't switched over: once it's done, imported in GET /databases/{name}/contents says how, and how to go back. From an app it asks to confirm first in a browser session (/me/confirm), and an API key's owner approves it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Copy a PostgreSQL database into a managed one",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Either app and environment, or url. database is what the copy is called: the app's name, or the source's, if left out",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ImportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/import/preflight": {
+            "post": {
+                "description": "Looks at the source, which it only reads: its version, extensions, size, what its user can't read and what wouldn't come along, and whether the node has room. Importing checks the same, and refuses when a check failed. For an app on another node it may get PostgreSQL's image there first.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check an import into a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "As for the import",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ImportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.ImportPlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/import/sources": {
+            "get": {
+                "description": "Those that run in apps' own stacks, with their version, databases and sizes, on every node that answers. Only of environments where you have containers.shell. One that can't be asked says why in error.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "List the PostgreSQL servers in apps that can be imported",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/managed.AppSource"
+                            }
+                        }
+                    }
+                }
+            }
+        },
         "/databases/{name}/links": {
             "get": {
                 "description": "By state: pending (a deploy asked for it, and someone who may manage the database has to approve it), approved (an app's previews, each linked as it's deployed), linking, linked, unlinking, or unlinked with the data still there. No passwords.",
@@ -9144,6 +9274,48 @@ const docTemplate = `{
                 }
             }
         },
+        "database.ImportParams": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "Or a server's host and port",
+                    "type": "string"
+                },
+                "app": {
+                    "description": "An app's own server, by its service if it's a stack",
+                    "type": "string"
+                },
+                "database": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "moment": {
+                    "type": "string"
+                },
+                "rows": {
+                    "type": "integer"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "source": {
+                    "description": "The database there, and the one it becomes here",
+                    "type": "string"
+                },
+                "tables": {
+                    "type": "integer"
+                },
+                "version": {
+                    "description": "Once it's copied: the moment that the copy is of, what is in it, and\nwhether the source was written to meanwhile",
+                    "type": "string"
+                },
+                "written": {
+                    "type": "boolean"
+                }
+            }
+        },
         "database.KEV": {
             "type": "object",
             "properties": {
@@ -9623,6 +9795,14 @@ const docTemplate = `{
                 },
                 "environment": {
                     "type": "string"
+                },
+                "import": {
+                    "description": "What an import copies, and once it's done what came of it",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ImportParams"
+                        }
+                    ]
                 },
                 "instance": {
                     "description": "The number of the instance that takes the primary's place",
@@ -15813,6 +15993,37 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.AppSource": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "databases": {
+                    "description": "Its own first, then by size",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.SourceDatabase"
+                    }
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "error": {
+                    "description": "Why it can't be asked",
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
         "managed.ChangedSetting": {
             "type": "object",
             "properties": {
@@ -15994,6 +16205,20 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.GuideStep": {
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
         "managed.Health": {
             "type": "object",
             "properties": {
@@ -16024,6 +16249,126 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.ImportPlan": {
+            "type": "object",
+            "properties": {
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "database": {
+                    "type": "string"
+                },
+                "facts": {
+                    "description": "What the source said; nil when it can't be read",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/managed.SourceFacts"
+                        }
+                    ]
+                },
+                "from": {
+                    "description": "Where it's from and its name there and here",
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.ImportRequest": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "PostgreSQL in an app's environment. The service can be left out when\nonly one has it",
+                    "type": "string"
+                },
+                "database": {
+                    "description": "Its name here; as linking the app would call it, or its own",
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "source_database": {
+                    "description": "The database in there; the one the container was made with, if left out",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "Or a connection string that the server's node can reach",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.Imported": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "Or a server's host and port",
+                    "type": "string"
+                },
+                "app": {
+                    "description": "An app's own server, by its service if it's a stack",
+                    "type": "string"
+                },
+                "back": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.GuideStep"
+                    }
+                },
+                "by": {
+                    "type": "string"
+                },
+                "database": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "moment": {
+                    "type": "string"
+                },
+                "operation": {
+                    "type": "integer"
+                },
+                "rows": {
+                    "type": "integer"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "source": {
+                    "description": "The database there, and the one it becomes here",
+                    "type": "string"
+                },
+                "switch": {
+                    "description": "How the app uses the copy, and how it goes back",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.GuideStep"
+                    }
+                },
+                "tables": {
+                    "type": "integer"
+                },
+                "version": {
+                    "description": "Once it's copied: the moment that the copy is of, what is in it, and\nwhether the source was written to meanwhile",
+                    "type": "string"
+                },
+                "written": {
+                    "type": "boolean"
+                }
+            }
+        },
         "managed.InnerDatabase": {
             "type": "object",
             "properties": {
@@ -16036,6 +16381,14 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "imported": {
+                    "description": "Where it was copied from, and how to switch over",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/managed.Imported"
+                        }
+                    ]
                 },
                 "linked": {
                     "description": "Whether that one is linked now",
@@ -16281,6 +16634,90 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/managed.TargetStatus"
                     }
+                }
+            }
+        },
+        "managed.SourceDatabase": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.SourceExtension": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "schema": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.SourceFacts": {
+            "type": "object",
+            "properties": {
+                "clients": {
+                    "description": "Others that are connected to it now",
+                    "type": "integer"
+                },
+                "collation": {
+                    "type": "string"
+                },
+                "encoding": {
+                    "type": "string"
+                },
+                "extensions": {
+                    "description": "In the order they were made",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.SourceExtension"
+                    }
+                },
+                "major": {
+                    "type": "integer"
+                },
+                "policy_roles": {
+                    "description": "Roles that its row policies are for",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "settings": {
+                    "description": "Set on the database or the user, and not part of a copy",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "special": {
+                    "description": "Things only a superuser can make",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tables": {
+                    "type": "integer"
+                },
+                "unreadable": {
+                    "description": "Tables that this user can't read",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "version": {
+                    "type": "string"
                 }
             }
         },
