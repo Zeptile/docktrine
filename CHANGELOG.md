@@ -4,6 +4,13 @@ What changed in each release, for the people who run Docktrine. The same text
 is in the web UI, on the GitHub release and on Discord. How to write an entry:
 [docs/releasing.md](docs/releasing.md#release-notes).
 
+## v0.4.11: Change log (2026-12-24)
+
+### New
+
+- **Change log:** a button on the dashboard shows what changed in each release. When an update is available, admins can read its notes before installing it.
+- **Release notes:** GitHub releases now start with the same notes, written for the people who run Docktrine.
+
 ## v0.4.10: View as (2026-12-24)
 
 ### New
