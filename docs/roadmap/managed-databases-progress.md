@@ -211,7 +211,21 @@ Change one only with the reason in the notes.
 
 ## Moving and upgrading
 
-- [ ] **12. Import.** Copy a PostgreSQL database running in an app or at an address into a managed one: checks versions, extensions and room, compares the result, and leaves the source untouched. Shows how to switch the app and how to go back. <!-- step: parallel -->
+- [x] **12. Import.** Copy a PostgreSQL database running in an app or at an address into a managed one: checks versions, extensions and room, compares the result, and leaves the source untouched. Shows how to switch the app and how to go back. <!-- step: parallel -->
+  - **Notes (step 12):**
+    - Import: operation `import` (`look`, `copy`, `compare`) in `internal/managed/import.go`; the engine's side is `ImportDriver`, in `postgres/import.go`. `Node.Pipe` joins two helpers, also on two nodes.
+    - One exported snapshot of the source serves the dump and the row counts, so the comparison is exact while the source is written to. "Written meanwhile" is only a warning.
+    - Restored by a temporary role `docktrine_import`, never the superuser: functions of the source run during a restore. The superuser only makes the extensions, before. For it `pg_hba.conf` has a new line, `local all all scram-sha-256`: servers made before this step get it when their container is made again.
+    - `managed_database_operations.secret` (new column) holds the encrypted connection string until the operation finishes.
+    - An imported database is marked with a comment on it (`Docktrine import: <operation>`), from which `Contents` fills `imported` with the steps to switch over and back. A dump of it elsewhere carries that comment.
+    - Importing from an app needs `containers.shell` on it, and is confirmed or approved. MCP does apps only: an address has a password.
+    - `Steps` in the UI takes a `command` with a copy button now.
+    - No estimate of the time, unlike the mock-up: nobody measured the disks or the network.
+    - Trap: files copied into a helper that runs as `postgres` need `CopyUIDGID` off, or root owns them. `Helper.Files` does that.
+    - Trap: the import Docker tests take 5 to 12 minutes each on a busy machine, "import cut short" the longest. One killed by a timeout leaves `test-import-*` containers, and the next run refuses to start.
+    - Not tested: two real nodes (the test has one Docker as both), amd64, databases over 1 GB, switching an app over by a real deploy.
+    - Trap: CI job `install-cli (windows-latest)` hung once for 20 minutes at Ctrl-C in `docktrine logs -f` (`scripts/test-cli-mintty.exp`). Not from this step: the same commit passed on a rerun. The test sends Ctrl-C right after the first line, without the `sleep 1` it has elsewhere, which may be why.
+    - Trap: `TestDeploysWithHostAccessAsk` (cmd/api) can fail with "TempDir RemoveAll cleanup: directory not empty": its deploys still write when it ends. Not from this step; a rerun passes.
 - [x] **13. Minor upgrades.** Notice a newer minor version, take a snapshot, upgrade, check health, and return to the previous image if it fails. Refuses major versions and says why. API, CLI, MCP and UI. <!-- step: parallel -->
   - **Notes (step 13):**
     # Step 13: minor upgrades
