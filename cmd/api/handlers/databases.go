@@ -67,6 +67,8 @@ type DatabaseDetails struct {
 	Links []database.ManagedLink `json:"links"`
 	// How its snapshots are; GET /databases/{name}/snapshots lists them
 	Snapshots *managed.SnapshotSummary `json:"snapshots"`
+	// When it was last looked up which versions are out
+	ReleasesAt *time.Time `json:"releases_at,omitempty"`
 }
 
 // DatabaseOptions are what a new database can have.
@@ -99,6 +101,13 @@ func (h *Handler) ListDatabases(c *fiber.Ctx) error {
 		}
 	}
 	if !c.QueryBool("details", false) {
+		list := make([]*database.ManagedDatabase, len(visible))
+		for i := range visible {
+			list[i] = &visible[i]
+		}
+		if _, err := h.databases.Notice(list...); err != nil {
+			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
+		}
 		return c.JSON(visible)
 	}
 	// At once, so that a node that doesn't answer holds up only its own
@@ -161,6 +170,9 @@ func (h *Handler) databaseDetails(d *database.ManagedDatabase, operations int) (
 	}
 	details := &DatabaseDetails{ManagedDatabase: d, Operations: ops, Links: links}
 	if details.Snapshots, _, err = h.databases.Snapshots(d, time.Now()); err != nil {
+		return nil, err
+	}
+	if details.ReleasesAt, err = h.databases.Notice(d); err != nil {
 		return nil, err
 	}
 	endpoint, err := h.db.GetManagedEndpoint(d.ID, database.EndpointPrimary)

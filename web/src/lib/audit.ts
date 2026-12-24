@@ -86,6 +86,8 @@ const verbs: Record<string, string> = {
   "database.console_open": "opened a console in",
   "database.console_close": "closed a console in",
   "database.restart": "restarted",
+  "database.upgrade": "upgraded",
+  "database.upgrade_preflight": "checked an upgrade of",
   "database.settings": "changed the settings of",
   "database.settings_preflight": "checked new settings of",
   "database.inner_add": "added a PostgreSQL database to",

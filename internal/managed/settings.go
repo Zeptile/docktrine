@@ -384,17 +384,17 @@ func (j *job) reload(ctx context.Context) error {
 	return err
 }
 
-// undoConfigure puts the config back that a database had. While its node
-// is away that waits; anything else that fails ends it, with the state that
-// is found, as someone has to look.
-func (j *job) undoConfigure() error {
+// undoInPlace puts back what a database had: its settings or its image.
+// While its node is away that waits; anything else that fails ends it, with
+// the state that is found, as someone has to look.
+func (j *job) undoInPlace(what, isBack string, patience time.Duration, putBack func(context.Context) error) error {
 	d, err := j.m.db.GetManagedDatabaseByID(j.db.ID)
 	if err != nil || d == nil {
 		return err
 	}
 	j.target = targetOf(d, d.Primary())
-	j.patience = configurePatience
-	ctx, cancel := context.WithTimeout(context.Background(), 3*configurePatience)
+	j.patience = patience
+	ctx, cancel := context.WithTimeout(context.Background(), patience+2*configurePatience)
 	defer cancel()
 	message := j.op.Message
 	n, err := j.m.node(j.inst.Server)
@@ -405,18 +405,19 @@ func (j *job) undoConfigure() error {
 		defer n.Close()
 		j.n = n
 		if _, err := n.cli.Ping(ctx); err != nil {
-			return fmt.Errorf("putting the settings of %s back: %w", j.db.Name, err)
+			return fmt.Errorf("putting back %s of %s: %w", what, j.db.Name, err)
 		}
-		if err = j.putBack(ctx); err != nil && (errdefs.IsUnavailable(err) || client.IsErrConnectionFailed(err)) {
+		if err = putBack(ctx); err != nil && (errdefs.IsUnavailable(err) || client.IsErrConnectionFailed(err)) {
 			return err
 		}
 	}
 	if err != nil {
-		j.logf("Putting the old settings back failed: %v", err)
-		message += fmt.Sprintf(". Putting the old settings back failed too: %v", err)
+		j.logf("Putting back %s failed: %v", what, err)
+		message += fmt.Sprintf(". Putting back %s failed too: %v", what, err)
 	} else {
-		j.logf("The old settings are back")
-		message += ". The old settings are back"
+		back := strings.ToUpper(what[:1]) + what[1:] + " " + isBack
+		j.logf("%s", back)
+		message += ". " + back
 	}
 	return j.m.db.FinishManagedOperation(j.op, database.OperationFailed, message, j.found())
 }

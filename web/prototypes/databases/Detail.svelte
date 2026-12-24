@@ -30,7 +30,7 @@
   let may = $derived(view !== "viewer");
   let running = $derived<Running | undefined>(
     view === "upgrading"
-      ? { id: 65, title: "Upgrading to 18.8", phases: ["Snapshot", "Upgrade the replicas", "Stop the primary", "Start 18.8", "Check it"], at: 3, since: ago(1.4), note: "Apps can't connect for a few seconds. If 18.8 doesn't answer within 2 minutes, 18.7 comes back." }
+      ? { id: 65, title: "Upgrading shop-db to 18.8", phases: ["Get the new version", "Try it on an empty server", "Take a snapshot", "Start it: apps can't connect for a few seconds", "Check it"], at: 3, since: ago(1.4), note: "Going from 18.7 to 18.8. If 18.8 doesn't answer within 2 minutes, 18.7 comes back." }
       : db?.running
   );
 

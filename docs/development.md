@@ -55,7 +55,10 @@ compared, a snapshot that is killed or has no room, a dropped table brought
 back into a new database and in place, also with a restore that fails or is
 killed at each phase, a hole in the log, a damaged page and linked apps, S3 that refuses, stops,
 hangs and comes back, a restore from S3 alone, a create that fails or is
-killed at each phase, a destroy that is killed, and linking, rotating and unlinking apps, also killed at each
+killed at each phase, a minor upgrade of every version that is written to
+meanwhile, one that fails or is killed at each phase, and new versions that
+don't start, crash on the data, hang or are another one than they say (images
+the test makes, as `postgres:18.9x-trixie`), a destroy that is killed, and linking, rotating and unlinking apps, also killed at each
 phase. Snapshots need the tools: build them with `docker build -t
 docktrine-dbtools:dev dbtools` and set
 `DOCKTRINE_DBTOOLS_IMAGE=docktrine-dbtools:dev`. The S3 is a

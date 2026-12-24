@@ -170,7 +170,7 @@ func (m *Manager) Snapshot(d *database.ManagedDatabase, note, by string) (*datab
 	// a restore puts another one in its place
 	if ops, err := m.db.ListManagedOperations(d.ID, 1); err != nil {
 		return nil, err
-	} else if len(ops) > 0 && ops[0].FinishedAt == nil && (ops[0].Kind == database.OperationConfigure || ops[0].Params.Instance != 0) {
+	} else if len(ops) > 0 && ops[0].FinishedAt == nil && (ops[0].Kind == database.OperationConfigure || ops[0].Kind == database.OperationUpgrade || ops[0].Params.Instance != 0) {
 		return nil, database.ErrDatabaseBusy
 	}
 	s, err := m.db.BeginManagedSnapshot(node, database.SnapshotManual, note, by)

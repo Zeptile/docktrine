@@ -3713,6 +3713,102 @@ const docTemplate = `{
                 }
             }
         },
+        "/databases/{name}/upgrade": {
+            "post": {
+                "description": "On the same data, in the background. Checked as the preflight does. The new version is tried on an empty server and a snapshot is taken while the old one runs; then it takes its place, for about 10 seconds without connections. When it doesn't answer within 2 minutes, or doesn't open every database, the version from before comes back. Another major version is refused, with why. Without an operation in the answer it has the newest already.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Upgrade a managed database to the newest minor version",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "version can be left out. It has to be the newest one: naming it makes sure that it's the one that was looked at",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/managed.UpgradeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/upgrade/preflight": {
+            "post": {
+                "description": "Which version it would go to, whether the node has room for the snapshot and the new version, and which linked apps can't connect for a moment. Asks the registry which versions are out, unless that was done within the hour. to is empty when it has the newest already. Another major version is refused, with why.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check a minor upgrade of a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "As for the upgrade",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/managed.UpgradeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.UpgradePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/databases/{name}/users": {
             "post": {
                 "description": "For a person, or something that isn't an app here: linked apps have theirs from the link. It reads every table of one PostgreSQL database, those made later too, or also changes rows; never tables. The answer has the password and connection string, this once: Docktrine doesn't keep them. With without_password it can't sign in until someone asks for a password. People connect from their own devices on the private network, which takes databases.connect.",
@@ -9189,6 +9285,14 @@ const docTemplate = `{
                 "updated_at": {
                     "type": "string"
                 },
+                "upgrade": {
+                    "description": "The newer minor version that is out. Not stored",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedUpgrade"
+                        }
+                    ]
+                },
                 "version": {
                     "type": "string"
                 }
@@ -9366,6 +9470,25 @@ const docTemplate = `{
                 }
             }
         },
+        "database.ManagedUpgrade": {
+            "type": "object",
+            "properties": {
+                "image": {
+                    "type": "string"
+                },
+                "notes": {
+                    "description": "What changed in it, on the engine's own site",
+                    "type": "string"
+                },
+                "problem": {
+                    "description": "Why the database can't go to it",
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
         "database.NewAPIKey": {
             "type": "object",
             "properties": {
@@ -9513,6 +9636,14 @@ const docTemplate = `{
                     "allOf": [
                         {
                             "$ref": "#/definitions/database.RestorePoint"
+                        }
+                    ]
+                },
+                "upgrade": {
+                    "description": "What an upgrade goes from and to",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.UpgradeStep"
                         }
                     ]
                 }
@@ -9850,6 +9981,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.UpgradeStep": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "to": {
                     "type": "string"
                 }
             }
@@ -12124,6 +12269,10 @@ const docTemplate = `{
                         "$ref": "#/definitions/database.ManagedOperation"
                     }
                 },
+                "releases_at": {
+                    "description": "When it was last looked up which versions are out",
+                    "type": "string"
+                },
                 "settings": {
                     "description": "The engine's own settings that someone changed, by name",
                     "type": "object",
@@ -12150,6 +12299,14 @@ const docTemplate = `{
                 },
                 "updated_at": {
                     "type": "string"
+                },
+                "upgrade": {
+                    "description": "The newer minor version that is out. Not stored",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedUpgrade"
+                        }
+                    ]
                 },
                 "version": {
                     "type": "string"
@@ -16244,6 +16401,47 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "managed.UpgradePlan": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "description": "The linked apps, which can't connect for a moment",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "from": {
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "notes": {
+                    "description": "What changed in it",
+                    "type": "string"
+                },
+                "to": {
+                    "description": "Empty when it has the newest already",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.UpgradeRequest": {
+            "type": "object",
+            "properties": {
+                "version": {
+                    "description": "The newest minor one when empty. It can't be any other: naming it makes\nsure that it's the one that was looked at",
+                    "type": "string"
                 }
             }
         },
