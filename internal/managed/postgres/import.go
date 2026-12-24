@@ -546,6 +546,10 @@ func importTrouble(err error) error {
 	if len(said) > 0 {
 		return errors.New("the copy was cut short")
 	}
+	// Killed, it had only counted
+	if strings.HasPrefix(text, "count {") {
+		return errors.New("the copy was cut short: what copies it was killed, by someone or for lack of memory")
+	}
 	return err
 }
 

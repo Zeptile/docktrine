@@ -434,8 +434,8 @@ func (d *dockerTest) importEnds() {
 		for _, h := range helpers() {
 			d.must(d.n.cli.ContainerKill(context.Background(), h, "KILL"))
 		}
-	}); why == "" {
-		d.Error("its helper was killed, and it succeeded")
+	}); !strings.Contains(why, "was killed") {
+		d.Errorf("its helper was killed: %q", why)
 	} else {
 		d.Logf("killed: %s", why)
 	}
