@@ -358,7 +358,7 @@ var tools = []tool{
 	},
 	{
 		Name: "node_health", Title: "Node health",
-		Description: "Whether a node is reachable, its Docker version, CPUs, memory, container counts and ingress status.",
+		Description: "Whether a node is reachable, its Docker version, CPUs, memory, container counts and ingress status. ingress_socket is how the ingress reaches Docker: filtered is as it should be; direct means an update is due (install_ingress with ingress_port and ingress_bind as port and bind; hostnames on the node stop answering for about a second, so ask the user first); stopped means its filter, docktrine-socket, isn't running and new containers get no routes, which install_ingress fixes too; unknown means it couldn't be told.",
 		Permission:  access.ServersView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"node": str("Node name")}, Required: []string{"node"},
 		Build: func(a *args) request {

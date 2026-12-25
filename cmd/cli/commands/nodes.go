@@ -16,7 +16,8 @@ func serverOpsCommands() []*cobra.Command {
 	ingressCmd := &cobra.Command{
 		Use:   "ingress <name>",
 		Short: "Install or update the node ingress (Traefik) on a node",
-		Long: `Runs Traefik on the node, listening on --port. Point the gateway at it
+		Long: `Runs Traefik on the node, listening on --port, and docktrine-socket, the
+filter it reaches Docker through. Point the gateway at it
 (directly, or through an SSH tunnel), then record where the gateway reaches it:
 
   docktrine nodes update <name> --ingress-host <host> --ingress-port <port>`,
@@ -54,6 +55,9 @@ func serverOpsCommands() []*cobra.Command {
 			fmt.Printf("  Containers: %v running / %v total, images: %v\n",
 				health["containers_running"], health["containers"], health["images"])
 			fmt.Printf("  Ingress: %v\n", health["ingress"])
+			if note := ingressSocketNote(args[0], health); note != "" {
+				fmt.Println("  " + note)
+			}
 			return nil
 		},
 	}
@@ -123,6 +127,27 @@ only schedules replicas onto nodes that have every one of them.
 	labelCmd.Flags().Bool("dry-run", false, "Only say what the labels would be")
 
 	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd, labelCmd, isolationCommand()}
+}
+
+// ingressSocketNote says what's left to do about how the node's ingress
+// reaches Docker, "" when it's fine or an older server doesn't say.
+func ingressSocketNote(node string, health map[string]any) string {
+	again := "docktrine nodes ingress " + node
+	if port, _ := health["ingress_port"].(float64); port != 0 {
+		again += fmt.Sprintf(" --port %.0f", port)
+	}
+	if bind, _ := health["ingress_bind"].(string); bind != "" {
+		again += " --bind " + bind
+	}
+	switch health["ingress_socket"] {
+	case "direct":
+		return "Update due: the ingress still uses Docker's own socket. Install it again to put a filter in front: " + again
+	case "stopped":
+		return "docktrine-socket isn't running, so new containers get no routes. Install the ingress again: " + again
+	case "unknown":
+		return "Couldn't tell how the ingress reaches Docker"
+	}
+	return ""
 }
 
 // parseLabelArgs reads key=value (set) and key- (remove) arguments.

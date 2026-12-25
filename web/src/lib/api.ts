@@ -113,6 +113,13 @@ export interface ServerHealth {
   containers_running?: number;
   images?: number;
   ingress?: string;
+  // How the ingress reaches Docker: through the filter that only answers what
+  // it needs, or its own socket until it's installed again. stopped: the
+  // filter isn't running, so new containers get no routes. "" without one
+  ingress_socket?: "" | "filtered" | "direct" | "stopped" | "unknown";
+  // How it's published, to install it again the same way
+  ingress_port?: number;
+  ingress_bind?: string;
   // Docker saying its API is open to the network
   warnings?: string[];
 }

@@ -10,7 +10,12 @@
   Docker port: `tcp://` has no password, so it is refused for anything but
   this machine, and a node whose Docker answers on the network gets a warning.
 - **One ingress per node.** A Traefik container on each node routes by
-  hostname to app containers, so a new app never needs a new port.
+  hostname to app containers, so a new app never needs a new port. It reads
+  which containers there are through `docktrine-socket`, a small filter that
+  answers the few requests it needs and refuses the rest, instead of Docker's
+  own socket. An ingress from before the filter keeps working, and the node
+  says an update is due until you
+  [install it again](../deploy/README.md#upgrades-and-backups).
 - **The load balancer.** Docktrine's own load balancer (Caddy) on the
   gateway takes ports 80 and 443, gets certificates from Let's Encrypt, and
   sends each hostname to its node's ingress. Routes come from each

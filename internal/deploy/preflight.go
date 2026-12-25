@@ -426,10 +426,8 @@ func parseNetstat(out string) []int {
 }
 
 func (d *Deployer) ingressCheck(ctx context.Context, cli *client.Client, server *database.Server) Check {
-	state := "not installed"
-	if inspect, err := cli.ContainerInspect(ctx, IngressContainer); err == nil {
-		state = inspect.State.Status
-	}
+	ingress := InspectIngress(ctx, cli)
+	state := ingress.Status
 	switch {
 	case !d.RoutesHostnames():
 		return Check{ID: "ingress", Status: CheckWarning, Title: "Hostnames won't be set up on the gateway",
@@ -437,6 +435,9 @@ func (d *Deployer) ingressCheck(ctx context.Context, cli *client.Client, server 
 	case state != "running":
 		return Check{ID: "ingress", Status: CheckWarning, Title: fmt.Sprintf("The ingress on %s is %s", server.Name, state),
 			Detail: "Hostnames route through it. Install it from Nodes; the app still runs without it."}
+	case ingress.Socket == SocketStopped:
+		return Check{ID: "ingress", Status: CheckWarning, Title: fmt.Sprintf("The ingress on %s can't see new containers", server.Name),
+			Detail: "It learns about them through " + SocketContainer + ", which isn't running. Install the ingress again from Nodes."}
 	case server.IngressHost == "" || server.IngressPort == 0:
 		return Check{ID: "ingress", Status: CheckWarning, Title: "The gateway doesn't know where to reach " + server.Name,
 			Detail: "Set the node's ingress host and port in Nodes so hostnames can be forwarded to it."}
