@@ -283,6 +283,30 @@ func TestExclusions(t *testing.T) {
 	}
 }
 
+func TestExclusionOfARange(t *testing.T) {
+	attack := "/search?q=" + url.QueryEscape("1' UNION SELECT password FROM users--")
+	w := newWAF(t, &WAF{Mode: ModeBlock, Exclusions: []Exclusion{{Rule: 930000, To: 944999, Path: "/search"}}})
+	if s := serve(t, w, get(attack)); len(s.events) > 0 || !s.backend.called {
+		t.Fatalf("under /search: %v, %v", ruleIDs(s.events), s.err)
+	}
+	if s := serve(t, w, get(strings.Replace(attack, "/search", "/other", 1))); len(s.events) == 0 || s.backend.called {
+		t.Fatal("excluded outside /search too")
+	}
+	// What's outside the range still runs there
+	r := get("/search")
+	r.Method = http.MethodDelete
+	if s := serve(t, w, r); s.backend.called {
+		t.Fatal("911100 is off too")
+	}
+	w = newWAF(t, &WAF{Mode: ModeBlock, Exclusions: []Exclusion{{Rule: 930000, To: 944999}}})
+	if s := serve(t, w, get(attack)); len(s.events) > 0 || !s.backend.called {
+		t.Fatalf("everywhere: %v, %v", ruleIDs(s.events), s.err)
+	}
+	if err := (&WAF{Mode: ModeBlock, Exclusions: []Exclusion{{Rule: 944999, To: 930000}}}).Validate(); err == nil {
+		t.Fatal("a range that ends before it starts is valid")
+	}
+}
+
 func TestParanoia(t *testing.T) {
 	// 942430 (restricted characters) is paranoia level 2
 	target := "/?q=" + url.QueryEscape("a()b()c()d()e()f()g()h()i()j()k()l()m()n()")

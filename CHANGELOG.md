@@ -4,6 +4,21 @@ What changed in each release, for the people who run Docktrine. The same text
 is in the web UI, on the GitHub release and on Discord. How to write an entry:
 [docs/releasing.md](docs/releasing.md#release-notes).
 
+## v0.5.1: Firewall on Docktrine itself (2026-12-25)
+
+### Changed
+
+- **Firewall on Docktrine's own address:** what its API needs is let through already, so there are no rules to exclude by hand, and new features work with it. Signing in and accounts are still inspected in full.
+
+### Fixed
+
+- With the firewall blocking on Docktrine's own address, databases couldn't be destroyed or have their settings changed.
+- Destroying a database: the button turned gray for a moment at every refresh of the page. If the server refuses to say what would go, the drawer now says so, and can ask again.
+
+### Upgrade notes
+
+- Rules you turned off for Docktrine's own API aren't needed anymore. You can put them back.
+
 ## v0.5.0: Managed databases (2026-12-25)
 
 ### New

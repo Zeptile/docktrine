@@ -31,9 +31,9 @@ Each route runs in one of three modes:
 A route that doesn't set a mode follows the **default**. New installs start
 with the default in `detect`; installs from before the firewall keep it
 `off`, so upgrading changes nothing until you turn it on. Docktrine's own
-routes (its UI, API and registry) are `off` whatever the default says:
-registry pushes and API bodies would trip the rules. You can turn them on
-like any other route.
+routes (its UI, API and registry) are `off` whatever the default says. You
+can turn them on like any other route, with nothing to exclude: see
+[Docktrine's own routes](#docktrines-own-routes).
 
 Apps' routes follow the default unless their `docktrine.yaml` sets
 `http.firewall`, which each deploy applies: see
@@ -475,6 +475,27 @@ Other ways out:
   limit, or `--others pass` on that route.
 - Something only machines call (webhooks, a registry): leave that route off.
 - A route that's still noisy at paranoia 2 or more: go back to 1.
+
+### Docktrine's own routes
+
+The Core Rule Set refuses `PUT`, `PATCH` and `DELETE`, and takes a compose
+file for an attack. Docktrine knows what its own API takes, so on its own
+routes these are built in, whatever you exclude yourself:
+
+- Every method is let through (rule 911100). Docktrine refuses the ones it
+  doesn't have.
+- The rules that look for attacks in a request's content (921000 to 921999
+  and 930000 to 944999) are off where it takes files, commands, secrets or
+  URLs by design, such as deployments, apps, databases, routes, `/mcp` and
+  the registry. All of that needs a session or an API key.
+- An image manifest's content type, and the CLI's downloads.
+
+Everything else is inspected in full, signing in first of all. The rest of
+the rule set, virtual patches and rate limits run everywhere, and so do bans
+when you turn them on for Docktrine's own hostnames. The exclusions listed on
+the route are only yours. Ones you added for Docktrine's API before v0.5.1
+aren't needed anymore, and do no harm. An older gateway image only gets the
+methods, the content type and the downloads, until it's updated.
 
 ## Rate limits
 

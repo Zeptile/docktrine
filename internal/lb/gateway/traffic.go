@@ -70,9 +70,11 @@ func (m *Manager) detectImage(ctx context.Context) {
 	if st, err := sa.State(ctx); err == nil {
 		m.countsTraffic, m.tiers, m.waf, m.patchSets, m.localPatches = true, st.Tiers, st.WAF, st.PatchSets, st.LocalPatches
 		m.stagedPatches, m.rateLimits, m.canBan = st.StagedPatches, st.RateLimits, st.Bans
+		m.ruleRanges = st.RuleRanges
 	} else if lb.NoState(err) {
 		m.countsTraffic, m.tiers, m.waf, m.patchSets, m.localPatches = false, false, false, false, false
 		m.stagedPatches, m.rateLimits, m.canBan = false, false, false
+		m.ruleRanges = false
 	}
 }
 

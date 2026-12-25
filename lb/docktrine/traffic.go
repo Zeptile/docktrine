@@ -287,6 +287,8 @@ type State struct {
 	RateLimits bool `json:"rate_limits"`
 	// This image has the docktrine_ban handler
 	Bans bool `json:"bans"`
+	// This image's firewall takes exclusions of a range of rules (to)
+	RuleRanges bool `json:"rule_ranges"`
 }
 
 func (a *Admin) state(w http.ResponseWriter, r *http.Request) error {
@@ -295,7 +297,7 @@ func (a *Admin) state(w http.ResponseWriter, r *http.Request) error {
 	}
 	st := State{LoadedAt: a.loadedAt, LatencyBounds: latencyBounds[:], Traffic: map[string]TrafficStatus{},
 		Proxies: map[string][]ProxyBackend{}, L4: a.l4(), Upstreams: thePool.status(inFlight()), Tiers: true, WAF: true,
-		PatchSets: true, PatchSet: bundledVersion, LocalPatches: true, StagedPatches: true, RateLimits: true, Bans: true}
+		PatchSets: true, PatchSet: bundledVersion, LocalPatches: true, StagedPatches: true, RateLimits: true, Bans: true, RuleRanges: true}
 	if app, err := caddy.ActiveContext().AppIfConfigured(PatchSetAppID); err == nil {
 		a := app.(*PatchSetApp)
 		if a.set != nil {

@@ -241,8 +241,8 @@ func EffectiveFirewall(r Route, def Firewall) Firewall {
 }
 
 // renderWAF is the route's docktrine_waf handler, or nil when its firewall
-// is off.
-func renderWAF(r *Route, def Firewall) obj {
+// is off. ranges: the gateway takes exclusions of a range of rules.
+func renderWAF(r *Route, def Firewall, ranges bool) obj {
 	f := EffectiveFirewall(*r, def)
 	if f.Mode == FirewallOff {
 		return nil
@@ -259,15 +259,18 @@ func renderWAF(r *Route, def Firewall) obj {
 		"body_limit": f.BodyLimit,
 		"over_limit": over,
 	}
-	if len(f.Exclusions) > 0 {
-		var excl []any
-		for _, e := range f.Exclusions {
-			x := obj{"rule": e.Rule}
-			if e.Path != "" {
-				x["path"] = e.Path
-			}
-			excl = append(excl, x)
+	var excl []any
+	if r.Source == SourceSystem {
+		excl = ownExclusions(ranges)
+	}
+	for _, e := range f.Exclusions {
+		x := obj{"rule": e.Rule}
+		if e.Path != "" {
+			x["path"] = e.Path
 		}
+		excl = append(excl, x)
+	}
+	if len(excl) > 0 {
 		h["exclusions"] = excl
 	}
 	if len(f.PatchesOff) > 0 {

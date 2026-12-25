@@ -46,6 +46,7 @@
         {:else if route.source === "generated"}{followsDefault(route) ? "Follows the default; the app's docktrine.yaml can set its own (http.firewall)." : "Set in the app's docktrine.yaml (http.firewall), applied on deploy."}
         {:else if followsDefault(route)}{route.source === "system" ? "Docktrine's own routes start off." : "Follows the default."}
         {:else}Set on this route; what it leaves blank follows the default.{/if}
+        {#if route.source === "system" && fw && fw.mode !== "off"}What Docktrine's own API needs is let through already.{/if}
         <a href="#/firewall/events?route={route.id}" class="text-link hover:underline ml-1 whitespace-nowrap">All its events</a>
       </p>
     </div>

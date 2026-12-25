@@ -182,6 +182,8 @@ type Manager struct {
 	rateLimits bool
 	// Whether the image has bans (lb.BanHandler)
 	canBan bool
+	// Whether its firewall takes exclusions of a range of rules
+	ruleRanges bool
 	// What Docktrine knows of the gateway's bans (bans.go)
 	bans banSync
 	// Virtual patch updates (patchsets.go)
@@ -321,6 +323,7 @@ func (m *Manager) settings() (lb.Settings, error) {
 	s.TakenPorts = m.takenKeys()
 	s.StickyKey = m.stickyKey
 	s.Traffic, s.Tiers, s.WAF, s.RateLimits, s.CanBan = m.countsTraffic, m.tiers, m.waf, m.rateLimits, m.canBan
+	s.RuleRanges = m.ruleRanges
 	set, err := m.currentPatchSet()
 	if err != nil {
 		// The image's set rather than one that isn't what was fetched

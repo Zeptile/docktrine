@@ -52,6 +52,9 @@ type GatewayState struct {
 	RateLimits bool `json:"rate_limits"`
 	// The image has bans (docktrine_ban); older ones don't say
 	Bans bool `json:"bans"`
+	// The image's firewall takes exclusions of a range of rules; older ones
+	// don't say
+	RuleRanges bool `json:"rule_ranges"`
 }
 
 // RouteCounters are an HTTP route's, since Since.

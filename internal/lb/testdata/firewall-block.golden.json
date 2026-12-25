@@ -153,6 +153,19 @@
                         },
                         {
                           "body_limit": 32768,
+                          "exclusions": [
+                            {
+                              "rule": 911100
+                            },
+                            {
+                              "path": "/v2/",
+                              "rule": 920420
+                            },
+                            {
+                              "path": "/cli",
+                              "rule": 920440
+                            }
+                          ],
                           "handler": "docktrine_waf",
                           "mode": "detect",
                           "over_limit": {
