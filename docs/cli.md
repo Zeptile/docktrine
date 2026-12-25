@@ -207,6 +207,7 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `nodes health <name>` | Check that a node is reachable, and its Docker and ingress status. Says when the ingress should be installed again, with the command. |
 | `nodes ingress <name>` | Install or update the node's Traefik, and `docktrine-socket`, the filter it reads containers through. `--port` (default 8880), `--bind`. |
 | `nodes isolation <node> [on\|off]` | Without `on` or `off`, samples the node's connections (`--seconds`, 10) and lists the apps that talk outside declared links, with the [`private:` and `uses:`](manifest.md#private-services) lines that would declare them, and the environments to deploy again first. `on` takes the node's apps off the network they share, with no restart; `off` puts them back. New nodes start with it on. |
+| `nodes host-ports <node>` | Samples the node's connections (`--seconds`, 10) and lists which containers opened [the node's own ports](network.md#the-nodes-own-ports), with the `host_ports:` lines that would declare them (not in docktrine.yaml yet). Nothing is blocked. |
 | `nodes prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |
 | `keys list\|create\|rename\|revoke` | Manage API keys. `create` takes `--expires <days\|never>` `--allow <address>` and `--unattended`. See [API keys](access.md#api-keys). |
 | `keys renew <name>` | Make a key last again from now, for the default time or `--expires`. |

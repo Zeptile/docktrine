@@ -22,7 +22,7 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg down` | Removes `wg0`, its firewall chains, the ports it opened and the saved config; keeps the key |
 | `docktrine-wg down forget` | The same, and deletes the key: for a node that leaves the network |
 | `docktrine-wg overlaps <cidr>` | The host's routes that the CIDR would clash with |
-| `docktrine-wg sample [seconds]` | JSON: the tcp and udp connections between addresses seen on the host's bridges for that long (10 s), for isolation's report; a table of the `bridge` family, its own, removed after |
+| `docktrine-wg sample [seconds]` | JSON: the tcp and udp connections between addresses seen on the host's bridges for that long (10 s), for isolation's report (`flows`), and what containers open on the host itself (`node`, `samplenode.go`), for the report on its ports; tables of its own, removed after |
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
 | `docktrine-wg socket` | A mode of its own, in a container of its own ([below](#the-ingresss-socket-filter)): the filter between a node's ingress and Docker's socket |
 | `docktrine-wg socket check` | Whether that filter answers, and Docker behind it |
@@ -95,7 +95,8 @@ wg/smoke-test.sh docktrine-wg      # or with no argument, to build first
 ```
 
 `wg/socket-test.sh docktrine-wg` tests the socket filter with a real Traefik on
-a throwaway node (`docker:dind`).
+a throwaway node (`docker:dind`), and `wg/node-ports-test.sh docktrine-wg` the
+report on who connects to a node's own ports.
 
 The smoke test needs `jq` and the host's `wireguard` module (`sudo modprobe
 wireguard`; containers can't load it) and touches only the containers,

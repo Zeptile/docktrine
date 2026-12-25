@@ -2199,6 +2199,20 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "host_ports_report", Title: "Who connects to a node's ports",
+		Description: "Samples a node's connections for a few seconds and lists which app, or other container, opened which of the node's own ports (what listens on the node itself, not in a container), and the host_ports: lines that would declare them. Nothing is blocked, and docktrine.yaml doesn't take host_ports yet: don't add the lines. published_by means the port is a container's on the client's own network, better reached by its name. Only connections in use meanwhile count; with seconds 0 in the answer nothing is known, and warnings say why. Needs the node on the WireGuard network.",
+		Permission:  access.ServersManage, ReadOnly: true,
+		Properties: map[string]any{"node": str("Node name"), "seconds": num("How long to sample, 1 to 60 (10)")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if n, ok := a.integer("seconds"); ok {
+				q.Set("seconds", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/host-ports", query: q}
+		},
+	},
+	{
 		Name: "prune_node", Title: "Prune images",
 		Description: "Remove dangling images from a node, or with all, every image no container uses.",
 		Permission:  access.ServersManage, Destructive: true,
