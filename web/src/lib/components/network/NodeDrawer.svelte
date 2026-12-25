@@ -1,8 +1,8 @@
 <script lang="ts">
   // One node, opened from the table: its connection, its apps' isolation
-  // with the report to read first, its key, and leaving the network. Answers
+  // with the report to read first, who connects to its own ports, its key, and leaving the network. Answers
   // show here: a toast would be behind the drawer.
-  import { api, ApiError, type IsolationReport } from "$lib/api";
+  import { api, ApiError, type IsolationReport, type NodePortsReport } from "$lib/api";
   import { bytes, timeAgo } from "$lib/format";
   import { can, canEverywhere } from "$lib/session";
   import { confirmAction } from "$lib/confirm";
@@ -12,6 +12,7 @@
   import Drawer from "../ui/Drawer.svelte";
   import { ref } from "../links/util";
   import Report from "./IsolationReport.svelte";
+  import PortsReport from "./NodePortsReport.svelte";
   import { light, statusHelp, tone, type NodeRow } from "./util";
   import { KeyRound, LogOut, ScanSearch } from "lucide-svelte";
   import Section from "../ui/Section.svelte";
@@ -20,10 +21,11 @@
 
   let { node, on, onclose, onchange }: { node?: NodeRow; on: boolean; onclose: () => void; onchange: () => Promise<void> } = $props();
 
-  type Busy = "" | "saving" | "rotating" | "leaving" | "sampling" | "switching";
+  type Busy = "" | "saving" | "rotating" | "leaving" | "sampling" | "ports" | "switching";
   let busy = $state<Busy>("");
   let notes = $state<{ kind: "success" | "warning" | "error"; text: string }[]>([]);
   let report = $state<IsolationReport | null>(null);
+  let ports = $state<NodePortsReport | null>(null);
 
   let m = $derived(node?.member);
   let manageNetwork = $derived($canEverywhere("network.manage"));
@@ -35,6 +37,7 @@
     name;
     notes = [];
     report = null;
+    ports = null;
   });
 
   // Runs one change; what it says is dropped if another node is open by then
@@ -100,6 +103,21 @@
     try {
       const r = await api.servers.isolation(target, SECONDS);
       if (name === target) report = r;
+    } catch (e) {
+      if (name === target) notes = [{ kind: "error", text: `Couldn't make the report: ${e instanceof ApiError ? e.message : "no answer"}` }];
+    } finally {
+      busy = "";
+    }
+  }
+
+  async function samplePorts() {
+    const target = name!;
+    busy = "ports";
+    notes = [];
+    ports = null;
+    try {
+      const r = await api.servers.hostPorts(target, SECONDS);
+      if (name === target) ports = r;
     } catch (e) {
       if (name === target) notes = [{ kind: "error", text: `Couldn't make the report: ${e instanceof ApiError ? e.message : "no answer"}` }];
     } finally {
@@ -207,6 +225,18 @@
             <p class="mt-2 text-[13px] text-muted-foreground" data-testid="isolation-readonly">Changing it takes the right to manage this node.</p>
           {/if}
           {#if report}<div class="mt-4"><Report {report} onclose={() => (report = null)} /></div>{/if}
+        </Section>
+      {/if}
+
+      {#if manageNode}
+        <Section class="border-t pt-6" title="The node's own ports" level={3}>
+          <p class="text-sm">
+            Containers can also open what listens on the node itself, such as an exporter. See which do. Only connections in use meanwhile count.
+          </p>
+          <Button class="mt-3.5" size="sm" variant="outline" disabled={!!busy} onclick={samplePorts} data-testid="sample-ports">
+            <ScanSearch /> {busy === "ports" ? `Watching for ${SECONDS} s…` : "Check who connects"}
+          </Button>
+          {#if ports}<div class="mt-4"><PortsReport report={ports} onclose={() => (ports = null)} /></div>{/if}
         </Section>
       {/if}
 

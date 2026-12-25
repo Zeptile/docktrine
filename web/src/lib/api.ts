@@ -113,6 +113,13 @@ export interface ServerHealth {
   containers_running?: number;
   images?: number;
   ingress?: string;
+  // How the ingress reaches Docker: through the filter that only answers what
+  // it needs, or its own socket until it's installed again. stopped: the
+  // filter isn't running, so new containers get no routes. "" without one
+  ingress_socket?: "" | "filtered" | "direct" | "stopped" | "unknown";
+  // How it's published, to install it again the same way
+  ingress_port?: number;
+  ingress_bind?: string;
   // Docker saying its API is open to the network
   warnings?: string[];
 }
@@ -261,6 +268,34 @@ export interface IsolationResult {
   redeploy: LinkRef[];
   warnings: string[];
   pushed: string[];
+}
+
+// Who connects to a node's own ports (GET /nodes/:name/host-ports)
+export interface NodePortConnection {
+  // None for a container that isn't an app's
+  environment?: LinkRef;
+  containers: string[];
+  // Docktrine's own container
+  own: boolean;
+  protocol: string;
+  port: number;
+  // The node's addresses they dialed
+  addresses: string[];
+  // The container behind the port, on a network the client is on too
+  published_by?: string;
+  // The client's address, when it's no container's
+  client?: string;
+}
+
+export interface NodePortsReport {
+  node: string;
+  // 0 when connections couldn't be sampled
+  seconds: number;
+  connections: NodePortConnection[];
+  manifest: { environment: LinkRef; yaml: string }[];
+  // Containers on the host's network, which reach every port
+  host_network: string[];
+  warnings: string[];
 }
 
 export type BackupPolicy = "setup" | "upgrade" | "never";
@@ -2936,6 +2971,10 @@ export const api = {
       request(`/nodes/${enc(name)}/isolation?seconds=${seconds}`),
     setIsolation: (name: string, on: boolean): Promise<IsolationResult> =>
       request(`/nodes/${enc(name)}/isolation`, json("PUT", { on })),
+
+    // Who connects to the node's own ports, sampled like isolation
+    hostPorts: (name: string, seconds = 10): Promise<NodePortsReport> =>
+      request(`/nodes/${enc(name)}/host-ports?seconds=${seconds}`),
 
     create: (
       server: Omit<Server, "id" | "created_at" | "updated_at">

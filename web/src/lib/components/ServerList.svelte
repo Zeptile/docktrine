@@ -177,11 +177,16 @@
     panel[name] = panel[name] === which ? null : which;
     if (which === "edit") edits[name] = { ...server };
     if (which === "ingress") {
-      ingress[name] ??= {
-        port: server.ingress_port || 8880,
-        // Nodes reached through an SSH tunnel only need the ingress on loopback
-        bind: server.ingress_host === "127.0.0.1" || server.ingress_host === "localhost" ? "127.0.0.1" : "",
-      };
+      const h = health[name];
+      const now = h && h !== "loading" && h.ingress_port ? h : null;
+      ingress[name] ??= now
+        ? // As it's published now
+          { port: now.ingress_port ?? 8880, bind: now.ingress_bind ?? "" }
+        : {
+            port: server.ingress_port || 8880,
+            // Nodes reached through an SSH tunnel only need the ingress on loopback
+            bind: server.ingress_host === "127.0.0.1" || server.ingress_host === "localhost" ? "127.0.0.1" : "",
+          };
     }
   }
 
@@ -462,6 +467,15 @@
                   {:else}
                     <span class="text-warning">no gateway target set, so hostnames won't work</span>
                   {/if}
+                  {#if h && h !== "loading" && h.reachable}
+                    {#if h.ingress_socket === "direct"}
+                      <span class="block mt-0.5 text-warning" data-testid="ingress-socket">Update due: it still uses Docker's own socket. Install it again under Ingress.</span>
+                    {:else if h.ingress_socket === "stopped"}
+                      <span class="block mt-0.5 text-warning" data-testid="ingress-socket">docktrine-socket isn't running, so new containers get no routes. Install it again under Ingress.</span>
+                    {:else if h.ingress_socket === "unknown"}
+                      <span class="block mt-0.5 text-warning" data-testid="ingress-socket">Couldn't tell how it reaches Docker.</span>
+                    {/if}
+                  {/if}
                 </dd>
               </div>
               {#if network}
@@ -557,8 +571,9 @@
             >
               <p class="text-sm text-muted-foreground max-w-2xl">
                 Installs or replaces the Traefik container on {server.name} that routes requests
-                to app containers by hostname. Apps keep running, but their hostnames stop
-                answering for about a second while it restarts.
+                to app containers by hostname, and the filter it reads containers through instead
+                of Docker's own socket. Apps keep running, but their hostnames stop answering for
+                about a second while it restarts.
               </p>
               <div class="grid sm:grid-cols-2 gap-4">
                 <label class="text-sm">

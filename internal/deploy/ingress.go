@@ -187,7 +187,8 @@ type IngressOptions struct {
 }
 
 // InstallIngress (re)creates the Traefik container that routes requests
-// arriving from the gateway to app containers by Host header.
+// arriving from the gateway to app containers by Host header, and the
+// filter it reaches Docker through.
 func (d *Deployer) InstallIngress(server *database.Server, opts IngressOptions) error {
 	if opts.Port <= 0 || opts.Port > 65535 {
 		return fmt.Errorf("a valid port is required")
@@ -232,6 +233,12 @@ func (d *Deployer) InstallIngress(server *database.Server, opts IngressOptions) 
 		bindings = append(bindings, nat.PortBinding{HostIP: b, HostPort: fmt.Sprint(opts.Port)})
 	}
 
+	// First, and answering: an ingress that starts without the filter has no
+	// routes. If it doesn't come up, the ingress stays as it was
+	if err := replaceSocketFilter(ctx, cli, d.cfg.AgentImage); err != nil {
+		return fmt.Errorf("the ingress wasn't changed: %w", err)
+	}
+
 	if err := cli.ContainerRemove(ctx, IngressContainer, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
 		return err
 	}
@@ -240,6 +247,7 @@ func (d *Deployer) InstallIngress(server *database.Server, opts IngressOptions) 
 		Image: IngressImage,
 		Cmd: []string{
 			"--providers.docker=true",
+			"--providers.docker.endpoint=unix://" + socketPath,
 			"--providers.docker.exposedbydefault=false",
 			"--providers.docker.network=" + Network,
 			"--entrypoints.web.address=:80",
@@ -265,7 +273,12 @@ func (d *Deployer) InstallIngress(server *database.Server, opts IngressOptions) 
 	hostConfig := &container.HostConfig{
 		NetworkMode:   container.NetworkMode(Network),
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
-		Binds:         []string{"/var/run/docker.sock:/var/run/docker.sock:ro"},
+		// The filter's socket, never Docker's own
+		Binds: []string{socketVolume + ":" + socketDir + ":ro"},
+		// Port 80 needs no capability in a container's own network
+		CapDrop:        []string{"ALL"},
+		SecurityOpt:    []string{"no-new-privileges"},
+		ReadonlyRootfs: true,
 		PortBindings: nat.PortMap{
 			"80/tcp": bindings,
 		},

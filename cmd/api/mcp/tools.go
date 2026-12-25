@@ -358,7 +358,7 @@ var tools = []tool{
 	},
 	{
 		Name: "node_health", Title: "Node health",
-		Description: "Whether a node is reachable, its Docker version, CPUs, memory, container counts and ingress status.",
+		Description: "Whether a node is reachable, its Docker version, CPUs, memory, container counts and ingress status. ingress_socket is how the ingress reaches Docker: filtered is as it should be; direct means an update is due (install_ingress with ingress_port and ingress_bind as port and bind; hostnames on the node stop answering for about a second, so ask the user first); stopped means its filter, docktrine-socket, isn't running and new containers get no routes, which install_ingress fixes too; unknown means it couldn't be told.",
 		Permission:  access.ServersView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"node": str("Node name")}, Required: []string{"node"},
 		Build: func(a *args) request {
@@ -2196,6 +2196,20 @@ var tools = []tool{
 			}
 			return request{method: "PUT", path: "/api/nodes/" + a.segment("node", true) + "/isolation",
 				body: map[string]any{"on": a.boolean("on")}}
+		},
+	},
+	{
+		Name: "host_ports_report", Title: "Who connects to a node's ports",
+		Description: "Samples a node's connections for a few seconds and lists which app, or other container, opened which of the node's own ports (what listens on the node itself, not in a container), and the host_ports: lines that would declare them. Nothing is blocked, and docktrine.yaml doesn't take host_ports yet: don't add the lines. published_by means the port is a container's on the client's own network, better reached by its name. Only connections in use meanwhile count; with seconds 0 in the answer nothing is known, and warnings say why. Needs the node on the WireGuard network.",
+		Permission:  access.ServersManage, ReadOnly: true,
+		Properties: map[string]any{"node": str("Node name"), "seconds": num("How long to sample, 1 to 60 (10)")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if n, ok := a.integer("seconds"); ok {
+				q.Set("seconds", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/host-ports", query: q}
 		},
 	},
 	{

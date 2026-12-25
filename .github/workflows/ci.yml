@@ -183,6 +183,13 @@ jobs:
       # Containers can't load kernel modules
       - run: sudo modprobe wireguard
       - run: wg/smoke-test.sh docktrine-wg:ci
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      # The ingress's Docker socket filter, with a real Traefik
+      - run: wg/socket-test.sh docktrine-wg:ci
+      # The report on who connects to a node's own ports, with real containers
+      - run: wg/node-ports-test.sh docktrine-wg:ci
 
   # The tools for databases' snapshots (dbtools/), built and tried on real
   # PostgreSQL
