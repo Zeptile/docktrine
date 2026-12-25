@@ -112,7 +112,20 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## First parts, each on its own
 
-- [ ] **2. Profiles for single-image apps.** `security:` in the manifest, stored with the environment and each deployment, applied to new containers, replicas, previews, rollbacks and restores. `cap_add` limited to Docker's default set. New environments get `default`, existing ones `docker`. The UI's and API's form for a plain container uses `default` too. [Design](container-security.md#profiles) <!-- step: parallel -->
+- [x] **2. Profiles for single-image apps.** `security:` in the manifest, stored with the environment and each deployment, applied to new containers, replicas, previews, rollbacks and restores. `cap_add` limited to Docker's default set. New environments get `default`, existing ones `docker`. The UI's and API's form for a plain container uses `default` too. [Design](container-security.md#profiles) <!-- step: parallel -->
+  - **Notes (step 2):**
+    - `security:` is in `internal/manifest/security.go` (keys, checks), applied by `internal/deploy/security.go` (`withSecurity` picks the profile at the start of a deploy, `applySecurity` sets the container's limits). User docs: `docs/manifest.md`, "Security profiles".
+    - Decision, also in the design: a deploy without `security:` keeps the environment's profile and adjustments; it doesn't fall back. Only a deploy through `StartFile` (CLI, API, UI form) that succeeds changes the environment's; rollback, restore, scale and update run with the recorded one. An environment where nothing succeeded yet counts as new.
+    - `environments.security` is the setting; what runs is the current deployment's `spec.security`. They differ after a rollback: screens and checks (14, 16) should read the deployment's.
+    - Specs from before profiles have none in the database; reading them fills in `docker` (`FillSecurity`), for backups too.
+    - Step 8: `security:` on a compose app is refused in `validateSecurity`, and `withSecurity` and `FillSecurity` skip stacks. New stack environments are therefore stored as `docker`: give them `default` there. Imports pass no profile and get `docker`; keep that.
+    - Step 8: `ContainerHostAccess` (who may open a shell) now allows added capabilities from Docker's own set. `composeHostAccess` still counts any `cap_add` as host access.
+    - Step 11: `try` can use `startOptions`; keeping the profile means writing `environments.security`, which only `SetDeployedFile` does now. Strict refuses a root image after the pull (`checkImageUser`), so preflight doesn't say it yet. Imports (`docker`) will be below a new node's minimum.
+    - Step 12: `sandbox` is refused as an unknown key until it's in `Security` and `securityKeys`.
+    - The plain container form (`POST /containers/create`) always gets `default`, with no way to choose. The web UI has no screen that calls it.
+    - Test bed: a static API binary run inside `docker:dind`, with a second dind's socket shared through a volume as `unix:///...`, gives two nodes without SSH or WireGuard. busybox drops setuid itself: test that with a small C program.
+    - Not tried: amd64, an actual lost-node replacement by the keeper (it calls the same `deployImage` with the recorded spec). No CHANGELOG entry yet.
+    - CI: `install-cli (windows-11-arm)` hung once in `scripts/test-cli-mintty.exp`, at the hidden login prompt before the Ctrl-C check, until the 20-minute limit. Unrelated to this step; it passed on a rerun (`gh run rerun <id> --failed`) with no code change.
 - [x] **3. A filtered socket for the ingress.** The filter as a mode of the agent's image, its container, and the switch when the ingress is installed or updated. Tested with a real Traefik: apps come, go and are replaced, the filter restarts, and every other method and path is refused. [Design](container-security.md#the-ingress-and-docker) <!-- step: parallel -->
   - **Notes (step 3):**
     - The filter is `docktrine-wg socket` (`wg/socket.go`), run as `docktrine-socket` by `InstallIngress` (`internal/deploy/ingresssocket.go`). The ingress mounts the volume `docktrine-socket` and now runs read-only, without capabilities, with no new privileges: step 7 has nothing left to do on either.

@@ -257,7 +257,7 @@ func (h *Handler) RestartContainer(c *fiber.Ctx) error {
 
 // CreateContainer godoc
 // @Summary Create a container
-// @Description Create a new Docker container. Volumes need apps.deploy_host on the node.
+// @Description Create a new Docker container, limited as the default security profile says. Volumes need apps.deploy_host on the node.
 // @Tags containers
 // @Accept json
 // @Produce json
@@ -343,6 +343,7 @@ func (h *Handler) CreateContainer(c *fiber.Ctx) error {
 	if len(request.Volumes) > 0 {
 		hostConfig.Binds = request.Volumes
 	}
+	deploy.ApplyDefaultSecurity(config, hostConfig)
 
 	err := h.docker.CreateContainer(serverName, config, hostConfig, request.Name)
 	if err != nil {

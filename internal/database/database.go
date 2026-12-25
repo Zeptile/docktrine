@@ -245,6 +245,9 @@ func (db *DB) migrate() error {
 		{"environments", "candidates", "TEXT"},
 		// Load balancing changed since the last deploy
 		{"environments", "balancing", "TEXT"},
+		// Security profiles: Docker's settings for the environments an
+		// upgrade finds; new ones say theirs (UpsertEnvironment)
+		{"environments", "security", `TEXT NOT NULL DEFAULT '{"profile":"docker"}'`},
 		{"replicas", "extra", "BOOLEAN NOT NULL DEFAULT 0"},
 		{"servers", "labels", "TEXT NOT NULL DEFAULT '{}'"},
 		// Isolation: off for the nodes an upgrade finds, on for new ones

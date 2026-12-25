@@ -53,6 +53,10 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		return err
 	}
 
+	if err := checkImageUser(ctx, cli, t.spec.Image, t.spec.Security); err != nil {
+		return err
+	}
+
 	if err := d.backupBeforeImage(ctx, cli, t, log); err != nil {
 		return err
 	}
@@ -123,6 +127,10 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 		PortBindings:  bindings,
 		ExtraHosts:    hosts,
+	}
+	if t.spec.Security != nil {
+		log.Printf("Security profile: %s", t.spec.Security.Describe())
+		applySecurity(*t.spec.Security, config, hostConfig)
 	}
 
 	// Only one container can hold a port of the node, so an older one that

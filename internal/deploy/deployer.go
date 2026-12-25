@@ -227,6 +227,10 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 	defer d.mu.Unlock()
 
 	// Several replicas, or scaling back to one, go through the scheduler
+	spec, err := d.withSecurity(spec)
+	if err != nil {
+		return nil, err
+	}
 	existing, err := d.environmentReplicas(spec.App, spec.Environment)
 	if err != nil {
 		return nil, err

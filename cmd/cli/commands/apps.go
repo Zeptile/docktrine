@@ -482,6 +482,9 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 		return err
 	}
 	fmt.Printf("Deployment #%d of %s/%s started\n", dep.ID, spec.App, spec.Environment)
+	if spec.Security != nil && (dep.Spec == nil || dep.Spec.Security == nil) {
+		fmt.Fprintln(os.Stderr, "Warning: this server is older than security profiles and ignores security:. Update Docktrine to have it applied.")
+	}
 
 	if detach, _ := cmd.Flags().GetBool("detach"); detach {
 		return nil
