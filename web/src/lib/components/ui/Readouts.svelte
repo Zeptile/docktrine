@@ -25,7 +25,7 @@
         {#if r.light}<span class="shrink-0 light {r.count ? r.light : 'light-off'} !w-2 !h-2"></span>{/if}
         <span class="truncate min-w-0">{r.label}</span>
       </span>
-      <span class="block font-slab font-bold text-[1.6rem] leading-tight tabular-nums">{r.count}</span>
+      <span class="block figure">{r.count}</span>
       {#if selected === r.id}
         <span class="absolute left-3 sm:left-5 bottom-1 w-8 h-[3px] rounded-full bg-brass"></span>
       {/if}

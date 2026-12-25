@@ -33,6 +33,9 @@ version (`docktrine --version`).
    - The WireGuard agent image `ghcr.io/zeptile/docktrine-wg` (built from
      the repository's root with `wg/Dockerfile`, see
      [wg/README.md](../wg/README.md)), the same way.
+   - The tools for databases' snapshots `ghcr.io/zeptile/docktrine-dbtools`
+     (built from `dbtools/`, see [dbtools/README.md](../dbtools/README.md)),
+     the same way.
    - A GitHub Release with the release notes, GitHub's list of pull requests
      and these assets: CLI binaries for
      macOS and Linux (`docktrine-<os>-<arch>`), `checksums.txt` (sha256), and
@@ -118,8 +121,8 @@ It builds natively on a GitHub arm64 runner and merges the result into the
 release's image, so `v0.2.0`, `0.2.0`, and `0.2` and `latest` (if they still
 point at that release) become multi-arch. Tags that have moved on to a newer
 release are left alone. It refuses a tag that already has arm64. It does
-the same for `docktrine-lb` and `docktrine-wg` in their own jobs, each
-skipped for releases made before `lb/` or `wg/` existed.
+the same for `docktrine-lb`, `docktrine-wg` and `docktrine-dbtools` in their
+own jobs, each skipped for releases made before its directory existed.
 
 Until then, the server cannot be installed on arm64 hosts for that version
 (`docker pull` fails with "no matching manifest"). The CLI binaries are
@@ -143,8 +146,9 @@ that. After the first release has pushed the image, once:
 Without this, gateways cannot pull the image anonymously. Check with
 `docker logout ghcr.io && docker pull ghcr.io/zeptile/docktrine:v0.1.0`.
 
-Do the same for `docktrine-lb` and `docktrine-wg` after the first release
-that includes each.
+Do the same for `docktrine-lb`, `docktrine-wg` and `docktrine-dbtools` after
+the first release that includes each. Until `docktrine-dbtools` is public,
+databases run but have no snapshots, and there is an alert for each.
 
 ## Raising MinCLI
 

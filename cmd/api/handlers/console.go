@@ -15,6 +15,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/managed"
 	"github.com/gofiber/contrib/websocket"
 	"github.com/gofiber/fiber/v2"
 )
@@ -39,6 +40,15 @@ func canOpenShell(p *middleware.Principal, r access.Resource, host []string) err
 	return nil
 }
 
+// canOpenDatabase: a shell in a managed database's container is its
+// superuser's, which takes a permission of its own on top of the shell's.
+func canOpenDatabase(p *middleware.Principal, server, name string) error {
+	if !p.Can(access.DatabasesConsole, access.Resource{Server: server, Database: name}) {
+		return fmt.Errorf("This is the managed database %s, so a shell in it needs the %q permission too", name, access.DatabasesConsole)
+	}
+	return nil
+}
+
 // ShellUpgrade checks a shell request before the WebSocket handshake: it
 // must be a handshake, and from this site.
 func (h *Handler) ShellUpgrade(c *fiber.Ctx) error {
@@ -59,7 +69,7 @@ var shellSocket = websocket.Config{
 
 // ContainerShell godoc
 // @Summary Open a shell in a container
-// @Description WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {"type":"resize","cols":N,"rows":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself. In a browser session it asks to confirm first (/me/confirm).
+// @Description WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {"type":"resize","cols":N,"rows":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, apps.deploy_host when it reaches the node itself, and databases.console when it is a managed database's. In a browser session it asks to confirm first (/me/confirm).
 // @Tags containers
 // @Param id path string true "Container ID or name"
 // @Param server query string false "Node name"
@@ -104,20 +114,13 @@ func (h *Handler) serveShell(conn *websocket.Conn, serverName, containerID strin
 		return
 	}
 	resource := containerOwner(server.Name, info.ID, info.Config.Labels, h.adoptedOn(server.Name))
-	auditTarget := "container:" + containerID + "@" + server.Name
-	record := func(action, outcome string, detail map[string]any) {
-		tmpl, _ := conn.Locals("shell_audit").(*database.AuditEvent)
-		if tmpl == nil {
-			return
-		}
-		e := *tmpl
-		e.Action, e.Target, e.Outcome, e.Detail = action, auditTarget, outcome, detail
-		if err := h.db.RecordAudit(&e); err != nil {
-			logger.Error(err, "Failed to write the audit log")
-		}
-	}
+	record := h.socketAudit(conn, "container:"+containerID+"@"+server.Name)
 
-	if err := canOpenShell(p, resource, deploy.ContainerHostAccess(info)); err != nil {
+	err = canOpenShell(p, resource, deploy.ContainerHostAccess(info))
+	if err == nil && info.Config.Labels[deploy.LabelRole] == managed.Role {
+		err = canOpenDatabase(p, server.Name, info.Config.Labels[managed.LabelDatabase])
+	}
+	if err != nil {
 		record("shell.container_open", database.AuditDenied, map[string]any{"error": err.Error()})
 		shellError(conn, err.Error())
 		return
@@ -143,6 +146,22 @@ func (h *Handler) serveShell(conn *websocket.Conn, serverName, containerID strin
 	record("shell.container_close", database.AuditOK, map[string]any{
 		"duration_seconds": int(duration.Seconds()), "result": fmt.Sprint(res),
 	})
+}
+
+// socketAudit writes audit entries about target for what happens in a
+// WebSocket, which is after its request's own entry.
+func (h *Handler) socketAudit(conn *websocket.Conn, target string) func(action, outcome string, detail map[string]any) {
+	return func(action, outcome string, detail map[string]any) {
+		tmpl, _ := conn.Locals("shell_audit").(*database.AuditEvent)
+		if tmpl == nil {
+			return
+		}
+		e := *tmpl
+		e.Action, e.Target, e.Outcome, e.Detail = action, target, outcome, detail
+		if err := h.db.RecordAudit(&e); err != nil {
+			logger.Error(err, "Failed to write the audit log")
+		}
+	}
 }
 
 // shellError tells the terminal why there's no shell, then hangs up.

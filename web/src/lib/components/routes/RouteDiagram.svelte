@@ -29,6 +29,7 @@
   import { Users, DoorOpen, Split, Server, CornerUpRight, Waypoints, Lock } from "lucide-svelte";
   import AppIcon from "../ui/AppIcon.svelte";
   import { targets, isL4, policy, balanceLabel, levelClass, health, manyErrors, isPrivate, privateFor } from "./util";
+  import Section from "../ui/Section.svelte";
 
   // href: a link to the route's page, where the diagram isn't on it
   let { route, live, stateError, tlsText, waf, heading = "Where requests go", href }: {
@@ -105,18 +106,17 @@
   let inside = $derived(isPrivate(route));
 </script>
 
-<section class="mt-8" aria-labelledby="diagram-title-{route.id}" data-testid="route-diagram">
-  <div class="flex items-baseline justify-between gap-3 mb-3">
-    <h2 class="section-title" id="diagram-title-{route.id}">{heading}</h2>
+<Section title={heading} class="mt-8" data-testid="route-diagram">
+  {#snippet actions()}
     {#if href}<a {href} class="text-[13px] text-link hover:underline">Open the route</a>{/if}
-  </div>
+  {/snippet}
   <div class="riveted px-3 sm:px-6 py-5">
     <div bind:clientWidth={width} class="min-w-0">
       {#if width}
         <div class="relative mx-auto text-[13px] leading-tight" style="width:{drawn}px;height:{l.height}px" aria-hidden="true">
           <FlowLines {lines} height={l.height} />
           {#if inside}
-            <div class="{card} !px-1 items-center text-center" style={at(l.visitor)} data-testid="diagram-private"><span class="flex items-center gap-1.5 font-medium"><Waypoints class="size-4 text-brass" /> WireGuard</span><span class="text-[11.5px] leading-[1.15] text-muted-foreground">{privateFor(route)}</span></div>
+            <div class="{card} !px-1 items-center text-center" style={at(l.visitor)} data-testid="diagram-private"><span class="flex items-center gap-1.5 font-medium"><Waypoints class="size-4 text-brass" /> WireGuard</span><span class="text-[11px] leading-[1.15] text-muted-foreground">{privateFor(route)}</span></div>
           {:else}<div class="{card} items-center" style={at(l.visitor)}><span class="flex items-center gap-2 font-medium {l.narrow ? '' : 'flex-col !gap-1'}"><Users class="size-4 text-muted-foreground" /> Visitors</span></div>{/if}
           <div class={card} style={at(l.gateway)}>
             <span class="flex items-center gap-2 font-semibold"><DoorOpen class="size-4 shrink-0 text-brass" /> Gateway</span>
@@ -184,4 +184,4 @@
       {/if}
     </div>
   </div>
-</section>
+</Section>

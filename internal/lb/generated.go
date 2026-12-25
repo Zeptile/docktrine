@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 )
 
 // GeneratedRoute is the route a deploy writes for an environment: its
@@ -79,6 +80,43 @@ func GeneratedServiceRoute(app, env string, environmentID int64, kind string, po
 		EnvironmentID: &id,
 		Enabled:       true,
 	}
+}
+
+// DatabaseRoute is the route of a managed database's name (shop-db.internal)
+// to its primary. It has one backend, which only Docktrine changes: a
+// health check must never move writes to another instance.
+func DatabaseRoute(name string, databaseID int64, service string, gatewayPort int, backend string) Route {
+	id := databaseID
+	return Route{
+		Name:              name,
+		Kind:              KindTCP,
+		ListenPort:        gatewayPort,
+		Backends:          []Backend{{Address: backend}},
+		TLS:               TLSNone,
+		Options:           Options{Service: service},
+		Source:            SourceDatabase,
+		ManagedDatabaseID: &id,
+		Enabled:           true,
+	}
+}
+
+// ReplicasRoute is the route of a managed database's second name
+// (shop-db-ro.internal), which is only to read: to its replicas, and to the
+// primary while none of them answers. Without any it leads to the primary.
+func ReplicasRoute(name string, databaseID int64, service string, gatewayPort int, primary string, replicas []string) Route {
+	r := DatabaseRoute(name, databaseID, service, gatewayPort, primary)
+	if len(replicas) == 0 {
+		return r
+	}
+	r.Backends = []Backend{}
+	for _, a := range replicas {
+		r.Backends = append(r.Backends, Backend{Address: a})
+	}
+	r.Backends = append(r.Backends, Backend{Address: primary, Backup: true})
+	// A lost node doesn't close its connections
+	r.Options.Health = &Health{Interval: Duration(5 * time.Second), Timeout: Duration(3 * time.Second)}
+	r.Options.CloseIfUnhealthy = true
+	return r
 }
 
 // SystemRoutes are Docktrine's own routes: its UI and API at the host of

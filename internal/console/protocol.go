@@ -116,6 +116,10 @@ func wrapperScript(args string) string {
 		`printf '\033]6973;%s;%s\007' "$$" "$s"; exec "$s" ` + args
 }
 
+// commandScript is the wrapper for a program: its arguments, the program
+// first.
+const commandScript = `printf '\033]6973;%s;%s\007' "$$" "$1"; exec "$@"`
+
 // Marker is what the shell wrapper announced.
 type Marker struct {
 	PID   int
@@ -179,7 +183,9 @@ func parseMarker(body []byte) (Marker, bool) {
 	if err != nil || n < 1 {
 		return Marker{}, false
 	}
-	if string(shell) != "bash" && string(shell) != "sh" {
+	switch string(shell) {
+	case "bash", "sh", "psql":
+	default:
 		return Marker{}, false
 	}
 	return Marker{PID: n, Shell: string(shell)}, true

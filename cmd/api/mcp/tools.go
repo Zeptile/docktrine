@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"encoding/json"
 	"fmt"
 	"maps"
 	"math"
@@ -193,6 +194,57 @@ func (a *args) integer(name string) (int64, bool) {
 	return int64(f), true
 }
 
+func (a *args) number(name string) float64 {
+	v, ok := a.m[name]
+	if !ok || v == nil {
+		return 0
+	}
+	f, ok := v.(float64)
+	if !ok {
+		a.fail("%s must be a number", name)
+	}
+	return f
+}
+
+// texts reads a list of strings.
+func (a *args) texts(name string) []string {
+	out := []string{}
+	v, ok := a.m[name]
+	if !ok || v == nil {
+		return out
+	}
+	all, ok := v.([]any)
+	if !ok {
+		a.fail("%s must be a list", name)
+	}
+	for _, x := range all {
+		s, ok := x.(string)
+		if !ok {
+			a.fail("%s must be a list of strings", name)
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// logLines reads which lines of a log to return.
+func (a *args) logLines() url.Values {
+	tail, ok := a.integer("tail")
+	if !ok {
+		tail = 200
+	}
+	if tail < 1 || tail > 5000 {
+		a.fail("tail must be between 1 and 5000")
+	}
+	q := url.Values{"tail": {strconv.FormatInt(tail, 10)}}
+	for _, k := range []string{"since", "until"} {
+		if v := a.str(k); v != "" {
+			q.Set(k, v)
+		}
+	}
+	return q
+}
+
 func (a *args) boolean(name string) bool {
 	v, ok := a.m[name]
 	if !ok || v == nil {
@@ -225,6 +277,16 @@ func (a *args) env() string {
 	return "/api/apps/" + a.segment("app", true) + "/" + a.segment("env", true)
 }
 
+func (a *args) database() string { return "/api/databases/" + a.segment("name", true) }
+
+func (a *args) innerDatabase() string { return a.database() + "/databases/" + a.segment("inner", true) }
+
+func (a *args) databaseUser() string { return a.database() + "/users/" + a.segment("user", true) }
+
+func (a *args) databaseLink() string {
+	return a.database() + "/links/" + a.segment("app", true) + "/" + a.segment("env", true)
+}
+
 // confirm makes destructive tools name what they act on, so a call made
 // with the wrong target or by mistake fails instead.
 func (a *args) confirm(want string) {
@@ -251,10 +313,19 @@ func obj(desc string) map[string]any { return map[string]any{"type": "object", "
 
 var (
 	appProp     = str("App name")
+	innerProp   = str("The PostgreSQL database in it, e.g. shop")
+	replicaProp = num("The replica's number, from instances in get_database")
+	userProp    = str("The user's name, e.g. maria")
 	envProp     = str("Environment name, e.g. production")
 	serverProp  = str("Node name; the default node if left out")
 	confirmProp = str(`Must repeat the target as "<app>/<env>", to confirm`)
 )
+
+func databaseProps(more map[string]any) map[string]any {
+	p := map[string]any{"name": str("The database's name, e.g. shop-db")}
+	maps.Copy(p, more)
+	return p
+}
 
 func envProps(more map[string]any) map[string]any {
 	p := map[string]any{"app": appProp, "env": envProp}
@@ -333,21 +404,7 @@ var tools = []tool{
 			"since": str("Only lines from this time on, RFC 3339 (2026-12-18T10:00:00Z)"), "until": str("Only lines before this time, RFC 3339")}),
 		Required: []string{"app", "env"},
 		Build: func(a *args) request {
-			path := a.env()
-			tail, ok := a.integer("tail")
-			if !ok {
-				tail = 200
-			}
-			if tail < 1 || tail > 5000 {
-				a.fail("tail must be between 1 and 5000")
-			}
-			q := url.Values{"tail": {strconv.FormatInt(tail, 10)}}
-			for _, k := range []string{"since", "until"} {
-				if v := a.str(k); v != "" {
-					q.Set(k, v)
-				}
-			}
-			return request{method: "GET", path: path + "/logs", query: q}
+			return request{method: "GET", path: a.env() + "/logs", query: a.logLines()}
 		},
 	},
 	{
@@ -473,7 +530,7 @@ var tools = []tool{
 	},
 	{
 		Name: "deploy", Title: "Deploy",
-		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny, firewall: {mode: off|detect|block, paranoia: 1-4, body_limit: \"256KB\", over_limit: {uploads, others: pass|refuse}, exclusions: [{rule, path}]}, rate_limits: [{preset: sign-in, path, methods, requests, per: \"1m\", mode: off|detect|block}]} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
+		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny, firewall: {mode: off|detect|block, paranoia: 1-4, body_limit: \"256KB\", over_limit: {uploads, others: pass|refuse}, exclusions: [{rule, path}]}, rate_limits: [{preset: sign-in, path, methods, requests, per: \"1m\", mode: off|detect|block}]} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), databases ([{name, secret, database}]: managed databases to link it to), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
 		Permission:  access.AppsDeploy, OpenWorld: true,
 		Properties: map[string]any{"spec": obj("The environment spec")}, Required: []string{"spec"},
 		Build: func(a *args) request {
@@ -649,6 +706,503 @@ var tools = []tool{
 		},
 	},
 
+	// Managed databases. Their console is a shell, and left out like those
+
+	{
+		Name: "list_databases", Title: "List databases",
+		Description: "The managed PostgreSQL databases: version, size, node and state (creating, running, starting, stopping, stopped, destroying, failed, or destroyed with the data kept).",
+		Permission:  "", ReadOnly: true, Idempotent: true,
+		Build: func(a *args) request { return request{method: "GET", path: "/api/databases"} },
+	},
+	{
+		Name: "get_database", Title: "Get a database",
+		Description: "How a managed database is right now (does it answer, connections, size on disk) and its name on the private network, the apps linked to it (pending ones wait for approval with link_database), and its last operations with their logs. Poll this after create, start, stop, restart, destroy, link, unlink, rotate or a change of settings until the newest operation is succeeded or failed; not found after destroying with delete_data means it's gone.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "GET", path: a.database()} },
+	},
+	{
+		Name: "get_database_logs", Title: "Get a database's logs",
+		Description: "The latest lines of a managed database's PostgreSQL log, or those between since and until. Statements that failed are in it.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"tail": num("Lines, 1 to 5000 (default 200)"),
+			"since": str("Only lines from this time on, RFC 3339 (2026-12-18T10:00:00Z)"), "until": str("Only lines before this time, RFC 3339")}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			return request{method: "GET", path: a.database() + "/logs", query: a.logLines()}
+		},
+	},
+	{
+		Name: "get_database_monitoring", Title: "How a database was over time",
+		Description: "A managed database's size, connections and replica lag over the last days, its slowest queries by the time they took together (ms and calls, share in percent of all; values are left out), the room on its disk (disk_free_bytes, disk_grows_bytes a day, disk_full_at at that rate; left out before there is a day to go by) and when it alerts. For why an app is slow, or whether a database needs more room or connections.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"days": num("1, 7 (default) or 30")}), Required: []string{"name"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if days, ok := a.integer("days"); ok {
+				q.Set("days", strconv.FormatInt(days, 10))
+			}
+			return request{method: "GET", path: a.database() + "/monitoring", query: q}
+		},
+	},
+	{
+		Name: "set_database_alerts", Title: "Change when a database alerts",
+		Description: "When a managed database alerts about its disk, its replicas and its connections. What is left out stays. That it doesn't answer, or that a snapshot failed, always alerts.",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(map[string]any{"disk_days": num("When its disk is full within so many days, 1 to 90 (default 14)"),
+			"lag_minutes":         num("When a replica is so many minutes behind, 1 to 1440 (default 5)"),
+			"connections_percent": num("When so many percent of its connections are taken, 10 to 100 (default 80)")}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			body := map[string]any{}
+			for _, name := range []string{"disk_days", "lag_minutes", "connections_percent"} {
+				if v, ok := a.integer(name); ok {
+					body[name] = v
+				}
+			}
+			return request{method: "PATCH", path: a.database() + "/alerts", body: body}
+		},
+	},
+	{
+		Name: "create_database", Title: "Create a database",
+		Description: "Create a managed PostgreSQL database on a node, in the background. It checks the node's memory and disk first and refuses when they don't suffice. With dry_run it only returns those checks. One that fails leaves nothing behind.",
+		Permission:  access.DatabasesManage,
+		Properties: map[string]any{
+			"name":      str("Its name: lowercase letters, digits and dashes, e.g. shop-db"),
+			"node":      serverProp,
+			"version":   str("PostgreSQL's major version, e.g. 18; the recommended one if left out"),
+			"memory_mb": num("Its memory limit in MB, from 512 (default 1024)"),
+			"cpus":      map[string]any{"type": "number", "description": "Its CPU limit, e.g. 1.5; no limit if left out"},
+			"dry_run":   flag("Only check whether the node can take it"),
+		},
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			memory, _ := a.integer("memory_mb")
+			r := request{method: "POST", path: "/api/databases", body: map[string]any{"name": a.segment("name", true),
+				"node": a.segment("node", false), "version": a.str("version"), "memory_mb": memory, "cpus": a.number("cpus")}}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+			}
+			return r
+		},
+	},
+	{
+		Name: "start_database", Title: "Start a database",
+		Description: "Start a managed database, in the background. Also brings back a destroyed one whose data was kept.",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/start"} },
+	},
+	{
+		Name: "stop_database", Title: "Stop a database",
+		Description: "Stop a managed database, in the background. Apps that use it lose it until it's started again.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/stop"} },
+	},
+	{
+		Name: "restart_database", Title: "Restart a database",
+		Description: "Stop a managed database and start it again, in the background. Apps can't connect for a few seconds.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/restart"} },
+	},
+	{
+		Name: "upgrade_database", Title: "Upgrade a database",
+		Description: "Take a managed database to the newest minor version of its PostgreSQL, on the same data, in the background. list_databases and get_database say in upgrade when one is out. The new version is tried on an empty server and a snapshot is taken first; then apps can't connect for about 10 seconds, and the version from before comes back if the new one doesn't work. Another major version (18 to 19) is refused. Call it with dry_run first and show the user the versions, the notes on what changed and the apps. Poll get_database until its last operation is finished.",
+		Permission:  access.DatabasesManage, Destructive: true,
+		Properties: databaseProps(map[string]any{"version": str("The version that the dry run said, e.g. 18.7, so that it's no other; the newest if left out"),
+			"dry_run": flag("Only check it")}), Required: []string{"name"},
+		Build: func(a *args) request {
+			r := request{method: "POST", path: a.database() + "/upgrade", body: map[string]any{"version": a.str("version")}}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+			}
+			return r
+		},
+	},
+	{
+		Name: "add_database_replica", Title: "Add a read replica",
+		Description: "Copy a managed database to another node in the background, while it runs, and have the copy follow it over the private network. Apps read from it at the database's second name (shop-db-ro.internal; replicas_secret of link_database gives an app that). It checks the node first and refuses when it can't take it: with dry_run it only returns those checks. A database has one replica on a node, and 4 at most. get_database says in instances how each is (state, lag_seconds, message).",
+		Permission:  access.DatabasesManage,
+		Properties:  databaseProps(map[string]any{"node": str("The node it goes on, not the primary's; list_nodes has them"), "dry_run": flag("Only check whether the node can take it")}),
+		Required:    []string{"name", "node"},
+		Build: func(a *args) request {
+			r := request{method: "POST", path: a.database() + "/replicas", body: map[string]any{"node": a.segment("node", true)}}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+			}
+			return r
+		},
+	},
+	{
+		Name: "rebuild_database_replica", Title: "Build a read replica again",
+		Description: "Copy the primary to a replica again, in the background, for one whose state is lost: the primary no longer has the changes it missed. Its old copy is deleted first, and nobody reads from it meanwhile.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"replica": replicaProp}), Required: []string{"name", "replica"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.database() + "/replicas/" + a.id("replica") + "/rebuild"}
+		},
+	},
+	{
+		Name: "promote_database_replica", Title: "Make a replica the primary",
+		Description: "Have a replica of a managed database take the primary's place, in the background: to move it to another node with nothing lost, or after losing the primary's node. The primary stops first and the replica has to have everything it wrote, or the primary goes on; apps can't connect for a few seconds, their connection strings stay the same, and the old primary becomes a replica. Always call it with dry_run first and show the user the checks. When that says force, the primary can't be asked: what the replica hasn't got is lost (lag_bytes, lag_seconds, as of lag_at), so only force it when the user, told so, asks for it, and not if the node may be back soon. Poll get_database until its last operation is finished.",
+		Permission:  access.DatabasesManage, Destructive: true,
+		Properties: databaseProps(map[string]any{"replica": replicaProp, "dry_run": flag("Only check it"),
+			"force":   flag("The primary is lost: go on without it. Needs databases.destroy, and is refused while the primary answers"),
+			"confirm": str("With force, must repeat the database's name; not needed with dry_run")}), Required: []string{"name", "replica"},
+		Build: func(a *args) request {
+			r := request{method: "POST", path: a.database() + "/replicas/" + a.id("replica") + "/promote"}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+				return r
+			}
+			force := a.boolean("force")
+			if force {
+				a.confirm(a.str("name"))
+			}
+			r.body = map[string]any{"force": force}
+			return r
+		},
+	},
+	{
+		Name: "remove_database_replica", Title: "Remove a read replica",
+		Description: "Remove a replica of a managed database with its copy of the data, in the background. The database itself isn't touched. Apps that read from replicas go on with the others, or with the database itself. An instance with the role fenced is an old primary that was replaced by force: removing it deletes its data, which may have changes nobody else has, and needs databases.destroy. That goes by itself after 7 days.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"replica": replicaProp}), Required: []string{"name", "replica"},
+		Build: func(a *args) request {
+			return request{method: "DELETE", path: a.database() + "/replicas/" + a.id("replica")}
+		},
+	},
+	{
+		Name: "get_database_settings", Title: "Get a database's settings",
+		Description: "A managed database's memory and CPUs, and PostgreSQL's settings that someone changed from the preset for its memory, with what each would be without that. all also lists every setting that can be changed: its preset, what it does and whether it needs a restart.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"all": flag("Also every setting that can be changed (about 200)")}), Required: []string{"name"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("all") {
+				q.Set("all", "true")
+			}
+			return request{method: "GET", path: a.database() + "/settings", query: q}
+		},
+	},
+	{
+		Name: "set_database_settings", Title: "Change a database's settings",
+		Description: "Change a managed database's memory, CPUs or PostgreSQL settings, in the background; what is left out stays. PostgreSQL checks each value first. With dry_run it only returns the checks, which say what needs a restart: call it with that first, and tell the user when apps can't connect for a few seconds. One that needs a restart is tried on an empty server first, and if PostgreSQL doesn't start with it the old settings come back.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{
+			"settings":  obj(`PostgreSQL's settings by name, e.g. {"work_mem": "16MB"}; null puts one back to the preset`),
+			"memory_mb": num("Its memory limit in MB, from 512; the presets follow it"),
+			"cpus":      map[string]any{"type": "number", "description": "Its CPU limit, e.g. 1.5; 0 for none"},
+			"dry_run":   flag("Only check the values"),
+		}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			body := map[string]any{}
+			if s := a.object("settings", false); s != nil {
+				for name, v := range s {
+					switch v.(type) {
+					case nil, string:
+					case bool, float64:
+						// As it was written: 1000000, not 1e+06
+						text, _ := json.Marshal(v)
+						s[name] = string(text)
+					default:
+						a.fail("settings: %s must be a string", name)
+					}
+				}
+				body["settings"] = s
+			}
+			if memory, ok := a.integer("memory_mb"); ok {
+				body["memory_mb"] = memory
+			}
+			if v, ok := a.m["cpus"]; ok && v != nil {
+				body["cpus"] = a.number("cpus")
+			}
+			if a.boolean("dry_run") {
+				return request{method: "POST", path: a.database() + "/settings/preflight", body: body}
+			}
+			return request{method: "PATCH", path: a.database() + "/settings", body: body}
+		},
+	},
+	{
+		Name: "get_database_contents", Title: "List what is in a database",
+		Description: "The PostgreSQL databases inside a managed database, with their size, extensions and the app linked to each, the users that may sign in (linked apps', people's, and those made by hand) with their connections and limits, and the extensions on offer. No passwords.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "GET", path: a.database() + "/contents"} },
+	},
+	{
+		Name: "add_inner_database", Title: "Add a PostgreSQL database",
+		Description: "Add an empty PostgreSQL database inside a managed database. Linked apps get theirs from link_database: this is for anything else, or to fill one before linking an app to it by name.",
+		Permission:  access.DatabasesManage,
+		Properties:  databaseProps(map[string]any{"inner": innerProp}), Required: []string{"name", "inner"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.database() + "/databases", body: map[string]any{"name": a.segment("inner", true)}}
+		},
+	},
+	{
+		Name: "set_database_extensions", Title: "Turn extensions on or off",
+		Description: "Turn PostgreSQL extensions on or off in one of the databases inside a managed database. get_database_contents lists those on offer. Turning one off is refused while something uses it.",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(map[string]any{"inner": innerProp, "add": list("Extensions to turn on, e.g. pg_trgm"), "remove": list("Extensions to turn off")}),
+		Required:   []string{"name", "inner"},
+		Build: func(a *args) request {
+			return request{method: "PATCH", path: a.innerDatabase(), body: map[string]any{"add": a.texts("add"), "remove": a.texts("remove")}}
+		},
+	},
+	{
+		Name: "drop_inner_database", Title: "Delete a PostgreSQL database",
+		Description: "Delete one of the PostgreSQL databases inside a managed database, with all its data and the users that were for it alone, for good. Refused while an app is linked to it. Call it with dry_run first and show the user what goes.",
+		Permission:  access.DatabasesDestroy, Destructive: true,
+		Properties: databaseProps(map[string]any{"inner": innerProp, "dry_run": flag("Only say what would go"),
+			"confirm": str("Must repeat name/inner, to confirm; not needed with dry_run")}),
+		Required: []string{"name", "inner"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			} else {
+				a.confirm(a.str("name") + "/" + a.str("inner"))
+			}
+			return request{method: "DELETE", path: a.innerDatabase(), query: q}
+		},
+	},
+	{
+		Name: "add_database_user", Title: "Add a database user",
+		Description: "Add a user for a person, or something that isn't an app here, to one of the PostgreSQL databases inside a managed database. It has no password yet, so that none shows up here: tell the user to get one with \"docktrine db user password <name> <user>\" or on the database's page, under Data and users. Linked apps have their own user already.",
+		Permission:  access.DatabasesManage,
+		Properties: databaseProps(map[string]any{"user": userProp, "inner": innerProp,
+			"rights": map[string]any{"type": "string", "enum": []string{"read", "write"}, "description": "read every table (the default), or write: also change rows, not tables"},
+			"limit":  num("Connections it can have at once; no limit if left out")}),
+		Required: []string{"name", "user", "inner"},
+		Build: func(a *args) request {
+			limit, _ := a.integer("limit")
+			return request{method: "POST", path: a.database() + "/users", body: map[string]any{"name": a.segment("user", true),
+				"database": a.segment("inner", true), "rights": a.str("rights"), "limit": limit, "without_password": true}}
+		},
+	},
+	{
+		Name: "set_database_user_limit", Title: "Limit a database user's connections",
+		Description: "Limit how many connections a user of a managed database has at once. A linked app's user is named as its database.",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(map[string]any{"user": userProp, "limit": num("At most this many; 0 for no limit of its own")}),
+		Required:   []string{"name", "user", "limit"},
+		Build: func(a *args) request {
+			limit, ok := a.integer("limit")
+			if !ok {
+				a.fail("limit is required")
+			}
+			return request{method: "PATCH", path: a.databaseUser(), body: map[string]any{"limit": limit}}
+		},
+	},
+	{
+		Name: "remove_database_user", Title: "Remove a database user",
+		Description: "Remove a person's user from a managed database, and cut its connections. The data stays. For a linked app's use unlink_database.",
+		Permission:  access.DatabasesManage, Destructive: true,
+		Properties: databaseProps(map[string]any{"user": userProp, "confirm": str("Must repeat the user's name, to confirm")}),
+		Required:   []string{"name", "user", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("user"))
+			return request{method: "DELETE", path: a.databaseUser()}
+		},
+	},
+	{
+		Name: "list_database_snapshots", Title: "List a database's snapshots",
+		Description: "The snapshots of a managed database, newest first, with those that failed and why; where they are kept, for how many days, and which moments can be restored (any between a target's from and to, but for its gaps). The targets are node and, if someone set it up, s3. A target's state is ok, setup, failing (couldn't be set up), behind (its log waits over 15 minutes), filling (and would fill the disk within a day) or paused (the disk is nearly full, or S3 holds up the rest). With unconfirmed, nobody has confirmed yet that they saved the encryption key of S3, and nothing is sent. A person sets S3 up, in the web UI or with docktrine db s3 set, since that takes and shows keys.",
+		Permission:  access.DatabasesView, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "GET", path: a.database() + "/snapshots"} },
+	},
+	{
+		Name: "take_database_snapshot", Title: "Take a snapshot of a database",
+		Description: "Take a snapshot of a managed database, in the background, while it runs and is written to. One is taken every day anyway: this is for before something risky, like a migration. Poll list_database_snapshots until its status is ok or failed.",
+		Permission:  access.DatabasesManage,
+		Properties:  databaseProps(map[string]any{"note": str("Why, for the list, e.g. before the migration")}), Required: []string{"name"},
+		Build: func(a *args) request {
+			return request{method: "POST", path: a.database() + "/snapshots", body: map[string]any{"note": a.str("note")}}
+		},
+	},
+	{
+		Name: "set_database_snapshots", Title: "Change when a database's snapshots are taken and kept",
+		Description: "Change at what time a managed database's daily snapshot is taken, and for how many days they are kept, on the node or in S3. What is left out stays. Fewer days deletes the older ones after the next snapshot: ask the user first.",
+		Permission:  access.DatabasesManage, Destructive: true, Idempotent: true,
+		Properties: databaseProps(map[string]any{"keep_days": num("Days to keep them, 1 to 365"), "daily_at": str("Time of day in UTC, like 03:00"),
+			"target": map[string]any{"type": "string", "enum": []string{"node", "s3"}, "description": "Those on the node (the default) or in S3"}}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			keep, _ := a.integer("keep_days")
+			return request{method: "PUT", path: a.database() + "/snapshots", body: map[string]any{"keep_days": keep, "daily_at": a.str("daily_at"), "target": a.str("target")}}
+		},
+	},
+	{
+		Name: "test_database_s3", Title: "Test a database's S3 storage",
+		Description: "Test the S3 storage a managed database sends its snapshots to, from the database's node: writes, reads and deletes a small file, which can take a minute. It answers with why when it fails. When it works again after a pause, sending goes on.",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "POST", path: a.database() + "/snapshots/s3/test"} },
+	},
+	{
+		Name: "restore_database", Title: "Restore a database",
+		Description: "Bring a managed database back to how it was at an earlier moment, in the background: into a new database (into), with the first one going on as it is, or in place (in_place), where apps can't connect for a few seconds and all that was written since is gone from it. Prefer a new one, unless the user asks for in place. In place, the data from before is kept until confirm_database_restore, and undo_database_restore goes back to it. list_database_snapshots says which moments can be restored. Call it with dry_run first, and show the user the moment and the checks. Poll get_database until its state is running, and see its last operation.",
+		Permission:  access.DatabasesManage, Destructive: true,
+		Properties: databaseProps(map[string]any{
+			"time":      str("The moment, with its time zone, e.g. 2026-12-24T09:30:00Z. Just before what went wrong"),
+			"snapshot":  num("Instead of a time: the ID of a snapshot, for how it was when that ended"),
+			"from":      map[string]any{"type": "string", "enum": []string{"node", "s3"}, "description": "Which snapshots to take; the node's if they have the moment, if left out"},
+			"into":      str("The name of the new database, e.g. shop-db-restored"),
+			"in_place":  flag("Put the database itself back, instead of making a new one. Needs databases.destroy"),
+			"node":      str("The new one's node; the same one if left out. Another one needs snapshots in S3"),
+			"memory_mb": num("The new one's memory limit in MB; as the first one's if left out"),
+			"cpus":      map[string]any{"type": "number", "description": "The new one's CPU limit; as the first one's if left out"},
+			"dry_run":   flag("Only check it"),
+			"confirm":   str("With in_place, must repeat the database's name; not needed with dry_run"),
+		}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			body, inPlace := map[string]any{"from": a.str("from")}, a.boolean("in_place")
+			if at := a.str("time"); at != "" {
+				body["time"] = at
+			}
+			if id, ok := a.integer("snapshot"); ok {
+				body["snapshot"] = id
+			}
+			if inPlace {
+				body["in_place"] = true
+				if a.str("into") != "" {
+					a.fail("give either into or in_place")
+				}
+			} else {
+				memory, _ := a.integer("memory_mb")
+				body["name"], body["node"], body["memory_mb"], body["cpus"] = a.segment("into", true), a.segment("node", false), memory, a.number("cpus")
+			}
+			r := request{method: "POST", path: a.database() + "/restore", body: body}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+			} else if inPlace {
+				a.confirm(a.str("name"))
+			}
+			return r
+		},
+	},
+	{
+		Name: "confirm_database_restore", Title: "Keep a database's restored data",
+		Description: "After a restore in place: delete the data from before it, for good, in the background. Only when the user has looked and says that everything is there.",
+		Permission:  access.DatabasesDestroy, Destructive: true,
+		Properties: databaseProps(map[string]any{"confirm": str("Must repeat the database's name, to confirm")}), Required: []string{"name", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("name"))
+			return request{method: "POST", path: a.database() + "/restore/confirm"}
+		},
+	},
+	{
+		Name: "undo_database_restore", Title: "Go back from a database's restore",
+		Description: "After a restore in place: put the database back to the data from before it, in the background. Apps can't connect for a few seconds, and what was written since the restore is gone from it; a snapshot of that is taken first.",
+		Permission:  access.DatabasesDestroy, Destructive: true,
+		Properties: databaseProps(map[string]any{"confirm": str("Must repeat the database's name, to confirm")}), Required: []string{"name", "confirm"},
+		Build: func(a *args) request {
+			a.confirm(a.str("name"))
+			return request{method: "POST", path: a.database() + "/restore/undo"}
+		},
+	},
+	{
+		Name: "list_database_import_sources", Title: "List databases that can be imported",
+		Description: "The PostgreSQL servers that run in apps' own stacks, with their version, databases and sizes: what import_into_database can copy. Only of environments where you have containers.shell.",
+		Permission:  access.DatabasesManage, ReadOnly: true, Idempotent: true,
+		Properties: databaseProps(nil), Required: []string{"name"},
+		Build: func(a *args) request { return request{method: "GET", path: a.database() + "/import/sources"} },
+	},
+	{
+		Name: "import_into_database", Title: "Import an app's own database",
+		Description: "Copy the PostgreSQL database that runs in an app's own stack into a new one in a managed database, in the background. The source is only read and stays as it is, and the rows of each table are compared. Also needs containers.shell on the app. Call it with dry_run first, and show the user the checks: what is written while it's copied doesn't come along, so they may want to stop the app first. It doesn't switch the app over: poll get_database until the import is done, then get_database_contents says under imported how to switch, and how to go back. A database at an address elsewhere takes its password, so a person imports that, in the web UI or with docktrine db import.",
+		Permission:  access.DatabasesManage,
+		Properties: databaseProps(map[string]any{"app": str("App name"), "env": str("Environment"),
+			"service":         str("The service in its stack, if more than one has PostgreSQL"),
+			"source_database": str("The database in there; the one it was made with if left out"),
+			"database":        str("What the copy is called; the app's name if left out"),
+			"dry_run":         flag("Only check it")}),
+		Required: []string{"name", "app", "env"},
+		Build: func(a *args) request {
+			r := request{method: "POST", path: a.database() + "/import", body: map[string]any{"app": a.segment("app", true), "environment": a.segment("env", true),
+				"service": a.str("service"), "source_database": a.str("source_database"), "database": a.str("database")}}
+			if a.boolean("dry_run") {
+				r.path += "/preflight"
+			}
+			return r
+		},
+	},
+	{
+		Name: "link_database", Title: "Link an app to a database",
+		Description: "Give an app's environment a database and user of its own in a managed database, in the background: opens the private network to it and sets the connection string as a secret, which applies on the environment's next deploy. The value is never shown. Also approves a link that a deploy asked for (pending in get_database), and renames a link's secret. Environment preview approves every preview of the app: each gets its own when it's deployed. The first link may restart the database, for a few seconds. In docktrine.yaml the same is databases: [{name: shop-db}].",
+		Permission:  access.DatabasesManage, Idempotent: true,
+		Properties: databaseProps(map[string]any{"app": str("App name"), "env": str("Environment, or preview for all previews"),
+			"secret":          str("The secret for the connection string (default DATABASE_URL)"),
+			"replicas_secret": str("One more secret, only to read, that leads to the database's replicas, e.g. DATABASE_RO_URL"),
+			"dbname":          str("The app's database in the server (default: the app's name)")}),
+		Required: []string{"name", "app", "env"},
+		Build: func(a *args) request {
+			body := map[string]any{"app": a.segment("app", true),
+				"environment": a.segment("env", true), "secret": a.str("secret"), "dbname": a.str("dbname")}
+			if key := a.str("replicas_secret"); key != "" {
+				body["replicas_secret"] = key
+			}
+			return request{method: "POST", path: a.database() + "/links", body: body}
+		},
+	},
+	{
+		Name: "rotate_database_password", Title: "Rotate a linked app's database password",
+		Description: "Give a linked environment a new database password, in the background: changes its secret, deploys it again as it is, and then ends the old password. Both work meanwhile. If the deploy fails the old one keeps working; call it again to finish.",
+		Permission:  access.DatabasesManage,
+		Properties:  databaseProps(map[string]any{"app": str("App name"), "env": str("Environment")}), Required: []string{"name", "app", "env"},
+		Build: func(a *args) request { return request{method: "POST", path: a.databaseLink() + "/rotate"} },
+	},
+	{
+		Name: "unlink_database", Title: "Unlink an app from a database",
+		Description: "Take a managed database away from an app's environment, in the background: closes the network, cuts its connections, disables its user and removes the secret. Its data is kept, unless delete_data, which deletes it for good and also works on one unlinked before. Also refuses a pending link. Deploys don't link it again; link_database does. Call it with dry_run first and show the user what goes and what stays.",
+		Permission:  access.DatabasesManage, Destructive: true,
+		Properties: databaseProps(map[string]any{"app": str("App name"), "env": str("Environment, or preview for all previews"),
+			"delete_data": flag("Also delete its data, for good"),
+			"dry_run":     flag("Only say what it would do"),
+			"confirm":     str("Must repeat app/env, to confirm; not needed with dry_run")}),
+		Required: []string{"name", "app", "env"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("delete_data") {
+				q.Set("delete_data", "true")
+			}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			} else {
+				a.confirm(a.str("app") + "/" + a.str("env"))
+			}
+			return request{method: "DELETE", path: a.databaseLink(), query: q}
+		},
+	},
+	{
+		Name: "destroy_database", Title: "Destroy a database",
+		Description: "Remove a managed database's container and network, in the background. Its data is kept, and start_database brings it back, unless delete_data, which deletes it for good. Call it with dry_run first and show the user what goes and what stays.",
+		Permission:  access.DatabasesDestroy, Destructive: true,
+		Properties: databaseProps(map[string]any{
+			"delete_data": flag("Also delete its data, for good"),
+			"dry_run":     flag("Only say what it would remove and keep"),
+			"confirm":     str("Must repeat the database's name, to confirm; not needed with dry_run"),
+		}),
+		Required: []string{"name"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if a.boolean("delete_data") {
+				q.Set("delete_data", "true")
+			}
+			if a.boolean("dry_run") {
+				q.Set("dry_run", "true")
+			} else {
+				a.confirm(a.str("name"))
+			}
+			return request{method: "DELETE", path: a.database(), query: q}
+		},
+	},
+
 	// The WireGuard network: keys and configs stay out of MCP
 
 	{
@@ -747,7 +1301,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_private_services", Title: "List the private services you can reach",
-		Description: "The private services of the environments you have apps.connect on: what your devices and docktrine connect reach. Each has its name (<environment>.<app>.internal), app, environment, node, address on the network and ports (port and protocol). From a device on the network, connect to the name or the address.",
+		Description: "The private services of the environments you have apps.connect on, and the managed databases you have databases.connect on (database, without app and environment): what your devices and docktrine connect reach. Each has its name (<environment>.<app>.internal), app, environment, node, address on the network and ports (port and protocol). From a device on the network, connect to the name or the address.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Build: func(a *args) request { return request{method: "GET", path: "/api/network/services"} },
 	},

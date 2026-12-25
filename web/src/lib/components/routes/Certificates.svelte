@@ -10,6 +10,11 @@
   import Drawer from "../ui/Drawer.svelte";
   import { LoaderCircle, RefreshCw, Upload, Trash2, Search } from "lucide-svelte";
   import { daysLeft, expiring, dateOf } from "./util";
+  import Cell from "../ui/Cell.svelte";
+  import Empty from "../ui/Empty.svelte";
+  import Section from "../ui/Section.svelte";
+  import Table from "../ui/Table.svelte";
+  import type { Column } from "../ui/table";
 
   let { certs, manage, onchange }: { certs: LBCertificates; manage: boolean; onchange: () => void } = $props();
 
@@ -79,10 +84,18 @@
       toast(e instanceof ApiError ? e.message : "Couldn't delete the certificate", "error");
     }
   }
+
+  const servedColumns: Column[] = [{ id: "hostname", label: "Hostname" }, { id: "issuer", label: "Issuer" }, { id: "expires", label: "Expires" }];
+  let uploadedColumns = $derived<Column[]>([
+    { id: "name", label: "Name" },
+    { id: "domains", label: "Domains" },
+    { id: "expires", label: "Expires" },
+    ...(manage ? [{ id: "actions", label: "Actions", quiet: true, card: "corner" as const }] : []),
+  ]);
 </script>
 
-<section data-testid="certificates">
-  <div class="flex flex-wrap items-center justify-between gap-3 mb-3">
+<div class="space-y-8" data-testid="certificates">
+  <div class="flex flex-wrap items-center justify-between gap-3">
     <p class="text-sm text-muted-foreground max-w-3xl">
       Caddy gets a certificate for each hostname by itself; a default certificate covers many at once (Settings). You get an alert when one has less than 14 days left.
       {#if shown.served.length}Last checked {timeAgo(shown.served[0].checked_at)}.{/if}
@@ -96,73 +109,54 @@
   </div>
 
   {#if shown.uploaded.length}
-    <h2 class="section-title mt-6 mb-3">Uploaded</h2>
-    <div class="riveted overflow-x-auto relative">
-      <table class="w-full text-sm" data-testid="uploaded">
-        <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-          <tr class="border-b">
-            <th class="font-medium px-4 py-2.5">Name</th>
-            <th class="font-medium px-3 py-2.5">Domains</th>
-            <th class="font-medium px-3 py-2.5">Expires</th>
-            {#if manage}<th class="px-3 py-2.5"><span class="sr-only">Actions</span></th>{/if}
+    <Section title="Uploaded">
+      <Table columns={uploadedColumns} data-testid="uploaded">
+        {#each shown.uploaded as c (c.id)}
+          <tr>
+            <Cell col="name"><span class="font-semibold">{c.name}</span>
+              <span class="text-[12px] text-muted-foreground">#{c.id}{#if shown.default_certificate_id === c.id}, default{/if}</span></Cell>
+            <Cell col="domains" class="font-mono break-words">{c.domains.join(" ")}</Cell>
+            <Cell col="expires" class="whitespace-nowrap {daysLeft({ not_after: c.expires_at }) < 14 ? 'text-destructive' : ''}">{dateOf(c.expires_at)}</Cell>
+            {#if manage}
+              <Cell col="actions">
+                <div class="row-actions"><Button size="icon" variant="ghost" class="h-8 w-8 hover:text-destructive" title="Delete {c.name}" aria-label="Delete {c.name}" onclick={() => removeCert(c.id, c.name)}><Trash2 /></Button></div>
+              </Cell>
+            {/if}
           </tr>
-        </thead>
-        <tbody>
-          {#each shown.uploaded as c (c.id)}
-            <tr class="border-b last:border-0 align-top">
-              <td class="px-4 py-2.5"><span class="font-semibold">{c.name}</span>
-                <span class="text-[12px] text-muted-foreground">#{c.id}{#if shown.default_certificate_id === c.id}, default{/if}</span></td>
-              <td class="px-3 py-2.5 font-mono text-[13px] break-all">{c.domains.join(" ")}</td>
-              <td class="px-3 py-2.5 text-[13px] whitespace-nowrap {daysLeft({ not_after: c.expires_at }) < 14 ? 'text-destructive' : ''}">{dateOf(c.expires_at)}</td>
-              {#if manage}<td class="px-3 py-2 text-right">
-                <Button size="icon" variant="ghost" class="h-8 w-8 hover:text-destructive" title="Delete {c.name}" aria-label="Delete {c.name}" onclick={() => removeCert(c.id, c.name)}><Trash2 /></Button>
-              </td>{/if}
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
+        {/each}
+      </Table>
+    </Section>
   {/if}
 
-  <div class="flex flex-wrap items-center justify-between gap-3 mt-8 mb-3">
-    <h2 class="section-title">Served</h2>
-    {#if shown.served.length > 10}
-      <div class="relative w-full sm:w-72">
-        <Search class="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
-        <input type="search" bind:value={q} class="input h-9 pl-9" placeholder="Search hostnames" aria-label="Search hostnames" autocomplete="off" spellcheck="false" />
-      </div>
-    {/if}
-  </div>
-  {#if shown.served.length === 0}
-    <p class="text-sm text-muted-foreground">Nothing checked yet. Check now asks the gateway for each hostname's certificate.</p>
-  {:else if served.length === 0}
-    <p class="text-sm text-muted-foreground">No hostname matches.</p>
-  {:else}
-    <div class="riveted overflow-x-auto relative">
-      <table class="w-full text-sm" data-testid="served">
-        <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-          <tr class="border-b">
-            <th class="font-medium px-4 py-2.5">Hostname</th>
-            <th class="font-medium px-3 py-2.5">Issuer</th>
-            <th class="font-medium px-3 py-2.5">Expires</th>
+  <Section title="Served">
+    {#snippet actions()}
+      {#if shown.served.length > 10}
+        <div class="relative w-full sm:w-72">
+          <Search class="absolute left-3 top-1/2 -translate-y-1/2 size-4 text-muted-foreground pointer-events-none" />
+          <input type="search" bind:value={q} class="input h-9 pl-9" placeholder="Search hostnames" aria-label="Search hostnames" autocomplete="off" spellcheck="false" />
+        </div>
+      {/if}
+    {/snippet}
+    {#if shown.served.length === 0}
+      <Empty>Nothing checked yet. Check now asks the gateway for each hostname's certificate.</Empty>
+    {:else if served.length === 0}
+      <Empty>No hostname matches.</Empty>
+    {:else}
+      <Table columns={servedColumns} data-testid="served">
+        {#each served.slice(0, limit) as c (`${c.hostname}:${c.port ?? 443}`)}
+          <tr>
+            <Cell col="hostname" class="font-mono break-all">{c.hostname}{#if c.port && c.port !== 443}<span class="text-muted-foreground">:{c.port}</span>{/if}</Cell>
+            <Cell col="issuer">{#if c.missing}<span class="text-destructive">none yet{c.error ? `: ${c.error}` : ""}</span>{:else}{c.certificate_id ? "uploaded" : c.issuer}{/if}</Cell>
+            <Cell col="expires" class="whitespace-nowrap {!c.missing && expiring(c) ? 'text-destructive' : ''}">{c.missing ? "-" : `${dateOf(c.not_after)}, ${daysLeft(c)}d left`}</Cell>
           </tr>
-        </thead>
-        <tbody>
-          {#each served.slice(0, limit) as c (`${c.hostname}:${c.port ?? 443}`)}
-            <tr class="border-b last:border-0 align-top">
-              <td class="px-4 py-2 font-mono text-[13px] break-all">{c.hostname}{#if c.port && c.port !== 443}<span class="text-muted-foreground">:{c.port}</span>{/if}</td>
-              <td class="px-3 py-2 text-[13px]">{#if c.missing}<span class="text-destructive">none yet{c.error ? `: ${c.error}` : ""}</span>{:else}{c.certificate_id ? "uploaded" : c.issuer}{/if}</td>
-              <td class="px-3 py-2 text-[13px] whitespace-nowrap {!c.missing && expiring(c) ? 'text-destructive' : ''}">{c.missing ? "-" : `${dateOf(c.not_after)}, ${daysLeft(c)}d left`}</td>
-            </tr>
-          {/each}
-        </tbody>
-      </table>
-    </div>
-    {#if served.length > limit}
-      <div class="mt-3 text-center"><Button variant="outline" size="sm" onclick={() => (limit += 100)}>Show {Math.min(100, served.length - limit)} more of {served.length - limit}</Button></div>
+        {/each}
+      </Table>
+      {#if served.length > limit}
+        <div class="mt-3 text-center"><Button variant="outline" size="sm" onclick={() => (limit += 100)}>Show {Math.min(100, served.length - limit)} more of {served.length - limit}</Button></div>
+      {/if}
     {/if}
-  {/if}
-</section>
+  </Section>
+</div>
 
 <Drawer open={!!upload} title="Upload a certificate" subtitle="For routes pinned to it, or as the default certificate. The key is stored encrypted and never shown again." onclose={() => (upload = null)}>
   {#if upload}
@@ -184,10 +178,8 @@
       {#if uploadError}<Alert>{uploadError}</Alert>{/if}
     </form>
   {/if}
-  {#snippet footer()}
-    <div class="flex justify-end gap-2">
-      <Button variant="outline" onclick={() => (upload = null)}>Cancel</Button>
-      <Button type="submit" form="upload-form" disabled={uploading}>{#if uploading}<LoaderCircle class="animate-spin" />{/if} Upload</Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={() => (upload = null)}>Cancel</Button>
+    <Button type="submit" form="upload-form" disabled={uploading}>{#if uploading}<LoaderCircle class="animate-spin" />{/if} Upload</Button>
   {/snippet}
 </Drawer>

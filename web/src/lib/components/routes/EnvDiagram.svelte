@@ -99,10 +99,10 @@
             <div class="{card} !px-1.5 items-center text-center" style={at(s.box)} data-testid="diagram-source" data-private={s.private}>
               {#if s.private}
                 <span class="flex items-center gap-1.5 font-medium"><Waypoints class="size-4 text-brass" aria-hidden="true" /> WireGuard</span>
-                <span class="text-[11.5px] leading-[1.15] text-muted-foreground mt-0.5">{whoText}</span>
+                <span class="text-[11px] leading-[1.15] text-muted-foreground mt-0.5">{whoText}</span>
               {:else}
                 <span class="flex items-center gap-1.5 font-medium"><Users class="size-4 text-muted-foreground" aria-hidden="true" /> Visitors</span>
-                <span class="text-[11.5px] text-muted-foreground mt-0.5">the internet</span>
+                <span class="text-[11px] text-muted-foreground mt-0.5">the internet</span>
               {/if}
             </div>
           {/each}
@@ -114,8 +114,8 @@
             {@const W = x.waf ? wafIcon[x.waf.mode] : null}
             {#if l.ports[i]}
               <div class="absolute rounded border bg-card px-2.5 flex flex-col justify-center min-w-0 transition-opacity duration-100" class:opacity-30={!lit(i)} style={at(l.ports[i])} data-testid="diagram-port">
-                <span class="flex items-center gap-1.5 text-[12.5px] font-medium">{#if x.inside}<Lock class="size-3 shrink-0 text-brass" aria-hidden="true" />{/if}<span class="truncate">{x.port}</span></span>
-                <span class="text-[11.5px] text-muted-foreground truncate mt-0.5" title={tlsLabel(x.r)}>{x.inside && isL4(x.r) ? "WireGuard only" : tlsLabel(x.r)}</span>
+                <span class="flex items-center gap-1.5 text-[12px] font-medium">{#if x.inside}<Lock class="size-3 shrink-0 text-brass" aria-hidden="true" />{/if}<span class="truncate">{x.port}</span></span>
+                <span class="text-[11px] text-muted-foreground truncate mt-0.5" title={tlsLabel(x.r)}>{x.inside && isL4(x.r) ? "WireGuard only" : tlsLabel(x.r)}</span>
               </div>
             {/if}
             {#if l.wafs[i] && x.waf && W}
@@ -139,7 +139,7 @@
                 <SpotIcon icon={s.icon} level={s.level} />
                 <div class="min-w-0 grow">
                   <p class="truncate font-medium" title="{s.label} {s.sub}">{s.label}{#if s.sub}<span class="ml-1.5 font-mono font-normal text-[12px] text-muted-foreground">{s.sub}</span>{/if}</p>
-                  <p class="truncate text-[12px]" title="{s.status} {s.ports.join(' ')}"><span class={levelClass[s.level]}>{s.status}</span>{#if s.ports.length}<span class="ml-1.5 font-mono text-[11.5px] text-muted-foreground">{s.ports.join(" ")}</span>{/if}</p>
+                  <p class="truncate text-[12px]" title="{s.status} {s.ports.join(' ')}"><span class={levelClass[s.level]}>{s.status}</span>{#if s.ports.length}<span class="ml-1.5 font-mono text-[11px] text-muted-foreground">{s.ports.join(" ")}</span>{/if}</p>
                 </div>
               </div>
             {/each}

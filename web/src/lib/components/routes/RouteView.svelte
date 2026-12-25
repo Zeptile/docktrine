@@ -9,7 +9,7 @@
   import Button from "../ui/Button.svelte";
   import Alert from "../ui/Alert.svelte";
   import StatusBadge from "../ui/StatusBadge.svelte";
-  import { Pencil, Trash2, Power, ArrowLeft } from "lucide-svelte";
+  import { Pencil, Trash2, Power } from "lucide-svelte";
   import AppIcon from "../ui/AppIcon.svelte";
   import RouteDiagram from "./RouteDiagram.svelte";
   import TrafficChart from "./TrafficChart.svelte";
@@ -19,6 +19,12 @@
   import { diagramWaf, effective, inspectable } from "../firewall/util";
   import RouteForm from "./RouteForm.svelte";
   import { sourceLabel, targets, isL4, portState, portLabel, health, levelClass, count, ms, daysLeft, expiring, manyErrors, errorRate, inNetwork, tlsLabel, isPrivate } from "./util";
+  import Cell from "../ui/Cell.svelte";
+  import Empty from "../ui/Empty.svelte";
+  import PageHeader from "../ui/PageHeader.svelte";
+  import Section from "../ui/Section.svelte";
+  import Table from "../ui/Table.svelte";
+  import type { Column } from "../ui/table";
 
   let { route, routes, settings: lbSettings, status, certs, manage, closed, live, stateError, onchange }: {
     route: LBRoute;
@@ -41,7 +47,7 @@
   let h = $derived(health(route, live, stateError));
   let ps = $derived(portState(route, status));
   let t = $derived(live?.traffic);
-  const light: Record<string, string> = { ok: "succeeded", warn: "pending", bad: "failed", none: "exited" };
+  const lamp: Record<string, string> = { ok: "succeeded", warn: "pending", bad: "failed", none: "exited" };
   const backendLevel: Record<string, string> = { healthy: "ok", unhealthy: "bad", draining: "warn", not_checked: "none", unknown: "none" };
 
   async function remove() {
@@ -113,34 +119,35 @@
   });
   let waf = $derived(fw ? diagramWaf(route, fw, stopped) : undefined);
   let served = $derived(certs ? (route.hostnames ?? []).map((host) => ({ host, c: certs!.served.find((s) => s.hostname === host) })) : []);
+
+  let columns = $derived<Column[]>([
+    { id: "backend", label: "Backend" },
+    { id: "state", label: "State" },
+    { id: "takes", label: "Takes traffic" },
+    { id: "flight", label: "In flight", align: "right" },
+    { id: "requests", label: `${isL4(route) ? "Connections" : "Requests"} /5m`, align: "right" },
+    ...(isL4(route) ? [] : [{ id: "errors", label: "5xx", align: "right" as const }]),
+  ]);
 </script>
 
 {#snippet backupTag()}<span class="ml-2 inline-block rounded border border-dashed border-muted-foreground/60 px-1.5 text-[11px] text-muted-foreground" title="Used only when every main backend is down">backup</span>{/snippet}
 
-<a href="#/routes" class="inline-flex items-center gap-1.5 text-sm text-muted-foreground hover:text-foreground"><ArrowLeft class="size-4" /> Routes</a>
-
-<header class="mt-3 mb-6 flex flex-wrap items-start justify-between gap-4">
-  <div class="min-w-0">
-    <h1 class="page-title flex items-center gap-3 min-w-0">
-      <span title={h.title} class="shrink-0"><StatusBadge status={light[h.level]} label={false} /></span>
-      <span class="truncate" title={route.name}>{route.name}</span>
-    </h1>
-    <p class="text-muted-foreground mt-1.5 text-sm">
-      {#if route.source === "generated" && route.app}
-        The route of app <a href="#/apps/{encodeURIComponent(route.app)}/{encodeURIComponent(route.env ?? '')}" class="text-link hover:underline"><AppIcon app="{route.app}/{route.env}" class="inline size-4 -mt-0.5 mr-1" />{route.app}/{route.env}</a>, from its deploys.
-      {:else if route.source === "system"}Docktrine's own route.
-      {:else}A {sourceLabel[route.source]} route.{/if}
-      {route.kind.toUpperCase()}, {route.enabled ? "on" : "off"}.
-    </p>
-  </div>
-  {#if editable}
-    <div class="flex flex-wrap gap-2">
+<PageHeader title={route.name} back={{ href: "#/routes", label: "Routes" }}>
+  {#snippet light()}<span title={h.title} class="shrink-0"><StatusBadge status={lamp[h.level]} label={false} /></span>{/snippet}
+  {#if route.source === "generated" && route.app}
+    The route of app <a href="#/apps/{encodeURIComponent(route.app)}/{encodeURIComponent(route.env ?? '')}" class="text-link hover:underline"><AppIcon app="{route.app}/{route.env}" class="inline size-4 -mt-0.5 mr-1" />{route.app}/{route.env}</a>, from its deploys.
+  {:else if route.source === "system"}Docktrine's own route.
+  {:else if route.source === "database"}The private name of a managed database, for the apps linked to it.
+  {:else}A {sourceLabel[route.source]} route.{/if}
+  {route.kind.toUpperCase()}, {route.enabled ? "on" : "off"}.
+  {#snippet actions()}
+    {#if editable}
       <Button variant="outline" onclick={toggle} disabled={!!refused}><Power /> {route.enabled ? "Turn off" : "Turn on"}</Button>
       <Button variant="outline" onclick={() => (editing = true)}><Pencil /> Edit</Button>
       <Button variant="outline" class="hover:text-destructive" onclick={remove}><Trash2 /> Delete</Button>
-    </div>
-  {/if}
-</header>
+    {/if}
+  {/snippet}
+</PageHeader>
 
 {#if refused}
   <Alert kind="warning" class="mb-4"><span data-testid="network-note"><span class="font-mono">{refused}</span> is on the WireGuard network: keeping this route there needs the <code>network.route</code> permission, which you don't have. You can point it elsewhere or delete it.</span></Alert>
@@ -149,17 +156,17 @@
 <!-- Now: health, traffic over the last 5 minutes, where it listens -->
 <div class="riveted px-4 sm:px-6 py-4 grid gap-x-8 gap-y-4 grid-cols-2 lg:grid-cols-4 text-sm" data-testid="route-summary">
   <div class="col-span-2 lg:col-span-1 min-w-0">
-    <p class="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Listens on</p>
+    <p class="smallcaps">Listens on</p>
     {#each targets(route) as x}<p class="font-mono text-[13px] break-all">{x}</p>{/each}
-    {#if isPrivate(route)}<p class="text-[12.5px] text-muted-foreground" data-testid="route-private">Private: only on the WireGuard network</p>{/if}
-    {#if ps}<p class="text-[12.5px] {ps.state === 'open' ? 'text-muted-foreground' : ps.state === 'not loaded' || ps.state === 'unmanaged' ? 'text-warning' : 'text-destructive'}" title={[ps.held_by ? `held by ${ps.held_by}` : "", ps.message ?? ""].filter(Boolean).join(": ")}>{portLabel[ps.state] ?? ps.state}{ps.message ? `: ${ps.message}` : ""}</p>{/if}
+    {#if isPrivate(route)}<p class="text-[12px] text-muted-foreground" data-testid="route-private">Private: only on the WireGuard network</p>{/if}
+    {#if ps}<p class="text-[12px] {ps.state === 'open' ? 'text-muted-foreground' : ps.state === 'not loaded' || ps.state === 'unmanaged' ? 'text-warning' : 'text-destructive'}" title={[ps.held_by ? `held by ${ps.held_by}` : "", ps.message ?? ""].filter(Boolean).join(": ")}>{portLabel[ps.state] ?? ps.state}{ps.message ? `: ${ps.message}` : ""}</p>{/if}
   </div>
   <div>
-    <p class="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Health</p>
+    <p class="smallcaps">Health</p>
     <p class="font-semibold {levelClass[h.level]}" data-testid="route-health">{h.text}</p>
   </div>
   <div>
-    <p class="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">Last 5 minutes</p>
+    <p class="smallcaps">Last 5 minutes</p>
     {#if !route.enabled}<p class="text-muted-foreground">off</p>
     {:else if !t}<p class="text-muted-foreground">unknown</p>
     {:else if !t.measured}<p class="text-muted-foreground" title={t.why}>not measured</p>
@@ -172,10 +179,10 @@
     {/if}
   </div>
   <div class="min-w-0">
-    <p class="text-[11px] uppercase tracking-[0.12em] text-muted-foreground">TLS</p>
+    <p class="smallcaps">TLS</p>
     <p class="text-[13px]">{tlsText}</p>
     {#each served as { host, c }}
-      <p class="text-[12.5px] truncate" title={c ? `${c.issuer}, ${c.names?.join(", ")}, checked ${timeAgo(c.checked_at)}` : ""} data-testid="cert-cell">
+      <p class="text-[12px] truncate" title={c ? `${c.issuer}, ${c.names?.join(", ")}, checked ${timeAgo(c.checked_at)}` : ""} data-testid="cert-cell">
         {#if served.length > 1}<span class="font-mono text-muted-foreground">{host}: </span>{/if}
         {#if !c}<span class="text-muted-foreground">not checked</span>
         {:else if c.missing}<span class="text-destructive">none yet{c.error ? `: ${c.error}` : ""}</span>
@@ -194,55 +201,40 @@
 
 <RouteDiagram {route} {live} {stateError} {tlsText} {waf} />
 
-<section class="mt-8" aria-labelledby="backends-title">
-  <h2 class="section-title mb-3" id="backends-title">Backends</h2>
+<Section title="Backends" class="mt-8">
   {#if route.options.redirect}
-    <p class="text-sm text-muted-foreground">A redirect: nothing behind it.</p>
+    <Empty>A redirect: nothing behind it.</Empty>
   {:else}
     {#if stateError && route.enabled}<p class="text-[13px] text-warning mb-2">The load balancer can't be asked: {stateError}</p>{/if}
-    <div class="riveted overflow-x-auto relative">
-      <table class="w-full text-[13px]" data-testid="backends">
-        <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-          <tr class="border-b">
-            <th class="font-medium px-4 py-2.5">Backend</th>
-            <th class="font-medium px-3 py-2.5">State</th>
-            <th class="font-medium px-3 py-2.5">Takes traffic</th>
-            <th class="font-medium px-3 py-2.5 text-right">In flight</th>
-            <th class="font-medium px-3 py-2.5 text-right">{isL4(route) ? "Connections" : "Requests"} /5m</th>
-            {#if !isL4(route)}<th class="font-medium px-3 py-2.5 text-right">5xx</th>{/if}
+    <Table {columns} data-testid="backends">
+      {#if live && route.enabled}
+        {#each live.backends as b, i (b.address ?? `r${b.replica?.ordinal}-${i}`)}
+          <tr data-testid="backend-row">
+            <Cell col="backend">
+              <span class="font-mono whitespace-nowrap">{b.address ?? "-"}</span>{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}{#if b.backup}{@render backupTag()}{/if}
+              {#if b.replica || b.node}<span class="block text-[12px] text-muted-foreground">{#if b.replica}replica {b.replica.ordinal}{#if b.replica.extra} (extra){/if}{/if}{#if b.node}{" "}on {b.node}{/if}{#if b.replica && b.replica.state !== "running"}, {b.replica.lost ? "lost" : b.replica.node_status === "asleep" ? "asleep" : b.replica.state}{/if}</span>{/if}
+            </Cell>
+            <Cell col="state" class="whitespace-nowrap">
+              <span class="inline-flex items-center gap-2 {levelClass[backendLevel[b.state]]}"><StatusBadge status={lamp[backendLevel[b.state]]} label={false} /> {b.state.replace("_", " ")}</span>
+              {#if b.error}<span class="block text-[12px] text-muted-foreground max-w-xs whitespace-normal">{b.error}</span>{/if}
+            </Cell>
+            <Cell col="takes">{b.takes_traffic === null ? "unknown" : b.takes_traffic ? "yes" : "no"}</Cell>
+            <Cell col="flight">{b.in_flight ?? "-"}</Cell>
+            <Cell col="requests">{count(b.requests)}</Cell>
+            {#if !isL4(route)}<Cell col="errors" class={b.errors_5xx ? "text-destructive" : ""}>{count(b.errors_5xx)}</Cell>{/if}
           </tr>
-        </thead>
-        <tbody>
-          {#if live && route.enabled}
-            {#each live.backends as b, i (b.address ?? `r${b.replica?.ordinal}-${i}`)}
-              <tr class="border-b last:border-0" data-testid="backend-row">
-                <td class="px-4 py-2">
-                  <span class="font-mono whitespace-nowrap">{b.address ?? "-"}</span>{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}{#if b.backup}{@render backupTag()}{/if}
-                  {#if b.replica || b.node}<span class="block text-[12px] text-muted-foreground">{#if b.replica}replica {b.replica.ordinal}{#if b.replica.extra} (extra){/if}{/if}{#if b.node}{" "}on {b.node}{/if}{#if b.replica && b.replica.state !== "running"}, {b.replica.lost ? "lost" : b.replica.node_status === "asleep" ? "asleep" : b.replica.state}{/if}</span>{/if}
-                </td>
-                <td class="px-3 py-2 whitespace-nowrap">
-                  <span class="inline-flex items-center gap-2 {levelClass[backendLevel[b.state]]}"><StatusBadge status={light[backendLevel[b.state]]} label={false} /> {b.state.replace("_", " ")}</span>
-                  {#if b.error}<span class="block text-[12px] text-muted-foreground max-w-xs whitespace-normal">{b.error}</span>{/if}
-                </td>
-                <td class="px-3 py-2">{b.takes_traffic === null ? "unknown" : b.takes_traffic ? "yes" : "no"}</td>
-                <td class="px-3 py-2 text-right tabular-nums">{b.in_flight ?? "-"}</td>
-                <td class="px-3 py-2 text-right tabular-nums">{count(b.requests)}</td>
-                {#if !isL4(route)}<td class="px-3 py-2 text-right tabular-nums {b.errors_5xx ? 'text-destructive' : ''}">{count(b.errors_5xx)}</td>{/if}
-              </tr>
-            {/each}
-          {:else}
-            {#each route.backends as b}
-              <tr class="border-b last:border-0" data-testid="backend-row">
-                <td class="px-4 py-2 whitespace-nowrap"><span class="font-mono">{b.address}</span>{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}{#if b.backup}{@render backupTag()}{/if}</td>
-                <td class="px-3 py-2 text-muted-foreground" colspan={isL4(route) ? 4 : 5}>{route.enabled ? "unknown" : "off"}</td>
-              </tr>
-            {/each}
-          {/if}
-        </tbody>
-      </table>
-    </div>
+        {/each}
+      {:else}
+        {#each route.backends as b}
+          <tr data-testid="backend-row">
+            <Cell col="backend" class="whitespace-nowrap"><span class="font-mono">{b.address}</span>{#if (b.weight ?? 1) > 1}<span class="text-muted-foreground"> ×{b.weight}</span>{/if}{#if b.backup}{@render backupTag()}{/if}</Cell>
+            <Cell col="state" class="text-muted-foreground" colspan={columns.length - 1}>{route.enabled ? "unknown" : "off"}</Cell>
+          </tr>
+        {/each}
+      {/if}
+    </Table>
   {/if}
-</section>
+</Section>
 
 {#if route.enabled}<TrafficChart {route} />{/if}
 
@@ -250,18 +242,17 @@
 
 {#if inspectable(route)}<RouteFirewall {route} {routes} settings={lbSettings} {manage} {onchange} />{/if}
 
-<section class="mt-8" aria-labelledby="settings-title">
-  <div class="flex items-baseline justify-between gap-3 mb-3">
-    <h2 class="section-title" id="settings-title">Settings</h2>
+<Section title="Settings" class="mt-8">
+  {#snippet actions()}
     {#if editable}<Button size="sm" variant="ghost" onclick={() => (editing = true)}><Pencil /> Edit</Button>{/if}
-  </div>
+  {/snippet}
   <dl class="riveted px-4 sm:px-6 py-4 grid gap-x-8 gap-y-2 sm:grid-cols-2 text-sm" data-testid="route-settings">
     {#each settings as [k, v]}
       <div class="flex gap-3 min-w-0"><dt class="text-muted-foreground shrink-0 w-40">{k}</dt><dd class="min-w-0 break-words">{v}</dd></div>
     {/each}
   </dl>
   {#if route.source === "generated"}<p class="text-[13px] text-muted-foreground mt-2">These come from the app's <code>docktrine.yaml</code> and change with a deploy.</p>{/if}
-</section>
+</Section>
 
 {#if editable}
   <RouteForm open={editing} {route} {certs} {closed} onclose={() => (editing = false)} onsaved={() => { editing = false; onchange(); }} />

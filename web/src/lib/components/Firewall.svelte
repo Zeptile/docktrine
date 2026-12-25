@@ -11,6 +11,7 @@
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
   import Readout from "./ui/Readout.svelte";
+  import Summary from "./ui/Summary.svelte";
   import { Pencil, FileCode, Gauge } from "lucide-svelte";
   import Bans from "./firewall/Bans.svelte";
   import EventLog from "./firewall/EventLog.svelte";
@@ -25,6 +26,14 @@
   import FindingsOverview from "./findings/Overview.svelte";
   import { effective, followsDefault, inspectable, settable, readQuery, writeQuery, bytes, type PageFilter } from "./firewall/util";
   import { sourceLabel, count } from "./routes/util";
+  import Cell from "./ui/Cell.svelte";
+  import Empty from "./ui/Empty.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Section from "./ui/Section.svelte";
+  import Setting from "./ui/Setting.svelte";
+  import Table from "./ui/Table.svelte";
+  import Tabs from "./ui/Tabs.svelte";
+  import type { Column } from "./ui/table";
 
   let { tab, query = "" }: { tab?: string; query?: string } = $props();
 
@@ -51,27 +60,20 @@
     // The overview is all about the routes
     : view ? "" : "events",
   );
-  let tabs = $derived([
-    ...(view ? [{ id: "", label: "Overview" }] : []),
-    { id: "events", label: "Events" },
-    { id: "patches", label: "Virtual patches" },
-    // The whole gateway's
-    ...(view ? [{ id: "local-patches", label: "Local patches" }, { id: "bans", label: "Bans" }] : []),
-    { id: "images", label: "Vulnerable images" },
-  ]);
-
-  // On a phone the tabs scroll: keep the current one in sight
-  let tabBar = $state<HTMLElement>();
-  $effect(() => {
-    const here = tabBar?.querySelector<HTMLElement>(`[data-tab="${active}"]`);
-    if (here && tabBar) tabBar.scrollLeft = here.offsetLeft - (tabBar.clientWidth - here.offsetWidth) / 2;
-  });
 
   let filter = $derived(readQuery(active === "events" ? query : ""));
   let http = $derived((routes ?? []).filter(inspectable));
   let def = $derived(settings?.firewall ?? { mode: "off" as const });
   let modes = $derived(http.map((r) => effective(r, def).mode));
   let total = $derived([...counts.values()].reduce((a, c) => ({ events: a.events + c.events, blocked: a.blocked + c.blocked }), { events: 0, blocked: 0 }));
+  let tabs = $derived([
+    ...(view ? [{ id: "", label: "Overview", href: "#/firewall" }] : []),
+    { id: "events", label: "Events", href: "#/firewall/events", count: total.events ? count(total.events) : undefined },
+    { id: "patches", label: "Virtual patches", href: "#/firewall/patches" },
+    // The whole gateway's
+    ...(view ? [{ id: "local-patches", label: "Local patches", href: "#/firewall/local-patches" }, { id: "bans", label: "Bans", href: "#/firewall/bans" }] : []),
+    { id: "images", label: "Vulnerable images", href: "#/firewall/images" },
+  ]);
   let would = $derived([...wouldBlock.values()].reduce((a, n) => a + n, 0));
   let busiest = $derived(Math.max(1, ...[...counts.values()].map((c) => c.events)));
 
@@ -117,15 +119,21 @@
     detect: "Every HTTP route that doesn't set its own logs what matches, and lets it through.",
     block: "Every HTTP route that doesn't set its own refuses what matches with a 403.",
   };
+
+  const columns: Column[] = [
+    { id: "route", label: "Route" },
+    { id: "mode", label: "Mode", card: "corner" },
+    { id: "settings", label: "Settings" },
+    { id: "limits", label: "Rate limits" },
+    { id: "day", label: "Last 24 hours" },
+    { id: "actions", label: "Change", quiet: true },
+  ];
 </script>
 
-<header class="mb-6">
-  <h1 class="page-title">Firewall</h1>
-  <p class="text-muted-foreground mt-1.5 max-w-3xl">
-    The load balancer checks requests to HTTP routes against the OWASP Core Rule Set and Docktrine's virtual patches before they reach the backends.
-    <a href="#/docs/routes/the-firewall" class="text-link hover:underline whitespace-nowrap">How it works</a>
-  </p>
-</header>
+<PageHeader title="Firewall">
+  The load balancer checks requests to HTTP routes against the OWASP Core Rule Set and Docktrine's virtual patches before they reach the backends.
+  <a href="#/docs/routes/the-firewall" class="text-link hover:underline whitespace-nowrap">How it works</a>
+</PageHeader>
 
 {#if error}
   <Alert>{error}</Alert>
@@ -134,28 +142,15 @@
 {:else}
   {#if settings}
     <!-- Today at a glance; each one opens what it counts -->
-    <div class="riveted px-3 sm:px-4 py-2 grid grid-cols-2 sm:grid-cols-4 sm:divide-x mb-6" data-testid="firewall-summary">
+    <Summary class="mb-6" data-testid="firewall-summary">
       <Readout id="blocked" label="Blocked · 24h" value={count(total.blocked)} href={events({ action: "blocked" })} tone={total.blocked ? "text-destructive" : ""} />
       <Readout id="would-block" label="Would block · 24h" value={count(would)} href={events({ action: "would_block" })} tone={would ? "text-warning" : ""} />
       <Readout id="blocking" label="Routes blocking" value={count(modes.filter((m) => m === "block").length)} of="of {http.length}" />
       <Readout id="off" label="Routes not inspected" value={count(modes.filter((m) => m === "off").length)} of="of {http.length}" />
-    </div>
+    </Summary>
   {/if}
 
-  <nav bind:this={tabBar} class="relative border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Firewall">
-    {#each tabs as t}
-      <a
-        href={t.id ? `#/firewall/${t.id}` : "#/firewall"}
-        data-tab={t.id}
-        aria-current={active === t.id ? "page" : undefined}
-        class="relative shrink-0 whitespace-nowrap py-2.5 text-sm font-medium {active === t.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}"
-      >
-        {t.label}
-        {#if t.id === "events" && total.events}<span class="ml-1 text-[12px] tabular-nums text-muted-foreground">{count(total.events)}</span>{/if}
-        {#if active === t.id}<span class="absolute inset-x-0 bottom-0 h-[3px] bg-brass"></span>{/if}
-      </a>
-    {/each}
-  </nav>
+  <Tabs {tabs} {active} label="Firewall" />
 
   {#if active === "events"}
     <section aria-label="Events">
@@ -173,113 +168,92 @@
   {:else if active === "images"}
     <FindingsOverview />
   {:else}
-    {#if settings}
-      <section class="mb-8" aria-labelledby="fw-default-title">
-        <div class="riveted px-4 sm:px-6 py-4 flex flex-wrap items-center gap-x-5 gap-y-3" data-testid="firewall-default">
-          <div class="min-w-0 grow">
-            <h2 class="text-sm font-semibold flex flex-wrap items-center gap-2.5" id="fw-default-title">
-              Default for HTTP routes <ModeBadge mode={def.mode ?? "off"} />
-            </h2>
-            <p class="text-[13px] text-muted-foreground mt-1">
+    <div class="space-y-8">
+      {#if settings}
+        <div class="space-y-4">
+          <Setting title="Default for HTTP routes" data-testid="firewall-default">
+            {#snippet badge()}<ModeBadge mode={def.mode ?? "off"} />{/snippet}
+            <p>
               {defaultText[def.mode ?? "off"]}
               {#if def.mode !== "off"}Paranoia {def.paranoia || 1}, the first {bytes(def.body_limit || 128 << 10)} of a body inspected.{/if}
               Docktrine's own routes start off.
             </p>
             {#if settings.firewall_suggestion && def.body_limit !== settings.firewall_suggestion.bytes}
-              <p class="text-[13px] text-muted-foreground mt-1">This gateway can inspect more of a body: {settings.firewall_suggestion.reason}.</p>
+              <p>This gateway can inspect more of a body: {settings.firewall_suggestion.reason}.</p>
             {/if}
-          </div>
-          {#if manage}<Button size="sm" variant="outline" onclick={() => (editing = {})}><Pencil /> Change</Button>{/if}
-        </div>
-      </section>
-
-      <section class="mb-8" aria-labelledby="fw-proxies-title">
-        <div class="riveted px-4 sm:px-6 py-4 flex flex-wrap items-center gap-x-5 gap-y-3" data-testid="trusted-proxies">
-          <div class="min-w-0 grow">
-            <h2 class="text-sm font-semibold" id="fw-proxies-title">Trusted proxies</h2>
-            <p class="text-[13px] text-muted-foreground mt-1">
+            {#snippet action()}{#if manage}<Button size="sm" variant="outline" onclick={() => (editing = {})}><Pencil /> Change</Button>{/if}{/snippet}
+          </Setting>
+          <Setting title="Trusted proxies" data-testid="trusted-proxies">
+            <p>
               {#if settings.trusted_proxies?.length}Visitors who come through <span class="font-mono break-words">{settings.trusted_proxies.join(", ")}</span> are told apart by X-Forwarded-For.
               {:else}None: a visitor is whoever connects to the gateway. With a CDN in front of it, list the CDN's addresses, or its visitors share one rate limit.{/if}
             </p>
-          </div>
-          {#if manage}<Button size="sm" variant="outline" onclick={() => (proxies = true)} aria-label="Change the trusted proxies"><Pencil /> Change</Button>{/if}
+            {#snippet action()}{#if manage}<Button size="sm" variant="outline" onclick={() => (proxies = true)} aria-label="Change the trusted proxies"><Pencil /> Change</Button>{/if}{/snippet}
+          </Setting>
         </div>
-      </section>
 
-      <section class="mb-8" aria-labelledby="fw-routes-title">
-        <h2 class="section-title mb-3" id="fw-routes-title">Routes</h2>
-        {#if !http.length}
-          <p class="text-sm text-muted-foreground">No HTTP routes yet.</p>
-        {:else}
-          <div class="riveted overflow-x-auto relative">
-            <table class="w-full text-[13px]" data-testid="firewall-routes">
-              <thead class="text-left text-[11px] uppercase tracking-[0.12em] text-muted-foreground">
-                <tr class="border-b">
-                  <th class="font-medium px-4 py-2.5">Route</th>
-                  <th class="font-medium px-3 py-2.5">Mode</th>
-                  <th class="font-medium px-3 py-2.5">Settings</th>
-                  <th class="font-medium px-3 py-2.5">Rate limits</th>
-                  <th class="font-medium px-3 py-2.5 w-56">Last 24 hours</th>
-                  <th class="px-3 py-2.5"><span class="sr-only">Change</span></th>
-                </tr>
-              </thead>
-              <tbody>
-                {#each http as r (r.id)}
-                  {@const fw = effective(r, def)}
-                  {@const c = counts.get(String(r.id))}
-                  {@const w = wouldBlock.get(String(r.id)) ?? 0}
-                  <tr class="border-b last:border-0 hover:bg-muted/40" data-testid="firewall-route" data-route={r.name}>
-                    <td class="px-4 py-2.5">
-                      <a href="#/routes/{r.id}" class="font-medium hover:text-link hover:underline"><AppIcon app={r.app ? `${r.app}/${r.env}` : r.name} class="inline size-4 -mt-0.5 mr-1.5 text-brass" />{r.name}</a>
-                      <span class="block text-[12px] text-muted-foreground">{r.app ? `${r.app}/${r.env}` : sourceLabel[r.source] ?? r.source}</span>
-                    </td>
-                    <td class="px-3 py-2.5 whitespace-nowrap">
-                      <ModeBadge mode={fw.mode} />
-                      {#if followsDefault(r)}<span class="ml-1.5 text-[12px] text-muted-foreground">{r.source === "system" ? "Docktrine's own" : "default"}</span>{/if}
-                    </td>
-                    <td class="px-3 py-2.5 text-muted-foreground">
-                      {#if fw.mode !== "off"}
-                        Paranoia {fw.paranoia} · {bytes(fw.body_limit)}
-                        {#if fw.exclusions?.length}<span class="whitespace-nowrap"> · {fw.exclusions.length} rule{fw.exclusions.length === 1 ? "" : "s"} off</span>{/if}
-                        {#if fw.patches_off?.length}<span class="whitespace-nowrap"> · {fw.patches_off.length} patch{fw.patches_off.length === 1 ? "" : "es"} off</span>{/if}
-                      {/if}
-                    </td>
-                    <td class="px-3 py-2.5 text-muted-foreground" data-testid="route-limits">
-                      {#each r.options.rate_limits ?? [] as l}
-                        <span class="block whitespace-nowrap {l.mode === 'off' ? 'line-through' : ''}" title={l.mode === "off" ? "Off" : `More is ${MODE_TEXT[l.mode]}`}>{describeLimit(l)}{l.mode === "detect" ? " (log)" : ""}</span>
-                      {:else}none{/each}
-                    </td>
-                    <td class="px-3 py-2.5">
-                      {#if c}
-                        <a class="group flex items-center gap-2.5" href={events({ route: r.id })} title="{c.events} events: {c.blocked} blocked, {w} would have been">
-                          <span class="h-1.5 w-24 shrink-0 rounded-full bg-muted overflow-hidden flex" aria-hidden="true">
-                            <span class="h-full bg-destructive/80" style="width:{(c.blocked / busiest) * 100}%"></span>
-                            <span class="h-full bg-warning/80" style="width:{(w / busiest) * 100}%"></span>
-                          </span>
-                          <span class="tabular-nums group-hover:underline">
-                            {#if c.blocked}<span class="text-destructive">{count(c.blocked)} blocked</span>{/if}{#if c.blocked && w}<span class="text-muted-foreground">, </span>{/if}{#if w}<span class="text-warning">{count(w)} would block</span>{/if}{#if !c.blocked && !w}{count(c.events)} logged{/if}
-                          </span>
-                        </a>
-                      {:else}
-                        <span class="text-muted-foreground">{fw.mode === "off" ? "not inspected" : "nothing caught"}</span>
-                      {/if}
-                    </td>
-                    <td class="px-3 py-2.5 text-right whitespace-nowrap">
+        <Section title="Routes">
+          {#if !http.length}
+            <Empty>No HTTP routes yet.</Empty>
+          {:else}
+            <Table {columns} data-testid="firewall-routes">
+              {#each http as r (r.id)}
+                {@const fw = effective(r, def)}
+                {@const c = counts.get(String(r.id))}
+                {@const w = wouldBlock.get(String(r.id)) ?? 0}
+                <tr data-testid="firewall-route" data-route={r.name}>
+                  <Cell col="route">
+                    <a href="#/routes/{r.id}" class="font-medium hover:text-link hover:underline"><AppIcon app={r.app ? `${r.app}/${r.env}` : r.name} class="inline size-4 -mt-0.5 mr-1.5 text-brass" />{r.name}</a>
+                    <span class="block text-[12px] text-muted-foreground">{r.app ? `${r.app}/${r.env}` : sourceLabel[r.source] ?? r.source}</span>
+                  </Cell>
+                  <Cell col="mode" class="whitespace-nowrap">
+                    <ModeBadge mode={fw.mode} />
+                    {#if followsDefault(r)}<span class="ml-1.5 text-[12px] text-muted-foreground">{r.source === "system" ? "Docktrine's own" : "default"}</span>{/if}
+                  </Cell>
+                  <Cell col="settings" class="text-muted-foreground">
+                    {#if fw.mode !== "off"}
+                      Paranoia {fw.paranoia} · {bytes(fw.body_limit)}
+                      {#if fw.exclusions?.length}<span class="whitespace-nowrap"> · {fw.exclusions.length} rule{fw.exclusions.length === 1 ? "" : "s"} off</span>{/if}
+                      {#if fw.patches_off?.length}<span class="whitespace-nowrap"> · {fw.patches_off.length} patch{fw.patches_off.length === 1 ? "" : "es"} off</span>{/if}
+                    {/if}
+                  </Cell>
+                  <Cell col="limits" class="text-muted-foreground" data-testid="route-limits">
+                    {#each r.options.rate_limits ?? [] as l}
+                      <span class="block whitespace-nowrap {l.mode === 'off' ? 'line-through' : ''}" title={l.mode === "off" ? "Off" : `More is ${MODE_TEXT[l.mode]}`}>{describeLimit(l)}{l.mode === "detect" ? " (log)" : ""}</span>
+                    {:else}none{/each}
+                  </Cell>
+                  <Cell col="day">
+                    {#if c}
+                      <a class="group flex items-center gap-2.5" href={events({ route: r.id })} title="{c.events} events: {c.blocked} blocked, {w} would have been">
+                        <span class="h-1.5 w-24 shrink-0 rounded-full bg-muted overflow-hidden flex" aria-hidden="true">
+                          <span class="h-full bg-destructive/80" style="width:{(c.blocked / busiest) * 100}%"></span>
+                          <span class="h-full bg-warning/80" style="width:{(w / busiest) * 100}%"></span>
+                        </span>
+                        <span class="tabular-nums group-hover:underline">
+                          {#if c.blocked}<span class="text-destructive">{count(c.blocked)} blocked</span>{/if}{#if c.blocked && w}<span class="text-muted-foreground">,{" "}</span>{/if}{#if w}<span class="text-warning">{count(w)} would block</span>{/if}{#if !c.blocked && !w}{count(c.events)} logged{/if}
+                        </span>
+                      </a>
+                    {:else}
+                      <span class="text-muted-foreground">{fw.mode === "off" ? "not inspected" : "nothing caught"}</span>
+                    {/if}
+                  </Cell>
+                  <Cell col="actions" class="whitespace-nowrap">
+                    <div class="row-actions">
                       {#if manage && settable(r)}
                         <Button size="sm" variant="ghost" onclick={() => (limiting = r)} aria-label="Change the rate limits of {r.name}"><Gauge /> Limits</Button>
                         <Button size="sm" variant="ghost" onclick={() => (editing = { route: r })} aria-label="Change the firewall of {r.name}"><Pencil /> Change</Button>
                       {:else if r.source === "generated"}
                         <span class="inline-flex items-center gap-1 text-[12px] text-muted-foreground" title="Set in the app's docktrine.yaml (http.firewall and http.rate_limits), applied on deploy"><FileCode class="size-3.5" /> docktrine.yaml</span>
                       {/if}
-                    </td>
-                  </tr>
-                {/each}
-              </tbody>
-            </table>
-          </div>
-        {/if}
-      </section>
-    {/if}
+                    </div>
+                  </Cell>
+                </tr>
+              {/each}
+            </Table>
+          {/if}
+        </Section>
+      {/if}
+    </div>
   {/if}
 {/if}
 

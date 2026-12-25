@@ -5,14 +5,17 @@
   import TimeChart from "../dashboard/TimeChart.svelte";
   import Loading from "../ui/Loading.svelte";
   import { count, ms } from "./util";
+  import Empty from "../ui/Empty.svelte";
+  import Range from "../ui/Range.svelte";
+  import Section from "../ui/Section.svelte";
 
   let { route }: { route: LBRoute } = $props();
 
   const ranges = [
-    { hours: 1, label: "1 h" },
-    { hours: 24, label: "24 h" },
-    { hours: 168, label: "7 days" },
-    { hours: 720, label: "30 days" },
+    { value: 1, label: "1 h" },
+    { value: 24, label: "24 h" },
+    { value: 168, label: "7 days" },
+    { value: 720, label: "30 days" },
   ];
   let hours = $state(24);
   let data = $state<TrafficHistory | null>(null);
@@ -70,22 +73,15 @@
   let perStep = $derived(data?.step_seconds === 300 ? "5 minutes" : data?.step_seconds === 3600 ? "hour" : "4 hours");
 </script>
 
-<section class="mt-8" aria-labelledby="traffic-title" data-testid="route-traffic-chart">
-  <div class="flex flex-wrap items-baseline justify-between gap-3 mb-3">
-    <h2 class="section-title" id="traffic-title">Traffic</h2>
-    <div class="flex gap-1 text-[13px]" role="group" aria-label="Time range">
-      {#each ranges as r}
-        <button class="px-2.5 h-7 rounded-md {hours === r.hours ? 'brass-fill font-medium' : 'text-muted-foreground hover:text-foreground hover:bg-muted'}" aria-pressed={hours === r.hours} onclick={() => (hours = r.hours)}>{r.label}</button>
-      {/each}
-    </div>
-  </div>
+<Section title="Traffic" class="mt-8" data-testid="route-traffic-chart">
+  {#snippet actions()}<Range {ranges} bind:value={hours} />{/snippet}
   <div class="riveted px-4 sm:px-6 py-4">
     {#if error}
       <p class="text-sm text-destructive">{error}</p>
     {:else if !data}
       <Loading />
     {:else if data.points.length === 0}
-      <p class="text-sm text-muted-foreground py-6 text-center">Nothing was measured in this time: the load balancer wasn't on, or the route is newer.</p>
+      <Empty class="py-6 text-center">Nothing was measured in this time: the load balancer wasn't on, or the route is newer.</Empty>
     {:else}
       <p class="text-sm mb-2">
         <strong class="tabular-nums">{count(total)}</strong> {noun}
@@ -103,7 +99,7 @@
           ...(http ? [{ top: series.errors, cls: "text-destructive", opacity: 0.35, stroke: true }] : []),
         ]}
         lines={http && series.errors.some((p) => p.value > 0) ? [{ points: series.errors.slice(-1), label: "5xx", cls: "text-destructive" }] : []}
-        label="{count(total)} {noun} over the last {ranges.find((r) => r.hours === hours)?.label}, per {perStep}{http ? `, ${count(data.total.errors_5xx)} of them 5xx errors` : ''}."
+        label="{count(total)} {noun} over the last {ranges.find((r) => r.value === hours)?.label}, per {perStep}{http ? `, ${count(data.total.errors_5xx)} of them 5xx errors` : ''}."
       />
       {#if http && series.p95.length}
         <p class="text-[12px] text-muted-foreground mt-4 mb-1">Time to first byte</p>
@@ -118,4 +114,4 @@
       {/if}
     {/if}
   </div>
-</section>
+</Section>

@@ -9,10 +9,13 @@
     onclose: () => void;
     header?: Snippet;
     children: Snippet;
+    // Its buttons at the bottom right, the main one last
+    actions?: Snippet;
+    // Something else down there
     footer?: Snippet;
   }
 
-  let { open, title, subtitle, onclose, header, children, footer }: Props = $props();
+  let { open, title, subtitle, onclose, header, children, actions, footer }: Props = $props();
   let dialog: HTMLDialogElement;
 
   $effect(() => {
@@ -21,9 +24,11 @@
   });
 
   // The event comes a moment after closing: opened again by then, it's
-  // stale. Gone with its page, there's nothing to close
+  // stale. Gone with its page, there's nothing to close. Closed by the page
+  // itself, onclose would take it back from where it went, such as another
+  // drawer
   function closed() {
-    if (dialog && !dialog.open) onclose();
+    if (open && dialog && !dialog.open) onclose();
   }
 </script>
 
@@ -42,8 +47,8 @@
         <div class="flex items-start gap-3">
           <div class="min-w-0 flex-1">
             {#if header}{@render header()}{:else}
-              <h2 class="font-slab text-xl font-bold truncate">{title}</h2>
-              {#if subtitle}<p class="text-sm text-iron-muted mt-0.5 truncate">{subtitle}</p>{/if}
+              <h2 class="font-slab text-xl font-bold [overflow-wrap:anywhere]">{title}</h2>
+              {#if subtitle}<p class="text-sm text-iron-muted mt-0.5 [overflow-wrap:anywhere]">{subtitle}</p>{/if}
             {/if}
           </div>
           <button
@@ -59,7 +64,9 @@
       <div class="flex-1 overflow-y-auto px-6 py-6">
         {@render children()}
       </div>
-      {#if footer}
+      {#if actions}
+        <div class="shrink-0 border-t bg-card px-6 py-3 flex flex-wrap justify-end gap-2">{@render actions()}</div>
+      {:else if footer}
         <div class="shrink-0 border-t bg-card px-6 py-3">{@render footer()}</div>
       {/if}
     </div>

@@ -16,8 +16,13 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `apps.destroy` | Remove an environment, its containers and routes |
 | `secrets.write` | Set and delete secrets. Nobody can read a value back |
 | `backups.manage` | Take, restore and delete backups |
+| `databases.view` | See managed databases, how they are, their slowest queries without the values, and what was done to them |
+| `databases.manage` | Create, start and stop managed databases, change their settings, users and extensions, take their snapshots, keep them in S3, restore them into a new database, import into them, and link apps to them. Linking also needs `apps.deploy` and `secrets.write` on the app, unless its deploy asked for the link. Importing the database in an app's stack needs `containers.shell` on the app, since it reads all that is in it |
+| `databases.connect` | From one's own [devices](network.md#your-devices) or [`docktrine connect`](network.md#docktrine-connect), reach managed databases. Signing in takes a [user](databases.md#users-and-settings) too |
+| `databases.console` | Open `psql` in a managed database as its superuser, with every app's data and the keys of its S3 storage (its Console tab, or `docktrine db console`). With `containers.shell`, a shell in its container too |
+| `databases.destroy` | Destroy managed databases, delete their data and snapshots, restore them in place, and drop one of the databases in them |
 | `containers.view` | See containers |
-| `containers.control` | Start, stop and restart containers |
+| `containers.control` | Start, stop and restart containers, except managed databases', which are started and stopped as databases |
 | `containers.create` | Run any container on a node, without volumes unless `apps.deploy_host` is held there too |
 | `containers.shell` | Open a shell in a container. One that reaches the node itself (privileged, host paths, the Docker socket) needs `apps.deploy_host` too |
 | `servers.view` | See nodes and their health |
@@ -124,8 +129,8 @@ read its own files there:
 
 | Role | Permissions |
 | --- | --- |
-| viewer | `apps.view`, `containers.view`, `servers.view`, `registry.pull` |
-| deployer | A viewer's, plus `apps.deploy`, `apps.connect`, `apps.destroy`, `secrets.write`, `backups.manage`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
+| viewer | `apps.view`, `databases.view`, `containers.view`, `servers.view`, `registry.pull` |
+| deployer | A viewer's, plus `apps.deploy`, `apps.connect`, `apps.destroy`, `secrets.write`, `backups.manage`, `databases.manage`, `databases.connect`, `databases.console`, `databases.destroy`, `containers.control`, `containers.create`, `containers.shell`, `registry.push`, `network.view` (only in a grant everywhere: it's global-only) |
 | admin | Everything |
 
 The viewer and the deployer don't have `routes.view`: they see their apps'
@@ -153,9 +158,10 @@ A grant gives a role to a person or team on a scope:
 | Scope | Written as | Covers |
 | --- | --- | --- |
 | Everywhere | `*` | Everything |
-| A node | `node:<name>` | The node and everything running on it |
+| A node | `node:<name>` | The node and everything running on it, managed databases included |
 | An app | `app:<app>` | Every environment of the app, on any node, and its registry images |
 | An environment | `env:<app>/<environment>` | That environment |
+| A managed database | `db:<name>` | That database, on any node. Not its container as a container |
 
 Grants only add access; any grant that allows something is enough. What you
 can't see is hidden, not just locked: a deployer on `app:shop` only sees
@@ -292,6 +298,8 @@ minutes. Without a second factor, your password is enough. They are:
 - opening a **shell** in a container,
 - **deploys with host access** (what needs `apps.deploy_host`), creating a
   container with volumes, and imports or restores that deploy again,
+- **destroying** a managed database or one in it, restoring one in place, and
+  keeping or undoing that restore, and importing the database of an app,
 - **giving access**: grants, invites, password resets, reinstating someone,
   adding to a team, changing a role, and whether everyone needs a second factor,
 - **new API keys**, and changing a key's owner, expiry or addresses,

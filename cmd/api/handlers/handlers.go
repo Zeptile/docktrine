@@ -14,6 +14,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/importer"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/managed"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/selfupdate"
@@ -48,6 +49,8 @@ type Handler struct {
 	alerts *alerts.Deliverer
 	// Pings a monitor elsewhere
 	heartbeat *alerts.Heartbeat
+	// Runs the managed databases
+	databases *managed.Manager
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {

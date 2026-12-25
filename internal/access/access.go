@@ -31,6 +31,15 @@ const (
 	SecretsWrite  Permission = "secrets.write"
 	BackupsManage Permission = "backups.manage"
 
+	// Managed databases
+	DatabasesView   Permission = "databases.view"
+	DatabasesManage Permission = "databases.manage"
+	// From one's own devices, with a user of the database
+	DatabasesConnect Permission = "databases.connect"
+	// psql as the superuser, or being inside its container: every app's data
+	DatabasesConsole Permission = "databases.console"
+	DatabasesDestroy Permission = "databases.destroy"
+
 	ContainersView    Permission = "containers.view"
 	ContainersControl Permission = "containers.control"
 	ContainersCreate  Permission = "containers.create"
@@ -78,7 +87,8 @@ type Info struct {
 	// Global-only permissions are ignored in grants with a narrower scope
 	GlobalOnly bool `json:"global_only"`
 	// Applies to: "env" (apps and environments), "container", "server",
-	// "app" (images in the built-in registry, by the app they're named for)
+	// "app" (images in the built-in registry, by the app they're named for),
+	// "database" (managed databases)
 	Applies string `json:"applies"`
 }
 
@@ -92,6 +102,12 @@ var Catalog = []Info{
 	{AppsDestroy, "Apps", "Destroy environments", "Remove an environment, its containers and its routes", false, "env"},
 	{SecretsWrite, "Apps", "Change secrets", "Set and delete secret values (nobody can read them back)", false, "env"},
 	{BackupsManage, "Apps", "Manage backups", "Take, restore and delete volume backups", false, "env"},
+
+	{DatabasesView, "Databases", "View databases", "See managed databases, how they are and what was done to them", false, "database"},
+	{DatabasesManage, "Databases", "Manage databases", "Create, start and stop managed databases, link apps to them, and change their users, extensions and settings", false, "database"},
+	{DatabasesConnect, "Databases", "Connect to databases", "From your own devices on the WireGuard network, reach managed databases. Signing in takes a user and password too", false, "database"},
+	{DatabasesConsole, "Databases", "Database console", "Open psql in a managed database as its superuser, with every app's data. With the container shell permission, a shell in its container too", false, "database"},
+	{DatabasesDestroy, "Databases", "Destroy databases", "Remove a managed database, and delete its data", false, "database"},
 
 	{ContainersView, "Containers", "View containers", "See containers and their details", false, "container"},
 	{ContainersControl, "Containers", "Start and stop", "Start, stop and restart containers", false, "container"},
@@ -171,10 +187,11 @@ const (
 // routes without it, and the rest (custom routes' internal addresses, who
 // may connect, the settings) is nothing an upgrade should start showing to
 // everyone who already has these roles. A custom role can give it.
-var viewerPerms = []Permission{AppsView, ContainersView, ServersView, RegistryPull}
+var viewerPerms = []Permission{AppsView, DatabasesView, ContainersView, ServersView, RegistryPull}
 
 var deployerPerms = append(append([]Permission{}, viewerPerms...),
 	AppsDeploy, AppsConnect, AppsDestroy, SecretsWrite, BackupsManage,
+	DatabasesManage, DatabasesConnect, DatabasesConsole, DatabasesDestroy,
 	ContainersControl, ContainersCreate, ContainersShell, RegistryPush, NetworkView)
 
 // BuiltinPermissions returns a built-in role's permissions, or nil.
@@ -195,35 +212,38 @@ func BuiltinPermissions(role string) []Permission {
 }
 
 var Builtins = []struct{ Name, Description string }{
-	{RoleViewer, "Sees apps, logs, containers, nodes and images"},
-	{RoleDeployer, "Also deploys, rolls back, sets secrets, manages backups, opens container shells and pushes images"},
+	{RoleViewer, "Sees apps, logs, databases, containers, nodes and images"},
+	{RoleDeployer, "Also deploys, rolls back, sets secrets, manages backups and databases, opens container shells and pushes images"},
 	{RoleAdmin, "Everything, including nodes, deleting images, access and the audit log"},
 }
 
 // Resource is what an action touches. Empty fields are unknown or not
 // applicable: a server has only Server; an environment has App, Env and
 // usually Server; a container belonging to an environment has all three;
-// an image in the built-in registry has only App.
+// an image in the built-in registry has only App; a managed database has
+// Database, and Server where an instance of it runs.
 type Resource struct {
-	Server string
-	App    string
-	Env    string
+	Server   string
+	App      string
+	Env      string
+	Database string
 }
 
 // Scope is where a grant applies.
 type Scope struct {
-	// "global", "server", "app" or "env"
-	Kind   string `json:"kind"`
-	Server string `json:"server,omitempty"`
-	App    string `json:"app,omitempty"`
-	Env    string `json:"env,omitempty"`
+	// "global", "server", "app", "env" or "db"
+	Kind     string `json:"kind"`
+	Server   string `json:"server,omitempty"`
+	App      string `json:"app,omitempty"`
+	Env      string `json:"env,omitempty"`
+	Database string `json:"database,omitempty"`
 }
 
 var Global = Scope{Kind: "global"}
 
 var namePattern = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]{0,62}$`)
 
-// ParseScope reads "*", "node:<name>" (or the older "server:<name>"), "app:<name>" or "env:<app>/<env>".
+// ParseScope reads "*", "node:<name>" (or the older "server:<name>"), "app:<name>", "env:<app>/<env>" or "db:<name>".
 func ParseScope(s string) (Scope, error) {
 	s = strings.TrimSpace(s)
 	if s == "*" || s == "" || s == "global" {
@@ -253,8 +273,13 @@ func ParseScope(s string) (Scope, error) {
 			return Scope{}, fmt.Errorf("scope %q: use env:<app>/<environment>", s)
 		}
 		return Scope{Kind: "env", App: app, Env: env}, nil
+	case "db":
+		if !namePattern.MatchString(rest) {
+			return bad()
+		}
+		return Scope{Kind: "db", Database: rest}, nil
 	}
-	return Scope{}, fmt.Errorf("unknown scope kind %q (use *, node:, app: or env:)", kind)
+	return Scope{}, fmt.Errorf("unknown scope kind %q (use *, node:, app:, env: or db:)", kind)
 }
 
 func (s Scope) String() string {
@@ -265,6 +290,8 @@ func (s Scope) String() string {
 		return "app:" + s.App
 	case "env":
 		return "env:" + s.App + "/" + s.Env
+	case "db":
+		return "db:" + s.Database
 	}
 	return "*"
 }
@@ -273,7 +300,8 @@ func (s Scope) IsGlobal() bool { return s.Kind == "global" || s.Kind == "" }
 
 // Covers reports whether the scope includes the resource. A server scope
 // covers the server and everything on it; app and env scopes cover only
-// that app's environments and their containers, whatever server they run on.
+// that app's environments and their containers, whatever server they run on;
+// a db scope covers only that managed database, wherever it runs.
 func (s Scope) Covers(r Resource) bool {
 	switch s.Kind {
 	case "global", "":
@@ -284,6 +312,8 @@ func (s Scope) Covers(r Resource) bool {
 		return r.App != "" && r.App == s.App
 	case "env":
 		return r.App != "" && r.App == s.App && r.Env == s.Env
+	case "db":
+		return r.Database != "" && r.Database == s.Database
 	}
 	return false
 }
@@ -309,6 +339,11 @@ func Everything() *Set { return &Set{All: true, Grants: []Grant{}} }
 
 func (g *Grant) has(p Permission) bool {
 	if !g.Scope.IsGlobal() && GlobalOnly(p) {
+		return false
+	}
+	// An app is on no database: such a grant doesn't count as having these
+	// somewhere either
+	if (g.Scope.Kind == "app" || g.Scope.Kind == "env") && catalogByID[p].Applies == "database" {
 		return false
 	}
 	for _, q := range g.Permissions {
@@ -446,9 +481,10 @@ func (s *Set) Summary() string {
 
 // reaches is what each kind of scope covers, by what permissions apply to.
 var reaches = map[string][]string{
-	"server": {"env", "container", "server"},
+	"server": {"env", "container", "server", "database"},
 	"app":    {"env", "container", "app"},
 	"env":    {"env", "container"},
+	"db":     {"database"},
 }
 
 // AppliesAt reports whether a permission does anything in a grant on this

@@ -139,9 +139,7 @@
       A role is a set of permissions. Grant it everywhere, or only on a node, an app or one environment. Built-in roles
       are fixed; make your own for anything in between.
     </p>
-    <a href="#/access/roles/new" class="inline-flex items-center gap-2 h-10 px-3.5 rounded-md text-sm brass-fill font-semibold [&_svg]:size-4">
-      <Plus /> New role
-    </a>
+    <Button href="#/access/roles/new"><Plus /> New role</Button>
   </div>
 
   {#if outdated.length}
@@ -178,7 +176,7 @@
     <table class="w-full text-sm border-separate border-spacing-0">
       <thead>
         <tr>
-          <th scope="col" class="sticky top-0 left-0 z-[3] bg-card border-b border-r text-left align-bottom py-2.5 pl-3 sm:pl-5 pr-3 font-medium text-[12px] uppercase tracking-wider text-muted-foreground w-[9rem] min-w-[9rem] sm:w-[16rem] sm:min-w-[16rem] lg:w-[24rem] lg:min-w-[20rem]">
+          <th scope="col" class="sticky top-0 left-0 z-[3] bg-card border-b border-r text-left align-bottom py-2.5 pl-3 sm:pl-5 pr-3 smallcaps w-[9rem] min-w-[9rem] sm:w-[16rem] sm:min-w-[16rem] lg:w-[24rem] lg:min-w-[20rem]">
             Permission
           </th>
           {#each roles as r (r.id)}
@@ -289,10 +287,10 @@
                     <code class="text-[11px]">{p.id}</code>
                     {#if isNewTo.has(p.id)}<span class="px-1.5 rounded bg-amber/15 text-warning text-[11px] font-semibold">new</span>{/if}
                   </span>
-                  <span class="block text-[12.5px] text-muted-foreground">{p.description}</span>
-                  {#if from}<span class="block text-[12.5px]">Comes with {label.get(from)}.</span>{/if}
+                  <span class="block text-[12px] text-muted-foreground">{p.description}</span>
+                  {#if from}<span class="block text-[12px]">Comes with {label.get(from)}.</span>{/if}
                   {#if need && held.includes(p.id) && !held.includes(need)}
-                    <span class="block text-[12.5px] text-warning">Does nothing without {label.get(need)}.</span>
+                    <span class="block text-[12px] text-warning">Does nothing without {label.get(need)}.</span>
                   {/if}
                 </span>
               </label>
@@ -312,7 +310,7 @@
           aria-describedby={current.grants > 0 ? "role-in-use" : undefined}
           onclick={() => current && remove(current)}><Trash2 /> Delete</Button
         >
-        {#if current.grants > 0}<span id="role-in-use" class="text-[12.5px] text-muted-foreground whitespace-nowrap">Still granted</span>{/if}
+        {#if current.grants > 0}<span id="role-in-use" class="text-[12px] text-muted-foreground whitespace-nowrap">Still granted</span>{/if}
       {/if}
       <span class="ml-auto hidden sm:inline text-[13px] text-muted-foreground">{held.length} {held.length === 1 ? "permission" : "permissions"}</span>
       <Button type="submit" form="role-form" class="max-sm:ml-auto" disabled={saving || !formName.trim() || !formPerms.length}>

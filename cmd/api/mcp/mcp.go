@@ -43,7 +43,9 @@ const instructions = `Docktrine deploys apps and compose stacks to Docker nodes.
 Apps are addressed as app + environment (e.g. "shop" / "production").
 Deploys, rollbacks, updates and backups run in the background: they return a
 deployment or backup with an ID; poll get_deployment or list_backups for the
-outcome. Secrets are write-only: their values are never returned, and changes
+outcome. Managed PostgreSQL databases are apart from apps, with a name of their
+own: they change in the background too, and get_database shows the outcome.
+Secrets are write-only: their values are never returned, and changes
 apply on the next deploy. What you may do depends on the API key owner's access:
 roles (viewer, deployer, admin or custom) granted everywhere or only on some
 servers, apps or environments; whoami tells you which.

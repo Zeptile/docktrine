@@ -25,6 +25,9 @@ const (
 	// Gateway: keeps its own containers off the replicas' node ports. They
 	// leave with the gateway's address, and would pass for the load balancer
 	ChainServiceBack = "DOCKTRINE-WG-SVC-BACK"
+	// Gateway: node ports that nobody may be led to any more, not even over
+	// a connection the load balancer has open: an old primary's
+	ChainServiceFence = "DOCKTRINE-WG-SVC-FENCE"
 	// Node: what its containers may open on the network
 	ChainServiceForward = "DOCKTRINE-WG-SVC-FWD"
 	// Node: what the node itself may, which is no service: the gateway
@@ -223,6 +226,33 @@ func (c *Config) useServices(prefix netip.Prefix, self netip.Addr, s NodeService
 	c.Firewall = append(c.Firewall,
 		Chain{Name: ChainServicePublished, From: "DOCKER-USER", OrFrom: "FORWARD", Jump: jump, Rules: published},
 		Chain{Name: ChainServiceProxy, From: "INPUT", Jump: jump, Rules: published})
+	return nil
+}
+
+// CutOff closes ports on nodes to the gateway, whatever is connected. The load
+// balancer keeps open connections when a route's backend changes: with a node
+// that was only cut off they would go on once it's back.
+func (c *Config) CutOff(ports []NodePort) error {
+	p, err := netip.ParsePrefix(c.Interface.Address)
+	if err != nil {
+		return err
+	}
+	rules := [][]string{}
+	for _, port := range ports {
+		if a, err := netip.ParseAddr(port.Address); err == nil && a.IsLoopback() {
+			continue // On the gateway's own machine, which isn't cut off
+		}
+		if err := checkServicePort(p.Masked(), port.Address, "tcp", port.Port); err != nil {
+			return err
+		}
+		rules = append(rules, []string{"-d", port.Address + "/32", "-p", "tcp", "--dport", strconv.Itoa(port.Port),
+			"-j", "REJECT", "--reject-with", "tcp-reset"})
+	}
+	if len(rules) == 0 {
+		return nil
+	}
+	slices.SortFunc(rules, slices.Compare[[]string])
+	c.Firewall = append(c.Firewall, Chain{Name: ChainServiceFence, From: "OUTPUT", Jump: []string{"-o", Interface}, Rules: rules})
 	return nil
 }
 

@@ -25,12 +25,14 @@ CARDS = [
   ["private: and uses: in the YAML", "Enforced on every node", "Dial in from your devices", "docktrine connect"]),
  ("sec", "Security", "Shipped", "Accounts, alerts and limits",
   ["Passkeys and one-time codes", "Approve what a key does", "Alerts by webhook and email", "Rate limits and bans"]),
- ("db", "Managed databases", "Next", "Like RDS, on your own nodes",
-  ["Replicas across nodes", "Snapshots and restores", "Stable hostnames", "Config and tuning in the UI"]),
+ ("db", "Managed databases", "Shipped", "Like RDS, on your own nodes",
+  ["PostgreSQL, linked to apps", "Restore to any second", "Snapshots on the node and S3", "Replicas and promotion"]),
+ ("blob", "Blob storage", "Next", "Like S3, on your own nodes",
+  ["An S3-compatible API", "Shards across nodes", "Survives a lost node", "Buckets linked to apps"]),
 ]
 # Later milestones only get an "and more" where the timeline trails off
 N = len(CARDS)
-DONE, NEXT = 4, 4  # cards before DONE have shipped; NEXT is the one in progress
+DONE, NEXT = 5, 5  # cards before DONE have shipped; NEXT is the one in progress
 X0, GAP = 40, 24
 LW = 178  # the "today" point at the start of the timeline, before the cards
 TODAY = ["Apps and stacks", "Zero-downtime deploys", "Backups and shells", "MCP for agents"]
@@ -221,7 +223,7 @@ def svg(theme):
     c = T[theme]
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif">',
      '<title id="t">Docktrine roadmap</title>',
-     '<desc id="d">Shipped today: apps and Compose stacks, nodes over SSH, zero-downtime deploys, backups, shells and MCP. Milestone 1, shipped: a built-in TCP, UDP and HTTP load balancer that replaces Nginx Proxy Manager. Milestone 2, shipped: a web application firewall in the load balancer, with OWASP rules, patches for known CVEs, image scanning and an event log. Milestone 3, shipped: private services, where apps declare what they offer and use and reach each other by name, and people dial in from their own devices. Milestone 4, shipped: security, with passkeys and one-time codes, approvals for what an API key does, alerts by webhook and email, and rate limits and bans. Milestone 5, next: managed databases with replicas, snapshots and stable hostnames. And more after that: blob storage, static hosting with a CDN, and a compute queue.</desc>',
+     '<desc id="d">Shipped today: apps and Compose stacks, nodes over SSH, zero-downtime deploys, backups, shells and MCP. Milestone 1, shipped: a built-in TCP, UDP and HTTP load balancer that replaces Nginx Proxy Manager. Milestone 2, shipped: a web application firewall in the load balancer, with OWASP rules, patches for known CVEs, image scanning and an event log. Milestone 3, shipped: private services, where apps declare what they offer and use and reach each other by name, and people dial in from their own devices. Milestone 4, shipped: security, with passkeys and one-time codes, approvals for what an API key does, alerts by webhook and email, and rate limits and bans. Milestone 5, shipped: managed PostgreSQL databases linked to apps, with snapshots on the node and in S3, restores to any second, replicas and promotion. Milestone 6, next: blob storage spread across nodes. And more after that: static hosting with a CDN, and a compute queue.</desc>',
      '<defs>',
      f'<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["bg1"]}"/><stop offset="1" stop-color="{c["bg2"]}"/></linearGradient>',
      f'<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["card1"]}"/><stop offset="1" stop-color="{c["card2"]}"/></linearGradient>',

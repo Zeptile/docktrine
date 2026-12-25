@@ -202,6 +202,10 @@ func (db *DB) createTables() error {
 		networkTables,
 		privateTables,
 		replicasTable,
+		managedDatabaseTables,
+		managedSnapshotTables,
+		managedLinkTables,
+		managedMonitoringTables,
 	}
 
 	for _, query := range queries {
@@ -266,6 +270,32 @@ func (db *DB) migrate() error {
 		{"api_keys", "unattended", "BOOLEAN NOT NULL DEFAULT 1"},
 		// Things that happened once, among the alerts
 		{"alerts", "event", "BOOLEAN NOT NULL DEFAULT 0"},
+		// Managed databases: their names' routes, and the connection
+		// strings of linked apps, which go with the link
+		{"managed_database_instances", "node_port", "INTEGER NOT NULL DEFAULT 0"},
+		{"managed_databases", "settings", "TEXT NOT NULL DEFAULT '{}'"},
+		{"managed_database_links", "password_at", "DATETIME"},
+		{"managed_databases", "epoch", "INTEGER NOT NULL DEFAULT 1"},
+		{"managed_database_instances", "restored_to", "DATETIME"},
+		{"managed_database_instances", "retired_at", "DATETIME"},
+		{"managed_database_instances", "state", "TEXT NOT NULL DEFAULT ''"},
+		{"managed_database_instances", "message", "TEXT NOT NULL DEFAULT ''"},
+		{"managed_database_instances", "lag_bytes", "INTEGER NOT NULL DEFAULT 0"},
+		{"managed_database_instances", "lag_seconds", "REAL NOT NULL DEFAULT 0"},
+		{"managed_database_instances", "lag_at", "DATETIME"},
+		{"managed_database_instances", "streamed_at", "DATETIME"},
+		{"managed_database_instances", "held_bytes", "INTEGER NOT NULL DEFAULT 0"},
+		{"managed_database_instances", "held_limit", "INTEGER NOT NULL DEFAULT 0"},
+		{"managed_database_instances", "reads", "BOOLEAN NOT NULL DEFAULT 0"},
+		{"managed_database_instances", "applied", "TEXT NOT NULL DEFAULT ''"},
+		{"managed_database_instances", "fence", "TEXT NOT NULL DEFAULT ''"},
+		{"managed_database_links", "replicas_key", "TEXT NOT NULL DEFAULT ''"},
+		{"managed_database_operations", "secret", "BLOB"},
+		{"managed_database_targets", "settings", "TEXT NOT NULL DEFAULT ''"},
+		{"managed_database_targets", "credentials", "BLOB"},
+		{"managed_database_targets", "confirmed_at", "DATETIME"},
+		{"lb_routes", "managed_database_id", "INTEGER REFERENCES managed_databases(id) ON DELETE CASCADE"},
+		{"secrets", "managed_by", "INTEGER REFERENCES managed_database_links(id) ON DELETE CASCADE"},
 	}
 
 	for _, col := range columns {

@@ -83,12 +83,15 @@ func Validate(r *Route) error {
 		return fmt.Errorf("a route needs a name")
 	}
 	switch r.Source {
-	case SourceGenerated, SourceCustom, SourceSystem, SourceImported:
+	case SourceGenerated, SourceCustom, SourceSystem, SourceImported, SourceDatabase:
 	default:
 		return fmt.Errorf("unknown route source %q", r.Source)
 	}
 	if (r.Source == SourceGenerated) != (r.EnvironmentID != nil) {
 		return fmt.Errorf("a route has an environment if and only if it's generated")
+	}
+	if (r.Source == SourceDatabase) != (r.ManagedDatabaseID != nil) || r.Source == SourceDatabase && r.Options.Service == "" {
+		return fmt.Errorf("a route leads to a managed database's address if and only if it's that database's")
 	}
 	if r.Firewall.IsZero() {
 		r.Firewall = nil
@@ -320,7 +323,7 @@ func validateService(r *Route) error {
 	if err != nil || !ap.Addr().Is4() || ap.Port() == 0 {
 		return fmt.Errorf("service %q: expected the service's IPv4 address and port", o.Service)
 	}
-	if r.Source != SourceGenerated {
+	if r.Source != SourceGenerated && r.Source != SourceDatabase {
 		return fmt.Errorf("only a deploy makes a private service's route")
 	}
 	if r.ListenPort < wgnet.FirstServicePort || r.ListenPort > wgnet.LastServicePort {

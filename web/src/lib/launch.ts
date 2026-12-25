@@ -214,7 +214,7 @@ export function fromHostname(template: string, hostnames: string[]): string {
 }
 
 // As the preflight checks write it: 14 GB, 6.8 GB, 512 MB
-function formatMB(mb: number): string {
+export function formatMB(mb: number): string {
   if (mb < 1024) return `${mb} MB`;
   const gb = mb / 1024;
   return `${Number.isInteger(gb) || gb >= 10 ? Math.round(gb) : gb.toFixed(1)} GB`;

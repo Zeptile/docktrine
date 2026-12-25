@@ -18,8 +18,6 @@ const (
 	sampleEvery  = 5 * time.Minute
 	sampleKeep   = 30 * 24 * time.Hour
 	staleBackups = 7 * 24 * time.Hour
-	// Disk use is projected from this much history
-	growthWindow = 7 * 24 * time.Hour
 )
 
 // serverReading is the last time a server was measured, or tried to be.
@@ -394,32 +392,10 @@ func average(points []database.Point, step time.Duration) []database.Point {
 // projectDisk fits a line to the last week of disk use and says how fast it
 // grows and, if it does, when the disk fills. It needs a day of history.
 func projectDisk(used []database.Point, u *deploy.Usage, now time.Time) (float64, *time.Time) {
-	var xs, ys []float64
-	for _, p := range used {
-		if p.At.After(now.Add(-growthWindow)) {
-			xs = append(xs, p.At.Sub(now).Hours()/24)
-			ys = append(ys, p.Value)
-		}
-	}
-	if len(xs) < 2 || xs[len(xs)-1]-xs[0] < 1 {
+	perDay, ok := database.PerDay(used, now)
+	if !ok {
 		return 0, nil
 	}
-	var mx, my float64
-	for i := range xs {
-		mx += xs[i]
-		my += ys[i]
-	}
-	mx /= float64(len(xs))
-	my /= float64(len(ys))
-	var num, den float64
-	for i := range xs {
-		num += (xs[i] - mx) * (ys[i] - my)
-		den += (xs[i] - mx) * (xs[i] - mx)
-	}
-	if den == 0 {
-		return 0, nil
-	}
-	perDay := num / den
 	if perDay <= 0 || u.DiskTotal <= u.DiskUsed {
 		return perDay, nil
 	}

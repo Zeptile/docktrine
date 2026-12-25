@@ -8,6 +8,8 @@
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
+  import PageHeader from "./ui/PageHeader.svelte";
+  import Tabs from "./ui/Tabs.svelte";
   import { Plus, ArrowRightLeft } from "lucide-svelte";
   import StatusLine from "./routes/StatusLine.svelte";
   import RouteList from "./routes/RouteList.svelte";
@@ -35,10 +37,10 @@
   let adding = $state(false);
 
   const tabs = [
-    { id: "", label: "Routes" },
-    { id: "certificates", label: "Certificates" },
-    { id: "history", label: "History" },
-    { id: "settings", label: "Settings" },
+    { id: "", label: "Routes", href: "#/routes" },
+    { id: "certificates", label: "Certificates", href: "#/routes/certificates" },
+    { id: "history", label: "History", href: "#/routes/history" },
+    { id: "settings", label: "Settings", href: "#/routes/settings" },
   ];
   let active = $derived(id ? "" : tabs.some((t) => t.id === tab) ? tab! : "");
   let route = $derived(id ? routes?.find((r) => r.id === id) : undefined);
@@ -111,47 +113,29 @@
   {:else if !routes}
     <Loading />
   {:else if !route}
-    <a href="#/routes" class="text-sm text-muted-foreground hover:text-foreground">← Routes</a>
-    <Alert class="mt-4">Route {id} doesn't exist, or you can't see it.</Alert>
+    <PageHeader title="Route {id}" back={{ href: "#/routes", label: "Routes" }} />
+    <Alert>Route {id} doesn't exist, or you can't see it.</Alert>
   {:else}
     {#key id}
       <RouteView {route} {routes} {settings} {status} {certs} {manage} {closed} live={live?.routes.find((s) => s.id === id)} stateError={live?.error ?? null} onchange={async () => { await load(); poll(); }} />
     {/key}
   {/if}
 {:else}
-  <header class="flex flex-wrap items-end justify-between gap-4 mb-6">
-    <div>
-      <h1 class="page-title">Routes</h1>
-      <p class="text-muted-foreground mt-1.5">
-        {#if view}Which hostnames and gateway ports the load balancer sends where: apps' routes from their deploys, Docktrine's own, and custom routes to anything else.
-        {:else}Which hostnames and gateway ports the load balancer sends to your apps. They come from deploys.{/if}
-      </p>
-    </div>
-    {#if manage}
-      <div class="flex gap-2">
-        <a href="#/routes/migrate" class="h-10 px-4 inline-flex items-center gap-2 rounded-md border border-input bg-card text-sm hover:bg-muted [&_svg]:size-4">
-          <ArrowRightLeft /> Migrate from NPM
-        </a>
+  <PageHeader title="Routes">
+    {#if view}Which hostnames and gateway ports the load balancer sends where: apps' routes from their deploys, Docktrine's own, and custom routes to anything else.
+    {:else}Which hostnames and gateway ports the load balancer sends to your apps. They come from deploys.{/if}
+    {#snippet actions()}
+      {#if manage}
+        <Button href="#/routes/migrate" variant="outline"><ArrowRightLeft /> Migrate from NPM</Button>
         <Button onclick={() => (adding = true)}><Plus /> Add a route</Button>
-      </div>
-    {/if}
-  </header>
+      {/if}
+    {/snippet}
+  </PageHeader>
 
   {#if status}<StatusLine {status} {manage} onchange={load} />{/if}
 
   {#if view}
-    <nav class="border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Routes">
-      {#each tabs as t}
-        <a
-          href={t.id ? `#/routes/${t.id}` : "#/routes"}
-          aria-current={active === t.id ? "page" : undefined}
-          class="relative shrink-0 whitespace-nowrap py-2.5 text-sm font-medium {active === t.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}"
-        >
-          {t.label}
-          {#if active === t.id}<span class="absolute inset-x-0 bottom-0 h-[3px] bg-brass"></span>{/if}
-        </a>
-      {/each}
-    </nav>
+    <Tabs {tabs} {active} label="Routes" />
   {/if}
 
   {#if error}

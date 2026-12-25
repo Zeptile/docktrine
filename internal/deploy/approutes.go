@@ -52,9 +52,9 @@ type appRoutes struct {
 	ports  []appPort
 }
 
-// nodePortRange is where node ports for routes come from:
+// NodePortRange is where node ports for routes come from:
 // DOCKTRINE_ROUTE_NODE_PORTS, 40000-40999 by default.
-func nodePortRange() (int, int) {
+func NodePortRange() (int, int) {
 	lo, hi := 40000, 40999
 	if v := strings.TrimSpace(os.Getenv("DOCKTRINE_ROUTE_NODE_PORTS")); v != "" {
 		a, b, _ := strings.Cut(v, "-")
@@ -140,7 +140,7 @@ func (d *Deployer) planAppRoutes(ctx context.Context, env *database.Environment,
 	// ones this environment had
 	taken, mine := map[int]bool{}, map[string]int{}
 	for _, r := range all {
-		if r.Source != lb.SourceGenerated || (r.Kind != lb.KindTCP && r.Kind != lb.KindUDP) || len(r.Backends) == 0 {
+		if (r.Source != lb.SourceGenerated && r.Source != lb.SourceDatabase) || (r.Kind != lb.KindTCP && r.Kind != lb.KindUDP) || len(r.Backends) == 0 {
 			continue
 		}
 		// A replicated environment's route has a backend on each node
@@ -150,7 +150,7 @@ func (d *Deployer) planAppRoutes(ctx context.Context, env *database.Environment,
 			if err != nil || host != address || n == 0 {
 				continue
 			}
-			if *r.EnvironmentID == env.ID {
+			if r.EnvironmentID != nil && *r.EnvironmentID == env.ID {
 				mine[r.Name] = n
 			} else {
 				taken[n] = true
@@ -160,7 +160,7 @@ func (d *Deployer) planAppRoutes(ctx context.Context, env *database.Environment,
 	for _, n := range mine {
 		taken[n] = true
 	}
-	lo, hi := nodePortRange()
+	lo, hi := NodePortRange()
 	next := func() (int, error) {
 		for p := lo; p <= hi; p++ {
 			if !taken[p] {

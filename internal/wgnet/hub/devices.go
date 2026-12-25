@@ -91,7 +91,8 @@ type deviceAccess struct {
 	// nothing of theirs reaches the gateway until the user is reinstated
 	suspended map[int64]bool
 	// By a service's address, the addresses of the devices that may open
-	// it: those whose owner has apps.connect on its environment
+	// it: those whose owner has apps.connect on its environment, or
+	// databases.connect on the managed database
 	reach map[string][]string
 	// A service's name by its address
 	names map[string]string
@@ -199,6 +200,13 @@ func (m *Manager) devicesAccess() (*deviceAccess, error) {
 	for _, s := range services {
 		d.names[s.Address] = wgnet.ServiceName(s.App, s.Environment)
 	}
+	databases, err := m.db.ListManagedAddresses()
+	if err != nil {
+		return nil, err
+	}
+	for _, a := range databases {
+		d.names[a.Address] = a.Hostname
+	}
 	server := map[int64]string{}
 	byID := map[int64]database.Environment{}
 	for _, e := range envs {
@@ -236,6 +244,11 @@ func (m *Manager) devicesAccess() (*deviceAccess, error) {
 			r := perm.Resource{Server: server[s.EnvironmentID], App: s.App, Env: s.Environment}
 			if perms[dev.OwnerID].Can(perm.AppsConnect, r) {
 				d.reach[s.Address] = append(d.reach[s.Address], dev.Address)
+			}
+		}
+		for _, a := range databases {
+			if perms[dev.OwnerID].Can(perm.DatabasesConnect, perm.Resource{Server: a.Server, Database: a.Database}) {
+				d.reach[a.Address] = append(d.reach[a.Address], dev.Address)
 			}
 		}
 		for env := range d.hostnames {

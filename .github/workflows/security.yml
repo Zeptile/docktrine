@@ -87,6 +87,7 @@ jobs:
           - { name: docktrine, context: ., file: Dockerfile }
           - { name: docktrine-lb, context: lb, file: lb/Dockerfile }
           - { name: docktrine-wg, context: ., file: wg/Dockerfile }
+          - { name: docktrine-dbtools, context: dbtools, file: dbtools/Dockerfile }
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
       # No layer cache: it would keep packages from before their fixes
@@ -120,7 +121,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        name: [docktrine, docktrine-lb, docktrine-wg]
+        name: [docktrine, docktrine-lb, docktrine-wg, docktrine-dbtools]
     steps:
       - run: |
           mkdir -p scan

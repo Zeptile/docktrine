@@ -21,6 +21,8 @@ import (
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
+	"github.com/Zeptile/docktrine/internal/managed"
+	"github.com/Zeptile/docktrine/internal/managed/postgres"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/npm"
 	"github.com/Zeptile/docktrine/internal/registry"
@@ -226,6 +228,58 @@ var endpoints = []endpoint{
 	{"POST /api/apps/:app/:env/backups/:id/restore", access.BackupsManage, guard, "no", "yes", "own", "apps.deploy_host for what reaches the node"},
 	{"DELETE /api/apps/:app/:env/backups/:id", access.BackupsManage, guard, "no", "yes", "own", ""},
 
+	// Managed databases. An app grant covers none
+	{"GET /api/databases/", access.DatabasesView, inside, "yes", "yes", "own", ""},
+	{"GET /api/databases/options", access.DatabasesManage, guard, "no", "yes", "no", "public facts, for who may create one"},
+	{"POST /api/databases/preflight", access.DatabasesManage, inside, "no", "yes", "no", "on the node and name in the body"},
+	{"POST /api/databases/", access.DatabasesManage, inside, "no", "yes", "no", "on the node and name in the body"},
+	{"GET /api/databases/:name", access.DatabasesView, guard, "yes", "yes", "no", ""},
+	{"POST /api/databases/:name/start", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"POST /api/databases/:name/stop", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"POST /api/databases/:name/restart", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"POST /api/databases/:name/upgrade/preflight", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"POST /api/databases/:name/upgrade", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"POST /api/databases/:name/replicas/preflight", access.DatabasesManage, guard, "no", "yes", "no", "also on the new node"},
+	{"POST /api/databases/:name/replicas", access.DatabasesManage, guard, "no", "yes", "no", "also on the new node"},
+	{"POST /api/databases/:name/replicas/:number/rebuild", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"POST /api/databases/:name/replicas/:number/promote/preflight", access.DatabasesManage, guard, "no", "yes", "no", "also on the replica's node"},
+	{"POST /api/databases/:name/replicas/:number/promote", access.DatabasesManage, guard, "no", "yes", "no", "also on the replica's node; databases.destroy by force, which asks to confirm"},
+	{"DELETE /api/databases/:name/replicas/:number", access.DatabasesManage, guard, "no", "yes", "no", "databases.destroy for what an old primary has left, which asks to confirm"},
+	{"GET /api/databases/:name/settings", access.DatabasesView, guard, "yes", "yes", "no", ""},
+	{"POST /api/databases/:name/settings/preflight", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"PATCH /api/databases/:name/settings", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"GET /api/databases/:name/contents", access.DatabasesView, guard, "yes", "yes", "no", ""},
+	{"POST /api/databases/:name/databases", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"PATCH /api/databases/:name/databases/:inner", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"DELETE /api/databases/:name/databases/:inner", access.DatabasesDestroy, guard, "no", "yes", "no", "asks to confirm, except for a dry run"},
+	{"POST /api/databases/:name/users", access.DatabasesManage, guard, "no", "yes", "no", "the answer has the new password"},
+	{"POST /api/databases/:name/users/:login/password", access.DatabasesManage, guard, "no", "yes", "no", "the answer has the new password"},
+	{"PATCH /api/databases/:name/users/:login", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"DELETE /api/databases/:name/users/:login", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"GET /api/databases/:name/monitoring", access.DatabasesView, guard, "yes", "yes", "no", "queries come without their values"},
+	{"PATCH /api/databases/:name/alerts", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"GET /api/databases/:name/logs", access.DatabasesView, guard, "yes", "yes", "no", ""},
+	{"GET /api/databases/:name/console", access.DatabasesConsole, guard, "no", "yes", "no", "asks to confirm; checked again in the socket"},
+	{"GET /api/databases/:name/snapshots", access.DatabasesView, guard, "yes", "yes", "no", ""},
+	{"POST /api/databases/:name/snapshots", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"PUT /api/databases/:name/snapshots", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"PUT /api/databases/:name/snapshots/s3", access.DatabasesManage, guard, "no", "yes", "no", "the answer has a new one's encryption key"},
+	{"POST /api/databases/:name/snapshots/s3/confirm", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"POST /api/databases/:name/snapshots/s3/test", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"DELETE /api/databases/:name/snapshots/s3", access.DatabasesManage, guard, "no", "yes", "no", ""},
+	{"POST /api/databases/:name/restore/preflight", access.DatabasesManage, guard, "no", "yes", "no", "also on the new one's node and name, or databases.destroy in place"},
+	{"POST /api/databases/:name/restore", access.DatabasesManage, guard, "no", "yes", "no", "also on the new one's node and name, or databases.destroy in place, which asks to confirm"},
+	{"POST /api/databases/:name/restore/confirm", access.DatabasesDestroy, guard, "no", "yes", "no", "asks to confirm"},
+	{"POST /api/databases/:name/restore/undo", access.DatabasesDestroy, guard, "no", "yes", "no", "asks to confirm"},
+	{"GET /api/databases/:name/import/sources", access.DatabasesManage, guard, "no", "yes", "no", "only apps with containers.shell"},
+	{"POST /api/databases/:name/import/preflight", access.DatabasesManage, guard, "no", "yes", "no", "also containers.shell on the app it's from"},
+	{"POST /api/databases/:name/import", access.DatabasesManage, guard, "no", "yes", "no", "also containers.shell on the app it's from, which asks to confirm"},
+	{"GET /api/databases/:name/links", access.DatabasesView, guard, "yes", "yes", "no", ""},
+	{"POST /api/databases/:name/links", access.DatabasesManage, guard, "no", "yes", "no", "also apps.deploy and secrets.write on the app, unless it asked"},
+	{"POST /api/databases/:name/links/:app/:env/rotate", access.DatabasesManage, guard, "no", "yes", "no", "also apps.deploy and secrets.write on the app"},
+	{"DELETE /api/databases/:name/links/:app/:env", access.DatabasesManage, guard, "no", "yes", "no", "databases.destroy with delete_data, which asks to confirm"},
+	{"DELETE /api/databases/:name", access.DatabasesDestroy, guard, "no", "yes", "no", "asks to confirm, except for a dry run"},
+
 	// Routes. Without routes.view, an app's routes come with apps.view on
 	// it, so "own" for the viewer and deployer is every app's
 	{"GET /api/routes/", access.RoutesView, inside, "own", "own", "own", "apps.view for an app's"},
@@ -347,6 +401,53 @@ var mcpTools = []struct {
 	{"restore_backup", "POST /api/apps/:app/:env/backups/:id/restore", `{"app": "shop", "env": "production", "backup_id": 1, "confirm": "shop/production"}`},
 	{"delete_backup", "DELETE /api/apps/:app/:env/backups/:id", `{"app": "shop", "env": "production", "backup_id": 1, "confirm": "shop/production"}`},
 	{"destroy_environment", "DELETE /api/apps/:app/:env", `{"app": "shop", "env": "production", "confirm": "shop/production"}`},
+	{"list_databases", "GET /api/databases/", `{}`},
+	{"get_database", "GET /api/databases/:name", `{"name": "shop-db"}`},
+	{"get_database_logs", "GET /api/databases/:name/logs", `{"name": "shop-db"}`},
+	{"get_database_monitoring", "GET /api/databases/:name/monitoring", `{"name": "shop-db", "days": 30}`},
+	{"set_database_alerts", "PATCH /api/databases/:name/alerts", `{"name": "shop-db", "disk_days": 30}`},
+	{"create_database", "POST /api/databases/", `{"name": "shop-db"}`},
+	{"create_database", "POST /api/databases/preflight", `{"name": "shop-db", "dry_run": true}`},
+	{"start_database", "POST /api/databases/:name/start", `{"name": "shop-db"}`},
+	{"stop_database", "POST /api/databases/:name/stop", `{"name": "shop-db"}`},
+	{"restart_database", "POST /api/databases/:name/restart", `{"name": "shop-db"}`},
+	{"upgrade_database", "POST /api/databases/:name/upgrade", `{"name": "shop-db", "version": "18.7"}`},
+	{"upgrade_database", "POST /api/databases/:name/upgrade/preflight", `{"name": "shop-db", "dry_run": true}`},
+	{"add_database_replica", "POST /api/databases/:name/replicas", `{"name": "shop-db", "node": "n2"}`},
+	{"add_database_replica", "POST /api/databases/:name/replicas/preflight", `{"name": "shop-db", "node": "n2", "dry_run": true}`},
+	{"rebuild_database_replica", "POST /api/databases/:name/replicas/:number/rebuild", `{"name": "shop-db", "replica": 2}`},
+	{"promote_database_replica", "POST /api/databases/:name/replicas/:number/promote", `{"name": "shop-db", "replica": 2, "force": true, "confirm": "shop-db"}`},
+	{"promote_database_replica", "POST /api/databases/:name/replicas/:number/promote/preflight", `{"name": "shop-db", "replica": 2, "force": true, "dry_run": true}`},
+	{"remove_database_replica", "DELETE /api/databases/:name/replicas/:number", `{"name": "shop-db", "replica": 2}`},
+	{"get_database_settings", "GET /api/databases/:name/settings", `{"name": "shop-db"}`},
+	{"set_database_settings", "PATCH /api/databases/:name/settings", `{"name": "shop-db", "settings": {"work_mem": "8MB"}}`},
+	{"set_database_settings", "POST /api/databases/:name/settings/preflight", `{"name": "shop-db", "memory_mb": 1024, "dry_run": true}`},
+	{"get_database_contents", "GET /api/databases/:name/contents", `{"name": "shop-db"}`},
+	{"add_inner_database", "POST /api/databases/:name/databases", `{"name": "shop-db", "inner": "reports"}`},
+	{"set_database_extensions", "PATCH /api/databases/:name/databases/:inner", `{"name": "shop-db", "inner": "reports", "add": ["pg_trgm"]}`},
+	{"drop_inner_database", "DELETE /api/databases/:name/databases/:inner", `{"name": "shop-db", "inner": "reports", "confirm": "shop-db/reports"}`},
+	{"drop_inner_database", "DELETE /api/databases/:name/databases/:inner", `{"name": "shop-db", "inner": "reports", "dry_run": true}`},
+	{"add_database_user", "POST /api/databases/:name/users", `{"name": "shop-db", "user": "maria", "inner": "reports"}`},
+	{"set_database_user_limit", "PATCH /api/databases/:name/users/:login", `{"name": "shop-db", "user": "maria", "limit": 3}`},
+	{"remove_database_user", "DELETE /api/databases/:name/users/:login", `{"name": "shop-db", "user": "maria", "confirm": "maria"}`},
+	{"list_database_snapshots", "GET /api/databases/:name/snapshots", `{"name": "shop-db"}`},
+	{"take_database_snapshot", "POST /api/databases/:name/snapshots", `{"name": "shop-db", "note": "before the migration"}`},
+	{"set_database_snapshots", "PUT /api/databases/:name/snapshots", `{"name": "shop-db", "keep_days": 14, "daily_at": "02:30"}`},
+	{"test_database_s3", "POST /api/databases/:name/snapshots/s3/test", `{"name": "shop-db"}`},
+	{"restore_database", "POST /api/databases/:name/restore", `{"name": "shop-db", "time": "2026-12-24T09:30:00Z", "into": "shop-db-restored"}`},
+	{"restore_database", "POST /api/databases/:name/restore/preflight", `{"name": "shop-db", "snapshot": 3, "in_place": true, "dry_run": true}`},
+	{"confirm_database_restore", "POST /api/databases/:name/restore/confirm", `{"name": "shop-db", "confirm": "shop-db"}`},
+	{"undo_database_restore", "POST /api/databases/:name/restore/undo", `{"name": "shop-db", "confirm": "shop-db"}`},
+	{"list_database_import_sources", "GET /api/databases/:name/import/sources", `{"name": "shop-db"}`},
+	{"import_into_database", "POST /api/databases/:name/import", `{"name": "shop-db", "app": "shop", "env": "production"}`},
+	{"import_into_database", "POST /api/databases/:name/import/preflight", `{"name": "shop-db", "app": "shop", "env": "production", "service": "db", "dry_run": true}`},
+	{"link_database", "POST /api/databases/:name/links", `{"name": "shop-db", "app": "shop", "env": "production"}`},
+	{"link_database", "POST /api/databases/:name/links", `{"name": "shop-db", "app": "shop", "env": "production", "replicas_secret": "DATABASE_RO_URL"}`},
+	{"rotate_database_password", "POST /api/databases/:name/links/:app/:env/rotate", `{"name": "shop-db", "app": "shop", "env": "production"}`},
+	{"unlink_database", "DELETE /api/databases/:name/links/:app/:env", `{"name": "shop-db", "app": "shop", "env": "production", "confirm": "shop/production"}`},
+	{"unlink_database", "DELETE /api/databases/:name/links/:app/:env", `{"name": "shop-db", "app": "shop", "env": "production", "delete_data": true, "dry_run": true}`},
+	{"destroy_database", "DELETE /api/databases/:name", `{"name": "shop-db", "confirm": "shop-db"}`},
+	{"destroy_database", "DELETE /api/databases/:name", `{"name": "shop-db", "delete_data": true, "dry_run": true}`},
 	{"list_network", "GET /api/network/", `{}`},
 	{"join_network", "POST /api/network/members", `{"node": "eu-1"}`},
 	{"set_member", "PATCH /api/network/members/:node", `{"node": "eu-1", "intermittent": true}`},
@@ -484,6 +585,11 @@ func newServer(t *testing.T) *server {
 				return
 			}
 		}
+		if strings.HasSuffix(r.URL.Path, "/containers/docktrine-db.shop-db.1/json") {
+			json.NewEncoder(w).Encode(map[string]any{"Id": "db1", "Config": map[string]any{
+				"Labels": map[string]string{deploy.LabelRole: managed.Role, managed.LabelDatabase: "shop-db"}}})
+			return
+		}
 		if strings.HasSuffix(r.URL.Path, "/containers/json") {
 			w.Write([]byte("[]"))
 			return
@@ -515,6 +621,9 @@ func newServer(t *testing.T) *server {
 		_, err = db.ReplaceLBEnvironmentRoutes(env.ID, []lb.Route{*lb.GeneratedRoute(app, "production", env.ID, []string{app + ".example.com"}, "10.88.0.16:8880")})
 		must(err)
 	}
+	_, err = db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: managed.PostgreSQL, Version: "18",
+		Image: "postgres", MemoryMB: 512, Stanza: "s"}, "eu-1", "docktrine-db.shop-db.1", database.OperationParams{}, "test")
+	must(err)
 	nas := &lb.Route{Name: "nas", Kind: lb.KindHTTP, Hostnames: []string{"nas.example.com"}, TLS: lb.TLSAuto,
 		Backends: []lb.Backend{{Address: "192.0.2.20:5000"}}, Source: lb.SourceCustom, Enabled: true}
 	must(db.SaveLBRoute(nas))
@@ -535,6 +644,7 @@ func newServer(t *testing.T) *server {
 		{"routes", "routes", "*"}, {"looker", "looker", "*"},
 		// A global-only permission does nothing here
 		{"narrow", "routes", "app:shop"},
+		{"database", access.RoleDeployer, "db:shop-db"}, {"otherdb", access.RoleDeployer, "db:other-db"},
 		{"env", access.RoleDeployer, "env:shop/production"}, {"node", access.RoleDeployer, "node:eu-1"},
 	} {
 		u, _, err := db.CreateUser(who.name, "", []database.NewGrant{{Role: who.role, Scope: who.scope}}, nil, "test")
@@ -566,6 +676,7 @@ func newServer(t *testing.T) *server {
 	d.SetLoadBalancer(m)
 	h := handlers.NewHandler(db, d, box)
 	h.SetLoadBalancer(m)
+	h.SetDatabases(managed.New(db, postgres.New()))
 	h.SetAlerts(alerts.New(db, box.Decrypt, alerts.Senders(""), alerts.Options{}))
 	h.SetHeartbeatPinger(alerts.NewHeartbeat(db, box.Encrypt, box.Decrypt))
 
@@ -686,7 +797,7 @@ func TestWhoMayUseEachEndpoint(t *testing.T) {
 	s := newServer(t)
 	s.stubChecked()
 	path := func(route, app string, id int) string {
-		return strings.NewReplacer(":app", app, ":env", "production", ":name", "eu-1", ":node", "eu-1",
+		return strings.NewReplacer("/databases/:name", "/databases/shop-db", ":app", app, ":env", "production", ":name", "eu-1", ":node", "eu-1",
 			":key", "A", ":user", "1", ":token", "nope", ":file", "nope", "*", "nope",
 			"/containers/:id", "/containers/"+app+"-web", "/start/:id", "/start/"+app+"-web",
 			"/stop/:id", "/stop/"+app+"-web", "/restart/:id", "/restart/"+app+"-web",

@@ -348,13 +348,11 @@
       {/if}
     </form>
   {/if}
-  {#snippet footer()}
-    <div class="flex justify-end gap-2">
-      <Button variant="outline" onclick={close}>Cancel</Button>
-      <Button type="submit" form="route-form" disabled={saving || !!problem || !!refused || plan?.action === "none"}>
-        {#if saving}<LoaderCircle class="animate-spin" />{/if}
-        {plan ? (form?.id ? "Save changes" : "Create route") : "Check"}
-      </Button>
-    </div>
+  {#snippet actions()}
+    <Button variant="outline" onclick={close}>Cancel</Button>
+    <Button type="submit" form="route-form" disabled={saving || !!problem || !!refused || plan?.action === "none"}>
+      {#if saving}<LoaderCircle class="animate-spin" />{/if}
+      {plan ? (form?.id ? "Save changes" : "Create route") : "Check"}
+    </Button>
   {/snippet}
 </Drawer>

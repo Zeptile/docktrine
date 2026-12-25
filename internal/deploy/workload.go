@@ -106,6 +106,12 @@ func listWorkload(ctx context.Context, cli *client.Client, w workload) ([]types.
 	return unique, nil
 }
 
+// EnvironmentContainers lists every container of an environment on its node,
+// stopped ones too.
+func EnvironmentContainers(ctx context.Context, cli *client.Client, e *database.Environment) ([]types.Container, error) {
+	return listWorkload(ctx, cli, workloadOf(e))
+}
+
 // adoptedContainer says whether a container is one the environment took
 // over as it ran, rather than one a Docktrine deploy created.
 func (w workload) adoptedContainer(c types.Container) bool {
@@ -122,7 +128,7 @@ func (w workload) adoptedContainer(c types.Container) bool {
 func (w workload) volumesOf(all []*volume.Volume) []*volume.Volume {
 	picked := []*volume.Volume{}
 	for _, v := range all {
-		if v == nil {
+		if v == nil || IsDatabaseVolume(v.Name) {
 			continue
 		}
 		ours := v.Labels[LabelApp] == w.app && v.Labels[LabelEnv] == w.env

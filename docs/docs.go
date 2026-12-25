@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -2312,7 +2312,7 @@ const docTemplate = `{
         },
         "/containers/{id}/shell": {
             "get": {
-                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, and apps.deploy_host when it reaches the node itself. In a browser session it asks to confirm first (/me/confirm).",
+                "description": "WebSocket. Binary messages are terminal bytes both ways; text messages are JSON, {\"type\":\"resize\",\"cols\":N,\"rows\":N} from the client and ready, exit, closed or error to it. Needs containers.shell on the container, apps.deploy_host when it reaches the node itself, and databases.console when it is a managed database's. In a browser session it asks to confirm first (/me/confirm).",
                 "tags": [
                     "containers"
                 ],
@@ -2371,6 +2371,2144 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/handlers.Dashboard"
                         }
+                    }
+                }
+            }
+        },
+        "/databases": {
+            "get": {
+                "description": "Those the caller may see, with the state Docktrine last left them in. A destroyed one whose data was kept is listed as destroyed.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "List managed databases",
+                "parameters": [
+                    {
+                        "type": "boolean",
+                        "description": "Each as GET /databases/{name} answers, but with only its last operation",
+                        "name": "details",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/handlers.DatabaseDetails"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Checks the node and creates it in the background: poll the database until its state is running, or failed with a message. A create that fails leaves nothing on the node.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Create a managed database",
+                "parameters": [
+                    {
+                        "description": "What it should be. The version, memory (1024 MB) and node have defaults",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.CreateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/options": {
+            "get": {
+                "description": "The PostgreSQL versions on offer, with when they stop getting fixes, and sizes",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "What a new database can have",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseOptions"
+                        }
+                    }
+                }
+            }
+        },
+        "/databases/preflight": {
+            "post": {
+                "description": "The name, the version, and the node's memory, disk and private network. Creating one checks the same, and refuses when a check failed.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check whether a node can take a new database",
+                "parameters": [
+                    {
+                        "description": "What it should be",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.CreateRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.PreflightResult"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}": {
+            "get": {
+                "description": "With how each instance is right now, asked of its node, and its last operations with their logs",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Get a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseDetails"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            },
+            "delete": {
+                "description": "Remove its container and network, in the background. Its data stays on the node, and starting it brings it back, unless delete_data=true. That also deletes the data of one destroyed before; the database is gone from the list then. dry_run=true only says what would be removed and kept. In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Destroy a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also delete its data, for good",
+                        "name": "delete_data",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what it would do",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.DestroyPlan"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/alerts": {
+            "patch": {
+                "description": "When its disk is full within so many days (14), a replica is so many minutes behind (5), or so much of its connections is taken (80%). What is left out stays. It goes by them within a minute. That it doesn't answer, or a snapshot failed, always alerts.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Change when a managed database alerts",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "disk_days from 1 to 90, lag_minutes from 1 to 1440, connections_percent from 10 to 100",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.AlertLimitsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.MonitorSummary"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/console": {
+            "get": {
+                "description": "psql in its primary, as the superuser. The same WebSocket protocol as a container's shell (/containers/{id}/shell). In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.",
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Open a managed database's console",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Terminal columns",
+                        "name": "cols",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Terminal rows",
+                        "name": "rows",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "101": {
+                        "description": "Switching Protocols"
+                    },
+                    "403": {
+                        "description": "Forbidden",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/contents": {
+            "get": {
+                "description": "The PostgreSQL databases in the server with their size and extensions, and the users that may sign in: linked apps' (named as their database), people's, and those made in the console, which are only shown. Asked of the server, so it has to run. No passwords.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "What is in a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseContents"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/databases": {
+            "post": {
+                "description": "With an owner of the same name that can't sign in. Linking an app to it by that name gives it to the app; users get rights on it with POST /databases/{name}/users.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Add an empty PostgreSQL database to a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Its name",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.InnerDatabaseRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/databases/{inner}": {
+            "delete": {
+                "description": "With all its data and the users that were for it alone, for good. Refused while an app is linked to it. dry_run=true only says what would go. In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it. For the data that an unlinked app left the answer has an operation; without one it's done.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Delete a PostgreSQL database in a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The PostgreSQL database in it",
+                        "name": "inner",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what it would do",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.DropPlan"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "patch": {
+                "description": "Those that /databases/{name}/contents offers. All of them or none: turning one off is refused while something in the database uses it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Turn extensions of a PostgreSQL database on and off",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The PostgreSQL database in it",
+                        "name": "inner",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to turn on and off",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.ExtensionsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/import": {
+            "post": {
+                "description": "In the background, into a new PostgreSQL database in the server: from one that runs in an app here (app, environment, and service if it has several), which also needs containers.shell on it, or from any that the server's node can reach (url, a connection string, kept encrypted until it's done and never shown). The source is only read. The rows of every table are counted on both sides, at the moment that the copy is of; when they differ or anything fails, nothing of the copy stays. Users and rights don't come along. The app isn't switched over: once it's done, imported in GET /databases/{name}/contents says how, and how to go back. From an app it asks to confirm first in a browser session (/me/confirm), and an API key's owner approves it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Copy a PostgreSQL database into a managed one",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Either app and environment, or url. database is what the copy is called: the app's name, or the source's, if left out",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ImportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/import/preflight": {
+            "post": {
+                "description": "Looks at the source, which it only reads: its version, extensions, size, what its user can't read and what wouldn't come along, and whether the node has room. Importing checks the same, and refuses when a check failed. For an app on another node it may get PostgreSQL's image there first.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check an import into a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "As for the import",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ImportRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.ImportPlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/import/sources": {
+            "get": {
+                "description": "Those that run in apps' own stacks, with their version, databases and sizes, on every node that answers. Only of environments where you have containers.shell. One that can't be asked says why in error.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "List the PostgreSQL servers in apps that can be imported",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/managed.AppSource"
+                            }
+                        }
+                    }
+                }
+            }
+        },
+        "/databases/{name}/links": {
+            "get": {
+                "description": "By state: pending (a deploy asked for it, and someone who may manage the database has to approve it), approved (an app's previews, each linked as it's deployed), linking, linked, unlinking, or unlinked with the data still there. No passwords.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "List the apps linked to a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "type": "array",
+                            "items": {
+                                "$ref": "#/definitions/database.ManagedLink"
+                            }
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Makes a database and user of its own in it, opens the private network to it and sets the connection string as a secret, for the environment's next deploy. In the background; without an operation in the answer it's done. Also approves a link that a deploy asked for, and changes the name of a link's secret. The environment preview approves every preview of the app: each gets a database when it's deployed, deleted with it. Also needs apps.deploy and secrets.write on the environment, unless it asked. The first link makes the database's container again when it was created before the private network was on.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Link an environment to a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to link",
+                        "name": "link",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.LinkRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/links/{app}/{env}": {
+            "delete": {
+                "description": "Closes the network to it, cuts its connections, takes its user's password and removes the secret. Deploys don't link it again until someone does. Its data stays, unless delete_data=true, which also works on one unlinked before and needs databases.destroy; in a browser session that asks to confirm first (/me/confirm), and an API key's owner approves it. The environment preview is every preview's. dry_run=true only says what would go and stay. Refuses a link that waits for approval.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Unlink an environment from a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also delete its data, for good",
+                        "name": "delete_data",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Only say what it would do",
+                        "name": "dry_run",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.UnlinkPlan"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/links/{app}/{env}/rotate": {
+            "post": {
+                "description": "In the background: sets it in the secret, deploys the environment again as it is, and ends the old password once nothing uses it. Both work meanwhile. When the deploy fails the old one keeps working, and rotating again finishes it. Also needs apps.deploy and secrets.write on the environment.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Give a linked environment a new password",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/logs": {
+            "get": {
+                "description": "Plain-text logs of its primary, or of a replica. PostgreSQL writes the statements that failed, whole, in them. Following ends after 12 hours.",
+                "produces": [
+                    "text/plain"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Stream a managed database's logs",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Number of the instance (default: the primary)",
+                        "name": "instance",
+                        "in": "query"
+                    },
+                    {
+                        "type": "integer",
+                        "description": "Lines of history (default 200)",
+                        "name": "tail",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Keep streaming new lines",
+                        "name": "follow",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only lines from this time on (RFC 3339)",
+                        "name": "since",
+                        "in": "query"
+                    },
+                    {
+                        "type": "string",
+                        "description": "Only lines before this time (RFC 3339)",
+                        "name": "until",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/monitoring": {
+            "get": {
+                "description": "Its size, the most connections and how far each replica was behind, measured every minute and kept every 5 for 30 days, and the queries that took the most time together, without the values in them. Also the room on its disk, how fast that goes and when it's full at that rate, once there is a day to go by, and when it alerts. Connections and queries are the primary's.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "How a managed database was over some days",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "1, 7 (the default) or 30",
+                        "name": "days",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.Monitoring"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas": {
+            "post": {
+                "description": "Copies the database to another node in the background, while it runs, and has the copy follow it over the private network. The second name (-ro) then leads to it while it's less than a minute behind, and to the primary when no replica is. A copy that fails leaves nothing behind. 4 replicas at most, one on a node. Needs databases.manage on that node too.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Add a read replica",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Where it goes",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ReplicaRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas/preflight": {
+            "post": {
+                "description": "Whether both nodes are on the private network and have the same kind of processor, and the node's disk and memory. Adding one checks the same, and refuses when a check failed. Needs databases.manage on that node too.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check whether a node can take a read replica",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Where it goes",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ReplicaRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.ReplicaPlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas/{number}": {
+            "delete": {
+                "description": "In the background, with its copy of the data; the primary isn't touched. If its node doesn't answer it's out of the database at once, and what it has there is deleted when the node is back. Also deletes what is kept of an old primary after a promotion by force (role fenced), which may have changes that nobody else has: that needs databases.destroy, and asks to confirm as destroying does. It's refused while that one hasn't been seen stopped.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Remove a read replica",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "The replica's number, from its instances",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas/{number}/promote": {
+            "post": {
+                "description": "In the background. The primary is stopped first, and the replica only takes its place once it has all that the primary wrote; if it hasn't, the primary goes on. Apps can't connect for a few seconds, the name stays the same, and the old primary becomes a replica. If the primary doesn't answer it's refused, unless force is set: that needs databases.destroy, and loses what the replica hasn't got. The old primary is then stopped as soon as its node answers, and a new replica is built there; its data is kept for 7 days. force is refused while the primary answers. In a browser session force asks to confirm first (/me/confirm), and an API key's owner approves it. Needs databases.manage on the replica's node too.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Make a replica the primary",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "The replica's number, from its instances",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Whether to force it",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.PromotionRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas/{number}/promote/preflight": {
+            "post": {
+                "description": "force says that the primary can't be asked to stop (why), so that promoting takes force and may lose data: lag_bytes and lag_seconds are how far behind the replica was at lag_at. apps are the linked ones, and stranded those on the old primary's node, which may go on writing to it while that is cut off. Changes nothing. Needs databases.manage on the replica's node too.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check whether a replica can become the primary",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "The replica's number, from its instances",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.PromotionPlan"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/replicas/{number}/rebuild": {
+            "post": {
+                "description": "In the background: deletes the replica's copy and copies the primary again, for one that is lost. Nobody reads from it until it's done.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Build a read replica again",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "The replica's number, from its instances",
+                        "name": "number",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/restart": {
+            "post": {
+                "description": "In the background. Apps can't connect for a few seconds. One made before the private network was on gets its name there.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Restart a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/restore": {
+            "post": {
+                "description": "To a time, or to how it was when a snapshot ended, in the background. Into a new database (name), which has the users and passwords of that moment and no linked apps; the answer has that one. Or in place (in_place), which needs databases.destroy: it's restored beside the running one and checked, a snapshot of the present is taken, and then it takes its place, for a few seconds without connections. Passwords stay those of now. The data from before stays on the node until it's confirmed (restore/confirm) or gone back to (restore/undo). When it fails before that, nothing was changed. In a browser session a restore in place asks to confirm first (/me/confirm), and an API key's owner approves it.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Restore a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Either time or snapshot (an ID), and either name or in_place. from is node or s3; the node, memory and CPUs are the first one's if left out. Another node needs snapshots in S3",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.RestoreRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/restore/confirm": {
+            "post": {
+                "description": "Deletes the data from before it, for good, in the background. After going back from a restore that no snapshot could be taken of, it deletes the data that was restored. In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Keep what a restore in place brought back",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/restore/preflight": {
+            "post": {
+                "description": "Whether the snapshots have that moment, and the node has room for it. Restoring checks the same, and refuses when a check failed. apps are the linked ones, which go to the restored data when it's in place.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check a restore of a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "As for the restore",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.RestoreRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.RestorePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/restore/undo": {
+            "post": {
+                "description": "In the background, for a few seconds without connections. What was written since the restore isn't in it: a snapshot of that is taken first, and without one the data stays on the node. In a browser session it asks to confirm first (/me/confirm), and an API key's owner approves it.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Go back to the data from before a restore in place",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/settings": {
+            "get": {
+                "description": "Its memory and CPUs, and PostgreSQL's settings that someone changed, each with what it would be without that. With all=true also every setting that can be changed, which takes a running database.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "A managed database's settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also every setting that can be changed",
+                        "name": "all",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.CurrentSettings"
+                        }
+                    }
+                }
+            },
+            "patch": {
+                "description": "PostgreSQL's settings, its memory or its CPUs; what is left out stays. Checked as the preflight does, and refused with the checks when one failed. Then in the background: applied without a restart if none needs it; else tried on an empty server first, and the old settings come back if PostgreSQL doesn't start with the new ones. Without an operation in the answer nothing had to change.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Change a managed database's settings",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to change; a setting that is null goes back to the preset",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ConfigureRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/settings/preflight": {
+            "post": {
+                "description": "PostgreSQL itself reads each value, and the node's memory and CPUs are checked. Says which settings need a restart. Changes nothing.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check new settings of a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "What to change; a setting that is null goes back to the preset",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.ConfigureRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.ConfigurePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/snapshots": {
+            "get": {
+                "description": "Where they are kept, which moments can be restored from there, and each snapshot, newest first, with those that failed. Any moment between a target's from and to can be restored but for its gaps, whose log is missing. A target's state is setup, ok, failing (it couldn't be set up), behind (the log waits over 15 minutes), filling (and would fill the disk within a day) or paused (the disk is nearly full, or S3 holds up the rest). The target s3 is there once it is set up; while it is unconfirmed nothing is sent there.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "A managed database's snapshots",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseSnapshots"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "For the target node, or s3. What is left out stays as it is. Keeping them for fewer days deletes the older ones after the next snapshot; a full one stays until a newer full one is old enough, so that the whole time can be restored.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Change when snapshots are taken, and how long they're kept",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "target node (the default) or s3, keep_days from 1 to 365, daily_at as HH:MM in UTC",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.SnapshotSchedule"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseSnapshots"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "post": {
+                "description": "In the background, while it runs and is written to. It's a full one when the last full one is a week old, and else has only what changed. With S3 set up, one is taken there right after, with a row of its own. Poll the snapshots until its status is ok, or failed with a message.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Take a snapshot of a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "A note for the list",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.SnapshotRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/snapshots/s3": {
+            "put": {
+                "description": "Sets up S3-compatible storage as a second place for snapshots and the log, encrypted before they leave the node, or changes it. What is left out stays as it is. First it's tested from the database's node: a small file is written, read and deleted, which can take a minute. The access and secret key are stored encrypted and never returned. A new one gets an encryption key, in new_key of this answer only: save it, and send it to /snapshots/s3/confirm, before which nothing is sent to S3. With key, the encryption key of snapshots that are there already, it's used at once.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Send a managed database's snapshots to S3 too",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "endpoint like https://s3.example.com, bucket, access_key, secret_key; region is us-east-1, path the database's name and keep_days 30 by default; ca_cert is a private certificate authority as PEM, or none",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.S3Request"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseS3"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "delete": {
+                "description": "Forgets the bucket and its keys. What is in the bucket stays there: to use it again, set S3 up with its encryption key.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Stop sending a managed database's snapshots to S3",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseSnapshots"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/snapshots/s3/confirm": {
+            "post": {
+                "description": "Takes the key that setting S3 up answered with. From then on the log and snapshots go there, the first snapshot at once. Without that key and without Docktrine nobody can read them.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Confirm that the encryption key of S3 is saved",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "The encryption key",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.S3Confirmation"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseSnapshots"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/snapshots/s3/test": {
+            "post": {
+                "description": "From its node, as it is set up: a small file is written, read and deleted. When it answers again after a pause, sending goes on.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Test a managed database's S3",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseSnapshots"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/start": {
+            "post": {
+                "description": "In the background. Also brings back a destroyed one whose data was kept, and one whose container is gone.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Start a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/stop": {
+            "post": {
+                "description": "In the background. It stays stopped, also after its node restarts, until it's started.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Stop a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/upgrade": {
+            "post": {
+                "description": "On the same data, in the background. Checked as the preflight does. The new version is tried on an empty server and a snapshot is taken while the old one runs; then it takes its place, for about 10 seconds without connections. When it doesn't answer within 2 minutes, or doesn't open every database, the version from before comes back. Another major version is refused, with why. Without an operation in the answer it has the newest already.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Upgrade a managed database to the newest minor version",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "version can be left out. It has to be the newest one: naming it makes sure that it's the one that was looked at",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/managed.UpgradeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.DatabaseChange"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/upgrade/preflight": {
+            "post": {
+                "description": "Which version it would go to, whether the node has room for the snapshot and the new version, and which linked apps can't connect for a moment. Asks the registry which versions are out, unless that was done within the hour. to is empty when it has the newest already. Another major version is refused, with why.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Check a minor upgrade of a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "As for the upgrade",
+                        "name": "request",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/managed.UpgradeRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.UpgradePlan"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/users": {
+            "post": {
+                "description": "For a person, or something that isn't an app here: linked apps have theirs from the link. It reads every table of one PostgreSQL database, those made later too, or also changes rows; never tables. The answer has the password and connection string, this once: Docktrine doesn't keep them. With without_password it can't sign in until someone asks for a password. People connect from their own devices on the private network, which takes databases.connect.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Add a user to a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Who, on what",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/managed.UserRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/managed.NewPassword"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/users/{login}": {
+            "delete": {
+                "description": "Cuts its connections. The data stays. A linked app is unlinked instead.",
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Remove a user from a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The user",
+                        "name": "login",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            },
+            "patch": {
+                "description": "Also a linked app's, whose user is named as its database. For new connections: those that are open stay.",
+                "consumes": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Limit a user's connections to a managed database",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The user",
+                        "name": "login",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "At most this many at once",
+                        "name": "request",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.UserLimitRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {}
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/databases/{name}/users/{login}/password": {
+            "post": {
+                "description": "The answer has it and the connection string, this once. The old one stops working at once; connections that are open stay. A linked app's is rotated instead (/databases/{name}/links/{app}/{env}/rotate).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "databases"
+                ],
+                "summary": "Give a user of a managed database a new password",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Database name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The user",
+                        "name": "login",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/managed.NewPassword"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {}
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
                     }
                 }
             }
@@ -4930,7 +7068,7 @@ const docTemplate = `{
         },
         "/network/services": {
             "get": {
-                "description": "The private services of the environments the caller has\napps.connect on: what their devices reach, by name, address\nand port. docktrine connect lists them to pick from.",
+                "description": "The private services of the environments the caller has\napps.connect on, and the managed databases they have\ndatabases.connect on: what their devices reach, by name,\naddress and port. docktrine connect lists them to pick from.",
                 "produces": [
                     "application/json"
                 ],
@@ -6841,7 +8979,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "applies": {
-                    "description": "Applies to: \"env\" (apps and environments), \"container\", \"server\",\n\"app\" (images in the built-in registry, by the app they're named for)",
+                    "description": "Applies to: \"env\" (apps and environments), \"container\", \"server\",\n\"app\" (images in the built-in registry, by the app they're named for),\n\"database\" (managed databases)",
                     "type": "string"
                 },
                 "description": {
@@ -6872,6 +9010,11 @@ const docTemplate = `{
                 "apps.connect",
                 "secrets.write",
                 "backups.manage",
+                "databases.view",
+                "databases.manage",
+                "databases.connect",
+                "databases.console",
+                "databases.destroy",
                 "containers.view",
                 "containers.control",
                 "containers.create",
@@ -6902,6 +9045,11 @@ const docTemplate = `{
                 "AppsConnect",
                 "SecretsWrite",
                 "BackupsManage",
+                "DatabasesView",
+                "DatabasesManage",
+                "DatabasesConnect",
+                "DatabasesConsole",
+                "DatabasesDestroy",
                 "ContainersView",
                 "ContainersControl",
                 "ContainersCreate",
@@ -6931,11 +9079,14 @@ const docTemplate = `{
                 "app": {
                     "type": "string"
                 },
+                "database": {
+                    "type": "string"
+                },
                 "env": {
                     "type": "string"
                 },
                 "kind": {
-                    "description": "\"global\", \"server\", \"app\" or \"env\"",
+                    "description": "\"global\", \"server\", \"app\", \"env\" or \"db\"",
                     "type": "string"
                 },
                 "server": {
@@ -7165,6 +9316,23 @@ const docTemplate = `{
                 },
                 "subject": {
                     "type": "string"
+                }
+            }
+        },
+        "database.AlertLimits": {
+            "type": "object",
+            "properties": {
+                "connections_percent": {
+                    "description": "So many of the connections there can be are taken",
+                    "type": "integer"
+                },
+                "disk_days": {
+                    "description": "The disk is full within so many days",
+                    "type": "integer"
+                },
+                "lag_minutes": {
+                    "description": "A replica is this far behind",
+                    "type": "integer"
                 }
             }
         },
@@ -7553,6 +9721,48 @@ const docTemplate = `{
                 }
             }
         },
+        "database.ImportParams": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "Or a server's host and port",
+                    "type": "string"
+                },
+                "app": {
+                    "description": "An app's own server, by its service if it's a stack",
+                    "type": "string"
+                },
+                "database": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "moment": {
+                    "type": "string"
+                },
+                "rows": {
+                    "type": "integer"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "source": {
+                    "description": "The database there, and the one it becomes here",
+                    "type": "string"
+                },
+                "tables": {
+                    "type": "integer"
+                },
+                "version": {
+                    "description": "Once it's copied: the moment that the copy is of, what is in it, and\nwhether the source was written to meanwhile",
+                    "type": "string"
+                },
+                "written": {
+                    "type": "boolean"
+                }
+            }
+        },
         "database.KEV": {
             "type": "object",
             "properties": {
@@ -7622,6 +9832,317 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.ManagedConfig": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "type": "number"
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "settings": {
+                    "description": "The engine's own that differ from the preset for its memory",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "database.ManagedDatabase": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "description": "0 for no limit",
+                    "type": "number"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "engine": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "instances": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedInstance"
+                    }
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "settings": {
+                    "description": "The engine's own settings that someone changed, by name",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "state": {
+                    "type": "string"
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "upgrade": {
+                    "description": "The newer minor version that is out. Not stored",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedUpgrade"
+                        }
+                    ]
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.ManagedGap": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string"
+                },
+                "to": {
+                    "description": "None while there is no snapshot after it",
+                    "type": "string"
+                }
+            }
+        },
+        "database.ManagedInstance": {
+            "type": "object",
+            "properties": {
+                "fence": {
+                    "description": "Of an old primary (RoleFenced): whether it was seen stopped",
+                    "type": "string"
+                },
+                "held_bytes": {
+                    "description": "What the primary keeps of its log for it, and at how much it gives up",
+                    "type": "integer"
+                },
+                "held_limit": {
+                    "type": "integer"
+                },
+                "lag_at": {
+                    "type": "string"
+                },
+                "lag_bytes": {
+                    "description": "How far it's behind the primary, measured at LagAt. While the primary\nor the replica can't be asked it stays what it was",
+                    "type": "integer"
+                },
+                "lag_seconds": {
+                    "type": "number"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "reads": {
+                    "description": "The replicas' name leads to it",
+                    "type": "boolean"
+                },
+                "restored_to": {
+                    "description": "The moment its data was restored to",
+                    "type": "string"
+                },
+                "retired_at": {
+                    "description": "Since when another one has its place",
+                    "type": "string"
+                },
+                "role": {
+                    "type": "string"
+                },
+                "server": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "streamed_at": {
+                    "description": "When it was last seen streaming",
+                    "type": "string"
+                },
+                "volume": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.ManagedLink": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "database": {
+                    "type": "string"
+                },
+                "dbname": {
+                    "description": "The database in the server, and the role that owns it",
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "old_password_works": {
+                    "description": "The password before the last rotation still works",
+                    "type": "boolean"
+                },
+                "password_at": {
+                    "description": "When its user got the password it has now",
+                    "type": "string"
+                },
+                "preview": {
+                    "type": "boolean"
+                },
+                "replicas_secret": {
+                    "description": "The one with the replicas' name, if it has one",
+                    "type": "string"
+                },
+                "revoked": {
+                    "description": "Unlinked by someone: a deploy doesn't link it again",
+                    "type": "boolean"
+                },
+                "secret": {
+                    "description": "The secret with the connection string",
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.ManagedOperation": {
+            "type": "object",
+            "properties": {
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "log": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "params": {
+                    "$ref": "#/definitions/database.OperationParams"
+                },
+                "phase": {
+                    "type": "string"
+                },
+                "phases": {
+                    "description": "All of them, in order, while it isn't finished. Not stored",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.ManagedSnapshot": {
+            "type": "object",
+            "properties": {
+                "created_by": {
+                    "type": "string"
+                },
+                "data_bytes": {
+                    "type": "integer"
+                },
+                "finished_at": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "label": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "description": "What it added to the target, and the data it is of",
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string"
+                },
+                "target": {
+                    "description": "The kind of target it's in",
+                    "type": "string"
+                },
+                "type": {
+                    "description": "full or incremental",
+                    "type": "string"
+                }
+            }
+        },
+        "database.ManagedUpgrade": {
+            "type": "object",
+            "properties": {
+                "image": {
+                    "type": "string"
+                },
+                "notes": {
+                    "description": "What changed in it, on the engine's own site",
+                    "type": "string"
+                },
+                "problem": {
+                    "description": "Why the database can't go to it",
+                    "type": "string"
+                },
+                "version": {
                     "type": "string"
                 }
             }
@@ -7729,6 +10250,82 @@ const docTemplate = `{
                 }
             }
         },
+        "database.OperationParams": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "Whose link it is about",
+                    "type": "string"
+                },
+                "before": {
+                    "description": "The state before it, for when it fails and the node can't be asked",
+                    "type": "string"
+                },
+                "changed": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "config": {
+                    "description": "What a configure changes it to, the names of the settings that differ,\nand whether it restarts for them",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedConfig"
+                        }
+                    ]
+                },
+                "delete_data": {
+                    "description": "Destroying or unlinking deletes the data too",
+                    "type": "boolean"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "import": {
+                    "description": "What an import copies, and once it's done what came of it",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ImportParams"
+                        }
+                    ]
+                },
+                "instance": {
+                    "description": "The number of the instance that takes the primary's place, or of the\nreplica it is about, which is on Node",
+                    "type": "integer"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "promotion": {
+                    "description": "What a promotion replaces",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.PromotionParams"
+                        }
+                    ]
+                },
+                "restart": {
+                    "type": "boolean"
+                },
+                "restore": {
+                    "description": "What a create or a restore takes the data from",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.RestorePoint"
+                        }
+                    ]
+                },
+                "upgrade": {
+                    "description": "What an upgrade goes from and to",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.UpgradeStep"
+                        }
+                    ]
+                }
+            }
+        },
         "database.PatchRollout": {
             "type": "object",
             "properties": {
@@ -7796,6 +10393,22 @@ const docTemplate = `{
                 }
             }
         },
+        "database.PromotionParams": {
+            "type": "object",
+            "properties": {
+                "force": {
+                    "description": "Without knowing that it stopped, or that nothing is lost",
+                    "type": "boolean"
+                },
+                "from": {
+                    "description": "The node and number of the primary that it replaces",
+                    "type": "string"
+                },
+                "old": {
+                    "type": "integer"
+                }
+            }
+        },
         "database.RegistryImageScan": {
             "type": "object",
             "properties": {
@@ -7835,6 +10448,32 @@ const docTemplate = `{
                 },
                 "unknown": {
                     "type": "integer"
+                }
+            }
+        },
+        "database.RestorePoint": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "type": "string"
+                },
+                "database_id": {
+                    "type": "integer"
+                },
+                "exact": {
+                    "description": "As it was at the end of that snapshot, without more of the log",
+                    "type": "boolean"
+                },
+                "moment": {
+                    "type": "string"
+                },
+                "snapshot": {
+                    "description": "The snapshot to begin with, by its label",
+                    "type": "string"
+                },
+                "target": {
+                    "description": "The kind of target it's restored from",
+                    "type": "string"
                 }
             }
         },
@@ -7936,9 +10575,36 @@ const docTemplate = `{
                 }
             }
         },
+        "database.S3Settings": {
+            "type": "object",
+            "properties": {
+                "bucket": {
+                    "type": "string"
+                },
+                "ca_cert": {
+                    "description": "The certificate authority to trust instead of the public ones, as PEM",
+                    "type": "string"
+                },
+                "endpoint": {
+                    "description": "https://host, or with a port",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "The folder in it, without slashes around it",
+                    "type": "string"
+                },
+                "region": {
+                    "type": "string"
+                }
+            }
+        },
         "database.SecretInfo": {
             "type": "object",
             "properties": {
+                "database": {
+                    "description": "The managed database whose connection string it is: it can't be\nchanged or deleted by hand",
+                    "type": "string"
+                },
                 "key": {
                     "type": "string"
                 },
@@ -8008,6 +10674,20 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.UpgradeStep": {
+            "type": "object",
+            "properties": {
+                "from": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "to": {
                     "type": "string"
                 }
             }
@@ -9821,11 +12501,15 @@ const docTemplate = `{
                 "app": {
                     "type": "string"
                 },
+                "database": {
+                    "description": "A managed database; it has no app or environment",
+                    "type": "string"
+                },
                 "environment": {
                     "type": "string"
                 },
                 "name": {
-                    "description": "\u003cenvironment\u003e.\u003capp\u003e.internal",
+                    "description": "\u003cenvironment\u003e.\u003capp\u003e.internal, or \u003cdatabase\u003e.internal",
                     "type": "string"
                 },
                 "ports": {
@@ -10210,6 +12894,268 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.DatabaseChange": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "$ref": "#/definitions/database.ManagedDatabase"
+                },
+                "operation": {
+                    "$ref": "#/definitions/database.ManagedOperation"
+                }
+            }
+        },
+        "handlers.DatabaseContents": {
+            "type": "object",
+            "properties": {
+                "databases": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.InnerDatabase"
+                    }
+                },
+                "extensions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.Extension"
+                    }
+                },
+                "max_connections": {
+                    "type": "integer"
+                },
+                "users": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.User"
+                    }
+                }
+            }
+        },
+        "handlers.DatabaseDetails": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "type": "string"
+                },
+                "cpus": {
+                    "description": "0 for no limit",
+                    "type": "number"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "engine": {
+                    "type": "string"
+                },
+                "hostname": {
+                    "description": "Its name on the private network; empty until apps can be linked",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "instances": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedInstance"
+                    }
+                },
+                "links": {
+                    "description": "The apps linked to it, those that wait for approval, and those whose\ndata is still there",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedLink"
+                    }
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "monitoring": {
+                    "description": "What was last measured, and when it alerts; GET\n/databases/{name}/monitoring has how it was before",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/managed.MonitorSummary"
+                        }
+                    ]
+                },
+                "name": {
+                    "type": "string"
+                },
+                "operations": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedOperation"
+                    }
+                },
+                "releases_at": {
+                    "description": "When it was last looked up which versions are out",
+                    "type": "string"
+                },
+                "replicas_address": {
+                    "type": "string"
+                },
+                "replicas_hostname": {
+                    "description": "The one that is only to read, once it had a replica",
+                    "type": "string"
+                },
+                "settings": {
+                    "description": "The engine's own settings that someone changed, by name",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                },
+                "snapshots": {
+                    "description": "How its snapshots are; GET /databases/{name}/snapshots lists them",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/managed.SnapshotSummary"
+                        }
+                    ]
+                },
+                "state": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.Status"
+                    }
+                },
+                "updated_at": {
+                    "type": "string"
+                },
+                "upgrade": {
+                    "description": "The newer minor version that is out. Not stored",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedUpgrade"
+                        }
+                    ]
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.DatabaseOptions": {
+            "type": "object",
+            "properties": {
+                "memory_mb": {
+                    "description": "Sizes to offer; any size from the least is fine",
+                    "type": "array",
+                    "items": {
+                        "type": "integer"
+                    }
+                },
+                "min_memory_mb": {
+                    "type": "integer"
+                },
+                "versions": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.Version"
+                    }
+                }
+            }
+        },
+        "handlers.DatabaseS3": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "description": "The newest try, when it failed",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "last": {
+                    "description": "The newest that can be restored",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "new_key": {
+                    "description": "Only for a new one: its encryption key, which no other answer has",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/managed.NewS3Key"
+                        }
+                    ]
+                },
+                "overdue": {
+                    "type": "boolean"
+                },
+                "running": {
+                    "$ref": "#/definitions/database.ManagedSnapshot"
+                },
+                "snapshots": {
+                    "description": "Newest first, with those that failed",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedSnapshot"
+                    }
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.TargetStatus"
+                    }
+                }
+            }
+        },
+        "handlers.DatabaseSnapshots": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "description": "The newest try, when it failed",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "last": {
+                    "description": "The newest that can be restored",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "overdue": {
+                    "type": "boolean"
+                },
+                "running": {
+                    "$ref": "#/definitions/database.ManagedSnapshot"
+                },
+                "snapshots": {
+                    "description": "Newest first, with those that failed",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedSnapshot"
+                    }
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.TargetStatus"
+                    }
+                }
+            }
+        },
         "handlers.EnvFindingsSummary": {
             "type": "object",
             "properties": {
@@ -10287,6 +13233,23 @@ const docTemplate = `{
                 "scanning": {
                     "description": "False when image scanning is off, or there's no built-in registry",
                     "type": "boolean"
+                }
+            }
+        },
+        "handlers.ExtensionsRequest": {
+            "type": "object",
+            "properties": {
+                "add": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "remove": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -10442,6 +13405,14 @@ const docTemplate = `{
                 "scanning": {
                     "description": "False when images aren't scanned: the hold can't check anything",
                     "type": "boolean"
+                }
+            }
+        },
+        "handlers.InnerDatabaseRequest": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
                 }
             }
         },
@@ -10776,6 +13747,15 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.PromotionRequest": {
+            "type": "object",
+            "properties": {
+                "force": {
+                    "description": "Without knowing that the old primary stopped: what the replica hasn't\ngot is lost",
+                    "type": "boolean"
+                }
+            }
+        },
         "handlers.RegistryTag": {
             "type": "object",
             "properties": {
@@ -10934,6 +13914,10 @@ const docTemplate = `{
                     "description": "tcp and udp only: the gateway port they take, 1-65535",
                     "type": "integer"
                 },
+                "managed_database_id": {
+                    "description": "The managed database a route of source database leads to",
+                    "type": "integer"
+                },
                 "match": {
                     "$ref": "#/definitions/lb.Match"
                 },
@@ -10976,6 +13960,14 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.S3Confirmation": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.SignInFailures": {
             "type": "object",
             "properties": {
@@ -10993,6 +13985,15 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                }
+            }
+        },
+        "handlers.SnapshotRequest": {
+            "type": "object",
+            "properties": {
+                "note": {
+                    "description": "Why it is taken, for the list",
+                    "type": "string"
                 }
             }
         },
@@ -11126,6 +14127,15 @@ const docTemplate = `{
                     "type": "number"
                 },
                 "requests": {
+                    "type": "integer"
+                }
+            }
+        },
+        "handlers.UserLimitRequest": {
+            "type": "object",
+            "properties": {
+                "limit": {
+                    "description": "0 for no limit of its own",
                     "type": "integer"
                 }
             }
@@ -13196,6 +16206,10 @@ const docTemplate = `{
                     "description": "tcp and udp only: the gateway port they take, 1-65535",
                     "type": "integer"
                 },
+                "managed_database_id": {
+                    "description": "The managed database a route of source database leads to",
+                    "type": "integer"
+                },
                 "match": {
                     "$ref": "#/definitions/lb.Match"
                 },
@@ -13542,6 +16556,1225 @@ const docTemplate = `{
                 }
             }
         },
+        "managed.AlertLimitsRequest": {
+            "type": "object",
+            "properties": {
+                "connections_percent": {
+                    "type": "integer"
+                },
+                "disk_days": {
+                    "type": "integer"
+                },
+                "lag_minutes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.AppSource": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "databases": {
+                    "description": "Its own first, then by size",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.SourceDatabase"
+                    }
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "error": {
+                    "description": "Why it can't be asked",
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.ChangedSetting": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "preset": {
+                    "description": "What it is unless someone changes it, by the database's memory",
+                    "type": "string"
+                },
+                "restart": {
+                    "description": "Changing it restarts the database",
+                    "type": "boolean"
+                },
+                "type": {
+                    "description": "bool, integer, real, enum or string",
+                    "type": "string"
+                },
+                "value": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.ConfigurePlan": {
+            "type": "object",
+            "properties": {
+                "changed": {
+                    "description": "The settings that change, by name",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "restart": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "managed.ConfigureRequest": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "description": "0 for no limit",
+                    "type": "number"
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "settings": {
+                    "description": "By name; null puts one back to the preset",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "managed.CreateRequest": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "description": "0 for no limit",
+                    "type": "number"
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "node": {
+                    "description": "The default node when empty",
+                    "type": "string"
+                },
+                "version": {
+                    "description": "Major; the default one when empty",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.CurrentSettings": {
+            "type": "object",
+            "properties": {
+                "available": {
+                    "description": "Every one that may be changed",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.Setting"
+                    }
+                },
+                "changed": {
+                    "description": "Those that someone changed",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.ChangedSetting"
+                    }
+                },
+                "cpus": {
+                    "type": "number"
+                },
+                "memory_mb": {
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.DestroyPlan": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "description": "Linked environments, which lose it",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "keeps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "node": {
+                    "type": "string"
+                },
+                "removes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "managed.DropPlan": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "The environment that left its data there",
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "users": {
+                    "description": "The users that were for it alone, which go too",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "managed.Extension": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "missing": {
+                    "description": "Often asked for, but not in the image",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.GuideStep": {
+            "type": "object",
+            "properties": {
+                "command": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.Health": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "description": "Connections of the linked apps, by the name of their database; those\nwithout any are left out",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "integer"
+                    }
+                },
+                "connections": {
+                    "type": "integer"
+                },
+                "max_connections": {
+                    "type": "integer"
+                },
+                "primary": {
+                    "type": "boolean"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "started_at": {
+                    "type": "string"
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.ImportPlan": {
+            "type": "object",
+            "properties": {
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "database": {
+                    "type": "string"
+                },
+                "facts": {
+                    "description": "What the source said; nil when it can't be read",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/managed.SourceFacts"
+                        }
+                    ]
+                },
+                "from": {
+                    "description": "Where it's from and its name there and here",
+                    "type": "string"
+                },
+                "source": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.ImportRequest": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "PostgreSQL in an app's environment. The service can be left out when\nonly one has it",
+                    "type": "string"
+                },
+                "database": {
+                    "description": "Its name here; as linking the app would call it, or its own",
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "source_database": {
+                    "description": "The database in there; the one the container was made with, if left out",
+                    "type": "string"
+                },
+                "url": {
+                    "description": "Or a connection string that the server's node can reach",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.Imported": {
+            "type": "object",
+            "properties": {
+                "address": {
+                    "description": "Or a server's host and port",
+                    "type": "string"
+                },
+                "app": {
+                    "description": "An app's own server, by its service if it's a stack",
+                    "type": "string"
+                },
+                "back": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.GuideStep"
+                    }
+                },
+                "by": {
+                    "type": "string"
+                },
+                "database": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "moment": {
+                    "type": "string"
+                },
+                "operation": {
+                    "type": "integer"
+                },
+                "rows": {
+                    "type": "integer"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "source": {
+                    "description": "The database there, and the one it becomes here",
+                    "type": "string"
+                },
+                "switch": {
+                    "description": "How the app uses the copy, and how it goes back",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.GuideStep"
+                    }
+                },
+                "tables": {
+                    "type": "integer"
+                },
+                "version": {
+                    "description": "Once it's copied: the moment that the copy is of, what is in it, and\nwhether the source was written to meanwhile",
+                    "type": "string"
+                },
+                "written": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "managed.InnerDatabase": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "The linked environment, or the one that was and left its data",
+                    "type": "string"
+                },
+                "extensions": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "imported": {
+                    "description": "Where it was copied from, and how to switch over",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/managed.Imported"
+                        }
+                    ]
+                },
+                "linked": {
+                    "description": "Whether that one is linked now",
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "ours": {
+                    "description": "Docktrine made it; else someone did in the console, and it's only shown",
+                    "type": "boolean"
+                },
+                "owner": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.LinkRequest": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "dbname": {
+                    "description": "The app's database in the server; the app's name when empty, or the\none it had",
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "replicas_secret": {
+                    "description": "One more, only to read, that leads to the replicas; none when empty.\nNull leaves it as it is",
+                    "type": "string"
+                },
+                "secret": {
+                    "description": "The secret for the connection string; DATABASE_URL when empty",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.MonitorSummary": {
+            "type": "object",
+            "properties": {
+                "alerts": {
+                    "$ref": "#/definitions/database.AlertLimits"
+                },
+                "connections_high": {
+                    "type": "boolean"
+                },
+                "disk_bytes": {
+                    "type": "integer"
+                },
+                "disk_free_bytes": {
+                    "description": "Of the disk its data is on, for everything on it",
+                    "type": "integer"
+                },
+                "disk_full_at": {
+                    "description": "When the disk is full at that rate, if that's within a year",
+                    "type": "string"
+                },
+                "disk_grows_bytes": {
+                    "description": "How much more of the disk is used each day, and how much the database\nitself grows, over the last week. Left out before there is a day of it",
+                    "type": "integer"
+                },
+                "disk_soon": {
+                    "description": "Their alerts are open",
+                    "type": "boolean"
+                },
+                "grows_bytes": {
+                    "type": "integer"
+                },
+                "measured_at": {
+                    "description": "Nil before the first time. The rest is of then",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.Monitoring": {
+            "type": "object",
+            "properties": {
+                "alerts": {
+                    "$ref": "#/definitions/database.AlertLimits"
+                },
+                "connections": {
+                    "description": "The most in each part of it",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "connections_high": {
+                    "type": "boolean"
+                },
+                "disk_bytes": {
+                    "type": "integer"
+                },
+                "disk_free_bytes": {
+                    "description": "Of the disk its data is on, for everything on it",
+                    "type": "integer"
+                },
+                "disk_full_at": {
+                    "description": "When the disk is full at that rate, if that's within a year",
+                    "type": "string"
+                },
+                "disk_grows_bytes": {
+                    "description": "How much more of the disk is used each day, and how much the database\nitself grows, over the last week. Left out before there is a day of it",
+                    "type": "integer"
+                },
+                "disk_soon": {
+                    "description": "Their alerts are open",
+                    "type": "boolean"
+                },
+                "from": {
+                    "type": "string"
+                },
+                "grows_bytes": {
+                    "type": "integer"
+                },
+                "lag": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.ReplicaLag"
+                    }
+                },
+                "measured_at": {
+                    "description": "Nil before the first time. The rest is of then",
+                    "type": "string"
+                },
+                "queries": {
+                    "description": "Those that took the most time together, in whole hours, on the primary",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.SlowQuery"
+                    }
+                },
+                "size": {
+                    "description": "Bytes, at the end of each part of the time",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                },
+                "to": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.NewPassword": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "type": "string"
+                },
+                "password": {
+                    "type": "string"
+                },
+                "url": {
+                    "description": "The connection string; empty while the database has no address",
+                    "type": "string"
+                },
+                "user": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.NewS3Key": {
+            "type": "object",
+            "properties": {
+                "key": {
+                    "type": "string"
+                },
+                "recovery": {
+                    "description": "A text to save, with the key and what else it takes to restore\nwithout Docktrine, but for the keys of the bucket",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.PromotionPlan": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "description": "Linked apps, and those on the primary's own node, which may go on\nwriting to it while it's cut off",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "force": {
+                    "description": "The primary can't be asked to stop, and why",
+                    "type": "boolean"
+                },
+                "from": {
+                    "description": "From where to where",
+                    "type": "string"
+                },
+                "lag_at": {
+                    "type": "string"
+                },
+                "lag_bytes": {
+                    "description": "How far behind the replica was when that was last known. By force this\nis lost, and what was written since",
+                    "type": "integer"
+                },
+                "lag_seconds": {
+                    "type": "number"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "stranded": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "why": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.ReplicaLag": {
+            "type": "object",
+            "properties": {
+                "node": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "integer"
+                },
+                "points": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.Point"
+                    }
+                }
+            }
+        },
+        "managed.ReplicaPlan": {
+            "type": "object",
+            "properties": {
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "node": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "description": "What is copied",
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.ReplicaRequest": {
+            "type": "object",
+            "properties": {
+                "node": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.RestorePlan": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "description": "The linked apps, which go to the restored data in place",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "from": {
+                    "type": "string"
+                },
+                "moment": {
+                    "description": "The moment it goes back to, and where that is kept",
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.RestoreRequest": {
+            "type": "object",
+            "properties": {
+                "cpus": {
+                    "type": "number"
+                },
+                "from": {
+                    "description": "node or s3; the first that has it, if empty",
+                    "type": "string"
+                },
+                "in_place": {
+                    "description": "The database itself goes back, instead of a new one that begins there",
+                    "type": "boolean"
+                },
+                "memory_mb": {
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "Of the new one. The node and size are the first one's, if left out",
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "snapshot": {
+                    "type": "integer"
+                },
+                "time": {
+                    "description": "Either a time, or the ID of a snapshot, for how it was when that ended",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.S3Request": {
+            "type": "object",
+            "properties": {
+                "access_key": {
+                    "type": "string"
+                },
+                "bucket": {
+                    "type": "string"
+                },
+                "ca_cert": {
+                    "description": "A private certificate authority, as PEM; \"none\" for the public ones",
+                    "type": "string"
+                },
+                "daily_at": {
+                    "description": "HH:MM, UTC",
+                    "type": "string"
+                },
+                "endpoint": {
+                    "description": "https://s3.example.com, or with a port",
+                    "type": "string"
+                },
+                "keep_days": {
+                    "type": "integer"
+                },
+                "key": {
+                    "description": "The encryption key of snapshots that are there already",
+                    "type": "string"
+                },
+                "path": {
+                    "description": "The folder in it, the database's name by default",
+                    "type": "string"
+                },
+                "region": {
+                    "type": "string"
+                },
+                "secret_key": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.Setting": {
+            "type": "object",
+            "properties": {
+                "about": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "options": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "preset": {
+                    "description": "What it is unless someone changes it, by the database's memory",
+                    "type": "string"
+                },
+                "restart": {
+                    "description": "Changing it restarts the database",
+                    "type": "boolean"
+                },
+                "type": {
+                    "description": "bool, integer, real, enum or string",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.SlowQuery": {
+            "type": "object",
+            "properties": {
+                "calls": {
+                    "type": "integer"
+                },
+                "database": {
+                    "description": "The PostgreSQL database it ran in",
+                    "type": "string"
+                },
+                "ms": {
+                    "type": "number"
+                },
+                "share": {
+                    "description": "Of what all queries took, in percent",
+                    "type": "number"
+                },
+                "text": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.SnapshotSchedule": {
+            "type": "object",
+            "properties": {
+                "daily_at": {
+                    "description": "HH:MM, UTC",
+                    "type": "string"
+                },
+                "keep_days": {
+                    "type": "integer"
+                },
+                "target": {
+                    "description": "node, which is the default, or s3",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.SnapshotSummary": {
+            "type": "object",
+            "properties": {
+                "failed": {
+                    "description": "The newest try, when it failed",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "last": {
+                    "description": "The newest that can be restored",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.ManagedSnapshot"
+                        }
+                    ]
+                },
+                "overdue": {
+                    "type": "boolean"
+                },
+                "running": {
+                    "$ref": "#/definitions/database.ManagedSnapshot"
+                },
+                "targets": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.TargetStatus"
+                    }
+                }
+            }
+        },
+        "managed.SourceDatabase": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "size_bytes": {
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.SourceExtension": {
+            "type": "object",
+            "properties": {
+                "name": {
+                    "type": "string"
+                },
+                "schema": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.SourceFacts": {
+            "type": "object",
+            "properties": {
+                "clients": {
+                    "description": "Others that are connected to it now",
+                    "type": "integer"
+                },
+                "collation": {
+                    "type": "string"
+                },
+                "encoding": {
+                    "type": "string"
+                },
+                "extensions": {
+                    "description": "In the order they were made",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/managed.SourceExtension"
+                    }
+                },
+                "major": {
+                    "type": "integer"
+                },
+                "policy_roles": {
+                    "description": "Roles that its row policies are for",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "settings": {
+                    "description": "Set on the database or the user, and not part of a copy",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "size_bytes": {
+                    "type": "integer"
+                },
+                "special": {
+                    "description": "Things only a superuser can make",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "tables": {
+                    "type": "integer"
+                },
+                "unreadable": {
+                    "description": "Tables that this user can't read",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "version": {
+                    "type": "string"
+                }
+            }
+        },
+        "managed.Status": {
+            "type": "object",
+            "properties": {
+                "container": {
+                    "description": "Docker's: running, exited, restarting and so on; missing without a\ncontainer, unknown when the node doesn't answer",
+                    "type": "string"
+                },
+                "error": {
+                    "type": "string"
+                },
+                "health": {
+                    "$ref": "#/definitions/managed.Health"
+                },
+                "healthy": {
+                    "description": "It answers queries",
+                    "type": "boolean"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "number": {
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.TargetStatus": {
+            "type": "object",
+            "properties": {
+                "archived_to": {
+                    "description": "Up to when the log is in it",
+                    "type": "string"
+                },
+                "daily_at": {
+                    "description": "HH:MM, UTC",
+                    "type": "string"
+                },
+                "disk_bytes": {
+                    "type": "integer"
+                },
+                "disk_free_bytes": {
+                    "description": "The disk they are on, as last seen; 0 before that",
+                    "type": "integer"
+                },
+                "from": {
+                    "description": "Any moment between them can be restored, but for the gaps",
+                    "type": "string"
+                },
+                "gaps": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.ManagedGap"
+                    }
+                },
+                "keep_days": {
+                    "type": "integer"
+                },
+                "kind": {
+                    "type": "string"
+                },
+                "message": {
+                    "type": "string"
+                },
+                "next_at": {
+                    "description": "When the next one is due",
+                    "type": "string"
+                },
+                "paused_at": {
+                    "type": "string"
+                },
+                "s3": {
+                    "description": "Only of S3",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.S3Settings"
+                        }
+                    ]
+                },
+                "state": {
+                    "type": "string"
+                },
+                "to": {
+                    "type": "string"
+                },
+                "unconfirmed": {
+                    "description": "Its encryption key isn't confirmed to be saved, so nothing is sent",
+                    "type": "boolean"
+                },
+                "used_bytes": {
+                    "type": "integer"
+                },
+                "waiting_bytes": {
+                    "description": "What of the log waits to be archived, as last seen",
+                    "type": "integer"
+                }
+            }
+        },
+        "managed.UnlinkPlan": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "description": "Environments that lose the database",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "deletes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "keeps": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "managed.UpgradePlan": {
+            "type": "object",
+            "properties": {
+                "apps": {
+                    "description": "The linked apps, which can't connect for a moment",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.Check"
+                    }
+                },
+                "from": {
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "notes": {
+                    "description": "What changed in it",
+                    "type": "string"
+                },
+                "to": {
+                    "description": "Empty when it has the newest already",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.UpgradeRequest": {
+            "type": "object",
+            "properties": {
+                "version": {
+                    "description": "The newest minor one when empty. It can't be any other: naming it makes\nsure that it's the one that was looked at",
+                    "type": "string"
+                }
+            }
+        },
+        "managed.User": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "description": "The linked environment of an app's",
+                    "type": "string"
+                },
+                "connections": {
+                    "type": "integer"
+                },
+                "database": {
+                    "type": "string"
+                },
+                "kind": {
+                    "type": "string",
+                    "enum": [
+                        "app",
+                        "person",
+                        "other"
+                    ]
+                },
+                "limit": {
+                    "description": "Connections it can have at once; 0 for no limit of its own",
+                    "type": "integer"
+                },
+                "name": {
+                    "description": "A linked app's is called as its database",
+                    "type": "string"
+                },
+                "password_at": {
+                    "description": "When it got the password it has now; none yet when empty",
+                    "type": "string"
+                },
+                "rights": {
+                    "description": "Of a person's",
+                    "type": "string",
+                    "enum": [
+                        "read",
+                        "write"
+                    ]
+                }
+            }
+        },
+        "managed.UserRequest": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "type": "string"
+                },
+                "limit": {
+                    "description": "Connections at once; 0 for no limit",
+                    "type": "integer"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "rights": {
+                    "type": "string",
+                    "enum": [
+                        "read",
+                        "write"
+                    ]
+                },
+                "without_password": {
+                    "description": "Leave it without a password, so that it can't sign in until someone\nasks for one: for who mustn't see it",
+                    "type": "boolean"
+                }
+            }
+        },
+        "managed.Version": {
+            "type": "object",
+            "properties": {
+                "default": {
+                    "type": "boolean"
+                },
+                "end_of_life": {
+                    "description": "When the project stops fixing it",
+                    "type": "string"
+                },
+                "image": {
+                    "description": "Pinned to it and its digest",
+                    "type": "string"
+                },
+                "major": {
+                    "type": "string"
+                },
+                "minor": {
+                    "description": "The minor version new databases get",
+                    "type": "string"
+                }
+            }
+        },
         "manifest.Backup": {
             "type": "object",
             "properties": {
@@ -13581,6 +17814,27 @@ const docTemplate = `{
                 },
                 "sticky": {
                     "description": "off, cookie or client_ip",
+                    "type": "string"
+                }
+            }
+        },
+        "manifest.DatabaseLink": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "description": "The database in the server; the app's name when empty",
+                    "type": "string"
+                },
+                "name": {
+                    "description": "The managed database",
+                    "type": "string"
+                },
+                "replicas_secret": {
+                    "description": "One more secret, only to read, that leads to its replicas",
+                    "type": "string"
+                },
+                "secret": {
+                    "description": "The secret its connection string goes in; DATABASE_URL when empty",
                     "type": "string"
                 }
             }
@@ -13968,6 +18222,13 @@ const docTemplate = `{
                 },
                 "compose": {
                     "type": "string"
+                },
+                "databases": {
+                    "description": "The managed databases it's linked to",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/manifest.DatabaseLink"
+                    }
                 },
                 "drain": {
                     "description": "How long a replica drains before it stops, e.g. 10s",

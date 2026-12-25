@@ -265,6 +265,13 @@ func (h *Handler) approvalTitle(a *database.Approval) string {
 		return "Turn the heartbeat off"
 	case "shell.container_open":
 		return "Open a shell in the container " + part(2) + on
+	case "database.console_open":
+		return "Open a console, as the superuser, in the database " + part(2)
+	case "database.destroy":
+		if query.Get("delete_data") == "true" {
+			return "Destroy the database " + part(2) + " and delete its data, for good"
+		}
+		return "Destroy the database " + part(2) + ", keeping its data"
 	case "container.create":
 		var b struct {
 			Image string `json:"image"`

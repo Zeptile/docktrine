@@ -3,7 +3,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/roadmap-dark.svg">
-    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, the load balancer, a web application firewall, private services with dial-in, and security for accounts, keys and visitors, then managed databases (next), blob storage, static hosting and a compute queue" width="100%">
+    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, the load balancer, a web application firewall, private services with dial-in, security for accounts, keys and visitors, and managed databases, then blob storage (next), static hosting and a compute queue" width="100%">
   </picture>
 </p>
 
@@ -30,8 +30,8 @@ load balancer milestone, with inputs and outputs in blob storage.
 | 2 | [Web application firewall](roadmap/waf.md) | Shipped | OWASP rules on every HTTP route, patches for known CVEs, image scanning, and an event log of what was blocked: see [the firewall](firewall.md). |
 | 3 | [Private services and dial-in](roadmap/private-network.md) | Shipped | Apps declare `private:` and `uses:` and Docktrine enforces them on every node; people dial in from their own devices or with `docktrine connect`: see [the private network](network.md). |
 | 4 | [Security](roadmap/security.md) | Shipped | [Alerts](alerts.md) by webhook and email, passkeys and one-time codes, [keys](access.md#api-keys) that expire and ask their owner, and [rate limits](firewall.md#rate-limits) and [bans](firewall.md#bans) on HTTP routes. |
-| 5 | [Managed databases](roadmap/managed-databases.md) | Next | Databases as a first-class resource, like RDS: replicas across nodes, snapshots, hostnames. |
-| 6 | [Blob storage](roadmap/blob-storage.md) | Planned | An object storage API spread across nodes, with sharding and protection against data loss. |
+| 5 | [Managed databases](roadmap/managed-databases.md) | Shipped | PostgreSQL as a resource next to apps: linked with a user of its own, snapshots on the node and in S3, restore to any second, replicas and promotion by hand: see [managed databases](databases.md). Automatic failover, other engines and major upgrades are for later. |
+| 6 | [Blob storage](roadmap/blob-storage.md) | Next | An object storage API spread across nodes, with sharding and protection against data loss. |
 | 7 | [Static hosting and CDN](roadmap/static-hosting.md) | Planned | Sites and assets served from blob storage and cached on the load balancer instances, like CloudFront. |
 | 8 | [Compute queue](roadmap/compute-queue.md) | Planned | Jobs placed on any node with room, spare machines included, and retried elsewhere when a node goes away. |
 

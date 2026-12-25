@@ -14,6 +14,7 @@
   import Report from "./IsolationReport.svelte";
   import { light, statusHelp, tone, type NodeRow } from "./util";
   import { KeyRound, LogOut, ScanSearch } from "lucide-svelte";
+  import Section from "../ui/Section.svelte";
 
   const SECONDS = 10;
 
@@ -143,8 +144,7 @@
       {/if}
 
       {#if m}
-        <section aria-labelledby="node-connection">
-          <h3 id="node-connection" class="section-title mb-2">Connection</h3>
+        <Section title="Connection" level={3}>
           <p class="text-sm">
             <span class="inline-flex items-center gap-2"><span class="light {light(m.status)}"></span><span class="font-medium {tone(m.status)}">{m.status}</span></span>
             <span class="text-muted-foreground ml-1.5">{statusHelp[m.status]}</span>
@@ -178,7 +178,7 @@
           {:else if m.intermittent}
             <p class="mt-4 text-[13px] text-muted-foreground">Intermittent: asleep while it's away, with no alert.</p>
           {/if}
-        </section>
+        </Section>
       {:else if on}
         <p class="text-sm text-muted-foreground">
           Docktrine reaches this node at its own address. Move it onto the network from <a href="#/nodes" class="text-link hover:underline">Nodes</a>, so its apps can use private services.
@@ -187,8 +187,7 @@
 
       {#if node.server}
         {@const isolated = !!node.server.isolated}
-        <section class={m || on ? "border-t pt-6" : ""} aria-labelledby="node-isolation">
-          <h3 id="node-isolation" class="section-title mb-2">Isolation</h3>
+        <Section class={m || on ? "border-t pt-6" : ""} title="Isolation" level={3}>
           <p class="text-sm" data-testid="isolation-text">
             <span class="font-medium {isolated ? 'text-success' : 'text-warning'}">{isolated ? "On." : "Off."}</span>
             {isolated
@@ -208,12 +207,11 @@
             <p class="mt-2 text-[13px] text-muted-foreground" data-testid="isolation-readonly">Changing it takes the right to manage this node.</p>
           {/if}
           {#if report}<div class="mt-4"><Report {report} onclose={() => (report = null)} /></div>{/if}
-        </section>
+        </Section>
       {/if}
 
       {#if m && (manageNetwork || m.rotation || m.rotation_error)}
-        <section class="border-t pt-6" aria-labelledby="node-key">
-          <h3 id="node-key" class="section-title mb-2">Key</h3>
+        <Section class="border-t pt-6" title="Key" level={3}>
           {#if m.rotation}<p class="text-sm text-warning mb-2" data-testid="rotation">Rotation {m.rotation}{m.rotation === "pending" ? ": it runs after the next handshake" : ""}</p>{/if}
           {#if m.rotation_error}<p class="text-sm text-destructive mb-2 break-words" data-testid="rotation-error">Last rotation failed: {m.rotation_error}</p>{/if}
           <p class="text-sm text-muted-foreground">The node makes its own WireGuard key; Docktrine never sees it. A new one keeps its address and routes.</p>
@@ -222,17 +220,16 @@
               <KeyRound /> {busy === "rotating" ? "Rotating…" : "Rotate key"}
             </Button>
           {/if}
-        </section>
+        </Section>
       {/if}
 
       {#if m && manageNetwork}
-        <section class="border-t pt-6" aria-labelledby="node-leave">
-          <h3 id="node-leave" class="section-title mb-2">Leave the network</h3>
+        <Section class="border-t pt-6" title="Leave the network" level={3}>
           <p class="text-sm text-muted-foreground">Docktrine goes back to reaching it at its old address, if SSH still answers there.</p>
           <Button class="mt-3.5 text-destructive" size="sm" variant="outline" disabled={!!busy} onclick={leave}>
             <LogOut /> {busy === "leaving" ? "Leaving…" : "Leave"}
           </Button>
-        </section>
+        </Section>
       {/if}
     </div>
   {/if}

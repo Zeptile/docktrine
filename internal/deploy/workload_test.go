@@ -47,3 +47,14 @@ func TestAdoptedWorkloadKeepsItsNames(t *testing.T) {
 		t.Error("adoptedContainer")
 	}
 }
+
+// A managed database's volume is never an app's, even one an import took
+// over by name: a purge would delete it, a restore overwrite it.
+func TestDatabaseVolumesAreNoApps(t *testing.T) {
+	w := newWorkload("shop", "prod", &database.Adoption{Volumes: []string{"docktrine-db.shop-db.1", "shop-data"}})
+	labels := map[string]string{LabelApp: "shop", LabelEnv: "prod"}
+	got := w.volumesOf([]*volume.Volume{{Name: "docktrine-db.shop-db.1", Labels: labels}, {Name: "shop-data"}})
+	if len(got) != 1 || got[0].Name != "shop-data" {
+		t.Errorf("volumes: %+v", got)
+	}
+}

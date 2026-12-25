@@ -519,7 +519,7 @@
       </div>
     </div>
   {:else if activeTab === "logs"}
-    {#key query}<LogsPanel {app} {env} since={logsAt.get("since") ?? undefined} until={logsAt.get("until") ?? undefined} />{/key}
+    {#key query}<LogsPanel read={(opts, onChunk) => api.apps.logs(app, env, opts, onChunk)} latest="#/apps/{encodeURIComponent(app)}/{encodeURIComponent(env)}/logs" since={logsAt.get("since") ?? undefined} until={logsAt.get("until") ?? undefined} />{/key}
   {:else if activeTab === "vulnerabilities"}
     <FindingsPanel {app} {env} server={environment?.server} />
   {:else if activeTab === "secrets"}

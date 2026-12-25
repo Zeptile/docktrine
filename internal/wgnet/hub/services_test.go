@@ -3,6 +3,7 @@ package hub
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -69,7 +70,7 @@ func TestGatewayServices(t *testing.T) {
 	}
 
 	// The node: the service's node port is Published, the route's a route
-	routes, services, err := m.routePorts("10.88.0.17")
+	routes, services, err := m.routePorts("n1", "10.88.0.17")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -78,7 +79,7 @@ func TestGatewayServices(t *testing.T) {
 		t.Errorf("node: routes %+v, services %+v", routes, services)
 	}
 	// Another node gets the services' rules too, with nothing published
-	if _, services, _ := m.routePorts("10.88.0.18"); services == nil || len(services.Published) != 0 {
+	if _, services, _ := m.routePorts("n1", "10.88.0.18"); services == nil || len(services.Published) != 0 {
 		t.Errorf("other node: %+v", services)
 	}
 
@@ -98,7 +99,7 @@ func TestGatewayServices(t *testing.T) {
 	if served() || hasRule(agent.applied, wgnet.ChainServiceTCP, "--dport 20000") {
 		t.Errorf("rules left: %+v", agent.applied.Firewall)
 	}
-	if _, services, _ := m.routePorts("10.88.0.17"); services != nil {
+	if _, services, _ := m.routePorts("n1", "10.88.0.17"); services != nil {
 		t.Errorf("no service left, node still has %+v", services)
 	}
 }
@@ -257,5 +258,119 @@ func TestDeployingUses(t *testing.T) {
 	m.SetDeploying(ref, nil)
 	if _, err := m.SyncServices(ctx); err != nil || !opens() {
 		t.Fatalf("closed after a good deploy: %v", err)
+	}
+}
+
+// A managed database opens to the environments linked to it, and closes
+// when they aren't any more.
+func TestDatabaseLinkRules(t *testing.T) {
+	ns := setupNodes(t)
+	ctx := context.Background()
+	ns.self.reachable["10.88.0.16:2222"] = true
+	if _, err := ns.m.MoveNode(ctx, ns.server, nil); err != nil {
+		t.Fatal(err)
+	}
+	db, m := ns.db, ns.m
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	create, err := db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: "postgresql", Version: "18", Image: "postgres", Stanza: "s"}, "n1", "v", database.OperationParams{}, "test")
+	must(err)
+	must(db.FinishManagedOperation(create, database.OperationSucceeded, "", database.ManagedRunning))
+	e, err := db.EnsureManagedEndpoint(create.DatabaseID, database.EndpointPrimary, 5432)
+	must(err)
+	_, err = db.SetManagedRoutes(create.DatabaseID, []lb.Route{lb.DatabaseRoute("shop-db.internal", create.DatabaseID, e.Address+":5432", e.GatewayPort, "10.88.0.16:40000")})
+	must(err)
+	deployedOn(t, db, manifest.Spec{App: "shop", Environment: "prod"}, "n1", "br-shop")
+	deployedOn(t, db, manifest.Spec{App: "other", Environment: "prod"}, "n1", "br-other")
+	opens := func(bridge string) bool {
+		t.Helper()
+		if _, err := m.SyncServices(ctx); err != nil {
+			t.Fatal(err)
+		}
+		open := hasRule(ns.node.applied, wgnet.ChainServiceForward, "-i "+bridge, "-d "+e.Address+"/32", "--dport 5432", "RETURN")
+		// Its own node: straight to the container
+		l := ns.node.applied.Local
+		if straight := len(l) == 1 && slices.Contains(l[0].Bridges, bridge); straight != open {
+			t.Errorf("%s: open %t, local %+v", bridge, open, l)
+		}
+		return open
+	}
+	if opens("br-shop") || opens("br-other") {
+		t.Error("open to apps that aren't linked")
+	}
+
+	l := &database.ManagedLink{DatabaseID: create.DatabaseID, App: "shop", Environment: "prod", SecretKey: "DATABASE_URL"}
+	op, err := db.BeginManagedLink(l, "shop", "test")
+	must(err)
+	if opens("br-shop") {
+		t.Error("open before the link is made")
+	}
+	l, err = db.GetManagedLink(create.DatabaseID, "shop", "prod")
+	must(err)
+	must(db.FinishManagedLink(l, "a", database.LinkConnection{Primary: []byte("x")}))
+	must(db.FinishManagedOperation(op, database.OperationSucceeded, "", database.ManagedRunning))
+	if !opens("br-shop") || opens("br-other") {
+		t.Error("open to the wrong app")
+	}
+	if !hasRule(ns.gw.applied, wgnet.ChainServiceTCP, "-s 10.88.0.16/32", "--dport "+strconv.Itoa(e.GatewayPort), "ACCEPT") {
+		t.Errorf("gateway: %+v", ns.gw.applied.Firewall)
+	}
+	_, err = db.BeginManagedUnlink(l, false, "test")
+	must(err)
+	if opens("br-shop") || hasRule(ns.gw.applied, wgnet.ChainServiceTCP, "ACCEPT") {
+		t.Error("still open after unlinking")
+	}
+}
+
+// The gateway keeps the load balancer off an old primary that hasn't been
+// seen stopped, whatever it still has open there.
+func TestFencedDatabase(t *testing.T) {
+	ns := setupNodes(t)
+	ctx := context.Background()
+	ns.self.reachable["10.88.0.16:2222"] = true
+	if _, err := ns.m.MoveNode(ctx, ns.server, nil); err != nil {
+		t.Fatal(err)
+	}
+	db := ns.db
+	must := func(err error) {
+		t.Helper()
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	op, err := db.CreateManagedDatabase(&database.ManagedDatabase{Name: "shop-db", Engine: "postgresql", Version: "18", Image: "postgres", Stanza: "s"}, "n1", "v", database.OperationParams{}, "test")
+	must(err)
+	must(db.FinishManagedOperation(op, database.OperationSucceeded, "", database.ManagedRunning))
+	cut := func() bool {
+		t.Helper()
+		_, err := ns.m.SyncServices(ctx)
+		must(err)
+		return hasRule(ns.gw.applied, wgnet.ChainServiceFence, "-d 10.88.0.16/32", "--dport 40000", "REJECT")
+	}
+	set := func(role, fence string) {
+		t.Helper()
+		_, err := db.Exec("UPDATE managed_database_instances SET role = ?, fence = ?, node_port = 40000", role, fence)
+		must(err)
+	}
+	set(database.RolePrimary, "")
+	if cut() {
+		t.Error("the primary is cut off")
+	}
+	set(database.RoleFenced, database.FencePending)
+	if !cut() {
+		t.Errorf("not cut off: %+v", ns.gw.applied.Firewall)
+	}
+	set(database.RoleFenced, database.FenceStopped)
+	if cut() {
+		t.Error("still cut off once it's stopped, when another one may have the port")
+	}
+	// Replaced by a restore in place: a dial there would wait for minutes
+	set(database.RoleRetired, "")
+	if !cut() {
+		t.Errorf("a replaced one isn't cut off: %+v", ns.gw.applied.Firewall)
 	}
 }

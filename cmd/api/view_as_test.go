@@ -149,6 +149,17 @@ func TestViewAs(t *testing.T) {
 			t.Errorf("%s: %d %s", path, code, text)
 		}
 	}
+	// So is a database's console, which as a key would ask its owner to approve
+	console := "/api/databases/shop-db/console"
+	adas := fmt.Sprintf("key:%d", admin.key("ada-laptop"))
+	for _, path := range []string{console, console + "/"} {
+		if code, text := b.as(adas, "GET", path, ""); code != 403 || !strings.Contains(text, "read-only") {
+			t.Errorf("%s: %d %s", path, code, text)
+		}
+	}
+	if code, text := b.as(views["admin"], "GET", "/api/databases/console", ""); code != 404 {
+		t.Errorf("a database called console: %d %s", code, text)
+	}
 	if code, _ := b.as(user, "GET", "/api/me", "", "Upgrade", "websocket"); code != 403 {
 		t.Errorf("a WebSocket: %d", code)
 	}

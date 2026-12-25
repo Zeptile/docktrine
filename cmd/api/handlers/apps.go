@@ -3,7 +3,11 @@ package handlers
 import (
 	"bufio"
 	"context"
+	"errors"
 	"fmt"
+	"io"
+	"net"
+	"os"
 	"regexp"
 	"slices"
 	"sort"
@@ -361,6 +365,17 @@ func (h *Handler) GetAppLogs(c *fiber.Ctx) error {
 	if env == nil {
 		return err
 	}
+	opts, err := logsOptions(c)
+	if err != nil {
+		return c.Status(400).JSON(fiber.Map{"error": err.Error()})
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	streamLogs(c, ctx, cancel, func(w io.Writer) error { return h.deployer.Logs(ctx, env, opts, w) })
+	return nil
+}
+
+// logsOptions reads which lines of a log are asked for.
+func logsOptions(c *fiber.Ctx) (deploy.LogsOptions, error) {
 	opts := deploy.LogsOptions{Tail: c.QueryInt("tail", 200), Follow: c.QueryBool("follow", false)}
 	for _, q := range []struct {
 		name string
@@ -369,25 +384,55 @@ func (h *Handler) GetAppLogs(c *fiber.Ctx) error {
 		if v := c.Query(q.name); v != "" {
 			t, err := time.Parse(time.RFC3339, v)
 			if err != nil {
-				return c.Status(400).JSON(fiber.Map{"error": q.name + " must be a time like 2026-12-18T10:00:00Z"})
+				return opts, errors.New(q.name + " must be a time like 2026-12-18T10:00:00Z")
 			}
 			*q.to = t
 		}
 	}
+	return opts, nil
+}
 
+// streamLogs answers with what write writes, as it comes. ctx is what write
+// runs with: it's cancelled once the client has gone away.
+func streamLogs(c *fiber.Ctx, ctx context.Context, cancel context.CancelFunc, write func(w io.Writer) error) {
 	c.Set("Content-Type", "text/plain; charset=utf-8")
 	c.Set("Cache-Control", "no-cache")
 	c.Set("X-Accel-Buffering", "no")
+	// What the client sends from here on is read by whenGone, so the
+	// connection can't carry another request
+	c.Context().SetConnectionClose()
+	conn := c.Context().Conn()
 	c.Context().SetBodyStreamWriter(func(w *bufio.Writer) {
-		ctx, cancel := context.WithCancel(context.Background())
 		defer cancel()
+		defer whenGone(conn, cancel)()
 		out := &cancelOnError{w: w, cancel: cancel}
-		if err := h.deployer.Logs(ctx, env, opts, out); err != nil && ctx.Err() == nil {
+		if err := write(out); err != nil && ctx.Err() == nil {
 			fmt.Fprintf(w, "error: %v\n", err)
 			w.Flush()
 		}
 	})
-	return nil
+}
+
+// whenGone calls cancel once the client closes its connection. Writing only
+// notices that with the next line, and a quiet container writes none: its
+// log would hold one of the node's few SSH sessions for hours. The caller
+// calls stop before it's done with the connection.
+func whenGone(conn net.Conn, cancel context.CancelFunc) (stop func()) {
+	tcp, ok := conn.(*net.TCPConn)
+	if !ok {
+		return func() {}
+	}
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if _, err := io.Copy(io.Discard, tcp); !errors.Is(err, os.ErrDeadlineExceeded) {
+			cancel()
+		}
+	}()
+	return func() {
+		tcp.SetReadDeadline(time.Now())
+		<-done
+	}
 }
 
 // cancelOnError stops log streaming once the client has gone away.
@@ -450,7 +495,10 @@ func (h *Handler) deployAccess(p *middleware.Principal, app, env string) deploy.
 			return p.Can(perm, access.Resource{App: app, Env: env, Server: server})
 		}
 	}
-	return deploy.Access{Deploy: can(access.AppsDeploy), Host: can(access.AppsDeployHost), Unconfirmed: p.Unconfirmed, Pull: h.pullAccess(p, app, env)}
+	return deploy.Access{Deploy: can(access.AppsDeploy), Host: can(access.AppsDeployHost), Unconfirmed: p.Unconfirmed, Pull: h.pullAccess(p, app, env),
+		Database: func(d *database.ManagedDatabase) bool {
+			return p.Can(access.DatabasesManage, databaseResource(d)) && p.Can(access.SecretsWrite, h.linkResource(app, env))
+		}}
 }
 
 // pullAccess says which repositories of the built-in registry a principal
@@ -658,7 +706,9 @@ func (h *Handler) SetSecrets(c *fiber.Ctx) error {
 		if err != nil {
 			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 		}
-		if err := h.db.SetSecret(c.Params("app"), c.Params("env"), key, encrypted); err != nil {
+		if err := h.db.SetSecret(c.Params("app"), c.Params("env"), key, encrypted); errors.Is(err, database.ErrSecretManaged) {
+			return c.Status(409).JSON(fiber.Map{"error": key + ": " + err.Error()})
+		} else if err != nil {
 			return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 		}
 	}
@@ -676,6 +726,9 @@ func (h *Handler) SetSecrets(c *fiber.Ctx) error {
 // @Router /apps/{app}/{env}/secrets/{key} [delete]
 func (h *Handler) DeleteSecret(c *fiber.Ctx) error {
 	deleted, err := h.db.DeleteSecret(c.Params("app"), c.Params("env"), c.Params("key"))
+	if errors.Is(err, database.ErrSecretManaged) {
+		return c.Status(409).JSON(fiber.Map{"error": c.Params("key") + ": " + err.Error()})
+	}
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}

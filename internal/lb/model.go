@@ -32,6 +32,8 @@ const (
 	SourceSystem = "system"
 	// Imported from NPM; acts like a custom route
 	SourceImported = "imported"
+	// A managed database's name, kept by internal/managed
+	SourceDatabase = "database"
 )
 
 // TLS modes. A route's TLS is one of these, or TLSCertificatePrefix and a
@@ -63,6 +65,8 @@ type Route struct {
 	Priority      int    `json:"priority"`
 	Source        string `json:"source"`
 	EnvironmentID *int64 `json:"environment_id,omitempty"`
+	// The managed database a route of source database leads to
+	ManagedDatabaseID *int64 `json:"managed_database_id,omitempty"`
 	// http: the backends come from the docktrine module (UpstreamList),
 	// not the config, so they change without a load. Set when rendering a
 	// generated route whose environment has more than one replica; not

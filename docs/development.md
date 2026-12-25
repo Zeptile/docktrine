@@ -37,13 +37,53 @@ go test ./...
 | `internal/alerts` | Sends alerts to channels: grouping, retries, formats |
 | `internal/manifest` | `docktrine.yaml` parsing and resolution |
 | `internal/deploy` | Deploy engine: single-image swaps, compose, ingress, previews |
+| `internal/managed` | Managed databases: operations that survive a restart, and the PostgreSQL driver |
 | `internal/catalog` | Known apps for the launch form |
 | `internal/console` | Shells in containers and on nodes, over WebSockets |
 | `internal/npm` | Nginx Proxy Manager API client |
 | `internal/secrets` | Secret encryption |
 | `internal/database` | SQLite storage |
-| `web` | Svelte UI |
+| `web` | Svelte UI; its pages are built from [shared parts](ui.md) |
 | `deploy` | Running Docktrine on the gateway |
+
+## Managed databases
+
+`go test ./internal/managed` leaves Docker alone. With
+`DOCKTRINE_DATABASE_TEST=1` it also runs real PostgreSQL on the local Docker:
+every version, snapshots under constant writes that are restored and
+compared, a snapshot that is killed or has no room, a dropped table brought
+back into a new database and in place, also with a restore that fails or is
+killed at each phase, a hole in the log, a damaged page and linked apps, S3 that refuses, stops,
+hangs and comes back, a restore from S3 alone, a create that fails or is
+killed at each phase, a minor upgrade of every version that is written to
+meanwhile, one that fails or is killed at each phase, and new versions that
+don't start, crash on the data, hang or are another one than they say (images
+the test makes, as `postgres:18.9x-trixie`), a destroy that is killed, linking, rotating and unlinking apps, also killed at each
+phase, and imports into every version, from an app, an address and another
+node, while the source is written to, compared, and with a helper or a source
+that is killed, no room and a source that wants to be superuser. Snapshots need the tools: build them with `docker build -t
+docktrine-dbtools:dev dbtools` and set
+`DOCKTRINE_DBTOOLS_IMAGE=docktrine-dbtools:dev`. The S3 is a
+local [Versity Gateway](https://github.com/versity/versitygw) that the tests
+start; never use a real bucket. `S3 down` takes about 7 minutes. It removes what it makes.
+Replicas (`TestDocker/^replicas$`) need a second node: a privileged
+`docker:dind` container that the tests start, freeze and kill. Name a volume
+in `DOCKTRINE_TEST_NODE_VOLUME` and it keeps its images between runs.
+Promotion (`TestDocker/^promotion$`) makes three such nodes, which are cut
+off, killed and rebooted while an app writes. With `DOCKTRINE_TEST_LAB=11`
+they stay for the next run (remove `docktrine-test-promotion-1-*` yourself);
+numbers with the same tens share nodes, others can run at the same time. For the
+real private network, `lb/bench/failover.sh up` has a gateway and three
+nodes. They use this machine's own Docker, whatever `DOCKER_HOST` says. When its
+disk is slow or nearly full, build them with `go test -c` (static) and run them
+inside a `docker:dind` container, with its `/var/lib/docker` in memory: that made
+the restores five times as fast. The names are fixed, so don't run
+it twice at once, unless each run has other tests (`-run
+'TestDocker/^create_killed'`), which is also how to make it faster.
+
+The pages are in `web/src/lib/components/databases`, and what they say of a
+database's state in `web/src/lib/databases.ts`. How they are
+laid out, and why, is in [the design](roadmap/managed-databases.md#screens).
 
 ## Vulnerability scans
 
@@ -54,7 +94,7 @@ night, on demand, and on pull requests that change dependencies:
 | --- | --- | --- |
 | `go` | `govulncheck` over the Go code | Anything the code reaches |
 | `npm` | `npm audit` of the UI's lockfile | High or critical |
-| `images` | Trivy, on the three images as built from the branch | High or critical with a fix |
+| `images` | Trivy, on the four images as built from the branch | High or critical with a fix |
 | `released` | Trivy, on the latest released images | The same |
 
 A failed night opens an issue, and a clean one closes it. If only

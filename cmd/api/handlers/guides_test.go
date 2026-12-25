@@ -1,6 +1,7 @@
 package handlers
 
 import (
+	"regexp"
 	"strings"
 	"testing"
 
@@ -20,6 +21,17 @@ func TestGetGuide(t *testing.T) {
 	}
 	if code, _, _ := cliGet(t, app, "/api/docs/deploy/README.md"); code != 200 {
 		t.Fatalf("deploy/README.md: %d", code)
+	}
+	// Every picture of a guide is built in with it
+	_, guide, _ := cliGet(t, app, "/api/docs/docs/databases.md")
+	pictures := regexp.MustCompile(`(?:src|srcset)="(assets/[^"]+)"`).FindAllStringSubmatch(guide, -1)
+	if len(pictures) == 0 {
+		t.Error("databases.md has no pictures")
+	}
+	for _, m := range pictures {
+		if code, _, h := cliGet(t, app, "/api/docs/docs/"+m[1]); code != 200 || h["Content-Type"][0] != "image/png" {
+			t.Errorf("%s: %d %v", m[1], code, h["Content-Type"])
+		}
 	}
 	// Contributor guides and anything else in the repository stay out
 	for _, p := range []string{"docs/development.md", "docs/releasing.md", "go.mod", "../go.mod", "docs/docs.go"} {

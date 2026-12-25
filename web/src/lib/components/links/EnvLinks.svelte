@@ -2,9 +2,12 @@
   // An environment's private services, what it uses and who uses it, with
   // approve and revoke for whoever may deploy it. Shown only when it has
   // any of those, so environments that don't use them look as before.
+  // The managed databases it's linked to are beside what it uses.
   import { onMount } from "svelte";
-  import { api, ApiError, type AppLink, type LinkDecision, type LinksView, type Spec } from "$lib/api";
+  import { api, ApiError, type AppLink, type LinkDecision, type LinksView, type SecretInfo, type Spec } from "$lib/api";
+  import { can } from "$lib/session";
   import { toast } from "$lib/toast";
+  import { Database } from "lucide-svelte";
   import Button from "../ui/Button.svelte";
   import LinkActions from "./LinkActions.svelte";
   import { decisionText, portsText, ref, sameRef, serviceName, stateText, unusedDecisions } from "./util";
@@ -15,6 +18,7 @@
   let me = $derived({ app, environment: env });
   let view = $state<LinksView | null>(null);
   let error = $state<string | null>(null);
+  let databases = $state<SecretInfo[]>([]);
   let consumer = $state("");
   let granting = $state(false);
 
@@ -24,7 +28,10 @@
 
   async function load() {
     try {
-      view = await api.links.list(app, env);
+      // A link to a database shows as the secret it keeps
+      const [links, secrets] = await Promise.all([api.links.list(app, env), api.apps.secrets.list(app, env).catch(() => [])]);
+      databases = secrets.filter((s) => s.database);
+      view = links;
       error = null;
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't load the links";
@@ -35,7 +42,7 @@
   let uses = $derived((view?.links ?? []).filter((l) => sameRef(l.consumer, me)));
   let usedBy = $derived((view?.links ?? []).filter((l) => sameRef(l.provider, me)));
   let waiting = $derived(unusedDecisions((view?.decisions ?? []).filter((d) => sameRef(d.provider, me)), usedBy));
-  let shown = $derived(services.length > 0 || (spec?.uses?.length ?? 0) > 0 || uses.length > 0 || usedBy.length > 0 || waiting.length > 0);
+  let shown = $derived(services.length > 0 || (spec?.uses?.length ?? 0) > 0 || uses.length > 0 || databases.length > 0 || usedBy.length > 0 || waiting.length > 0);
 
   function tone(l: AppLink) {
     return l.state === "allowed" ? "text-success" : l.state === "revoked" ? "text-destructive" : "text-warning";
@@ -102,6 +109,20 @@
               {#if l.state === "pending" && l.reason === "not_allowed"}
                 <span class="text-[13px] text-muted-foreground">Someone who may deploy {ref(l.provider)} can approve it.</span>
               {/if}
+            </li>
+          {/each}
+        </ul>
+      </div>
+    {/if}
+
+    {#if databases.length}
+      <div class="mt-5" data-testid="env-databases">
+        <p class="text-[13px] text-muted-foreground mb-1">Databases</p>
+        <ul class="space-y-1.5 text-sm">
+          {#each databases as d (d.key)}
+            <li class="flex flex-wrap items-baseline gap-x-3 gap-y-0.5 min-w-0">
+              <svelte:element this={$can("databases.view") ? "a" : "span"} href={$can("databases.view") ? `#/databases/${encodeURIComponent(d.database!)}` : undefined} class="font-mono text-[13px] break-all {$can('databases.view') ? 'hover:underline' : ''}"><Database class="inline size-4 -mt-0.5 mr-1.5 text-brass" />{d.database}.internal</svelte:element>
+              <span class="text-[13px] text-muted-foreground">its connection string is the secret {d.key}</span>
             </li>
           {/each}
         </ul>

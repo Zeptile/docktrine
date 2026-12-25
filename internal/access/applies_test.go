@@ -10,11 +10,13 @@ func TestAppliesAtMatchesCovers(t *testing.T) {
 		"container": {Server: "n1", App: "shop", Env: "prod"},
 		"server":    {Server: "n1"},
 		"app":       {App: "shop"},
+		"database":  {Server: "n1", Database: "shop-db"},
 	}
 	scopes := map[string]Scope{
 		"server": {Kind: "server", Server: "n1"},
 		"app":    {Kind: "app", App: "shop"},
 		"env":    {Kind: "env", App: "shop", Env: "prod"},
+		"db":     {Kind: "db", Database: "shop-db"},
 	}
 	for _, info := range Catalog {
 		for kind, scope := range scopes {

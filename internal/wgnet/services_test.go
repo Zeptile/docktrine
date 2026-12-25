@@ -203,3 +203,41 @@ func TestLocalNAT(t *testing.T) {
 		t.Error("a local service with a wildcard bridge passed")
 	}
 }
+
+// An old primary's port is closed to the gateway itself, on connections that
+// are open too, and nobody else's is.
+func TestCutOff(t *testing.T) {
+	c, err := renderGateway(t, testServices())
+	if err != nil {
+		t.Fatal(err)
+	}
+	before, _ := c.Hash()
+	if err := c.CutOff(nil); err != nil {
+		t.Fatal(err)
+	}
+	// Only on the gateway's own machine, which is never cut off
+	if err := c.CutOff([]NodePort{{"127.0.0.1", 15432}}); err != nil {
+		t.Fatal(err)
+	}
+	if h, _ := c.Hash(); h != before {
+		t.Error("cutting nothing off changes the config")
+	}
+	if err := c.CutOff([]NodePort{{"10.88.0.17", 15433}, {"10.88.0.17", 15432}}); err != nil {
+		t.Fatal(err)
+	}
+	checkGolden(t, "gateway-fence", c)
+	last := c.Firewall[len(c.Firewall)-1]
+	if last.Name != ChainServiceFence || last.From != "OUTPUT" || len(last.Rules) != 2 {
+		t.Errorf("%+v", last)
+	}
+	for _, r := range last.Rules {
+		if slices.Contains(r, "conntrack") {
+			t.Errorf("open connections go on: %v", r)
+		}
+	}
+	for _, p := range []NodePort{{"192.0.2.1", 5432}, {"10.88.0.17", 0}, {"-j", 1}} {
+		if err := c.CutOff([]NodePort{p}); err == nil {
+			t.Errorf("%v passed", p)
+		}
+	}
+}

@@ -87,6 +87,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	onServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ServerResource) }
 	onContainer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.ContainerResource) }
 	onQueryServer := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.QueryServerResource) }
+	onDatabase := func(p access.Permission) fiber.Handler { return middleware.NeedOn(p, handler.DatabaseResource) }
 	// Changing someone's access changes what their devices may open on
 	// the network: the gateway hears of it at once
 	manageAccess := func(c *fiber.Ctx) error {
@@ -163,10 +164,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	containers := api.Group("/containers")
 	// Filtered to the containers the principal can see
 	containers.Get("/", handler.ListContainers)
-	containers.Post("/start/:id", act("container.start", "container"), onContainer(access.ContainersControl), handler.StartContainer)
-	containers.Post("/stop/:id", act("container.stop", "container"), onContainer(access.ContainersControl), handler.StopContainer)
+	containers.Post("/start/:id", act("container.start", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.StartContainer)
+	containers.Post("/stop/:id", act("container.stop", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.StopContainer)
 	containers.Get("/:id", onContainer(access.ContainersView), handler.GetContainer)
-	containers.Post("/restart/:id", act("container.restart", "container"), onContainer(access.ContainersControl), handler.RestartContainer)
+	containers.Post("/restart/:id", act("container.restart", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.RestartContainer)
 	containers.Post("/create", act("container.create", ""), onQueryServer(access.ContainersCreate), handler.CreateContainer)
 	// A WebSocket; the socket handler checks the permission again, on the
 	// container's app as well as its node
@@ -391,6 +392,68 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	apps.Post("/:app/:env/backups", act("backup.create", "env"), onEnv(access.BackupsManage), handler.CreateBackup)
 	apps.Post("/:app/:env/backups/:id/restore", act("backup.restore", "env"), onEnv(access.BackupsManage), handler.RestoreBackup)
 	apps.Delete("/:app/:env/backups/:id", act("backup.delete", "env"), onEnv(access.BackupsManage), handler.DeleteBackup)
+
+	// Managed databases. The new one's node and name come from the body, so
+	// the handler checks them. Destroying asks to confirm in its handler:
+	// a dry run doesn't
+	databases := api.Group("/databases")
+	databases.Get("/", handler.ListDatabases)
+	databases.Post("/", act("database.create", ""), middleware.NeedAnywhere(access.DatabasesManage), handler.CreateDatabase)
+	databases.Get("/options", middleware.NeedAnywhere(access.DatabasesManage), handler.GetDatabaseOptions)
+	databases.Post("/preflight", act("database.preflight", ""), middleware.NeedAnywhere(access.DatabasesManage), handler.PreflightDatabase)
+	databases.Get("/:name", onDatabase(access.DatabasesView), handler.GetDatabase)
+	databases.Post("/:name/start", act("database.start", "database"), onDatabase(access.DatabasesManage), handler.StartDatabase)
+	databases.Post("/:name/stop", act("database.stop", "database"), onDatabase(access.DatabasesManage), handler.StopDatabase)
+	databases.Post("/:name/restart", act("database.restart", "database"), onDatabase(access.DatabasesManage), handler.RestartDatabase)
+	databases.Post("/:name/upgrade/preflight", act("database.upgrade_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseUpgrade)
+	databases.Post("/:name/upgrade", act("database.upgrade", "database"), onDatabase(access.DatabasesManage), handler.UpgradeDatabase)
+	// Adding one checks the new node in its handler
+	databases.Post("/:name/replicas/preflight", act("database.replica_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseReplica)
+	databases.Post("/:name/replicas", act("database.replica_add", "database"), onDatabase(access.DatabasesManage), handler.AddDatabaseReplica)
+	databases.Post("/:name/replicas/:number/rebuild", act("database.replica_rebuild", "database"), onDatabase(access.DatabasesManage), handler.RebuildDatabaseReplica)
+	// By force it takes databases.destroy, and asks
+	databases.Post("/:name/replicas/:number/promote/preflight", act("database.promote_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabasePromotion)
+	databases.Post("/:name/replicas/:number/promote", act("database.promote", "database"), onDatabase(access.DatabasesManage), handler.PromoteDatabaseReplica)
+	databases.Delete("/:name/replicas/:number", act("database.replica_remove", "database"), onDatabase(access.DatabasesManage), handler.RemoveDatabaseReplica)
+	databases.Get("/:name/settings", onDatabase(access.DatabasesView), handler.GetDatabaseSettings)
+	databases.Post("/:name/settings/preflight", act("database.settings_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseSettings)
+	databases.Patch("/:name/settings", act("database.settings", "database"), onDatabase(access.DatabasesManage), handler.ChangeDatabaseSettings)
+	databases.Get("/:name/contents", onDatabase(access.DatabasesView), handler.GetDatabaseContents)
+	databases.Post("/:name/databases", act("database.inner_add", "database"), onDatabase(access.DatabasesManage), handler.AddInnerDatabase)
+	databases.Patch("/:name/databases/:inner", act("database.extensions", "database"), onDatabase(access.DatabasesManage), handler.ChangeDatabaseExtensions)
+	databases.Delete("/:name/databases/:inner", act("database.inner_drop", "database"), onDatabase(access.DatabasesDestroy), handler.DropInnerDatabase)
+	databases.Post("/:name/users", act("database.user_add", "database"), onDatabase(access.DatabasesManage), handler.AddDatabaseUser)
+	databases.Post("/:name/users/:login/password", act("database.user_password", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseUserPassword)
+	databases.Patch("/:name/users/:login", act("database.user_limit", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseUserLimit)
+	databases.Delete("/:name/users/:login", act("database.user_remove", "database"), onDatabase(access.DatabasesManage), handler.RemoveDatabaseUser)
+	// Reading an app's own takes containers.shell on it, and asks
+	databases.Get("/:name/import/sources", onDatabase(access.DatabasesManage), handler.ListDatabaseImportSources)
+	databases.Post("/:name/import/preflight", act("database.import_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseImport)
+	databases.Post("/:name/import", act("database.import", "database"), onDatabase(access.DatabasesManage), handler.ImportDatabase)
+	databases.Get("/:name/monitoring", onDatabase(access.DatabasesView), handler.GetDatabaseMonitoring)
+	databases.Patch("/:name/alerts", act("database.alerts", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseAlerts)
+	databases.Get("/:name/logs", onDatabase(access.DatabasesView), handler.GetDatabaseLogs)
+	databases.Get("/:name/snapshots", onDatabase(access.DatabasesView), handler.ListDatabaseSnapshots)
+	databases.Post("/:name/snapshots", act("database.snapshot", "database"), onDatabase(access.DatabasesManage), handler.TakeDatabaseSnapshot)
+	databases.Put("/:name/snapshots", act("database.snapshot_settings", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseSnapshots)
+	// These test the storage from the node, and the first answers with a key
+	databases.Put("/:name/snapshots/s3", act("database.s3_set", "database"), onDatabase(access.DatabasesManage), handler.SetDatabaseS3)
+	databases.Post("/:name/snapshots/s3/confirm", act("database.s3_confirm", "database"), onDatabase(access.DatabasesManage), handler.ConfirmDatabaseS3)
+	databases.Post("/:name/snapshots/s3/test", act("database.s3_test", "database"), onDatabase(access.DatabasesManage), handler.TestDatabaseS3)
+	databases.Delete("/:name/snapshots/s3", act("database.s3_remove", "database"), onDatabase(access.DatabasesManage), handler.RemoveDatabaseS3)
+	// In place takes databases.destroy, and asks
+	databases.Post("/:name/restore/preflight", act("database.restore_preflight", "database"), onDatabase(access.DatabasesManage), handler.PreflightDatabaseRestore)
+	databases.Post("/:name/restore", act("database.restore", "database"), onDatabase(access.DatabasesManage), handler.RestoreDatabase)
+	databases.Post("/:name/restore/confirm", act("database.restore_confirm", "database"), onDatabase(access.DatabasesDestroy), handler.ConfirmDatabaseRestore)
+	databases.Post("/:name/restore/undo", act("database.restore_undo", "database"), onDatabase(access.DatabasesDestroy), handler.UndoDatabaseRestore)
+	databases.Get("/:name/console", act("database.console_open", "database"), onDatabase(access.DatabasesConsole), handler.DatabaseConsoleUpgrade, handler.DatabaseConsole())
+	// Those that touch an app's secret or deploy it check that in the
+	// handler. Deleting the data takes databases.destroy, and asks
+	databases.Get("/:name/links", onDatabase(access.DatabasesView), handler.ListDatabaseLinks)
+	databases.Post("/:name/links", act("database.link", "database"), onDatabase(access.DatabasesManage), handler.LinkDatabase)
+	databases.Post("/:name/links/:app/:env/rotate", act("database.rotate", "database"), onDatabase(access.DatabasesManage), handler.RotateDatabasePassword)
+	databases.Delete("/:name/links/:app/:env", act("database.unlink", "database"), onDatabase(access.DatabasesManage), handler.UnlinkDatabase)
+	databases.Delete("/:name", act("database.destroy", "database"), onDatabase(access.DatabasesDestroy), handler.DestroyDatabase)
 
 	api.All("/*", func(c *fiber.Ctx) error {
 		return c.Status(404).JSON(fiber.Map{

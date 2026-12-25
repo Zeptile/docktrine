@@ -99,12 +99,22 @@ type access struct {
 }
 
 // serviceAccess works out who may open which service: each allowed port
-// of an allowed link, from each node a replica of the consumer is on, by
-// its environment's bridge there. A node off the network has no way in.
+// of an allowed link, and each managed database's port for the apps linked
+// to it, from each node a replica of the consumer is on, by
+// its environment's bridge there. A database's replicas open their
+// primary's as well. A node off the network has no way in.
 func (m *Manager) serviceAccess() (*access, error) {
 	a := &access{members: map[serviceKey][]string{}, bridges: map[serviceKey][]string{}, nodes: map[string][]wgnet.ServiceLink{}}
 	all, err := m.links()
-	if err != nil || len(all) == 0 {
+	if err != nil {
+		return a, err
+	}
+	databases, err := m.db.ListManagedAccess()
+	if err != nil {
+		return a, err
+	}
+	replicas, err := m.db.ListManagedReplicaAccess()
+	if err != nil || len(all)+len(databases)+len(replicas) == 0 {
 		return a, err
 	}
 	services, err := m.db.ListPrivateServices()
@@ -147,6 +157,22 @@ func (m *Manager) serviceAccess() (*access, error) {
 		}
 	}
 
+	openFrom := func(server, bridge string, key serviceKey) {
+		node := where[server]
+		switch {
+		case node == nil:
+		case *node == "":
+			a.bridges[key] = append(a.bridges[key], bridge)
+		default:
+			a.members[key] = append(a.members[key], *node)
+			a.nodes[*node] = append(a.nodes[*node], wgnet.ServiceLink{Bridge: bridge, Address: key.address, Protocol: key.protocol, Port: key.port})
+		}
+	}
+	open := func(consumer links.Ref, key serviceKey) {
+		for _, b := range placed[consumer] {
+			openFrom(b.Server, b.Bridge, key)
+		}
+	}
 	for _, l := range all {
 		address := addresses[l.Provider]
 		if l.State != links.StateAllowed || address == "" {
@@ -156,19 +182,14 @@ func (m *Manager) serviceAccess() (*access, error) {
 			if !p.Allowed {
 				continue
 			}
-			key := serviceKey{address, p.Protocol, p.Port}
-			for _, b := range placed[l.Consumer] {
-				node := where[b.Server]
-				switch {
-				case node == nil:
-				case *node == "":
-					a.bridges[key] = append(a.bridges[key], b.Bridge)
-				default:
-					a.members[key] = append(a.members[key], *node)
-					a.nodes[*node] = append(a.nodes[*node], wgnet.ServiceLink{Bridge: b.Bridge, Address: address, Protocol: p.Protocol, Port: p.Port})
-				}
-			}
+			open(l.Consumer, serviceKey{address, p.Protocol, p.Port})
 		}
+	}
+	for _, l := range databases {
+		open(links.Ref{App: l.App, Environment: l.Environment}, serviceKey{l.Address, "tcp", l.Port})
+	}
+	for _, r := range replicas {
+		openFrom(r.Server, r.Bridge, serviceKey{r.Address, "tcp", r.Port})
 	}
 	return a, nil
 }
@@ -326,4 +347,31 @@ func (m *Manager) pushNode(ctx context.Context, s *database.Server, member *wgne
 	}
 	defer agent.Close()
 	return m.applyNode(ctx, agent, member, config)
+}
+
+// fencedPorts are where the old primaries of databases were published that
+// nobody may be led to any more.
+func (m *Manager) fencedPorts(members []wgnet.Member) ([]wgnet.NodePort, error) {
+	fenced, err := m.db.ManagedFencedPorts()
+	if err != nil || len(fenced) == 0 {
+		return nil, err
+	}
+	servers, err := m.db.GetServers()
+	if err != nil {
+		return nil, err
+	}
+	list := []wgnet.NodePort{}
+	for _, f := range fenced {
+		for _, s := range servers {
+			if s.Name != f.Server {
+				continue
+			}
+			for _, mem := range members {
+				if mem.Kind == wgnet.KindNode && mem.ServerID != nil && *mem.ServerID == s.ID {
+					list = append(list, wgnet.NodePort{Address: mem.Address, Port: f.Port})
+				}
+			}
+		}
+	}
+	return list, nil
 }

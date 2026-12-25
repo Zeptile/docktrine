@@ -125,7 +125,7 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // @Description and image-cve (an image with a critical or exploited CVE that has a fix) are shown
 // @Description to whoever sees the environment, and so is backup-failed; node-unreachable needs
 // @Description servers.view on the node, and key-expiry (an API key that expires within 7 days or has)
-// @Description its owner or keys.manage; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel
+// @Description its owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel
 // @Description alerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key
 // @Description or second-factor-removed,
 // @Description is only shown to admins. An event happened once and is never open.
@@ -180,6 +180,13 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 			allowed = p.CanGlobally(access.KeysManage)
 		case a.Kind == database.AlertNodeUnreachable:
 			allowed = p.Can(access.ServersView, access.Resource{Server: a.Subject})
+		case a.Kind == database.AlertDatabaseSnapshot, a.Kind == database.AlertDatabaseArchive, a.Kind == database.AlertDatabaseReplica, a.Kind == database.AlertDatabaseFence,
+			a.Kind == database.AlertDatabaseDown, a.Kind == database.AlertDatabaseDisk, a.Kind == database.AlertDatabaseConnections:
+			r := access.Resource{Database: a.Subject}
+			if d, err := h.db.GetManagedDatabase(a.Subject); err == nil && d != nil {
+				r = databaseResource(d)
+			}
+			allowed = p.Can(access.DatabasesView, r)
 		case isLBAlert(a.Kind):
 			allowed = lbAlerts
 		case isNetworkAlert(a.Kind):

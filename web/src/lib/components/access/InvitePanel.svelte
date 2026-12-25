@@ -127,7 +127,7 @@
           {#each presets as p}
             <button
               type="button"
-              class="h-7 px-2.5 rounded-full border text-[12.5px] hover:border-brass hover:bg-brass/10"
+              class="h-7 px-2.5 rounded-full border text-[12px] hover:border-brass hover:bg-brass/10"
               onclick={() => (grants = [...p.grants])}>{p.label}</button
             >
           {/each}

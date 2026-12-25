@@ -7,6 +7,7 @@ export const sourceLabel: Record<string, string> = {
   custom: "custom",
   imported: "imported",
   system: "Docktrine",
+  database: "database",
 };
 
 export const isL4 = (r: { kind: string }) => r.kind === "tcp" || r.kind === "udp";

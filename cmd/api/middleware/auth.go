@@ -232,6 +232,9 @@ func Describe(r access.Resource) string {
 	if r.App != "" {
 		parts = append(parts, r.App+"/"+r.Env)
 	}
+	if r.Database != "" {
+		parts = append(parts, "database "+r.Database)
+	}
 	if r.Server != "" {
 		parts = append(parts, "node "+r.Server)
 	}

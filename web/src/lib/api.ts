@@ -319,7 +319,7 @@ export interface LBRoute {
     [k: string]: unknown;
   };
   priority: number;
-  source: "generated" | "custom" | "system" | "imported";
+  source: "generated" | "custom" | "system" | "imported" | "database";
   enabled: boolean;
   created_at: string;
   updated_at: string;
@@ -1447,6 +1447,458 @@ export interface Check {
   detail?: string;
 }
 
+// A managed PostgreSQL server (docs/roadmap/managed-databases.md)
+export type DatabaseState = "creating" | "running" | "starting" | "stopping" | "stopped" | "destroying" | "destroyed" | "failed";
+
+export interface ManagedDatabase {
+  id: number;
+  name: string;
+  engine: string;
+  // The major version; image has the minor one
+  version: string;
+  image: string;
+  memory_mb: number;
+  // 0 for no limit
+  cpus: number;
+  state: DatabaseState;
+  message?: string;
+  created_by: string;
+  created_at: string;
+  // Beside the primary: one that is being restored, or, until that is
+  // confirmed, the one it replaced (retired)
+  instances: DatabaseInstance[];
+  // The newest minor version, when that isn't what it has
+  upgrade?: DatabaseUpgrade;
+}
+
+export interface DatabaseInstance {
+  number: number;
+  server: string;
+  role: string;
+  volume: string;
+  restored_to?: string;
+  retired_at?: string;
+  // Of a replica, as it was when it was last looked at
+  state?: "copying" | "streaming" | "catching-up" | "stopped" | "unreachable" | "no-primary" | "lost" | "outdated";
+  message?: string;
+  // How far it's behind, measured at lag_at. Left out when it's 0
+  lag_bytes?: number;
+  lag_seconds?: number;
+  lag_at?: string;
+  streamed_at?: string;
+  // What the primary keeps of its log for it, and at how much it gives up
+  held_bytes?: number;
+  held_limit?: number;
+  // The replicas' name leads to it
+  reads?: boolean;
+  // Of an old primary that was replaced by force: not seen stopped yet, stopped,
+  // or only its data is left
+  fence?: "pending" | "stopped" | "kept";
+}
+
+// What promoting a replica would do
+export interface PromotionPlan {
+  checks: Check[];
+  from: string;
+  node: string;
+  // The primary can't be asked to stop, so it takes force; and why
+  force: boolean;
+  why?: string;
+  apps: string[];
+}
+
+export interface DatabaseUpgrade {
+  version: string;
+  // An address: what changed in it
+  notes: string;
+  // Why it can't be taken
+  problem?: string;
+}
+
+export interface UpgradePlan {
+  checks: Check[];
+  from: string;
+  // Empty when it has the newest already
+  to: string;
+  notes?: string;
+  node: string;
+  apps: string[];
+}
+
+export interface DatabaseStatus {
+  number: number;
+  node: string;
+  // Docker's word, or missing, or unknown when the node doesn't answer
+  container: string;
+  healthy: boolean;
+  error?: string;
+  health?: {
+    version: string;
+    primary: boolean;
+    started_at: string;
+    size_bytes: number;
+    connections: number;
+    max_connections: number;
+    // The linked apps' connections, by the name of their database
+    apps: Record<string, number>;
+  };
+}
+
+export interface DatabaseOperation {
+  id: number;
+  kind: "create" | "start" | "stop" | "restart" | "configure" | "destroy" | "link" | "unlink" | "rotate" | "restore" | "restore-confirm" | "restore-undo" | "import" | "upgrade"
+    | "replica-add" | "replica-rebuild" | "replica-remove" | "promote";
+  phase: string;
+  // While it runs
+  phases?: string[];
+  params: {
+    delete_data?: boolean;
+    app?: string;
+    environment?: string;
+    before?: DatabaseState;
+    // Of configure: the settings that change, and what it runs with after
+    changed?: string[];
+    restart?: boolean;
+    config?: { memory_mb: number; cpus: number };
+    // Of restore, and of a create that begins with restored data
+    restore?: { database: string; target: "node" | "s3"; moment: string; snapshot: string };
+    import?: DatabaseImport;
+    upgrade?: { from: string; to: string };
+    // Which primary a replica replaces
+    promotion?: { from: string; old: number; force?: boolean };
+    // Of a replica: where it is
+    node?: string;
+  };
+  status: "running" | "undoing" | "succeeded" | "failed";
+  message?: string;
+  log: string;
+  created_by: string;
+  created_at: string;
+  finished_at?: string;
+}
+
+// An app's environment and its database in the server
+export interface DatabaseLink {
+  database: string;
+  app: string;
+  // Or preview, for every preview of the app
+  environment: string;
+  preview?: boolean;
+  dbname?: string;
+  secret: string;
+  // One more, only to read, that leads to the replicas
+  replicas_secret?: string;
+  state: "pending" | "approved" | "linking" | "linked" | "unlinking" | "unlinked";
+  old_password_works?: boolean;
+  revoked?: boolean;
+  by?: string;
+  at: string;
+}
+
+export interface DatabaseDetails extends ManagedDatabase {
+  status: DatabaseStatus[];
+  // Newest first
+  operations: DatabaseOperation[];
+  // On the private network; not there before the first link when that was off
+  hostname?: string;
+  address?: string;
+  // The name that is only to read, once it had a replica
+  replicas_hostname?: string;
+  replicas_address?: string;
+  links: DatabaseLink[];
+  snapshots: SnapshotSummary;
+  monitoring: MonitorSummary;
+  // When it was last looked up which versions are out
+  releases_at?: string;
+}
+
+// When a database alerts
+export interface AlertLimits {
+  disk_days: number;
+  lag_minutes: number;
+  connections_percent: number;
+}
+
+// What was last measured of a database; not there before the first time
+export interface MonitorSummary {
+  alerts: AlertLimits;
+  measured_at?: string;
+  // Of the disk it's on, for everything on it
+  disk_free_bytes?: number;
+  disk_bytes?: number;
+  // A day, over the last week; not there before there is a day of it
+  disk_grows_bytes?: number;
+  grows_bytes?: number;
+  // At that rate, if it's within a year
+  disk_full_at?: string;
+  // Their alerts are open
+  disk_soon: boolean;
+  connections_high: boolean;
+}
+
+export interface SlowQuery {
+  database: string;
+  // Without its values
+  text: string;
+  calls: number;
+  // All of those together
+  ms: number;
+  // Percent of what all queries took
+  share: number;
+}
+
+export interface DatabaseMonitoring extends MonitorSummary {
+  from: string;
+  to: string;
+  size: Point[];
+  connections: Point[];
+  lag: { number: number; node: string; points: Point[] }[];
+  queries: SlowQuery[];
+}
+
+// One snapshot, or a try at one
+export interface DatabaseSnapshot {
+  id: number;
+  // The target it's in
+  target: string;
+  label?: string;
+  type?: "full" | "incremental";
+  reason: "scheduled" | "manual" | "restore" | "restore-undo" | "upgrade";
+  note?: string;
+  created_by: string;
+  // Cancelled when the database was stopped meanwhile
+  status: "running" | "ok" | "failed" | "cancelled";
+  // With ok: that damaged pages were found
+  message?: string;
+  // What it added to the target, and the data it is of
+  size_bytes: number;
+  data_bytes: number;
+  started_at: string;
+  finished_at?: string;
+}
+
+// A place snapshots are kept in
+export interface SnapshotTarget {
+  kind: "node" | "s3";
+  keep_days: number;
+  // HH:MM, UTC
+  daily_at: string;
+  state: "setup" | "ok" | "failing" | "behind" | "filling" | "paused";
+  message?: string;
+  paused_at?: string;
+  used_bytes: number;
+  // Where S3 is. Its keys are in no answer
+  s3?: { endpoint: string; region: string; bucket: string; path: string; ca_cert?: string };
+  // Nobody has confirmed that its encryption key is saved: nothing is sent
+  unconfirmed?: boolean;
+  // Any moment between them can be restored, but for the gaps
+  from?: string;
+  to?: string;
+  gaps: { from: string; to?: string }[];
+  next_at: string;
+  waiting_bytes: number;
+  disk_free_bytes: number;
+  disk_bytes: number;
+}
+
+export interface SnapshotSummary {
+  targets: SnapshotTarget[];
+  // The newest that can be restored
+  last?: DatabaseSnapshot;
+  // The newest try, when it failed
+  failed?: DatabaseSnapshot;
+  running?: DatabaseSnapshot;
+  overdue: boolean;
+}
+
+export interface DatabaseSnapshots extends SnapshotSummary {
+  // Newest first
+  snapshots: DatabaseSnapshot[];
+}
+
+// What is left out stays as it is
+export interface S3Request {
+  endpoint?: string;
+  region?: string;
+  bucket?: string;
+  path?: string;
+  access_key?: string;
+  secret_key?: string;
+  // PEM, or "none" for the public authorities
+  ca_cert?: string;
+  // The encryption key of snapshots that are there already
+  key?: string;
+  keep_days?: number;
+  daily_at?: string;
+}
+
+// Only in the answer that made it: the key, and a text to save it with
+export interface NewS3Key {
+  key: string;
+  recovery: string;
+}
+
+export interface DatabaseRequest {
+  name: string;
+  node: string;
+  version: string;
+  memory_mb: number;
+  cpus: number;
+}
+
+// Either a time or a snapshot, and either a name for a new one or in place
+export interface RestoreRequest {
+  time?: string;
+  snapshot?: number;
+  from?: "node" | "s3";
+  in_place?: boolean;
+  name?: string;
+  node?: string;
+}
+
+export interface RestorePlan {
+  checks: Check[];
+  moment: string;
+  from: "node" | "s3";
+  node: string;
+  apps: string[];
+}
+
+// Where an import copies from, and once it's copied what came of it
+export interface DatabaseImport {
+  // An app, or else a host and port
+  app?: string;
+  environment?: string;
+  service?: string;
+  address?: string;
+  // Its name there and here
+  source: string;
+  database: string;
+  version?: string;
+  moment?: string;
+  tables?: number;
+  rows?: number;
+  // To the source, while it was copied
+  written?: boolean;
+}
+
+// Either an app or a connection string
+export interface DatabaseImportRequest {
+  app?: string;
+  environment?: string;
+  service?: string;
+  source_database?: string;
+  url?: string;
+  // Its name here; the app's or its own without one
+  database?: string;
+}
+
+export interface DatabaseImportPlan {
+  checks: Check[];
+  from: string;
+  source: string;
+  database: string;
+}
+
+// PostgreSQL found in an app
+export interface DatabaseImportSource {
+  app: string;
+  environment: string;
+  service?: string;
+  node: string;
+  version?: string;
+  databases: { name: string; size_bytes: number }[] | null;
+  // Why it can't be asked
+  error?: string;
+}
+
+export interface GuideStep {
+  text: string;
+  note?: string;
+  command?: string;
+}
+
+export interface DatabaseChange {
+  database: ManagedDatabase;
+  // Nothing had to run without one
+  operation: DatabaseOperation | null;
+}
+
+// What is in a server, asked of PostgreSQL itself
+export interface InnerDatabase {
+  name: string;
+  owner: string;
+  size_bytes: number;
+  extensions: string[];
+  // Not one that someone made in the console
+  ours: boolean;
+  // Linked to it, or was
+  app?: string;
+  linked?: boolean;
+  // How the app goes over to the copy, and back
+  imported?: DatabaseImport & { operation: number; by: string; from: string; switch: GuideStep[]; back: GuideStep[] };
+}
+
+export interface DatabaseUser {
+  name: string;
+  // other: made in the console, and only shown
+  kind: "app" | "person" | "other";
+  database?: string;
+  rights?: "read" | "write";
+  connections: number;
+  // 0 for none of its own
+  limit: number;
+  password_at?: string;
+  app?: string;
+}
+
+export interface DatabaseExtension {
+  name: string;
+  about: string;
+  // Not in the image
+  missing?: boolean;
+}
+
+export interface DatabaseContents {
+  databases: InnerDatabase[];
+  users: DatabaseUser[];
+  max_connections: number;
+  extensions: DatabaseExtension[];
+}
+
+// Shown once: Docktrine doesn't keep it
+export interface NewDatabasePassword {
+  user: string;
+  database: string;
+  password: string;
+  // Not there while the database isn't on the private network
+  url?: string;
+}
+
+export interface DatabaseSetting {
+  name: string;
+  type?: "bool" | "integer" | "real" | "enum" | "string";
+  about?: string;
+  // Without a change; empty while the database doesn't run
+  preset?: string;
+  options?: string[];
+  restart?: boolean;
+}
+
+export interface DatabaseSettings {
+  memory_mb: number;
+  cpus: number;
+  changed: (DatabaseSetting & { value: string })[];
+  available?: DatabaseSetting[];
+}
+
+// What is left out stays; a setting that is null goes back to the preset
+export interface DatabaseSettingsRequest {
+  memory_mb?: number;
+  cpus?: number;
+  settings?: Record<string, string | null>;
+}
+
 export type DNSStatus = "ok" | "warning" | "mismatch" | "proxied" | "missing" | "error" | "unknown" | "invalid";
 
 // Whether a hostname resolves to the gateway
@@ -1521,6 +1973,8 @@ export interface Preset {
 
 export interface SecretInfo {
   key: string;
+  // The managed database whose connection string it is: Docktrine keeps it
+  database?: string;
   updated_at: string;
 }
 
@@ -1761,6 +2215,7 @@ export interface RegistryGCResult {
 export type Role = string;
 export type Permission =
   | "apps.view" | "apps.deploy" | "apps.deploy_host" | "apps.connect" | "apps.destroy" | "secrets.write" | "backups.manage"
+  | "databases.view" | "databases.manage" | "databases.connect" | "databases.console" | "databases.destroy"
   | "containers.view" | "containers.control" | "containers.create" | "containers.shell"
   | "servers.view" | "servers.manage"
   | "registry.pull" | "registry.push" | "registry.delete"
@@ -1808,16 +2263,17 @@ export interface PermissionInfo {
   // Ignored in grants narrower than everywhere
   global_only: boolean;
   // What it applies to: "env", "container", "server", "app" (registry
-  // images, by the app they are named for) or "" (administration)
+  // images, by the app they are named for), "database" or "" (administration)
   applies: string;
 }
 
 // Where a grant applies
 export interface Scope {
-  kind: "global" | "server" | "app" | "env";
+  kind: "global" | "server" | "app" | "env" | "db";
   server?: string;
   app?: string;
   env?: string;
+  database?: string;
 }
 
 // A role on a scope, as it applies to someone
@@ -2071,8 +2527,8 @@ function headers(): Record<string, string> {
   return h;
 }
 
-// Where a shell opens: in a container
-export type ShellTarget = { server: string; id: string };
+// Where a shell opens: in a container, or a managed database's psql
+export type ShellTarget = { server: string; id: string } | { database: string };
 
 // Status messages from a shell socket; terminal bytes arrive as binary
 export type ShellMessage =
@@ -2083,6 +2539,7 @@ export type ShellMessage =
 
 function shellPath(target: ShellTarget, size: { cols: number; rows: number }) {
   const q = new URLSearchParams({ cols: String(size.cols), rows: String(size.rows) });
+  if ("database" in target) return `${API_BASE}/databases/${enc(target.database)}/console?${q}`;
   q.set("server", target.server);
   return `${API_BASE}/containers/${enc(target.id)}/shell?${q}`;
 }
@@ -2111,11 +2568,43 @@ export async function shellRefusal(target: ShellTarget): Promise<{ again: boolea
     if (response.status === 401) window.dispatchEvent(new Event("docktrine:unauthorized"));
     const body = await response.json().catch(() => ({}));
     if (response.status === 403 && body.confirm) {
-      return (await confirmIdentity("")) ? { again: true } : { again: false, message: "A shell needs you to confirm that it's you." };
+      return (await confirmIdentity("database" in target ? (body.reason ?? "") : "")) ? { again: true } : { again: false, message: "A shell needs you to confirm that it's you." };
     }
     return { again: false, message: body.error || response.statusText };
   } catch {
     return null;
+  }
+}
+
+// Plain-text logs, calling onChunk as text arrives. With follow, it keeps
+// streaming until the signal aborts.
+export interface LogsRequest {
+  // Of a managed database: one of its replicas, instead of the primary
+  instance?: number;
+  tail?: number;
+  follow?: boolean;
+  since?: string;
+  until?: string;
+  signal?: AbortSignal;
+}
+
+async function streamLogs(path: string, opts: LogsRequest, onChunk: (text: string) => void): Promise<void> {
+  const params = new URLSearchParams({ tail: String(opts.tail ?? 200) });
+  if (opts.follow) params.set("follow", "true");
+  if (opts.since) params.set("since", opts.since);
+  if (opts.until) params.set("until", opts.until);
+  if (opts.instance) params.set("instance", String(opts.instance));
+  const response = await fetch(`${API_BASE}${path}?${params}`, { headers: headers(), signal: opts.signal });
+  if (!response.ok || !response.body) {
+    const body = await response.json().catch(() => ({}));
+    throw new ApiError(response.status, body.error || response.statusText);
+  }
+  const reader = response.body.getReader();
+  const decoder = new TextDecoder();
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    onChunk(decoder.decode(value, { stream: true }));
   }
 }
 
@@ -2607,33 +3096,96 @@ export const api = {
         }),
     },
 
-    // Streams plain-text logs, calling onChunk as text arrives. With follow,
-    // it keeps streaming until the signal aborts.
-    logs: async (
-      app: string,
-      env: string,
-      opts: { tail?: number; follow?: boolean; since?: string; until?: string; signal?: AbortSignal },
-      onChunk: (text: string) => void
-    ): Promise<void> => {
-      const params = new URLSearchParams({ tail: String(opts.tail ?? 200) });
-      if (opts.follow) params.set("follow", "true");
-      if (opts.since) params.set("since", opts.since);
-      if (opts.until) params.set("until", opts.until);
-      const response = await fetch(
-        `${API_BASE}/apps/${enc(app)}/${enc(env)}/logs?${params}`,
-        { headers: headers(), signal: opts.signal }
-      );
-      if (!response.ok || !response.body) {
-        throw new ApiError(response.status, response.statusText);
-      }
-      const reader = response.body.getReader();
-      const decoder = new TextDecoder();
-      for (;;) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        onChunk(decoder.decode(value, { stream: true }));
-      }
-    },
+    logs: (app: string, env: string, opts: LogsRequest, onChunk: (text: string) => void) =>
+      streamLogs(`/apps/${enc(app)}/${enc(env)}/logs`, opts, onChunk),
+  },
+
+  databases: {
+    list: (): Promise<ManagedDatabase[]> => request("/databases"),
+    // How each is right now too, asked of its node
+    details: (): Promise<DatabaseDetails[]> => request("/databases?details=true"),
+    get: (name: string): Promise<DatabaseDetails> => request(`/databases/${enc(name)}`),
+    options: (): Promise<{
+      versions: { major: string; minor: string; end_of_life: string; default?: boolean }[];
+      min_memory_mb: number;
+      memory_mb: number[];
+    }> => request("/databases/options"),
+    preflight: (body: DatabaseRequest, signal?: AbortSignal): Promise<{ checks: Check[] }> =>
+      request("/databases/preflight", { ...json("POST", body), signal }),
+    create: (body: DatabaseRequest): Promise<DatabaseChange> => request("/databases", json("POST", body)),
+    start: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/start`, json("POST")),
+    stop: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/stop`, json("POST")),
+    restart: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restart`, json("POST")),
+    contents: (name: string): Promise<DatabaseContents> => request(`/databases/${enc(name)}/contents`),
+    addInner: (name: string, inner: string): Promise<void> => request(`/databases/${enc(name)}/databases`, json("POST", { name: inner })),
+    setExtensions: (name: string, inner: string, body: { add: string[]; remove: string[] }): Promise<void> =>
+      request(`/databases/${enc(name)}/databases/${enc(inner)}`, json("PATCH", body)),
+    planDropInner: (name: string, inner: string): Promise<{ size_bytes: number; users: string[]; app?: string }> =>
+      request(`/databases/${enc(name)}/databases/${enc(inner)}?dry_run=true`, json("DELETE")),
+    dropInner: (name: string, inner: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/databases/${enc(inner)}`, json("DELETE")),
+    addUser: (name: string, body: { name: string; database: string; rights: "read" | "write"; limit: number }): Promise<NewDatabasePassword> =>
+      request(`/databases/${enc(name)}/users`, json("POST", body)),
+    setUserPassword: (name: string, user: string): Promise<NewDatabasePassword> =>
+      request(`/databases/${enc(name)}/users/${enc(user)}/password`, json("POST")),
+    setUserLimit: (name: string, user: string, limit: number): Promise<void> =>
+      request(`/databases/${enc(name)}/users/${enc(user)}`, json("PATCH", { limit })),
+    removeUser: (name: string, user: string): Promise<void> => request(`/databases/${enc(name)}/users/${enc(user)}`, json("DELETE")),
+    // all: also those that can be changed, which takes a running database
+    settings: (name: string, all = false): Promise<DatabaseSettings> => request(`/databases/${enc(name)}/settings${all ? "?all=true" : ""}`),
+    preflightSettings: (name: string, body: DatabaseSettingsRequest, signal?: AbortSignal): Promise<{ checks: Check[]; changed: string[]; restart: boolean }> =>
+      request(`/databases/${enc(name)}/settings/preflight`, { ...json("POST", body), signal }),
+    setSettings: (name: string, body: DatabaseSettingsRequest): Promise<DatabaseChange> => request(`/databases/${enc(name)}/settings`, json("PATCH", body)),
+    preflightUpgrade: (name: string, version: string, signal?: AbortSignal): Promise<UpgradePlan> =>
+      request(`/databases/${enc(name)}/upgrade/preflight`, { ...json("POST", { version }), signal }),
+    upgrade: (name: string, version: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/upgrade`, json("POST", { version })),
+    preflightReplica: (name: string, node: string, signal?: AbortSignal): Promise<{ checks: Check[]; node: string; size_bytes: number }> =>
+      request(`/databases/${enc(name)}/replicas/preflight`, { ...json("POST", { node }), signal }),
+    addReplica: (name: string, node: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/replicas`, json("POST", { node })),
+    rebuildReplica: (name: string, number: number): Promise<DatabaseChange> => request(`/databases/${enc(name)}/replicas/${number}/rebuild`, json("POST")),
+    removeReplica: (name: string, number: number): Promise<DatabaseChange> => request(`/databases/${enc(name)}/replicas/${number}`, json("DELETE")),
+    // Changes nothing
+    planPromotion: (name: string, number: number): Promise<PromotionPlan> => request(`/databases/${enc(name)}/replicas/${number}/promote/preflight`, json("POST")),
+    promote: (name: string, number: number, force: boolean): Promise<DatabaseChange> =>
+      request(`/databases/${enc(name)}/replicas/${number}/promote`, json("POST", { force })),
+    destroy: (name: string, deleteData: boolean): Promise<DatabaseChange> =>
+      request(`/databases/${enc(name)}?delete_data=${deleteData}`, json("DELETE")),
+    planDestroy: (name: string, deleteData: boolean): Promise<{ node: string; removes: string[]; keeps: string[]; apps: string[] }> =>
+      request(`/databases/${enc(name)}?dry_run=true&delete_data=${deleteData}`, json("DELETE")),
+    snapshots: (name: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots`),
+    snapshot: (name: string, note = ""): Promise<DatabaseSnapshot> => request(`/databases/${enc(name)}/snapshots`, json("POST", { note })),
+    preflightRestore: (name: string, body: RestoreRequest, signal?: AbortSignal): Promise<RestorePlan> =>
+      request(`/databases/${enc(name)}/restore/preflight`, { ...json("POST", body), signal }),
+    // The answer has the new one, unless it's in place
+    restore: (name: string, body: RestoreRequest): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restore`, json("POST", body)),
+    confirmRestore: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restore/confirm`, json("POST")),
+    undoRestore: (name: string): Promise<DatabaseChange> => request(`/databases/${enc(name)}/restore/undo`, json("POST")),
+    importSources: (name: string): Promise<DatabaseImportSource[]> => request(`/databases/${enc(name)}/import/sources`),
+    preflightImport: (name: string, body: DatabaseImportRequest, signal?: AbortSignal): Promise<DatabaseImportPlan> =>
+      request(`/databases/${enc(name)}/import/preflight`, { ...json("POST", body), signal }),
+    import: (name: string, body: DatabaseImportRequest): Promise<DatabaseChange> => request(`/databases/${enc(name)}/import`, json("POST", body)),
+    // What is left out stays
+    setSnapshots: (name: string, body: { keep_days?: number; daily_at?: string }): Promise<DatabaseSnapshots> =>
+      request(`/databases/${enc(name)}/snapshots`, json("PUT", body)),
+    // Tested from the node first, which can take a minute
+    setS3: (name: string, body: S3Request): Promise<DatabaseSnapshots & { new_key?: NewS3Key }> =>
+      request(`/databases/${enc(name)}/snapshots/s3`, json("PUT", body)),
+    confirmS3: (name: string, key: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots/s3/confirm`, json("POST", { key })),
+    testS3: (name: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots/s3/test`, json("POST")),
+    removeS3: (name: string): Promise<DatabaseSnapshots> => request(`/databases/${enc(name)}/snapshots/s3`, json("DELETE")),
+    monitoring: (name: string, days: number): Promise<DatabaseMonitoring> => request(`/databases/${enc(name)}/monitoring?days=${days}`),
+    // What is left out stays
+    setAlerts: (name: string, body: Partial<AlertLimits>): Promise<MonitorSummary> => request(`/databases/${enc(name)}/alerts`, json("PATCH", body)),
+    logs: (name: string, opts: LogsRequest, onChunk: (text: string) => void) => streamLogs(`/databases/${enc(name)}/logs`, opts, onChunk),
+    // Also approves one that a deploy asked for
+    link: (name: string, body: { app: string; environment: string; dbname?: string; secret?: string; replicas_secret?: string }): Promise<DatabaseChange> =>
+      request(`/databases/${enc(name)}/links`, json("POST", body)),
+    // Also refuses one
+    unlink: (name: string, app: string, env: string): Promise<DatabaseChange> =>
+      request(`/databases/${enc(name)}/links/${enc(app)}/${enc(env)}`, json("DELETE")),
+    planUnlink: (name: string, app: string, env: string): Promise<{ apps: string[]; deletes: string[]; keeps: string[] }> =>
+      request(`/databases/${enc(name)}/links/${enc(app)}/${enc(env)}?dry_run=true`, json("DELETE")),
+    rotate: (name: string, app: string, env: string): Promise<DatabaseChange> =>
+      request(`/databases/${enc(name)}/links/${enc(app)}/${enc(env)}/rotate`, json("POST")),
   },
 
   config: (): Promise<{

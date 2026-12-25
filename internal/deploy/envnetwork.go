@@ -65,12 +65,12 @@ func ensureEnvNetwork(ctx context.Context, cli *client.Client, w workload) (stri
 	if err := joinIngress(ctx, cli, name); err != nil {
 		return "", "", fmt.Errorf("joining the ingress to %s: %w", name, err)
 	}
-	return name, bridgeName(n), nil
+	return name, BridgeName(n), nil
 }
 
-// bridgeName is a bridge network's interface on its node: Docker's
+// BridgeName is a bridge network's interface on its node: Docker's
 // br-<id>, unless it was given one.
-func bridgeName(n network.Inspect) string {
+func BridgeName(n network.Inspect) string {
 	if b := n.Options["com.docker.network.bridge.name"]; b != "" {
 		return b
 	}
@@ -78,11 +78,17 @@ func bridgeName(n network.Inspect) string {
 }
 
 func createEnvNetwork(ctx context.Context, cli *client.Client, w workload) error {
+	return CreatePoolNetwork(ctx, cli, w.network(),
+		map[string]string{LabelRole: RoleEnvNetwork, LabelApp: w.app, LabelEnv: w.env})
+}
+
+// CreatePoolNetwork makes a bridge network with a subnet of its own from
+// EnvNetworkPool. One that has the name already is left as it is.
+func CreatePoolNetwork(ctx context.Context, cli *client.Client, name string, labels map[string]string) error {
 	taken, err := takenSubnets(ctx, cli)
 	if err != nil {
 		return err
 	}
-	name := w.network()
 	// Another deploy on the node may take the same subnet meanwhile, which
 	// Docker refuses: the next one is tried
 	var last error
@@ -94,13 +100,13 @@ func createEnvNetwork(ctx context.Context, cli *client.Client, w workload) error
 		_, last = cli.NetworkCreate(ctx, name, network.CreateOptions{
 			Driver: "bridge",
 			IPAM:   &network.IPAM{Config: []network.IPAMConfig{{Subnet: subnet.String()}}},
-			Labels: map[string]string{LabelRole: RoleEnvNetwork, LabelApp: w.app, LabelEnv: w.env},
+			Labels: labels,
 		})
 		if last == nil {
 			return nil
 		}
 		if errdefs.IsConflict(last) {
-			// Made by another deploy of the environment
+			// Made meanwhile, by another deploy of the environment say
 			if _, err := cli.NetworkInspect(ctx, name, network.InspectOptions{}); err == nil {
 				return nil
 			}

@@ -1730,7 +1730,7 @@ drop_old_images() {
 	local ref tag n=0
 	while IFS= read -r ref; do
 		case "${ref%:*}" in
-		"$DEFAULT_IMAGE_REPO" | "$DEFAULT_IMAGE_REPO-lb" | "$DEFAULT_IMAGE_REPO-wg") ;;
+		"$DEFAULT_IMAGE_REPO" | "$DEFAULT_IMAGE_REPO-lb" | "$DEFAULT_IMAGE_REPO-wg" | "$DEFAULT_IMAGE_REPO-dbtools") ;;
 		*) continue ;;
 		esac
 		tag="${ref##*:}"
