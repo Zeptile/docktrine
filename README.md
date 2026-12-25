@@ -6,16 +6,16 @@
 
 <p>Your own platform on your own servers: deploys, routing, a firewall,<br>a private network and managed databases, from one <code>docktrine.yaml</code>.</p>
 
-[![Latest release](https://badgers.space/github/release/Zeptile/docktrine?icon=https://cdn.simpleicons.org/github/dcb768&color=a87b2e&label_color=3b3024&corner_radius=l&scale=1.1)](https://github.com/Zeptile/docktrine/releases/latest)
-[![CI](https://badgers.space/github/checks/Zeptile/docktrine/main?label=CI&icon=https://cdn.simpleicons.org/githubactions/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)](https://github.com/Zeptile/docktrine/actions/workflows/ci.yml?query=branch%3Amain)
-[![CVE scan: nightly](https://badgers.space/badge/CVE%20scan/nightly/a87b2e?icon=https://cdn.simpleicons.org/trivy/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)](https://github.com/Zeptile/docktrine/actions/workflows/security.yml)
-[![License: MIT](https://badgers.space/github/license/Zeptile/docktrine?color=a87b2e&label_color=3b3024&corner_radius=l&scale=1.1)](LICENSE)<br>
-![Go 1.27+](https://badgers.space/badge/_/Go%201.27%2B/3b3024?label=&icon=https://cdn.simpleicons.org/go/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
-![Svelte 5](https://badgers.space/badge/_/Svelte%205/3b3024?label=&icon=https://cdn.simpleicons.org/svelte/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
-![Docker](https://badgers.space/badge/_/Docker/3b3024?label=&icon=https://cdn.simpleicons.org/docker/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
-![Caddy](https://badgers.space/badge/_/Caddy/3b3024?label=&icon=https://cdn.simpleicons.org/caddy/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
-![WireGuard](https://badgers.space/badge/_/WireGuard/3b3024?label=&icon=https://cdn.simpleicons.org/wireguard/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
-![PostgreSQL](https://badgers.space/badge/_/PostgreSQL/3b3024?label=&icon=https://cdn.simpleicons.org/postgresql/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
+[![Latest release](https://raw.githubusercontent.com/Zeptile/docktrine/badges/release.svg)](https://github.com/Zeptile/docktrine/releases/latest)
+[![CI](https://raw.githubusercontent.com/Zeptile/docktrine/badges/ci.svg)](https://github.com/Zeptile/docktrine/actions/workflows/ci.yml?query=branch%3Amain)
+[![Nightly CVE scan](https://raw.githubusercontent.com/Zeptile/docktrine/badges/cve-scan.svg)](https://github.com/Zeptile/docktrine/actions/workflows/security.yml)
+[![License: MIT](docs/assets/badges/license.svg)](LICENSE)<br>
+![Go 1.27+](docs/assets/badges/go.svg)
+![Svelte 5](docs/assets/badges/svelte.svg)
+![Docker](docs/assets/badges/docker.svg)
+![Caddy](docs/assets/badges/caddy.svg)
+![WireGuard](docs/assets/badges/wireguard.svg)
+![PostgreSQL](docs/assets/badges/postgresql.svg)
 
 **[Website](https://zeptile.github.io/docktrine/)** · [Quick start](#quick-start) · [Features](#features) · [Roadmap](#roadmap) · [docktrine.yaml](docs/manifest.md) · [CLI](docs/cli.md) · [Server setup](deploy/README.md)
 
