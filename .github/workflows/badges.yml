@@ -1,0 +1,56 @@
+name: Badges
+
+# Redraws the README's release, CI and CVE scan badges when one of those has
+# finished, and keeps them on the `badges` branch: one commit, replaced each
+# time. The other badges are files in docs/assets/badges
+# (.github/scripts/badges.py draws them all).
+#
+# It can write to the repository, so it only ever runs main's own code, and
+# asks GitHub for the results instead of reading them from the event.
+
+on:
+  workflow_run:
+    workflows: [CI, Security, Release]
+    types: [completed]
+  push:
+    branches: [main]
+    paths: [.github/scripts/badges.py, .github/workflows/badges.yml]
+  workflow_dispatch:
+
+permissions:
+  actions: read
+  contents: write
+
+concurrency:
+  group: badges
+  cancel-in-progress: false
+
+jobs:
+  draw:
+    if: >-
+      github.event_name != 'workflow_run' ||
+      (github.event.workflow_run.event != 'pull_request' &&
+      (github.event.workflow_run.head_branch == 'main' || github.event.workflow_run.name == 'Release'))
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: main
+      - run: python3 .github/scripts/badges.py status "$RUNNER_TEMP/badges"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+      - name: Publish what changed
+        run: |
+          new="$RUNNER_TEMP/badges"
+          export GIT_INDEX_FILE="$RUNNER_TEMP/index"
+          git --work-tree="$new" add -A "$new"
+          tree="$(git write-tree)"
+          if git fetch -q --depth 1 origin refs/heads/badges && [ "$(git rev-parse 'FETCH_HEAD^{tree}')" = "$tree" ]; then
+            echo "Nothing changed"
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git push --force origin "$(git commit-tree "$tree" -m "Update the badges"):refs/heads/badges"
