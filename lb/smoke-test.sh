@@ -9,11 +9,16 @@
 #   - the binary has caddy-l4 and the Cloudflare DNS provider
 #   - the admin API answers on the Unix socket and never on TCP, even after
 #     a config with no admin block is loaded
-#   - an HTTP route and a layer-4 (TCP) route are loaded and served
+#   - it runs with the limits Docktrine gives it: one capability, a read-only
+#     filesystem and no new privileges, all read from inside
+#   - HTTP, HTTPS, HTTP/3 and layer-4 (TCP and UDP) routes are loaded and
+#     served, on ports 80 and 443
+#   - the firewall blocks an attack and lets an upload through
 #   - a rate limit refuses with 429, and its counters survive a reload
 #   - refusals ban a public address, not a private one; a ban lifts, and is
 #     enforced again once it's given back after a restart
-#   - after a restart the config is resumed and both routes still serve
+#   - after a restart, and in a new container, the config is resumed, the
+#     certificate kept and every route still serves
 set -euo pipefail
 
 here="$(cd "$(dirname "$0")" && pwd)"
@@ -27,8 +32,15 @@ net=$p-net
 sock_vol=$p-sock
 data_vol=$p-data
 
+# How Docktrine runs it (hostConfig in internal/lb/gateway/swap.go). Docker
+# lets anyone bind low ports in a network of its own, but not in the host's,
+# where the gateway runs: the sysctl makes it the same here.
+limits=(--read-only --cap-drop ALL --cap-add NET_BIND_SERVICE
+	--security-opt no-new-privileges -v /tmp
+	--sysctl net.ipv4.ip_unprivileged_port_start=1024)
+
 cleanup() {
-	docker rm -f $p-lb $p-backend >/dev/null 2>&1 || true
+	docker rm -fv $p-lb $p-backend $p-udp $p-h3 >/dev/null 2>&1 || true
 	docker volume rm $sock_vol $data_vol >/dev/null 2>&1 || true
 	docker network rm $net >/dev/null 2>&1 || true
 }
@@ -60,7 +72,7 @@ client() {
 }
 
 start_lb() {
-	docker run -d --name $p-lb --network $net \
+	docker run -d --name $p-lb --network $net "${limits[@]}" \
 		-v $data_vol:/data -v $sock_vol:/run/docktrine-lb "$image" >/dev/null
 }
 
@@ -104,12 +116,42 @@ echo "     $(docker run --rm --entrypoint caddy "$image" version)"
 docker run -d --name $p-backend --network $net --network-alias backend "$busybox" \
 	sh -c 'mkdir -p /www && echo hello-from-backend > /www/index.html && exec httpd -f -p 80 -h /www' >/dev/null
 
+docker run -d --name $p-udp --network $net --network-alias udp "$busybox" \
+	udpsvd -E 0.0.0.0 7000 cat >/dev/null
+# curl here has no HTTP/3: a second Caddy asks for it, and nothing else
+h3='{"apps": {"http": {"servers": {"h3": {"listen": [":8081"], "automatic_https": {"disable": true},
+  "routes": [{"handle": [{"handler": "reverse_proxy", "upstreams": [{"dial": "'$p-lb':443"}],
+    "headers": {"request": {"set": {"Host": ["smoke.test"]}}},
+    "transport": {"protocol": "http", "versions": ["3"], "tls": {"server_name": "smoke.test", "insecure_skip_verify": true}}}]}]}}}}}'
+docker run -d --name $p-h3 --network $net -e "CONFIG=$h3" --entrypoint sh "$image" \
+	-c 'printf %s "$CONFIG" >/tmp/h3.json && exec caddy run --config /tmp/h3.json' >/dev/null
+
 # 3. First start: empty config, admin on the socket only
 start_lb
 wait_socket
 [ "$(admin http://lb/config/)" = "null" ] || fail "first start should have an empty config"
 pass "first start: empty config, admin API on the socket"
 no_tcp_admin "empty config"
+
+# Its limits, from inside: 0x400 is NET_BIND_SERVICE
+check_limits() {
+	local status set
+	status=$(docker exec $p-lb cat /proc/1/status)
+	for set in CapInh CapPrm CapEff CapBnd CapAmb; do
+		case "$set $(awk -v s=$set: '$1 == s {print $2}' <<<"$status")" in
+			CapInh\ 0000000000000000 | CapAmb\ 0000000000000000) ;;
+			CapPrm\ 0000000000000400 | CapEff\ 0000000000000400 | CapBnd\ 0000000000000400) ;;
+			*) fail "capabilities: $(grep Cap <<<"$status" | tr '\n\t' '  ')" ;;
+		esac
+	done
+	grep -q '^NoNewPrivs:[[:space:]]*1$' <<<"$status" || fail "may gain new privileges"
+	for f in /etc/x /usr/bin/x /run/x /x; do
+		docker exec $p-lb touch $f 2>/dev/null && fail "wrote $f"
+	done
+	docker exec $p-lb touch /tmp/x || fail "can't write /tmp"
+	pass "one capability, no new privileges, read-only but for its volumes ($1)"
+}
+check_limits "first start"
 
 # 4. Load an HTTP route and a layer-4 route. The config deliberately has no
 # admin block: CADDY_ADMIN must keep the API on the socket.
@@ -118,7 +160,7 @@ config='{
     "http": {
       "servers": {
         "smoke": {
-          "listen": [":8080"],
+          "listen": [":80"],
           "automatic_https": {"disable": true},
           "trusted_proxies": {"source": "static", "ranges": ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16"]},
           "client_ip_headers": ["X-Forwarded-For"],
@@ -130,16 +172,46 @@ config='{
               {"handler": "reverse_proxy", "upstreams": [{"dial": "backend:80"}]}
             ],
             "terminal": true
+          }, {
+            "match": [{"host": ["firewall.test"]}],
+            "handle": [
+              {"handler": "docktrine_waf", "route": "2", "mode": "block"},
+              {"handler": "static_response", "status_code": 200, "body": "passed"}
+            ],
+            "terminal": true
+          }]
+        },
+        "smoke-tls": {
+          "listen": [":443"],
+          "automatic_https": {"disable": true},
+          "tls_connection_policies": [{}],
+          "routes": [{
+            "match": [{"host": ["smoke.test"]}],
+            "handle": [
+              {"handler": "headers", "response": {"set": {"X-Proto": ["{http.request.proto}"]}}},
+              {"handler": "reverse_proxy", "upstreams": [{"dial": "backend:80"}]}
+            ]
           }]
         }
       }
     },
+    "tls": {
+      "certificates": {"automate": ["smoke.test"]},
+      "automation": {"policies": [{"subjects": ["smoke.test"], "issuers": [{"module": "internal"}]}]}
+    },
+    "pki": {"certificate_authorities": {"local": {"install_trust": false}}},
     "layer4": {
       "servers": {
         "smoke-tcp": {
           "listen": [":9000"],
           "routes": [{
             "handle": [{"handler": "proxy", "upstreams": [{"dial": ["backend:80"]}]}]
+          }]
+        },
+        "smoke-udp": {
+          "listen": ["udp/:9001"],
+          "routes": [{
+            "handle": [{"handler": "proxy", "upstreams": [{"dial": ["udp/udp:7000"]}]}]
           }]
         }
       }
@@ -148,20 +220,41 @@ config='{
 }'
 admin -X POST -H 'Content-Type: application/json' -d "$config" http://lb/load >/dev/null ||
 	fail "config refused"
-pass "config with an HTTP and a layer-4 route loaded"
+pass "config with HTTP, HTTPS, firewall and layer-4 routes loaded"
 no_tcp_admin "config without an admin block"
 
 check_routes() {
-	out=$(client -H 'Host: smoke.test' http://$p-lb:8080/) || fail "HTTP route ($1): request failed"
+	out=$(client -H 'Host: smoke.test' http://$p-lb:80/) || fail "HTTP route ($1): request failed"
 	[ "$out" = hello-from-backend ] || fail "HTTP route ($1): got '$out'"
 	# Caddy answers a host no route matches with an empty 200; what matters
 	# here is that the backend isn't reached.
-	out=$(client -H 'Host: other.test' http://$p-lb:8080/ || true)
+	out=$(client -H 'Host: other.test' http://$p-lb:80/ || true)
 	[ "$out" != hello-from-backend ] || fail "HTTP route ($1): unmatched host reached the backend"
 	pass "HTTP route served, unmatched host not ($1)"
 	out=$(client http://$p-lb:9000/) || fail "layer-4 route ($1): request failed"
 	[ "$out" = hello-from-backend ] || fail "layer-4 route ($1): got '$out'"
 	pass "layer-4 route served ($1)"
+	# HTTPS and HTTP/3, on 443. The certificate takes a moment the first time
+	local crt
+	for _ in $(seq 1 25); do
+		out=$(client -k --connect-to smoke.test:443:$p-lb:443 https://smoke.test/ 2>&1) && break
+		sleep 0.2
+	done
+	[ "$out" = hello-from-backend ] || fail "HTTPS route ($1): got '$out'"
+	crt=$(docker exec $p-lb sha256sum /data/caddy/certificates/local/smoke.test/smoke.test.crt)
+	[ "$crt" = "${certificate:=$crt}" ] || fail "the certificate changed ($1)"
+	out=$(client -i --retry 5 --retry-connrefused --retry-delay 1 http://$p-h3:8081/ | tr -d '\r') || fail "HTTP/3 ($1): request failed"
+	[[ "$out" == *hello-from-backend* ]] && grep -qix 'x-proto: HTTP/3.0' <<<"$out" || fail "HTTP/3 ($1): got '$out'"
+	pass "HTTPS and HTTP/3 served, same certificate ($1)"
+	out=$(docker run --rm --network $net "$busybox" sh -c "(echo ping; sleep 1) | timeout 1 nc -u $p-lb 9001" 2>/dev/null || true)
+	[ "$out" = ping ] || fail "UDP route ($1): got '$out'"
+	pass "UDP route served ($1)"
+	# The firewall reads an upload from a file of its own under /tmp
+	out=$(docker run --rm --network $net "$curl_image" -s -o /dev/null -w '%{http_code} ' --max-time 10 -H 'Host: firewall.test' \
+		-F 'file=@/etc/hosts;filename=hosts.txt' http://$p-lb:80/ \
+		--next -s -o /dev/null -w '%{http_code} ' -H 'Host: firewall.test' "http://$p-lb:80/?id=1%27%20OR%20%271%27=%271%27%20UNION%20SELECT%20password%20FROM%20users--")
+	[ "$out" = "200 403 " ] || fail "firewall ($1): an upload and an attack got '$out'"
+	pass "firewall lets an upload through and blocks an attack ($1)"
 }
 check_routes "after load"
 
@@ -169,7 +262,7 @@ check_routes "after load"
 # loaded again; other paths go on
 login() {
 	docker run --rm --network $net "$curl_image" -s -o /dev/null -w '%{http_code} ' --max-time 5 \
-		-H 'Host: smoke.test' "http://$p-lb:8080/login?[1-$1]"
+		-H 'Host: smoke.test' "http://$p-lb:80/login?[1-$1]"
 }
 codes=$(login 4)
 [ "$codes" = "404 404 429 429 " ] || fail "rate limit: got '$codes'"
@@ -183,7 +276,7 @@ check_routes "after the limit"
 # every path. X-Forwarded-For says who it is, as behind a trusted proxy.
 from() {
 	docker run --rm --network $net "$curl_image" -s -o /dev/null -w '%{http_code} ' --max-time 5 \
-		-H 'Host: smoke.test' -H "X-Forwarded-For: $1" "http://$p-lb:8080$2"
+		-H 'Host: smoke.test' -H "X-Forwarded-For: $1" "http://$p-lb:80$2"
 }
 admin -X PUT -H 'Content-Type: application/json' http://lb/docktrine/bans -d \
 	'{"policy": {"hash": "smoke", "enabled": true, "hits": 3, "window": "10m", "first": "10m", "longest": "24h", "never": ["203.0.113.8/32"]}}'
@@ -202,7 +295,7 @@ pass "refusals ban a public address everywhere, not a private or an allowed one,
 # 5. Restart: the config comes back from the autosave in /data
 docker restart $p-lb >/dev/null
 wait_socket
-[ "$(admin http://lb/config/apps/http/servers/smoke/listen/0)" = '":8080"' ] ||
+[ "$(admin http://lb/config/apps/http/servers/smoke/listen/0)" = '":80"' ] ||
 	fail "config not resumed after restart"
 pass "config resumed after restart"
 no_tcp_admin "after restart"
@@ -216,9 +309,12 @@ printf '%s' "$bans" | sed 's/^{.*"bans":\(\[.*\]\),"more":false}$/{"policy":{"ha
 pass "a ban given back after a restart is enforced"
 
 # 6. A new container on the same volumes (an upgrade is a container swap)
-docker rm -f $p-lb >/dev/null
+docker rm -fv $p-lb >/dev/null
 start_lb
 wait_socket
+check_limits "new container"
+# Its connection to the old container is gone
+docker restart -t 0 $p-h3 >/dev/null
 check_routes "new container, same /data"
 
 echo "PASS"

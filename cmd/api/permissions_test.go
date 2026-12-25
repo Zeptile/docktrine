@@ -537,6 +537,7 @@ func (g *fakeGateway) Config(context.Context) ([]byte, error) {
 }
 func (g *fakeGateway) Ensure(context.Context) (bool, error) { return false, nil }
 func (g *fakeGateway) Stop(context.Context) (bool, error)   { return true, nil }
+func (g *fakeGateway) Kept() string                         { return "" }
 func (g *fakeGateway) Inspect(context.Context) (string, string, error) {
 	return "docktrine-lb:test", "running", nil
 }

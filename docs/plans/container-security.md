@@ -246,7 +246,13 @@ is on the ways in.
   Traps: file capabilities on a binary don't work with no-new-privileges,
   and Docker gives a user other than root no capabilities, so it may have to
   stay root without the rest; existing volumes belong to root; the admin
-  socket must stay closed to everyone but Docktrine.
+  socket must stay closed to everyone but Docktrine. As built: it stays
+  root, with a throwaway volume at `/tmp`, because the firewall writes
+  uploads there while it inspects them and refuses to start without it. The
+  old container is set aside until the new one has loaded the saved config
+  and every hostname that answered over TLS answers again. If that fails, the
+  old one is put back, an alert says why, and Docktrine tries again only when
+  it restarts, not every minute.
 - **Other people's files.** Docktrine clones repositories and has Compose
   read their files. Both run as a user of their own, with a clean
   environment, that can't read `data/`, SSH keys or the Docker socket. A

@@ -40,6 +40,12 @@ the same test. The rule set's version is in the label
   (`/data/config/caddy/autosave.json`).
 - Both `/data` and `/run/docktrine-lb` are volumes. Docktrine mounts the
   socket directory too.
+- Docktrine runs it as root with `NET_BIND_SERVICE` only, a read-only
+  filesystem and no new privileges (`hostConfig` in
+  `internal/lb/gateway/swap.go`; `lb/smoke-test.sh` has the same limits).
+  Only the two volumes and `/tmp` can be written. The firewall needs `/tmp`:
+  it keeps uploads there while it inspects them, and a config with the
+  firewall on is refused without it.
 
 ## The docktrine module
 
@@ -199,10 +205,11 @@ Caddy is pure Go, so the binary cross-compiles. The final stage runs
 own machine (the release workflows do) or with emulation, and run the smoke
 test on the image's own architecture.
 
-The smoke test checks the compiled-in modules, that the admin API is on the
-socket and never on TCP 2019, and that an HTTP route and a layer-4 route are
-loaded and served. Then it checks that both still work after a restart and
-in a new container on the same `/data`. It uses only containers, volumes
+The smoke test runs the image with the limits above and reads them from
+inside. It checks the compiled-in modules, that the admin API is on the
+socket and never on TCP 2019, and that HTTP, HTTPS, HTTP/3, TCP and UDP
+routes and the firewall work. Then it checks that they still do after a
+restart and in a new container on the same `/data`. It uses only containers, volumes
 and a network named `lb-smoke-*`, and removes them when it's done. CI runs
 it on every pull request.
 
