@@ -53,6 +53,12 @@ or, to adjust one:
   app's user can't write to it. It's empty, so it hides what the image has
   there; `noexec`, as Docker makes it; and without a size of its own it can
   grow to half the node's memory, within the app's memory limit if it has one.
+- Without `security:`, a deploy keeps the environment's profile and its
+  adjustments: nothing gets looser because a line went missing, and a profile
+  kept by `security try` outlives the next deploy. Going back is written out.
+  A deploy that succeeds sets the environment's; a rollback or restore runs
+  with its own and leaves the environment's as it was.
+- An imported container keeps `docker`, as it ran before.
 - The profile a deployment ran with is recorded with it, so a rollback, a
   replica started later and a restore run with the same one.
 - In a stack it applies to every service. `services: {worker: docker}` under

@@ -39,6 +39,9 @@ type Environment struct {
 	// Load balancing settings changed since its docktrine.yaml was last
 	// deployed, on top of what that says; nil when there are none
 	Balancing *BalancingChange `json:"balancing,omitempty"`
+	// The security profile of deploys that don't name one; what runs has its
+	// deployment's
+	Security *manifest.Security `json:"security,omitempty"`
 	// Where they run, filled by WithReplicas
 	ReplicaList []Replica `json:"replica_list,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -95,15 +98,15 @@ type Deployment struct {
 
 const environmentColumns = `e.id, a.name, e.name, e.server, e.is_preview, COALESCE(e.branch, ''),
 	e.expires_at, e.current_deployment_id, COALESCE(e.adoption, ''), e.replicas,
-	COALESCE(e.placement, ''), COALESCE(e.candidates, ''), COALESCE(e.balancing, ''), e.created_at, e.updated_at`
+	COALESCE(e.placement, ''), COALESCE(e.candidates, ''), COALESCE(e.balancing, ''), e.security, e.created_at, e.updated_at`
 
 func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) {
 	var e Environment
 	var expires sql.NullTime
 	var current sql.NullInt64
-	var adoption, placement, candidates, balancing string
+	var adoption, placement, candidates, balancing, security string
 	err := row.Scan(&e.ID, &e.App, &e.Name, &e.Server, &e.IsPreview, &e.Branch,
-		&expires, &current, &adoption, &e.Replicas, &placement, &candidates, &balancing, &e.CreatedAt, &e.UpdatedAt)
+		&expires, &current, &adoption, &e.Replicas, &placement, &candidates, &balancing, &security, &e.CreatedAt, &e.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -126,6 +129,9 @@ func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) 
 		if err := json.Unmarshal([]byte(balancing), &e.Balancing); err != nil {
 			return nil, fmt.Errorf("environment %s/%s: reading its load balancing: %w", e.App, e.Name, err)
 		}
+	}
+	if err := json.Unmarshal([]byte(security), &e.Security); err != nil {
+		return nil, fmt.Errorf("environment %s/%s: reading its security profile: %w", e.App, e.Name, err)
 	}
 	if expires.Valid {
 		e.ExpiresAt = &expires.Time
@@ -161,16 +167,26 @@ func (db *DB) UpsertEnvironment(spec *manifest.Spec) (*Environment, error) {
 		expires = time.Now().UTC().Add(ttl)
 	}
 
+	// Kept once it exists: a deploy that succeeds changes it (SetDeployedFile)
+	profile := manifest.Security{Profile: manifest.ProfileDocker}
+	if spec.Security != nil {
+		profile = *spec.Security.Resolved()
+	}
+	security, err := json.Marshal(profile)
+	if err != nil {
+		return nil, err
+	}
+
 	_, err = tx.Exec(`
-		INSERT INTO environments (app_id, name, server, is_preview, branch, expires_at)
-		VALUES ((SELECT id FROM apps WHERE name = ?), ?, ?, ?, ?, ?)
+		INSERT INTO environments (app_id, name, server, is_preview, branch, expires_at, security)
+		VALUES ((SELECT id FROM apps WHERE name = ?), ?, ?, ?, ?, ?, ?)
 		ON CONFLICT(app_id, name) DO UPDATE SET
 			server = excluded.server,
 			is_preview = excluded.is_preview,
 			branch = excluded.branch,
 			expires_at = excluded.expires_at,
 			updated_at = CURRENT_TIMESTAMP`,
-		spec.App, spec.Environment, spec.Node, spec.Preview, spec.Branch, expires)
+		spec.App, spec.Environment, spec.Node, spec.Preview, spec.Branch, expires, string(security))
 	if err != nil {
 		return nil, err
 	}
@@ -321,6 +337,7 @@ func scanDeployment(row interface{ Scan(...any) error }) (*Deployment, error) {
 	if err := json.Unmarshal([]byte(spec), &d.Spec); err != nil {
 		return nil, err
 	}
+	d.Spec.FillSecurity()
 	if finished.Valid {
 		d.FinishedAt = &finished.Time
 	}
@@ -429,8 +446,9 @@ func (db *DB) SetCurrentDeployment(envID, deploymentID int64) error {
 }
 
 // SetDeployedFile is SetCurrentDeployment for a deploy from docktrine.yaml:
-// load balancing changed since the last one goes back to what it says, in
-// the same transaction.
+// load balancing changed since the last one goes back to what it says, and
+// its security profile becomes the environment's, in the same transaction.
+// Rollbacks and restores leave the environment's as it is.
 func (db *DB) SetDeployedFile(envID, deploymentID int64) error {
 	return db.setCurrentDeployment(envID, deploymentID, true)
 }
@@ -468,7 +486,9 @@ func (db *DB) setCurrentDeployment(envID, deploymentID int64, file bool) error {
 		return err
 	}
 	if file {
-		if _, err := tx.Exec(`UPDATE environments SET balancing = NULL WHERE id = ?`, envID); err != nil {
+		if _, err := tx.Exec(`UPDATE environments SET balancing = NULL,
+			security = COALESCE((SELECT json_extract(spec, '$.security') FROM deployments WHERE id = ?), security)
+			WHERE id = ?`, deploymentID, envID); err != nil {
 			return err
 		}
 	}

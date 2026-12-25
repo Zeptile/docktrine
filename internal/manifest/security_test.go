@@ -1,0 +1,98 @@
+package manifest
+
+import (
+	"encoding/json"
+	"strings"
+	"testing"
+)
+
+func parseSecurity(t *testing.T, source, block string) (*Security, error) {
+	t.Helper()
+	m, err := Parse([]byte("app: shop\n" + source + "\nenvironments:\n  prod:\n    node: n1\n    volumes: [data:/data]\n" + block))
+	if err != nil {
+		return nil, err
+	}
+	return m.Environments["prod"].Security, nil
+}
+
+func TestSecurityParses(t *testing.T) {
+	for block, want := range map[string]string{
+		"":                             "",
+		"    security: strict\n":       "strict",
+		"    security: docker\n":       "docker",
+		"    security: {pids: 4096}\n": "default, 4096 processes",
+		"    security: {profile: strict, user: 101, writable: [/run, /var/cache/nginx]}\n": "strict, as user 101, writable /run /var/cache/nginx",
+		"    security: {profile: strict, user: root, cap_add: [cap_chown, SETUID]}\n":      "strict, as user root, with CHOWN SETUID",
+		"    security: {cap_add: [NET_RAW]}\n":                                             "default, with NET_RAW",
+	} {
+		s, err := parseSecurity(t, "image: nginx", block)
+		if err != nil {
+			t.Errorf("%q: %v", block, err)
+			continue
+		}
+		got := ""
+		if s != nil {
+			got = s.Describe()
+		}
+		if got != want {
+			t.Errorf("%q: got %q, want %q", block, got, want)
+		}
+	}
+}
+
+func TestSecurityRefuses(t *testing.T) {
+	for block, want := range map[string]string{
+		"security: none":                                          "docker, default or strict",
+		"security: {profile: strict, usr: x}":                     `no "usr"`,
+		"security: {profile: strict, sandbox: gvisor}":            `no "sandbox"`,
+		"security: {cap_add: [SYS_ADMIN]}":                        "SYS_ADMIN",
+		"security: {cap_add: [ALL]}":                              "ALL",
+		"security: {profile: docker, cap_add: [CHOWN]}":           "does nothing",
+		"security: {profile: strict, user: 101, cap_add: [KILL]}": "only works for root",
+		"security: {writable: [/run]}":                            "strict profile",
+		"security: {profile: strict, writable: [run]}":            "full path",
+		"security: {profile: strict, writable: [/]}":              "full path",
+		"security: {profile: strict, writable: [/a/../proc]}":     "full path",
+		"security: {profile: strict, writable: ['/run:exec']}":    "full path",
+		"security: {profile: strict, writable: [/proc/sys]}":      "can't be changed",
+		"security: {profile: strict, writable: [/run, /run]}":     "twice",
+		"security: {profile: strict, writable: [/data]}":          "is a volume",
+		"security: {pids: -1}":                                    "security.pids",
+		"security: {user: 'a b'}":                                 "security.user",
+	} {
+		if _, err := parseSecurity(t, "image: nginx", "    "+block+"\n"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", block, err, want)
+		}
+	}
+	if _, err := parseSecurity(t, "compose: c.yml", "    security: strict\n"); err == nil || !strings.Contains(err.Error(), "compose apps") {
+		t.Errorf("a compose app: %v", err)
+	}
+	stack := &Spec{App: "shop", Environment: "prod", Node: "n1", Compose: "services: {}", Security: &Security{Profile: ProfileStrict}}
+	if err := stack.Validate(); err == nil {
+		t.Error("a stack's spec with security is accepted")
+	}
+}
+
+func TestSecurityJSON(t *testing.T) {
+	for in, want := range map[string]string{
+		`{"security":"strict"}`:                           `{"profile":"strict"}`,
+		`{"security":{"profile":"strict","user":"1000"}}`: `{"profile":"strict","user":"1000"}`,
+	} {
+		var s Spec
+		if err := json.Unmarshal([]byte(in), &s); err != nil {
+			t.Fatal(err)
+		}
+		if out, _ := json.Marshal(s.Security); string(out) != want {
+			t.Errorf("%s: %s", in, out)
+		}
+	}
+}
+
+func TestIsRootUser(t *testing.T) {
+	for user, want := range map[string]bool{"": true, "root": true, "0": true, "00": true, "0:0": true, "root:app": true,
+		"1000": false, "nginx": false, "101:0": false} {
+		if IsRootUser(user) != want {
+			t.Errorf("%q: %v", user, !want)
+		}
+	}
+}
