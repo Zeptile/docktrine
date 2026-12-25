@@ -6,16 +6,16 @@
 
 <p>Your own platform on your own servers: deploys, routing, a firewall,<br>a private network and managed databases, from one <code>docktrine.yaml</code>.</p>
 
-[![Latest release](https://img.shields.io/github/v/release/Zeptile/docktrine?label=release&color=c99a45&style=flat-square&labelColor=3b3024)](https://github.com/Zeptile/docktrine/releases/latest)
-[![CI](https://img.shields.io/github/actions/workflow/status/Zeptile/docktrine/ci.yml?branch=main&label=CI&style=flat-square&labelColor=3b3024)](https://github.com/Zeptile/docktrine/actions/workflows/ci.yml)
-[![Nightly CVE scan](https://img.shields.io/github/actions/workflow/status/Zeptile/docktrine/security.yml?branch=main&label=nightly%20CVE%20scan&style=flat-square&labelColor=3b3024)](https://github.com/Zeptile/docktrine/actions/workflows/security.yml)
-[![License: MIT](https://img.shields.io/github/license/Zeptile/docktrine?color=c99a45&style=flat-square&labelColor=3b3024)](LICENSE)<br>
-![Go 1.27+](https://img.shields.io/badge/Go_1.27%2B-3b3024?style=flat-square&logo=go&logoColor=dcb768)
-![Svelte 5](https://img.shields.io/badge/Svelte_5-3b3024?style=flat-square&logo=svelte&logoColor=dcb768)
-![Docker](https://img.shields.io/badge/Docker-3b3024?style=flat-square&logo=docker&logoColor=dcb768)
-![Caddy](https://img.shields.io/badge/Caddy-3b3024?style=flat-square&logo=caddy&logoColor=dcb768)
-![WireGuard](https://img.shields.io/badge/WireGuard-3b3024?style=flat-square&logo=wireguard&logoColor=dcb768)
-![PostgreSQL](https://img.shields.io/badge/PostgreSQL-3b3024?style=flat-square&logo=postgresql&logoColor=dcb768)
+[![Latest release](https://badgers.space/github/release/Zeptile/docktrine?icon=https://cdn.simpleicons.org/github/dcb768&color=a87b2e&label_color=3b3024&corner_radius=l&scale=1.1)](https://github.com/Zeptile/docktrine/releases/latest)
+[![CI](https://badgers.space/github/checks/Zeptile/docktrine/main?label=CI&icon=https://cdn.simpleicons.org/githubactions/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)](https://github.com/Zeptile/docktrine/actions/workflows/ci.yml?query=branch%3Amain)
+[![CVE scan: nightly](https://badgers.space/badge/CVE%20scan/nightly/a87b2e?icon=https://cdn.simpleicons.org/trivy/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)](https://github.com/Zeptile/docktrine/actions/workflows/security.yml)
+[![License: MIT](https://badgers.space/github/license/Zeptile/docktrine?color=a87b2e&label_color=3b3024&corner_radius=l&scale=1.1)](LICENSE)<br>
+![Go 1.27+](https://badgers.space/badge/_/Go%201.27%2B/3b3024?label=&icon=https://cdn.simpleicons.org/go/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
+![Svelte 5](https://badgers.space/badge/_/Svelte%205/3b3024?label=&icon=https://cdn.simpleicons.org/svelte/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
+![Docker](https://badgers.space/badge/_/Docker/3b3024?label=&icon=https://cdn.simpleicons.org/docker/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
+![Caddy](https://badgers.space/badge/_/Caddy/3b3024?label=&icon=https://cdn.simpleicons.org/caddy/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
+![WireGuard](https://badgers.space/badge/_/WireGuard/3b3024?label=&icon=https://cdn.simpleicons.org/wireguard/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
+![PostgreSQL](https://badgers.space/badge/_/PostgreSQL/3b3024?label=&icon=https://cdn.simpleicons.org/postgresql/dcb768&label_color=3b3024&corner_radius=l&scale=1.1)
 
 **[Website](https://zeptile.github.io/docktrine/)** · [Quick start](#quick-start) · [Features](#features) · [Roadmap](#roadmap) · [docktrine.yaml](docs/manifest.md) · [CLI](docs/cli.md) · [Server setup](deploy/README.md)
 
