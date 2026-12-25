@@ -88,7 +88,27 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## Try it
 
-- [ ] **1. Try the design on throwaway nodes.** Run about fifteen common images (nginx, Postgres, Redis, Node, a PHP app, one that uses `sudo`) under `default` and `strict`, and settle the table. List the Docker requests Traefik makes, at start and when containers change. See which of the node's ports a container reaches with ufw, firewalld and neither. Results go in the design; no product code. [Design](container-security.md#profiles)
+- [x] **1. Try the design on throwaway nodes.** Run about fifteen common images (nginx, Postgres, Redis, Node, a PHP app, one that uses `sudo`) under `default` and `strict`, and settle the table. List the Docker requests Traefik makes, at start and when containers change. See which of the node's ports a container reaches with ufw, firewalld and neither. Results go in the design; no product code. [Design](container-security.md#profiles)
+  - Results are in the design: "Tried on real images", what Traefik asks, and
+    the table of node ports. No product code.
+  - Changed there: `strict` has 1024 processes, not 512. New `user:`
+    under `security:`; without it `strict` refuses an image whose user is root.
+    `cap_add` only goes with root.
+  - Step 2: `writable` needs `mode=1777`, or the app's user can't write.
+  - Steps 3 and 7: the ingress runs read-only without capabilities. Two
+    Traefiks on one Docker see each other's labels: use other router names in
+    tests, or both drop the route.
+  - Step 5: a file capability with the effective flag, outside what the
+    container has, stops the binary from starting.
+  - Steps 4 and 9: bridges with their own name, DNS from `docker0`, and an app
+    calling its own network's published port.
+  - Step 11: a health check passes while the app can't write to its volume.
+  - Step 13: here `docker info` and `docker inspect` name an AppArmor profile,
+    yet the process is `unconfined`: read `/proc/<pid>/attr/apparmor/current`.
+  - Not tried: amd64, the closing chain over IPv6, SELinux, AppArmor enforcing, Docker's nftables backend.
+  - Test bed: Alpine's firewalld is built without iptables, and Docker won't
+    start beside it until `COMMANDS` in its `config/__init__.py` has the paths.
+    Remove images as you go: these trials took 7 GB.
 
 ## First parts, each on its own
 

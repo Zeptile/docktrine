@@ -24,9 +24,10 @@ or, to adjust one:
 ```yaml
     security:
       profile: strict
-      cap_add: [CHOWN, SETUID, SETGID]
-      writable: [/var/cache/nginx]   # a tmpfs, with strict
+      user: "101"                    # when the image's user is root
+      writable: [/var/cache/nginx, /run]   # a tmpfs each, with strict
       pids: 4096
+      cap_add: [CHOWN]               # only for a container that runs as root
       sandbox: gvisor                # see Sandbox
 ```
 
@@ -34,21 +35,70 @@ or, to adjust one:
 |---|---|---|---|
 | New privileges (setuid binaries) | allowed | refused | refused |
 | Capabilities | Docker's | Docker's without `NET_RAW` | none |
-| Processes | no limit | 2048 | 512 |
+| Processes and threads | no limit | 2048 | 1024 |
 | Root filesystem | writable | writable | read-only, `/tmp` a tmpfs |
-| User | the image's | the image's | the image's, not root |
+| User | the image's | the image's | the image's; if that's root, `user:` must say which |
 
 - `docker` is today's behaviour. It's what environments from before this have
   after an upgrade; new ones get `default`.
 - `cap_add` takes only capabilities Docker gives by default. Giving one of
   those back isn't host access; any other still is, as today.
-- The numbers and the exact list are proposals: step 1 tries them on real
-  images and corrects this table.
+- `user:` is a name or number. `user: root` is allowed, but has to be
+  written: it's for images that start as root and switch by themselves, which
+  need `cap_add: [CHOWN, SETUID, SETGID]` with it. For any other user
+  `cap_add` does nothing (Docker gives them no capabilities), so the two
+  together are refused.
+- Each `writable` path is a tmpfs with `mode=1777`. Without the mode, one over
+  a directory of the image belongs to root with that directory's mode, and the
+  app's user can't write to it. It's empty, so it hides what the image has
+  there; `noexec`, as Docker makes it; and without a size of its own it can
+  grow to half the node's memory, within the app's memory limit if it has one.
 - The profile a deployment ran with is recorded with it, so a rollback, a
   replica started later and a restore run with the same one.
 - In a stack it applies to every service. `services: {worker: docker}` under
   `security:` sets another for one of them. What the compose file sets that
   is stricter stays; what is looser counts as asking for a looser profile.
+
+### Tried on real images
+
+Docker 29.10 on arm64, in a throwaway node (step 1). "Works" is an answer
+over HTTP or from the app's own client; the peak is of processes and threads.
+
+All of them work under `default` as they are, except what needs `sudo` or
+another setuid binary. Under `strict`:
+
+| Image | `strict` needs | Peak |
+|---|---|---|
+| nginx-unprivileged, grafana, n8n, gitea `-rootless` | nothing | 11, 192, 12, 17 |
+| node, caddy, traefik/whoami, tomcat (without an app in it) | `user: "1000"` | 7, 13, 6, 100 with 300 clients |
+| uptime-kuma, redis, rabbitmq | `user:` 1000, 999, 100 | 9, 12, 117 |
+| nginx | `user: "101"`, writable `/var/cache/nginx`, `/run` | 11 |
+| httpd | `user: "82"`, writable `/usr/local/apache2/logs` | 434 with 300 clients |
+| postgres (alpine) | `user: "70"`, writable `/run/postgresql` | 198 with 95 clients |
+| mariadb | `user: "999"`, writable `/run/mysqld` (not `/run`) | 20 |
+| wordpress (Apache, PHP) | `user: "33"`, writable `/run` | 151 with 300 clients |
+| vaultwarden | `user: "1000"` and a volume that user owns, or `user: root` | 27 |
+| code-server (has `sudo`) | writable `/home/coder`; `sudo` is refused | 23 |
+| gitea, linuxserver/syncthing (s6) | not found: they stay on `default` | 21, 44 |
+
+- **Processes:** Docker counts threads, and httpd came to 434 of the 512
+  first proposed. Grafana has 190 doing nothing, and such numbers grow with
+  the node's cores. So 1024.
+- **`sudo`** under `default` says itself that "no new privileges" is on.
+  Images that go from root to another user with `gosu`, `su-exec` or
+  `setpriv` aren't affected.
+- **`NET_RAW`:** `ping` works without it. A binary that has it as a file
+  capability with the effective flag (`cap_net_raw+ep`) doesn't start at all:
+  "operation not permitted". The same goes for any capability `strict` drops.
+- **Ports below 1024** work for any user without capabilities, because Docker
+  allows it in the container's own network. On the host's network the node's
+  setting decides, which the trial node couldn't show.
+- **Volumes:** a new volume takes its owner from the image's directory, or
+  root if the image has none there. With `user:` set, the app can't write to
+  one that root owns, nor to files it wrote as root before. **It may still
+  look healthy:** vaultwarden answered its health check while it couldn't
+  write to its database. Root without capabilities can't write to another
+  user's files either.
 
 ### A node's minimum
 
@@ -66,7 +116,9 @@ the profile, watches health and restarts for a few minutes, then keeps it or
 puts the old one back. A refusal is translated: "it writes to
 `/var/run/app`; add it to `writable`" rather than a stack trace, where that
 can be told from the logs. Apps with one container on a published port have
-the usual short gap, and the command says so first.
+the usual short gap, and the command says so first. Before it starts, it
+compares the owner of each volume and of the files in it with the user the
+app will have: health alone doesn't show that an app can't write.
 
 ## The ingress and Docker
 
@@ -76,11 +128,39 @@ filter instead of Docker's own socket:
 - A `docktrine-socket` container has the socket. It runs from the agent's
   image, with no network, no capabilities and a read-only filesystem, and
   listens on a Unix socket in a volume that only the ingress mounts.
-- It answers the `GET` requests the ingress needs (step 1 lists them) and
-  refuses everything else, by path and method, unknown ones included.
+- It answers the requests the ingress needs and refuses everything else, by
+  path and method, unknown ones included.
 - Answers leave out what the ingress has no use for: environment variables,
   commands and mounts.
-- If the filter stops, the ingress keeps the routes it has.
+- If the filter stops, the ingress keeps the routes it has. An ingress that
+  starts without the filter has none, so the filter starts first and is up
+  before the old ingress is replaced.
+
+What Traefik 3.6 asks, recorded with the ingress's own Docker options:
+
+| Request | When |
+|---|---|
+| `HEAD /_ping`, `GET /v1.54/version` | on connecting |
+| `GET /v1.54/containers/json?all=1` | on connecting, and after each change |
+| `GET /v1.54/containers/{id}/json` | for every container in that list, each time |
+| `GET /v1.54/events?filters={"type":{"container":true}}` | once, stays open |
+
+- The version in the path is agreed on connecting: accept any, or none.
+- A change is a container that starts, stops or changes health. An `exec` and
+  a network connected or disconnected cause no requests.
+- Routing worked with answers cut to this: `Id` in the list; and of a
+  container `Id`, `Name`, `Created`, `State` (`Status`, `Running`,
+  `Health.Status`), `Config.Labels`, `HostConfig.NetworkMode`, and
+  `NetworkSettings` (`Ports`; of each network `IPAddress`,
+  `GlobalIPv6Address`, `NetworkID`).
+- `events` must be passed on as it comes, not buffered, and without a timeout.
+- With the filter away for 3 and 20 seconds, existing routes kept answering
+  and an app started meanwhile was routed 2 and 3 seconds after its return.
+  The ingress reconnects by itself, waiting longer after each failure. It has
+  to mount the socket's directory, not the socket, which is a new file each
+  time.
+- The ingress itself ran read-only, without capabilities and with no new
+  privileges.
 
 The switch happens when the ingress is next installed or updated on a node.
 Until then the node's page says it's due.
@@ -97,8 +177,13 @@ dropped unless declared:
 
 - The agent does it, with a chain of its own in `INPUT` for Docker's bridges
   (`docker0` and `br-+`), IPv4 and IPv6. The wildcard covers networks made
-  between two pushes. Replies pass, and so do private services and the ports
+  between two pushes. A network can name its bridge itself
+  (`com.docker.network.bridge.name`), which the wildcard misses: the agent
+  adds those by name. Replies pass, and so do private services and the ports
   Docktrine's own containers use.
+- DNS to the node (53, TCP and UDP) passes from `docker0` when the node's
+  resolver is one of its own addresses. Containers on other networks ask
+  Docker, which asks from the node.
 - Cloud metadata addresses are dropped too, in `DOCKER-USER`.
 - `host_ports` needs `apps.deploy_host`.
 - It's a switch per node, like isolation, with a report first: who connected
@@ -106,8 +191,36 @@ dropped unless declared:
 - Docktrine's own container uses `host.docker.internal` on some installs, to
   reach NPM or a tunnel. Its bridge is left out, and turning it on on the
   machine Docktrine runs on checks that it still answers, or turns back off.
+- Ports that other apps publish aren't covered: Docker forwards those before
+  `INPUT`, and isolation decides about them. The exception is an app that uses
+  the node's address for a port published on its own network. That goes
+  through `docker-proxy` and `INPUT`, so it stops working, and the report has
+  to show it.
 - Containers on the host's network aren't covered, and the page names them.
 - It needs the agent, so a node that isn't on the network says so.
+
+What a container reaches, tried with Docker 29.10 from `docker0` and from a
+network of its own (both gave the same):
+
+| On the node | no firewall | firewalld | ufw |
+|---|---|---|---|
+| Listens on every address: by the bridge's, the node's or the WireGuard address | yes | yes | no, unless ufw allows the port to anyone |
+| Listens on the WireGuard address only | yes | yes | no |
+| Listens on 127.0.0.1 | no | no | no |
+| Published by an app on another network | yes | yes | yes |
+| Published by an app on the same network | yes | yes | no |
+| Published on 127.0.0.1 | no | no | no |
+| IPv6, on a network that has it: the bridge's address | yes | yes | no |
+
+With firewalld the bridge's link-local IPv6 address answered too, only on the
+network that has IPv6; the other two weren't tried for that.
+
+firewalld makes no difference because Docker puts its bridges in a zone of
+their own that accepts everything. A chain like the one above, first in
+`INPUT` and tried over IPv4, closed the ports with no firewall, firewalld and ufw (also for a port
+ufw allows), and stayed first through `ufw reload`, turning ufw off and on,
+and `firewall-cmd --reload`. Published ports, the internet and connections
+from the node to containers kept working.
 
 ## The gateway
 
