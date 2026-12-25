@@ -55,6 +55,9 @@ type Config struct {
 	// Images pushed to the built-in registry are scanned (internal/imagescan):
 	// deploy holds wait for a pushed image's scan
 	ImageScanning bool `json:"-"`
+	// The agent's image (docktrine-wg), which nodes run in front of Docker's
+	// socket for their ingress
+	AgentImage string `json:"-"`
 }
 
 // ConfigFromEnv reads the deployer settings from DOCKTRINE_* variables.

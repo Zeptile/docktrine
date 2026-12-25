@@ -24,6 +24,8 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg overlaps <cidr>` | The host's routes that the CIDR would clash with |
 | `docktrine-wg sample [seconds]` | JSON: the tcp and udp connections between addresses seen on the host's bridges for that long (10 s), for isolation's report; a table of the `bridge` family, its own, removed after |
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
+| `docktrine-wg socket` | A mode of its own, in a container of its own ([below](#the-ingresss-socket-filter)): the filter between a node's ingress and Docker's socket |
+| `docktrine-wg socket check` | Whether that filter answers, and Docker behind it |
 | `docktrine-wg rotate` | Makes the next key beside the current one (or reports the one already made) and prints both public keys; nothing changes yet |
 | `docktrine-wg rotate switch` | Asks the daemon to switch to the next key in 3 s; it keeps it once the gateway shakes hands with it, or goes back to the old key after a minute |
 
@@ -67,6 +69,21 @@ and the daemon looks again every 2 s, so consumers on the node follow it
 across restarts and deploys straight, not through the gateway. It uses `iptables-nft` or `iptables-legacy`, whichever
 holds the host's rules (`DOCKTRINE_WG_IPTABLES` overrides it).
 
+## The ingress's socket filter
+
+`docktrine-wg socket` (`socket.go`) has nothing to do with WireGuard; it's in
+this image so that nodes need no other. Docktrine runs it as
+`docktrine-socket` when it installs a node's ingress, without a network,
+capabilities or a writable filesystem. It has Docker's socket, and listens on
+`/run/docktrine-socket/docker.sock`, in a volume the ingress mounts.
+
+It answers `_ping`, `version`, the list of containers, one container, and the
+events of containers, each only with the options Traefik uses, and cuts the
+answers to what Traefik reads. Of the events it passes on starts, stops and
+health. Everything else gets a 403 and a line in its log, so if a new Traefik
+version needs more, `docker logs docktrine-socket` says what. Design:
+[container security](../docs/plans/container-security.md#the-ingress-and-docker).
+
 ## Build and test
 
 It shares `internal/wgnet` with Docktrine, so it builds from the
@@ -76,6 +93,9 @@ repository's root:
 docker build -f wg/Dockerfile -t docktrine-wg .
 wg/smoke-test.sh docktrine-wg      # or with no argument, to build first
 ```
+
+`wg/socket-test.sh docktrine-wg` tests the socket filter with a real Traefik on
+a throwaway node (`docker:dind`).
 
 The smoke test needs `jq` and the host's `wireguard` module (`sudo modprobe
 wireguard`; containers can't load it) and touches only the containers,

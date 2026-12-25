@@ -376,6 +376,13 @@ apps keep running (hostnames blink briefly). Current releases use Traefik
 docktrine nodes ingress <node> --port <port> [--bind 127.0.0.1]
 ```
 
+`docktrine nodes health <node>` and the Nodes page say when a node is due,
+and `health` prints the command with the port and address it has now.
+Installing the ingress also starts `docktrine-socket`, the filter that stands
+between Traefik and Docker's socket. It runs from the agent's image
+(`docktrine-wg`), which the node pulls if it doesn't have it. If the filter
+doesn't start, the ingress stays as it was and the error says why.
+
 Back up `data/` and `.env`: without `secret.key`, stored secrets can't be read.
 With the private network on, back up
 [the gateway's key](../docs/network.md#backing-up-the-gateways-key) too: it's

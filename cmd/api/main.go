@@ -205,6 +205,7 @@ func main() {
 		}
 	}
 
+	deployCfg.AgentImage = hub.OptionsFromEnv().Image
 	deployer := deploy.New(db, box, deployCfg)
 	deployer.StartJanitor(context.Background(), 10*time.Minute)
 	deployer.StartUpdateChecks(context.Background(), deploy.UpdateIntervalFromEnv())

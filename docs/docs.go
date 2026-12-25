@@ -7276,7 +7276,7 @@ const docTemplate = `{
         },
         "/nodes/{name}/health": {
             "get": {
-                "description": "Docker daemon info and ingress status for a node",
+                "description": "Docker daemon info and ingress status for a node. ingress_socket is how the ingress reaches Docker: filtered (through docktrine-socket, which only answers what it needs), direct (Docker's own socket, until the ingress is installed again), stopped (the filter isn't running, so new containers get no routes) or unknown; empty without an ingress. ingress_port and ingress_bind are how it's published, to install it again the same way.",
                 "produces": [
                     "application/json"
                 ],
@@ -7303,7 +7303,7 @@ const docTemplate = `{
         },
         "/nodes/{name}/ingress": {
             "post": {
-                "description": "(Re)create the Traefik container that routes gateway traffic to apps by hostname",
+                "description": "(Re)create the Traefik container that routes gateway traffic to apps by hostname, and docktrine-socket, the filter it reaches Docker through. If the filter doesn't come up, the ingress stays as it was.",
                 "consumes": [
                     "application/json"
                 ],

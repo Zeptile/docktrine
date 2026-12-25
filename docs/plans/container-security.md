@@ -154,16 +154,23 @@ What Traefik 3.6 asks, recorded with the ingress's own Docker options:
   `NetworkSettings` (`Ports`; of each network `IPAddress`,
   `GlobalIPv6Address`, `NetworkID`).
 - `events` must be passed on as it comes, not buffered, and without a timeout.
+  Only a start, a stop (`die`) and a change of health are passed on, cut to the
+  type, action, `Id` and time: the event of an `exec` has its command in it.
+- Options are checked too: `all` for the list, the filter above for `events`,
+  none for the others.
 - With the filter away for 3 and 20 seconds, existing routes kept answering
   and an app started meanwhile was routed 2 and 3 seconds after its return.
   The ingress reconnects by itself, waiting longer after each failure. It has
   to mount the socket's directory, not the socket, which is a new file each
   time.
-- The ingress itself ran read-only, without capabilities and with no new
+- The ingress itself runs read-only, without capabilities and with no new
   privileges.
 
 The switch happens when the ingress is next installed or updated on a node.
-Until then the node's page says it's due.
+Until then the node's page says it's due. Each install also replaces the
+filter. If the new one doesn't answer, the old one is put back and the ingress
+isn't touched. A node needs the agent's image for its own architecture, on the
+private network or not.
 
 ## Reaching the node itself
 
