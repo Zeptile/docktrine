@@ -195,6 +195,11 @@ dropped unless declared:
 - `host_ports` needs `apps.deploy_host`.
 - It's a switch per node, like isolation, with a report first: who connected
   to the node, and the lines that would declare it. On for new nodes.
+- The report looks in `INPUT` itself, after the host's firewall, and asks
+  conntrack who opened each connection. So it has what closing would cut and
+  nothing else: not the ports Docker forwards, nor what the firewall drops
+  already. It's `docktrine nodes host-ports <node>`, and also lists
+  containers that aren't an app's, which can't declare anything.
 - Docktrine's own container uses `host.docker.internal` on some installs, to
   reach NPM or a tunnel. Its bridge is left out, and turning it on on the
   machine Docktrine runs on checks that it still answers, or turns back off.

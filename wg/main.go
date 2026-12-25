@@ -18,7 +18,8 @@
 //	docktrine-wg rotate [switch]  a new key, then switching to it (rotate.go)
 //	docktrine-wg sample [SECONDS] JSON: the connections between addresses seen
 //	                           on the host's bridges for SECONDS (10), for
-//	                           isolation's report (sample.go)
+//	                           isolation's report (sample.go), and those
+//	                           from bridges to the host itself (samplenode.go)
 //	docktrine-wg socket [check] a mode of its own, in a container of its own:
 //	                           the filter between a node's ingress and
 //	                           Docker's socket (socket.go)
@@ -101,11 +102,11 @@ func main() {
 		} else if len(os.Args) > 3 {
 			fail(fmt.Errorf("usage: docktrine-wg sample [SECONDS]"))
 		}
-		flows, err := Sample(execRunner{}, time.Duration(seconds)*time.Second)
+		res, err := Sample(execRunner{}, a.ProcNet, time.Duration(seconds)*time.Second)
 		if err != nil {
 			fail(err)
 		}
-		printJSON(map[string]any{"flows": flows})
+		printJSON(res)
 		return
 	case "probe":
 		// Touches no state, so it takes no lock

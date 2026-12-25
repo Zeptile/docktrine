@@ -216,9 +216,9 @@ func PrivateAppRoutes(db *database.DB) ([]lb.Route, error) {
 	return out, nil
 }
 
-// Sample asks a node's agent who talks to whom on its bridges, for
-// seconds (docktrine-wg sample).
-func (m *Manager) Sample(ctx context.Context, s *database.Server, seconds int) ([]wgnet.Flow, error) {
+// Sample asks a node's agent who talks to whom on its bridges, and what
+// they open on the node itself, for seconds (docktrine-wg sample).
+func (m *Manager) Sample(ctx context.Context, s *database.Server, seconds int) (*wgnet.Sample, error) {
 	member, err := m.db.GetNetworkMemberByServer(s.ID)
 	if err != nil {
 		return nil, err
@@ -237,13 +237,11 @@ func (m *Manager) Sample(ctx context.Context, s *database.Server, seconds int) (
 	if err != nil {
 		return nil, err
 	}
-	var res struct {
-		Flows []wgnet.Flow `json:"flows"`
-	}
+	var res wgnet.Sample
 	if err := json.Unmarshal(out, &res); err != nil {
 		return nil, fmt.Errorf("docktrine-wg sample: %w", err)
 	}
-	return res.Flows, nil
+	return &res, nil
 }
 
 // routePorts are the node ports of the load balancer's tcp and udp routes

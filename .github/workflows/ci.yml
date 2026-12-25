@@ -188,6 +188,8 @@ jobs:
           go-version-file: go.mod
       # The ingress's Docker socket filter, with a real Traefik
       - run: wg/socket-test.sh docktrine-wg:ci
+      # The report on who connects to a node's own ports, with real containers
+      - run: wg/node-ports-test.sh docktrine-wg:ci
 
   # The tools for databases' snapshots (dbtools/), built and tried on real
   # PostgreSQL

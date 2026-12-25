@@ -126,7 +126,7 @@ only schedules replicas onto nodes that have every one of them.
 	}
 	labelCmd.Flags().Bool("dry-run", false, "Only say what the labels would be")
 
-	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd, labelCmd, isolationCommand()}
+	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd, labelCmd, isolationCommand(), hostPortsCommand()}
 }
 
 // ingressSocketNote says what's left to do about how the node's ingress

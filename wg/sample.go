@@ -23,7 +23,7 @@ import (
 const sampleRules = `ip protocol tcp tcp flags & rst == 0 add @seen { ip saddr . ip daddr . meta l4proto . th sport . th dport }
 		ip protocol udp add @seen { ip saddr . ip daddr . meta l4proto . th sport . th dport }`
 
-func Sample(run Runner, d time.Duration) ([]wgnet.Flow, error) {
+func Sample(run Runner, procNet string, d time.Duration) (*wgnet.Sample, error) {
 	table := fmt.Sprintf("docktrine_wg_sample_%d", os.Getpid())
 	rules := fmt.Sprintf(`table bridge %[1]s {
 	set seen {
@@ -45,6 +45,12 @@ func Sample(run Runner, d time.Duration) ([]wgnet.Flow, error) {
 		return nil, fmt.Errorf("nft: %s", strings.TrimSpace(out))
 	}
 	defer run.Run(nil, "nft", "delete", "table", "bridge", table)
+	// What reaches the node itself is a table of its own (samplenode.go):
+	// if the kernel can't do it, isolation still has its report
+	node, nodeErr := startNodeSample(run)
+	if nodeErr == nil {
+		defer node.remove()
+	}
 	time.Sleep(d)
 	out, err := run.Run(nil, "nft", "-j", "list", "set", "bridge", table, "seen")
 	if err != nil {
@@ -54,12 +60,43 @@ func Sample(run Runner, d time.Duration) ([]wgnet.Flow, error) {
 	if err != nil {
 		return nil, err
 	}
-	return wgnet.Flows(packets), nil
+	res := &wgnet.Sample{Flows: wgnet.Flows(packets)}
+	if nodeErr == nil {
+		res.Node, nodeErr = node.read(procNet)
+	}
+	if nodeErr != nil {
+		res.Node, res.NodeError = nil, nodeErr.Error()
+	}
+	return res, nil
 }
 
 // parseSampleSet reads `nft -j list set`: each element is a concatenation
 // of source, destination, protocol and ports.
 func parseSampleSet(out string) ([]wgnet.Packet, error) {
+	elems, err := parseSet(out)
+	if err != nil {
+		return nil, err
+	}
+	packets := []wgnet.Packet{}
+	for _, c := range elems {
+		if len(c) != 5 {
+			continue
+		}
+		src, _ := c[0].(string)
+		dst, _ := c[1].(string)
+		proto := setProtocol(c[2])
+		sport, _ := c[3].(float64)
+		dport, _ := c[4].(float64)
+		if src == "" || dst == "" || proto == "" {
+			continue
+		}
+		packets = append(packets, wgnet.Packet{Protocol: proto, Src: src, Dst: dst, SrcPort: int(sport), DstPort: int(dport)})
+	}
+	return packets, nil
+}
+
+// parseSet reads the concatenations in `nft -j list set`.
+func parseSet(out string) ([][]any, error) {
 	var doc struct {
 		Nftables []struct {
 			Set *struct {
@@ -70,7 +107,7 @@ func parseSampleSet(out string) ([]wgnet.Packet, error) {
 	if err := json.Unmarshal([]byte(out), &doc); err != nil {
 		return nil, fmt.Errorf("reading nft's sample: %w", err)
 	}
-	packets := []wgnet.Packet{}
+	elems := [][]any{}
 	for _, item := range doc.Nftables {
 		if item.Set == nil {
 			continue
@@ -92,25 +129,19 @@ func parseSampleSet(out string) ([]wgnet.Packet, error) {
 			if e.Elem != nil {
 				c = e.Elem.Val.Concat
 			}
-			if len(c) != 5 {
-				continue
-			}
-			src, _ := c[0].(string)
-			dst, _ := c[1].(string)
-			proto := ""
-			switch v := c[2].(type) {
-			case string:
-				proto = v
-			case float64:
-				proto = map[float64]string{6: "tcp", 17: "udp"}[v]
-			}
-			sport, _ := c[3].(float64)
-			dport, _ := c[4].(float64)
-			if src == "" || dst == "" || proto == "" {
-				continue
-			}
-			packets = append(packets, wgnet.Packet{Protocol: proto, Src: src, Dst: dst, SrcPort: int(sport), DstPort: int(dport)})
+			elems = append(elems, c)
 		}
 	}
-	return packets, nil
+	return elems, nil
+}
+
+// setProtocol is an inet_proto of a set, which nft prints by name or number.
+func setProtocol(v any) string {
+	switch v := v.(type) {
+	case string:
+		return v
+	case float64:
+		return map[float64]string{6: "tcp", 17: "udp"}[v]
+	}
+	return ""
 }

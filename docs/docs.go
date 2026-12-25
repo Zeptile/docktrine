@@ -7301,6 +7301,41 @@ const docTemplate = `{
                 }
             }
         },
+        "/nodes/{name}/host-ports": {
+            "get": {
+                "description": "Samples the node's connections for a few seconds (through\nits WireGuard agent) and lists which app, or other\ncontainer, opened which of the node's own ports, with the\nhost_ports: lines that would declare them. Ports that\ncontainers publish count only when Docker passes them\nthrough the node, as for a client on the container's own\nnetwork. Nothing is blocked.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Who connects to a node's own ports",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "How long to sample, 1 to 60 (10)",
+                        "name": "seconds",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodeports.Report"
+                        }
+                    }
+                }
+            }
+        },
         "/nodes/{name}/ingress": {
             "post": {
                 "description": "(Re)create the Traefik container that routes gateway traffic to apps by hostname, and docktrine-socket, the filter it reaches Docker through. If the filter doesn't come up, the ingress stays as it was.",
@@ -18341,6 +18376,100 @@ const docTemplate = `{
                     }
                 },
                 "volumes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "nodeports.Connection": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "description": "The node's addresses they dialed",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "client": {
+                    "description": "The client's address, when it's no container's",
+                    "type": "string"
+                },
+                "containers": {
+                    "description": "The containers that did, by name. Empty when none has the address,\nas when it was gone by the end",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "environment": {
+                    "description": "Nil for a container that isn't an app's",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/links.Ref"
+                        }
+                    ]
+                },
+                "own": {
+                    "description": "Docktrine's own container",
+                    "type": "boolean"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "published_by": {
+                    "description": "The container that publishes the port, on a network the client is on\ntoo: Docker passes that through the node, and by the container's name\nit doesn't need to",
+                    "type": "string"
+                }
+            }
+        },
+        "nodeports.Lines": {
+            "type": "object",
+            "properties": {
+                "environment": {
+                    "$ref": "#/definitions/links.Ref"
+                },
+                "yaml": {
+                    "type": "string"
+                }
+            }
+        },
+        "nodeports.Report": {
+            "type": "object",
+            "properties": {
+                "connections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/nodeports.Connection"
+                    }
+                },
+                "host_network": {
+                    "description": "Containers on the host's network, Docktrine's own left out: they\nreach every port, whatever is closed",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "manifest": {
+                    "description": "What each environment's docktrine.yaml would need: host_ports:",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/nodeports.Lines"
+                    }
+                },
+                "node": {
+                    "type": "string"
+                },
+                "seconds": {
+                    "description": "How long connections were sampled; 0 when they couldn't be",
+                    "type": "integer"
+                },
+                "warnings": {
                     "type": "array",
                     "items": {
                         "type": "string"

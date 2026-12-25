@@ -190,6 +190,7 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 		// the node's management
 		nodes.Get("/:name/isolation", onServer(access.ServersManage), handler.IsolationReport)
 		nodes.Put("/:name/isolation", act("server.isolation", "server"), onServer(access.ServersManage), handler.SetIsolation)
+		nodes.Get("/:name/host-ports", onServer(access.ServersManage), handler.NodePortsReport)
 	}
 
 	// One-time commands that turn a machine into a node

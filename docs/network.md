@@ -242,6 +242,33 @@ traffic**, then **Turn on**), or from the CLI:
 Containers on the host's network, or deployed with [host
 access](access.md#host-access), aren't covered either way.
 
+### The node's own ports
+
+Isolation is between apps. A container can also open what listens on the
+node itself, such as an exporter or a database outside Docker, unless the
+node's firewall refuses it. To see which do, open the node on the Network
+page and pick **Check who connects**, or run:
+
+```bash
+docktrine nodes host-ports <node>     # --seconds, 10 by default, up to 60
+```
+
+It lists each app, or other container, that the node answered, with the
+port and the address dialed. Nothing is blocked. A few things to know:
+
+- **Only connections in use meanwhile count.** Sample longer, or again when
+  a nightly job runs.
+- **Ports that containers publish** are listed only when Docker passes them
+  through the node, as it does for a client on the publisher's own network.
+  Connect to that container by its name instead.
+- **Containers on the host's network** reach every port. They're named, but
+  what they open isn't listed.
+- **The `host_ports:` lines** say what each app would declare. They're for a
+  later release: docktrine.yaml doesn't take them yet.
+
+The node has to be on the private network, with an agent as new as this
+report. Otherwise it says that it doesn't know.
+
 ## Your devices
 
 A device is one of your machines on the network: a laptop or a phone, with
