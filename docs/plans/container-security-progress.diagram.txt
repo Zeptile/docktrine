@@ -1,0 +1,33 @@
+╭─  Docktrine ──────────────────────────────────────────────────────────────────────────────────╮
+│ security profile of each environment and stack                                        [2] [8] │
+│ minimum per node, try a stricter profile                                                 [11] │
+│ screens: designed, built, one last pass                                        [15] [16] [17] │
+│ quarantine                                                                               [10] │
+╰───────────────────────────────────────────────────────────────────────────────────────────────╯
+                       │ deploys with a profile                           │ settings, firewall
+                       ▼                                                  ▼
+╭─  App's container ─────────────────────────╮     ╭─  Docktrine's own containers ──────────────╮
+│ no new privileges, fewer capabilities  [2] │     │ least each one needs                   [7] │
+│ the same for a stack's services        [8] │     │ ingress: no Docker socket              [3] │
+│ gVisor, when asked for                [12] │     │ socket filter: reads only              [3] │
+╰────────────────────────────────────────────╯     ╰────────────────────────────────────────────╯
+                       │ connects to the node                             │ filtered requests
+                       ▼                                                  ▼
+╭─  Node ───────────────────────────────────────────────────────────────────────────────────────╮
+│ its ports: who connects, then closed unless declared                                  [4] [9] │
+│ checks: Docker, runc, kernel, reboot                                                     [13] │
+│ checks: what runs against what was deployed                                              [14] │
+╰───────────────────────────────────────────────────────────────────────────────────────────────╯
+                       │ findings
+                       ▼
+╭─  Alerts (exists) ────────────────────────────────────────────────────────────────────────────╮
+│ webhook, Discord, Slack, ntfy, email                                                          │
+╰───────────────────────────────────────────────────────────────────────────────────────────────╯
+
+╭─  Gateway ────────────────────────────────────────────────────────────────────────────────────╮
+│ load balancer: one capability, read-only                                                  [5] │
+│ clones and compose files: a user of their own                                             [6] │
+│ checks: what's open, SSH, apps beside Docktrine                                          [13] │
+╰───────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Before: [1] trial of the design    After: [18] rehearsal and docs

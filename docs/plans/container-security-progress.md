@@ -1,0 +1,129 @@
+# Container security: progress
+
+<!-- claude-steps: milestone=container-security -->
+
+Limits on what an app's container can do to its node, and a way to see and
+act on it. The design is in [container-security.md](container-security.md);
+this is the order to build it in. One pull request per step, in order, except
+that neighbouring steps tagged `parallel` can run at the same time. The steps
+without the tag are there to separate the groups: each needs the group before
+it, and the next one needs it.
+
+## Scope
+
+- **In:** security profiles for apps and stacks, a minimum per node, a safe
+  way to move an app to a stricter one; a filtered Docker socket for the
+  ingress; closing the node's own ports to containers; gVisor for apps that
+  want it; the gateway's load balancer and Docktrine's handling of other
+  people's files; checks of the gateway, nodes and running containers;
+  quarantine. Each in the API, CLI, MCP and UI.
+- **Out:** user namespaces, runtime detection, outbound rules, default memory
+  limits, taking the Docker socket from Docktrine itself. The design says why.
+- **After the run, by hand:** the release, and turning things on for live
+  nodes.
+
+## Decisions
+
+Change one only with the reason in the notes.
+
+- **Upgrades change nothing that runs.** Existing environments keep Docker's
+  settings and existing nodes their minimum; new ones get `default`.
+- **Three profiles,** `docker`, `default` and `strict`, not a page of
+  switches. Adjustments are few and named.
+- **Going below a node's minimum is host access,** with the permission,
+  confirmation and audit that exist.
+- **The socket filter is ours,** a mode of the agent's image, so nodes run
+  no new third-party image. Unknown requests are refused.
+- **Report before closing** the node's ports, as isolation does.
+- **Unknown is never shown as fine.**
+- **Quarantine is a person's decision.** Docktrine only suggests it.
+
+## For every step
+
+- Before the pull request: `go vet ./... && go test ./...`; for the UI,
+  `npm test` and `npm run build` in `web`, and Playwright on the changed
+  screens in light, dark and phone width.
+- Test what must be refused as well as what must pass, against real
+  containers: read the limits from inside (`/proc/self/status`, a write, a
+  connection), not only from `docker inspect`.
+- Node and firewall work is tested on throwaway nodes, never on this
+  machine's own Docker or firewall.
+- No exploit code. Tests check that a limit holds, not that a bug works.
+- Never touch the live gateway, its nodes or their apps, even to look. This
+  shell's `DOCKTRINE_API_URL` and `DOCKTRINE_API_KEY` point at them, and so
+  do the Docktrine MCP tools: run test CLIs with
+  `env -u DOCKTRINE_API_URL -u DOCKTRINE_API_KEY`.
+- This repository is public: no real server, app or hostname. A weakness
+  found on the way goes to the user, not into code comments, notes or pull
+  requests. Describe a change by what it does, not by what was possible
+  before it.
+- A new API endpoint comes with its permission check, audit event, tests and
+  `./swagger-gen.sh`, and its CLI command and MCP tool in the same step.
+- User docs change in the step that changes the behaviour. This isn't a
+  roadmap milestone: leave `docs/roadmap.md` and `docs/roadmap/` alone.
+
+## Working side by side
+
+Up to four sessions share this machine. For the steps tagged `parallel`:
+
+- **Names and ports:** put the step's number in the name of every container,
+  network, volume and image tag you make, and add it to the usual ports
+  (step 4: API on 4003, Vite on 5182). Remove only what carries your number.
+  The `docktrine` network and `docktrine-*` containers have fixed names, so
+  run a whole Docktrine only inside a throwaway `docker:dind` node.
+- **One test bed at a time:** `lb/bench/failover.sh` and the smoke tests have
+  fixed names and addresses. Before one, `mkdir /tmp/docktrine-bed.lock` and
+  put your step's number in it; if it exists, do something else and try
+  again. Remove it when the bed is down. Only take over a lock whose step is
+  ticked.
+- **Never boot systemd in a privileged container** here: it takes over the
+  screen. Use `docker:dind`.
+- **Shared files:** put new code in files of its own, and keep edits to
+  `manifest.go`, `database.go`, the MCP and CLI registrations and the agent's
+  `main.go` to a few lines. In a conflict there, keep both sides. Never merge
+  generated API docs by hand: run `./swagger-gen.sh` again.
+- **Stay in your part:** what a neighbour is building isn't there yet. Don't
+  build a stand-in; say in the notes what's to be joined up, and the next step
+  without the tag does it.
+
+## Try it
+
+- [ ] **1. Try the design on throwaway nodes.** Run about fifteen common images (nginx, Postgres, Redis, Node, a PHP app, one that uses `sudo`) under `default` and `strict`, and settle the table. List the Docker requests Traefik makes, at start and when containers change. See which of the node's ports a container reaches with ufw, firewalld and neither. Results go in the design; no product code. [Design](container-security.md#profiles)
+
+## First parts, each on its own
+
+- [ ] **2. Profiles for single-image apps.** `security:` in the manifest, stored with the environment and each deployment, applied to new containers, replicas, previews, rollbacks and restores. `cap_add` limited to Docker's default set. New environments get `default`, existing ones `docker`. The UI's and API's form for a plain container uses `default` too. [Design](container-security.md#profiles) <!-- step: parallel -->
+- [ ] **3. A filtered socket for the ingress.** The filter as a mode of the agent's image, its container, and the switch when the ingress is installed or updated. Tested with a real Traefik: apps come, go and are replaced, the filter restarts, and every other method and path is refused. [Design](container-security.md#the-ingress-and-docker) <!-- step: parallel -->
+- [ ] **4. Who connects to the node.** The report, on the sampling that isolation uses: which app reached which of the node's ports, and the `host_ports:` lines that would declare it. Nothing is blocked yet. [Design](container-security.md#reaching-the-node-itself) <!-- step: parallel -->
+- [ ] **5. The load balancer with the least it needs.** One capability, for ports 80 and 443, a read-only filesystem and no new privileges, on the host's network as today. Keeps the certificates and saved config of an existing install, and goes back to the old container if the new one doesn't serve. `lb/smoke-test.sh` runs with these limits, HTTP/3, TCP and UDP routes and the firewall included. [Design](container-security.md#the-gateway) <!-- step: parallel -->
+- [ ] **6. Other people's files, handled apart.** Git clones and `docker compose config` run as a user of their own inside Docktrine's container, which can't read `data/`, the SSH keys or the Docker socket. Private repositories still clone, upgrades keep working, and a test tries each of those reads from there. [Design](container-security.md#the-gateway) <!-- step: parallel -->
+
+## Everything Docktrine starts
+
+- [ ] **7. Docktrine's own containers.** What's left after the ingress and the load balancer. The least each needs: agent, registry, scanner, helpers, and the compose files of `deploy/` and the server installer. A test fails when a new `ContainerCreate` doesn't state its limits. Setup commands keep the socket, which is what they're for.
+
+## On top of the first parts
+
+- [ ] **8. Profiles for stacks.** The same through the compose override, per service. Mind the merges: lists add up, `pids_limit` and `deploy.resources.limits.pids` must agree, and a capability both dropped and added. The host access check runs on the file as written, before the override. Imported and adopted stacks keep `docker`. [Design](container-security.md#profiles) <!-- step: parallel -->
+- [ ] **9. Closing the node's ports.** `host_ports:`, the agent's chains for IPv4 and IPv6, metadata addresses, and the switch per node with its check and automatic way back. Tested with ufw, firewalld and neither, with isolation on and off, private services, managed databases, an agent that restarts, and the machine Docktrine runs on. [Design](container-security.md#reaching-the-node-itself) <!-- step: parallel -->
+- [ ] **10. Quarantine.** Put in, look at and lift, for apps, stacks and replicas on several nodes. The scheduler, deploys, restarts and prunes respect it, also after Docktrine or the node restarts. A node that's unreachable halfway is said, and finished when it's back. [Design](container-security.md#quarantine) <!-- step: parallel -->
+
+## Minimums
+
+- [ ] **11. Minimums and trying a stricter profile.** For apps and stacks. A minimum per node with its permission, confirmation and audit; the list of environments below it; preflight says it before a deploy does. `security try` with the watch, the way back and readable reasons. [Design](container-security.md#a-nodes-minimum)
+
+## Checks and the sandbox
+
+- [ ] **12. gVisor.** `sandbox: gvisor`, the installer's option, preflight and placement. Tested with a web app, a stack and an image that doesn't run on it. [Design](container-security.md#sandbox) <!-- step: parallel -->
+- [ ] **13. Checks of nodes and the gateway.** Docker, runc, kernel, seccomp, AppArmor or SELinux, a waiting reboot, and what the earlier steps set up; for the gateway, its own list too. Dated table of versions; unknown is said. An alert for the serious ones, through the channels that exist. [Design](container-security.md#seeing-it) <!-- step: parallel -->
+- [ ] **14. Checks of what runs.** Containers looser than their recorded profile, and those Docktrine didn't start that reach the node; the alert, and accepting one with a reason. [Design](container-security.md#seeing-it) <!-- step: parallel -->
+
+## Screens
+
+- [ ] **15. Every screen, designed as a whole.** A prototype from the existing components: profile and its changes on an environment, a node's checks, minimum and ports, the overview of what needs attention, quarantine. Light, dark and phone. Nothing else is built. Leave this step's box open in the pull request, even though the runner asks for a tick: the run then stops after the merge, the user looks at the prototype, ticks the box and starts it again.
+- [ ] **16. Security in the UI.** Builds step 15, with shared components and no new look.
+- [ ] **17. The UI as one piece.** One pass over all of it next to the pages around it: names, spacing, empty and error states, phones. Docs screenshots.
+
+## Finish
+
+- [ ] **18. Rehearsal and docs.** On throwaway nodes: upgrade from the last release and show that nothing running changed, then turn everything on in the order the guide gives. From a shell in an app, check each limit. `docs/containers.md` as the guide, what's lasting of the design moved there, and the change log's draft. The user removes `docs/plans` before the release.
