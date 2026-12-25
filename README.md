@@ -4,20 +4,28 @@
 
 <h1>Docktrine</h1>
 
-<p>Deploy apps to your own Docker nodes from the command line.</p>
+<p>Your own platform on your own servers: deploys, routing, a firewall,<br>a private network and managed databases, from one <code>docktrine.yaml</code>.</p>
 
-[![License: MIT](https://img.shields.io/github/license/Zeptile/docktrine?color=c99a45)](LICENSE)
-![Go](https://img.shields.io/badge/Go-1.27%2B-00ADD8?logo=go&logoColor=white)
-![Svelte](https://img.shields.io/badge/UI-Svelte_5-FF3E00?logo=svelte&logoColor=white)
-![Docker](https://img.shields.io/badge/runs_on-Docker-2496ED?logo=docker&logoColor=white)
+[![Latest release](https://img.shields.io/github/v/release/Zeptile/docktrine?label=release&color=c99a45&style=flat-square&labelColor=3b3024)](https://github.com/Zeptile/docktrine/releases/latest)
+[![CI](https://img.shields.io/github/actions/workflow/status/Zeptile/docktrine/ci.yml?branch=main&label=CI&style=flat-square&labelColor=3b3024)](https://github.com/Zeptile/docktrine/actions/workflows/ci.yml)
+[![Nightly CVE scan](https://img.shields.io/github/actions/workflow/status/Zeptile/docktrine/security.yml?branch=main&label=nightly%20CVE%20scan&style=flat-square&labelColor=3b3024)](https://github.com/Zeptile/docktrine/actions/workflows/security.yml)
+[![License: MIT](https://img.shields.io/github/license/Zeptile/docktrine?color=c99a45&style=flat-square&labelColor=3b3024)](LICENSE)<br>
+![Go 1.27+](https://img.shields.io/badge/Go_1.27%2B-3b3024?style=flat-square&logo=go&logoColor=dcb768)
+![Svelte 5](https://img.shields.io/badge/Svelte_5-3b3024?style=flat-square&logo=svelte&logoColor=dcb768)
+![Docker](https://img.shields.io/badge/Docker-3b3024?style=flat-square&logo=docker&logoColor=dcb768)
+![Caddy](https://img.shields.io/badge/Caddy-3b3024?style=flat-square&logo=caddy&logoColor=dcb768)
+![WireGuard](https://img.shields.io/badge/WireGuard-3b3024?style=flat-square&logo=wireguard&logoColor=dcb768)
+![PostgreSQL](https://img.shields.io/badge/PostgreSQL-3b3024?style=flat-square&logo=postgresql&logoColor=dcb768)
 
-[Quick start](#quick-start) · [Run locally](#run-locally) · [docktrine.yaml](docs/manifest.md) · [CLI](docs/cli.md) · [Access](docs/access.md) · [Gateway setup](deploy/README.md)
+**[Website](https://zeptile.github.io/docktrine/)** · [Quick start](#quick-start) · [Features](#features) · [Roadmap](#roadmap) · [docktrine.yaml](docs/manifest.md) · [CLI](docs/cli.md) · [Server setup](deploy/README.md)
 
 </div>
 
 Describe an app in a `docktrine.yaml`, and one command builds its image, pushes
 it to Docktrine's built-in registry, starts it on the right node and points its
-hostnames at it through Docktrine's own load balancer, with certificates.
+hostnames at it through Docktrine's own load balancer, with certificates. The
+same file asks for replicas, a PostgreSQL database, or a private connection to
+another app.
 
 A **node** is a compute node: a machine with Docker where your apps' code
 actually runs, as containers. Docktrine itself runs on a gateway and reaches
@@ -28,89 +36,136 @@ docktrine deploy dev           # build, push, deploy, route hostnames
 docktrine deploy preview       # a temporary copy of the current branch
 docktrine logs prod -f
 docktrine rollback prod
+docktrine db create shop-db    # a PostgreSQL server for your apps
+docktrine connect              # reach private services from your laptop
 ```
 
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/apps-dark.png">
-    <img src="docs/assets/screenshots/apps-light.png" alt="Every environment with its release, hostname, recent deploys and replicas" width="760">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/routes-dark.png">
-    <img src="docs/assets/screenshots/routes-light.png" alt="The Routes page, with a diagram of where requests go from the gateway to each node" width="376">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/route-dark.png">
-    <img src="docs/assets/screenshots/route-light.png" alt="One route with two healthy backends and a backup" width="376">
-  </picture>
-</p>
-
-<p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/dashboard-dark.png">
-    <img src="docs/assets/screenshots/dashboard-light.png" alt="The dashboard: what needs attention, traffic, node usage and backups" width="376">
-  </picture>
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/environment-dark.png">
-    <img src="docs/assets/screenshots/environment-light.png" alt="Deployment history beside the log of a deploy" width="376">
-  </picture>
-</p>
-
-<p align="center">
-  <sub>Every environment at a glance, routes and failover on the built-in load balancer, a dashboard that warns early, and the log of each deploy.</sub>
-</p>
+<table>
+  <tr>
+    <td colspan="2" align="center" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/apps-dark.png">
+        <img src="docs/assets/screenshots/apps-light.png" alt="Every environment with its release, hostname, recent deploys and replicas" width="100%">
+      </picture>
+      <br><sub><b><a href="docs/manifest.md">Apps</a></b>: every environment, its release and its replicas</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/routes-dark.png">
+        <img src="docs/assets/screenshots/routes-light.png" alt="The Routes page, with a diagram of where requests go from the gateway to each node" width="100%">
+      </picture>
+      <br><sub><b><a href="docs/routes.md">Routes</a></b>: where requests go, from gateway to node</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/firewall-dark.png">
+        <img src="docs/assets/screenshots/firewall-light.png" alt="The firewall: what it blocked in the last day, and the mode and rate limits of each route" width="100%">
+      </picture>
+      <br><sub><b><a href="docs/firewall.md">Firewall</a></b>: what was blocked, and each route's mode</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/network-links-all-dark.png">
+        <img src="docs/assets/screenshots/network-links-all-light.png" alt="The private network: every app as a constellation, with the links between them" width="100%">
+      </picture>
+      <br><sub><b><a href="docs/network.md">Private network</a></b>: every app, and the links between them</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/database-dark.png">
+        <img src="docs/assets/screenshots/database-light.png" alt="A managed database: its address, state, last snapshot, size and linked apps" width="100%">
+      </picture>
+      <br><sub><b><a href="docs/databases.md">Databases</a></b>: state, snapshots and linked apps</sub>
+    </td>
+  </tr>
+  <tr>
+    <td width="50%" align="center" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/dashboard-dark.png">
+        <img src="docs/assets/screenshots/dashboard-light.png" alt="The dashboard: what needs attention, traffic, node usage and backups" width="100%">
+      </picture>
+      <br><sub><b><a href="docs/dashboard.md">Dashboard</a></b>: what needs attention, before it breaks</sub>
+    </td>
+    <td width="50%" align="center" valign="top">
+      <picture>
+        <source media="(prefers-color-scheme: dark)" srcset="docs/assets/screenshots/environment-dark.png">
+        <img src="docs/assets/screenshots/environment-light.png" alt="Deployment history beside the log of a deploy" width="100%">
+      </picture>
+      <br><sub><b><a href="docs/operations.md">Deploys</a></b>: the history, and the log of each one</sub>
+    </td>
+  </tr>
+</table>
 
 ## Features
+
+**Deploy**
 
 - **Zero-downtime deploys** for single-image apps: if the new container
   isn't healthy and routed, the old one keeps serving.
   [Compose apps](docs/manifest.md#compose-apps) restart changed services.
-- **[Built-in load balancer](docs/routes.md)** (Caddy) for HTTP, TCP and
-  UDP, with automatic certificates. Routes come from your apps; anything
-  else gets a custom route.
-- **[Web application firewall](docs/firewall.md)** on every HTTP route:
-  the OWASP Core Rule Set in detect or block, virtual patches for known
-  CVEs, an event log you can act on, and image scanning with deploy holds.
+- **[Replicas](docs/manifest.md#replicas)** across nodes, with health checks
+  and failover when a node goes away.
+- **[Preview environments](docs/manifest.md#preview-environments)** for any
+  branch, with an optional expiry.
+- **[App launcher](docs/launching.md)** for Sentry, Plausible, Uptime Kuma and
+  more, or any container image or compose file.
+- **[Built-in image registry](docs/server.md#built-in-registry)** behind your
+  server's TLS, with per-app access and cleanup; or bring your own.
+- **[Encrypted secrets](docs/manifest.md#secrets)** that never live in your
+  repository, and update checks for new commits and image tags.
+
+**Route and protect**
+
+- **[Load balancer](docs/routes.md)** (Caddy) for HTTP, TCP and UDP, with
+  automatic certificates. Routes come from your apps; anything else gets a
+  custom route.
+- **[Web application firewall](docs/firewall.md)** on HTTP routes: the OWASP
+  Core Rule Set in detect or block, patches for known CVEs, and an event log
+  you can act on.
+- **[Image scanning](docs/firewall.md#vulnerable-images)** for known
+  vulnerabilities, with deploy holds.
 - **[Rate limits](docs/firewall.md#rate-limits) and [bans](docs/firewall.md#bans)**
   per visitor, with a preset for sign-in pages.
-- **[Alerts](docs/alerts.md)** to a webhook, Discord, Slack, ntfy or email, and a
-  heartbeat for when the server itself is down.
+
+**Connect**
+
+- **[Private network](docs/network.md)** (WireGuard) between the gateway and
+  nodes, so nodes can sit behind NAT with no open ports.
+- **[Private services](docs/manifest.md#private-services)**: apps declare what
+  they offer (`private:`) and what they use (`uses:`), and reach each other by
+  name. With isolation on, each node's firewall refuses everything else.
+- **[Dial in](docs/network.md#your-devices)** from your laptop or phone with the
+  WireGuard app, or with `docktrine connect`, to what your access allows.
+
+**Keep data safe**
+
+- **[Managed databases](docs/databases.md)**: PostgreSQL in one step, linked to
+  an app with its own user, with daily snapshots on the node and in S3, and
+  restore to any second they cover.
+- **[Database replicas](docs/databases.md#read-replicas)** on other nodes, to
+  read from, and to promote when a node is lost.
+- **[Volume backups](docs/operations.md#backups)** before setup commands, or
+  before every upgrade if you choose, with restore.
+
+**Run it**
+
+- **Web UI, CLI and API**, plus an [MCP server](docs/mcp.md) so an assistant
+  such as Claude Code can deploy and look after your apps.
+- **[Access](docs/access.md)** by role, team and scope, with an audit log.
+  Admins can [view Docktrine as someone else](docs/access.md#viewing-as-someone-else).
 - **[Passkeys and one-time codes](docs/access.md#second-factor)**, and API keys
   that expire and [ask you](docs/access.md#approving-what-a-key-does) before a
   sensitive action.
-- **[Replicas](docs/manifest.md#replicas)** across nodes, with health checks
-  and failover when a node goes away.
-- **[Private network](docs/network.md)** (WireGuard) between the gateway and
-  nodes, so nodes can sit behind NAT with no open ports.
-- **[Private services](docs/manifest.md#private-services)**: apps declare in
-  `docktrine.yaml` what they offer (`private:`) and what they use (`uses:`),
-  reach each other by name (`prod.shop-db.internal:5432`), and everything
-  else is refused in each node's firewall.
-- **[Managed databases](docs/databases.md)**: PostgreSQL in one step, linked to
-  an app with its own user, with snapshots on the node and in S3, restore to any
-  second, replicas on other nodes, and promotion when a node is lost.
-- **Dial in** from your laptop or phone with the WireGuard app, or with
-  `docktrine connect`, and reach the private services and hostnames your
-  access allows.
-- **One-command nodes**: run the command from Nodes → Add node on a
-  fresh machine; it installs Docker and joins it over SSH, with nothing to
-  edit on the gateway.
-- **Preview environments** for any branch, with an optional expiry.
-- **Built-in image registry** at your server's own address, behind its TLS, with
-  per-app access and cleanup; or bring your own.
-- **Encrypted secrets** that never live in your repository.
-- **Volume backups** before setup commands, or before every upgrade if you
-  choose, with [restore](docs/operations.md#backups).
-- **App launcher** for Sentry, Plausible, Uptime Kuma and
-  [more](docs/launching.md), or any container image or compose file.
-- **Update checks** for new commits and image tags.
+- **[Alerts](docs/alerts.md)** to a webhook, Discord, Slack, ntfy or email, and
+  a heartbeat for when the server itself is down.
+- **One-command nodes**: run the command from Nodes → Add node on a fresh
+  machine; it installs Docker and joins it.
 - **[Portainer import](docs/import-portainer.md)** that takes over running
   stacks and containers in place, keeping their volumes.
-- **Web UI** with history, logs, rollbacks, [scoped access, teams and an audit log](docs/access.md), and logged shells
-  into containers and nodes.
 
 ## How it works
 
@@ -129,67 +184,92 @@ needs a new tunnel or port.
 
 ## Quick start
 
-You need a Docktrine server on your gateway ([setup guide](deploy/README.md)),
-and Go 1.27+ and Docker with `buildx` on your machine.
+You need a Linux server with a public address and ports 80 and 443 free, which
+becomes the gateway, and a domain name you can point at it.
 
-1. **Install the CLI.** Your Docktrine server hands out its own CLI, the same
-   version as the server, for macOS, Linux and Windows. The command is also
-   on your Account page in the web UI:
+### 1. Install Docktrine
 
-   ```sh
-   curl -fsSL https://docktrine.example.com/cli.sh | sh
-   ```
+On the server, run:
 
-   On Windows that works in Git Bash; in PowerShell, run
-   `irm https://docktrine.example.com/cli.ps1 | iex`.
+```sh
+curl -fsSL https://github.com/Zeptile/docktrine/releases/latest/download/install.sh | sudo bash
+```
 
-   It installs `docktrine`, adds it to your `PATH` if needed, and offers to log
-   in, which is the next step ([more on installing](docs/cli.md#install)). When
-   the server is upgraded, `docktrine update` brings the CLI along. To build it
-   from source instead:
+The installer asks for the address you want, such as
+`https://docktrine.example.com`, and shows what it will do before it does it. It
+sets up Docker if it's missing, starts Docktrine and its load balancer, and
+prints your first API key.
 
-   ```sh
-   git clone https://github.com/Zeptile/docktrine.git && cd docktrine
-   ./build.sh cli
-   sudo install dist/docktrine-linux-amd64 /usr/local/bin/docktrine  # pick your platform
-   ```
+Already running a reverse proxy, or want to set it up by hand? See the
+[install guide](deploy/README.md).
 
-2. **Connect to your server.** Create an API key on your Account page in the web
-   UI (ask an admin for an invite if you can't sign in), then log in and paste
-   it. You do this once; see [Logging in](docs/cli.md#logging-in) for several
-   servers and CI.
+### 2. Sign in
 
-   ```sh
-   docktrine login https://docktrine.example.com
-   ```
+Point the DNS for `docktrine.example.com`, and for your apps' hostnames, at the
+server. Then open that address and sign in with the API key. The certificate is
+created on your first visit.
 
-3. **Nothing to set up for images.** `docktrine deploy` pushes to the
-   [built-in registry](docs/server.md#built-in-registry) at your server's address and logs
-   Docker in the first time.
+Under **Access → People**, invite yourself as an admin to get an account of your
+own ([more on accounts](deploy/README.md#users-and-api-keys)).
 
-4. **Write a manifest.** In your app's repository, run `docktrine init`. It
-   finds your Dockerfile or compose file, the port, your node and your
-   domain, and says what it assumed. A small one looks like this:
+### 3. Add a node
 
-   ```yaml
-   app: invoicer
-   build:
-     dockerfile: Dockerfile
-   environments:
-     prod:
-       node: node1                      # a node name in Docktrine
-       hostnames: [invoicer.example.com]
-       port: 8080
-       secrets: [DATABASE_URL]
-       healthcheck: /healthz
-   ```
+Apps run on nodes. Open **Nodes → Add node** and run the command it shows on the
+machine you want to use. It installs Docker if needed and connects the machine
+to Docktrine ([more on nodes](deploy/README.md#add-nodes)).
 
-5. **Set secrets and deploy.**
+### 4. Install the CLI
 
-   ```sh
-   docktrine secrets set prod DATABASE_URL=postgres://...
-   docktrine deploy prod
-   ```
+On your own computer, with your server's address:
+
+```sh
+curl -fsSL https://docktrine.example.com/cli.sh | sh
+docktrine login https://docktrine.example.com
+```
+
+`login` asks for an API key, which you create on your Account page. On Windows,
+run `irm https://docktrine.example.com/cli.ps1 | iex` in PowerShell instead of
+the first line ([more on the CLI](docs/cli.md#install)).
+
+### 5. Deploy an app
+
+You need Docker with `buildx` on your computer to build the image. In your app's
+folder, run:
+
+```sh
+docktrine init
+```
+
+It finds your Dockerfile or compose file and writes a `docktrine.yaml`. Check
+that the node, hostname and port are right:
+
+```yaml
+app: invoicer
+build:
+  dockerfile: Dockerfile
+environments:
+  dev:
+    node: node1
+    hostnames: [invoicer.example.com]
+    port: 8080
+```
+
+Then deploy it:
+
+```sh
+docktrine deploy dev
+```
+
+Your app is now live at its hostname. Run the same command to ship the next
+version.
+
+### Where to go next
+
+- [Set secrets](docs/manifest.md#secrets), such as API tokens and passwords.
+- [Add a PostgreSQL database](docs/databases.md#your-first-database).
+- [Run replicas](docs/manifest.md#replicas) on several nodes.
+- [Launch a ready-made app](docs/launching.md), such as Plausible or Uptime Kuma.
+- [Connect Claude Code](docs/mcp.md#connect-a-client) or another assistant.
 
 ## Run locally
 
@@ -209,19 +289,16 @@ reload, see [Development](docs/development.md).
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="docs/assets/roadmap-dark.svg">
-    <img src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, a built-in load balancer, a web application firewall with an event log, private services with dial-in from your devices, security with passkeys, alerts, rate limits and bans, and managed databases with snapshots, restores and replicas, then blob storage spread across nodes (next), static hosting with a CDN, and a compute queue" width="100%">
+    <img src="docs/assets/roadmap.svg" alt="Roadmap: today, apps and stacks, zero-downtime deploys, backups, MCP, the load balancer, firewall, private network and security. Then managed databases (shipped), blob storage (next), static hosting and a compute queue (planned)" width="100%">
   </picture>
 </p>
 
-The [load balancer](docs/roadmap/load-balancer.md), the
-[web application firewall](docs/roadmap/waf.md),
-[private services with dial-in](docs/roadmap/private-network.md),
-[security](docs/roadmap/security.md) and
-[managed databases](docs/roadmap/managed-databases.md) have shipped. Next:
-[blob storage](docs/roadmap/blob-storage.md), then
+[Managed databases](docs/roadmap/managed-databases.md) are the latest to ship.
+Next is [blob storage](docs/roadmap/blob-storage.md), then
 [static hosting](docs/roadmap/static-hosting.md) and a
-[compute queue](docs/roadmap/compute-queue.md), each building on the ones
-before it. The [roadmap](docs/roadmap.md) says why in that order.
+[compute queue](docs/roadmap/compute-queue.md), each building on the ones before
+it. The [roadmap](docs/roadmap.md) says why in that order, and links the design of
+everything that has shipped.
 
 ## Documentation
 
