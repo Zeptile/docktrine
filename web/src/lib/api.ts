@@ -158,6 +158,8 @@ export interface Spec {
   drain?: string;
   http?: unknown;
   routes?: unknown[];
+  // The security profile; what a deployment ran with
+  security?: { profile: string; user?: string; writable?: string[]; pids?: number; cap_add?: string[] };
   preview?: boolean;
   branch?: string;
   ttl?: string;

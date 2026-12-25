@@ -2032,7 +2032,7 @@ const docTemplate = `{
         },
         "/containers/create": {
             "post": {
-                "description": "Create a new Docker container. Volumes need apps.deploy_host on the node.",
+                "description": "Create a new Docker container, limited as the default security profile says. Volumes need apps.deploy_host on the node.",
                 "consumes": [
                     "application/json"
                 ],
@@ -18186,6 +18186,37 @@ const docTemplate = `{
                 }
             }
         },
+        "manifest.Security": {
+            "type": "object",
+            "properties": {
+                "cap_add": {
+                    "description": "Capabilities it gets back, among those Docker gives by default",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "pids": {
+                    "description": "Processes and threads it may have; the profile's number when 0",
+                    "type": "integer"
+                },
+                "profile": {
+                    "description": "docker, default or strict; default when empty",
+                    "type": "string"
+                },
+                "user": {
+                    "description": "The user it runs as, a name or number, with an optional :group; the\nimage's when empty",
+                    "type": "string"
+                },
+                "writable": {
+                    "description": "Directories that stay writable under strict, a tmpfs each",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "manifest.Setup": {
             "type": "object",
             "properties": {
@@ -18323,6 +18354,14 @@ const docTemplate = `{
                     "items": {
                         "type": "string"
                     }
+                },
+                "security": {
+                    "description": "What its containers may do. Left out, a deploy keeps the environment's;\na deployment has the one it ran with",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
                 },
                 "setup": {
                     "$ref": "#/definitions/manifest.Setup"

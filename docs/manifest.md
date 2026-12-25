@@ -60,6 +60,7 @@ environments:
 | `healthcheck` | An HTTP path that must answer before the new version takes traffic. Checked with `wget` or `curl` inside the container (distroless images have neither). Without one, the container just has to stay up 10 seconds. With [replicas](#replicas), the gateway also checks it on each one all the time. |
 | `command` | Overrides the image's command. |
 | `backup` | When deploys back up the volumes first, and how many backups to keep. See [Backups](operations.md#backups). |
+| `security` | How much the container is limited: `docker`, `default` or `strict`. See [Security profiles](#security-profiles). Not available for compose apps yet. |
 | `ttl` | Preview environments only. How long a preview lives after its last deploy, e.g. `72h`. |
 
 Paths are relative to `docktrine.yaml`. Unknown fields are rejected, so typos fail loudly.
@@ -414,6 +415,54 @@ environments:
 
 [Managed databases](databases.md) has the rest: users, importing one you have,
 snapshots, restoring, replicas and upgrades.
+
+## Security profiles
+
+`security` limits what a single-image app's container can do:
+
+```yaml
+    security: strict
+```
+
+or, with adjustments:
+
+```yaml
+    security:
+      profile: strict                      # default when left out
+      user: "101"                          # a name or number; the image's when left out
+      writable: [/var/cache/nginx, /run]   # strict only: directories the app writes to
+      pids: 4096                           # processes and threads
+      cap_add: [CHOWN]                     # only for a container that runs as root
+```
+
+| | `docker` | `default` | `strict` |
+| --- | --- | --- | --- |
+| New privileges (`sudo`, setuid binaries) | allowed | refused | refused |
+| Capabilities | Docker's | Docker's without `NET_RAW` | none |
+| Processes and threads | no limit | 2048 | 1024 |
+| Filesystem | writable | writable | read-only, except volumes, `/tmp` and `writable` |
+| User | the image's | the image's | the image's; if that's root, `user` must say which |
+
+- **Without `security`** a new environment, or one where no deploy has
+  succeeded yet, gets `default`. An existing one
+  keeps the profile it has, with its adjustments, so taking the line out
+  changes nothing: write `security: default` to go back. Environments from
+  before profiles, and containers taken over by an import, have `docker`.
+- **Each deployment records its profile.** Rollbacks, restores and replicas
+  started later run with the one they had. The deployment's log names it.
+- **`writable`** directories and `/tmp` are in memory: they start empty, hide
+  what the image has there, can't hold programs to run, and are gone with the
+  container. Data to keep goes in a volume.
+- **`user`:** the app must be able to write to its volumes. A volume it used as
+  root has files that belong to root, and a health check may pass while the
+  app can't save anything: check that it can before relying on it.
+- **`user: root`** under `strict` is for images that start as root and switch
+  to another user themselves. They usually need
+  `cap_add: [CHOWN, SETUID, SETGID]` with it.
+- **`cap_add`** takes only capabilities Docker gives by default.
+
+Previews take the `security` of the `preview` environment. A container made
+outside an app, with `POST /containers/create`, always has `default`.
 
 ## Images and tags
 

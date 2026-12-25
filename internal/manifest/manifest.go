@@ -69,6 +69,8 @@ type Environment struct {
 	Healthcheck string            `yaml:"healthcheck,omitempty"`
 	TTL         string            `yaml:"ttl,omitempty"`
 	Backup      *Backup           `yaml:"backup,omitempty"`
+	// What its containers may do (security.go)
+	Security *Security `yaml:"security,omitempty"`
 }
 
 // GitSource is a compose stack read from a Git repository at deploy time,
@@ -221,6 +223,9 @@ type Spec struct {
 	Branch      string            `json:"branch,omitempty"`
 	TTL         string            `json:"ttl,omitempty"`
 	Backup      *Backup           `json:"backup,omitempty"`
+	// What its containers may do. Left out, a deploy keeps the environment's;
+	// a deployment has the one it ran with
+	Security *Security `json:"security,omitempty"`
 	// "ui" for apps launched from the web UI, which docktrine.yaml doesn't describe
 	Origin string `json:"origin,omitempty"`
 }
@@ -355,6 +360,9 @@ func (m *Manifest) Validate() error {
 				return fmt.Errorf("environments.%s.%w", name, err)
 			}
 		}
+		if err := validateSecurity(env.Security, m.Compose != "", env.Volumes); err != nil {
+			return fmt.Errorf("environments.%s.%w", name, err)
+		}
 		if env.TTL != "" {
 			if name != PreviewEnvironment {
 				return fmt.Errorf("environments.%s.ttl is only valid for the preview environment", name)
@@ -428,6 +436,7 @@ func (m *Manifest) Resolve(envName, branch, image string) (*Spec, error) {
 		Command:     env.Command,
 		Healthcheck: env.Healthcheck,
 		Backup:      env.Backup,
+		Security:    env.Security,
 	}
 
 	if m.Compose != "" {
@@ -595,6 +604,9 @@ func (s *Spec) Validate() error {
 	if err := validateDatabases(s.Databases, s.Env, s.Preview); err != nil {
 		return err
 	}
+	if err := validateSecurity(s.Security, s.Image == "", s.Volumes); err != nil {
+		return err
+	}
 	if s.TTL != "" {
 		if _, err := time.ParseDuration(s.TTL); err != nil {
 			return fmt.Errorf("invalid ttl: %w", err)
@@ -654,6 +666,7 @@ environments:
 	}
 	if o.Compose == "" {
 		b.WriteString("    # healthcheck: /healthz\n    # volumes: [data:/app/data]\n")
+		b.WriteString("    # security: strict           # no capabilities, read-only; new environments get default\n")
 	}
 	b.WriteString("    # http: { max_body: 100MB }   # the hostnames' route on Docktrine's load balancer\n")
 	b.WriteString("    # routes:                     # tcp and udp ports on the gateway (ports an admin allows)\n")

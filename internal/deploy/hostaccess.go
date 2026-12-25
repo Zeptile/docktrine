@@ -444,7 +444,8 @@ func ContainerHostAccess(c types.ContainerJSON) []string {
 			add("it shares the node's %s namespace", ns.name)
 		}
 	}
-	if len(h.CapAdd) > 0 {
+	// Not the ones Docker gives anyway, which a profile may give back
+	if slices.ContainsFunc(h.CapAdd, func(c string) bool { return !manifest.IsDockerCapability(c) }) {
 		add("it has added capabilities")
 	}
 	if len(h.Devices) > 0 || len(h.DeviceCgroupRules) > 0 {
