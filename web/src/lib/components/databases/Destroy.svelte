@@ -28,16 +28,22 @@
   let all = $derived(gone || what === "delete");
   $effect(() => { if (open) { typed = ""; what = "keep"; refused = ""; sending = false; } });
 
-  // What it would do, from the API
+  // What it would do, from the API. By value: db is a new one at every
+  // refresh of the page, which isn't a reason to ask again
+  let target = $derived(db.name);
+  let shown = $derived(open);
+  let again = $state(0);
   let plan = $state<Awaited<ReturnType<typeof api.databases.planDestroy>> | null>(null);
   let error = $state<string | null>(null);
   $effect(() => {
-    if (!open) return;
-    const name = db.name, deleting = all;
+    again;
+    if (!shown) return;
+    const name = target, deleting = all;
     let stale = false;
     plan = null;
+    error = null;
     api.databases.planDestroy(name, deleting).then(
-      (p) => { if (!stale) { plan = p; error = null; } },
+      (p) => { if (!stale) plan = p; },
       (e) => { if (!stale) error = e instanceof ApiError ? e.message : "the server didn't answer"; }
     );
     return () => (stale = true);
@@ -64,7 +70,6 @@
 
 <Drawer {open} title={gone ? `Delete the data of ${db.name}` : `Destroy ${db.name}`} subtitle="PostgreSQL {version(db)}{size ? `, ${bytes(size)}` : ''}" onclose={() => (location.hash = close)}>
   <div class="space-y-6">
-    {#if error}<Alert>Couldn't ask what it would do: {error}</Alert>{/if}
     {#if plan?.apps.length && !gone}
       <Alert kind="warning"><strong>{names(plan.apps)} still {plan.apps.length > 1 ? "use" : "uses"} it</strong> and will fail without it.</Alert>
     {/if}
@@ -88,6 +93,12 @@
       </Section>
     {/if}
     {#if all}<TypeName name={db.name} bind:value={typed} />{/if}
+    {#if error}
+      <Alert>
+        <strong>It can't be {gone ? "deleted" : "destroyed"} yet:</strong> the server has to say first what would go, and it answered "{error}".
+        <Button size="sm" variant="outline" class="mt-2 block" onclick={() => again++}>Ask again</Button>
+      </Alert>
+    {/if}
     {#if refused}<Alert>{refused}</Alert>{/if}
   </div>
   {#snippet actions()}

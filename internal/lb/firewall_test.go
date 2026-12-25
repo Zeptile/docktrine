@@ -164,12 +164,12 @@ func TestPatchesOff(t *testing.T) {
 		t.Error("IsZero with a patch off")
 	}
 	r := Route{ID: 4, Kind: KindHTTP, Firewall: &Firewall{PatchesOff: []string{"VP-0001"}}}
-	h := renderWAF(&r, Firewall{Mode: FirewallDetect})
+	h := renderWAF(&r, Firewall{Mode: FirewallDetect}, true)
 	if got, _ := h["patches_off"].([]string); !slices.Equal(got, []string{"VP-0001"}) {
 		t.Errorf("rendered %v", h)
 	}
 	r.Firewall = nil
-	if _, ok := renderWAF(&r, Firewall{Mode: FirewallDetect})["patches_off"]; ok {
+	if _, ok := renderWAF(&r, Firewall{Mode: FirewallDetect}, true)["patches_off"]; ok {
 		t.Error("patches_off rendered with none off")
 	}
 }

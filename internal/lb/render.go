@@ -423,7 +423,7 @@ func renderHandlers(r *Route, s Settings) ([]any, error) {
 	// After basic auth and max_body_size: what they refuse isn't
 	// inspected, and the firewall reads no more than max_body_size allows
 	if s.WAF {
-		if waf := renderWAF(r, s.Firewall); waf != nil {
+		if waf := renderWAF(r, s.Firewall, s.RuleRanges); waf != nil {
 			handle = append(handle, waf)
 		}
 	}

@@ -390,6 +390,9 @@ type Settings struct {
 	// Not stored: the gateway's image has bans (docktrine_ban). Without
 	// them, nobody is banned
 	CanBan bool `json:"-"`
+	// Not stored: the gateway's firewall takes exclusions of a range of
+	// rules. Without it, Docktrine's own routes only get the single ones of ownExclusions
+	RuleRanges bool `json:"-"`
 	// Not stored: the virtual patch set to push, newer than the image's,
 	// when its image takes one (docktrine_patches); nil keeps the image's.
 	// Rendered only when a route has the firewall on.

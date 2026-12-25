@@ -114,8 +114,10 @@ type OverLimit struct {
 }
 
 // Exclusion turns a rule off for the route, or only under a path prefix.
+// With To it's every rule from Rule to To.
 type Exclusion struct {
 	Rule int    `json:"rule"`
+	To   int    `json:"to,omitempty"`
 	Path string `json:"path,omitempty"`
 }
 
@@ -172,6 +174,9 @@ func (w *WAF) Validate() error {
 		if e.Rule < 1 {
 			return fmt.Errorf("exclusion: rule must be a rule ID, not %d", e.Rule)
 		}
+		if e.To != 0 && e.To < e.Rule {
+			return fmt.Errorf("exclusion of rules %d to %d: the range ends before it starts", e.Rule, e.To)
+		}
 		if e.Path != "" && !validPathPrefix(e.Path) {
 			return fmt.Errorf("exclusion of rule %d: path %q must start with / and have no spaces, quotes or control characters", e.Rule, e.Path)
 		}
@@ -202,6 +207,15 @@ func validPathPrefix(p string) bool {
 		}
 	}
 	return true
+}
+
+// rules are what ctl:ruleRemoveById and SecRuleRemoveById take: an ID, or
+// a range.
+func (e Exclusion) rules() string {
+	if e.To == 0 {
+		return strconv.Itoa(e.Rule)
+	}
+	return fmt.Sprintf("%d-%d", e.Rule, e.To)
 }
 
 // Provision finds or builds the WAF for these settings.
@@ -309,8 +323,8 @@ SecAction "id:900000,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level
 	// Under a path: turned off for the request before the rule set runs
 	for i, e := range w.Exclusions {
 		if e.Path != "" {
-			fmt.Fprintf(&b, "SecRule REQUEST_FILENAME \"@beginsWith %s\" \"id:%d,phase:1,pass,t:none,nolog,ctl:ruleRemoveById=%d\"\n",
-				e.Path, exclusionIDs+i, e.Rule)
+			fmt.Fprintf(&b, "SecRule REQUEST_FILENAME \"@beginsWith %s\" \"id:%d,phase:1,pass,t:none,nolog,ctl:ruleRemoveById=%s\"\n",
+				e.Path, exclusionIDs+i, e.rules())
 		}
 	}
 	// Virtual patches, before the rule set: a request one denies stops
@@ -320,7 +334,7 @@ SecAction "id:900000,phase:1,pass,t:none,nolog,setvar:tx.blocking_paranoia_level
 	// Everywhere: removed from the WAF once it's loaded
 	for _, e := range w.Exclusions {
 		if e.Path == "" {
-			fmt.Fprintf(&b, "SecRuleRemoveById %d\n", e.Rule)
+			fmt.Fprintf(&b, "SecRuleRemoveById %s\n", e.rules())
 		}
 	}
 	return b.String()
