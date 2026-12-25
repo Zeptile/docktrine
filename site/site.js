@@ -450,7 +450,7 @@ function renderHome() {
       <p>Traffic, data, files, sites and background work, each managed the way apps already are, from the UI, the CLI and the API. The <a href="#/docs/load-balancer">load balancer</a>, the <a href="#/docs/waf">firewall</a>, the <a href="#/docs/network">private network</a>, <a href="#/docs/security">security</a> and <a href="#/docs/databases">managed databases</a> are built. Next up: <a href="#/docs/blob-storage">blob storage</a>, <a href="#/docs/static-hosting">static hosting</a> and a <a href="#/docs/compute-queue">compute queue</a>, each leaning on the ones before it.</p>
     </div>
     <div class="arch">
-      <img class="theme-img-light" src="docs/assets/roadmap.svg" alt="Roadmap: shipped today, the load balancer, a web application firewall, private services, security and managed databases, then blob storage (next), static hosting and a compute queue" loading="lazy">
+      <img class="theme-img-light" src="docs/assets/roadmap.svg" alt="Roadmap: today, apps and stacks, zero-downtime deploys, backups, MCP, the load balancer, firewall, private network and security. Then managed databases (shipped), blob storage (next), static hosting and a compute queue (planned)" loading="lazy">
       <img class="theme-img-dark" src="docs/assets/roadmap-dark.svg" alt="" loading="lazy">
     </div>
   </section>

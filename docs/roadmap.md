@@ -3,7 +3,7 @@
 <p align="center">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/roadmap-dark.svg">
-    <img src="assets/roadmap.svg" alt="Roadmap: shipped today, the load balancer, a web application firewall, private services with dial-in, security for accounts, keys and visitors, and managed databases, then blob storage (next), static hosting and a compute queue" width="100%">
+    <img src="assets/roadmap.svg" alt="Roadmap: today, apps and stacks, zero-downtime deploys, backups, MCP, the load balancer, firewall, private network and security. Then managed databases (shipped), blob storage (next), static hosting and a compute queue (planned)" width="100%">
   </picture>
 </p>
 

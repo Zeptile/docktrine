@@ -16,7 +16,8 @@ LOGO = ('<circle cx="16" cy="16" r="13.6" fill="none" stroke="{g}" stroke-width=
   + "".join(f'<circle cx="{x}" cy="{y}" r="1.15" fill="{{g}}"/>' for x,y in
     [(16,4.8),(23.92,8.08),(27.2,16),(23.92,23.92),(16,27.2),(8.08,23.92),(4.8,16),(8.08,8.08)])
   + '<path d="M12.2 15.2a4.2 4.2 0 0 1 3-3" fill="none" stroke="{g}" stroke-width="1.6" stroke-linecap="round"/>')
-CARDS = [
+# Every milestone, in order. Only a few get a card: see SHOWN below.
+MILESTONES = [
  ("lb", "Load balancer", "Shipped", "TCP · UDP · HTTP, routed by rules",
   ["Routes mapped from your apps", "Replicas and failover", "WireGuard between nodes", "Replaces Nginx Proxy Manager"]),
  ("waf", "Firewall", "Shipped", "A WAF in the load balancer",
@@ -29,16 +30,27 @@ CARDS = [
   ["PostgreSQL, linked to apps", "Restore to any second", "Snapshots on the node and S3", "Replicas and promotion"]),
  ("blob", "Blob storage", "Next", "Like S3, on your own nodes",
   ["An S3-compatible API", "Shards across nodes", "Survives a lost node", "Buckets linked to apps"]),
+ ("cdn", "Static hosting", "Planned", "Like CloudFront, for your sites",
+  ["Sites without a container", "Instant rollbacks", "Cached on your own nodes", "A hostname per preview"]),
+ ("queue", "Compute queue", "Planned", "Jobs on any node with room",
+  ["A container and a command", "Spare machines join in", "Retried when a node leaves", "Inputs and outputs in blobs"]),
 ]
-# Later milestones only get an "and more" where the timeline trails off
+# At most SHOWN cards: the latest shipped milestone and the ones after it.
+# Earlier ones move to the "today" list, later ones to an "and more" at the end.
+SHOWN = 4
+SHIPPED = sum(m[2] == "Shipped" for m in MILESTONES)
+FIRST = max(0, SHIPPED - 1)
+CARDS = MILESTONES[FIRST:FIRST+SHOWN]
+MORE = MILESTONES[FIRST+SHOWN:]
 N = len(CARDS)
-DONE, NEXT = 5, 5  # cards before DONE have shipped; NEXT is the one in progress
+DONE = SHIPPED - FIRST  # cards before DONE have shipped
+NEXT = min(DONE, N-1)  # the one in progress
 X0, GAP = 40, 24
 LW = 178  # the "today" point at the start of the timeline, before the cards
-TODAY = ["Apps and stacks", "Zero-downtime deploys", "Backups and shells", "MCP for agents"]
+TODAY = ["Apps and stacks", "Zero-downtime deploys", "Backups and shells", "MCP for agents"] + [m[1] for m in MILESTONES[:FIRST]]
 CW = 263
 MW = 200
-W, H = 2*X0 + LW + N*CW + (N-1)*GAP + MW - CW/2 + 40, 600
+W, H = 2*X0 + LW + N*CW + (N-1)*GAP + (MW - CW/2 + 40 if MORE else 0), 600
 CY, CH = 214, 352
 TL = 178
 
@@ -219,11 +231,19 @@ def illo(kind, px, py, pw, ph, c):
         o.append(flow(f"M{nx+12} {cy+43}C{nx+12} {cy+51} {qx+22} {cy+51} {qx+22} {cy+33}", c, "1.8s", 1.6))
     return "".join(o)
 
+def describe():
+    parts = ["Shipped today: " + ", ".join(TODAY) + "."]
+    for i, (_, title, status, tag, bullets) in enumerate(CARDS, FIRST+1):
+        parts.append(f"Milestone {i}, {status.lower()}: {title}. {tag}. {', '.join(bullets)}.")
+    if MORE:
+        parts.append("And more after that: " + ", ".join(m[1] for m in MORE) + ".")
+    return " ".join(parts)
+
 def svg(theme):
     c = T[theme]
     o = [f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" role="img" aria-labelledby="t d" font-family="system-ui, -apple-system, \'Segoe UI\', Roboto, sans-serif">',
      '<title id="t">Docktrine roadmap</title>',
-     '<desc id="d">Shipped today: apps and Compose stacks, nodes over SSH, zero-downtime deploys, backups, shells and MCP. Milestone 1, shipped: a built-in TCP, UDP and HTTP load balancer that replaces Nginx Proxy Manager. Milestone 2, shipped: a web application firewall in the load balancer, with OWASP rules, patches for known CVEs, image scanning and an event log. Milestone 3, shipped: private services, where apps declare what they offer and use and reach each other by name, and people dial in from their own devices. Milestone 4, shipped: security, with passkeys and one-time codes, approvals for what an API key does, alerts by webhook and email, and rate limits and bans. Milestone 5, shipped: managed PostgreSQL databases linked to apps, with snapshots on the node and in S3, restores to any second, replicas and promotion. Milestone 6, next: blob storage spread across nodes. And more after that: static hosting with a CDN, and a compute queue.</desc>',
+     f'<desc id="d">{describe()}</desc>',
      '<defs>',
      f'<linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="{c["bg1"]}"/><stop offset="1" stop-color="{c["bg2"]}"/></linearGradient>',
      f'<linearGradient id="card" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="{c["card1"]}"/><stop offset="1" stop-color="{c["card2"]}"/></linearGradient>',
@@ -263,7 +283,7 @@ def svg(theme):
     xt = X0 + 10
     o.append(f'<path d="M{xt} {TL}H{xs[-1]}" stroke="{c["line"]}" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round"/>')
     o.append(f'<path d="M{xt} {TL}H{xs[NEXT]}" stroke="url(#track)" stroke-width="4" stroke-linecap="round"/>')
-    labels = [f"MILESTONE {i+1}" for i in range(N)]
+    labels = [f"MILESTONE {FIRST+i+1}" for i in range(N)]
     # today: a checked point with what already works, in place of a card
     o.append(f'<text x="{X0}" y="{TL-22}" font-size="12" font-weight="700" letter-spacing="2" fill="{c["gold"]}">TODAY</text>')
     o.append(f'<path d="M{xt} {TL+10}V{CY+16+27*(len(TODAY)-1)}" stroke="{c["gold"]}" stroke-width="1.5" opacity=".45"/>')
@@ -299,7 +319,7 @@ def svg(theme):
         o.append(f'<rect x="{px+10}" y="{py+10}" width="{pwid}" height="24" rx="12" fill="{pfill}"/>')
         o.append(f'<circle cx="{px+22}" cy="{py+22}" r="3.2" fill="{ptext}"/>')
         o.append(f'<text x="{px+31}" y="{py+26.5}" font-size="12" font-weight="700" fill="{ptext}">{status}</text>')
-        o.append(f'<text x="{px+pw-12}" y="{py+28}" font-size="15" font-weight="800" fill="{c["faint"]}" text-anchor="end" opacity=".7">0{i+1}</text>')
+        o.append(f'<text x="{px+pw-12}" y="{py+28}" font-size="15" font-weight="800" fill="{c["faint"]}" text-anchor="end" opacity=".7">{FIRST+i+1:02d}</text>')
         tx = x + 22
         o.append(f'<text x="{tx}" y="{CY+182}" font-size="19" font-weight="750" fill="{c["title"]}" letter-spacing="-.2">{title}</text>')
         o.append(f'<text x="{tx}" y="{CY+205}" font-size="13.5" font-weight="600" fill="{c["gold"]}">{tag}</text>')
@@ -312,10 +332,11 @@ def svg(theme):
                 o.append(f'<rect x="{tx+2.5}" y="{by-8}" width="7" height="7" rx="1.5" fill="none" stroke="{c["gold"]}" stroke-width="1.8" transform="rotate(45 {tx+6} {by-4.5})"/>')
             o.append(f'<text x="{tx+20}" y="{by}" font-size="14" fill="{c["sub"]}">{b}</text>')
     # and more: the timeline trails off past the last card
-    tx = xs[-1] + 16
-    o.append(f'<defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="{tx}" y1="0" x2="{tx+MW-60}" y2="0"><stop offset="0" stop-color="{c["line"]}"/><stop offset="1" stop-color="{c["line"]}" stop-opacity="0"/></linearGradient></defs>')
-    o.append(f'<path d="M{tx} {TL}H{tx+MW-60}" stroke="url(#fade)" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round"/>')
-    o.append(f'<text x="{tx+MW-50}" y="{TL+4.5}" font-size="13" font-style="italic" fill="{c["faint"]}">and more</text>')
+    if MORE:
+        tx = xs[-1] + 16
+        o.append(f'<defs><linearGradient id="fade" gradientUnits="userSpaceOnUse" x1="{tx}" y1="0" x2="{tx+MW-60}" y2="0"><stop offset="0" stop-color="{c["line"]}"/><stop offset="1" stop-color="{c["line"]}" stop-opacity="0"/></linearGradient></defs>')
+        o.append(f'<path d="M{tx} {TL}H{tx+MW-60}" stroke="url(#fade)" stroke-width="3" stroke-dasharray="1 9" stroke-linecap="round"/>')
+        o.append(f'<text x="{tx+MW-50}" y="{TL+4.5}" font-size="13" font-style="italic" fill="{c["faint"]}">and more</text>')
     o.append("</svg>")
     return "\n".join(o) + "\n"
 
