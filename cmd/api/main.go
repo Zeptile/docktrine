@@ -143,6 +143,7 @@ func main() {
 	if err := docker.SetupSSH(database.DataPath()); err != nil {
 		logger.Fatal(err, "Failed to set up SSH")
 	}
+	deploy.KeepFilesApart(database.DataPath(), database.LocalDockerSocket)
 	if u := handlers.PublicURL(); u != "" && !handlers.ValidPublicURL(u) {
 		logger.Warn("DOCKTRINE_URL is not a plain http(s) URL like https://docktrine.example.com; ignoring it")
 	}

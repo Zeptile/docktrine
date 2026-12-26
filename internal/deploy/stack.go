@@ -9,7 +9,6 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
@@ -66,6 +65,9 @@ func gitError(command string, err error, out []byte) error {
 		return fmt.Errorf("git must be installed on the Docktrine server")
 	}
 	msg := strings.TrimSpace(string(out))
+	if msg == "" {
+		msg = err.Error()
+	}
 	if strings.Contains(msg, "terminal prompts disabled") || strings.Contains(msg, "could not read Username") {
 		msg = "the repository is private or doesn't exist; only public repositories are supported"
 	}
@@ -76,11 +78,15 @@ func gitError(command string, err error, out []byte) error {
 // returns the commit hash, and the symlinks it left out since they lead out
 // of the repository.
 func fetchRepo(ctx context.Context, src *manifest.GitSource, dir string) (commit string, dropped []string, err error) {
+	repo, login, err := splitLogin(src.Repo)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := lendDir(dir); err != nil {
+		return "", nil, err
+	}
 	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir = dir
-		cmd.Env = gitEnviron()
-		out, err := cmd.CombinedOutput()
+		out, err := gitCommand(ctx, dir, login, args...).CombinedOutput()
 		if err != nil {
 			return "", gitError(args[0], err, out)
 		}
@@ -97,14 +103,14 @@ func fetchRepo(ctx context.Context, src *manifest.GitSource, dir string) (commit
 
 	steps := [][]string{
 		{"init", "--quiet"},
-		{"remote", "add", "origin", src.Repo},
+		{"remote", "add", "origin", repo},
 		{"fetch", "--quiet", "--depth", "1", "origin", want},
 		{"checkout", "--quiet", "FETCH_HEAD"},
 	}
 	for _, args := range steps {
 		if _, err := git(args...); err != nil {
 			if args[0] == "fetch" && src.Ref != "" && src.Commit == "" {
-				return "", nil, fmt.Errorf("couldn't fetch %q from %s: %w", src.Ref, src.Repo, err)
+				return "", nil, fmt.Errorf("couldn't fetch %q from %s: %w", src.Ref, repo, err)
 			}
 			return "", nil, err
 		}
@@ -115,6 +121,10 @@ func fetchRepo(ctx context.Context, src *manifest.GitSource, dir string) (commit
 		}
 	}
 	if commit, err = git("rev-parse", "HEAD"); err != nil {
+		return "", nil, err
+	}
+	// Before anything here follows a path in it
+	if err := takeBack(dir); err != nil {
 		return "", nil, err
 	}
 	dropped, err = dropEscapingLinks(dir)
@@ -546,14 +556,17 @@ func unquote(v string) string {
 
 // composeConfig is the stack as `docker compose config` resolves it.
 func composeConfig(ctx context.Context, environ []string, args []string) (map[string]any, error) {
-	cmd := exec.CommandContext(ctx, "docker", append(args[:len(args):len(args)], "config", "--format", "json")...)
-	cmd.Env = environ
+	cmd := composeConfigCommand(ctx, environ, args)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	// Its output holds every secret; it never goes to the log
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("docker compose config: %s", strings.TrimSpace(stderr.String()))
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return nil, fmt.Errorf("docker compose config: %s", msg)
 	}
 	var doc map[string]any
 	if err := json.Unmarshal(out, &doc); err != nil {
@@ -564,7 +577,8 @@ func composeConfig(ctx context.Context, environ []string, args []string) (map[st
 
 // resolveStack runs `docker compose config` over the stack and its override
 // and points bind mounts inside the checkout at nodeDir, the checkout's
-// copy on the node. The result is a single, self-contained compose file.
+// copy on the node; with root itself as nodeDir they stay. The result is a
+// single, self-contained compose file.
 func resolveStack(ctx context.Context, environ []string, args []string, root, nodeDir string) ([]byte, error) {
 	doc, err := composeConfig(ctx, environ, args)
 	if err != nil {
@@ -811,6 +825,10 @@ func writeTar(w io.Writer, root string) error {
 			header.Name += "/"
 		}
 		header.Uid, header.Gid, header.Uname, header.Gname = 0, 0, "", ""
+		if info.Mode().Perm() == sharedMode {
+			// There is no files' user on the node
+			header.Mode = 0600
+		}
 		if err := tw.WriteHeader(header); err != nil {
 			return err
 		}

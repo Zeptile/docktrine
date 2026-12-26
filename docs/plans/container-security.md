@@ -256,7 +256,14 @@ is on the ways in.
 - **Other people's files.** Docktrine clones repositories and has Compose
   read their files. Both run as a user of their own, with a clean
   environment, that can't read `data/`, SSH keys or the Docker socket. A
-  repository's credentials are passed for that one clone.
+  repository's credentials are passed for that one clone, in git's
+  environment. The checkout goes back to root when git is done, before
+  anything else reads it. `compose pull`, `build` and `up` need the node's
+  Docker and the registries' logins, so they stay root's, and get the
+  resolved stack instead of the files as written, for pasted compose files
+  too. Build contexts are still sent by root, after the checks on their
+  paths. A key in the read-only `ssh/` mount that everyone may read can't be
+  closed from inside: the installer closes the directory, and Docktrine warns.
 - **Checks of its own,** next to a node's: Docktrine's port open to
   everyone instead of behind the proxy, SSH that takes passwords, apps
   running on the same machine, and the secrets key kept beside the database

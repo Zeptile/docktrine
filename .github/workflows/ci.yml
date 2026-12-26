@@ -120,11 +120,18 @@ jobs:
           context: .
           platforms: linux/amd64
           push: false
+          load: true
+          tags: docktrine:ci
           build-args: |
             VERSION=ci-${{ github.sha }}
             COMMIT=${{ github.sha }}
           cache-from: type=gha
           cache-to: type=gha,mode=max
+      - uses: actions/setup-go@40f1582b2485089dde7abd97c1529aa768e1baff # v5
+        with:
+          go-version-file: go.mod
+      # Git clones and compose config as a user of their own, in the image
+      - run: scripts/test-files-apart.sh docktrine:ci
 
   # The load balancer image (lb/), built and put through its smoke test
   lb:

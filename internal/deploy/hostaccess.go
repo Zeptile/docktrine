@@ -109,15 +109,11 @@ func (d *Deployer) checkConfirmed(spec *manifest.Spec, by Access) error {
 func (d *Deployer) stackHostAccess(t target) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	work, err := os.MkdirTemp("", "docktrine-check-")
+	work, root, err := newWorkDir("docktrine-check-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(work)
-	root := filepath.Join(work, "project")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return nil, err
-	}
 	if t.env, err = d.environmentVariables(d.beforeLinks(t.spec)); err != nil {
 		return nil, err
 	}
@@ -129,7 +125,7 @@ func (d *Deployer) stackHostAccess(t target) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(composePath), ".env"), env, 0600); err != nil {
+	if err := writeShared(filepath.Join(filepath.Dir(composePath), ".env"), env); err != nil {
 		return nil, err
 	}
 	own, environ := t.composeCommand(work, composePath)

@@ -125,6 +125,13 @@ read its own files there:
 - `${VAR}` reads the stack's `.env` and what is set in Docktrine, never the
   server's own environment.
 
+Git and `docker compose config`, which read a stack as it was written, also
+run as a user of their own in Docktrine's container, `docktrine-files`. It
+can't read `data/`, the SSH keys, the registries' logins or Docker's socket.
+Everything after that works from the resolved stack. At its start Docktrine
+closes `data/` to other users, and logs a warning if that user can still read
+one of these, for example a key in `ssh/` that everyone may read.
+
 ## Roles
 
 | Role | Permissions |

@@ -1423,6 +1423,8 @@ write_files() {
 	mkdir -p "$INSTALL_DIR/data" "$INSTALL_DIR/ssh"
 	# data/ holds the database, the secrets key and the first API key
 	chmod 700 "$INSTALL_DIR/data"
+	# ssh/ may hold a private key of the owner's
+	chmod 700 "$INSTALL_DIR/ssh"
 
 	if [ -f "$INSTALL_DIR/docker-compose.yml" ]; then
 		ok "Kept the existing $INSTALL_DIR/docker-compose.yml"
@@ -1743,6 +1745,8 @@ drop_old_images() {
 
 upgrade() {
 	[ -f "$INSTALL_DIR/docker-compose.yml" ] || write_files
+	# Earlier releases left it open to other users
+	[ ! -d "$INSTALL_DIR/ssh" ] || chmod 700 "$INSTALL_DIR/ssh"
 	# Pull first: if that fails, nothing has changed
 	drop_old_images
 	pull_image "$TARGET_IMAGE"
