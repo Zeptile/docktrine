@@ -120,6 +120,47 @@ Worth knowing:
 - Copy what you want to keep before a clean deploy: `docker cp` and
   `docker export` on the node read a paused container's files.
 
+## Checking a node's security
+
+What would help a container that was taken over to reach its node, or the
+other way in, Docktrine itself:
+
+```sh
+docktrine nodes checks eu-1
+docktrine nodes checks --gateway     # the machine Docktrine runs on
+```
+
+Each check says what it found and what to do. **Unknown** means that it
+couldn't be told, not that it's fine. **Failed** is serious: it also raises the
+`node-security` [alert](alerts.md#security-and-upkeep), since Docktrine checks
+every hour.
+
+| Check | Not fine when |
+| --- | --- |
+| Docker, runc | The version lacks a fix for a known way out of a container (failed). The list of versions comes with Docktrine and says its date; after half a year it's too old to call a version fine. A distribution's own packages can have a fix without a new number, so an old one is unknown |
+| Docker's API | It's open to the network without a client certificate (failed, and critical) |
+| seccomp | Containers have no filter (failed), or one that isn't Docker's (unknown) |
+| AppArmor or SELinux | A container is held by neither, or it's only logged. Read inside a container: Docker can say it's on while it isn't |
+| Kernel | It was built over 180 days ago. Whether the distribution has a newer one isn't looked up |
+| Reboot | A newer kernel is installed than the one that runs, or the distribution asks for a restart |
+| Ingress | It has [Docker's own socket](cli.md#commands), or the filter in between isn't running |
+| The node's own ports | They're [open to containers](network.md#the-nodes-own-ports) |
+| Minimum profile | There's [none](manifest.md#a-nodes-minimum), or something runs below it |
+
+The machine Docktrine runs on controls every node, so it has more:
+
+| Check | Not fine when |
+| --- | --- |
+| Docktrine's port | It's published on every address, or a public one, past the proxy (failed) |
+| SSH | It takes passwords, for everyone or in a `Match` block. Read from `/etc/ssh/sshd_config` and `sshd_config.d` |
+| Beside Docktrine | Apps or other containers run there. With one server there's nowhere else, so it's a warning |
+| Secrets key | It's in `data/`, so a copy of that opens every secret. Set [`DOCKTRINE_SECRET_KEY`](server.md) instead |
+| Its own containers | They run without [the limits](../deploy/README.md) they have in new installs |
+
+A check starts two short-lived containers on the node. One reads the names of
+the installed kernels, `/run/reboot-required`, and SSH's settings, not its keys.
+It needs `servers.manage` on the node, or everywhere for the gateway.
+
 ## Upgrading and rolling back
 
 Back up `data/` before upgrading: it holds the database, the secret key and

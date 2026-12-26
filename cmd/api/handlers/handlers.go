@@ -52,6 +52,8 @@ type Handler struct {
 	heartbeat *alerts.Heartbeat
 	// Runs the managed databases
 	databases *managed.Manager
+	// Checks the nodes' security
+	checks nodeChecks
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {

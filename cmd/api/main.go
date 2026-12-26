@@ -366,6 +366,7 @@ func main() {
 	handler.StartWAFCandidates(context.Background())
 	handler.StartSampler(context.Background())
 	handler.StartWatch(context.Background())
+	handler.StartNodeChecks(context.Background())
 
 	mountAPI(app, db, handler)
 

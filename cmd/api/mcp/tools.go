@@ -1993,7 +1993,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), a channel alerts don't reach (alert-channel; admins only, see list_alert_channels), and a heartbeat that doesn't reach its monitor (heartbeat; admins only, see get_heartbeat), a node whose Docker doesn't answer (node-unreachable; needs servers.view on the node), an environment whose latest backup failed (backup-failed; needs apps.view on it), an API key that expires within 7 days or has (key-expiry; its owner or keys.manage), an API key without an owner (key-no-owner; needs keys.manage), repeated failed sign-ins from one address or for one user (sign-in-failures; admins only) and an audit log that was changed outside Docktrine (audit-chain; admins only). With resolved, admins also see the events new-admin, new-grant, new-key and second-factor-removed. Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), a channel alerts don't reach (alert-channel; admins only, see list_alert_channels), and a heartbeat that doesn't reach its monitor (heartbeat; admins only, see get_heartbeat), a node whose Docker doesn't answer (node-unreachable; needs servers.view on the node), a serious finding of a node's checks (node-security; needs servers.manage on the node, see node_checks), an environment whose latest backup failed (backup-failed; needs apps.view on it), an API key that expires within 7 days or has (key-expiry; its owner or keys.manage), an API key without an owner (key-no-owner; needs keys.manage), repeated failed sign-ins from one address or for one user (sign-in-failures; admins only) and an audit log that was changed outside Docktrine (audit-chain; admins only). With resolved, admins also see the events new-admin, new-grant, new-key and second-factor-removed. Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts, and events: things that happened once and were never open")},
 		Build: func(a *args) request {
@@ -2296,6 +2296,25 @@ var tools = []tool{
 			}
 			return request{method: "PUT", path: "/api/nodes/" + a.segment("node", true) + "/host-ports",
 				body: map[string]any{"closed": a.boolean("closed")}}
+		},
+	},
+	{
+		Name: "node_checks", Title: "Check a node's security",
+		Description: "Look at what would help a container that was taken over to reach its node: known ways out of the node's Docker and runc versions (versions_date is the day Docktrine's list is from), Docker's API open to the network, seccomp, AppArmor or SELinux, the kernel's age, an update that waits for a reboot, the ingress's Docker socket, the node's own ports and its minimum profile. Takes a few seconds. status is ok, warning, failed (serious: it also raises the alert node-security) or unknown, which never means fine: say so to the user. fix says what to do; much of it is done on the node itself, by the user.",
+		Permission:  access.ServersManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/checks"}
+		},
+	},
+	{
+		Name: "gateway_checks", Title: "Check the security of Docktrine's own machine",
+		Description: "node_checks for the machine Docktrine runs on, which controls every node, also when it isn't a node itself. Besides a node's checks: Docktrine's port open past its proxy, SSH that takes passwords, apps that run beside it, the secrets key kept beside the database, and its own containers' limits.",
+		Permission:  access.ServersManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/gateway/checks"}
 		},
 	},
 	{
