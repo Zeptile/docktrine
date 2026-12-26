@@ -83,6 +83,10 @@ docktrine quarantine show shop production     # what was done, and what to rotat
 docktrine quarantine lift shop production     # asks how
 ```
 
+In the web UI it's at the end of the environment's page. How far it is on each
+node is then above the tabs, and the **Security** tab lists what the app could
+read, and which secrets were changed since.
+
 - **Its routes stop, and its containers are paused and leave every network**,
   on every node. Their memory and files stay as they were. A deploy that is
   running is cut short.
@@ -129,6 +133,12 @@ other way in, Docktrine itself:
 docktrine nodes checks eu-1
 docktrine nodes checks --gateway     # the machine Docktrine runs on
 ```
+
+The **Security** page of the web UI puts the checks of every node together with
+[what runs there](#checking-what-runs-on-a-node) and the apps' profiles: what to
+act on now, what to improve, and what isn't known. A node there has its checks,
+[its minimum](manifest.md#a-nodes-minimum) and
+[its own ports](network.md#the-nodes-own-ports).
 
 Each check says what it found and what to do. **Unknown** means that it
 couldn't be told, not that it's fine. **Failed** is serious: it also raises the

@@ -1,3 +1,5 @@
+import type { ArrowRight } from "lucide-svelte";
+
 // How something is, in the colours of ui/State.svelte. Shared by the lamp
 // alone (a page's header) and the lamp with its word.
 export type Level = "ok" | "busy" | "warn" | "bad" | "off";
@@ -21,4 +23,20 @@ export interface Running {
   at: number;
   since: string;
   note?: string;
+}
+
+// Something that needs someone, for ui/Items.svelte
+export interface Item {
+  id: string;
+  level: Level;
+  // Whose it is, and its page
+  subject?: string;
+  href?: string;
+  title: string;
+  detail?: string;
+  // The several it's the same for
+  on?: { label: string; href: string }[];
+  // Small and gray before the button, such as since when
+  note?: string;
+  action?: { label: string; href: string; icon?: typeof ArrowRight };
 }

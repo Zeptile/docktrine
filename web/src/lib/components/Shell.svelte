@@ -2,6 +2,7 @@
   import { onMount } from "svelte";
   import { api, type ShellTarget } from "$lib/api";
   import { can } from "$lib/session";
+  import { envHref, quarantineOf } from "$lib/security";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
   import { ArrowLeft } from "lucide-svelte";
@@ -14,13 +15,15 @@
 
   let target = $derived<ShellTarget>({ server, id: container });
   let name = $state<string | null>(null);
+  // Its environment, when that's in quarantine
+  let held = $state<string | undefined>();
 
   onMount(() => {
-    // Only for the title; the shell opens either way
-    api.containers.get(container, server).then(
-      (c) => (name = c.name.replace(/^\//, "")),
-      () => {}
-    );
+    // The shell opens either way: in quarantine the server says no too
+    api.containers.get(container, server).then(async (c) => {
+      name = c.name.replace(/^\//, "");
+      held = quarantineOf(await api.apps.list(), c.app || c.labels?.["docktrine.app"], c.app ? c.env : c.labels?.["docktrine.env"]);
+    }).catch(() => {});
   });
 
   // The server checks the container's app too; offer it if held anywhere on this server or app
@@ -44,6 +47,9 @@
 
 {#if !allowed}
   <Alert>Opening a shell in a container needs the deployer role.</Alert>
+{:else if held}
+  {@const [app, env] = held.split("/")}
+  <Alert kind="warning">{held} is in quarantine, so there's no shell in its containers. <a class="underline underline-offset-2 font-medium" href={envHref(app, env)}>Its quarantine</a></Alert>
 {:else}
   {#await loadConsole}
     <Loading label="Loading the terminal" />

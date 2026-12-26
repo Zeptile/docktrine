@@ -1,19 +1,21 @@
 <script lang="ts">
-  // A machine's checks, worst first; what's fine is folded away. ui/Checks
-  // is for before a change: it has no "unknown", nor what to do about one.
-  import Button from "$lib/components/ui/Button.svelte";
-  import { lamp, tone } from "$lib/components/ui/state";
+  // What a look at a machine found, worst first; what's fine is folded away.
+  // Checks is for before a change: it has no "unknown", nor what to do
+  import type { MachineCheck } from "$lib/api";
+  import { LEVEL, count, worstFirst } from "$lib/security";
   import { ChevronRight } from "lucide-svelte";
-  import { LEVEL, checkAction, count, worstFirst } from "../security";
-  import type { Machine, MachineCheck } from "../data";
-  let { machine, may }: { machine: Machine; may: boolean } = $props();
-  let sorted = $derived(worstFirst(machine.checks));
+  import Button from "./Button.svelte";
+  import { lamp, tone } from "./state";
+
+  // action: a button that solves it, in place of what to do
+  let { checks, action }: { checks: MachineCheck[]; action?: (c: MachineCheck) => { label: string; href: string } | undefined } = $props();
+  let sorted = $derived(worstFirst(checks));
   let open = $derived(sorted.filter((c) => c.status !== "ok"));
   let fine = $derived(sorted.filter((c) => c.status === "ok"));
 </script>
 
 {#snippet line(c: MachineCheck)}
-  {@const act = may ? checkAction(machine, c) : undefined}
+  {@const act = action?.(c)}
   <li class="border-b last:border-0 grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3.5 gap-y-2 py-3" data-check={c.id}>
     <span class="flex h-5 items-center"><span class="light {lamp[LEVEL[c.status]]}"></span></span>
     <div class="min-w-0 [overflow-wrap:anywhere]">

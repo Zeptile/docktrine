@@ -1,14 +1,14 @@
 <script lang="ts">
   // The profile and its adjustments, as in docktrine.yaml's security:. Used
   // to try one, and in Configure. A stack's services each have their own.
-  // sandboxed: it runs in gVisor already, which a try can't undo.
-  import Choice from "$lib/components/ui/Choice.svelte";
-  import type { SecurityProfile } from "$lib/api";
-  import type { Profile } from "../data";
-  import { PROFILES } from "../security";
+  // was: what it runs with, for a try: that can't take it out of gVisor, and
+  // a service may keep a profile that isn't offered.
+  import Choice from "../ui/Choice.svelte";
+  import type { ProfileName, SecurityProfile } from "$lib/api";
+  import { PROFILES, ofService } from "$lib/security";
 
-  interface Props { value: SecurityProfile; services?: string[]; profiles?: Profile[]; sandboxed?: boolean }
-  let { value = $bindable(), services, profiles = ["docker", "default", "strict"], sandboxed = false }: Props = $props();
+  interface Props { value: SecurityProfile; services?: string[]; profiles?: ProfileName[]; was?: SecurityProfile }
+  let { value = $bindable(), services, profiles = ["docker", "default", "strict"], was }: Props = $props();
 
   const id = $props.id();
   // "" is the stack itself, or the app when it has one container
@@ -17,8 +17,10 @@
   let edited = $derived<SecurityProfile>(at ? (own ?? { profile: "" }) : value);
   let options = $derived([
     ...(at ? [{ id: "", label: "The stack's", text: `As every other service: ${value.profile}.` }] : []),
-    ...PROFILES.filter((p) => profiles.includes(p.id)),
+    ...PROFILES.filter((p) => profiles.includes(p.id) || (at && was?.services?.[at]?.profile === p.id)),
   ]);
+  let names = $derived(services && [...new Set([...services, ...Object.keys(value.services ?? {})])].sort());
+  let sandboxed = $derived(!!was && (at ? ofService(was, at) : was).sandbox === "gvisor");
   let strict = $derived((edited.profile || value.profile) === "strict");
 
   function set(change: Partial<SecurityProfile>) {
@@ -32,12 +34,12 @@
 </script>
 
 <div class="space-y-5">
-  {#if services}
+  {#if names?.length}
     <div>
       <label class="label" for="{id}-at">Settings of</label>
       <select id="{id}-at" class="input" bind:value={at}>
         <option value="">Every service</option>
-        {#each services as s (s)}<option value={s}>{s}{value.services?.[s] ? " (its own)" : ""}</option>{/each}
+        {#each names as s (s)}<option value={s}>{s}{value.services?.[s] ? " (its own)" : ""}</option>{/each}
       </select>
     </div>
   {/if}
@@ -52,7 +54,7 @@
       </div>
       <div>
         <label class="label" for="{id}-pids">Processes and threads</label>
-        <input id="{id}-pids" class="input font-mono" type="number" min="1" placeholder={{ docker: "No limit", default: "2048", strict: "1024" }[edited.profile || value.profile]} value={edited.pids ?? ""} oninput={(e) => set({ pids: Number(e.currentTarget.value) || undefined })} />
+        <input id="{id}-pids" class="input font-mono" type="number" min="1" placeholder={{ docker: "No limit", default: "2048", strict: "1024" }[edited.profile || value.profile || "docker"]} value={edited.pids ?? ""} oninput={(e) => set({ pids: Number(e.currentTarget.value) || undefined })} />
       </div>
       {#if strict}
         <div class="sm:col-span-2">

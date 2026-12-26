@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { nodeHref } from "./network/util";
-  import { api, type Server, type ServerHealth, type NodeJoin, type NetworkView, ApiError } from "$lib/api";
+  import { api, type AlertRow, type Server, type ServerHealth, type NodeJoin, type NetworkView, ApiError } from "$lib/api";
   import { bytes } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
@@ -9,6 +9,8 @@
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
+  import State from "./ui/State.svelte";
+  import { machineHref, nodeLine } from "$lib/security";
   import AddNode from "./servers/AddNode.svelte";
   import { Plus, Trash2, Activity, Network, Eraser, Pencil, RefreshCw, Cable } from "lucide-svelte";
 
@@ -34,6 +36,8 @@
   let pruneAll: Record<string, boolean> = {};
   // The WireGuard network, for those who may see it; null while it's off
   let network: NetworkView | null = null;
+  // The open ones, for each node's Security line; null when they can't be read
+  let alerts: AlertRow[] | null = null;
   let moving: Record<string, boolean> = {};
 
   onMount(async () => {
@@ -49,6 +53,7 @@
       loading = true;
       error = null;
       servers = await api.servers.list();
+      api.alerts().then((a) => (alerts = a), () => (alerts = null));
       loaded = true;
       servers.forEach((s) => checkHealth(s.name));
       loadJoins();
@@ -491,6 +496,12 @@
                       <span class="text-muted-foreground">not on the network</span>
                     {/if}
                   </dd>
+                </div>
+              {/if}
+              {#if alerts && $can("servers.manage", { server: server.name })}
+                <div class="sm:col-span-2 lg:col-span-4" data-testid="node-security">
+                  <dt class="text-[13px] text-muted-foreground">Security</dt>
+                  <dd class="mt-0.5 flex flex-wrap items-baseline gap-x-2"><State {...nodeLine(server, alerts)} /> <a href={machineHref(server.name)} class="text-link hover:underline">Checks</a></dd>
                 </div>
               {/if}
               {#if h && h !== "loading" && h.reachable}

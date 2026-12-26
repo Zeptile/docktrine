@@ -1,6 +1,5 @@
 // A made-up install, with a node and an app for each situation. The shapes
-// are the API's (GET /nodes/:name/checks, container-checks and minimum, and
-// /apps/:app/:env/security and quarantine), where the screens need no more.
+// are close to the API's; mock.ts makes them its answers.
 import type { NodePortsReport, SecurityProfile } from "$lib/api";
 
 const ago = (minutes: number) => new Date(Date.now() - minutes * 60_000).toISOString();
@@ -269,9 +268,3 @@ export const ENVS: Env[] = [
 ];
 
 export const nameOf = (e: { app: string; env: string }) => `${e.app}/${e.env}`;
-export const envHref = (name: string, rest = "security") => `#/apps/${name.split("/").map(encodeURIComponent).join("/")}${rest ? `/${rest}` : ""}`;
-export const machineHref = (m: { name: string } | string, rest = "") => {
-  const name = typeof m === "string" ? m : m.name;
-  return (name ? `#/security/nodes/${encodeURIComponent(name)}` : "#/security/gateway") + (rest ? `/${rest}` : "");
-};
-export const machineName = (m: { name: string }) => m.name || "The gateway";

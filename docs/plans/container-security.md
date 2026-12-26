@@ -479,9 +479,9 @@ same containers go on (`--resume`). Docktrine never does it by itself.
 
 ## Screens
 
-A prototype with made-up data is in
-[`web/prototypes/container-security`](../../web/prototypes/container-security/README.md);
-its first page lists every screen and situation. The pictures here are of it.
+The pictures here are of the prototype they were designed with. The product
+with the same made-up data runs from
+[`web/prototypes/container-security`](../../web/prototypes/container-security/README.md).
 
 | Address | What |
 |---|---|
@@ -543,7 +543,9 @@ secret's `updated_at`). Lifting offers the clean deploy first.
 ![Lifting it](designs/lift.webp)
 
 **Elsewhere** there's a line and a link: the dashboard's alerts, a node's card,
-an app's row, the Network drawer, and Containers.
+an app's row, the Network drawer, and Containers. A node's card says only what
+is known without looking at it, which takes seconds: its open alerts, its ports
+and its minimum. It never says that all is fine, and links to the checks.
 
 ![On other pages](designs/elsewhere.webp)
 

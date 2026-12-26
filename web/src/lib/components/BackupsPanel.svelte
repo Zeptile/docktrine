@@ -19,6 +19,8 @@
   $: canManage = $can("backups.manage", { app, env, server })
   // A deployment is in progress, which backups and restores wait for
   export let deploying = false;
+  // Another reason it can't be done now
+  export let blocked: string | undefined = undefined;
   // Called with the redeploy a restore started
   export let onredeploy: (dep: Deployment) => void = () => {};
 
@@ -172,7 +174,7 @@
         variant="outline"
         onclick={backUpNow}
         disabled={acting || running || deploying}
-        title={deploying ? "A deployment is in progress" : running ? "A backup is in progress" : undefined}
+        title={blocked ? blocked : deploying ? "A deployment is in progress" : running ? "A backup is in progress" : undefined}
       >
         {#if running}<LoaderCircle class="animate-spin" />{:else}<Archive />{/if}
         Back up now

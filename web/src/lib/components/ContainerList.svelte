@@ -1,10 +1,11 @@
 <script lang="ts">
   import { onMount } from "svelte";
-  import { api, type Container, type Server, ApiError } from "$lib/api";
+  import { api, type AppSummary, type Container, type Server, ApiError } from "$lib/api";
   import { timeAgo } from "$lib/format";
   import { toast } from "$lib/toast";
   import { confirmAction } from "$lib/confirm";
   import { can } from "$lib/session";
+  import { envHref, quarantineOf } from "$lib/security";
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
@@ -33,6 +34,9 @@
   let shown = $state<State>("all");
   let grouping = $state<Grouping>("owner");
   let busy = $state<Record<string, boolean>>({});
+  // For which are in quarantine: those containers stay as they are
+  let apps = $state.raw<AppSummary[]>([]);
+  const heldOf = (c: Container) => quarantineOf(apps, appOf(c), envOf(c));
 
   let many = $derived(selectedServer === ALL);
 
@@ -72,6 +76,8 @@
     }
     return n;
   });
+
+  let held = $derived([...new Set(rows.map(heldOf).filter((n) => n !== undefined))].sort());
 
   let query = $derived(filter.trim().toLowerCase());
   let visible = $derived(
@@ -120,7 +126,9 @@
     loading = true;
     error = null;
     const targets = many ? servers.map((s) => s.name) : [selectedServer];
+    const list = api.apps.list().then((a) => (apps = a), () => {});
     const results = await Promise.allSettled(targets.map((s) => api.containers.list(s || undefined)));
+    await list;
     const next: Row[] = [];
     const failed: typeof failures = [];
     results.forEach((r, i) => {
@@ -261,6 +269,11 @@
   </p>
 {/if}
 
+{#each held as n (n)}
+  {@const [app, env] = n.split("/")}
+  <Alert kind="warning" class="mb-4">{n} is in quarantine, so its containers can't be started, stopped or opened. <a class="underline underline-offset-2 font-medium" href={envHref(app, env)}>Its quarantine</a></Alert>
+{/each}
+
 {#if !loaded && loading}
   <Loading label="Asking {many ? 'every node' : selectedServer || 'the node'} for its containers" />
 {:else if loaded && rows.length === 0}
@@ -342,7 +355,7 @@
                 {/if}
                 {#if $can("containers.control") || $can("containers.shell")}
                   <td class="pr-1 text-right whitespace-nowrap">
-                    {#if c.status === "running" && $can("containers.shell", resourceOf(c))}
+                    {#if c.status === "running" && $can("containers.shell", resourceOf(c)) && !heldOf(c)}
                       <a
                         href="#/shell/{encodeURIComponent(c.server)}/{encodeURIComponent(c.id)}"
                         class="inline-flex items-center justify-center h-8 px-2.5 rounded-md text-muted-foreground hover:bg-muted hover:text-foreground [&_svg]:size-4"
@@ -352,8 +365,8 @@
                         <SquareTerminal />
                       </a>
                     {/if}
-                    {#if !$can("containers.control", resourceOf(c))}
-                      <!-- Not allowed to start or stop this one -->
+                    {#if !$can("containers.control", resourceOf(c)) || heldOf(c)}
+                      <!-- Not allowed to start or stop this one, or it's in quarantine -->
                     {:else if c.status === "running" || c.status === "restarting"}
                       <Button size="sm" variant="ghost" disabled={busy[c.id]} title="Restart" aria-label="Restart {name(c)}"
                         onclick={() => act(c, "restarted", () => api.containers.restart(c.id, c.server || undefined))}>

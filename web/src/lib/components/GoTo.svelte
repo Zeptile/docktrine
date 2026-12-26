@@ -55,6 +55,7 @@
       const extra = [
         { ...env, href: base + "/logs", label: name + " logs" },
         { ...env, href: base + "/secrets", label: name + " secrets" },
+        { ...env, href: base + "/security", label: name + " security" },
         ...($can("apps.deploy")
           ? [
               { ...env, href: base + "/configure", label: "Configure " + name },

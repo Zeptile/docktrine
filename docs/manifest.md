@@ -583,6 +583,11 @@ docktrine security try shop production strict --user 1000 --check
 docktrine security try shop production strict --user 1000
 ```
 
+In the web UI it's on the environment's **Security** tab: **Try a stricter one**
+checks first, and after a try that was put back, **Add it and try again** fills
+in what was missing. **Configure** takes any profile, looser ones too, as a plain
+deploy.
+
 `security try` deploys what runs now with the stricter profile, without
 pulling images again, and watches it for 3 minutes (`--minutes`, up to 60). If
 containers stop, restart or turn unhealthy, it puts back what ran before and

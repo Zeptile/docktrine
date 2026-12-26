@@ -293,7 +293,17 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - A snippet inside an `{#if}` isn't passed to the component around it, silently: `lead` was lost that way.
     - `check.mjs` has the cases to keep for the real screens. The prototype's header and other tabs of an environment are only sketched; the real page has more above the tabs (replicas, links, routing), so look at how far down quarantine ends up.
     - Not shown: the audit log's lines, Go to's entries, and the Configure section in its real place.
-- [ ] **16. Security in the UI.** Builds step 15, with shared components and no new look.
+- [x] **16. Security in the UI.** Builds step 15, with shared components and no new look.
+  - **Notes (step 16):**
+    - What the pages say is in `web/src/lib/security.ts` (tested, no markup); `Security.svelte` asks the nodes and keeps the answers for the pages in `components/security`. New in `ui`: `Items`, `Findings`, `Lines`. The dashboard's two lists are `Items` now.
+    - The prototype's screens are gone. Its folder now runs the real app on a mock API (`mock.ts`) with the same made-up nodes and apps, and `check.mjs` goes through it: `check.mjs 390` for one width, `use` for the drawers, `SHOTS=dir` for pictures. Meant for step 17; remove it after step 18.
+    - The design's pictures are still the prototype's. Different from them: a node's card on the Nodes page has no result of the checks (they take seconds and two containers each), only its alerts, ports and minimum. A quarantined environment hides its replicas and counts as "not running" on Apps and the dashboard.
+    - Redeploy now sends the environment's profile, not the one that version ran with (`redeploySpec`), so it does what the Security tab announces. Configure sends `private`, `uses` and `host_ports` along, which the form doesn't show.
+    - A drawer hides toasts, so errors are an `Alert` inside it. Forms that open by address are filled in only when they open: the page around them loads again every few seconds.
+    - Trap: tabs of an environment are far below the fold. Arriving at Security scrolls there, unless a quarantine, a try or an alert is above the tabs.
+    - Tried in a browser against a real Docktrine on one throwaway node: a try kept and one put back, quarantine and the clean lift, minimum, accepting, a container changed by hand. Not: closing ports for real (no agent there; only the report and the refusal), several nodes, `Let the same containers go on`, confirming who you are (the session was new). For step 18.
+    - Flaky in CI, not from this step: `scripts/test-security-try.sh` can fail with "Pool overlaps with other one on this address space". It starts eight deploys at once, and `CreatePoolNetwork` (`internal/deploy/envnetwork.go`) gives up after five subnets that others took first. Run it again; for step 18, let it try more, or make one network at a time per node.
+    - Step 17: docs have no pictures of the Security pages, and the one of a node's drawer under Network (`network-node-*.png`) still shows what it had. Containers and the Shell page aren't on the shared parts.
 - [ ] **17. The UI as one piece.** One pass over all of it next to the pages around it: names, spacing, empty and error states, phones. Docs screenshots.
 
 ## Finish

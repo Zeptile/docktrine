@@ -6,8 +6,8 @@ import { readdirSync, readFileSync } from "node:fs";
 // them is added here.
 const root = new URL("./components/", import.meta.url);
 const files = [
-  ...["Routes", "Firewall", "Network", "Access", "Databases", "Registry"].map((p) => `${p}.svelte`),
-  ...["routes", "firewall", "network", "links", "access", "databases", "registry", "findings", "devices", "ui"].flatMap((d) =>
+  ...["Routes", "Firewall", "Network", "Security", "Access", "Databases", "Registry"].map((p) => `${p}.svelte`),
+  ...["routes", "firewall", "network", "links", "security", "access", "databases", "registry", "findings", "devices", "ui"].flatMap((d) =>
     readdirSync(new URL(d, root)).filter((f) => f.endsWith(".svelte")).map((f) => `${d}/${f}`)),
 ];
 // Tables that aren't lists: roles against permissions, and an environment's links
