@@ -16,8 +16,8 @@ import (
 	"github.com/docker/docker/client"
 )
 
-// Trying a security profile (docs/plans/container-security.md, "Moving an
-// app to a stricter one"): what an environment runs is deployed with it,
+// Trying a security profile (docs/containers.md, "Moving an
+// app to a stricter profile"): what an environment runs is deployed with it,
 // watched for a few minutes, and kept or put back. The row in the database
 // says how far it is, so it goes on after a restart of Docktrine.
 //

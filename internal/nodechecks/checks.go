@@ -1,7 +1,7 @@
 // Package nodechecks judges how well a node keeps a container that was taken
 // over, from what was read on it (deploy.ReadNode) and what Docktrine knows
 // of it. What can't be told is unknown, never fine. Design:
-// docs/plans/container-security.md, "Seeing it".
+// docs/containers.md, "The checks".
 package nodechecks
 
 import (
@@ -223,7 +223,9 @@ func labelCheck(f Facts) Check {
 		// Docker can say that it's on while containers get none
 		c.Status, c.Title = Warning, "Neither AppArmor nor SELinux holds containers"
 		c.Detail = "One of the layers between a container and the node is missing. The others still hold."
-		c.Fix = "Turn on the one the distribution comes with. For SELinux, Docker needs \"selinux-enabled\": true in /etc/docker/daemon.json too."
+		// Docker's selinux-enabled isn't advised: Docktrine's own containers
+		// can't read what they mount with it
+		c.Fix = "On Debian and Ubuntu, turn AppArmor on. On a distribution with SELinux there's nothing to do: leave Docker's selinux-enabled off, as Docktrine doesn't run with it yet."
 	}
 	return c
 }

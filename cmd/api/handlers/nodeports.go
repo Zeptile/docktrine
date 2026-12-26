@@ -72,7 +72,7 @@ func (h *Handler) NodePortsReport(c *fiber.Ctx) error {
 	case sample.NodeError != "":
 		warning = "connections weren't sampled: the node can't do it (" + sample.NodeError + ")"
 	case sample.Node == nil:
-		warning = "connections weren't sampled: the node's agent is older than this report. Docktrine upgrades it the next time it sends the node its config"
+		warning = "connections weren't sampled: the node's agent is older than this report. Docktrine upgrades it the next time it sends the node its config, as docktrine nodes host-ports " + server.Name + " open does, which changes nothing else"
 	default:
 		in.Seconds, in.Flows, in.Refused = seconds, sample.Node, sample.Refused
 		in.Bridged, in.Resolvers = sample.Flows, sample.Resolvers

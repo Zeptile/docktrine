@@ -380,7 +380,7 @@ environments:
 
 `host_ports:` lists what the app opens on the node it runs on, rather than in
 a container: an exporter, or a database installed there. On a node with [its
-own ports closed](network.md#the-nodes-own-ports), nothing else on it answers.
+own ports closed](containers.md#the-nodes-own-ports), nothing else on it answers.
 
 ```yaml
 app: monitoring
@@ -528,7 +528,7 @@ outside an app, with `POST /containers/create`, always has `default`.
 node's, for code you don't trust. It goes with any profile. It costs speed on
 files and system calls, and **some programs don't run in it**: a deploy whose
 containers don't start fails as usual, and says that gVisor may be why. Use
-[`security try`](#moving-an-app-to-a-stricter-profile) for an app that runs
+[`security try`](containers.md#moving-an-app-to-a-stricter-profile) for an app that runs
 already: `docktrine security try shop production default --sandbox gvisor`.
 
 - **The node needs gVisor:** `sudo bash install-node.sh --with-gvisor` on it
@@ -550,70 +550,10 @@ already: `docktrine security try shop production default --sandbox gvisor`.
   is lost.
 - It isn't part of a node's minimum: that's about the profile.
 
-### A node's minimum
-
-A node has a least profile. A deploy below it needs `apps.deploy_host`, like
-other [host access](access.md#host-access), asks to confirm, and is in the
-audit log. New nodes start with `default`; ones from before minimums have
-`docker`, which is none, until someone raises it:
-
-```bash
-docktrine nodes minimum eu-1                 # what it is, and what runs below it
-docktrine nodes minimum eu-1 --for strict    # what would be below strict
-docktrine nodes minimum eu-1 default
-```
-
-- **What counts** is what the containers get: a looser profile, `cap_add` or
-  `pids` beyond what the minimum gives, and the same or `privileged` in a
-  compose file. `user` and `writable` don't count.
-- **Raising it restarts nothing.** What runs below keeps running, and is held
-  to it at its next deploy. An environment whose last deploy is from before
-  minimums may be listed as not known: its next deploy tells.
-- **Raising it** takes `servers.manage`. Lowering it takes `apps.deploy_host`
-  on the node too, and asks to confirm.
-- **Replicas:** Docktrine doesn't move a replica by itself to a node whose
-  minimum it's below. Only a deploy puts one there.
-- The [preflight checks](launching.md#preflight-checks) say it before a deploy does.
-
-### Moving an app to a stricter profile
-
-```bash
-docktrine security show shop production
-docktrine security try shop production strict --user 1000 --check
-docktrine security try shop production strict --user 1000
-```
-
-In the web UI it's on the environment's **Security** tab: **Try a stricter one**
-checks first, and after a try that was put back, **Add it and try again** fills
-in what was missing. **Configure** takes any profile, looser ones too, as a plain
-deploy.
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/security-try-dark.png">
-  <img src="assets/screenshots/security-try-light.png" alt="Trying the strict profile on an app: its settings, what happens, and what the check found before it starts">
-</picture>
-
-`security try` deploys what runs now with the stricter profile, without
-pulling images again, and watches it for 3 minutes (`--minutes`, up to 60). If
-containers stop, restart or turn unhealthy, it puts back what ran before and
-says why where the logs tell: "it writes to `/var/run/app`", with the line to
-add to `security`. A container that had such trouble before doesn't count.
-
-- **First it checks** (`--check` does only that): images that run as root
-  and need a `user`, and files in volumes that the app can write now but not as
-  its new user. It refuses for those unless you say `--anyway`, because a
-  health check may pass while the app can't save anything. It also says when
-  there will be a short gap, as with a published port.
-- **An app may fail to write and go on.** It's kept then, and what its log
-  says about it is shown: look at that before you leave it.
-- **When it works** the environment keeps the profile, and deploys that
-  don't name one use it. Put it in `docktrine.yaml` too, or a `security`
-  there replaces it. Until then the environment's own profile stays.
-- **It leaves things alone** when another deploy, a stop by hand or a
-  quarantine comes in between, or a node stops answering: the result
-  is then not known, and `security show` says what to look at.
-- A restart of Docktrine doesn't end the watch.
-- It takes `apps.deploy`. Trying a looser profile is refused: deploy with it.
+[Container security](containers.md) has the rest: [moving an app to a stricter
+profile](containers.md#moving-an-app-to-a-stricter-profile) with a way back, [what
+common images need](containers.md#images-under-strict), and [a node's
+minimum](containers.md#a-nodes-minimum).
 
 ## Images and tags
 

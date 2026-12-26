@@ -9,7 +9,7 @@ import (
 
 // host_ports: the node's own ports an environment's containers connect to,
 // open to them where the others are closed. Design:
-// docs/plans/container-security.md, "Reaching the node itself".
+// docs/containers.md, "The ports' chains".
 
 // HostPort is an entry of host_ports.
 type HostPort struct {

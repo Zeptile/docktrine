@@ -126,6 +126,8 @@ docktrine connect              # reach private services from your laptop
 - **[Web application firewall](docs/firewall.md)** on HTTP routes: the OWASP
   Core Rule Set in detect or block, patches for known CVEs, and an event log
   you can act on.
+- **[Container security](docs/containers.md)**: limits on what an app can do to
+  its node, a safe way to stricter ones, checks of what runs, and quarantine.
 - **[Image scanning](docs/firewall.md#vulnerable-images)** for known
   vulnerabilities, with deploy holds.
 - **[Rate limits](docs/firewall.md#rate-limits) and [bans](docs/firewall.md#bans)**

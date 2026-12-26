@@ -86,7 +86,7 @@ events of containers, each only with the options Traefik uses, and cuts the
 answers to what Traefik reads. Of the events it passes on starts, stops and
 health. Everything else gets a 403 and a line in its log, so if a new Traefik
 version needs more, `docker logs docktrine-socket` says what. Design:
-[container security](../docs/plans/container-security.md#the-ingress-and-docker).
+[container security](../docs/containers.md#the-ingress-and-docker).
 
 ## Names for containers in gVisor
 
@@ -97,7 +97,7 @@ Docker's own on 127.0.0.11. Docktrine runs one per environment that needs it,
 address. It passes queries on to its own 127.0.0.11, over UDP and TCP, and has
 no capabilities, mounts or writable filesystem.
 `scripts/test-sandbox.sh` tests it with real containers. Design:
-[container security](../docs/plans/container-security.md#sandbox).
+[container security](../docs/containers.md#gvisor).
 
 ## Build and test
 

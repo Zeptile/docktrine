@@ -23,7 +23,7 @@ import (
 	"github.com/docker/docker/errdefs"
 )
 
-// Quarantine (docs/plans/container-security.md): an environment's routes
+// Quarantine (docs/containers.md): an environment's routes
 // stop, and its containers are paused and leave every network, on every
 // node it runs on, until a person lifts it. The database says what should
 // be, and settle makes it so: when it's asked for, when a deploy or a

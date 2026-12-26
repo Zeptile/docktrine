@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"slices"
 	"strings"
@@ -38,12 +37,7 @@ const (
 
 // SnapshotsDir is where nodes keep databases' snapshots, one directory per
 // database.
-func SnapshotsDir() string {
-	if dir := os.Getenv("DOCKTRINE_DATABASES_DIR"); dir != "" {
-		return strings.TrimRight(dir, "/")
-	}
-	return "/var/lib/docktrine/databases"
-}
+func SnapshotsDir() string { return deploy.DatabasesDir() }
 
 // Manager runs the operations on databases.
 type Manager struct {

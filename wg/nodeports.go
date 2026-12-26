@@ -16,7 +16,7 @@ import (
 )
 
 // Closing the machine's own ports to its containers (design:
-// docs/plans/container-security.md, "Reaching the node itself"). The chains
+// docs/containers.md, "The ports' chains"). The chains
 // go by Docker's bridges. The agent has no Docker socket: it tells them by
 // Docker's own rules, and looks again every localInterval.
 //

@@ -11396,7 +11396,7 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "ports_closed": {
-                    "description": "Its own ports are closed to containers, but for what apps declare\n(docs/plans/container-security.md, \"Reaching the node itself\"). Only\non the network, as its agent does it",
+                    "description": "Its own ports are closed to containers, but for what apps declare\n(docs/containers.md, \"The ports' chains\"). Only\non the network, as its agent does it",
                     "type": "boolean"
                 },
                 "updated_at": {

@@ -1,7 +1,7 @@
 // Package nodeports builds the report on who connects to a node's own ports:
 // which app opened which port, and the docktrine.yaml lines that would
 // declare it before the ports are closed to containers. Design:
-// docs/plans/container-security.md, "Reaching the node itself".
+// docs/containers.md, "The ports' chains".
 package nodeports
 
 import (

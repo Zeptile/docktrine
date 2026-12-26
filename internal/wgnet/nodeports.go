@@ -8,7 +8,7 @@ import (
 )
 
 // The chains that close a machine's own ports to its containers (design:
-// docs/plans/container-security.md, "Reaching the node itself"), in iptables
+// docs/containers.md, "The ports' chains"), in iptables
 // and ip6tables. The agent renders them (NodePortChains), as they follow
 // Docker's networks on the machine.
 const (

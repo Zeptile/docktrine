@@ -20,7 +20,7 @@ import (
 // The ingress learns about containers through a filter in front of Docker's
 // socket: `docktrine-wg socket` (wg/socket.go), in a container of its own
 // that shares one volume with the ingress. Design:
-// docs/plans/container-security.md, "The ingress and Docker".
+// docs/containers.md, "The ingress and Docker".
 
 const (
 	// SocketContainer runs the filter

@@ -11,8 +11,8 @@ import (
 )
 
 // nodeSample records what containers open on the node itself, for the
-// report on its ports (docs/plans/container-security.md, "Reaching the node
-// itself"). It looks in INPUT, where the ports will be closed, so it sees
+// report on its ports (docs/containers.md, "The
+// ports' chains"). It looks in INPUT, where the ports will be closed, so it sees
 // just what that would cut: not the ports Docker forwards to a container,
 // but those that go through docker-proxy. Conntrack knows who opened a
 // connection, however long ago.
@@ -27,6 +27,10 @@ type nodeSample struct {
 // in and out come after the host's firewall, so they don't have what it
 // drops; try comes before it. Broadcasts and multicasts aren't for the
 // node's own addresses.
+//
+// Each rule says "bridge" itself: loopback and network cards have no kind, so
+// nft breaks off a rule that compares it, and '!= "bridge" return' lets them
+// through.
 const nodeSampleRules = `table inet %[1]s {
 	set in4 { type ipv4_addr . inet_proto . ipv4_addr . inet_service; size 65535; flags dynamic; }
 	set out4 { type ipv4_addr . inet_proto . ipv4_addr . inet_service; size 65535; flags dynamic; }
@@ -36,27 +40,18 @@ const nodeSampleRules = `table inet %[1]s {
 	set try6 { type ipv6_addr . inet_proto . ipv6_addr . inet_service; size 65535; flags dynamic; }
 	chain try {
 		type filter hook input priority -10; policy accept;
-		meta iifkind != "bridge" return
-		meta pkttype != host return
-		ct direction != original return
-		meta nfproto ipv4 meta l4proto { tcp, udp } add @try4 { ct original ip saddr . meta l4proto . ct original ip daddr . th dport }
-		meta nfproto ipv6 meta l4proto { tcp, udp } add @try6 { ct original ip6 saddr . meta l4proto . ct original ip6 daddr . th dport }
+		meta iifkind "bridge" meta pkttype host ct direction original meta nfproto ipv4 meta l4proto { tcp, udp } add @try4 { ct original ip saddr . meta l4proto . ct original ip daddr . th dport }
+		meta iifkind "bridge" meta pkttype host ct direction original meta nfproto ipv6 meta l4proto { tcp, udp } add @try6 { ct original ip6 saddr . meta l4proto . ct original ip6 daddr . th dport }
 	}
 	chain in {
 		type filter hook input priority 300; policy accept;
-		meta iifkind != "bridge" return
-		meta pkttype != host return
-		ct direction != original return
-		meta nfproto ipv4 meta l4proto { tcp, udp } add @in4 { ct original ip saddr . meta l4proto . ct original ip daddr . th dport }
-		meta nfproto ipv6 meta l4proto { tcp, udp } add @in6 { ct original ip6 saddr . meta l4proto . ct original ip6 daddr . th dport }
+		meta iifkind "bridge" meta pkttype host ct direction original meta nfproto ipv4 meta l4proto { tcp, udp } add @in4 { ct original ip saddr . meta l4proto . ct original ip daddr . th dport }
+		meta iifkind "bridge" meta pkttype host ct direction original meta nfproto ipv6 meta l4proto { tcp, udp } add @in6 { ct original ip6 saddr . meta l4proto . ct original ip6 daddr . th dport }
 	}
 	chain out {
 		type filter hook output priority 300; policy accept;
-		meta oifkind != "bridge" return
-		ct direction != reply return
-		tcp flags & rst != 0 return
-		meta nfproto ipv4 meta l4proto tcp add @out4 { ct original ip saddr . meta l4proto . ct original ip daddr . th sport }
-		meta nfproto ipv6 meta l4proto tcp add @out6 { ct original ip6 saddr . meta l4proto . ct original ip6 daddr . th sport }
+		meta oifkind "bridge" ct direction reply tcp flags & rst == 0 meta nfproto ipv4 meta l4proto tcp add @out4 { ct original ip saddr . meta l4proto . ct original ip daddr . th sport }
+		meta oifkind "bridge" ct direction reply tcp flags & rst == 0 meta nfproto ipv6 meta l4proto tcp add @out6 { ct original ip6 saddr . meta l4proto . ct original ip6 daddr . th sport }
 	}
 }
 `

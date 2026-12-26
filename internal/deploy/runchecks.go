@@ -3,6 +3,7 @@ package deploy
 import (
 	"context"
 	"fmt"
+	"os"
 	"path"
 	"slices"
 	"sort"
@@ -203,13 +204,22 @@ var ownRoles = map[string]ownRole{
 	"trivy":           {short: true},
 	"wg-down":         {short: true, reaches: []string{reachesNetwork, reachesAdmin}},
 	"wg-hostkeys":     {short: true, reaches: []string{reachesPaths + "/etc/ssh"}},
-	"database-helper": {short: true},
-	"database":        {},
+	"database-helper": {short: true, reaches: []string{reachesPaths + DatabasesDir() + "/"}},
+	"database":        {reaches: []string{reachesPaths + DatabasesDir() + "/"}},
 	"lb":              {reaches: []string{reachesNetwork}},
 	"wg":              {reaches: []string{reachesNetwork, reachesAdmin, "has the node's device /dev/net/tun", reachesPaths + "/run/dbus/", reachesPaths + "/var/run/dbus/"}},
 	// The ingress had Docker's own socket before the filter
 	"ingress": {name: IngressContainer, reaches: []string{reachesSocket}},
 	"socket":  {name: SocketContainer, reaches: []string{reachesSocket}},
+}
+
+// DatabasesDir is where nodes keep managed databases' snapshots, one
+// directory per database, which its container mounts.
+func DatabasesDir() string {
+	if dir := os.Getenv("DOCKTRINE_DATABASES_DIR"); dir != "" {
+		return strings.TrimRight(dir, "/")
+	}
+	return "/var/lib/docktrine/databases"
 }
 
 // Older ones have no role label.

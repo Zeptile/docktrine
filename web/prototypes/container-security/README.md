@@ -2,7 +2,7 @@
 
 The product's own web UI with a mock of its API behind it: a node and an app
 in every situation of [container
-security](../../../docs/plans/container-security.md#screens), most of which are
+security](../../../docs/containers.md), most of which are
 hard to bring about for real. Nothing in `web/src` imports it, and `npm run
 build` leaves it out. Remove it when the milestone is done.
 

@@ -23,7 +23,7 @@ import (
 )
 
 // The instance's container, with the least it needs, and how it's replaced.
-// Design: docs/plans/container-security.md, "The gateway".
+// Design: docs/containers.md, "The gateway".
 
 const (
 	// Set aside under this name until the new one serves

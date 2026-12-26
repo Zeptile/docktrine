@@ -108,6 +108,8 @@ func TestNodePorts(t *testing.T) {
 	}
 	run("shop", "one", "shop", busybox, "sh", "-c", get(ip+":9100", ip+":8081", ip+":8082", ip+":9300", ip+":9400",
 		ip+":9999", "172.30.1.1:9100", "[fd30:1::1]:9100", "["+ll+"%eth0]:9100", "web-one"))
+	// Not a container's: the node with itself, over an interface without a kind
+	run("loopback", "host", "", busybox, "sh", "-c", get("127.0.0.1:9100"))
 	run("by-hand", "bridge", "", busybox, "sh", "-c", get(ip+":9100"))
 	time.Sleep(3 * time.Second)
 
@@ -151,7 +153,7 @@ func TestNodePorts(t *testing.T) {
 		t.Errorf("connections:\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	t.Logf("connections:\n%s\nmanifest: %+v", strings.Join(got, "\n"), report.Manifest)
-	if want := []string{"closed", "exporter", "local", "statsd", "stream"}; !reflect.DeepEqual(report.HostNetwork, want) {
+	if want := []string{"closed", "exporter", "local", "loopback", "statsd", "stream"}; !reflect.DeepEqual(report.HostNetwork, want) {
 		t.Errorf("host network: %v", report.HostNetwork)
 	}
 	// The sample leaves nothing behind

@@ -1,7 +1,7 @@
 // Package limits says what a container Docktrine makes may do. Every
 // ContainerCreate takes its HostConfig from here (a test checks that), so
 // that a new one can't start with Docker's settings by oversight. Which
-// container has what, and why: docs/plans/container-security.md.
+// container has what, and why: docs/containers.md.
 package limits
 
 import (

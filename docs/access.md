@@ -22,7 +22,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `databases.console` | Open `psql` in a managed database as its superuser, with every app's data and the keys of its S3 storage (its Console tab, or `docktrine db console`). With `containers.shell`, a shell in its container too |
 | `databases.destroy` | Destroy managed databases, delete their data and snapshots, restore them in place, and drop one of the databases in them |
 | `containers.view` | See containers |
-| `containers.control` | Start, stop and restart containers, and put an app in [quarantine](operations.md#quarantine) or lift it, except managed databases', which are started and stopped as databases |
+| `containers.control` | Start, stop and restart containers, and put an app in [quarantine](containers.md#quarantine) or lift it, except managed databases', which are started and stopped as databases |
 | `containers.create` | Run any container on a node, without volumes unless `apps.deploy_host` is held there too |
 | `containers.shell` | Open a shell in a container. One that reaches the node itself (privileged, host paths, the Docker socket, the node's own ports by `host_ports`) needs `apps.deploy_host` too |
 | `servers.view` | See nodes and their health |
@@ -80,7 +80,7 @@ containers and volumes:
 - a setup command (it runs with the node's Docker socket),
 - a host-path volume, or a named volume another environment owns,
 - [`host_ports:`](manifest.md#the-nodes-ports), ports of the node itself,
-- a security profile, or settings, below [the node's minimum](manifest.md#a-nodes-minimum),
+- a security profile, or settings, below [the node's minimum](containers.md#a-nodes-minimum),
 - in compose: `pull_policy: never` without a build, `privileged` (hooks and builds included), host namespaces,
   `cap_add` beyond the capabilities Docker gives anyway, `devices`,
   `security_opt` other than `no-new-privileges`, `sysctls`, `volumes_from`, a
@@ -314,8 +314,8 @@ minutes. Without a second factor, your password is enough. They are:
 - **giving access**: grants, invites, password resets, reinstating someone,
   adding to a team, changing a role, and whether everyone needs a second factor,
 - **new API keys**, and changing a key's owner, expiry or addresses,
-- **lifting a [quarantine](operations.md#quarantine)**,
-- **lowering a node's [security minimum](manifest.md#a-nodes-minimum)**, and creating a container below one,
+- **lifting a [quarantine](containers.md#quarantine)**,
+- **lowering a node's [security minimum](containers.md#a-nodes-minimum)**, and creating a container below one,
 - changing or removing an **alert channel** or the heartbeat, since an intruder
   would silence those first,
 - your own **second factor**.

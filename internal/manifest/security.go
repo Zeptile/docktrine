@@ -14,7 +14,7 @@ import (
 )
 
 // Security profiles: how much a container is limited. Design:
-// docs/plans/container-security.md, "Profiles".
+// docs/containers.md, "Profiles".
 const (
 	// Docker's own settings, as before profiles
 	ProfileDocker = "docker"
