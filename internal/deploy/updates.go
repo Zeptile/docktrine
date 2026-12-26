@@ -490,10 +490,12 @@ func resolveRemoteRef(refs map[string]string, ref string) (commit, kind string, 
 
 // lsRemote asks a remote for the refs that may resolve ref.
 func lsRemote(ctx context.Context, repo, ref string) (map[string]string, error) {
+	repo, login, err := splitLogin(repo)
+	if err != nil {
+		return nil, err
+	}
 	args := append([]string{"ls-remote", repo}, lsRemotePatterns(ref)...)
-	cmd := exec.CommandContext(ctx, "git", args...)
-	cmd.Env = gitEnviron()
-	out, err := cmd.Output()
+	out, err := gitCommand(ctx, "", login, args...).Output()
 	if err != nil {
 		var stderr []byte
 		var exit *exec.ExitError

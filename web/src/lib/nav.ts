@@ -14,7 +14,7 @@
 // Add an entry when its page exists, not before.
 import type { Component } from "svelte";
 import type { Permission } from "./api";
-import { LayoutDashboard, Boxes, Container, Server, Package, Waypoints, Users, Network, ShieldHalf, BellRing, Database } from "lucide-svelte";
+import { LayoutDashboard, Boxes, Container, Server, Package, Waypoints, Users, Network, ShieldHalf, BellRing, Database, LockKeyhole } from "lucide-svelte";
 
 // What the signed-in person holds: anywhere, or on every scope
 export interface Holds {
@@ -101,6 +101,20 @@ export const NAV: NavItem[] = [
     pages: [
       { href: "#/network/links", label: "Links between apps", visible: (h) => h.everywhere("network.view") },
       { href: "#/network/devices", label: "Everyone's devices", visible: (h) => h.everywhere("network.manage") },
+    ],
+  },
+  {
+    id: "security",
+    group: "infrastructure",
+    label: "Security",
+    href: "#/security",
+    blurb: "What a container could reach, on every node",
+    icon: LockKeyhole,
+    // Without a node to manage, the apps they can see
+    visible: (h) => h.can("servers.manage") || h.can("apps.view"),
+    pages: [
+      { href: "#/security/nodes", label: "Security checks of nodes", visible: (h) => h.can("servers.manage") },
+      { href: "#/security/apps", label: "Security profiles of apps", visible: (h) => h.can("servers.manage") },
     ],
   },
   {

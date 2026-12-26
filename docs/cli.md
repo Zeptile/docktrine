@@ -168,7 +168,12 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `rollback <env>` | Redeploy the previous successful version, or the deployment given by `--to <id>`. |
 | `scale <env> <n>` | Run the environment as `n` replicas, one per node, rolled one at a time behind the gateway's health checks. `--nodes n1,n2` pins some, `--dry-run` shows where they'd go, or why it can't. See [Replicas](manifest.md#replicas). `status` shows each replica's node, state and health (`node lost`, `replaced`, `asleep` when its node is away). |
 | `restart <env>` | Restart the environment's containers as they are, without deploying. |
-| `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. |
+| `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. `--quarantined` also destroys one in quarantine, which is refused otherwise. |
+| `quarantine <app> <env>` | Cut an app off and keep it as it is to look at: routes stop, containers are paused and leave every network. `--reason`, `-y`. Needs `containers.control`. See [Quarantine](containers.md#quarantine). |
+| `quarantine show <app> <env>` | What was done on each node, and what the app could read, to rotate. `--json`. |
+| `quarantine lift <app> <env>` | End it: `--deploy` deploys it again from its image, `--resume` lets the same containers go on. Asks for [approval](access.md#approving-what-a-key-does). |
+| `security show <app> <env>` | The [security profile](manifest.md#security-profiles) it runs with, its nodes' minimum, and how the latest try went. `--json`. |
+| `security try <app> <env> <profile>` | Run what's deployed with a stricter profile, watch it, and [go back if that doesn't work](containers.md#moving-an-app-to-a-stricter-profile). `--user`, `--writable`, `--pids`, `--cap-add`, `--sandbox gvisor`, `--service name=<profile>`, `--minutes` (3), `--anyway`, `-y`. `--check` only says what it would do. Needs `apps.deploy`. |
 | `db list` | The managed PostgreSQL databases: version, node, memory and state. `--json`. |
 | `db create <name>` | Create one: checks the node's memory and disk, then waits until it answers. `--version` (major), `--memory 2GB` (1 GB by default), `--cpus`, `--node`, `--detach`. `--dry-run` only shows the checks. Needs `databases.manage`. |
 | `db status <name>` | How it is right now, with its connections and size, its private name, the apps linked to it, and what was last done to it. `--json`. |
@@ -204,9 +209,14 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `nodes list\|remove` | List nodes, the machines your apps run on, or remove one from Docktrine (its containers keep running). Add or edit nodes with `nodes join` or on the Nodes page. |
 | `nodes label <node> [key=value] [key-]` | Set a node's labels, or remove one with a trailing `-`, for [`placement.labels`](manifest.md#replicas). `--dry-run` shows the result. |
 | `nodes join [name]` | Print a one-time command that turns a new machine into a node. `--ingress-port` (default 8880), `--address`. |
-| `nodes health <name>` | Check that a node is reachable, and its Docker and ingress status. |
-| `nodes ingress <name>` | Install or update the node's Traefik. `--port` (default 8880), `--bind`. |
+| `nodes health <name>` | Check that a node is reachable, and its Docker and ingress status. Says when the ingress should be installed again, with the command. |
+| `nodes ingress <name>` | Install or update the node's Traefik, and `docktrine-socket`, the filter it reads containers through. `--port` (default 8880), `--bind`. |
 | `nodes isolation <node> [on\|off]` | Without `on` or `off`, samples the node's connections (`--seconds`, 10) and lists the apps that talk outside declared links, with the [`private:` and `uses:`](manifest.md#private-services) lines that would declare them, and the environments to deploy again first. `on` takes the node's apps off the network they share, with no restart; `off` puts them back. New nodes start with it on. |
+| `nodes host-ports <node> [close\|open]` | Without `close` or `open`, samples the node's connections (`--seconds`, 10) and lists which containers opened [the node's own ports](containers.md#the-nodes-own-ports), with the [`host_ports:`](manifest.md#the-nodes-ports) lines that keep them open. `close` closes the others to the node's containers, on trial: if Docktrine no longer reaches the node, they open again. `open` undoes it. Neither restarts anything. |
+| `nodes minimum <node> [docker\|default\|strict]` | Without a profile, the node's [least security profile](containers.md#a-nodes-minimum) and what runs below it; `--for strict` lists what would be below that. With one, set it: nothing restarts. Lowering it asks for [approval](access.md#approving-what-a-key-does). |
+| `nodes checks <node>` | [Check its security](containers.md#checking-a-nodes-security): the versions of Docker and runc, seccomp, AppArmor or SELinux, the kernel, a waiting reboot, and what Docktrine set up there, the worst first. `--gateway` instead of a node checks the machine Docktrine runs on. `--json`. |
+| `nodes containers <node>` | [Check what runs there](containers.md#checking-what-runs-on-a-node) against what was deployed: containers with more than their deployment gave them, and those Docktrine didn't start that reach the node. `--json`. |
+| `nodes accept <node> <container>` | Accept one that Docktrine didn't start, with `--reason "why"`. `--revoke` withdraws it. |
 | `nodes prune <name>` | Remove dangling images. `--all` removes every image no container uses, including ones Docktrine didn't create. |
 | `keys list\|create\|rename\|revoke` | Manage API keys. `create` takes `--expires <days\|never>` `--allow <address>` and `--unattended`. See [API keys](access.md#api-keys). |
 | `keys renew <name>` | Make a key last again from now, for the default time or `--expires`. |

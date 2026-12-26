@@ -17,6 +17,9 @@ func TestSpecHostAccess(t *testing.T) {
 	if r := specHostAccess(&manifest.Spec{Volumes: []string{"/etc:/host-etc"}}); len(r) != 1 {
 		t.Errorf("host path: %v", r)
 	}
+	if r := specHostAccess(&manifest.Spec{HostPorts: []string{"9100/tcp"}}); len(r) != 1 {
+		t.Errorf("a port of the node's: %v", r)
+	}
 	if r := specHostAccess(&manifest.Spec{Setup: &manifest.Setup{Command: "true"}}); len(r) != 1 {
 		t.Errorf("setup: %v", r)
 	}

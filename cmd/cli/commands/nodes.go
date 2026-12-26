@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"os"
@@ -16,7 +17,8 @@ func serverOpsCommands() []*cobra.Command {
 	ingressCmd := &cobra.Command{
 		Use:   "ingress <name>",
 		Short: "Install or update the node ingress (Traefik) on a node",
-		Long: `Runs Traefik on the node, listening on --port. Point the gateway at it
+		Long: `Runs Traefik on the node, listening on --port, and docktrine-socket, the
+filter it reaches Docker through. Point the gateway at it
 (directly, or through an SSH tunnel), then record where the gateway reaches it:
 
   docktrine nodes update <name> --ingress-host <host> --ingress-port <port>`,
@@ -54,6 +56,9 @@ func serverOpsCommands() []*cobra.Command {
 			fmt.Printf("  Containers: %v running / %v total, images: %v\n",
 				health["containers_running"], health["containers"], health["images"])
 			fmt.Printf("  Ingress: %v\n", health["ingress"])
+			if note := ingressSocketNote(args[0], health); note != "" {
+				fmt.Println("  " + note)
+			}
 			return nil
 		},
 	}
@@ -122,7 +127,28 @@ only schedules replicas onto nodes that have every one of them.
 	}
 	labelCmd.Flags().Bool("dry-run", false, "Only say what the labels would be")
 
-	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd, labelCmd, isolationCommand()}
+	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd, labelCmd, isolationCommand(), hostPortsCommand(), minimumCommand(), checksCommand(), containersCommand(), acceptCommand()}
+}
+
+// ingressSocketNote says what's left to do about how the node's ingress
+// reaches Docker, "" when it's fine or an older server doesn't say.
+func ingressSocketNote(node string, health map[string]any) string {
+	again := "docktrine nodes ingress " + node
+	if port, _ := health["ingress_port"].(float64); port != 0 {
+		again += fmt.Sprintf(" --port %.0f", port)
+	}
+	if bind, _ := health["ingress_bind"].(string); bind != "" {
+		again += " --bind " + bind
+	}
+	switch health["ingress_socket"] {
+	case "direct":
+		return "Update due: the ingress still uses Docker's own socket. Install it again to put a filter in front: " + again
+	case "stopped":
+		return "docktrine-socket isn't running, so new containers get no routes. Install the ingress again: " + again
+	case "unknown":
+		return "Couldn't tell how the ingress reaches Docker"
+	}
+	return ""
 }
 
 // parseLabelArgs reads key=value (set) and key- (remove) arguments.
@@ -168,6 +194,10 @@ type ServerResponse struct {
 
 	Labels   map[string]string `json:"labels"`
 	Isolated bool              `json:"isolated"`
+	// Its own ports are closed to containers
+	PortsClosed bool `json:"ports_closed"`
+	// The security profile deploys need host access to go below
+	MinimumProfile string `json:"minimum_profile"`
 }
 
 func fetchNodes() ([]ServerResponse, error) {
@@ -196,7 +226,7 @@ func init() {
 				return nil
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tISOLATION\tLABELS\tDESCRIPTION")
+			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tISOLATION\tOWN PORTS\tMINIMUM\tLABELS\tDESCRIPTION")
 			for _, n := range nodes {
 				name := n.Name
 				if n.IsDefault {
@@ -210,7 +240,11 @@ func init() {
 				if n.Isolated {
 					isolated = "on"
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, n.Host, ingress, isolated, formatLabels(n.Labels), n.Description)
+				ports := "open"
+				if n.PortsClosed {
+					ports = "closed"
+				}
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", name, n.Host, ingress, isolated, ports, cmp.Or(n.MinimumProfile, "-"), formatLabels(n.Labels), n.Description)
 			}
 			return w.Flush()
 		},

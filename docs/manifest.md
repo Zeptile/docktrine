@@ -60,6 +60,8 @@ environments:
 | `healthcheck` | An HTTP path that must answer before the new version takes traffic. Checked with `wget` or `curl` inside the container (distroless images have neither). Without one, the container just has to stay up 10 seconds. With [replicas](#replicas), the gateway also checks it on each one all the time. |
 | `command` | Overrides the image's command. |
 | `backup` | When deploys back up the volumes first, and how many backups to keep. See [Backups](operations.md#backups). |
+| `security` | How much the container is limited: `docker`, `default` or `strict`. See [Security profiles](#security-profiles). |
+| `host_ports` | Ports of the node itself that the app opens, like `[9100/tcp]`. See [The node's ports](#the-nodes-ports). |
 | `ttl` | Preview environments only. How long a preview lives after its last deploy, e.g. `72h`. |
 
 Paths are relative to `docktrine.yaml`. Unknown fields are rejected, so typos fail loudly.
@@ -373,6 +375,28 @@ environments:
   on the network, by name, or with `docktrine connect shop-db/prod`, on
   `127.0.0.1:5432`.
 
+
+## The node's ports
+
+`host_ports:` lists what the app opens on the node it runs on, rather than in
+a container: an exporter, or a database installed there. On a node with [its
+own ports closed](containers.md#the-nodes-own-ports), nothing else on it answers.
+
+```yaml
+app: monitoring
+environments:
+  prod:
+    host_ports: [9100/tcp, 8125/udp]   # 9100 alone is 9100/tcp
+```
+
+- It's for the environment's containers, compose apps included, on every node
+  they run on, at any of the node's addresses.
+- Deploying the list with a port less closes it again, and cuts what's open.
+- It needs [host access](access.md#host-access) (`apps.deploy_host`) to deploy.
+- It opens nothing in the node's own firewall. If ufw refuses the port, allow
+  it there too.
+- To reach another app, use [`uses:`](#private-services) instead.
+
 ## Managed databases
 
 An environment gets a database and a user of its own in a PostgreSQL server
@@ -414,6 +438,122 @@ environments:
 
 [Managed databases](databases.md) has the rest: users, importing one you have,
 snapshots, restoring, replicas and upgrades.
+
+## Security profiles
+
+`security` limits what an app's containers can do:
+
+```yaml
+    security: strict
+```
+
+or, with adjustments:
+
+```yaml
+    security:
+      profile: strict                      # default when left out
+      user: "101"                          # a name or number; the image's when left out
+      writable: [/var/cache/nginx, /run]   # strict only: directories the app writes to
+      pids: 4096                           # processes and threads
+      cap_add: [CHOWN]                     # only for a container that runs as root
+      sandbox: gvisor                      # see "Running in gVisor" below
+```
+
+| | `docker` | `default` | `strict` |
+| --- | --- | --- | --- |
+| New privileges (`sudo`, setuid binaries) | allowed | refused | refused |
+| Capabilities | Docker's | Docker's without `NET_RAW` | none |
+| Processes and threads | no limit | 2048 | 1024 |
+| Filesystem | writable | writable | read-only, except volumes, `/tmp` and `writable` |
+| User | the image's | the image's | the image's; if that's root, `user` must say which |
+
+- **Without `security`** a new environment, or one where no deploy has
+  succeeded yet, gets `default`. An existing one
+  keeps the profile it has, with its adjustments, so taking the line out
+  changes nothing: write `security: default` to go back. Environments from
+  before profiles, and containers taken over by an import, have `docker`.
+- **Each deployment records its profile.** Rollbacks, restores and replicas
+  started later run with the one they had. The deployment's log names it.
+- **`writable`** directories and `/tmp` are in memory: they start empty, hide
+  what the image has there, can't hold programs to run, and are gone with the
+  container. Data to keep goes in a volume.
+- **`user`:** the app must be able to write to its volumes. A volume it used as
+  root has files that belong to root, and a health check may pass while the
+  app can't save anything: check that it can before relying on it.
+- **`user: root`** under `strict` is for images that start as root and switch
+  to another user themselves. They usually need
+  `cap_add: [CHOWN, SETUID, SETGID]` with it.
+- **`cap_add`** takes only capabilities Docker gives by default.
+
+### In compose apps
+
+The profile applies to every service. `services` sets another for some:
+
+```yaml
+    security:
+      profile: strict
+      services:
+        worker: docker                     # a profile alone
+        db: { user: "70", writable: [/run/postgresql] }   # still strict
+```
+
+- A service listed there has only its own settings: `user`, `writable`,
+  `pids` and `cap_add` of the stack don't reach it. A `profile` or `sandbox`
+  left out is the stack's.
+- **What the compose file sets that is stricter stays:** a lower
+  `pids_limit`, dropped capabilities, `read_only`. `cap_add` here doesn't
+  give back what the file drops; the deployment's log says so.
+- **What it sets that is looser stays too:** `cap_add`, `privileged`,
+  `no-new-privileges:false`, or a higher `pids_limit` than the profile's.
+  The log names each. Only `pids` here lowers a higher limit.
+- **`user`** for the whole stack is for services whose compose file doesn't
+  name one. Under `services` it replaces the file's.
+- **`strict`** refuses a service whose image runs as root when neither the
+  compose file nor `security` names a user, and one with configs or secrets
+  that aren't files (`content:`, `environment:`), which compose can't write
+  into a read-only container. What runs is left alone.
+
+Previews take the `security` of the `preview` environment. A container made
+outside an app, with `POST /containers/create`, always has `default`.
+
+### Running in gVisor
+
+```yaml
+    security:
+      profile: default
+      sandbox: gvisor
+```
+
+[gVisor](https://gvisor.dev) puts a kernel of its own between the app and the
+node's, for code you don't trust. It goes with any profile. It costs speed on
+files and system calls, and **some programs don't run in it**: a deploy whose
+containers don't start fails as usual, and says that gVisor may be why. Use
+[`security try`](containers.md#moving-an-app-to-a-stricter-profile) for an app that runs
+already: `docktrine security try shop production default --sandbox gvisor`.
+
+- **The node needs gVisor:** `sudo bash install-node.sh --with-gvisor` on it
+  ([Add nodes](../deploy/README.md#gvisor)). A deploy to a node without it is
+  refused, the preflight checks say so before, and
+  [replicas](#replicas) are only placed on nodes that have it.
+- **In compose apps** it's for every service, or for some with `services`.
+  `sandbox: none` there leaves one out. A service can also have
+  `runtime: runsc` in the compose file; any other `runtime:` is
+  [host access](access.md#host-access). `privileged`, `devices` and the
+  node's or another service's network, PID or IPC namespace are refused with it.
+- **Names** of its own environment, of what it `uses` and public ones work.
+  They go through a small container next to the app,
+  `docktrine-<app>-<env>-resolver`, since Docker's own DNS can't be reached from
+  gVisor. Names of other apps on the shared network, and a compose file's
+  `dns:`, don't work.
+- **After a quarantine** is lifted with `--resume`, its containers restart, as
+  gVisor doesn't see a network that's joined later. What they had in memory
+  is lost.
+- It isn't part of a node's minimum: that's about the profile.
+
+[Container security](containers.md) has the rest: [moving an app to a stricter
+profile](containers.md#moving-an-app-to-a-stricter-profile) with a way back, [what
+common images need](containers.md#images-under-strict), and [a node's
+minimum](containers.md#a-nodes-minimum).
 
 ## Images and tags
 

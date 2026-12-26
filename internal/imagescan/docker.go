@@ -7,8 +7,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"io"
+	"slices"
 	"strings"
 
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/api/types/mount"
@@ -19,9 +21,9 @@ import (
 
 // Runner runs one Trivy command and returns files it left behind.
 type Runner interface {
-	// Run puts what input writes under / in a fresh container, runs Trivy
-	// with args, and returns the files at outputs (absolute paths, under
-	// /scan or the cache). A non-zero exit is an error with Trivy's last
+	// Run puts what input writes under /scan in a fresh container, runs
+	// Trivy with args, and returns the files at outputs (absolute paths,
+	// under /scan or the cache). A non-zero exit is an error with Trivy's last
 	// words.
 	Run(ctx context.Context, args []string, input func(tw *tar.Writer) error, outputs []string) (map[string][]byte, error)
 }
@@ -31,8 +33,9 @@ const containerName = "docktrine-trivy"
 
 // dockerRunner runs Trivy as a container on the gateway's Docker, with
 // its database in a volume. The image goes in by copy, as an OCI layout,
-// so the container needs no registry, credentials or network for a scan:
-// only the database update reaches out (to mirror.gcr.io).
+// so the container needs no registry or credentials. Trivy's databases come
+// from mirror.gcr.io: the update's, and the one of Java's packages while it
+// lists what's in an image. Looking those up in the database has no network.
 type dockerRunner struct {
 	opts Options
 	cli  *client.Client
@@ -59,7 +62,7 @@ func (r *dockerRunner) Run(ctx context.Context, args []string, input func(tw *ta
 		return nil, err
 	}
 	// Left over from a scan cut short (a restart)
-	if err := cli.ContainerRemove(ctx, containerName, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
+	if err := cli.ContainerRemove(ctx, containerName, container.RemoveOptions{Force: true, RemoveVolumes: true}); err != nil && !errdefs.IsNotFound(err) {
 		return nil, fmt.Errorf("removing the old %s: %w", containerName, err)
 	}
 	config := &container.Config{
@@ -68,7 +71,13 @@ func (r *dockerRunner) Run(ctx context.Context, args []string, input func(tw *ta
 		Labels: map[string]string{"docktrine.role": "trivy"},
 	}
 	host := &container.HostConfig{
-		Mounts: []mount.Mount{{Type: mount.TypeVolume, Source: r.opts.CacheVolume, Target: CacheDir}},
+		Mounts: []mount.Mount{
+			{Type: mount.TypeVolume, Source: r.opts.CacheVolume, Target: CacheDir},
+			// Without a name, so gone with the container: the image, and the
+			// layers Trivy unpacks, too large for memory
+			{Type: mount.TypeVolume, Target: scanDir},
+			{Type: mount.TypeVolume, Target: "/tmp"},
+		},
 		Resources: container.Resources{
 			// The gateway serves traffic first
 			NanoCPUs:  int64(r.opts.CPUs * 1e9),
@@ -76,13 +85,16 @@ func (r *dockerRunner) Run(ctx context.Context, args []string, input func(tw *ta
 		},
 		LogConfig: container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "1m", "max-file": "1"}},
 	}
-	created, err := cli.ContainerCreate(ctx, config, host, nil, nil, containerName)
+	if slices.Contains(args, "--offline-scan") {
+		host.NetworkMode = "none"
+	}
+	created, err := cli.ContainerCreate(ctx, config, limits.Helper(host), nil, nil, containerName)
 	if err != nil {
 		return nil, fmt.Errorf("creating %s: %w", containerName, err)
 	}
 	defer func() {
 		// Its own context: the scan's may be done
-		cli.ContainerRemove(context.Background(), created.ID, container.RemoveOptions{Force: true})
+		cli.ContainerRemove(context.Background(), created.ID, container.RemoveOptions{Force: true, RemoveVolumes: true})
 	}()
 
 	if input != nil {
@@ -95,7 +107,7 @@ func (r *dockerRunner) Run(ctx context.Context, args []string, input func(tw *ta
 			}
 			pw.CloseWithError(err)
 		}()
-		err := cli.CopyToContainer(ctx, created.ID, "/", pr, container.CopyToContainerOptions{})
+		err := cli.CopyToContainer(ctx, created.ID, scanDir, pr, container.CopyToContainerOptions{})
 		pr.CloseWithError(err)
 		if err != nil {
 			return nil, fmt.Errorf("copying the image to %s: %w", containerName, err)

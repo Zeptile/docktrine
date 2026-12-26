@@ -47,6 +47,8 @@ var alertKinds = []AlertKind{
 	{hub.AlertDNS, "The private network's DNS doesn't answer devices"},
 	{hub.AlertDevice, "A device's key expires soon, or has"},
 	{database.AlertNodeUnreachable, "A node's Docker doesn't answer"},
+	{database.AlertNodeSecurity, "A node, or the machine Docktrine runs on, has a serious security problem"},
+	{database.AlertContainerLooser, "A container runs with more than it was deployed with"},
 	{database.AlertBackupFailed, "An environment's latest backup failed"},
 	{database.AlertDatabaseSnapshot, "A managed database's snapshot failed, or is overdue"},
 	{database.AlertDatabaseArchive, "A managed database's log isn't archived, or was filling the disk"},

@@ -323,7 +323,10 @@ func (s *Scanner) updateDB(ctx context.Context) {
 		m.UpdatedAt.UTC().Format(time.RFC3339), s.now().Sub(start).Round(time.Second)))
 }
 
-const sbomPath = "/scan/sbom.json"
+// scanDir is where the container gets its input and leaves its output.
+const scanDir = "/scan"
+
+const sbomPath = scanDir + "/sbom.json"
 
 // buildSBOM has Trivy read the image and list what is in it.
 func (s *Scanner) buildSBOM(ctx context.Context, t database.ImageScanTarget) error {
@@ -332,8 +335,8 @@ func (s *Scanner) buildSBOM(ctx context.Context, t database.ImageScanTarget) err
 	start := s.now()
 	out, err := s.run.Run(ctx, []string{"image", "--cache-dir", CacheDir, "--cache-backend", "memory",
 		"--skip-db-update", "--no-progress", "--quiet",
-		"--format", "cyclonedx", "--output", sbomPath, "--input", "/scan/image"},
-		func(tw *tar.Writer) error { return s.src.WriteOCILayout(t.Repo, t.Digest, tw, "scan/image") },
+		"--format", "cyclonedx", "--output", sbomPath, "--input", scanDir + "/image"},
+		func(tw *tar.Writer) error { return s.src.WriteOCILayout(t.Repo, t.Digest, tw, "image") },
 		[]string{sbomPath})
 	if err != nil {
 		return err
@@ -397,15 +400,12 @@ func (s *Scanner) scan(ctx context.Context, t database.ImageScanTarget, dbUpdate
 	ctx, cancel := context.WithTimeout(ctx, s.opts.Timeout)
 	defer cancel()
 	start := s.now()
-	const reportPath = "/scan/report.json"
+	const reportPath = scanDir + "/report.json"
 	out, err := s.run.Run(ctx, []string{"sbom", "--cache-dir", CacheDir,
 		"--skip-db-update", "--skip-java-db-update", "--offline-scan", "--no-progress", "--quiet",
 		"--format", "json", "--output", reportPath, sbomPath},
 		func(tw *tar.Writer) error {
-			if err := tw.WriteHeader(&tar.Header{Typeflag: tar.TypeDir, Name: "scan/", Mode: 0755}); err != nil {
-				return err
-			}
-			if err := tw.WriteHeader(&tar.Header{Name: "scan/sbom.json", Mode: 0644, Size: int64(len(sbom))}); err != nil {
+			if err := tw.WriteHeader(&tar.Header{Name: "sbom.json", Mode: 0644, Size: int64(len(sbom))}); err != nil {
 				return err
 			}
 			_, err := tw.Write(sbom)

@@ -964,6 +964,13 @@ func (h *Handler) joinOverNetwork(join *database.NodeJoin, r *nodeReport, out *j
 	out.send("ok", "Added the node %s to Docktrine", name)
 
 	var warnings []string
+	if msg, err := h.closeNewNode(ctx, server); err != nil {
+		msg := fmt.Sprintf("The node's own ports stay open to its containers: %v. Close them later: docktrine nodes host-ports %s close", err, name)
+		out.send("warn", "%s", msg)
+		warnings = append(warnings, msg)
+	} else {
+		out.send("ok", "%s", msg)
+	}
 	out.send("step", "Starting the ingress on port %d (Docktrine pulls Traefik the first time)", join.IngressPort)
 	if err := h.deployer.InstallIngress(server, deploy.IngressOptions{Port: join.IngressPort}); err != nil {
 		msg := fmt.Sprintf("The ingress didn't start: %v. Fix it, then install it again under Nodes > %s > Ingress.", err, name)

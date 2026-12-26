@@ -10,10 +10,11 @@
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
   import Drawer from "../ui/Drawer.svelte";
+  import { machineHref } from "$lib/security";
   import { ref } from "../links/util";
   import Report from "./IsolationReport.svelte";
   import { light, statusHelp, tone, type NodeRow } from "./util";
-  import { KeyRound, LogOut, ScanSearch } from "lucide-svelte";
+  import { KeyRound, LockKeyhole, LogOut, ScanSearch } from "lucide-svelte";
   import Section from "../ui/Section.svelte";
 
   const SECONDS = 10;
@@ -207,6 +208,17 @@
             <p class="mt-2 text-[13px] text-muted-foreground" data-testid="isolation-readonly">Changing it takes the right to manage this node.</p>
           {/if}
           {#if report}<div class="mt-4"><Report {report} onclose={() => (report = null)} /></div>{/if}
+        </Section>
+      {/if}
+
+      {#if node.server}
+        {@const closed = !!node.server.ports_closed}
+        <Section class="border-t pt-6" title="The node's own ports" level={3}>
+          <p class="text-sm" data-testid="ports-text">
+            <span class="font-medium {closed ? 'text-success' : 'text-warning'}">{closed ? "Closed." : "Open."}</span>
+            {closed ? "Containers here can't open what listens on the node itself, but for the ports their app declares." : "Every container here can open what listens on the node itself, such as an exporter."}
+          </p>
+          {#if manageNode}<Button class="mt-3.5" size="sm" variant="outline" href={machineHref(node.name, "ports")}><LockKeyhole /> Security</Button>{/if}
         </Section>
       {/if}
 

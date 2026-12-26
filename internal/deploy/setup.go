@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
@@ -108,11 +109,11 @@ func runSetup(ctx context.Context, cli *client.Client, t target, dir string, log
 			),
 			Labels: map[string]string{LabelApp: t.spec.App, LabelRole: "setup"},
 		},
-		&container.HostConfig{
+		limits.Elsewhere(&container.HostConfig{
 			// The same path as on the node, so the compose files the command
 			// runs mount the same directories Docktrine's do
 			Binds: []string{dir + ":" + dir, "/var/run/docker.sock:/var/run/docker.sock"},
-		},
+		}, "it has the node's Docker, which is what it's for, and so the node: limits on the container itself would only break install scripts"),
 		nil, nil, name)
 	if err != nil {
 		return fmt.Errorf("creating the setup container: %w", err)

@@ -18,6 +18,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 	"github.com/docker/docker/api/types/container"
@@ -90,7 +91,7 @@ func (m *Manager) nodeAgent(s *database.Server) (NodeAgent, error) {
 	}
 	opts := m.opts
 	opts.Network = "host"
-	return &dockerNode{dockerRuntime{opts: opts, cli: cli}}, nil
+	return &dockerNode{dockerRuntime{opts: opts, cli: cli, node: true}}, nil
 }
 
 func (m *Manager) trustHostKeys(host string, port int, keys []string) error {
@@ -195,7 +196,12 @@ func (m *Manager) NodeConfig(s *database.Server, member *wgnet.Member) (*wgnet.C
 			access.Closed = append(access.Closed, wgnet.Port{Protocol: r.Kind, Port: r.ListenPort})
 		}
 	}
-	return wgnet.Render(*n, members, *member, access)
+	c, err := wgnet.Render(*n, members, *member, access)
+	if err != nil {
+		return nil, err
+	}
+	c.NodePorts, err = m.nodePorts(s)
+	return c, err
 }
 
 // PrivateAppRoutes are apps' old private routes (options: { private: true }
@@ -216,34 +222,27 @@ func PrivateAppRoutes(db *database.DB) ([]lb.Route, error) {
 	return out, nil
 }
 
-// Sample asks a node's agent who talks to whom on its bridges, for
-// seconds (docktrine-wg sample).
-func (m *Manager) Sample(ctx context.Context, s *database.Server, seconds int) ([]wgnet.Flow, error) {
-	member, err := m.db.GetNetworkMemberByServer(s.ID)
-	if err != nil {
+// Sample asks a node's agent who talks to whom on its bridges, and what
+// they open on the node itself, for seconds (docktrine-wg sample).
+func (m *Manager) Sample(ctx context.Context, s *database.Server, seconds int) (*wgnet.Sample, error) {
+	if err := m.canClose(s); err != nil {
 		return nil, err
 	}
-	if member == nil {
-		return nil, ErrNotMember
-	}
-	agent, err := m.nodeAgent(s)
-	if err != nil {
-		return nil, fmt.Errorf("connecting to %s: %w", s.Name, err)
-	}
-	defer agent.Close()
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds+20)*time.Second)
 	defer cancel()
-	out, err := agent.Exec(ctx, nil, "sample", strconv.Itoa(seconds))
+	var out []byte
+	err := m.withAgent(s, func(r Runtime) (err error) {
+		out, err = r.Exec(ctx, nil, "sample", strconv.Itoa(seconds))
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
-	var res struct {
-		Flows []wgnet.Flow `json:"flows"`
-	}
+	var res wgnet.Sample
 	if err := json.Unmarshal(out, &res); err != nil {
 		return nil, fmt.Errorf("docktrine-wg sample: %w", err)
 	}
-	return res.Flows, nil
+	return &res, nil
 }
 
 // routePorts are the node ports of the load balancer's tcp and udp routes
@@ -831,6 +830,12 @@ func (m *Manager) LeaveNode(ctx context.Context, s *database.Server, progress fu
 	}
 	progress("Removing " + s.Name + " from the network")
 	m.removeMember(ctx, member, t.Port)
+	// Its own ports open with it. Should it come back, they're closed again
+	// by hand, once checked
+	if err := m.openPorts(func(o *database.Server) bool { return o.ID == s.ID }); err != nil {
+		logger.Warn("WireGuard: " + s.Name + ": " + err.Error())
+	}
+	back.PortsClosed = false
 	// Its key goes too: joining again makes a new one
 	if _, err := agent.Exec(ctx, nil, "down", "forget"); err != nil {
 		logger.Warn("WireGuard: " + s.Name + ": " + err.Error())
@@ -896,14 +901,14 @@ func (d *dockerNode) Teardown(ctx context.Context) error {
 		Image:  d.opts.Image,
 		Cmd:    []string{"down", "forget"},
 		Labels: map[string]string{"docktrine.role": "wg-down"},
-	}, &container.HostConfig{
+	}, limits.Least(&container.HostConfig{
 		NetworkMode: "host",
-		CapAdd:      []string{"NET_ADMIN"},
 		AutoRemove:  true,
+		Tmpfs:       map[string]string{"/run": runTmpfs},
 		Mounts: []mount.Mount{
 			{Type: mount.TypeVolume, Source: d.opts.DataVolume, Target: "/var/lib/docktrine-wg"},
 		},
-	}, nil, nil, "")
+	}, agentCapabilities...), nil, nil, "")
 	if err != nil {
 		return err
 	}
@@ -920,10 +925,12 @@ func (d *dockerNode) HostKeys(ctx context.Context) ([]string, error) {
 		Entrypoint: []string{"/bin/sh", "-c"},
 		Cmd:        []string{"cat /host-ssh/ssh_host_*_key.pub"},
 		Labels:     map[string]string{"docktrine.role": "wg-hostkeys"},
-	}, &container.HostConfig{
+	}, limits.Helper(&container.HostConfig{
 		NetworkMode: "none",
-		Mounts:      []mount.Mount{{Type: mount.TypeBind, Source: "/etc/ssh", Target: "/host-ssh", ReadOnly: true}},
-	}, nil, nil, "")
+		// Over the image's volume, or each run leaves an anonymous one
+		Tmpfs:  map[string]string{"/var/lib/docktrine-wg": "ro,size=4k"},
+		Mounts: []mount.Mount{{Type: mount.TypeBind, Source: "/etc/ssh", Target: "/host-ssh", ReadOnly: true}},
+	}), nil, nil, "")
 	if err != nil {
 		return nil, err
 	}

@@ -9,13 +9,13 @@ import (
 	"io"
 	"io/fs"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"regexp"
 	"sort"
 	"strconv"
 	"strings"
 
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
@@ -66,6 +66,9 @@ func gitError(command string, err error, out []byte) error {
 		return fmt.Errorf("git must be installed on the Docktrine server")
 	}
 	msg := strings.TrimSpace(string(out))
+	if msg == "" {
+		msg = err.Error()
+	}
 	if strings.Contains(msg, "terminal prompts disabled") || strings.Contains(msg, "could not read Username") {
 		msg = "the repository is private or doesn't exist; only public repositories are supported"
 	}
@@ -76,11 +79,15 @@ func gitError(command string, err error, out []byte) error {
 // returns the commit hash, and the symlinks it left out since they lead out
 // of the repository.
 func fetchRepo(ctx context.Context, src *manifest.GitSource, dir string) (commit string, dropped []string, err error) {
+	repo, login, err := splitLogin(src.Repo)
+	if err != nil {
+		return "", nil, err
+	}
+	if err := lendDir(dir); err != nil {
+		return "", nil, err
+	}
 	git := func(args ...string) (string, error) {
-		cmd := exec.CommandContext(ctx, "git", args...)
-		cmd.Dir = dir
-		cmd.Env = gitEnviron()
-		out, err := cmd.CombinedOutput()
+		out, err := gitCommand(ctx, dir, login, args...).CombinedOutput()
 		if err != nil {
 			return "", gitError(args[0], err, out)
 		}
@@ -97,14 +104,14 @@ func fetchRepo(ctx context.Context, src *manifest.GitSource, dir string) (commit
 
 	steps := [][]string{
 		{"init", "--quiet"},
-		{"remote", "add", "origin", src.Repo},
+		{"remote", "add", "origin", repo},
 		{"fetch", "--quiet", "--depth", "1", "origin", want},
 		{"checkout", "--quiet", "FETCH_HEAD"},
 	}
 	for _, args := range steps {
 		if _, err := git(args...); err != nil {
 			if args[0] == "fetch" && src.Ref != "" && src.Commit == "" {
-				return "", nil, fmt.Errorf("couldn't fetch %q from %s: %w", src.Ref, src.Repo, err)
+				return "", nil, fmt.Errorf("couldn't fetch %q from %s: %w", src.Ref, repo, err)
 			}
 			return "", nil, err
 		}
@@ -115,6 +122,10 @@ func fetchRepo(ctx context.Context, src *manifest.GitSource, dir string) (commit
 		}
 	}
 	if commit, err = git("rev-parse", "HEAD"); err != nil {
+		return "", nil, err
+	}
+	// Before anything here follows a path in it
+	if err := takeBack(dir); err != nil {
 		return "", nil, err
 	}
 	dropped, err = dropEscapingLinks(dir)
@@ -181,6 +192,11 @@ type StackInfo struct {
 	Setup string `json:"setup,omitempty"`
 	// What it needs of the node, for the preflight checks
 	Requirements *Requirements `json:"requirements,omitempty"`
+	// What the compose file gives its services beyond the default and strict
+	// profiles, by profile, for the preflight checks
+	Beyond map[string][]string `json:"beyond,omitempty"`
+	// It runs a service in gVisor (runtime: runsc)
+	Sandbox bool `json:"sandbox,omitempty"`
 }
 
 type StackService struct {
@@ -272,6 +288,10 @@ func InspectStack(ctx context.Context, src *manifest.GitSource, compose string) 
 			info.Requirements = &Requirements{}
 		}
 		info.Requirements.ReservedMemoryMB, info.Requirements.ReservedCPUs = mem, cpus
+	}
+	info.Beyond = inspectBeyond(services)
+	for _, svc := range services {
+		info.Sandbox = info.Sandbox || svc["runtime"] == SandboxRuntime
 	}
 	info.Variables = stackVariables(compose, dotEnv, example)
 	return info, nil
@@ -546,14 +566,17 @@ func unquote(v string) string {
 
 // composeConfig is the stack as `docker compose config` resolves it.
 func composeConfig(ctx context.Context, environ []string, args []string) (map[string]any, error) {
-	cmd := exec.CommandContext(ctx, "docker", append(args[:len(args):len(args)], "config", "--format", "json")...)
-	cmd.Env = environ
+	cmd := composeConfigCommand(ctx, environ, args)
 	var stderr strings.Builder
 	cmd.Stderr = &stderr
 	// Its output holds every secret; it never goes to the log
 	out, err := cmd.Output()
 	if err != nil {
-		return nil, fmt.Errorf("docker compose config: %s", strings.TrimSpace(stderr.String()))
+		msg := strings.TrimSpace(stderr.String())
+		if msg == "" {
+			msg = err.Error()
+		}
+		return nil, fmt.Errorf("docker compose config: %s", msg)
 	}
 	var doc map[string]any
 	if err := json.Unmarshal(out, &doc); err != nil {
@@ -564,8 +587,10 @@ func composeConfig(ctx context.Context, environ []string, args []string) (map[st
 
 // resolveStack runs `docker compose config` over the stack and its override
 // and points bind mounts inside the checkout at nodeDir, the checkout's
-// copy on the node. The result is a single, self-contained compose file.
-func resolveStack(ctx context.Context, environ []string, args []string, root, nodeDir string) ([]byte, error) {
+// copy on the node; with root itself as nodeDir they stay. The result is a
+// single, self-contained compose file. change, when there is one, edits it
+// last.
+func resolveStack(ctx context.Context, environ []string, args []string, root, nodeDir string, change func(doc map[string]any) error) ([]byte, error) {
 	doc, err := composeConfig(ctx, environ, args)
 	if err != nil {
 		return nil, err
@@ -603,6 +628,11 @@ func resolveStack(ctx context.Context, environ []string, args []string, root, no
 			}
 		}
 	}
+	if change != nil {
+		if err := change(doc); err != nil {
+			return nil, err
+		}
+	}
 	return json.Marshal(doc)
 }
 
@@ -619,7 +649,7 @@ func syncStack(ctx context.Context, cli *client.Client, root, dir string) error 
 			Cmd:    []string{"sleep", "600"},
 			Labels: map[string]string{LabelRole: "helper"},
 		},
-		&container.HostConfig{Binds: []string{dir + ":/stack"}, NetworkMode: "none"},
+		limits.Helper(&container.HostConfig{Binds: []string{dir + ":/stack"}, NetworkMode: "none"}),
 		nil, nil, "")
 	if err != nil {
 		return fmt.Errorf("creating the helper container: %w", err)
@@ -661,7 +691,7 @@ func checkNodeLinks(ctx context.Context, cli *client.Client, t target, dir strin
 			Cmd:    append([]string{"sh", "-c", nodeLinksScript, dir}, sources...),
 			Labels: map[string]string{LabelRole: "helper"},
 		},
-		&container.HostConfig{Binds: []string{dir + ":" + dir + ":ro"}, NetworkMode: "none"},
+		limits.Helper(&container.HostConfig{Binds: []string{dir + ":" + dir + ":ro"}, NetworkMode: "none"}, readsFiles...),
 		nil, nil, "")
 	if err != nil {
 		return fmt.Errorf("creating the helper container: %w", err)
@@ -740,7 +770,7 @@ func removeStackFiles(ctx context.Context, cli *client.Client, project string) e
 			Cmd:    []string{"rm", "-rf", "/stacks/" + project},
 			Labels: map[string]string{LabelRole: "helper"},
 		},
-		&container.HostConfig{Binds: []string{StacksDir() + ":/stacks"}, NetworkMode: "none"},
+		limits.Helper(&container.HostConfig{Binds: []string{StacksDir() + ":/stacks"}, NetworkMode: "none"}, removesFiles...),
 		nil, nil, "")
 	if err != nil {
 		return err
@@ -811,6 +841,10 @@ func writeTar(w io.Writer, root string) error {
 			header.Name += "/"
 		}
 		header.Uid, header.Gid, header.Uname, header.Gname = 0, 0, "", ""
+		if info.Mode().Perm() == sharedMode {
+			// There is no files' user on the node
+			header.Mode = 0600
+		}
 		if err := tw.WriteHeader(header); err != nil {
 			return err
 		}

@@ -206,6 +206,9 @@ func (db *DB) createTables() error {
 		managedSnapshotTables,
 		managedLinkTables,
 		managedMonitoringTables,
+		quarantineTables,
+		securityTrialTable,
+		acceptedContainersTable,
 	}
 
 	for _, query := range queries {
@@ -245,11 +248,26 @@ func (db *DB) migrate() error {
 		{"environments", "candidates", "TEXT"},
 		// Load balancing changed since the last deploy
 		{"environments", "balancing", "TEXT"},
+		// Security profiles: Docker's settings for the environments an
+		// upgrade finds; new ones say theirs (UpsertEnvironment)
+		{"environments", "security", `TEXT NOT NULL DEFAULT '{"profile":"docker"}'`},
 		{"replicas", "extra", "BOOLEAN NOT NULL DEFAULT 0"},
 		{"servers", "labels", "TEXT NOT NULL DEFAULT '{}'"},
 		// Isolation: off for the nodes an upgrade finds, on for new ones
 		// (CreateServer)
 		{"servers", "isolated", "BOOLEAN NOT NULL DEFAULT 0"},
+		// Its own ports closed to containers: turned on node by node, and
+		// for new ones once they've joined
+		{"servers", "ports_closed", "BOOLEAN NOT NULL DEFAULT 0"},
+		// The least security profile: none for the nodes an upgrade finds
+		// (CreateServer)
+		{"servers", "minimum_profile", "TEXT NOT NULL DEFAULT 'docker'"},
+		// What a deployment gives its containers beyond the stricter
+		// profiles, by profile; empty when it isn't known (minimum.go)
+		{"deployments", "beyond", "TEXT NOT NULL DEFAULT ''"},
+		// What a stack's deployment gives each service (runchecks.go);
+		// empty when it isn't known
+		{"deployments", "gives", "TEXT NOT NULL DEFAULT ''"},
 		// The permissions that existed when a custom role was last saved,
 		// separated by spaces; empty when an older release saved it
 		{"roles", "known_permissions", "TEXT NOT NULL DEFAULT ''"},

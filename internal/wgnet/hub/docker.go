@@ -10,6 +10,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
@@ -25,6 +26,8 @@ import (
 type dockerRuntime struct {
 	opts Options
 	cli  *client.Client
+	// On a node, not the gateway
+	node bool
 	// Mount the host's system D-Bus socket (firewalld)
 	dbus bool
 }
@@ -120,6 +123,24 @@ func (r *dockerRuntime) Ensure(ctx context.Context) (bool, error) {
 	return true, nil
 }
 
+// runTmpfs is the agent's /run: iptables-legacy keeps its lock there, and
+// wireguard-go its control socket.
+const runTmpfs = "mode=755,size=1m"
+
+// agentCapabilities are for the interface, its peers and nftables, and
+// NET_RAW for iptables-legacy, which can't even list a host's rules without.
+// scripts/install-node.sh and wg/smoke-test.sh have the same.
+var agentCapabilities = []string{"NET_ADMIN", "NET_RAW"}
+
+// capabilities are the agent's here: the gateway's is also the network's
+// DNS, on port 53.
+func (r *dockerRuntime) capabilities() []string {
+	if r.node {
+		return agentCapabilities
+	}
+	return append(slices.Clone(agentCapabilities), "NET_BIND_SERVICE")
+}
+
 func (r *dockerRuntime) create(ctx context.Context, cli *client.Client, tun bool) error {
 	config := &container.Config{
 		Image:  r.opts.Image,
@@ -128,11 +149,11 @@ func (r *dockerRuntime) create(ctx context.Context, cli *client.Client, tun bool
 	host := &container.HostConfig{
 		// The host's network: wg0 is made in it, and outlives the container
 		NetworkMode:   container.NetworkMode(r.opts.Network),
-		CapAdd:        []string{"NET_ADMIN"},
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 		Mounts: []mount.Mount{
 			{Type: mount.TypeVolume, Source: r.opts.DataVolume, Target: "/var/lib/docktrine-wg"},
 		},
+		Tmpfs:     map[string]string{"/run": runTmpfs},
 		LogConfig: container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
 	}
 	if r.dbus {
@@ -142,7 +163,7 @@ func (r *dockerRuntime) create(ctx context.Context, cli *client.Client, tun bool
 	if tun {
 		host.Devices = []container.DeviceMapping{{PathOnHost: "/dev/net/tun", PathInContainer: "/dev/net/tun", CgroupPermissions: "rwm"}}
 	}
-	created, err := cli.ContainerCreate(ctx, config, host, nil, nil, r.opts.Container)
+	created, err := cli.ContainerCreate(ctx, config, limits.Least(host, r.capabilities()...), nil, nil, r.opts.Container)
 	if err != nil {
 		return fmt.Errorf("creating %s: %w", r.opts.Container, err)
 	}

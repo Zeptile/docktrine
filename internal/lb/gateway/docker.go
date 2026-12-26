@@ -8,17 +8,22 @@ import (
 
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
-	"github.com/docker/docker/api/types/mount"
 	"github.com/docker/docker/client"
 	"github.com/docker/docker/errdefs"
 )
 
 // dockerRuntime runs the instance as a container on the gateway's Docker,
 // like the ingress on a node: Docktrine creates it, upgrades it by
-// swapping the container, and Caddy resumes from its data volume.
+// swapping the container (swap.go), and Caddy resumes from its data volume.
 type dockerRuntime struct {
 	opts Options
 	cli  *client.Client
+	// Tell whether a new container serves (swap.go)
+	admin     Admin
+	answering func(context.Context) map[string]bool
+	// Why the old container was put back, "" when it wasn't. In memory: a
+	// restart of Docktrine tries again
+	kept string
 }
 
 func (r *dockerRuntime) client() (*client.Client, error) {
@@ -49,56 +54,52 @@ func (r *dockerRuntime) Inspect(ctx context.Context) (string, string, error) {
 }
 
 func (r *dockerRuntime) Ensure(ctx context.Context) (bool, error) {
-	img, state, err := r.Inspect(ctx)
+	cli, err := r.client()
 	if err != nil {
 		return false, err
 	}
-	cli, _ := r.client()
-	switch {
-	case img == r.opts.Image && state == "running":
-		return false, nil
-	case img == r.opts.Image:
-		// Stopped, or restarting: start it, as it was
-		if err := cli.ContainerStart(ctx, r.opts.Container, container.StartOptions{}); err != nil {
-			return false, fmt.Errorf("starting %s: %w", r.opts.Container, err)
+	restarted, err := r.settle(ctx, cli)
+	if err != nil {
+		return false, err
+	}
+	c, err := cli.ContainerInspect(ctx, r.opts.Container)
+	missing := errdefs.IsNotFound(err)
+	if err != nil && !missing {
+		return false, fmt.Errorf("the gateway's Docker at %s: %w", r.opts.DockerHost, err)
+	}
+	if !missing {
+		running := c.State.Status == "running"
+		if c.Config.Image == r.opts.Image && limited(c.HostConfig) {
+			if running {
+				return restarted, nil
+			}
+			// Stopped, or restarting: start it, as it was
+			if err := cli.ContainerStart(ctx, r.opts.Container, container.StartOptions{}); err != nil {
+				return false, fmt.Errorf("starting %s: %w", r.opts.Container, err)
+			}
+			return true, nil
 		}
-		return true, nil
+		if running && r.kept != "" {
+			// Trying again would only take the gateway down again
+			return restarted, nil
+		}
 	}
 
-	// Missing, or another version: pull before removing the old one, so a
-	// failed pull leaves it serving
+	// Missing, another version or without its limits: pull before touching
+	// the old one, so a failed pull leaves it serving
 	if err := r.pull(ctx, cli); err != nil {
 		return false, err
 	}
-	if img != "" {
-		if err := cli.ContainerRemove(ctx, r.opts.Container, container.RemoveOptions{Force: true}); err != nil && !errdefs.IsNotFound(err) {
-			return false, fmt.Errorf("removing the old %s: %w", r.opts.Container, err)
-		}
+	if missing {
+		r.kept = ""
+		_, err := r.start(ctx, cli)
+		return err == nil, err
 	}
-	config := &container.Config{
-		Image:  r.opts.Image,
-		Labels: map[string]string{"docktrine.role": "lb"},
-	}
-	host := &container.HostConfig{
-		// Host networking on the gateway: 80 and 443, real client
-		// addresses, no NAT hop
-		NetworkMode:   container.NetworkMode(r.opts.Network),
-		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
-		Mounts: []mount.Mount{
-			{Type: mount.TypeVolume, Source: r.opts.DataVolume, Target: "/data"},
-			{Type: mount.TypeVolume, Source: r.opts.AdminVolume, Target: "/run/docktrine-lb"},
-		},
-		LogConfig: container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
-	}
-	created, err := cli.ContainerCreate(ctx, config, host, nil, nil, r.opts.Container)
-	if err != nil {
-		return false, fmt.Errorf("creating %s: %w", r.opts.Container, err)
-	}
-	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
-		return false, fmt.Errorf("starting %s: %w", r.opts.Container, err)
-	}
-	return true, nil
+	err = r.swap(ctx, cli, c)
+	return err == nil, err
 }
+
+func (r *dockerRuntime) Kept() string { return r.kept }
 
 func (r *dockerRuntime) Stop(ctx context.Context) (bool, error) {
 	_, state, err := r.Inspect(ctx)

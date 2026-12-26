@@ -268,6 +268,7 @@ func (g *fakeGateway) Inspect(context.Context) (string, string, error) {
 	return "lb:test", "running", nil
 }
 func (g *fakeGateway) Stop(context.Context) (bool, error) { return false, nil }
+func (g *fakeGateway) Kept() string                       { return "" }
 
 func TestDashboardLoadBalancer(t *testing.T) {
 	t.Setenv("CONFIG_PATH", t.TempDir())

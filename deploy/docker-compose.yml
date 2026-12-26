@@ -9,6 +9,13 @@ services:
     container_name: docktrine
     restart: unless-stopped
     env_file: .env
+    # What it does as root, and nothing else: take and hand over files
+    # (CHOWN, DAC_OVERRIDE, FOWNER), and run git and Compose's reading of
+    # stacks as a user of their own (SETUID, SETGID, KILL)
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 4096
     ports:
       # DOCKTRINE_LISTEN in .env. Loopback by default: put the UI behind a
       # reverse proxy (e.g. docktrine.example.com) rather than exposing it

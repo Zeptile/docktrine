@@ -70,7 +70,14 @@ func (d *Deployer) checkConfirmed(spec *manifest.Spec, by Access) error {
 	if by.Host != nil && !by.Host(server.Name) {
 		return nil
 	}
-	if reasons := specHostAccess(spec); len(reasons) > 0 {
+	if spec, err = d.withSecurity(spec); err != nil {
+		return err
+	}
+	reasons, err := d.allReasons(spec, []string{server.Name})
+	if err != nil {
+		return err
+	}
+	if len(reasons) > 0 {
 		return unconfirmedError(strings.Join(reasons, "; "))
 	}
 	env, err := d.db.GetEnvironment(spec.App, spec.Environment)
@@ -93,7 +100,7 @@ func (d *Deployer) checkConfirmed(spec *manifest.Spec, by Access) error {
 	if spec.Compose == "" && spec.Source == nil {
 		return nil
 	}
-	reasons, err := d.stackHostAccess(t)
+	reasons, err = d.stackHostAccess(t)
 	if err != nil {
 		// The deploy will say what's wrong with it
 		logger.Warn(fmt.Sprintf("Couldn't tell whether %s/%s needs host access: %v", spec.App, spec.Environment, err))
@@ -109,15 +116,11 @@ func (d *Deployer) checkConfirmed(spec *manifest.Spec, by Access) error {
 func (d *Deployer) stackHostAccess(t target) ([]string, error) {
 	ctx, cancel := context.WithTimeout(context.Background(), 90*time.Second)
 	defer cancel()
-	work, err := os.MkdirTemp("", "docktrine-check-")
+	work, root, err := newWorkDir("docktrine-check-")
 	if err != nil {
 		return nil, err
 	}
 	defer os.RemoveAll(work)
-	root := filepath.Join(work, "project")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return nil, err
-	}
 	if t.env, err = d.environmentVariables(d.beforeLinks(t.spec)); err != nil {
 		return nil, err
 	}
@@ -129,7 +132,7 @@ func (d *Deployer) stackHostAccess(t target) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := os.WriteFile(filepath.Join(filepath.Dir(composePath), ".env"), env, 0600); err != nil {
+	if err := writeShared(filepath.Join(filepath.Dir(composePath), ".env"), env); err != nil {
 		return nil, err
 	}
 	own, environ := t.composeCommand(work, composePath)
@@ -146,7 +149,9 @@ func (d *Deployer) stackHostAccess(t target) ([]string, error) {
 	if t.spec.Source != nil {
 		stackRoot = root
 	}
-	return composeHostAccessOf(ctx, cli, t, doc, stackRoot), nil
+	reasons := composeHostAccessOf(ctx, cli, t, doc, stackRoot)
+	below, err := beyondStack(doc, *t.spec.Security.Resolved(), minimumOf(t.server))
+	return append(reasons, belowMinimum(below, t.server)...), err
 }
 
 type quiet struct{}
@@ -154,8 +159,8 @@ type quiet struct{}
 func (quiet) Printf(string, ...any) {}
 
 // specHostAccess is what the spec itself asks for, before any compose file
-// is read: setup commands, which run with the node's Docker socket, and
-// volumes that are host paths.
+// is read: setup commands, which run with the node's Docker socket, volumes
+// that are host paths, and ports of the node itself.
 func specHostAccess(spec *manifest.Spec) []string {
 	reasons := []string{}
 	if spec.Setup != nil {
@@ -165,6 +170,9 @@ func specHostAccess(spec *manifest.Spec) []string {
 		if source, _, _ := strings.Cut(v, ":"); strings.HasPrefix(source, "/") {
 			reasons = append(reasons, fmt.Sprintf("mounts the node's %s", source))
 		}
+	}
+	if len(spec.HostPorts) > 0 {
+		reasons = append(reasons, "connects to the node's own ports "+strings.Join(spec.HostPorts, ", "))
 	}
 	return reasons
 }
@@ -201,7 +209,7 @@ var plainKeys = keySet(`attach blkio_config build cap_drop command configs
 // checkedKeys are the ones composeHostAccess looks into.
 var checkedKeys = keySet(`privileged cgroup_parent cap_add devices
 	device_cgroup_rules security_opt volumes_from sysctls
-	network_mode pid ipc uts userns_mode cgroup`)
+	network_mode pid ipc uts userns_mode cgroup runtime`)
 
 // plainBuildKeys are the build options that keep to the build. Paths are
 // checkBuilds' business.
@@ -258,11 +266,15 @@ func composeHostAccess(doc map[string]any, root string, owned owned) []string {
 				add("joins the network %s (network_mode on %s)", v, name)
 			}
 		}
+		// gVisor is stricter than the node's own; what others do isn't known
+		if v := svc["runtime"]; present(v) && v != SandboxRuntime {
+			add("sets runtime: %v on %s", v, name)
+		}
 		if v, _ := svc["cgroup_parent"].(string); v != "" {
 			add("sets cgroup_parent on %s", name)
 		}
 		for key, what := range riskyLists {
-			if present(svc[key]) {
+			if present(svc[key]) && !harmless(key, svc[key]) {
 				add("%s (%s on %s)", what, key, name)
 			}
 		}
@@ -359,6 +371,26 @@ func composeHostAccess(doc map[string]any, root string, owned owned) []string {
 	return reasons
 }
 
+// harmless says whether a value of one of riskyLists gives nothing away:
+// capabilities Docker gives anyway, and refusing new privileges.
+func harmless(key string, v any) bool {
+	var ok func(string) bool
+	switch key {
+	case "cap_add":
+		ok = manifest.IsDockerCapability
+	case "security_opt":
+		ok = func(o string) bool { on, known := noNewPrivileges(o); return known && on }
+	default:
+		return false
+	}
+	for _, x := range list(v) {
+		if s, isText := x.(string); !isText || !ok(s) {
+			return false
+		}
+	}
+	return true
+}
+
 func isTrue(v any) bool {
 	switch x := v.(type) {
 	case bool:
@@ -444,7 +476,8 @@ func ContainerHostAccess(c types.ContainerJSON) []string {
 			add("it shares the node's %s namespace", ns.name)
 		}
 	}
-	if len(h.CapAdd) > 0 {
+	// Not the ones Docker gives anyway, which a profile may give back
+	if slices.ContainsFunc(h.CapAdd, func(c string) bool { return !manifest.IsDockerCapability(c) }) {
 		add("it has added capabilities")
 	}
 	if len(h.Devices) > 0 || len(h.DeviceCgroupRules) > 0 {

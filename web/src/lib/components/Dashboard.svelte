@@ -4,6 +4,9 @@
   import { timeAgo, bytes, shortImage } from "$lib/format";
   import { shortCommit, shortDigest, newImages } from "$lib/updates";
   import Alert from "./ui/Alert.svelte";
+  import Items from "./ui/Items.svelte";
+  import type { Item } from "./ui/state";
+  import { alertItem, quarantined } from "$lib/security";
   import Loading from "./ui/Loading.svelte";
   import Spark from "./dashboard/Spark.svelte";
   import TimeChart from "./dashboard/TimeChart.svelte";
@@ -12,7 +15,7 @@
   import TrafficCard from "./dashboard/TrafficCard.svelte";
   import DatabasesCard from "./dashboard/DatabasesCard.svelte";
   import BalancerCard from "./dashboard/BalancerCard.svelte";
-  import { canEverywhere } from "$lib/session";
+  import { can, canEverywhere } from "$lib/session";
   import {
     RefreshCw, ArrowRight, ArrowUpCircle, ExternalLink, Eraser, Archive, ScrollText, Server, KeyRound, RotateCcw, Waypoints, ShieldHalf,
   } from "lucide-svelte";
@@ -60,6 +63,7 @@
 
   // Environments, as the Apps page counts them
   function stateOf(i: AppSummary) {
+    if (quarantined(i.environment.quarantine)) return "idle";
     const s = i.latest_deployment?.status;
     if (s === "failed") return "failed";
     if (s === "running" || s === "pending") return "deploying";
@@ -483,6 +487,30 @@
   // Typed by kind, so that a new kind without its button fails svelte-check
   const actionIcon: Record<Attention["kind"], typeof ArrowRight> = { deploy: ArrowRight, server: Server, disk: Eraser, memory: Server, backup: Archive, "sign-in": ScrollText, backend: Waypoints, errors: Waypoints, "on-backups": Waypoints, "backup-backend": Waypoints, blocks: ShieldHalf, "waf-client": ShieldHalf };
   const actionLabel: Record<Attention["kind"], string> = { deploy: "Open the log", server: "Nodes", disk: "Nodes", memory: "Nodes", backup: "Backups", "sign-in": "Audit log", backend: "Open the route", errors: "Open the route", "on-backups": "Open the route", "backup-backend": "Open the route", blocks: "Its events", "waf-client": "Its events" };
+
+  const attentionItems = (d: Dashboard): Item[] => d.attention.map((a, i) => ({
+    id: `${a.kind} ${a.subject} ${i}`, level: a.severity === "failed" ? "bad" : "warn",
+    // A sign-in's title says whose it is
+    subject: a.kind === "sign-in" ? undefined : a.subject, href: a.link, title: a.title, detail: a.detail,
+    action: { label: actionLabel[a.kind], href: a.link, icon: actionIcon[a.kind] },
+  }));
+
+  // Where an alert is solved
+  function alertAction(al: AlertRow): Item["action"] {
+    const k = al.kind;
+    if (k.startsWith("cert-") || k.startsWith("lb-")) return { label: "Routes", href: "#/routes" };
+    if (k.startsWith("network-")) return { label: "Network", href: "#/network" };
+    if (k.startsWith("database-")) return { label: "Database", href: `#/databases/${encodeURIComponent(al.subject)}` };
+    if (k.startsWith("key-")) return { label: "API keys", href: "#/account" };
+    if (!$canEverywhere("alerts.manage")) return;
+    if (k === "heartbeat") return { label: "Heartbeat", href: "#/alerts" };
+    if (k === "alert-channel") return { label: "Channels", href: "#/alerts" };
+  }
+  let alertItems = $derived(alerts.map((al): Item => ({
+    level: al.severity === "critical" ? "bad" : "warn", subject: al.subject, title: al.kind, detail: al.message, action: alertAction(al),
+    ...alertItem(al, (server) => $can("servers.manage", { server })),
+    id: String(al.id), note: `since ${timeAgo(al.first_seen)}`,
+  })));
 </script>
 
 <ChangeLog open={changelogOpen} onclose={() => (changelogOpen = false)} />
@@ -555,22 +583,7 @@
         <h2 id="alerts" class="section-title">Alerts</h2>
         <span class="text-[13px] text-muted-foreground">{alerts.length} open, worst first; they resolve by themselves</span>
       </div>
-      <ol class="riveted px-4 sm:px-6 py-1.5">
-        {#each alerts as al (al.id)}
-          <li class="border-b last:border-0 grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3.5 gap-y-1 py-3">
-            <span class="flex h-6 items-center"><span class="light {al.severity === 'critical' ? 'light-failed' : 'light-deploying !animate-none'}"></span></span>
-            <div class="min-w-0">
-              <p>
-                <span class="font-mono text-[14px] break-all">{al.subject}</span>
-                <span class="{al.severity === 'critical' ? 'text-destructive' : 'text-warning'} font-medium ml-1">{al.kind}</span>
-              </p>
-              <p class="text-[13px] text-muted-foreground mt-0.5 break-words">{al.message}</p>
-            </div>
-            <span class="col-start-2 sm:col-start-auto text-[12px] text-muted-foreground whitespace-nowrap" title="Last seen {new Date(al.last_seen).toLocaleString()}">since {timeAgo(al.first_seen)}
-              {#if al.kind.startsWith("cert-") || al.kind.startsWith("lb-")} · <a href="#/routes" class="text-link hover:underline">Routes</a>{/if}{#if al.kind.startsWith("network-")} · <a href="#/network" class="text-link hover:underline">Network</a>{/if}{#if al.kind.startsWith("database-")} · <a href="#/databases/{encodeURIComponent(al.subject)}" class="text-link hover:underline">Database</a>{/if}{#if al.kind.startsWith("key-")} · <a href="#/account" class="text-link hover:underline">API keys</a>{/if}{#if (al.kind === "alert-channel" || al.kind === "heartbeat") && $canEverywhere("alerts.manage")} · <a href="#/alerts" class="text-link hover:underline">{al.kind === "heartbeat" ? "Heartbeat" : "Channels"}</a>{/if}</span>
-          </li>
-        {/each}
-      </ol>
+      <Items items={alertItems} />
     </section>
   {/if}
 
@@ -686,30 +699,7 @@
       </span>
     </div>
     {#if dash.attention.length}
-      <ol class="riveted px-4 sm:px-6 py-1.5">
-        {#each dash.attention as a}
-          {@const Icon = actionIcon[a.kind]}
-          <li class="border-b last:border-0">
-            <div class="grid grid-cols-[auto_minmax(0,1fr)] sm:grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3.5 gap-y-2 py-3.5">
-              <span class="flex h-6 items-center"><span class="light {a.severity === 'failed' ? 'light-failed' : 'light-deploying !animate-none'}"></span></span>
-              <div class="min-w-0">
-                <p>
-                  {#if a.kind === "sign-in"}
-                    <span class="font-medium">{a.title}</span>
-                  {:else}
-                    <a href={a.link} class="engraved text-[17px] hover:text-brass [overflow-wrap:anywhere]">{a.subject}</a>
-                    <span class="{a.severity === 'failed' ? 'text-destructive' : 'text-warning'} font-medium ml-1">{a.title}</span>
-                  {/if}
-                </p>
-                {#if a.detail}<p class="text-[13px] text-muted-foreground mt-1 break-words">{a.detail}</p>{/if}
-              </div>
-              <a href={a.link} class="col-start-2 sm:col-start-auto justify-self-start inline-flex items-center gap-1.5 h-8 px-2.5 rounded-md text-[13px] font-medium border border-input bg-card hover:bg-muted hover:border-foreground/30">
-                <Icon class="w-3.5 h-3.5" /> {actionLabel[a.kind]}
-              </a>
-            </div>
-          </li>
-        {/each}
-      </ol>
+      <Items items={attentionItems(dash)} />
     {:else}
       <p class="riveted px-4 sm:px-6 py-4 text-sm text-muted-foreground">No failed deploys, full disks, failing backends, stale backups, spikes of blocked requests or suspicious sign-ins.</p>
     {/if}

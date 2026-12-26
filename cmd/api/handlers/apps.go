@@ -587,6 +587,7 @@ func (h *Handler) ScaleEnvironment(c *fiber.Ctx) error {
 // @Param env path string true "Environment name"
 // @Param purge query bool false "Also delete volumes"
 // @Param delete_backups query bool false "Also delete its backups"
+// @Param quarantined query bool false "Also when it's in quarantine, which is refused otherwise"
 // @Success 200 {object} interface{}
 // @Router /apps/{app}/{env} [delete]
 func (h *Handler) DestroyEnvironment(c *fiber.Ctx) error {
@@ -614,7 +615,10 @@ func (h *Handler) DestroyEnvironment(c *fiber.Ctx) error {
 		}
 	}
 
-	purged, err := h.deployer.Destroy(env, c.QueryBool("purge", false), c.QueryBool("delete_backups", false))
+	purged, err := h.deployer.Destroy(env, c.QueryBool("purge", false), c.QueryBool("delete_backups", false), c.QueryBool("quarantined", false))
+	if isQuarantined(err) {
+		return c.Status(409).JSON(fiber.Map{"error": env.App + "/" + env.Name + " is in quarantine, and destroying it destroys what was kept to look at: ask for that with quarantined=true (--quarantined)"})
+	}
 	if err != nil {
 		logger.Error(err, fmt.Sprintf("Failed to destroy %s/%s", env.App, env.Name))
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})

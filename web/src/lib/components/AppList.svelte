@@ -10,6 +10,7 @@
   import { can, canEverywhere } from "$lib/session";
   import { updateSummary } from "$lib/updates";
   import { GitBranch, Clock, Search, ExternalLink, Rocket, ArrowUpCircle, TerminalSquare, ChevronRight } from "lucide-svelte";
+  import { quarantined } from "$lib/security";
   import AppIcon from "./ui/AppIcon.svelte";
 
   type State = "all" | "failed" | "deploying" | "live" | "idle" | "previews";
@@ -37,8 +38,11 @@
   const name = (i: AppSummary) => `${i.environment.app}/${i.environment.name}`;
   const status = (i: AppSummary) => i.latest_deployment?.status ?? "none";
 
+  const inQuarantine = (i: AppSummary) => quarantined(i.environment.quarantine);
+
   // Each environment lands in exactly one of these, worst first
   function stateOf(i: AppSummary): Exclude<State, "all" | "previews"> {
+    if (inQuarantine(i)) return "idle";
     const s = status(i);
     if (s === "failed") return "failed";
     if (s === "running" || s === "pending") return "deploying";
@@ -61,10 +65,12 @@
   let headline = $derived.by(() => {
     const n = items.length;
     const failed = items.filter((i) => stateOf(i) === "failed");
-    const idle = items.filter((i) => stateOf(i) === "idle");
-    const live = n - failed.length - deploying.length - idle.length;
+    const held = items.filter(inQuarantine);
+    const idle = items.filter((i) => stateOf(i) === "idle" && !inQuarantine(i));
+    const live = n - failed.length - deploying.length - idle.length - held.length;
     const list = (xs: AppSummary[]) => (xs.length <= 2 ? xs.map(name).join(" and ") : `${xs.length} environments`);
     const parts: string[] = [];
+    if (held.length) parts.push(`${list(held)} ${held.length === 1 ? "is" : "are"} in quarantine.`);
     if (failed.length) parts.push(`${list(failed)} ${failed.length === 1 ? "failed its" : "failed their"} last deploy.`);
     if (deploying.length) parts.push(`${list(deploying)} ${deploying.length === 1 ? "is" : "are"} deploying.`);
     if (idle.length) parts.push(`${list(idle)} ${idle.length === 1 ? "isn't" : "aren't"} running.`);
@@ -205,7 +211,9 @@
 {#snippet release(item: AppSummary)}
   {@const latest = item.latest_deployment}
   {@const current = item.current_deployment}
-  {#if latest?.status === "failed"}
+  {#if inQuarantine(item)}
+    <span class="text-warning font-medium">{item.environment.quarantine === "deploying" ? "Quarantine, being lifted" : "In quarantine"}</span>
+  {:else if latest?.status === "failed"}
     <span class="text-destructive font-medium">#{latest.id} failed</span>{#if current}<span class="text-muted-foreground">, #{current.id} serving</span>{/if}
   {:else if latest?.status === "running"}
     <span class="text-warning font-medium">#{latest.id} deploying</span>
@@ -235,7 +243,7 @@
   {@const latest = item.latest_deployment}
   {@const hosts = item.current_deployment?.spec?.hostnames ?? latest?.spec?.hostnames ?? []}
   {@const cs = containersOf(item)}
-  {@const bad = cs.filter((c) => health(c) === "failed")}
+  {@const bad = inQuarantine(item) ? [] : cs.filter((c) => health(c) === "failed")}
   {@const running = cs.filter((c) => c.state.Running).length}
   {@const open = expanded.has(env.id)}
   {@const st = stateOf(item)}

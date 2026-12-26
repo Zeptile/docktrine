@@ -21,6 +21,7 @@
   import Network from "./lib/components/Network.svelte";
   import MyDevices from "./lib/components/MyDevices.svelte";
   import Migrate from "./lib/components/Migrate.svelte";
+  import Security from "./lib/components/Security.svelte";
   import Firewall from "./lib/components/Firewall.svelte";
   import Header from "./lib/components/Header.svelte";
   import ViewingAs from "$lib/components/ViewingAs.svelte";
@@ -35,22 +36,24 @@
 
   // Routes: #/dashboard, #/apps, #/apps/<app>/<env>[/<tab>], #/apps/<app>/<env>/configure,
   // #/launch[/<catalog entry>], #/launch/image/<image>, #/import,
-  // #/containers, #/nodes, #/network[/links[/<app>/<env>]|/devices|/nodes/<node>], #/registry[/<repository>],
+  // #/containers, #/nodes, #/security[/nodes[/<node>[/<drawer>]]|/apps|/gateway], #/network[/links[/<app>/<env>]|/devices|/nodes/<node>], #/registry[/<repository>],
   // #/databases[/new[/<like this one>]|/<name>[/<tab>[/<item>]]],
   // #/routes[/migrate|certificates|history|settings|<id>][?search and filters],
   // #/firewall[?filters], #/apps/<app>/<env>/logs?since=&until=,
+  // #/apps/<app>/<env>/security/<try|try-again|quarantine|lift>,
   // #/access[/<tab>[/<item>]], #/alerts, #/account, #/devices, #/shell/<node>/<container>,
   // #/approve/<id>, #/invite/<token>, #/docs[/<guide>[/<heading>]], #/docs/api[/<endpoint>]
   type Route =
     | { page: "dashboard" | "apps" | "import" | "containers" | "nodes" | "devices" | "account" | "alerts" }
     | { page: "network"; tab?: string; item?: string }
+    | { page: "security"; tab?: string; item?: string }
     | { page: "access"; tab?: string; item?: string }
     | { page: "launch"; preset?: string; image?: string }
     | { page: "databases"; name?: string; tab?: string; item?: string }
     | { page: "registry"; repo?: string }
     | { page: "routes"; tab?: string; id?: number; query?: string }
     | { page: "firewall"; tab?: string; query?: string }
-    | { page: "environment"; app: string; env: string; tab?: string; query?: string }
+    | { page: "environment"; app: string; env: string; tab?: string; item?: string; query?: string }
     | { page: "configure"; app: string; env: string }
     | { page: "shell"; server: string; container: string }
     | { page: "approve"; id: string }
@@ -72,6 +75,7 @@
     containers: "Containers",
     nodes: "Nodes",
     network: "Network",
+    security: "Security",
     devices: "My devices",
     databases: "Databases",
     registry: "Registry",
@@ -131,7 +135,7 @@
       return { page: "configure", app: parts[1], env: parts[2] };
     }
     if (parts[0] === "apps" && parts.length >= 3) {
-      return { page: "environment", app: parts[1], env: parts[2], tab: parts[3], query: query || undefined };
+      return { page: "environment", app: parts[1], env: parts[2], tab: parts[3], item: parts.slice(4).join("/") || undefined, query: query || undefined };
     }
     if (parts[0] === "approve" && parts[1]) return { page: "approve", id: parts[1] };
     if (parts[0] === "invite" && parts[1]) return { page: "invite", token: parts[1] };
@@ -140,6 +144,7 @@
     // #/users was the old address of the people list
     if (parts[0] === "users") return { page: "access", tab: "people", item: parts[1] || undefined };
     if (parts[0] === "access") return { page: "access", tab: parts[1] || undefined, item: parts.slice(2).join("/") || undefined };
+    if (parts[0] === "security") return { page: "security", tab: parts[1] || undefined, item: parts.slice(2).join("/") || undefined };
     if (parts[0] === "network") return { page: "network", tab: parts[1] || undefined, item: parts.slice(2).join("/") || undefined };
     if (parts[0] === "launch" && parts[1] === "image" && parts[2]) return { page: "launch", image: parts.slice(2).join("/") };
     if (parts[0] === "launch") return { page: "launch", preset: parts[1] || undefined };
@@ -229,7 +234,7 @@
       <AppList />
     {:else if route.page === "environment"}
       {#key `${route.app}/${route.env}`}
-        <EnvironmentDetail app={route.app} env={route.env} tab={route.tab} query={route.query} />
+        <EnvironmentDetail app={route.app} env={route.env} tab={route.tab} item={route.item} query={route.query} />
       {/key}
     {:else if route.page === "launch"}
       {#key `launch/${route.preset ?? ""}/${route.image ?? ""}`}<Launch preset={route.preset} initialImage={route.image} />{/key}
@@ -245,6 +250,8 @@
       <ServerList />
     {:else if route.page === "network"}
       <Network tab={route.tab} item={route.item} />
+    {:else if route.page === "security"}
+      <Security tab={route.tab} item={route.item} />
     {:else if route.page === "databases"}
       <Databases name={route.name} tab={route.tab} item={route.item} />
     {:else if route.page === "registry"}

@@ -123,8 +123,8 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // @Description (a device that expires within 7 days or has) its owner and network.manage. Replicas'
 // @Description (replica-down, replicas-short, replica-replace-failed)
 // @Description and image-cve (an image with a critical or exploited CVE that has a fix) are shown
-// @Description to whoever sees the environment, and so is backup-failed; node-unreachable needs
-// @Description servers.view on the node, and key-expiry (an API key that expires within 7 days or has)
+// @Description to whoever sees the environment, and so are backup-failed and container-looser (a container that runs with more than it was deployed with); node-unreachable needs
+// @Description servers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)
 // @Description its owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel
 // @Description alerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key
 // @Description or second-factor-removed,
@@ -162,8 +162,15 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 		if a.Kind == deploy.AlertImageCVE || a.Kind == database.AlertBackupFailed {
 			app, env, ok = strings.Cut(a.Subject, "/")
 		}
+		node := servers[app+"/"+env]
+		if a.Kind == database.AlertContainerLooser {
+			// A replica's node may not be the environment's
+			var name string
+			node, name = looserSubject(a.Subject)
+			app, env, ok = strings.Cut(name, "/")
+		}
 		if ok {
-			if p.Can(access.AppsView, access.Resource{App: app, Env: env, Server: servers[app+"/"+env]}) {
+			if p.Can(access.AppsView, access.Resource{App: app, Env: env, Server: node}) {
 				out = append(out, a)
 			}
 			continue
@@ -180,6 +187,9 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 			allowed = p.CanGlobally(access.KeysManage)
 		case a.Kind == database.AlertNodeUnreachable:
 			allowed = p.Can(access.ServersView, access.Resource{Server: a.Subject})
+		case a.Kind == database.AlertNodeSecurity:
+			// As for the checks themselves
+			allowed = p.Can(access.ServersManage, access.Resource{Server: checkedNode(a.Subject)})
 		case a.Kind == database.AlertDatabaseSnapshot, a.Kind == database.AlertDatabaseArchive, a.Kind == database.AlertDatabaseReplica, a.Kind == database.AlertDatabaseFence,
 			a.Kind == database.AlertDatabaseDown, a.Kind == database.AlertDatabaseDisk, a.Kind == database.AlertDatabaseConnections:
 			r := access.Resource{Database: a.Subject}

@@ -52,6 +52,13 @@ test("says what changed", () => {
   assert.ok(isSensitive(event("link.approve")));
   assert.deepEqual(detailText(event("server.isolation", { before: "off", after: "on" })), ["off → on"]);
   assert.ok(isSensitive(event("server.isolation")));
+  assert.deepEqual(detailText(event("server.host_ports", { before: "open", after: "closed" })), ["open → closed"]);
+  assert.ok(isSensitive(event("server.host_ports")));
+  assert.deepEqual(detailText(event("server.minimum", { before: "docker", after: "default" })), ["docker → default"]);
+  assert.deepEqual(detailText(event("env.below_minimum", { node: "eu-1", minimum: "default", what: "runs web with NET_RAW" })), ["on eu-1, whose minimum is default: runs web with NET_RAW"]);
+  assert.deepEqual(detailText(event("env.security_kept", { before: "default", after: "strict", result: "Fine." })), ["default → strict", "Fine."]);
+  assert.ok(isSensitive(event("server.minimum")));
+  assert.deepEqual(detailText(event("server.container_accept", { container: "agent", reaches: "is privileged", reason: "ours" })), ["agent, which is privileged", "reason: ours"]);
   const settings = { format: "slack", host: "https://a.example.com" };
   assert.deepEqual(detailText(event("alert.channel_update", { settings, enabled: false, secrets_changed: ["url"] })), ["slack to https://a.example.com", "turned off", "new url"]);
   assert.deepEqual(detailText(event("alert.channel_test", { result: "failed" })), ["failed"]);

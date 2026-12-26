@@ -70,6 +70,7 @@ func TestKeysWaitForApproval(t *testing.T) {
 	b.login(200)
 	user := fmt.Sprintf("/api/users/%d", other.id)
 	channel := s.alerting()
+	s.quarantined("blog")
 	for _, r := range []struct{ method, path, body, title string }{
 		{"POST", "/api/users/", `{"username":"new","grants":[{"role":"admin","scope":"*"}]}`, "Invite new as admin everywhere"},
 		{"POST", user + "/reset", "", "Reset the password of pim"},
@@ -90,6 +91,8 @@ func TestKeysWaitForApproval(t *testing.T) {
 		{"PUT", "/api/alerts/heartbeat", `{"every_minutes":60}`, "Change the heartbeat"},
 		{"DELETE", "/api/alerts/heartbeat", "", "Turn the heartbeat off"},
 		{"POST", "/api/deployments", `{"app":"risky","environment":"production","node":"eu-1","image":"nginx","port":80,"volumes":["/etc:/x"]}`, "Deploy risky/production on eu-1"},
+		{"POST", "/api/apps/blog/production/quarantine/lift", `{"how":"deploy"}`, "Lift the quarantine of blog/production and deploy it again"},
+		{"POST", "/api/apps/blog/production/quarantine/lift", `{"how":"resume"}`, "Lift the quarantine of blog/production and let the same containers go on"},
 	} {
 		id := s.asks("ora-laptop", r.method, r.path, r.body)
 		// Asking again while it waits is the same request

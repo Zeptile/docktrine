@@ -52,10 +52,14 @@ type downErr struct{}
 
 func (*downErr) Error() string { return "dial unix: connection refused" }
 
-type fakeRuntime struct{ ensured, stopped int }
+type fakeRuntime struct {
+	ensured, stopped int
+	kept             string
+}
 
 func (r *fakeRuntime) Ensure(context.Context) (bool, error) { r.ensured++; return false, nil }
 func (r *fakeRuntime) Stop(context.Context) (bool, error)   { r.stopped++; return true, nil }
+func (r *fakeRuntime) Kept() string                         { return r.kept }
 func (r *fakeRuntime) Inspect(context.Context) (string, string, error) {
 	return "docktrine-lb:test", "running", nil
 }

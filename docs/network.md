@@ -236,11 +236,14 @@ traffic**, then **Turn on**), or from the CLI:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-node-dark.png">
-  <img src="assets/screenshots/network-node-light.png" alt="A node opened on the Network page: its connection, and isolation with a traffic check that found two connections outside declared links and the docktrine.yaml lines to add">
+  <img src="assets/screenshots/network-node-light.png" alt="A node opened on the Network page: its connection, and isolation with a traffic check that found two connections outside declared links, each app with what it opens">
 </picture>
 
 Containers on the host's network, or deployed with [host
 access](access.md#host-access), aren't covered either way.
+
+Isolation is between apps. What a container reaches on the node itself is apart
+from it: see [the node's own ports](containers.md#the-nodes-own-ports).
 
 ## Your devices
 

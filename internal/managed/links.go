@@ -429,6 +429,11 @@ func (j *job) deployConsumer(ctx context.Context) error {
 			j.logf("%s/%s isn't deployed: it gets the new password when it is", app, env)
 			return nil
 		}
+		if e.Quarantined() {
+			// Whoever has the old password is why it's rotated
+			j.logf("%s/%s is in quarantine: it gets the new password when it's deployed again", app, env)
+			return nil
+		}
 		current, err := j.m.db.GetDeployment(*e.CurrentDeploymentID)
 		if err != nil {
 			return err

@@ -143,6 +143,7 @@ func main() {
 	if err := docker.SetupSSH(database.DataPath()); err != nil {
 		logger.Fatal(err, "Failed to set up SSH")
 	}
+	deploy.KeepFilesApart(database.DataPath(), database.LocalDockerSocket)
 	if u := handlers.PublicURL(); u != "" && !handlers.ValidPublicURL(u) {
 		logger.Warn("DOCKTRINE_URL is not a plain http(s) URL like https://docktrine.example.com; ignoring it")
 	}
@@ -205,6 +206,7 @@ func main() {
 		}
 	}
 
+	deployCfg.AgentImage = hub.OptionsFromEnv().Image
 	deployer := deploy.New(db, box, deployCfg)
 	deployer.StartJanitor(context.Background(), 10*time.Minute)
 	deployer.StartUpdateChecks(context.Background(), deploy.UpdateIntervalFromEnv())
@@ -273,6 +275,12 @@ func main() {
 	// Replaces the replicas of nodes that are lost, and puts them back in
 	// order when the nodes return
 	deployer.StartKeeper(context.Background(), deploy.KeeperOptionsFromEnv())
+
+	// Finishes quarantines on nodes that couldn't be reached, or restarted
+	deployer.StartQuarantines(context.Background())
+
+	// Goes on with security profiles that were being tried
+	deployer.ResumeTrials()
 
 	// Docktrine's own member (.2): userspace WireGuard in this process, no
 	// privileges. ssh reaches nodes on the network through it with
@@ -358,6 +366,8 @@ func main() {
 	handler.StartWAFCandidates(context.Background())
 	handler.StartSampler(context.Background())
 	handler.StartWatch(context.Background())
+	handler.StartNodeChecks(context.Background())
+	handler.StartContainerChecks(context.Background())
 
 	mountAPI(app, db, handler)
 

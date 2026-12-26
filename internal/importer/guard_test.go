@@ -528,7 +528,7 @@ func TestPurgeKeepsAdoptedVolumes(t *testing.T) {
 	if err != nil || env == nil {
 		t.Fatal(env, err)
 	}
-	purged, err := s.deployer.Destroy(env, true, false)
+	purged, err := s.deployer.Destroy(env, true, false, false)
 	if err != nil {
 		t.Fatal(err)
 	}

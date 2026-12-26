@@ -13,6 +13,7 @@
     type Preset,
     type Requirements,
     type BackupPolicy,
+    type SecurityProfile,
     type RegistryTag,
   } from "$lib/api";
   import {
@@ -45,6 +46,8 @@
   import Preflight from "./launch/Preflight.svelte";
   import { Box, GitBranch, FileCode, X, LoaderCircle, CircleCheck, Rocket, HardDrive, MemoryStick, ExternalLink, Info, Plug } from "lucide-svelte";
   import AppIcon from "./ui/AppIcon.svelte";
+  import ProfileForm from "./security/ProfileForm.svelte";
+  import { envHref, tidy } from "$lib/security";
 
   interface Props {
     // Both set: configure this existing environment instead of launching
@@ -122,6 +125,12 @@
   // the defaults are left out of the spec
   let backupBefore = $state<BackupPolicy>("setup");
   let backupKeep = $state<number | null>(null);
+
+  // What its containers may do; a running app's own is filled in
+  let security = $state.raw<SecurityProfile>({ profile: "default" });
+  let securityBefore = $state.raw<SecurityProfile | null>(null);
+  let showSecurity = $state(false);
+  let sentSecurity = $derived(tidy(kind === "image" ? { ...security, services: undefined } : security));
 
   // Image only
   let volumes = $state<{ source: string; target: string }[]>([]);
@@ -232,6 +241,10 @@
       requirements,
       ports: checkedPorts.length ? checkedPorts : undefined,
       variables: Object.keys(effectiveVariables).length ? effectiveVariables : undefined,
+      stack: kind !== "image" || undefined,
+      beyond: kind !== "image" ? stack?.beyond : undefined,
+      sandbox: kind !== "image" ? stack?.sandbox : undefined,
+      security: sentSecurity,
     };
   });
 
@@ -336,6 +349,8 @@
     publish = (spec.publish ?? []).map(parsePortRow);
     backupBefore = spec.backup?.before ?? "setup";
     backupKeep = spec.backup?.keep || null;
+    // What a deploy that names none gets, which isn't always what runs
+    security = securityBefore = detail.environment.security ?? spec.security ?? { profile: "docker" };
     const storedKeys = new Set(stored.map((s) => s.key));
     rows = [
       ...Object.entries(spec.env ?? {}).map(([key, value]) => newRow({ key, value })),
@@ -514,6 +529,8 @@
     volumes = [];
     command = healthcheck = "";
     showAdvanced = false;
+    security = { profile: "default" };
+    showSecurity = false;
   }
 
   function startBlank() {
@@ -536,6 +553,7 @@
     for (const r of rows) r.stack = undefined;
     if (!portTouched) port = null;
     service = "";
+    security = { ...security, services: undefined };
     if (sourceKey.split(":").slice(1).join(":").trim()) inspect();
   }
 
@@ -572,13 +590,14 @@
       environment: envName,
       node,
       origin: "ui",
+      security: sentSecurity,
     };
     const running = editing ? current?.spec : undefined;
     if (running) {
       // What the form doesn't show stays as it runs; without these, a
       // deploy from here would scale replicas back to one
-      const { nodes, replicas, placement, health, drain, http, routes, healthcheck: check } = running;
-      Object.assign(spec, { nodes, replicas, placement, health, drain, http, routes, healthcheck: check });
+      const { nodes, replicas, placement, health, drain, http, routes, healthcheck: check, private: shared, uses, host_ports } = running;
+      Object.assign(spec, { nodes, replicas, placement, health, drain, http, routes, healthcheck: check, private: shared, uses, host_ports });
       if ((replicas ?? 0) > 1 || nodes?.length) spec.node = running.node;
       if (kind === "image") delete spec.healthcheck;
     }
@@ -709,6 +728,20 @@
     with the containers stopped so databases are copied whole. The newest backup that finished is never deleted on its own.
     Restore one from the environment's Backups tab.
   </p>
+{/snippet}
+
+{#snippet securityBody()}
+  {#if !editing && !showSecurity}
+    <p class="text-sm"><span class="font-medium">Default.</span> <span class="text-muted-foreground">No new privileges, so sudo is refused; no raw network access; up to 2048 processes. Nearly every image runs like this.</span></p>
+    <button type="button" class="mt-2 text-sm font-medium text-link hover:underline underline-offset-2" onclick={() => (showSecurity = true)}>Choose something else</button>
+  {:else}
+    <div class="space-y-5">
+      <ProfileForm bind:value={security} services={kind === "image" ? undefined : stackServices.map((s) => s.name)} />
+      {#if editing && sentSecurity.profile === "strict" && securityBefore?.profile !== "strict"}
+        <p class="hint">Trying it first is safer: a deploy doesn't watch it, and doesn't go back by itself later. <a class="text-link hover:underline" href={envHref(editApp!, editEnv!, "security/try")}>Try it</a></p>
+      {/if}
+    </div>
+  {/if}
 {/snippet}
 
 {#snippet inspectStatus()}
@@ -1267,8 +1300,10 @@
         {@render section(5, "Storage and startup", null, advanced)}
       {/if}
 
+      {@render section(kind === "compose" ? 5 : 6, "Security", "What its containers may do.", securityBody)}
+
       {#if kind !== "git"}
-        {@render section(kind === "image" ? 6 : 5, "Backups", null, backups)}
+        {@render section(kind === "image" ? 7 : 6, "Backups", null, backups)}
       {/if}
     </div>
 

@@ -105,7 +105,7 @@ nodes that join, so new nodes need nothing. To use your own key or a jump
 host, put them next to `docker-compose.yml`:
 
 ```sh
-mkdir -p ssh data
+mkdir -p ssh data && chmod 700 ssh data
 ssh-keygen -t ed25519 -N "" -C docktrine -f ssh/id_ed25519
 cp ssh/config.example ssh/config   # then edit the Host entries
 ```
@@ -221,6 +221,24 @@ at an address the node can't see (VPN, jump host).
 
 `docktrine nodes join [name]` prints the same command.
 
+### gVisor
+
+For apps that should [run in gVisor](../docs/manifest.md#running-in-gvisor),
+add `--with-gvisor` to the join command (`sudo bash -s -- --with-gvisor`), or
+run the script with only that on a machine that's a node already:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Zeptile/docktrine/main/scripts/install-node.sh
+sudo bash install-node.sh --with-gvisor
+```
+
+It downloads a fixed release, checks it against the checksum in the script,
+adds it to Docker as the runtime `runsc` and runs a container in it. Docker
+reads its settings again without a restart, so running containers stay up.
+Run a newer script the same way to update it: containers get the new release
+when they next start. It needs Docker 26 or later, and on arm64 a kernel with
+4 KB pages.
+
 ### Adding a node by hand
 
 For a node set up as in [step 2](#2-nodes-set-up-by-hand-optional), choose
@@ -280,6 +298,28 @@ password after this, or sets up a new one if everyone needs one:
 docker compose exec docktrine /app/docktrine-api reset-2fa alex
 ```
 
+## What Docktrine's container may do
+
+The compose file gives Docktrine's own container the few capabilities it
+uses, no new privileges and a limit on processes. It still has this machine's
+Docker socket, and with it the machine: these limits are for the processes it
+starts, not a way to do without protecting Docktrine.
+
+An upgrade never changes your `docker-compose.yml`. For an install from before
+these limits, add them under the `docktrine` service and run `docker compose
+up -d`:
+
+```yaml
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 4096
+```
+
+All six capabilities are needed: without `SETUID` and `SETGID`, no stack
+deploys. The containers Docktrine starts itself, on this machine and on the
+nodes, get their limits from Docktrine, with nothing to do here.
+
 ## Load balancer
 
 Docktrine runs its own load balancer, the `docktrine-lb` container (Caddy),
@@ -312,7 +352,16 @@ gateway, IPv4 and IPv6. The installer opens them in ufw or firewalld when
 one is on (`--no-firewall` to skip); open them yourself in any firewall in
 front of the machine.
 
-**Upgrades change nothing here**, and [Migrating an existing
+The container has one capability, for ports 80 and 443, a read-only
+filesystem apart from its volumes, and no new privileges. When Docktrine
+replaces it, on an upgrade or for a container from before these limits, the
+new one resumes the same certificates and routes, and visitors wait about a
+second. Every hostname that answered over TLS before has to answer again. If
+one doesn't within 30 seconds, the old container is put back, and
+`docktrine lb status` and an alert say why. Docktrine then keeps the old one
+until it's restarted (`docker compose restart docktrine`), which tries again.
+
+**Upgrades don't change how hostnames are routed**, and [Migrating an existing
 install](../docs/migrating.md) has every step to turn it on. An install from before the load balancer
 keeps its proxy: NPM keeps routing until someone starts the migration on the
 Routes page, and an install without NPM has no load balancer until someone
@@ -375,6 +424,13 @@ apps keep running (hostnames blink briefly). Current releases use Traefik
 ```sh
 docktrine nodes ingress <node> --port <port> [--bind 127.0.0.1]
 ```
+
+`docktrine nodes health <node>` and the Nodes page say when a node is due,
+and `health` prints the command with the port and address it has now.
+Installing the ingress also starts `docktrine-socket`, the filter that stands
+between Traefik and Docker's socket. It runs from the agent's image
+(`docktrine-wg`), which the node pulls if it doesn't have it. If the filter
+doesn't start, the ingress stays as it was and the error says why.
 
 Back up `data/` and `.env`: without `secret.key`, stored secrets can't be read.
 With the private network on, back up

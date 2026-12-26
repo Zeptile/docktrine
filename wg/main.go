@@ -18,7 +18,13 @@
 //	docktrine-wg rotate [switch]  a new key, then switching to it (rotate.go)
 //	docktrine-wg sample [SECONDS] JSON: the connections between addresses seen
 //	                           on the host's bridges for SECONDS (10), for
-//	                           isolation's report (sample.go)
+//	                           isolation's report (sample.go), and those
+//	                           from bridges to the host itself (samplenode.go)
+//	docktrine-wg socket [check] a mode of its own, in a container of its own:
+//	                           the filter between a node's ingress and
+//	                           Docker's socket (socket.go)
+//	docktrine-wg names [check] another: Docker's DNS for an environment's
+//	                           containers in gVisor (names.go)
 //
 // On a gateway with the network off, it runs for the load balancer's tcp
 // and udp ports alone: a config with no interface, only ports.
@@ -79,6 +85,18 @@ func main() {
 	case "version", "--version":
 		fmt.Println(version)
 		return
+	case "socket":
+		// Nothing to do with WireGuard, and no state (socket.go)
+		if err := socketCommand(os.Args[2:]); err != nil {
+			fail(err)
+		}
+		return
+	case "names":
+		// Nor this (names.go)
+		if err := namesCommand(os.Args[2:]); err != nil {
+			fail(err)
+		}
+		return
 	case "sample":
 		// Its own table, not the agent's state: no lock, so the daemon
 		// keeps following local containers meanwhile
@@ -92,11 +110,14 @@ func main() {
 		} else if len(os.Args) > 3 {
 			fail(fmt.Errorf("usage: docktrine-wg sample [SECONDS]"))
 		}
-		flows, err := Sample(execRunner{}, time.Duration(seconds)*time.Second)
+		res, err := Sample(execRunner{}, a.ProcNet, time.Duration(seconds)*time.Second)
 		if err != nil {
 			fail(err)
 		}
-		printJSON(map[string]any{"flows": flows})
+		for _, r := range a.resolvers() {
+			res.Resolvers = append(res.Resolvers, r.String())
+		}
+		printJSON(res)
 		return
 	case "probe":
 		// Touches no state, so it takes no lock
@@ -110,7 +131,7 @@ func main() {
 		printJSON(res)
 		return
 	default:
-		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down [forget], overlaps CIDR, probe HOST:PORT, rotate [switch], sample [SECONDS] or version\n", cmd)
+		fmt.Fprintf(os.Stderr, "unknown command %q: run, apply, status, ports, down [forget], overlaps CIDR, probe HOST:PORT, rotate [switch], sample [SECONDS], socket [check] or version\n", cmd)
 		os.Exit(2)
 	}
 	if err := os.MkdirAll(dir, 0o700); err != nil {
@@ -139,6 +160,9 @@ func main() {
 		}
 		c, err := ParseConfig(in)
 		if err != nil {
+			fail(err)
+		}
+		if err := a.startTrial(c); err != nil {
 			fail(err)
 		}
 		res, err := a.Apply(c)
@@ -296,7 +320,9 @@ const retryInterval = 2 * time.Second
 // same-node services, which a deploy or a restart replaces.
 const localInterval = 2 * time.Second
 
-// refresh points same-node services at their containers as they are now.
+// refresh points same-node services at their containers as they are now, and
+// has the chains on the node's own ports follow Docker's networks and a
+// trial's end.
 func refresh(a *Agent, dir string) {
 	unlock, err := lock(dir)
 	if err != nil {
@@ -317,7 +343,22 @@ func refresh(a *Agent, dir string) {
 		log.Print("local services: " + msg)
 	}
 	lastLocalErr = msg
+
+	changed, err = a.refreshNodePorts()
+	for _, s := range changed {
+		log.Print("the node's ports: " + s)
+	}
+	msg = ""
+	if err != nil {
+		msg = err.Error()
+	}
+	if msg != "" && msg != lastNodeErr {
+		log.Print("the node's ports: " + msg)
+	}
+	lastNodeErr = msg
 }
+
+var lastNodeErr string
 
 var lastLocalErr string
 

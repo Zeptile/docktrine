@@ -15,8 +15,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// Compose and git run in Docktrine's own container, as root, next to its
-// database, its secret key and its environment. A stack is written by
+// Compose and git run in Docktrine's own container, next to its database,
+// its secret key and its environment. What reads a stack as it was written
+// runs as a user that can't open those (apart.go), and is checked before
+// that all the same: compose up and builds run as root. A stack is written by
 // whoever may deploy an app, and compose reads any file it names before
 // anything reaches a node: env_file, include, extends, a build's context.
 // So none of it may leave the stack's own directory, whoever deploys: there

@@ -12,6 +12,8 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/dnscheck"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/limits"
+	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
 )
@@ -29,6 +31,17 @@ type PreflightRequest struct {
 	// The values variables will have, for ports and requirement conditions;
 	// secrets are left out
 	Variables map[string]string `json:"variables,omitempty"`
+	// The deploy's security:, if it names one; else the environment's is kept
+	Security *manifest.Security `json:"security,omitempty"`
+	// It's a compose app
+	Stack bool `json:"stack,omitempty"`
+	// What the compose file gives beyond each profile, from inspecting the
+	// stack
+	Beyond map[string][]string `json:"beyond,omitempty"`
+	// The compose file runs a service in gVisor, from inspecting the stack
+	Sandbox bool `json:"sandbox,omitempty"`
+	// What whoever launches may do; set by the handler
+	By Access `json:"-"`
 	// The host Docktrine was reached at, the last resort for where the
 	// gateway is; set by the handler
 	RequestHost string `json:"-"`
@@ -67,28 +80,46 @@ func (d *Deployer) Preflight(ctx context.Context, req PreflightRequest) (*Prefli
 	}
 	res := &PreflightResult{Checks: []Check{}}
 	add := func(c Check) { res.Checks = append(res.Checks, c) }
+	// Known without the node
+	security, err := d.securityCheck(req, server)
+	if err != nil {
+		return nil, err
+	}
+
+	sandbox, err := d.wantsSandboxCheck(req)
+	if err != nil {
+		return nil, err
+	}
 
 	cli, err := docker.Connect(server)
 	if err == nil {
 		defer cli.Close()
 	}
 	var info struct {
-		version string
-		cpus    int
-		memMB   int
+		noSandbox string
+		version   string
+		cpus      int
+		memMB     int
 	}
 	if err == nil {
 		i, ierr := cli.Info(ctx)
 		err = ierr
+		info.noSandbox = sandboxMissing(i, cli.ClientVersion())
 		info.version, info.cpus, info.memMB = i.ServerVersion, i.NCPU, int(i.MemTotal/(1<<20))
 	}
 	if err != nil {
 		add(Check{ID: "server", Status: CheckFailed, Title: fmt.Sprintf("Can't reach %s", server.Name), Detail: err.Error()})
+		if security != nil {
+			add(*security)
+		}
 		return res, nil
 	}
 
 	req.Variables = withDefaults(req.Variables)
 	resourceChecks(req, server.Name, info.cpus, info.memMB, info.version, add)
+	if sandbox {
+		add(sandboxCheck(server.Name, info.noSandbox))
+	}
 	if len(req.Ports) > 0 {
 		add(d.portCheck(ctx, cli, req))
 	}
@@ -97,6 +128,9 @@ func (d *Deployer) Preflight(ctx context.Context, req PreflightRequest) (*Prefli
 		for _, c := range d.dnsChecks(ctx, req) {
 			add(c)
 		}
+	}
+	if security != nil {
+		add(*security)
 	}
 	return res, nil
 }
@@ -370,7 +404,7 @@ func hostListeners(ctx context.Context, cli *client.Client) []int {
 			Cmd:    []string{"netstat", "-tln"},
 			Labels: map[string]string{LabelRole: "helper"},
 		},
-		&container.HostConfig{NetworkMode: "host"},
+		limits.Helper(&container.HostConfig{NetworkMode: "host"}),
 		nil, nil, "")
 	if err != nil {
 		return nil
@@ -426,10 +460,8 @@ func parseNetstat(out string) []int {
 }
 
 func (d *Deployer) ingressCheck(ctx context.Context, cli *client.Client, server *database.Server) Check {
-	state := "not installed"
-	if inspect, err := cli.ContainerInspect(ctx, IngressContainer); err == nil {
-		state = inspect.State.Status
-	}
+	ingress := InspectIngress(ctx, cli)
+	state := ingress.Status
 	switch {
 	case !d.RoutesHostnames():
 		return Check{ID: "ingress", Status: CheckWarning, Title: "Hostnames won't be set up on the gateway",
@@ -437,6 +469,9 @@ func (d *Deployer) ingressCheck(ctx context.Context, cli *client.Client, server 
 	case state != "running":
 		return Check{ID: "ingress", Status: CheckWarning, Title: fmt.Sprintf("The ingress on %s is %s", server.Name, state),
 			Detail: "Hostnames route through it. Install it from Nodes; the app still runs without it."}
+	case ingress.Socket == SocketStopped:
+		return Check{ID: "ingress", Status: CheckWarning, Title: fmt.Sprintf("The ingress on %s can't see new containers", server.Name),
+			Detail: "It learns about them through " + SocketContainer + ", which isn't running. Install the ingress again from Nodes."}
 	case server.IngressHost == "" || server.IngressPort == 0:
 		return Check{ID: "ingress", Status: CheckWarning, Title: "The gateway doesn't know where to reach " + server.Name,
 			Detail: "Set the node's ingress host and port in Nodes so hostnames can be forwarded to it."}

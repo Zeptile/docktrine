@@ -3,7 +3,9 @@
 The agent that runs WireGuard on Docktrine's gateway (and, from phase 2's
 step 5, on nodes). Design: [WireGuard network](../docs/roadmap/load-balancer.md#wireguard-network-phase-2).
 
-It runs with the host's network and `NET_ADMIN`, and makes the kernel's
+It runs with the host's network, a read-only filesystem, no new privileges
+and two capabilities: `NET_ADMIN`, and `NET_RAW` for `iptables-legacy`. The
+gateway's also has `NET_BIND_SERVICE`, for the network's DNS. It makes the kernel's
 `wg0` in the host, so the tunnel outlives the container: stopping or
 upgrading it leaves the network up. When the kernel has no WireGuard, it
 starts `wireguard-go` on `/dev/net/tun` instead (that interface goes with
@@ -22,8 +24,12 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg down` | Removes `wg0`, its firewall chains, the ports it opened and the saved config; keeps the key |
 | `docktrine-wg down forget` | The same, and deletes the key: for a node that leaves the network |
 | `docktrine-wg overlaps <cidr>` | The host's routes that the CIDR would clash with |
-| `docktrine-wg sample [seconds]` | JSON: the tcp and udp connections between addresses seen on the host's bridges for that long (10 s), for isolation's report; a table of the `bridge` family, its own, removed after |
+| `docktrine-wg sample [seconds]` | JSON: the tcp and udp connections between addresses seen on the host's bridges for that long (10 s), for isolation's report (`flows`), and what containers open on the host itself (`node`, `samplenode.go`), for the report on its ports; tables of its own, removed after |
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
+| `docktrine-wg socket` | A mode of its own, in a container of its own ([below](#the-ingresss-socket-filter)): the filter between a node's ingress and Docker's socket |
+| `docktrine-wg socket check` | Whether that filter answers, and Docker behind it |
+| `docktrine-wg names` | Another mode of its own ([below](#names-for-containers-in-gvisor)): DNS for an environment's containers in gVisor |
+| `docktrine-wg names check` | Whether it answers |
 | `docktrine-wg rotate` | Makes the next key beside the current one (or reports the one already made) and prints both public keys; nothing changes yet |
 | `docktrine-wg rotate switch` | Asks the daemon to switch to the next key in 3 s; it keeps it once the gateway shakes hands with it, or goes back to the old key after a minute |
 
@@ -67,6 +73,32 @@ and the daemon looks again every 2 s, so consumers on the node follow it
 across restarts and deploys straight, not through the gateway. It uses `iptables-nft` or `iptables-legacy`, whichever
 holds the host's rules (`DOCKTRINE_WG_IPTABLES` overrides it).
 
+## The ingress's socket filter
+
+`docktrine-wg socket` (`socket.go`) has nothing to do with WireGuard; it's in
+this image so that nodes need no other. Docktrine runs it as
+`docktrine-socket` when it installs a node's ingress, without a network,
+capabilities or a writable filesystem. It has Docker's socket, and listens on
+`/run/docktrine-socket/docker.sock`, in a volume the ingress mounts.
+
+It answers `_ping`, `version`, the list of containers, one container, and the
+events of containers, each only with the options Traefik uses, and cuts the
+answers to what Traefik reads. Of the events it passes on starts, stops and
+health. Everything else gets a 403 and a line in its log, so if a new Traefik
+version needs more, `docker logs docktrine-socket` says what. Design:
+[container security](../docs/containers.md#the-ingress-and-docker).
+
+## Names for containers in gVisor
+
+`docktrine-wg names` (`names.go`) is DNS for an environment's containers that
+[run in gVisor](../docs/manifest.md#running-in-gvisor), which can't reach
+Docker's own on 127.0.0.11. Docktrine runs one per environment that needs it,
+`docktrine-<app>-<env>-resolver`, on the environment's network with a fixed
+address. It passes queries on to its own 127.0.0.11, over UDP and TCP, and has
+no capabilities, mounts or writable filesystem.
+`scripts/test-sandbox.sh` tests it with real containers. Design:
+[container security](../docs/containers.md#gvisor).
+
 ## Build and test
 
 It shares `internal/wgnet` with Docktrine, so it builds from the
@@ -76,6 +108,11 @@ repository's root:
 docker build -f wg/Dockerfile -t docktrine-wg .
 wg/smoke-test.sh docktrine-wg      # or with no argument, to build first
 ```
+
+`wg/socket-test.sh docktrine-wg` tests the socket filter with a real Traefik on
+a throwaway node (`docker:dind`), and `wg/node-ports-test.sh docktrine-wg` the
+report on who connects to a node's own ports. `wg/close-ports-test.sh docktrine-wg` closes
+them on three nodes at once, with no firewall, ufw and firewalld (about a minute).
 
 The smoke test needs `jq` and the host's `wireguard` module (`sudo modprobe
 wireguard`; containers can't load it) and touches only the containers,

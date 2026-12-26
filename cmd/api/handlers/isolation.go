@@ -67,9 +67,10 @@ func (h *Handler) IsolationReport(c *fiber.Ctx) error {
 	in := isolation.Input{Node: server.Name, Isolated: server.Isolated, Containers: containers}
 	var sampleErr error
 	if h.network != nil {
-		in.Flows, sampleErr = h.network.Sample(c.UserContext(), server, seconds)
+		var sample *wgnet.Sample
+		sample, sampleErr = h.network.Sample(c.UserContext(), server, seconds)
 		if sampleErr == nil {
-			in.Seconds = seconds
+			in.Flows, in.Seconds = sample.Flows, seconds
 		}
 	}
 	if in.Links, err = h.db.ListLinks(); err != nil {

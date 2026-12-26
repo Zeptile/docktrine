@@ -123,6 +123,7 @@ func scanBackup(row interface{ Scan(...any) error }) (*Backup, error) {
 		if err := json.Unmarshal([]byte(spec), &b.Spec); err != nil {
 			return nil, err
 		}
+		b.Spec.FillSecurity()
 	}
 	if err := json.Unmarshal([]byte(items), &b.Items); err != nil {
 		return nil, err

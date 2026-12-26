@@ -116,7 +116,7 @@ func (h *Handler) serveShell(conn *websocket.Conn, serverName, containerID strin
 	resource := containerOwner(server.Name, info.ID, info.Config.Labels, h.adoptedOn(server.Name))
 	record := h.socketAudit(conn, "container:"+containerID+"@"+server.Name)
 
-	err = canOpenShell(p, resource, deploy.ContainerHostAccess(info))
+	err = canOpenShell(p, resource, append(deploy.ContainerHostAccess(info), h.hostPortsAccess(info.Config.Labels)...))
 	if err == nil && info.Config.Labels[deploy.LabelRole] == managed.Role {
 		err = canOpenDatabase(p, server.Name, info.Config.Labels[managed.LabelDatabase])
 	}
@@ -207,4 +207,23 @@ func firstNonEmpty(values ...string) string {
 		}
 	}
 	return ""
+}
+
+// hostPortsAccess says that a container reaches the node's own ports, as its
+// environment declares: a shell in it does too.
+func (h *Handler) hostPortsAccess(labels map[string]string) []string {
+	app, env := labels[deploy.LabelApp], labels[deploy.LabelEnv]
+	if app == "" || env == "" {
+		return nil
+	}
+	envs, err := h.db.ListLinkEnvironments()
+	if err != nil {
+		return []string{"its docktrine.yaml couldn't be read"}
+	}
+	for _, e := range envs {
+		if e.App == app && e.Environment == env && len(e.HostPorts) > 0 {
+			return []string{"it connects to the node's own ports " + strings.Join(e.HostPorts, ", ")}
+		}
+	}
+	return nil
 }

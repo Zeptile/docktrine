@@ -78,7 +78,7 @@ func (m *Manager) instanceAlerts() error {
 	}
 
 	m.mu.Lock()
-	lastErr, synced := m.lastErr, m.syncedAt
+	lastErr, synced, kept := m.lastErr, m.syncedAt, m.runtime.Kept()
 	err = m.portAlerts(context.Background())
 	m.mu.Unlock()
 	if err != nil {
@@ -96,7 +96,12 @@ func (m *Manager) instanceAlerts() error {
 			return err
 		}
 	default:
-		if err := m.db.ResolveAlerts(AlertInstance, nil); err != nil {
+		if kept != "" {
+			err = m.db.OpenAlert(AlertInstance, name, database.AlertWarning, "The load balancer wasn't updated: "+kept)
+		} else {
+			err = m.db.ResolveAlerts(AlertInstance, nil)
+		}
+		if err != nil {
 			return err
 		}
 	}

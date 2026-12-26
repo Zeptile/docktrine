@@ -22,9 +22,9 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `databases.console` | Open `psql` in a managed database as its superuser, with every app's data and the keys of its S3 storage (its Console tab, or `docktrine db console`). With `containers.shell`, a shell in its container too |
 | `databases.destroy` | Destroy managed databases, delete their data and snapshots, restore them in place, and drop one of the databases in them |
 | `containers.view` | See containers |
-| `containers.control` | Start, stop and restart containers, except managed databases', which are started and stopped as databases |
+| `containers.control` | Start, stop and restart containers, and put an app in [quarantine](containers.md#quarantine) or lift it, except managed databases', which are started and stopped as databases |
 | `containers.create` | Run any container on a node, without volumes unless `apps.deploy_host` is held there too |
-| `containers.shell` | Open a shell in a container. One that reaches the node itself (privileged, host paths, the Docker socket) needs `apps.deploy_host` too |
+| `containers.shell` | Open a shell in a container. One that reaches the node itself (privileged, host paths, the Docker socket, the node's own ports by `host_ports`) needs `apps.deploy_host` too |
 | `servers.view` | See nodes and their health |
 | `servers.manage` | Edit and remove nodes, install the ingress, prune images. Changing a node's address needs it everywhere |
 | `registry.pull` | See and pull images in the [built-in registry](server.md#built-in-registry), and [deploy them](#images) |
@@ -79,14 +79,18 @@ containers and volumes:
 
 - a setup command (it runs with the node's Docker socket),
 - a host-path volume, or a named volume another environment owns,
+- [`host_ports:`](manifest.md#the-nodes-ports), ports of the node itself,
+- a security profile, or settings, below [the node's minimum](containers.md#a-nodes-minimum),
 - in compose: `pull_policy: never` without a build, `privileged` (hooks and builds included), host namespaces,
-  `cap_add`, `devices`, `security_opt`, `sysctls`, `volumes_from`, bind
+  `cap_add` beyond the capabilities Docker gives anyway, `devices`,
+  `security_opt` other than `no-new-privileges`, `sysctls`, `volumes_from`, a
+  `runtime` other than [gVisor's](manifest.md#running-in-gvisor), bind
   mounts outside a Git stack's own files, other environments' volumes and
   networks (the shared `docktrine` network is fine), volume drivers and
   `driver_opts`, its own `traefik.*` or `docktrine.*` labels, and any
   service option Docktrine doesn't know to be harmless.
 
-Each of these is as good as root on the node. Admins have it, deployers
+Most of these are as good as root on the node. Admins have it, deployers
 don't, so a deployer scoped to an app stays inside that app. Rollbacks,
 updates, restores and imports are checked the same way, and a refused
 deploy says what it asked for.
@@ -124,6 +128,13 @@ read its own files there:
 - Symlinks that lead out of the repository are left out.
 - `${VAR}` reads the stack's `.env` and what is set in Docktrine, never the
   server's own environment.
+
+Git and `docker compose config`, which read a stack as it was written, also
+run as a user of their own in Docktrine's container, `docktrine-files`. It
+can't read `data/`, the SSH keys, the registries' logins or Docker's socket.
+Everything after that works from the resolved stack. At its start Docktrine
+closes `data/` to other users, and logs a warning if that user can still read
+one of these, for example a key in `ssh/` that everyone may read.
 
 ## Roles
 
@@ -303,6 +314,8 @@ minutes. Without a second factor, your password is enough. They are:
 - **giving access**: grants, invites, password resets, reinstating someone,
   adding to a team, changing a role, and whether everyone needs a second factor,
 - **new API keys**, and changing a key's owner, expiry or addresses,
+- **lifting a [quarantine](containers.md#quarantine)**,
+- **lowering a node's [security minimum](containers.md#a-nodes-minimum)**, and creating a container below one,
 - changing or removing an **alert channel** or the heartbeat, since an intruder
   would silence those first,
 - your own **second factor**.

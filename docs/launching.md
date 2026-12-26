@@ -33,6 +33,14 @@ random value, made in your browser, in the format the stack expects. Copy it
 if you need it: it isn't shown after launch. When reconfiguring, it asks
 before replacing a stored secret.
 
+## What its containers may do
+
+New apps get the `default` [security profile](manifest.md#security-profiles),
+which nearly every image runs with. Under **Security**, choose another one, or
+settings for one service of a stack. **Configure** has the same section for an app
+that runs; to move one to `strict`,
+[try it first](containers.md#moving-an-app-to-a-stricter-profile).
+
 ## Where stacks live
 
 Each deploy from Git fetches the branch, tag or commit and records the
@@ -60,6 +68,9 @@ The form checks the chosen node as you fill it in:
 - **Resources**: memory, CPUs and Docker version against what the stack
   needs (from its install script and compose reservations).
 - **Ports**: published ports against what already listens on the node.
+- **Security**: a [profile](manifest.md#security-profiles), or settings in the
+  compose file, below [the node's minimum](containers.md#a-nodes-minimum), and
+  [gVisor](manifest.md#running-in-gvisor) on the node for an app that wants it.
 - **Hostnames**: the node's ingress, its address for the gateway, the load
   balancer (or Nginx Proxy Manager), and each hostname's DNS.
 

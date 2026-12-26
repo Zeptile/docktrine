@@ -25,8 +25,8 @@
   {/if}
   <div class="flex flex-wrap items-end justify-between gap-4">
     <div class="min-w-0 grow basis-80">
-      <h1 class="page-title flex items-center gap-3">
-        {@render light?.()}
+      <h1 class="page-title flex items-start gap-3">
+        {#if light}<span class="flex h-[1lh] shrink-0 items-center empty:hidden">{@render light()}</span>{/if}
         <span class="min-w-0 [overflow-wrap:anywhere]">{title}</span>
       </h1>
       {#if children}<p class="text-muted-foreground mt-1.5 max-w-3xl">{@render children()}</p>{/if}

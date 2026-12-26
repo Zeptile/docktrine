@@ -179,6 +179,15 @@ var endpoints = []endpoint{
 	{"POST /api/nodes/:name/prune", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/nodes/:name/isolation", access.ServersManage, guard, "no", "no", "no", "the report names every app on the node"},
 	{"PUT /api/nodes/:name/isolation", access.ServersManage, guard, "no", "no", "no", ""},
+	{"GET /api/nodes/:name/host-ports", access.ServersManage, guard, "no", "no", "no", "the report names every app on the node"},
+	{"PUT /api/nodes/:name/host-ports", access.ServersManage, guard, "no", "no", "no", ""},
+	{"GET /api/nodes/:name/minimum", access.ServersManage, guard, "no", "no", "no", "it names the apps below it"},
+	{"GET /api/nodes/:name/checks", access.ServersManage, guard, "no", "no", "no", "it says what's weak there"},
+	{"GET /api/nodes/:name/container-checks", access.ServersManage, guard, "no", "no", "no", "it names what runs on the node"},
+	{"POST /api/nodes/:name/container-checks/accept", access.ServersManage, guard, "no", "no", "no", ""},
+	{"DELETE /api/nodes/:name/container-checks/accept/:container", access.ServersManage, guard, "no", "no", "no", ""},
+	{"GET /api/gateway/checks", access.ServersManage, guard, "no", "no", "no", ""},
+	{"PUT /api/nodes/:name/minimum", access.ServersManage, guard, "no", "no", "no", "also apps.deploy_host to lower it, which asks to confirm"},
 	{"GET /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/joins/defaults", access.ServersManage, guard, "no", "no", "no", ""},
 	{"POST /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
@@ -206,6 +215,11 @@ var endpoints = []endpoint{
 	{"GET /api/apps/", access.AppsView, inside, "yes", "yes", "own", ""},
 	{"GET /api/apps/:app/:env", access.AppsView, guard, "yes", "yes", "own", ""},
 	{"DELETE /api/apps/:app/:env", access.AppsDestroy, guard, "no", "yes", "own", ""},
+	{"GET /api/apps/:app/:env/security", access.AppsView, guard, "yes", "yes", "own", ""},
+	{"POST /api/apps/:app/:env/security/try", access.AppsDeploy, guard, "no", "yes", "own", "on every node it runs on"},
+	{"GET /api/apps/:app/:env/quarantine", access.AppsView, guard, "yes", "yes", "own", ""},
+	{"POST /api/apps/:app/:env/quarantine", access.ContainersControl, guard, "no", "yes", "own", "on every node it runs on"},
+	{"POST /api/apps/:app/:env/quarantine/lift", access.ContainersControl, guard, "no", "yes", "own", "also apps.deploy to deploy it again; asks to confirm"},
 	{"GET /api/apps/:app/:env/logs", access.AppsView, guard, "yes", "yes", "own", ""},
 	{"GET /api/apps/:app/:env/findings", access.AppsView, guard, "yes", "yes", "own", ""},
 	{"GET /api/apps/:app/:env/hold", access.AppsView, guard, "yes", "yes", "own", ""},
@@ -401,6 +415,11 @@ var mcpTools = []struct {
 	{"restore_backup", "POST /api/apps/:app/:env/backups/:id/restore", `{"app": "shop", "env": "production", "backup_id": 1, "confirm": "shop/production"}`},
 	{"delete_backup", "DELETE /api/apps/:app/:env/backups/:id", `{"app": "shop", "env": "production", "backup_id": 1, "confirm": "shop/production"}`},
 	{"destroy_environment", "DELETE /api/apps/:app/:env", `{"app": "shop", "env": "production", "confirm": "shop/production"}`},
+	{"get_security", "GET /api/apps/:app/:env/security", `{"app": "shop", "env": "production"}`},
+	{"try_security", "POST /api/apps/:app/:env/security/try", `{"app": "shop", "env": "production", "security": "strict", "dry_run": true}`},
+	{"get_quarantine", "GET /api/apps/:app/:env/quarantine", `{"app": "shop", "env": "production"}`},
+	{"quarantine", "POST /api/apps/:app/:env/quarantine", `{"app": "shop", "env": "production", "reason": "odd traffic", "confirm": "shop/production"}`},
+	{"lift_quarantine", "POST /api/apps/:app/:env/quarantine/lift", `{"app": "shop", "env": "production", "how": "deploy", "confirm": "shop/production"}`},
 	{"list_databases", "GET /api/databases/", `{}`},
 	{"get_database", "GET /api/databases/:name", `{"name": "shop-db"}`},
 	{"get_database_logs", "GET /api/databases/:name/logs", `{"name": "shop-db"}`},
@@ -522,6 +541,15 @@ var mcpTools = []struct {
 	{"prune_node", "POST /api/nodes/:name/prune", `{"node": "eu-1"}`},
 	{"isolation_report", "GET /api/nodes/:name/isolation", `{"node": "eu-1", "seconds": 5}`},
 	{"set_isolation", "PUT /api/nodes/:name/isolation", `{"node": "eu-1", "on": true}`},
+	{"host_ports_report", "GET /api/nodes/:name/host-ports", `{"node": "eu-1", "seconds": 5}`},
+	{"set_host_ports", "PUT /api/nodes/:name/host-ports", `{"node": "eu-1", "closed": true}`},
+	{"node_minimum", "GET /api/nodes/:name/minimum", `{"node": "eu-1", "profile": "strict"}`},
+	{"node_checks", "GET /api/nodes/:name/checks", `{"node": "eu-1"}`},
+	{"container_checks", "GET /api/nodes/:name/container-checks", `{"node": "eu-1"}`},
+	{"accept_container", "POST /api/nodes/:name/container-checks/accept", `{"node": "eu-1", "container": "portainer", "reason": "ours"}`},
+	{"accept_container", "DELETE /api/nodes/:name/container-checks/accept/:container", `{"node": "eu-1", "container": "portainer", "revoke": true}`},
+	{"gateway_checks", "GET /api/gateway/checks", `{}`},
+	{"set_node_minimum", "PUT /api/nodes/:name/minimum", `{"node": "eu-1", "minimum": "strict"}`},
 }
 
 type fakeGateway struct{ running []byte }
@@ -535,6 +563,7 @@ func (g *fakeGateway) Config(context.Context) ([]byte, error) {
 }
 func (g *fakeGateway) Ensure(context.Context) (bool, error) { return false, nil }
 func (g *fakeGateway) Stop(context.Context) (bool, error)   { return true, nil }
+func (g *fakeGateway) Kept() string                         { return "" }
 func (g *fakeGateway) Inspect(context.Context) (string, string, error) {
 	return "docktrine-lb:test", "running", nil
 }
@@ -1198,7 +1227,7 @@ func TestDeployNeedsToPullTheImage(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dep, err := s.db.CreateDeployment(env, &manifest.Spec{App: "shop", Environment: "production", Node: "eu-1", Port: 80, Image: host + "blog:1"}, "admin")
+	dep, err := s.db.CreateDeployment(env, &manifest.Spec{App: "shop", Environment: "production", Node: "eu-1", Port: 80, Image: host + "blog:1", Security: &manifest.Security{Profile: "default"}}, "admin")
 	if err != nil {
 		t.Fatal(err)
 	}

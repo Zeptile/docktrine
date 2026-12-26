@@ -5,6 +5,7 @@
   import { ref, serviceName } from "../links/util";
   import AppIcon from "../ui/AppIcon.svelte";
   import Cell from "../ui/Cell.svelte";
+  import Lines from "../ui/Lines.svelte";
   import Table from "../ui/Table.svelte";
 
   let { report: r, onclose }: { report: IsolationReport; onclose: () => void } = $props();
@@ -34,7 +35,7 @@
         {r.talks.length} connection{r.talks.length === 1 ? "" : "s"} outside declared links in {r.seconds} s
       {/if}
     </p>
-    <button class="text-muted-foreground hover:text-foreground" onclick={onclose}>Close</button>
+    <button class="text-muted-foreground hover:text-foreground" onclick={onclose}>Hide</button>
   </div>
   {#if r.talks.length}
     <div class="-mx-4">
@@ -58,7 +59,7 @@
         {#each r.manifest as m}
           <div class="min-w-0">
             <p class="font-medium">{ref(m.environment)}</p>
-            <pre class="mt-1 font-mono text-[12px] bg-card border rounded-md px-3 py-2 overflow-x-auto">{m.yaml}</pre>
+            <div class="mt-1"><Lines text={m.yaml} /></div>
           </div>
         {/each}
       </div>

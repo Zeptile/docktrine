@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onMount } from "svelte";
   import { nodeHref } from "./network/util";
-  import { api, type Server, type ServerHealth, type NodeJoin, type NetworkView, ApiError } from "$lib/api";
+  import { api, type AlertRow, type Server, type ServerHealth, type NodeJoin, type NetworkView, ApiError } from "$lib/api";
   import { bytes } from "$lib/format";
   import { confirmAction } from "$lib/confirm";
   import { toast } from "$lib/toast";
@@ -9,6 +9,8 @@
   import Button from "./ui/Button.svelte";
   import Alert from "./ui/Alert.svelte";
   import Loading from "./ui/Loading.svelte";
+  import State from "./ui/State.svelte";
+  import { machineHref, nodeLine } from "$lib/security";
   import AddNode from "./servers/AddNode.svelte";
   import { Plus, Trash2, Activity, Network, Eraser, Pencil, RefreshCw, Cable } from "lucide-svelte";
 
@@ -34,6 +36,8 @@
   let pruneAll: Record<string, boolean> = {};
   // The WireGuard network, for those who may see it; null while it's off
   let network: NetworkView | null = null;
+  // The open ones, for each node's Security line; null when they can't be read
+  let alerts: AlertRow[] | null = null;
   let moving: Record<string, boolean> = {};
 
   onMount(async () => {
@@ -49,6 +53,7 @@
       loading = true;
       error = null;
       servers = await api.servers.list();
+      api.alerts().then((a) => (alerts = a), () => (alerts = null));
       loaded = true;
       servers.forEach((s) => checkHealth(s.name));
       loadJoins();
@@ -177,11 +182,16 @@
     panel[name] = panel[name] === which ? null : which;
     if (which === "edit") edits[name] = { ...server };
     if (which === "ingress") {
-      ingress[name] ??= {
-        port: server.ingress_port || 8880,
-        // Nodes reached through an SSH tunnel only need the ingress on loopback
-        bind: server.ingress_host === "127.0.0.1" || server.ingress_host === "localhost" ? "127.0.0.1" : "",
-      };
+      const h = health[name];
+      const now = h && h !== "loading" && h.ingress_port ? h : null;
+      ingress[name] ??= now
+        ? // As it's published now
+          { port: now.ingress_port ?? 8880, bind: now.ingress_bind ?? "" }
+        : {
+            port: server.ingress_port || 8880,
+            // Nodes reached through an SSH tunnel only need the ingress on loopback
+            bind: server.ingress_host === "127.0.0.1" || server.ingress_host === "localhost" ? "127.0.0.1" : "",
+          };
     }
   }
 
@@ -401,7 +411,7 @@
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span class="light {healthLight(h)}"></span>
-                  <h2 class="engraved text-[1.4rem] leading-none">{server.name}</h2>
+                  <h2 class="engraved text-[1.4rem] leading-none min-w-0 [overflow-wrap:anywhere]">{server.name}</h2>
                   {#if server.is_default}
                     <span class="text-xs px-1.5 h-5 inline-flex items-center rounded-sm border text-muted-foreground" title="Used when docktrine.yaml doesn't name a node">default</span>
                   {/if}
@@ -462,11 +472,20 @@
                   {:else}
                     <span class="text-warning">no gateway target set, so hostnames won't work</span>
                   {/if}
+                  {#if h && h !== "loading" && h.reachable}
+                    {#if h.ingress_socket === "direct"}
+                      <span class="block mt-0.5 text-warning" data-testid="ingress-socket">Update due: it still uses Docker's own socket. Install it again under Ingress.</span>
+                    {:else if h.ingress_socket === "stopped"}
+                      <span class="block mt-0.5 text-warning" data-testid="ingress-socket">docktrine-socket isn't running, so new containers get no routes. Install it again under Ingress.</span>
+                    {:else if h.ingress_socket === "unknown"}
+                      <span class="block mt-0.5 text-warning" data-testid="ingress-socket">Couldn't tell how it reaches Docker.</span>
+                    {/if}
+                  {/if}
                 </dd>
               </div>
               {#if network}
                 {@const nm = memberOf(network, server.name)}
-                <div class="sm:col-span-2 lg:col-span-4" data-testid="node-network">
+                <div class="min-w-0 sm:col-span-2" data-testid="node-network">
                   <dt class="text-[13px] text-muted-foreground">Network</dt>
                   <dd class="mt-0.5">
                     {#if nm}
@@ -477,6 +496,12 @@
                       <span class="text-muted-foreground">not on the network</span>
                     {/if}
                   </dd>
+                </div>
+              {/if}
+              {#if alerts && $can("servers.manage", { server: server.name })}
+                <div class="min-w-0 sm:col-span-2" data-testid="node-security">
+                  <dt class="text-[13px] text-muted-foreground">Security</dt>
+                  <dd class="mt-0.5 flex flex-wrap items-baseline gap-x-2"><State {...nodeLine(server, alerts)} /> <a href={machineHref(server.name)} class="text-link hover:underline">Checks</a></dd>
                 </div>
               {/if}
               {#if h && h !== "loading" && h.reachable}
@@ -557,8 +582,9 @@
             >
               <p class="text-sm text-muted-foreground max-w-2xl">
                 Installs or replaces the Traefik container on {server.name} that routes requests
-                to app containers by hostname. Apps keep running, but their hostnames stop
-                answering for about a second while it restarts.
+                to app containers by hostname, and the filter it reads containers through instead
+                of Docker's own socket. Apps keep running, but their hostnames stop answering for
+                about a second while it restarts.
               </p>
               <div class="grid sm:grid-cols-2 gap-4">
                 <label class="text-sm">

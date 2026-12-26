@@ -358,7 +358,7 @@ var tools = []tool{
 	},
 	{
 		Name: "node_health", Title: "Node health",
-		Description: "Whether a node is reachable, its Docker version, CPUs, memory, container counts and ingress status.",
+		Description: "Whether a node is reachable, its Docker version, CPUs, memory, container counts and ingress status. ingress_socket is how the ingress reaches Docker: filtered is as it should be; direct means an update is due (install_ingress with ingress_port and ingress_bind as port and bind; hostnames on the node stop answering for about a second, so ask the user first); stopped means its filter, docktrine-socket, isn't running and new containers get no routes, which install_ingress fixes too; unknown means it couldn't be told.",
 		Permission:  access.ServersView, ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"node": str("Node name")}, Required: []string{"node"},
 		Build: func(a *args) request {
@@ -506,9 +506,9 @@ var tools = []tool{
 	},
 	{
 		Name: "preflight", Title: "Check a launch",
-		Description: "Before a deploy, check that a node can run it: memory, CPUs and Docker version against the stack's needs, free ports, an ingress for its hostnames, and their DNS.",
+		Description: "Before a deploy, check that a node can run it: memory, CPUs and Docker version against the stack's needs, free ports, an ingress for its hostnames, their DNS, and whether it goes below the node's minimum security profile, which needs host access.",
 		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true,
-		Properties: map[string]any{"request": obj(`What is about to launch, as the REST API's /launch/preflight body; at least {"server": "<node>"}`)},
+		Properties: map[string]any{"request": obj(`What is about to launch, as the REST API's /launch/preflight body; at least {"node": "<node>"}; security as in deploy, and for a compose app stack: true with beyond from inspect_stack`)},
 		Required:   []string{"request"},
 		Build: func(a *args) request {
 			return request{method: "POST", path: "/api/launch/preflight", body: a.object("request", true)}
@@ -530,7 +530,7 @@ var tools = []tool{
 	},
 	{
 		Name: "deploy", Title: "Deploy",
-		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny, firewall: {mode: off|detect|block, paranoia: 1-4, body_limit: \"256KB\", over_limit: {uploads, others: pass|refuse}, exclusions: [{rule, path}]}, rate_limits: [{preset: sign-in, path, methods, requests, per: \"1m\", mode: off|detect|block}]} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), databases ([{name, secret, database}]: managed databases to link it to), env, secrets, volumes, command, healthcheck, setup, backup}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
+		Description: "Deploy an environment from a resolved spec: {app, environment, node, and one of image, compose or source, plus optional hostnames, port, publish, http ({max_body, headers, allow, deny, firewall: {mode: off|detect|block, paranoia: 1-4, body_limit: \"256KB\", over_limit: {uploads, others: pass|refuse}, exclusions: [{rule, path}]}, rate_limits: [{preset: sign-in, path, methods, requests, per: \"1m\", mode: off|detect|block}]} for the hostnames' route on the load balancer), routes ([{port, protocol tcp|udp, service, target, tls, hostnames, options}]: tcp and udp ports on the gateway, only ports in the load balancer's app_ports; not for previews), databases ([{name, secret, database}]: managed databases to link it to), env, secrets, volumes, command, healthcheck, setup, backup, security (docker, default or strict, or {profile, user, writable: [dirs], pids, cap_add, sandbox: gvisor (only on nodes that have it), services: {name: the same, for one service of a compose app}}; left out, the environment keeps its profile, and a new one gets default)}. See docs/manifest.md. Runs in the background: poll get_deployment with the returned ID.",
 		Permission:  access.AppsDeploy, OpenWorld: true,
 		Properties: map[string]any{"spec": obj("The environment spec")}, Required: []string{"spec"},
 		Build: func(a *args) request {
@@ -683,12 +683,81 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "get_security", Title: "See an environment's security profile",
+		Description: `What an environment's containers may do: running is the profile it runs with (docker, default or strict, with its adjustments), security the one its next deploy gets when it names none, nodes the minimum of each node it's on and what it runs below that (unknown: true means its compose file may ask for more, which is only known from its next deploy on). trial is the latest try_security: state is deploying, watching (until says how long), going_back, or how it ended: kept (the profile is the environment's now; reasons, if any, are what its log says doesn't work all the same: tell the user), put_back (it didn't work, and what ran before runs again), failed (going back failed too: tell the user at once), unsure (another deploy, or a node that's away, came in between). message says why, and reasons what the profile got in the way of, with the setting to add when one helps.`,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"app": str("The app"), "env": str("The environment")},
+		Required:   []string{"app", "env"},
+		Build:      func(a *args) request { return request{method: "GET", path: a.env() + "/security"} },
+	},
+	{
+		Name: "try_security", Title: "Try a stricter security profile",
+		Description: `Moves an environment to a stricter security profile, safely: deploys the version that runs with it, watches health and restarts for some minutes, then keeps it or puts the old one back. Call it with dry_run first and tell the user what it found: gap (the app is down for a moment while its containers are replaced), volumes (files the app writes to now and couldn't as its new user; its health may not show that), blocked (what has to change first) and notes. It refuses to start with anything in volumes unless anyway is true: only with the user's word. Then poll get_security until trial ends. When it's kept, the user should put the same security: in docktrine.yaml, or a security: there that differs undoes it at the next deploy. When it's put back, reasons has what to change for another try.`,
+		Permission:  access.AppsDeploy, Destructive: true,
+		Properties: envProps(map[string]any{
+			"security": map[string]any{"type": []string{"string", "object"}, "description": `default or strict, or {profile, user, writable: [dirs], pids, cap_add, sandbox: gvisor (only on nodes that have it), services: {name: the same, for one service of a compose app}}`},
+			"minutes":  num("How long to watch it, 1 to 60 (3)"),
+			"dry_run":  flag("Only check, and change nothing"),
+			"anyway":   flag("Also when it couldn't write to files in its volumes. Ask the user first"),
+		}),
+		Required: []string{"app", "env", "security"},
+		Build: func(a *args) request {
+			body := map[string]any{"security": a.m["security"], "dry_run": a.boolean("dry_run"), "anyway": a.boolean("anyway")}
+			if a.m["security"] == nil {
+				a.fail("security is required")
+			}
+			if n, ok := a.integer("minutes"); ok {
+				body["minutes"] = n
+			}
+			return request{method: "POST", path: a.env() + "/security/try", body: body}
+		},
+	},
+	{
+		Name: "get_quarantine", Title: "See an environment's quarantine",
+		Description: `Whether an environment is in quarantine (quarantined), who put it there and why, and what was done on each node: nodes with done false say why in error, such as one that can't be reached, and are finished by themselves when it's back; complete is true once every node and the routes are done. Each container has its state: paused, or exited when its node restarted meanwhile (its memory is gone then, its files aren't). reads lists by name what the app could read and should be rotated: secrets, databases (rotate_database_password; it works during the quarantine), links to other apps' private services, and node: how its containers reach their node (node_known false: not looked at everywhere, so there may be more). Works without a quarantine too.`,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"app": str("The app"), "env": str("The environment")},
+		Required:   []string{"app", "env"},
+		Build:      func(a *args) request { return request{method: "GET", path: a.env() + "/quarantine"} },
+	},
+	{
+		Name: "quarantine", Title: "Put an environment in quarantine",
+		Description: `Cuts an app or stack off without destroying what it can tell, when it may have been taken over: its routes stop, and its containers are paused, keeping memory and files, and leave every network, on every node. The app is DOWN until the quarantine is lifted (lift_quarantine). Meanwhile deploys, restarts, scaling, backups and restores are refused and lost replicas aren't replaced. A running deploy is cut short. This is the user's decision: suggest it, never do it on your own. Returns what get_quarantine does; tell the user about nodes that aren't done, and what's in reads to rotate.`,
+		Permission:  access.ContainersControl, Destructive: true, Idempotent: true,
+		Properties: envProps(map[string]any{
+			"reason":  str("Why, for whoever looks at it next"),
+			"confirm": confirmProp,
+		}),
+		Required: []string{"app", "env", "confirm"},
+		Build: func(a *args) request {
+			path := a.env()
+			a.confirm(a.str("app") + "/" + a.str("env"))
+			return request{method: "POST", path: path + "/quarantine", body: map[string]any{"reason": a.str("reason")}}
+		},
+	},
+	{
+		Name: "lift_quarantine", Title: "Lift an environment's quarantine",
+		Description: `Ends an environment's quarantine. how: deploy (offer this first) deploys what it ran again from its image, with its secrets as they are now, and removes the containers in quarantine without letting them run, so what they had in memory and in their own files is gone (volumes stay as the app left them); it returns the deployment, and the quarantine ends when that succeeds. how: resume lets the same containers go on, with whatever got into them and the secrets they had. Before either, the user should have looked at what they wanted to, and rotated what get_quarantine lists in reads. The user's decision: ask them which.`,
+		Permission:  access.ContainersControl, Destructive: true,
+		Properties: envProps(map[string]any{
+			"how":     map[string]any{"type": "string", "enum": []string{"deploy", "resume"}, "description": "deploy: again from its image; resume: the same containers go on"},
+			"confirm": confirmProp,
+		}),
+		Required: []string{"app", "env", "how", "confirm"},
+		Build: func(a *args) request {
+			path := a.env()
+			a.confirm(a.str("app") + "/" + a.str("env"))
+			return request{method: "POST", path: path + "/quarantine/lift", body: map[string]any{"how": a.str("how")}}
+		},
+	},
+	{
 		Name: "destroy_environment", Title: "Destroy an environment",
 		Description: "Remove an environment's containers and hostnames. With purge, also delete its volumes and their data, for good, except volumes it took over from an import, which are kept and listed in kept_volumes. Backups are kept unless delete_backups.",
 		Permission:  access.AppsDestroy, Destructive: true,
 		Properties: envProps(map[string]any{
 			"purge":          flag("Also delete its volumes"),
 			"delete_backups": flag("Also delete its backups"),
+			"quarantined":    flag("Also when it's in quarantine (get_quarantine): destroys what was kept to look at. Ask the user first"),
 			"confirm":        confirmProp,
 		}),
 		Required: []string{"app", "env", "confirm"},
@@ -701,6 +770,9 @@ var tools = []tool{
 			}
 			if a.boolean("delete_backups") {
 				q.Set("delete_backups", "true")
+			}
+			if a.boolean("quarantined") {
+				q.Set("quarantined", "true")
 			}
 			return request{method: "DELETE", path: path, query: q}
 		},
@@ -1921,7 +1993,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), a channel alerts don't reach (alert-channel; admins only, see list_alert_channels), and a heartbeat that doesn't reach its monitor (heartbeat; admins only, see get_heartbeat), a node whose Docker doesn't answer (node-unreachable; needs servers.view on the node), an environment whose latest backup failed (backup-failed; needs apps.view on it), an API key that expires within 7 days or has (key-expiry; its owner or keys.manage), an API key without an owner (key-no-owner; needs keys.manage), repeated failed sign-ins from one address or for one user (sign-in-failures; admins only) and an audit log that was changed outside Docktrine (audit-chain; admins only). With resolved, admins also see the events new-admin, new-grant, new-key and second-factor-removed. Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), a channel alerts don't reach (alert-channel; admins only, see list_alert_channels), and a heartbeat that doesn't reach its monitor (heartbeat; admins only, see get_heartbeat), a node whose Docker doesn't answer (node-unreachable; needs servers.view on the node), a serious finding of a node's checks (node-security; needs servers.manage on the node, see node_checks), a container that runs with more than it was deployed with (container-looser; needs apps.view on the environment, see container_checks), an environment whose latest backup failed (backup-failed; needs apps.view on it), an API key that expires within 7 days or has (key-expiry; its owner or keys.manage), an API key without an owner (key-no-owner; needs keys.manage), repeated failed sign-ins from one address or for one user (sign-in-failures; admins only) and an audit log that was changed outside Docktrine (audit-chain; admins only). With resolved, admins also see the events new-admin, new-grant, new-key and second-factor-removed. Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts, and events: things that happened once and were never open")},
 		Build: func(a *args) request {
@@ -2196,6 +2268,106 @@ var tools = []tool{
 			}
 			return request{method: "PUT", path: "/api/nodes/" + a.segment("node", true) + "/isolation",
 				body: map[string]any{"on": a.boolean("on")}}
+		},
+	},
+	{
+		Name: "host_ports_report", Title: "Who connects to a node's ports",
+		Description: "Samples a node's connections for a few seconds and lists which app, or other container, opened which of the node's own ports (what listens on the node itself, not in a container), and the host_ports: lines that would declare them in each environment's docktrine.yaml. closed says whether the ports are closed to containers; then refused connections are listed too. open on a connection says why closing leaves it open; without it, closing cuts it off. metadata: it's to the cloud's metadata address, which closing cuts off and nothing declares. published_by means the port is a container's on the client's own network, better reached by its name. Only connections in use meanwhile count; with seconds 0 in the answer nothing is known, and warnings say why. Needs the node on the WireGuard network.",
+		Permission:  access.ServersManage, ReadOnly: true,
+		Properties: map[string]any{"node": str("Node name"), "seconds": num("How long to sample, 1 to 60 (10)")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if n, ok := a.integer("seconds"); ok {
+				q.Set("seconds", strconv.FormatInt(n, 10))
+			}
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/host-ports", query: q}
+		},
+	},
+	{
+		Name: "set_host_ports", Title: "Close or open a node's own ports",
+		Description: "Close a node's own ports (what listens on the node itself) and its cloud's metadata addresses to its containers, or open them again. Closed, an app only reaches the ports its docktrine.yaml declares with host_ports:. It cuts connections that are open and restarts nothing: run host_ports_report first, and have what it lists declared and deployed. Docktrine checks that it still reaches the node, and otherwise opens them again and fails with what stopped answering. Needs the node on the WireGuard network.",
+		Permission:  access.ServersManage, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name"), "closed": flag("true to close them, false to open them")},
+		Required:   []string{"node", "closed"},
+		Build: func(a *args) request {
+			if _, ok := a.m["closed"]; !ok {
+				a.fail("closed is required")
+			}
+			return request{method: "PUT", path: "/api/nodes/" + a.segment("node", true) + "/host-ports",
+				body: map[string]any{"closed": a.boolean("closed")}}
+		},
+	},
+	{
+		Name: "node_checks", Title: "Check a node's security",
+		Description: "Look at what would help a container that was taken over to reach its node: known ways out of the node's Docker and runc versions (versions_date is the day Docktrine's list is from), Docker's API open to the network, seccomp, AppArmor or SELinux, the kernel's age, an update that waits for a reboot, the ingress's Docker socket, the node's own ports and its minimum profile. Takes a few seconds. status is ok, warning, failed (serious: it also raises the alert node-security) or unknown, which never means fine: say so to the user. fix says what to do; much of it is done on the node itself, by the user.",
+		Permission:  access.ServersManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/checks"}
+		},
+	},
+	{
+		Name: "container_checks", Title: "Check what runs on a node",
+		Description: "Compare every running container on a node with what Docktrine deployed. Lists only those there's something to say about: looser (more: what it has that its deployment didn't give it; raises the alert container-looser), foreign (Docktrine didn't start it, and it reaches the node; reaches says how, and accepted that someone accepted it and why) and unknown (deployed before Docktrine recorded this), which never means fine: say so to the user. With error, nothing is known about the node. A looser one nobody changed by hand may mean that someone got at the node's Docker: tell the user, and suggest quarantine rather than decide on it.",
+		Permission:  access.ServersManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/container-checks"}
+		},
+	},
+	{
+		Name: "accept_container", Title: "Accept a container that reaches the node, or withdraw it",
+		Description: "Accept a container that container_checks lists as foreign, with the reason it may reach the node. It holds for its name, its image in any version, and the ways to the node it has now. This is the user's decision about risk: never accept on your own, ask the user and use their reason. With revoke, withdraw it.",
+		Permission:  access.ServersManage,
+		Properties: map[string]any{
+			"node":      str("Node name"),
+			"container": str("The container's name"),
+			"reason":    str("Why it may reach the node"),
+			"revoke":    flag("Withdraw the acceptance instead"),
+		},
+		Required: []string{"node", "container"},
+		Build: func(a *args) request {
+			path := "/api/nodes/" + a.segment("node", true) + "/container-checks/accept"
+			if a.boolean("revoke") {
+				return request{method: "DELETE", path: path + "/" + a.segment("container", true)}
+			}
+			return request{method: "POST", path: path, body: map[string]any{"container": a.str("container"), "reason": a.str("reason")}}
+		},
+	},
+	{
+		Name: "gateway_checks", Title: "Check the security of Docktrine's own machine",
+		Description: "node_checks for the machine Docktrine runs on, which controls every node, also when it isn't a node itself. Besides a node's checks: Docktrine's port open past its proxy, SSH that takes passwords, apps that run beside it, the secrets key kept beside the database, and its own containers' limits.",
+		Permission:  access.ServersManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/gateway/checks"}
+		},
+	},
+	{
+		Name: "node_minimum", Title: "See a node's minimum security profile",
+		Description: "The security profile that deploys on a node need host access (apps.deploy_host) to go below: docker means no minimum. below lists the environments that run there below profile (left out, the node's own minimum), and what makes them so: ask with the profile you'd raise it to before set_node_minimum. unknown: true on one means its compose file may ask for more, which is only known from its next deploy on.",
+		Permission:  access.ServersManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name"), "profile": str("docker, default or strict")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if p := a.str("profile"); p != "" {
+				q.Set("profile", p)
+			}
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/minimum", query: q}
+		},
+	},
+	{
+		Name: "set_node_minimum", Title: "Set a node's minimum security profile",
+		Description: "Set the security profile (docker for none, default or strict) that deploys on a node need host access to go below. Raising it restarts nothing: the environments in below keep running, and are held to it at their next deploy, so tell the user which they are; try_security moves one to a stricter profile. Lowering it needs apps.deploy_host on the node too, and may need the key's owner to approve.",
+		Permission:  access.ServersManage, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name"), "minimum": map[string]any{"type": "string", "enum": []string{"docker", "default", "strict"}, "description": "The profile"}},
+		Required:   []string{"node", "minimum"},
+		Build: func(a *args) request {
+			return request{method: "PUT", path: "/api/nodes/" + a.segment("node", true) + "/minimum", body: map[string]any{"minimum": a.str("minimum")}}
 		},
 	},
 	{

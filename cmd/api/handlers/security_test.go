@@ -11,6 +11,7 @@ import (
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
 	"github.com/Zeptile/docktrine/internal/access"
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/nodechecks"
 	"github.com/gofiber/fiber/v2"
 )
 
@@ -144,7 +145,7 @@ func TestMovingANodeNeedsEveryNode(t *testing.T) {
 }
 
 func TestExposureWarnings(t *testing.T) {
-	got := exposureWarnings([]string{
+	got := nodechecks.APIWarnings([]string{
 		"WARNING: No swap limit support",
 		"WARNING: API is accessible on http://0.0.0.0:2375 without encryption.",
 		"[DEPRECATION NOTICE]: API is accessible on http://0.0.0.0:2375 without encryption.",

@@ -125,6 +125,11 @@ func SetIsolation(ctx context.Context, server *database.Server, on bool) (*Isola
 			if s := c.Labels[composeService]; s != "" {
 				ep.Aliases = []string{s}
 			}
+			// One in gVisor doesn't see a network it joins while it runs
+			if in, err := cli.ContainerInspect(ctx, c.ID); err == nil && inSandbox(in) {
+				redeploy[ref] = true
+				continue
+			}
 			if !ensured {
 				if err := ensureNetwork(ctx, cli); err != nil {
 					return nil, err

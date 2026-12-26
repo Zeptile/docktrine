@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so are backup-failed and container-looser (a container that runs with more than it was deployed with); node-unreachable needs\nservers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -514,6 +514,12 @@ const docTemplate = `{
                         "type": "boolean",
                         "description": "Also delete its backups",
                         "name": "delete_backups",
+                        "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also when it's in quarantine, which is refused otherwise",
+                        "name": "quarantined",
                         "in": "query"
                     }
                 ],
@@ -1121,6 +1127,145 @@ const docTemplate = `{
                 "responses": {}
             }
         },
+        "/apps/{app}/{env}/quarantine": {
+            "get": {
+                "description": "Whether it's in quarantine, what was done on each node (one that couldn't be reached says why, and is finished when it's back), and reads: what the environment could read, by name, which are the things to rotate. Also answers for one that isn't in quarantine.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "An environment's quarantine",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.QuarantineView"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Stops its routes, pauses its containers and takes them off every network, on every node, keeping their memory and files. A deploy that's running is cut short. Until it's lifted, deploys, restarts, scaling, backups and restores are refused, and lost replicas aren't replaced. Answers once every node that can be reached is done; the others are finished when they're back.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Put an environment in quarantine",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Why",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.QuarantineRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.QuarantineView"
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/quarantine/lift": {
+            "post": {
+                "description": "Asks to confirm. how is deploy (what it ran is deployed again from its image, and the containers in quarantine are removed without running again; needs apps.deploy, and the quarantine ends when the deploy succeeds) or resume (the same containers go on from where they were paused, on the networks they had).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Lift an environment's quarantine",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "How",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LiftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LiftResult"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LiftResult"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/apps/{app}/{env}/rollback": {
             "post": {
                 "description": "Redeploy an earlier deployment (default: the previous successful one)",
@@ -1320,6 +1465,100 @@ const docTemplate = `{
                 "responses": {
                     "200": {
                         "description": "OK",
+                        "schema": {}
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/security": {
+            "get": {
+                "description": "What it runs with, what its next deploy gets when it names none, each of its nodes' minimum with what it runs below that, and its latest trial (security/try).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "An environment's security profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.SecurityView"
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/security/try": {
+            "post": {
+                "description": "Deploys the version that runs with the profile, watches health and restarts for some minutes (3 unless minutes says otherwise), then keeps it, which makes it the environment's, or puts the old one back. Follow it with GET security: trial says how far it is, and in reasons what the profile got in the way of. The check before it is in plan, and with dry_run that's all: gap (it's down for a moment), volumes (files it writes to now and couldn't then) and blocked. 409 with the plan when something is blocked, or volumes isn't empty and anyway isn't set.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Try a stricter security profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/deploy.TrialRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TryResult"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TryResult"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
                         "schema": {}
                     }
                 }
@@ -2032,7 +2271,7 @@ const docTemplate = `{
         },
         "/containers/create": {
             "post": {
-                "description": "Create a new Docker container. Volumes need apps.deploy_host on the node.",
+                "description": "Create a new Docker container, limited as the default security profile says. Volumes need apps.deploy_host on the node, and so does a node whose minimum is the strict profile.",
                 "consumes": [
                     "application/json"
                 ],
@@ -5371,6 +5610,26 @@ const docTemplate = `{
                 }
             }
         },
+        "/gateway/checks": {
+            "get": {
+                "description": "The same as a node's checks, with those that only the gateway has. It works when the gateway isn't a node; node is then empty, and the checks of what Docktrine sets up on nodes are left out.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Check the security of the machine Docktrine runs on",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodechecks.Report"
+                        }
+                    }
+                }
+            }
+        },
         "/grants/{id}": {
             "delete": {
                 "description": "From a user or a team",
@@ -5933,7 +6192,7 @@ const docTemplate = `{
         },
         "/launch/preflight": {
             "post": {
-                "description": "Check that a node can run what is about to launch: memory, CPUs and Docker version against the stack's requirements, free ports, an ingress for its hostnames, and their DNS",
+                "description": "Check that a node can run what is about to launch: memory, CPUs and Docker version against the stack's requirements, free ports, an ingress for its hostnames, their DNS, and the node's minimum security profile",
                 "consumes": [
                     "application/json"
                 ],
@@ -7274,9 +7533,138 @@ const docTemplate = `{
                 }
             }
         },
+        "/nodes/{name}/checks": {
+            "get": {
+                "description": "Looks at the node now, which takes a few seconds and two short-lived containers: whether Docker and runc have the fixes for known ways out of a container (versions_date is the day Docktrine's list of those is from), whether Docker's API is open to the network, seccomp, AppArmor or SELinux, the kernel's age, an update that waits for a reboot, the ingress's Docker socket, the node's own ports and its minimum profile. On the machine Docktrine runs on (gateway) also Docktrine's own port, SSH passwords, what runs beside it, where the secrets key is and the limits of its own containers. Each check has a status: ok, warning, failed (serious: it raises the alert node-security) or unknown, which never means fine; fix says what to do. Docktrine also does this every hour, for the alert. error says why a node couldn't be asked.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Check a node's security",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodechecks.Report"
+                        }
+                    }
+                }
+            }
+        },
+        "/nodes/{name}/container-checks": {
+            "get": {
+                "description": "Compares every running container with what Docktrine deployed, and lists those there's something to say about. status is looser (more says what it has that its deployment didn't give it; it raises the alert container-looser), foreign (Docktrine didn't start it, and it reaches the node: privileged, the Docker socket, the node's paths, devices or namespaces, as reaches says) or unknown (an app's, deployed before Docktrine recorded this; its next deploy does), which never means fine. accepted is on a foreign one that someone accepted, with the reason. running counts all running containers. error says why the node couldn't be read, and then nothing is known. Docktrine also does this every 15 minutes, for the alert.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Check what runs on a node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/runchecks.Report"
+                        }
+                    }
+                }
+            }
+        },
+        "/nodes/{name}/container-checks/accept": {
+            "post": {
+                "description": "For one that container-checks lists as foreign, by its name. It's still listed, with the reason and who gave it. It holds for that name, that image (any version) and the ways to the node it has now: with a new one it has to be accepted again. Accepting again replaces the reason. One that's looser than its deployment can't be accepted: it's deployed again.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Accept a container that reaches the node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AcceptContainerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/runchecks.Container"
+                        }
+                    }
+                }
+            }
+        },
+        "/nodes/{name}/container-checks/accept/{container}": {
+            "delete": {
+                "description": "Nothing happens to the container. It works also when that's gone.",
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Withdraw a container's acceptance",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The container's name",
+                        "name": "container",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
+                    }
+                }
+            }
+        },
         "/nodes/{name}/health": {
             "get": {
-                "description": "Docker daemon info and ingress status for a node",
+                "description": "Docker daemon info and ingress status for a node. ingress_socket is how the ingress reaches Docker: filtered (through docktrine-socket, which only answers what it needs), direct (Docker's own socket, until the ingress is installed again), stopped (the filter isn't running, so new containers get no routes) or unknown; empty without an ingress. ingress_port and ingress_bind are how it's published, to install it again the same way.",
                 "produces": [
                     "application/json"
                 ],
@@ -7301,9 +7689,87 @@ const docTemplate = `{
                 }
             }
         },
+        "/nodes/{name}/host-ports": {
+            "get": {
+                "description": "Samples the node's connections for a few seconds (through\nits WireGuard agent) and lists which app, or other\ncontainer, opened which of the node's own ports, with the\nhost_ports: lines that would declare them. Ports that\ncontainers publish count only when Docker passes them\nthrough the node, as for a client on the container's own\nnetwork. With the ports closed (closed), it lists what was\nrefused too, and open says why a connection isn't cut off.\nMaking the report blocks nothing.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Who connects to a node's own ports",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "integer",
+                        "description": "How long to sample, 1 to 60 (10)",
+                        "name": "seconds",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodeports.Report"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "Closed: containers can't connect to what listens on the node\nitself, nor to a cloud's metadata addresses, but for the\nports their app declares (host_ports: in docktrine.yaml).\nConnections they have open are cut, and nothing restarts.\nRead the report first: it lists what would be cut off. The\nnode must be on the WireGuard network. They close on trial:\nif Docktrine or the load balancer no longer reaches the node,\nthey're opened again and the answer is 409; if Docktrine\ncan't do that, the node does it by itself within 90 seconds.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Close a node's own ports to its containers, or open them",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NodePortsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NodePortsResult"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/nodes/{name}/ingress": {
             "post": {
-                "description": "(Re)create the Traefik container that routes gateway traffic to apps by hostname",
+                "description": "(Re)create the Traefik container that routes gateway traffic to apps by hostname, and docktrine-socket, the filter it reaches Docker through. If the filter doesn't come up, the ingress stays as it was.",
                 "consumes": [
                     "application/json"
                 ],
@@ -7446,6 +7912,80 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {}
+                    }
+                }
+            }
+        },
+        "/nodes/{name}/minimum": {
+            "get": {
+                "description": "The profile a deploy on the node needs host access (apps.deploy_host) to go below, and the environments that run there below profile: ask with the one you'd raise it to. An environment with unknown has a compose file that may ask for more, which is only known from its next deploy on.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "A node's minimum security profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "docker, default or strict; the node's minimum when left out",
+                        "name": "profile",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NodeMinimum"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "A deploy below it needs apps.deploy_host, is confirmed, and is written to the audit log. Raising it restarts nothing: the environments in below keep running, and are held to it at their next deploy. Lowering it needs apps.deploy_host on the node, and asks to confirm. docker is no minimum.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Set a node's minimum security profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.MinimumRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NodeMinimum"
+                        }
                     }
                 }
             }
@@ -10409,6 +10949,145 @@ const docTemplate = `{
                 }
             }
         },
+        "database.Quarantine": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "deployment_id": {
+                    "description": "Lifted with a clean deploy: this one",
+                    "type": "integer"
+                },
+                "lifted_at": {
+                    "type": "string"
+                },
+                "lifted_by": {
+                    "type": "string"
+                },
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.QuarantineNode"
+                    }
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "routes_done": {
+                    "description": "Its routes are off the gateway (or back on it, once lifted)",
+                    "type": "boolean"
+                },
+                "routes_error": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.QuarantineNode": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.QuarantinedContainer"
+                    }
+                },
+                "done": {
+                    "description": "Nothing left to do there",
+                    "type": "boolean"
+                },
+                "error": {
+                    "description": "Why it isn't done, such as a node that can't be reached",
+                    "type": "string"
+                },
+                "server": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.QuarantinedContainer": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "networks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.QuarantinedNetwork"
+                    }
+                },
+                "node_access": {
+                    "description": "How it reaches the node itself, network or not",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "restart_policy": {
+                    "type": "string"
+                },
+                "restart_retries": {
+                    "type": "integer"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "Docker's state when it was last looked at: paused, or exited after its\nnode restarted",
+                    "type": "string"
+                },
+                "was_running": {
+                    "description": "It ran, so it runs again when lifted as it is",
+                    "type": "boolean"
+                }
+            }
+        },
+        "database.QuarantinedNetwork": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "ipv4": {
+                    "description": "Addresses it asked for, not those Docker gave it",
+                    "type": "string"
+                },
+                "ipv6": {
+                    "type": "string"
+                },
+                "links": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "priority": {
+                    "type": "integer"
+                }
+            }
+        },
         "database.RegistryImageScan": {
             "type": "object",
             "properties": {
@@ -10613,6 +11292,66 @@ const docTemplate = `{
                 }
             }
         },
+        "database.SecurityTrial": {
+            "type": "object",
+            "properties": {
+                "back_deployment_id": {
+                    "description": "The deployment that puts the old one back, 0 when none was needed",
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "deployment_id": {
+                    "type": "integer"
+                },
+                "ended_at": {
+                    "type": "string"
+                },
+                "from_deployment_id": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "message": {
+                    "description": "How it ended, in a sentence",
+                    "type": "string"
+                },
+                "minutes": {
+                    "description": "How long it's watched",
+                    "type": "integer"
+                },
+                "previous": {
+                    "description": "What it ran with before",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
+                "reasons": {
+                    "description": "What the profile got in the way of, as far as the logs tell",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.TrialReason"
+                    }
+                },
+                "security": {
+                    "$ref": "#/definitions/manifest.Security"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "until": {
+                    "description": "The watch ends then",
+                    "type": "string"
+                }
+            }
+        },
         "database.Server": {
             "type": "object",
             "properties": {
@@ -10649,8 +11388,16 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "minimum_profile": {
+                    "description": "The security profile an app needs host access to go below: docker (no\nminimum) on nodes from before it, default for nodes added since",
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
+                },
+                "ports_closed": {
+                    "description": "Its own ports are closed to containers, but for what apps declare\n(docs/containers.md, \"The ports' chains\"). Only\non the network, as its agent does it",
+                    "type": "boolean"
                 },
                 "updated_at": {
                     "type": "string"
@@ -10674,6 +11421,22 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.TrialReason": {
+            "type": "object",
+            "properties": {
+                "add": {
+                    "description": "What to put under security: for it, when a setting helps",
+                    "type": "string"
+                },
+                "service": {
+                    "description": "The service of a stack",
+                    "type": "string"
+                },
+                "text": {
                     "type": "string"
                 }
             }
@@ -10952,6 +11715,36 @@ const docTemplate = `{
                 }
             }
         },
+        "deploy.BelowProfile": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "security": {
+                    "description": "Its own, as in docktrine.yaml's security:",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
+                "unknown": {
+                    "description": "Its compose file may set more: it isn't known until its next deploy",
+                    "type": "boolean"
+                },
+                "what": {
+                    "description": "What is beyond the profile, as in \"runs worker with the docker profile\"",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "deploy.BlockPreview": {
             "type": "object",
             "properties": {
@@ -11197,6 +11990,16 @@ const docTemplate = `{
                 "app": {
                     "type": "string"
                 },
+                "beyond": {
+                    "description": "What the compose file gives beyond each profile, from inspecting the\nstack",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
                 "environment": {
                     "type": "string"
                 },
@@ -11224,6 +12027,22 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "sandbox": {
+                    "description": "The compose file runs a service in gVisor, from inspecting the stack",
+                    "type": "boolean"
+                },
+                "security": {
+                    "description": "The deploy's security:, if it names one; else the environment's is kept",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
+                "stack": {
+                    "description": "It's a compose app",
+                    "type": "boolean"
+                },
                 "variables": {
                     "description": "The values variables will have, for ports and requirement conditions;\nsecrets are left out",
                     "type": "object",
@@ -11241,6 +12060,86 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/deploy.Check"
                     }
+                }
+            }
+        },
+        "deploy.QuarantineView": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "complete": {
+                    "description": "Every node and the routes are done",
+                    "type": "boolean"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "quarantine": {
+                    "description": "nil when there's none",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.Quarantine"
+                        }
+                    ]
+                },
+                "quarantined": {
+                    "type": "boolean"
+                },
+                "reads": {
+                    "$ref": "#/definitions/deploy.Reads"
+                }
+            }
+        },
+        "deploy.Reads": {
+            "type": "object",
+            "properties": {
+                "databases": {
+                    "description": "Managed databases, whose passwords rotate by themselves",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.ReadsDatabase"
+                    }
+                },
+                "links": {
+                    "description": "Other apps' private services it may connect to",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/links.Ref"
+                    }
+                },
+                "node": {
+                    "description": "How its containers reach their node, besides the network",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "node_known": {
+                    "description": "Node is all of it: its containers were looked at, on every node",
+                    "type": "boolean"
+                },
+                "secrets": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "secrets_of": {
+                    "description": "The environment its secrets are kept under: preview for previews",
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.ReadsDatabase": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "type": "string"
+                },
+                "secret": {
+                    "type": "string"
                 }
             }
         },
@@ -11500,9 +12399,77 @@ const docTemplate = `{
                 }
             }
         },
+        "deploy.SecurityNode": {
+            "type": "object",
+            "properties": {
+                "below": {
+                    "description": "What it runs with that's below that",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "minimum": {
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "unknown": {
+                    "description": "Its compose file may ask for more: that's known from its next deploy on",
+                    "type": "boolean"
+                }
+            }
+        },
+        "deploy.SecurityView": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.SecurityNode"
+                    }
+                },
+                "running": {
+                    "description": "What it runs with; nil when nothing does",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
+                "security": {
+                    "description": "What a deploy that doesn't name one gets",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
+                "trial": {
+                    "$ref": "#/definitions/database.SecurityTrial"
+                }
+            }
+        },
         "deploy.StackInfo": {
             "type": "object",
             "properties": {
+                "beyond": {
+                    "description": "What the compose file gives its services beyond the default and strict\nprofiles, by profile, for the preflight checks",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
                 "commit": {
                     "type": "string"
                 },
@@ -11525,6 +12492,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/deploy.Requirements"
                         }
                     ]
+                },
+                "sandbox": {
+                    "description": "It runs a service in gVisor (runtime: runsc)",
+                    "type": "boolean"
                 },
                 "service": {
                     "description": "The service and port hostnames most likely route to",
@@ -11643,6 +12614,71 @@ const docTemplate = `{
                 }
             }
         },
+        "deploy.TrialPlan": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "blocked": {
+                    "description": "Why it can't start like this",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "from": {
+                    "$ref": "#/definitions/manifest.Security"
+                },
+                "gap": {
+                    "description": "It's down for a moment while its containers are replaced, and why",
+                    "type": "string"
+                },
+                "minutes": {
+                    "type": "integer"
+                },
+                "notes": {
+                    "description": "What else to know first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "to": {
+                    "$ref": "#/definitions/manifest.Security"
+                },
+                "volumes": {
+                    "description": "Files the app can write to now, and couldn't then",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.VolumeProblem"
+                    }
+                }
+            }
+        },
+        "deploy.TrialRequest": {
+            "type": "object",
+            "properties": {
+                "anyway": {
+                    "description": "Although files in its volumes would be out of its reach",
+                    "type": "boolean"
+                },
+                "dry_run": {
+                    "description": "Only say what it would do",
+                    "type": "boolean"
+                },
+                "minutes": {
+                    "description": "How long to watch it, DefaultTrialMinutes when 0",
+                    "type": "integer"
+                },
+                "security": {
+                    "$ref": "#/definitions/manifest.Security"
+                }
+            }
+        },
         "deploy.UpdateInfo": {
             "type": "object",
             "properties": {
@@ -11709,6 +12745,42 @@ const docTemplate = `{
                 },
                 "memory_used_bytes": {
                     "type": "integer"
+                }
+            }
+        },
+        "deploy.VolumeProblem": {
+            "type": "object",
+            "properties": {
+                "example": {
+                    "type": "string"
+                },
+                "files": {
+                    "description": "How many of the files looked at, and one of them",
+                    "type": "integer"
+                },
+                "looked": {
+                    "type": "integer"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "owner": {
+                    "description": "Who the example belongs to, as user:group",
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "user": {
+                    "description": "The user the app would have",
+                    "type": "string"
+                },
+                "volume": {
+                    "description": "The volume's name, or the node's path",
+                    "type": "string"
                 }
             }
         },
@@ -12074,6 +13146,17 @@ const docTemplate = `{
                     "additionalProperties": {
                         "$ref": "#/definitions/lb.UpstreamStatus"
                     }
+                }
+            }
+        },
+        "handlers.AcceptContainerRequest": {
+            "type": "object",
+            "properties": {
+                "container": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
                 }
             }
         },
@@ -13462,6 +14545,52 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.LiftRequest": {
+            "type": "object",
+            "properties": {
+                "how": {
+                    "description": "deploy: remove what was in quarantine and deploy it again from its\nimage; resume: let the same containers go on",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.LiftResult": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "complete": {
+                    "description": "Every node and the routes are done",
+                    "type": "boolean"
+                },
+                "deployment": {
+                    "description": "With how: deploy. The quarantine ends when it succeeds",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.Deployment"
+                        }
+                    ]
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "quarantine": {
+                    "description": "nil when there's none",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.Quarantine"
+                        }
+                    ]
+                },
+                "quarantined": {
+                    "type": "boolean"
+                },
+                "reads": {
+                    "$ref": "#/definitions/deploy.Reads"
+                }
+            }
+        },
         "handlers.LinkChange": {
             "type": "object",
             "properties": {
@@ -13577,6 +14706,14 @@ const docTemplate = `{
                     "type": "object"
                 },
                 "updated_at": {
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.MinimumRequest": {
+            "type": "object",
+            "properties": {
+                "minimum": {
                     "type": "string"
                 }
             }
@@ -13707,6 +14844,61 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.NodeMinimum": {
+            "type": "object",
+            "properties": {
+                "below": {
+                    "description": "The environments that run there below it",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.BelowProfile"
+                    }
+                },
+                "minimum": {
+                    "description": "docker is none",
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "profile": {
+                    "description": "The profile below is about",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.NodePortsRequest": {
+            "type": "object",
+            "properties": {
+                "closed": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.NodePortsResult": {
+            "type": "object",
+            "properties": {
+                "checked": {
+                    "description": "What answered with the ports closed, as it did before",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "closed": {
+                    "type": "boolean"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "handlers.PatchSetView": {
             "type": "object",
             "properties": {
@@ -13753,6 +14945,15 @@ const docTemplate = `{
                 "force": {
                     "description": "Without knowing that the old primary stopped: what the replica hasn't\ngot is lost",
                     "type": "boolean"
+                }
+            }
+        },
+        "handlers.QuarantineRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "description": "Why, for whoever looks at it next",
+                    "type": "string"
                 }
             }
         },
@@ -14128,6 +15329,22 @@ const docTemplate = `{
                 },
                 "requests": {
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.TryResult": {
+            "type": "object",
+            "properties": {
+                "plan": {
+                    "$ref": "#/definitions/deploy.TrialPlan"
+                },
+                "trial": {
+                    "description": "nil after a dry run",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.SecurityTrial"
+                        }
+                    ]
                 }
             }
         },
@@ -18186,6 +19403,48 @@ const docTemplate = `{
                 }
             }
         },
+        "manifest.Security": {
+            "type": "object",
+            "properties": {
+                "cap_add": {
+                    "description": "Capabilities it gets back, among those Docker gives by default",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "pids": {
+                    "description": "Processes and threads it may have; the profile's number when 0",
+                    "type": "integer"
+                },
+                "profile": {
+                    "description": "docker, default or strict; default when empty",
+                    "type": "string"
+                },
+                "sandbox": {
+                    "description": "gvisor, none, or empty for none",
+                    "type": "string"
+                },
+                "services": {
+                    "description": "Compose apps: settings of single services, by name. Each stands in for\nthe ones above, except that a profile or sandbox left out is the one\nabove",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/manifest.Security"
+                    }
+                },
+                "user": {
+                    "description": "The user it runs as, a name or number, with an optional :group; the\nimage's when empty",
+                    "type": "string"
+                },
+                "writable": {
+                    "description": "Directories that stay writable under strict, a tmpfs each",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "manifest.Setup": {
             "type": "object",
             "properties": {
@@ -18251,6 +19510,13 @@ const docTemplate = `{
                 },
                 "healthcheck": {
                     "type": "string"
+                },
+                "host_ports": {
+                    "description": "The node's own ports its containers connect to, as 9100/tcp. Needs\napps.deploy_host",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 },
                 "hostnames": {
                     "type": "array",
@@ -18324,6 +19590,14 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "security": {
+                    "description": "What its containers may do. Left out, a deploy keeps the environment's;\na deployment has the one it ran with",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
                 "setup": {
                     "$ref": "#/definitions/manifest.Setup"
                 },
@@ -18341,6 +19615,189 @@ const docTemplate = `{
                     }
                 },
                 "volumes": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
+        "nodechecks.Check": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "type": "string"
+                },
+                "fix": {
+                    "description": "What to do about it",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "ok, warning, failed (serious, with an alert) or unknown",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "nodechecks.Report": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/nodechecks.Check"
+                    }
+                },
+                "error": {
+                    "description": "Why the machine's Docker couldn't be asked",
+                    "type": "string"
+                },
+                "gateway": {
+                    "description": "The machine Docktrine runs on, which has checks of its own",
+                    "type": "boolean"
+                },
+                "node": {
+                    "description": "The node's name; empty for a gateway that isn't a node",
+                    "type": "string"
+                },
+                "versions_date": {
+                    "description": "The day the known versions of Docker and runc are from",
+                    "type": "string"
+                }
+            }
+        },
+        "nodeports.Connection": {
+            "type": "object",
+            "properties": {
+                "addresses": {
+                    "description": "The node's addresses they dialed",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "client": {
+                    "description": "The client's address, when it's no container's",
+                    "type": "string"
+                },
+                "containers": {
+                    "description": "The containers that did, by name. Empty when none has the address,\nas when it was gone by the end",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "environment": {
+                    "description": "Nil for a container that isn't an app's",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/links.Ref"
+                        }
+                    ]
+                },
+                "metadata": {
+                    "description": "It's to a cloud's metadata address, which closing the ports cuts off\ntoo, and which can't be declared",
+                    "type": "boolean"
+                },
+                "open": {
+                    "description": "Why it stays open with the ports closed: Declared, Resolver,\nLoadBalancer or OwnNetwork. Empty: it's cut off",
+                    "type": "string"
+                },
+                "own": {
+                    "description": "Docktrine's own container",
+                    "type": "boolean"
+                },
+                "port": {
+                    "type": "integer"
+                },
+                "protocol": {
+                    "type": "string"
+                },
+                "published_by": {
+                    "description": "The container that publishes the port, on a network the client is on\ntoo: Docker passes that through the node, and by the container's name\nit doesn't need to",
+                    "type": "string"
+                },
+                "refused": {
+                    "description": "Dropped, not answered: by the closed ports, or by the node's own\nfirewall when it stays open",
+                    "type": "boolean"
+                }
+            }
+        },
+        "nodeports.LeftOut": {
+            "type": "object",
+            "properties": {
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "network": {
+                    "type": "string"
+                }
+            }
+        },
+        "nodeports.Lines": {
+            "type": "object",
+            "properties": {
+                "environment": {
+                    "$ref": "#/definitions/links.Ref"
+                },
+                "yaml": {
+                    "type": "string"
+                }
+            }
+        },
+        "nodeports.Report": {
+            "type": "object",
+            "properties": {
+                "closed": {
+                    "description": "Whether the node's ports are closed, but for what stays open; then the\nconnections have the refused ones too",
+                    "type": "boolean"
+                },
+                "connections": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/nodeports.Connection"
+                    }
+                },
+                "host_network": {
+                    "description": "Containers on the host's network, Docktrine's own left out: they\nreach every port, whatever is closed",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "left_out": {
+                    "description": "Docktrine's own networks on the node, which closing leaves out",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/nodeports.LeftOut"
+                    }
+                },
+                "manifest": {
+                    "description": "What each environment's docktrine.yaml would need: host_ports:",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/nodeports.Lines"
+                    }
+                },
+                "node": {
+                    "type": "string"
+                },
+                "seconds": {
+                    "description": "How long connections were sampled; 0 when they couldn't be",
+                    "type": "integer"
+                },
+                "warnings": {
                     "type": "array",
                     "items": {
                         "type": "string"
@@ -18609,6 +20066,121 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "tags": {
+                    "type": "integer"
+                }
+            }
+        },
+        "runchecks.Acceptance": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "container": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "reaches": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "runchecks.Container": {
+            "type": "object",
+            "properties": {
+                "accepted": {
+                    "description": "Someone looked at it, and lets it be",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/runchecks.Acceptance"
+                        }
+                    ]
+                },
+                "app": {
+                    "type": "string"
+                },
+                "deployment": {
+                    "description": "The deployment it says it's of",
+                    "type": "integer"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "fix": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "more": {
+                    "description": "What it has that its deployment didn't give it, as in \"is privileged\"",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "note": {
+                    "description": "What to know about it, such as labels that aren't true",
+                    "type": "string"
+                },
+                "reaches": {
+                    "description": "How it reaches the node, given or not",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "service": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "looser",
+                        "foreign",
+                        "unknown"
+                    ]
+                }
+            }
+        },
+        "runchecks.Report": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/runchecks.Container"
+                    }
+                },
+                "error": {
+                    "description": "Why the node's containers couldn't be read; nothing is known then",
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "running": {
+                    "description": "How many containers run there",
                     "type": "integer"
                 }
             }

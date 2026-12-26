@@ -6,7 +6,7 @@ built from the parts in `web/src/lib/components/ui` and the classes in
 copied markup is how the pages came to differ.
 
 `web/src/lib/ui.test.ts` checks the pages that are on these parts: Routes,
-Firewall, Network, Access, Databases and Registry. Add a page to it when you move or
+Firewall, Network, Security, Access, Databases and Registry. Add a page to it when you move or
 write one. The others still have markup of their own.
 
 ## A page, from the top
@@ -23,6 +23,9 @@ write one. The others still have markup of their own.
 | `Setting` | One setting on a plate: what it is now, what that means, and a small button to change it |
 | `FormSection` | Settings filled in on the page: fields in two columns on a plate, buttons at the end |
 | `Checks` | What was checked before a change, or what goes and stays with it |
+| `Items` | What needs someone, a line each with the button that goes there. The `Item`s are in `ui/state.ts` |
+| `Findings` | What the checks of a machine found, worst first, with what to do. The fine ones are folded, what isn't known never is |
+| `Lines` | Lines for a file, such as `docktrine.yaml`, to copy |
 | `Choice` | One of a few that need a sentence each, the safe one selected. Short ones are `Segments`, up to five; more are a `select` |
 | `Steps` | What a change will do, in order, with how long it takes something away. Or what someone does themselves, each with its `command` to copy |
 | `TypeName` | Type the name to go on, for what can't be undone |

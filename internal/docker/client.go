@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/image"
 	"github.com/docker/docker/client"
@@ -164,7 +165,7 @@ func (d *DockerClient) RestartContainer(containerID string, serverName string, p
 
 		createResp, err := cli.ContainerCreate(context.Background(),
 			inspect.Config,
-			inspect.HostConfig,
+			limits.Elsewhere(inspect.HostConfig, "it's the same container again, with the limits it had"),
 			nil,
 			nil,
 			inspect.Name,
@@ -263,7 +264,7 @@ func (d *DockerClient) CreateContainer(serverName string, config *container.Conf
 	resp, err := cli.ContainerCreate(
 		ctx,
 		config,
-		hostConfig,
+		limits.Elsewhere(hostConfig, "the caller, with deploy.ApplyDefaultSecurity"),
 		nil,
 		nil,
 		name,

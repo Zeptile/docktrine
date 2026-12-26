@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
@@ -13,6 +12,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/Zeptile/docktrine/internal/nodechecks"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/gofiber/fiber/v2"
 )
@@ -274,7 +274,7 @@ func (h *Handler) SetServerLabels(c *fiber.Ctx) error {
 
 // InstallIngress godoc
 // @Summary Install the node ingress
-// @Description (Re)create the Traefik container that routes gateway traffic to apps by hostname
+// @Description (Re)create the Traefik container that routes gateway traffic to apps by hostname, and docktrine-socket, the filter it reaches Docker through. If the filter doesn't come up, the ingress stays as it was.
 // @Tags nodes
 // @Accept json
 // @Produce json
@@ -303,7 +303,7 @@ func (h *Handler) InstallIngress(c *fiber.Ctx) error {
 
 // ServerHealth godoc
 // @Summary Node health
-// @Description Docker daemon info and ingress status for a node
+// @Description Docker daemon info and ingress status for a node. ingress_socket is how the ingress reaches Docker: filtered (through docktrine-socket, which only answers what it needs), direct (Docker's own socket, until the ingress is installed again), stopped (the filter isn't running, so new containers get no routes) or unknown; empty without an ingress. ingress_port and ingress_bind are how it's published, to install it again the same way.
 // @Tags nodes
 // @Produce json
 // @Param name path string true "Node name"
@@ -329,10 +329,7 @@ func (h *Handler) ServerHealth(c *fiber.Ctx) error {
 		return c.JSON(fiber.Map{"reachable": false, "error": err.Error()})
 	}
 
-	ingress := "not installed"
-	if inspect, err := cli.ContainerInspect(ctx, deploy.IngressContainer); err == nil {
-		ingress = inspect.State.Status
-	}
+	ingress := deploy.InspectIngress(ctx, cli)
 
 	return c.JSON(fiber.Map{
 		"reachable":          true,
@@ -344,21 +341,12 @@ func (h *Handler) ServerHealth(c *fiber.Ctx) error {
 		"containers":         info.Containers,
 		"containers_running": info.ContainersRunning,
 		"images":             info.Images,
-		"ingress":            ingress,
-		"warnings":           exposureWarnings(info.Warnings),
+		"ingress":            ingress.Status,
+		"ingress_socket":     ingress.Socket,
+		"ingress_port":       ingress.Binding.Port,
+		"ingress_bind":       ingress.Binding.Bind(),
+		"warnings":           nodechecks.APIWarnings(info.Warnings),
 	})
-}
-
-// exposureWarnings are the ones Docker gives about its API being open to the
-// network: whoever reaches it is root on the node.
-func exposureWarnings(warnings []string) []string {
-	out := []string{}
-	for _, w := range warnings {
-		if strings.Contains(strings.ToLower(w), "api is accessible on") {
-			out = append(out, strings.TrimSpace(strings.TrimPrefix(w, "WARNING:")))
-		}
-	}
-	return out
 }
 
 // PruneServer godoc

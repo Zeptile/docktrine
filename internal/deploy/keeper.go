@@ -528,7 +528,7 @@ func (k *keeper) plan(e *database.Environment, dep *database.Deployment) (*keepP
 				if !k.settled(s) {
 					return fmt.Sprintf("not up for %s yet", k.opts.Settle)
 				}
-				return ""
+				return k.keptOff(e, dep, s)
 			},
 			avoid: avoid,
 		})
@@ -585,7 +585,8 @@ func (k *keeper) plan(e *database.Environment, dep *database.Deployment) (*keepP
 // keep starts what env needs done, in the background, unless something
 // else works on it.
 func (k *keeper) keep(e *database.Environment) error {
-	if e.CurrentDeploymentID == nil || e.IsPreview {
+	// In quarantine nothing is replaced, or removed
+	if e.CurrentDeploymentID == nil || e.IsPreview || e.Quarantined() {
 		return nil
 	}
 	dep, err := k.d.db.GetDeployment(*e.CurrentDeploymentID)
@@ -651,6 +652,8 @@ func (k *keeper) converge(env *database.Environment, dep *database.Deployment, p
 	log := &deployLog{db: d.db, id: dep.ID}
 	ctx, cancel := context.WithTimeout(context.Background(), deployTimeout*time.Duration(len(p.starts)+len(p.sched.Remove)+len(p.cleanups)+1))
 	defer cancel()
+	ctx, done := d.cancellable(ctx, env.ID)
+	defer done()
 	log.Printf("Replicas of %s/%s: %s", env.App, env.Name, p.sched.Describe())
 
 	for _, server := range p.cleanups {
@@ -721,7 +724,7 @@ func (k *keeper) start(ctx context.Context, run *replicaRun, p Placed, vars map[
 	d, env, spec := k.d, run.env, run.dep.Spec
 	server := run.servers[p.Server]
 	if spec.Image != "" {
-		if err := d.pullOn(ctx, server, spec.Image, run.log); err != nil {
+		if err := d.pullOn(ctx, server, spec.Image, false, run.log); err != nil {
 			return err
 		}
 	}

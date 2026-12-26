@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/database"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types"
@@ -386,9 +387,25 @@ func since(start time.Time) string {
 	return d.Round(time.Second).String()
 }
 
-// runHelper runs cmd in a helper container on the node, with binds, and
-// returns what it printed.
-func runHelper(ctx context.Context, cli *client.Client, binds []string, cmd ...string) (string, error) {
+// What a helper that handles files needs besides being root: they belong to
+// any user, and root without capabilities is held to their modes.
+var (
+	readsFiles   = []string{"DAC_OVERRIDE"}
+	removesFiles = []string{"DAC_OVERRIDE", "FOWNER"}
+	// Unpacks an archive as it was: owners, modes with setuid and setgid, and
+	// the device nodes a chroot in a volume has
+	restoresFiles = []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "FSETID", "MKNOD"}
+)
+
+// runHelper runs cmd in a helper container on the node, with binds and these
+// capabilities, and returns what it printed.
+func runHelper(ctx context.Context, cli *client.Client, capabilities, binds []string, cmd ...string) (string, error) {
+	return runHelperIn(ctx, cli, &container.HostConfig{Binds: binds}, capabilities, cmd...)
+}
+
+// runHelperIn is runHelper with more than binds in host.
+func runHelperIn(ctx context.Context, cli *client.Client, host *container.HostConfig, capabilities []string, cmd ...string) (string, error) {
+	host.NetworkMode = "none"
 	if err := ensureImage(ctx, cli, helperImage); err != nil {
 		return "", err
 	}
@@ -398,7 +415,7 @@ func runHelper(ctx context.Context, cli *client.Client, binds []string, cmd ...s
 			Cmd:    cmd,
 			Labels: map[string]string{LabelRole: "helper"},
 		},
-		&container.HostConfig{Binds: binds, NetworkMode: "none"},
+		limits.Helper(host, capabilities...),
 		nil, nil, "")
 	if err != nil {
 		return "", fmt.Errorf("creating the helper container: %w", err)
@@ -645,7 +662,7 @@ func (d *Deployer) runBackup(ctx context.Context, cli *client.Client, plan *back
 		binds = append(binds, fmt.Sprintf("%s:/v/%d:ro", item.Name, i))
 		paths = append(paths, fmt.Sprintf("/v/%d", i))
 	}
-	out, err := runHelper(ctx, cli, binds, append([]string{"sh", "-c", `du -sk "$@"; df -Pk /backups`, "sh"}, paths...)...)
+	out, err := runHelper(ctx, cli, readsFiles, binds, append([]string{"sh", "-c", `du -sk "$@"; df -Pk /backups`, "sh"}, paths...)...)
 	if err != nil {
 		return fmt.Errorf("measuring the volumes: %w", err)
 	}
@@ -697,7 +714,7 @@ func (d *Deployer) runBackup(ctx context.Context, cli *client.Client, plan *back
 	for i := range items {
 		item := &items[i]
 		at := time.Now()
-		out, err := runHelper(ctx, cli,
+		out, err := runHelper(ctx, cli, readsFiles,
 			[]string{item.Name + ":/data:ro", b.Path + ":/backup"},
 			// Only root on the node may read them: they hold the databases
 			"sh", "-c", `umask 077 && chmod 700 /backup && tar -czf "/backup/$1" -C /data . && stat -c %s "/backup/$1"`, "sh", item.File)
@@ -735,7 +752,7 @@ func deleteBackupFiles(ctx context.Context, cli *client.Client, dir string) erro
 		return fmt.Errorf("refusing to delete %q, which isn't a backup's directory", dir)
 	}
 	root, project, stamp := path.Dir(path.Dir(dir)), path.Base(path.Dir(dir)), path.Base(dir)
-	_, err := runHelper(ctx, cli, []string{root + ":/backups"},
+	_, err := runHelper(ctx, cli, removesFiles, []string{root + ":/backups"},
 		"sh", "-c", `rm -rf "/backups/$1/$2" && (rmdir "/backups/$1" 2>/dev/null || true)`, "sh", project, stamp)
 	return err
 }
@@ -850,6 +867,9 @@ func (d *Deployer) claim(app, env, op string) error {
 	if err != nil {
 		return err
 	}
+	if err := refuseQuarantined(e); err != nil {
+		return err
+	}
 	if e != nil {
 		active, err := d.db.HasActiveDeployment(e.ID)
 		if err != nil {
@@ -867,6 +887,7 @@ func (d *Deployer) release(app, env string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.ops, app+"-"+env)
+	d.settleAfter(app, env)
 }
 
 // BackupNow starts a backup of an environment and returns it while it
@@ -952,7 +973,15 @@ func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string, 
 		return nil, fmt.Errorf("backup #%d doesn't record what ran when it was taken, so it can only be restored without redeploying", b.ID)
 	}
 	if redeploy && !hostAccess {
-		if reasons := specHostAccess(b.Spec); len(reasons) > 0 {
+		server, err := d.db.ResolveServer(b.Spec.Node)
+		if err != nil {
+			return nil, err
+		}
+		reasons, err := d.allReasons(b.Spec, []string{server.Name})
+		if err != nil {
+			return nil, err
+		}
+		if len(reasons) > 0 {
 			return nil, hostAccessError(reasons)
 		}
 	}
@@ -1043,7 +1072,7 @@ func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string, 
 			}
 		}
 		// The archive is checked whole before anything is deleted
-		_, err := runHelper(ctx, cli,
+		_, err := runHelper(ctx, cli, restoresFiles,
 			[]string{item.Name + ":/data", b.Path + ":/backup:ro"},
 			"sh", "-c", `gzip -t "/backup/$1" && find /data -mindepth 1 -maxdepth 1 -exec rm -rf {} + && tar -xzf "/backup/$1" -C /data`, "sh", item.File)
 		if err != nil {

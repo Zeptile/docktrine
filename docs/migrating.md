@@ -550,7 +550,9 @@ hand, on the node, with the gateway's version:
 V=v0.5.0    # docktrine version on the gateway
 docker pull ghcr.io/zeptile/docktrine-wg:$V
 docker rm -f docktrine-wg && docker run -d --name docktrine-wg --network host \
-  --cap-add NET_ADMIN --restart unless-stopped --label docktrine.role=wg \
+  --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
+  --security-opt no-new-privileges --read-only --tmpfs /run:mode=755,size=1m \
+  --restart unless-stopped --label docktrine.role=wg \
   --log-opt max-size=10m --log-opt max-file=3 \
   -v docktrine-wg-data:/var/lib/docktrine-wg ghcr.io/zeptile/docktrine-wg:$V
 ```
@@ -660,7 +662,7 @@ first, in this order, while still on the new release:
    `docktrine network disable`.
 4. Step 3's way back, so your old proxy has 80 and 443. Without one, set
    `{"router":"npm"}`.
-5. `docker rm -f docktrine-lb docktrine-wg`
+5. `docker rm -fv docktrine-lb docktrine-wg`
 6. [Restore the backup](../deploy/README.md#upgrades-and-backups) from before
    the upgrade. Whatever changed in Docktrine since then is lost: apps
    deployed since keep running, but it won't know about those deploys.

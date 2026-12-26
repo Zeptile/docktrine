@@ -15,6 +15,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/lb"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/wgnet"
+	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/errdefs"
@@ -117,7 +118,12 @@ func (d *Deployer) GetIngressBinding(ctx context.Context, s *database.Server) (*
 	if err != nil {
 		return nil, err
 	}
-	b := &IngressBinding{}
+	b := ingressBinding(c)
+	return &b, nil
+}
+
+func ingressBinding(c types.ContainerJSON) IngressBinding {
+	b := IngressBinding{}
 	if c.HostConfig != nil {
 		for _, pb := range c.HostConfig.PortBindings["80/tcp"] {
 			port, err := strconv.Atoi(pb.HostPort)
@@ -139,7 +145,7 @@ func (d *Deployer) GetIngressBinding(ctx context.Context, s *database.Server) (*
 			}
 		}
 	}
-	return b, nil
+	return b
 }
 
 // StartIngress starts the node's ingress when it's there but failed to start: one
@@ -174,6 +180,9 @@ func (d *Deployer) StartIngress(ctx context.Context, s *database.Server) ([]stri
 		started = append(started, strings.TrimPrefix(c.Name, "/"))
 		return nil
 	}
+	if err := start(SocketContainer, func(e string) bool { return e != "" }); err != nil {
+		return started, err
+	}
 	if err := start(IngressContainer, func(e string) bool { return e != "" }); err != nil {
 		return started, err
 	}
@@ -188,6 +197,9 @@ func (d *Deployer) StartIngress(ctx context.Context, s *database.Server) ([]stri
 	}
 	var failed []error
 	for _, c := range stopped {
+		if e, err := d.db.GetEnvironment(c.Labels[LabelApp], c.Labels[LabelEnv]); err != nil || refuseQuarantined(e) != nil {
+			continue
+		}
 		if err := start(c.ID, unbound); err != nil {
 			failed = append(failed, err)
 		}

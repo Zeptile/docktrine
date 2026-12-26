@@ -199,8 +199,11 @@ func TestViewAs(t *testing.T) {
 
 	// In the log under the admin's name, once for each, and what was
 	// refused says who they were looking as
-	events, err := s.db.ListAudit(database.AuditFilter{Limit: 1000, Actor: "ada"})
+	events, err := s.db.ListAudit(database.AuditFilter{Limit: 1000, Actor: "ada", Outcome: database.AuditOK, Action: "auth.view_as"})
 	must(err)
+	denied, err := s.db.ListAudit(database.AuditFilter{Limit: 1000, Actor: "ada", Outcome: database.AuditDenied})
+	must(err)
+	events = append(events, denied...)
 	started, refused := map[string]int{}, 0
 	for _, e := range events {
 		if e.Action == "auth.view_as" && e.Outcome == database.AuditOK {

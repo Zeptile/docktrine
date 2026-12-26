@@ -222,7 +222,7 @@ func printLBStatus(st *gateway.Status) {
 	if image == "" {
 		image = "-"
 	} else if st.WantImage != "" && image != st.WantImage {
-		image += " (upgrading to " + st.WantImage + ")"
+		image += " (this version of Docktrine comes with " + st.WantImage + ")"
 	}
 	fmt.Fprintf(w, "Container:\t%s, %s\n", st.Container, st.ContainerState)
 	fmt.Fprintf(w, "Image:\t%s\n", image)

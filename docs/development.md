@@ -48,6 +48,12 @@ go test ./...
 
 ## Managed databases
 
+Every container Docktrine starts states what it may do, through
+`internal/limits`: a test fails for a `ContainerCreate` whose `HostConfig`
+doesn't come from there, and for a `docker run` of the installers without
+limits. `DOCKTRINE_HELPERS_TEST=1 go test ./internal/deploy -run
+TestHelperLimits` runs the helpers on the local Docker: add what a new one does.
+
 `go test ./internal/managed` leaves Docker alone. With
 `DOCKTRINE_DATABASE_TEST=1` it also runs real PostgreSQL on the local Docker:
 every version, snapshots under constant writes that are restored and
@@ -84,6 +90,12 @@ it twice at once, unless each run has other tests (`-run
 The pages are in `web/src/lib/components/databases`, and what they say of a
 database's state in `web/src/lib/databases.ts`. How they are
 laid out, and why, is in [the design](roadmap/managed-databases.md#screens).
+
+The security pages are in `web/src/lib/components/security`, and what they say
+in `web/src/lib/security.ts`.
+[`web/prototypes/container-security`](../web/prototypes/container-security/README.md)
+runs the web UI on a made-up install with a node and an app in every
+situation, and checks each screen in a browser.
 
 ## Vulnerability scans
 

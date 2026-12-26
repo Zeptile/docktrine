@@ -40,6 +40,7 @@ func TestSensitiveActionsAsk(t *testing.T) {
 		t.Fatal(err)
 	}
 	channel := s.server.alerting()
+	s.server.quarantined("blog")
 	user, keyPath := fmt.Sprintf("/api/users/%d", other.id), fmt.Sprintf("/api/keys/%d", id)
 
 	sensitive := []struct{ method, path, body string }{
@@ -62,6 +63,8 @@ func TestSensitiveActionsAsk(t *testing.T) {
 		{"DELETE", channel, ""},
 		{"PUT", "/api/alerts/heartbeat", `{"every_minutes":60}`},
 		{"DELETE", "/api/alerts/heartbeat", ""},
+		{"POST", "/api/apps/blog/production/quarantine/lift", `{"how":"deploy"}`},
+		{"POST", "/api/apps/blog/production/quarantine/lift", `{"how":"resume"}`},
 		{"POST", "/api/me/totp", ""},
 		{"POST", "/api/me/totp/off", ""},
 		{"POST", "/api/me/recovery-codes", ""},
@@ -72,6 +75,7 @@ func TestSensitiveActionsAsk(t *testing.T) {
 		s.db.QueryRow(`SELECT (SELECT COUNT(*) FROM users) || ' ' || (SELECT COUNT(*) FROM grants) || ' ' || (SELECT COUNT(*) FROM api_keys)
 			|| ' ' || (SELECT COUNT(*) FROM team_members) || ' ' || (SELECT COUNT(*) FROM role_permissions) || ' ' || (SELECT COUNT(*) FROM totp)
 			|| ' ' || (SELECT group_concat(enabled || min_severity) FROM alert_channels) || ' ' || (SELECT every_minutes FROM heartbeat)
+			|| ' ' || (SELECT group_concat(state) FROM quarantines)
 			|| ' ' || (SELECT expires_at FROM api_keys WHERE name = 'first')`).Scan(&n)
 		return
 	}
