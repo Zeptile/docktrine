@@ -367,6 +367,7 @@ func main() {
 	handler.StartSampler(context.Background())
 	handler.StartWatch(context.Background())
 	handler.StartNodeChecks(context.Background())
+	handler.StartContainerChecks(context.Background())
 
 	mountAPI(app, db, handler)
 

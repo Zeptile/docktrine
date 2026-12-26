@@ -161,6 +161,40 @@ A check starts two short-lived containers on the node. One reads the names of
 the installed kernels, `/run/reboot-required`, and SSH's settings, not its keys.
 It needs `servers.manage` on the node, or everywhere for the gateway.
 
+## Checking what runs on a node
+
+Docktrine compares each running container with what it deployed:
+
+```sh
+docktrine nodes containers eu-1
+docktrine nodes accept eu-1 portainer --reason "We manage the node with it"
+```
+
+| Listed as | What it is |
+| --- | --- |
+| looser | It has more than its deployment gave it: a capability, a path of the node, new privileges, no limit on processes, or it isn't in gVisor as asked. Raises the `container-looser` [alert](alerts.md#security-and-upkeep), since Docktrine checks every 15 minutes |
+| foreign | Docktrine didn't start it, and it reaches the node: it's privileged, or has the Docker socket, or the node's paths, devices, network or processes. No alert |
+| unknown | A stack deployed before Docktrine recorded what it gives. Its next deploy records it |
+
+Everything else is as it was deployed, or doesn't reach the node.
+
+- **Looser:** Docktrine never changes a container's settings after it made it,
+  so someone else did. If that was you, deploy the app again. If nobody did,
+  consider [quarantine](cli.md) and find out before you deploy: whoever did it
+  had the node's Docker.
+- **Foreign:** accept the ones you know. That holds for the container's name,
+  its image in any version, and the ways to the node it has now; with a new one
+  it's listed as before. `--revoke` withdraws it. A container that an app took
+  over as it ran is here too, until the app's next deploy.
+- What an app was given on purpose, with [host access](access.md), isn't
+  looser. What it can reach is only listed when something else is wrong.
+- Docktrine's own containers are listed when they reach the node in a way
+  that's not theirs, or a short-lived one is there for over a day.
+- It goes by labels and by what Docker says of each container. Whoever controls
+  the node's Docker can make both look right, so an empty list isn't proof.
+
+It needs `servers.manage` on the node.
+
 ## Upgrading and rolling back
 
 Back up `data/` before upgrading: it holds the database, the secret key and

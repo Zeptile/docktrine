@@ -54,6 +54,8 @@ type Handler struct {
 	databases *managed.Manager
 	// Checks the nodes' security
 	checks nodeChecks
+	// Checks what runs on them
+	running containerChecks
 }
 
 func NewHandler(db *database.DB, deployer *deploy.Deployer, box *secrets.Box) *Handler {

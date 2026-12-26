@@ -1993,7 +1993,7 @@ var tools = []tool{
 	},
 	{
 		Name: "list_alerts", Title: "List alerts",
-		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), a channel alerts don't reach (alert-channel; admins only, see list_alert_channels), and a heartbeat that doesn't reach its monitor (heartbeat; admins only, see get_heartbeat), a node whose Docker doesn't answer (node-unreachable; needs servers.view on the node), a serious finding of a node's checks (node-security; needs servers.manage on the node, see node_checks), an environment whose latest backup failed (backup-failed; needs apps.view on it), an API key that expires within 7 days or has (key-expiry; its owner or keys.manage), an API key without an owner (key-no-owner; needs keys.manage), repeated failed sign-ins from one address or for one user (sign-in-failures; admins only) and an audit log that was changed outside Docktrine (audit-chain; admins only). With resolved, admins also see the events new-admin, new-grant, new-key and second-factor-removed. Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
+		Description: "What's wrong right now, most severe first: a certificate near expiry that hasn't renewed (cert-expiry), a hostname with no certificate (cert-missing), a load balancer that's unreachable or refused its config (lb-instance), routes waiting to load for more than 5 minutes (lb-routes-pending), a WireGuard member with no handshake for 10 minutes (network-member; never an intermittent node) the gateway's WireGuard agent not working (network-hub), the network's DNS not answering devices (network-dns), a replica that fails its checks or whose node is lost (replica-down), an environment with fewer healthy replicas than it wants (replicas-short, critical with none) and a lost replica that couldn't be replaced (replica-replace-failed; tried again with backoff), a channel alerts don't reach (alert-channel; admins only, see list_alert_channels), and a heartbeat that doesn't reach its monitor (heartbeat; admins only, see get_heartbeat), a node whose Docker doesn't answer (node-unreachable; needs servers.view on the node), a serious finding of a node's checks (node-security; needs servers.manage on the node, see node_checks), a container that runs with more than it was deployed with (container-looser; needs apps.view on the environment, see container_checks), an environment whose latest backup failed (backup-failed; needs apps.view on it), an API key that expires within 7 days or has (key-expiry; its owner or keys.manage), an API key without an owner (key-no-owner; needs keys.manage), repeated failed sign-ins from one address or for one user (sign-in-failures; admins only) and an audit log that was changed outside Docktrine (audit-chain; admins only). With resolved, admins also see the events new-admin, new-grant, new-key and second-factor-removed. Alerts resolve by themselves when the condition clears. Load balancer alerts need routes.view; network alerts need network.view; replicas' need apps.view on the environment.",
 		Permission:  "", ReadOnly: true, Idempotent: true,
 		Properties: map[string]any{"resolved": flag("Include recently resolved alerts, and events: things that happened once and were never open")},
 		Build: func(a *args) request {
@@ -2306,6 +2306,35 @@ var tools = []tool{
 		Required:   []string{"node"},
 		Build: func(a *args) request {
 			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/checks"}
+		},
+	},
+	{
+		Name: "container_checks", Title: "Check what runs on a node",
+		Description: "Compare every running container on a node with what Docktrine deployed. Lists only those there's something to say about: looser (more: what it has that its deployment didn't give it; raises the alert container-looser), foreign (Docktrine didn't start it, and it reaches the node; reaches says how, and accepted that someone accepted it and why) and unknown (deployed before Docktrine recorded this), which never means fine: say so to the user. With error, nothing is known about the node. A looser one nobody changed by hand may mean that someone got at the node's Docker: tell the user, and suggest quarantine rather than decide on it.",
+		Permission:  access.ServersManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/container-checks"}
+		},
+	},
+	{
+		Name: "accept_container", Title: "Accept a container that reaches the node, or withdraw it",
+		Description: "Accept a container that container_checks lists as foreign, with the reason it may reach the node. It holds for its name, its image in any version, and the ways to the node it has now. This is the user's decision about risk: never accept on your own, ask the user and use their reason. With revoke, withdraw it.",
+		Permission:  access.ServersManage,
+		Properties: map[string]any{
+			"node":      str("Node name"),
+			"container": str("The container's name"),
+			"reason":    str("Why it may reach the node"),
+			"revoke":    flag("Withdraw the acceptance instead"),
+		},
+		Required: []string{"node", "container"},
+		Build: func(a *args) request {
+			path := "/api/nodes/" + a.segment("node", true) + "/container-checks/accept"
+			if a.boolean("revoke") {
+				return request{method: "DELETE", path: path + "/" + a.segment("container", true)}
+			}
+			return request{method: "POST", path: path, body: map[string]any{"container": a.str("container"), "reason": a.str("reason")}}
 		},
 	},
 	{

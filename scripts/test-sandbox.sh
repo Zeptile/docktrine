@@ -170,6 +170,15 @@ for c in "${cases[@]}"; do (set +e; "$c") >"$tmp/$c" 2>&1 & done
 wait
 for c in "${cases[@]}"; do cat "$tmp/$c"; done
 
+# The checks of what runs (container-checks) know what's in gVisor
+looser() { api GET /nodes/local/container-checks | head -n -1 | jq -r '[.error // empty, (.containers[] | select(.status != "foreign") | "\(.service) \(.more | join(", "))")] | join("; ")'; }
+same "all run as deployed" "$(looser)" ""
+c="$(id own a)"
+mapfile -t labels < <(on docker inspect "$c" | jq -r '.[0].Config.Labels | to_entries[] | "--label=\(.key)=\(.value)"')
+on docker rm -f "$c" >/dev/null
+on docker run -d --name own-a "${labels[@]}" "$busybox" sleep infinity >/dev/null
+same "one put on the node's kernel" "$(looser)" "a isn't in gVisor"
+
 # The node restarts: names still work, at the same address
 docker restart -t 20 "$node" >/dev/null
 dockerUp
