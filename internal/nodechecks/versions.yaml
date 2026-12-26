@@ -12,8 +12,10 @@
 #
 # Left out, as Docker can't get there: runc's CVE-2026-151720 (tmpcopyup, which
 # Docker doesn't use) and CVE-2026-119101 (restoring a checkpoint, which takes
-# Docker's experimental mode).
-date: 2026-12-25
+# Docker's experimental mode). And Docker's CVE-2026-135124 (fixed in 29.10.1):
+# a copy into a container can write behind a read-only mount, but only what the
+# one who copies sends, into a directory the container was given.
+date: 2026-12-26
 docker:
   - ids: [CVE-2026-41567, CVE-2026-42306]
     fixed: [25.0.17, 29.5.1]
