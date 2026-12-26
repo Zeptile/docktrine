@@ -89,6 +89,12 @@ RUN apk upgrade --no-cache && apk add --no-cache \
     openssh-client \
     tini
 
+# Git clones and `docker compose config` run as this user, which can't read
+# /app/data, the SSH keys or Docker's socket (internal/deploy/apart.go). The
+# numbers are fixed, and unlikely to be anyone's on the host.
+RUN addgroup -S -g 64206 docktrine-files && \
+    adduser -S -D -H -h /var/empty -s /sbin/nologin -u 64206 -G docktrine-files docktrine-files
+
 WORKDIR /app
 
 COPY --from=builder /docktrine-api /app/docktrine-api

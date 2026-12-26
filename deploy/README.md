@@ -105,7 +105,7 @@ nodes that join, so new nodes need nothing. To use your own key or a jump
 host, put them next to `docker-compose.yml`:
 
 ```sh
-mkdir -p ssh data
+mkdir -p ssh data && chmod 700 ssh data
 ssh-keygen -t ed25519 -N "" -C docktrine -f ssh/id_ed25519
 cp ssh/config.example ssh/config   # then edit the Host entries
 ```

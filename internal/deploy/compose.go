@@ -27,18 +27,13 @@ import (
 // Env and secrets are written to .env, so the compose file can reference
 // them as ${VAR}, and are also injected into the exposed service.
 func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) error {
-	work, err := os.MkdirTemp("", "docktrine-compose-")
+	// root is the project directory: the checkout of a stack from Git, or a
+	// directory holding just the compose file sent by the CLI
+	work, root, err := newWorkDir("docktrine-compose-")
 	if err != nil {
 		return err
 	}
 	defer os.RemoveAll(work)
-
-	// The project directory: the checkout of a stack from Git, or a
-	// directory holding just the compose file sent by the CLI
-	root := filepath.Join(work, "project")
-	if err := os.MkdirAll(root, 0700); err != nil {
-		return err
-	}
 	composePath, commit, err := stackFiles(ctx, t.spec, root, log)
 	if err != nil {
 		return err
@@ -102,18 +97,20 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	if err != nil {
 		return err
 	}
-	files := map[string][]byte{
+	for path, data := range map[string][]byte{
 		filepath.Join(projectDir, ".env"):             env,
 		filepath.Join(work, "docktrine.override.yml"): override,
-		filepath.Join(work, "config", "config.json"):  logins,
+	} {
+		if err := writeShared(path, data); err != nil {
+			return err
+		}
 	}
-	for path, data := range files {
-		if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
-			return err
-		}
-		if err := os.WriteFile(path, data, 0600); err != nil {
-			return err
-		}
+	// The registries' logins are for pulling, not for reading the stack
+	if err := os.Mkdir(filepath.Join(work, "config"), 0700); err != nil {
+		return err
+	}
+	if err := os.WriteFile(filepath.Join(work, "config", "config.json"), logins, 0600); err != nil {
+		return err
 	}
 
 	own, environ := t.composeCommand(work, composePath)
@@ -174,18 +171,28 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		return d.backupBeforeDeploy(ctx, cli, t, reason, log)
 	}
 
+	// From here on compose has the node's Docker and the registries' logins,
+	// so it gets the stack as resolved, not the files as they were written
+	nodeDir := root
+	if t.spec.Source != nil {
+		nodeDir = StacksDir() + "/" + t.project()
+	}
+	resolved, err := resolveStack(ctx, environ, base, root, nodeDir)
+	if err != nil {
+		return err
+	}
+	resolvedPath := filepath.Join(work, "resolved.json")
+	if err := writeShared(resolvedPath, resolved); err != nil {
+		return err
+	}
+	base = []string{"compose",
+		"--project-name", t.project(),
+		"--project-directory", projectDir,
+		"-f", resolvedPath,
+	}
+
 	waitTimeout := "120"
 	if t.spec.Source != nil {
-		nodeDir := StacksDir() + "/" + t.project()
-		resolved, err := resolveStack(ctx, environ, base, root, nodeDir)
-		if err != nil {
-			return err
-		}
-		resolvedPath := filepath.Join(work, "resolved.json")
-		if err := os.WriteFile(resolvedPath, resolved, 0600); err != nil {
-			return err
-		}
-
 		setupWhy := ""
 		if t.spec.Setup != nil {
 			if setupWhy, err = d.setupReason(t.spec, t.deploymentID); err != nil {
@@ -233,11 +240,6 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 			}
 		}
 
-		base = []string{"compose",
-			"--project-name", t.project(),
-			"--project-directory", projectDir,
-			"-f", resolvedPath,
-		}
 		// Stacks that aren't ours tend to be bigger and slower to start
 		waitTimeout = "300"
 		if t.spec.Setup != nil {
@@ -596,9 +598,13 @@ func stackFiles(ctx context.Context, spec *manifest.Spec, root string, log print
 	src := spec.Source
 	if src == nil {
 		composePath = filepath.Join(root, "docker-compose.yml")
-		return composePath, "", os.WriteFile(composePath, []byte(spec.Compose), 0600)
+		return composePath, "", writeShared(composePath, []byte(spec.Compose))
 	}
-	log.Printf("Fetching %s%s", src.Repo, refSuffix(src))
+	repo, _, err := splitLogin(src.Repo)
+	if err != nil {
+		return "", "", err
+	}
+	log.Printf("Fetching %s%s", repo, refSuffix(src))
 	commit, dropped, err := fetchRepo(ctx, src, root)
 	if err != nil {
 		return "", "", err
