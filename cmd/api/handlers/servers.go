@@ -3,7 +3,6 @@ package handlers
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/Zeptile/docktrine/cmd/api/middleware"
@@ -13,6 +12,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/manifest"
+	"github.com/Zeptile/docktrine/internal/nodechecks"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/gofiber/fiber/v2"
 )
@@ -345,20 +345,8 @@ func (h *Handler) ServerHealth(c *fiber.Ctx) error {
 		"ingress_socket":     ingress.Socket,
 		"ingress_port":       ingress.Binding.Port,
 		"ingress_bind":       ingress.Binding.Bind(),
-		"warnings":           exposureWarnings(info.Warnings),
+		"warnings":           nodechecks.APIWarnings(info.Warnings),
 	})
-}
-
-// exposureWarnings are the ones Docker gives about its API being open to the
-// network: whoever reaches it is root on the node.
-func exposureWarnings(warnings []string) []string {
-	out := []string{}
-	for _, w := range warnings {
-		if strings.Contains(strings.ToLower(w), "api is accessible on") {
-			out = append(out, strings.TrimSpace(strings.TrimPrefix(w, "WARNING:")))
-		}
-	}
-	return out
 }
 
 // PruneServer godoc

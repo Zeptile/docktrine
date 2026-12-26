@@ -38,6 +38,9 @@ const (
 	AlertBackupFailed = "backup-failed"
 	// A node's Docker doesn't answer; the subject is the node's name
 	AlertNodeUnreachable = "node-unreachable"
+	// A serious finding of a node's checks (internal/nodechecks), or of the
+	// gateway's; the subject is "<node> <check>"
+	AlertNodeSecurity = "node-security"
 	// The audit log doesn't match its hashes
 	AlertAuditChain = "audit-chain"
 	// A managed database's last snapshot failed, or none was taken when it
@@ -62,7 +65,7 @@ const (
 )
 
 // SourceAlertKinds are the kinds above.
-var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertAuditChain,
+var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertNodeSecurity, AlertAuditChain,
 	AlertDatabaseSnapshot, AlertDatabaseArchive, AlertDatabaseReplica, AlertDatabaseFence,
 	AlertDatabaseDown, AlertDatabaseDisk, AlertDatabaseConnections}
 

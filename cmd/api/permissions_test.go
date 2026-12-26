@@ -182,6 +182,8 @@ var endpoints = []endpoint{
 	{"GET /api/nodes/:name/host-ports", access.ServersManage, guard, "no", "no", "no", "the report names every app on the node"},
 	{"PUT /api/nodes/:name/host-ports", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/nodes/:name/minimum", access.ServersManage, guard, "no", "no", "no", "it names the apps below it"},
+	{"GET /api/nodes/:name/checks", access.ServersManage, guard, "no", "no", "no", "it says what's weak there"},
+	{"GET /api/gateway/checks", access.ServersManage, guard, "no", "no", "no", ""},
 	{"PUT /api/nodes/:name/minimum", access.ServersManage, guard, "no", "no", "no", "also apps.deploy_host to lower it, which asks to confirm"},
 	{"GET /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/joins/defaults", access.ServersManage, guard, "no", "no", "no", ""},
@@ -539,6 +541,8 @@ var mcpTools = []struct {
 	{"host_ports_report", "GET /api/nodes/:name/host-ports", `{"node": "eu-1", "seconds": 5}`},
 	{"set_host_ports", "PUT /api/nodes/:name/host-ports", `{"node": "eu-1", "closed": true}`},
 	{"node_minimum", "GET /api/nodes/:name/minimum", `{"node": "eu-1", "profile": "strict"}`},
+	{"node_checks", "GET /api/nodes/:name/checks", `{"node": "eu-1"}`},
+	{"gateway_checks", "GET /api/gateway/checks", `{}`},
 	{"set_node_minimum", "PUT /api/nodes/:name/minimum", `{"node": "eu-1", "minimum": "strict"}`},
 }
 

@@ -400,6 +400,12 @@ var (
 // runHelper runs cmd in a helper container on the node, with binds and these
 // capabilities, and returns what it printed.
 func runHelper(ctx context.Context, cli *client.Client, capabilities, binds []string, cmd ...string) (string, error) {
+	return runHelperIn(ctx, cli, &container.HostConfig{Binds: binds}, capabilities, cmd...)
+}
+
+// runHelperIn is runHelper with more than binds in host.
+func runHelperIn(ctx context.Context, cli *client.Client, host *container.HostConfig, capabilities []string, cmd ...string) (string, error) {
+	host.NetworkMode = "none"
 	if err := ensureImage(ctx, cli, helperImage); err != nil {
 		return "", err
 	}
@@ -409,7 +415,7 @@ func runHelper(ctx context.Context, cli *client.Client, capabilities, binds []st
 			Cmd:    cmd,
 			Labels: map[string]string{LabelRole: "helper"},
 		},
-		limits.Helper(&container.HostConfig{Binds: binds, NetworkMode: "none"}, capabilities...),
+		limits.Helper(host, capabilities...),
 		nil, nil, "")
 	if err != nil {
 		return "", fmt.Errorf("creating the helper container: %w", err)

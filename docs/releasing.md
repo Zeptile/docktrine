@@ -13,6 +13,10 @@ version (`docktrine --version`).
    build and a Docker build on every pull request and push to `main`).
 2. Pick the version and add its [release notes](#release-notes) to
    `CHANGELOG.md`, on `main`.
+   Also look through the advisories named in
+   `internal/nodechecks/versions.yaml`, add what's new, and set its date: the
+   [checks of nodes](operations.md#checking-a-nodes-security) go by it, and
+   stop calling a version fine once it's 180 days old.
 3. Tag that commit and push the tag:
 
    ```bash

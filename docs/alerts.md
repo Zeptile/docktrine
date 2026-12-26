@@ -48,6 +48,7 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 | `sign-in-failures` | 5 wrong passwords or codes, signing in or [confirming](access.md#confirming-that-its-you), from one address in 15 minutes, or 20 for one user from several. Resolves after 15 quiet minutes | warning |
 | `backup-failed` | An environment's latest backup failed. Resolves when one succeeds | warning |
 | `node-unreachable` | A node's Docker didn't answer twice in a row, 5 minutes apart. Not for nodes marked [intermittent](network.md) | critical |
+| `node-security` | A [check](operations.md#checking-a-nodes-security) of a node, or of the machine Docktrine runs on, found something serious: a known way out of a container in its Docker or runc, no seccomp filter, Docktrine's port open to everyone, or, critical, Docker's API open to the network. One alert for each. Checked every hour; stays while a node can't be asked | warning or critical |
 | `database-snapshot` | A [managed database](databases.md#snapshots)'s last snapshot failed, or the daily one is over 2 hours late, on the node or in S3. Critical if it found damaged data. Resolves with the next good one | warning or critical |
 | `database-archive` | A managed database's log isn't archived, so it can't be restored to its newest state: archiving couldn't be set up, or is over 15 minutes behind. Critical if the log would fill the disk within a day, or if snapshots were paused because the disk is nearly full. The same for its [copy in S3](databases.md#a-second-copy-in-s3): the storage can't be reached, or it was paused to keep the database running. Resolves by itself | warning or critical |
 | `database-replica` | A [replica](databases.md#read-replicas) of a managed database has had no changes for 3 minutes, is over 5 minutes behind ([changeable](databases.md#monitoring)), or makes the primary keep more than half of the log it may. Critical if it can't catch up any more and has to be built again. Resolves when it's up to date or removed | warning or critical |
@@ -69,7 +70,7 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 - A node on the private network that goes down can raise both
   `node-unreachable` and `network-member`.
 - Only admins see these in Docktrine, except `key-expiry` (the key's owner, and
-  `keys.manage`), `key-no-owner` (`keys.manage`), `backup-failed` (whoever sees the environment), those that begin with `database-` (`databases.view` on it) and `node-unreachable` (`servers.view` on the node).
+  `keys.manage`), `key-no-owner` (`keys.manage`), `backup-failed` (whoever sees the environment), those that begin with `database-` (`databases.view` on it) `node-unreachable` (`servers.view` on the node) and `node-security` (`servers.manage` on it).
 
 A new channel isn't told about alerts that are already open. Send it a test
 message instead: it goes at once, and says why if it didn't arrive.
