@@ -164,14 +164,14 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	containers := api.Group("/containers")
 	// Filtered to the containers the principal can see
 	containers.Get("/", handler.ListContainers)
-	containers.Post("/start/:id", act("container.start", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.StartContainer)
-	containers.Post("/stop/:id", act("container.stop", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.StopContainer)
+	containers.Post("/start/:id", act("container.start", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.NotQuarantined, handler.StartContainer)
+	containers.Post("/stop/:id", act("container.stop", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.NotQuarantined, handler.StopContainer)
 	containers.Get("/:id", onContainer(access.ContainersView), handler.GetContainer)
-	containers.Post("/restart/:id", act("container.restart", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.RestartContainer)
+	containers.Post("/restart/:id", act("container.restart", "container"), onContainer(access.ContainersControl), handler.NotADatabase, handler.NotQuarantined, handler.RestartContainer)
 	containers.Post("/create", act("container.create", ""), onQueryServer(access.ContainersCreate), handler.CreateContainer)
 	// A WebSocket; the socket handler checks the permission again, on the
 	// container's app as well as its node
-	containers.Get("/:id/shell", act("shell.container_open", "container"), onContainer(access.ContainersShell), confirmed, handler.ShellUpgrade, handler.ContainerShell())
+	containers.Get("/:id/shell", act("shell.container_open", "container"), onContainer(access.ContainersShell), handler.NotQuarantined, confirmed, handler.ShellUpgrade, handler.ContainerShell())
 
 	// Nodes are the machines that run the apps. /servers is the old name,
 	// kept so existing clients and scripts keep working.
@@ -377,6 +377,11 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	apps.Put("/:app/:env/hold", act("env.hold", "env"), onEnv(access.AppsDeploy), handler.SetDeployHold)
 	apps.Post("/:app/:env/hold/accept", act("env.risk_accept", "env"), onEnv(access.AppsDeploy), handler.AcceptRisk)
 	apps.Delete("/:app/:env/hold/accept/:vuln", act("env.risk_revoke", "env"), onEnv(access.AppsDeploy), handler.RevokeRisk)
+	// Putting one in quarantine takes what stopping it does; lifting it asks
+	// to confirm in its handler, which says what that does
+	apps.Get("/:app/:env/quarantine", onEnv(access.AppsView), handler.GetQuarantine)
+	apps.Post("/:app/:env/quarantine", act("env.quarantine", "env"), onEnv(access.ContainersControl), handler.PutInQuarantine)
+	apps.Post("/:app/:env/quarantine/lift", act("env.quarantine_lift", "env"), onEnv(access.ContainersControl), handler.LiftQuarantine)
 	apps.Post("/:app/:env/rollback", act("env.rollback", "env"), onEnv(access.AppsDeploy), handler.RollbackEnvironment)
 	apps.Post("/:app/:env/scale", act("env.scale", "env"), onEnv(access.AppsDeploy), handler.ScaleEnvironment)
 	// Checking reaches registries and forges, so it takes the same

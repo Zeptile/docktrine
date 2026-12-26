@@ -27,11 +27,11 @@ only sees the tools its key has permission for:
 | none | `whoami`, `list_nodes`, `list_containers`, `list_apps`, `list_deployments`, `list_databases`, `list_routes`, `get_route`, `routes_state`, `route_traffic`, `test_route`, `firewall_events` (the [firewall](firewall.md)'s events, or counts by rule, route or client), `list_firewall_patches` (its [virtual patches](firewall.md#virtual-patches)) (each lists only what the key can see) |
 | `servers.view` | `node_health` |
 | `containers.view` | `get_container` |
-| `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups`, `list_findings` ([CVE findings](firewall.md#vulnerable-images) in the images environments run, exploited ones first), `deploy_hold` (its [deploy hold](firewall.md#deploy-holds) and accepted risks), `list_links` ([links to private services](manifest.md#private-services), and live grants) |
+| `apps.view` | `get_environment`, `get_logs`, `get_deployment`, `list_secrets` (names only), `list_backups`, `list_findings` ([CVE findings](firewall.md#vulnerable-images) in the images environments run, exploited ones first), `deploy_hold` (its [deploy hold](firewall.md#deploy-holds) and accepted risks), `list_links` ([links to private services](manifest.md#private-services), and live grants), `get_quarantine` (what a [quarantine](operations.md#quarantine) did, and what the app could read) |
 | `apps.deploy` | `list_catalog`, `inspect_image`, `inspect_stack`, `preflight`, `check_dns`, `deploy`, `update_environment`, `check_updates`, `rollback`, `scale`, `set_route_balancing` (an app route's balancing without a deploy, kept until the next one), `set_deploy_hold`, `accept_risk` (let the [deploy hold](firewall.md#deploy-holds) through a CVE until a date, with a reason; ask the user first), `approve_link`, `revoke_link` and `lift_link` (live grants on a [private service](manifest.md#private-services) the key may deploy; ask the user first) |
 | `registry.pull` | `registry_overview`, `list_images` (images in the [built-in registry](server.md#built-in-registry)) |
 | `secrets.write` | `set_secrets`, `delete_secret` |
-| `containers.control` | `start_container`, `stop_container`, `restart_container` |
+| `containers.control` | `start_container`, `stop_container`, `restart_container`, `quarantine` and `lift_quarantine` ([cut an app off](operations.md#quarantine), and let it go on; ask the user first) |
 | `backups.manage` | `create_backup`, `restore_backup`, `delete_backup` |
 | `apps.destroy` | `destroy_environment` |
 | `databases.view` | `get_database` (how it is, and its last operations with their logs), `get_database_logs`, `get_database_contents` (its PostgreSQL databases, extensions and users), `get_database_settings`, `get_database_monitoring` (size, connections, lag, slowest queries and when the disk is full), `list_database_snapshots` |
@@ -64,7 +64,7 @@ access, invite a user with only the grants it needs and make its key there.
   and permission checks, and changes land in the [audit log](access.md#audit-log).
 - **Strict arguments**: a tool can't reach any route but its own.
 - **Confirmation for what can't be undone**: `destroy_environment`,
-  `restore_backup` and `delete_backup` need `confirm` set to `"<app>/<env>"`,
+  `restore_backup`, `delete_backup`, `quarantine` and `lift_quarantine` need `confirm` set to `"<app>/<env>"`,
   and clients ask before running them.
 - **Approval for what's sensitive**: a deploy with host access, say, does nothing
   and returns a link for the key's owner to

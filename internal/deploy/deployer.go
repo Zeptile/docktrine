@@ -99,6 +99,10 @@ type Deployer struct {
 	// What each environment is busy with besides deploying, such as a
 	// backup or a restore, by <app>-<env>
 	ops map[string]string
+	// Ends the running deploy of an environment, by its ID (quarantine.go)
+	cancels map[int64]context.CancelFunc
+	// One per environment that was in quarantine
+	quarantineLocks sync.Map
 	// The deployments running in the background
 	running sync.WaitGroup
 }
@@ -108,7 +112,7 @@ type Deployer struct {
 func (d *Deployer) Wait() { d.running.Wait() }
 
 func New(db *database.DB, box *secrets.Box, cfg Config) *Deployer {
-	d := &Deployer{db: db, box: box, cfg: cfg, updates: newUpdateState(), ops: map[string]string{}}
+	d := &Deployer{db: db, box: box, cfg: cfg, updates: newUpdateState(), ops: map[string]string{}, cancels: map[int64]context.CancelFunc{}}
 	if cfg.DNS != nil && cfg.DNS.NoRecord == nil {
 		d.cfg.DNS.NoRecord = d.privateWithoutRecord
 	}
@@ -206,6 +210,9 @@ type startOptions struct {
 	schedule *Schedule
 	// A deploy of docktrine.yaml (StartFile)
 	fromFile bool
+	// It lifts the environment's quarantine: what's there is removed without
+	// running again (LiftWithDeploy)
+	clean bool
 }
 
 func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOptions) (*database.Deployment, error) {
@@ -230,6 +237,15 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 	spec, err := d.withSecurity(spec)
 	if err != nil {
 		return nil, err
+	}
+	if !opts.clean {
+		e, err := d.db.GetEnvironment(spec.App, spec.Environment)
+		if err != nil {
+			return nil, err
+		}
+		if err := refuseQuarantined(e); err != nil {
+			return nil, err
+		}
 	}
 	existing, err := d.environmentReplicas(spec.App, spec.Environment)
 	if err != nil {
@@ -301,7 +317,17 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 		return nil, err
 	}
 
-	d.running.Go(func() { d.run(env, dep, opts) })
+	if opts.clean {
+		if err := d.db.SetQuarantineState(env.ID, database.QuarantineDeploying, createdBy, dep.ID, time.Now()); err != nil {
+			d.db.SetDeploymentStatus(dep.ID, database.DeploymentFailed, err.Error())
+			return nil, err
+		}
+	}
+
+	d.running.Go(func() {
+		d.run(env, dep, opts)
+		d.settleAfter(spec.App, spec.Environment)
+	})
 	return dep, nil
 }
 
@@ -358,6 +384,9 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	spec := dep.Spec
 
 	fail := func(err error) {
+		if q, qerr := d.db.GetQuarantine(env.ID); qerr == nil && q != nil && q.State == database.QuarantineOn {
+			err = fmt.Errorf("cut short, since %s/%s was put in quarantine: %w", env.App, env.Name, err)
+		}
 		log.Printf("FAILED: %v", err)
 		if dbErr := d.db.SetDeploymentStatus(dep.ID, database.DeploymentFailed, err.Error()); dbErr != nil {
 			logger.Error(dbErr, "Failed to update deployment status")
@@ -388,6 +417,8 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 		}
 		ctx, cancel := context.WithTimeout(context.Background(), each*time.Duration(len(opts.schedule.Replicas)+len(opts.schedule.Remove)))
 		defer cancel()
+		ctx, done := d.cancellable(ctx, env.ID)
+		defer done()
 		message, err := d.runReplicas(ctx, env, dep, opts, log)
 		if err != nil {
 			fail(err)
@@ -423,8 +454,10 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), timeout)
 	defer cancel()
+	ctx, done := d.cancellable(ctx, env.ID)
+	defer done()
 
-	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, unconfirmed: opts.unconfirmed, pull: opts.by.Pull, holdEnv: env.ID}
+	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, unconfirmed: opts.unconfirmed, pull: opts.by.Pull, holdEnv: env.ID, clean: opts.clean}
 	log.Printf("Deploying %s/%s to %s", spec.App, spec.Environment, server.Name)
 	d.logUses(spec, log)
 
@@ -498,6 +531,8 @@ type target struct {
 	env          map[string]string
 	// Don't back up first, whatever the spec says
 	skipBackup bool
+	// What's there is in quarantine: it's removed first (dropQuarantined)
+	clean bool
 	// What the environment took over in place, if anything: its project
 	// name and volumes stay as they were
 	adoption *database.Adoption
@@ -713,8 +748,14 @@ func (d *Deployer) dockerConfigJSON(pull func(repo string) bool) ([]byte, error)
 // and with purge also its volumes. The environment record is deleted.
 // Backups are kept unless deleteBackups says otherwise, since they are
 // what's left of the data once it's purged. Purging never removes volumes
-// the environment adopted from an import; the result lists them.
-func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups bool) (*Purged, error) {
+// the environment adopted from an import; the result lists them. One in
+// quarantine is only destroyed when quarantined says so.
+func (d *Deployer) Destroy(env *database.Environment, purge, deleteBackups, quarantined bool) (*Purged, error) {
+	if now, err := d.db.GetEnvironment(env.App, env.Name); err != nil {
+		return nil, err
+	} else if err := refuseQuarantined(now); err != nil && !quarantined {
+		return nil, err
+	}
 	server, err := d.db.ResolveServer(env.Server)
 	if err != nil {
 		return nil, err
@@ -803,13 +844,17 @@ func (d *Deployer) reapPreviews() {
 	}
 	for i := range expired {
 		env := &expired[i]
+		// Kept for whoever put it there
+		if env.Quarantine != "" {
+			continue
+		}
 		active, err := d.db.HasActiveDeployment(env.ID)
 		if err != nil || active {
 			continue
 		}
 		logger.Info(fmt.Sprintf("Preview %s/%s expired, destroying", env.App, env.Name))
 		// A preview's data, backups included, goes with it
-		if _, err := d.Destroy(env, true, true); err != nil {
+		if _, err := d.Destroy(env, true, true, false); err != nil {
 			logger.Error(err, fmt.Sprintf("Failed to destroy preview %s/%s", env.App, env.Name))
 		}
 	}

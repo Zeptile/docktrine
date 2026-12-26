@@ -74,6 +74,10 @@ func (d *Deployer) PrepareRoutes(routes []lb.Route) ([]lb.Route, error) {
 	}
 	for i := range routes {
 		r := &routes[i]
+		// Until a clean deploy, or it's lifted (quarantine.go)
+		if r.EnvironmentID != nil && byID[*r.EnvironmentID] != nil && byID[*r.EnvironmentID].Quarantine == database.QuarantineOn {
+			r.Enabled = false
+		}
 		if r.Source != lb.SourceGenerated || r.Kind != lb.KindHTTP || r.EnvironmentID == nil {
 			continue
 		}
@@ -376,7 +380,7 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	var done []Placed
 	for _, p := range order {
 		t := target{server: run.servers[p.Server], spec: spec, deploymentID: dep.ID, env: vars,
-			skipBackup: true, adoption: env.Adoption, hostAccess: opts.hostAccess, unconfirmed: opts.unconfirmed, pull: opts.by.Pull, appPorts: run.ports[p.Server], holdEnv: env.ID}
+			skipBackup: true, adoption: env.Adoption, hostAccess: opts.hostAccess, unconfirmed: opts.unconfirmed, pull: opts.by.Pull, appPorts: run.ports[p.Server], holdEnv: env.ID, clean: opts.clean}
 		err := run.replica(ctx, p, t)
 		if err != nil && p.Extra {
 			// Extra capacity: the keeper tries it again
@@ -782,6 +786,11 @@ func (r *replicaRun) stop(ctx context.Context, p Placed) error {
 func (r *replicaRun) rollback(done []Placed) {
 	ctx, cancel := context.WithTimeout(context.Background(), deployTimeout)
 	defer cancel()
+	// Put in quarantine meanwhile, or still in it: nothing starts again
+	if e, err := r.d.db.GetEnvironment(r.env.App, r.env.Name); err == nil && refuseQuarantined(e) != nil {
+		r.log.Printf("Not rolling back: %s/%s is in quarantine", r.env.App, r.env.Name)
+		return
+	}
 	for i := len(done) - 1; i >= 0; i-- {
 		p := done[i]
 		if p.New || r.prev == nil {

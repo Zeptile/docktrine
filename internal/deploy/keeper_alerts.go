@@ -91,7 +91,8 @@ func (k *keeper) alerts(envs []*database.Environment) error {
 			}
 			continue
 		}
-		if e.CurrentDeploymentID == nil || !e.Replicated() {
+		// In quarantine it's down on purpose
+		if e.CurrentDeploymentID == nil || !e.Replicated() || e.Quarantined() {
 			continue
 		}
 		healthy, extra := 0, 0

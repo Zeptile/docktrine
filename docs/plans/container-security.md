@@ -377,16 +377,26 @@ is listed, and can be accepted with a reason.
 `docktrine quarantine <app> <env>` stops an app from doing more harm without
 destroying what it can tell:
 
-1. Its routes stop, and its containers leave every network.
-2. They are paused, not stopped, so memory and files stay as they were.
-3. Replicas aren't replaced, and deploys, restarts and backups that prune are
-   refused until it's lifted.
+1. Its routes stop, and its containers are paused, not stopped, so memory and
+   files stay as they were. Then they leave every network: paused first, so
+   the app never sees that it was cut off. One on the host's network can't
+   leave it, and is only paused.
+2. Their restart policy is turned off, or Docker would start them again with
+   the node. A node or Docker that restarts ends paused containers: the memory
+   is lost, the files are not.
+3. Replicas aren't replaced, and deploys, restarts, shells, backups and
+   restores are refused until it's lifted. Destroying it has to say so.
 4. It lists what the app could read: its secrets, linked databases and
-   links, which are the things to rotate.
+   links, which are the things to rotate. Rotating works meanwhile.
 
-It needs the permission to stop the app and is audited. Lifting it needs
-confirming, and offers a clean deploy first. Docktrine never does it by
-itself.
+It's kept in the database and carried out from there: at once, after a deploy
+it cut short, when Docktrine starts and every 30 seconds. So a node that
+couldn't be reached is finished when it's back, and the same goes for lifting.
+
+It needs the permission to stop the app, on every node it runs on, and is
+audited. Lifting it needs confirming, and offers a clean deploy first
+(`--deploy`: the containers are removed without running again), or lets the
+same containers go on (`--resume`). Docktrine never does it by itself.
 
 ## Left out
 

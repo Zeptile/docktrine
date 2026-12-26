@@ -309,6 +309,16 @@ func (h *Handler) approvalTitle(a *database.Approval) string {
 		return "Roll back " + env
 	case "env.update":
 		return "Update " + env
+	case "env.quarantine_lift":
+		var b LiftRequest
+		read(&b)
+		switch b.How {
+		case liftDeploy:
+			return "Lift the quarantine of " + env + " and deploy it again"
+		case liftResume:
+			return "Lift the quarantine of " + env + " and let the same containers go on"
+		}
+		return "Lift the quarantine of " + env
 	case "env.scale":
 		var b struct {
 			Replicas int `json:"replicas"`
