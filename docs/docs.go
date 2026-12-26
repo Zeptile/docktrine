@@ -7448,7 +7448,7 @@ const docTemplate = `{
         },
         "/nodes/{name}/host-ports": {
             "get": {
-                "description": "Samples the node's connections for a few seconds (through\nits WireGuard agent) and lists which app, or other\ncontainer, opened which of the node's own ports, with the\nhost_ports: lines that would declare them. Ports that\ncontainers publish count only when Docker passes them\nthrough the node, as for a client on the container's own\nnetwork. Nothing is blocked.",
+                "description": "Samples the node's connections for a few seconds (through\nits WireGuard agent) and lists which app, or other\ncontainer, opened which of the node's own ports, with the\nhost_ports: lines that would declare them. Ports that\ncontainers publish count only when Docker passes them\nthrough the node, as for a client on the container's own\nnetwork. With the ports closed (closed), it lists what was\nrefused too, and open says why a connection isn't cut off.\nMaking the report blocks nothing.",
                 "produces": [
                     "application/json"
                 ],
@@ -7477,6 +7477,49 @@ const docTemplate = `{
                         "schema": {
                             "$ref": "#/definitions/nodeports.Report"
                         }
+                    }
+                }
+            },
+            "put": {
+                "description": "Closed: containers can't connect to what listens on the node\nitself, nor to a cloud's metadata addresses, but for the\nports their app declares (host_ports: in docktrine.yaml).\nConnections they have open are cut, and nothing restarts.\nRead the report first: it lists what would be cut off. The\nnode must be on the WireGuard network. They close on trial:\nif Docktrine or the load balancer no longer reaches the node,\nthey're opened again and the answer is 409; if Docktrine\ncan't do that, the node does it by itself within 90 seconds.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Close a node's own ports to its containers, or open them",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NodePortsRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NodePortsResult"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
                     }
                 }
             }
@@ -10971,6 +11014,10 @@ const docTemplate = `{
                 "name": {
                     "type": "string"
                 },
+                "ports_closed": {
+                    "description": "Its own ports are closed to containers, but for what apps declare\n(docs/plans/container-security.md, \"Reaching the node itself\"). Only\non the network, as its agent does it",
+                    "type": "boolean"
+                },
                 "updated_at": {
                     "type": "string"
                 }
@@ -14149,6 +14196,38 @@ const docTemplate = `{
                 },
                 "network": {
                     "$ref": "#/definitions/wgnet.Network"
+                }
+            }
+        },
+        "handlers.NodePortsRequest": {
+            "type": "object",
+            "properties": {
+                "closed": {
+                    "type": "boolean"
+                }
+            }
+        },
+        "handlers.NodePortsResult": {
+            "type": "object",
+            "properties": {
+                "checked": {
+                    "description": "What answered with the ports closed, as it did before",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "closed": {
+                    "type": "boolean"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "warnings": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
                 }
             }
         },
@@ -18744,6 +18823,13 @@ const docTemplate = `{
                 "healthcheck": {
                     "type": "string"
                 },
+                "host_ports": {
+                    "description": "The node's own ports its containers connect to, as 9100/tcp. Needs\napps.deploy_host",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
                 "hostnames": {
                     "type": "array",
                     "items": {
@@ -18877,6 +18963,14 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "metadata": {
+                    "description": "It's to a cloud's metadata address, which closing the ports cuts off\ntoo, and which can't be declared",
+                    "type": "boolean"
+                },
+                "open": {
+                    "description": "Why it stays open with the ports closed: Declared, Resolver,\nLoadBalancer or OwnNetwork. Empty: it's cut off",
+                    "type": "string"
+                },
                 "own": {
                     "description": "Docktrine's own container",
                     "type": "boolean"
@@ -18889,6 +18983,24 @@ const docTemplate = `{
                 },
                 "published_by": {
                     "description": "The container that publishes the port, on a network the client is on\ntoo: Docker passes that through the node, and by the container's name\nit doesn't need to",
+                    "type": "string"
+                },
+                "refused": {
+                    "description": "Dropped, not answered: by the closed ports, or by the node's own\nfirewall when it stays open",
+                    "type": "boolean"
+                }
+            }
+        },
+        "nodeports.LeftOut": {
+            "type": "object",
+            "properties": {
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "network": {
                     "type": "string"
                 }
             }
@@ -18907,6 +19019,10 @@ const docTemplate = `{
         "nodeports.Report": {
             "type": "object",
             "properties": {
+                "closed": {
+                    "description": "Whether the node's ports are closed, but for what stays open; then the\nconnections have the refused ones too",
+                    "type": "boolean"
+                },
                 "connections": {
                     "type": "array",
                     "items": {
@@ -18918,6 +19034,13 @@ const docTemplate = `{
                     "type": "array",
                     "items": {
                         "type": "string"
+                    }
+                },
+                "left_out": {
+                    "description": "Docktrine's own networks on the node, which closing leaves out",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/nodeports.LeftOut"
                     }
                 },
                 "manifest": {

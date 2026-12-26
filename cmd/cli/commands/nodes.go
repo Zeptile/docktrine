@@ -193,6 +193,8 @@ type ServerResponse struct {
 
 	Labels   map[string]string `json:"labels"`
 	Isolated bool              `json:"isolated"`
+	// Its own ports are closed to containers
+	PortsClosed bool `json:"ports_closed"`
 }
 
 func fetchNodes() ([]ServerResponse, error) {
@@ -221,7 +223,7 @@ func init() {
 				return nil
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tISOLATION\tLABELS\tDESCRIPTION")
+			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tISOLATION\tOWN PORTS\tLABELS\tDESCRIPTION")
 			for _, n := range nodes {
 				name := n.Name
 				if n.IsDefault {
@@ -235,7 +237,11 @@ func init() {
 				if n.Isolated {
 					isolated = "on"
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\n", name, n.Host, ingress, isolated, formatLabels(n.Labels), n.Description)
+				ports := "open"
+				if n.PortsClosed {
+					ports = "closed"
+				}
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", name, n.Host, ingress, isolated, ports, formatLabels(n.Labels), n.Description)
 			}
 			return w.Flush()
 		},

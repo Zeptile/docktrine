@@ -98,7 +98,8 @@ wg/smoke-test.sh docktrine-wg      # or with no argument, to build first
 
 `wg/socket-test.sh docktrine-wg` tests the socket filter with a real Traefik on
 a throwaway node (`docker:dind`), and `wg/node-ports-test.sh docktrine-wg` the
-report on who connects to a node's own ports.
+report on who connects to a node's own ports. `wg/close-ports-test.sh docktrine-wg` closes
+them on three nodes at once, with no firewall, ufw and firewalld (about a minute).
 
 The smoke test needs `jq` and the host's `wireguard` module (`sudo modprobe
 wireguard`; containers can't load it) and touches only the containers,

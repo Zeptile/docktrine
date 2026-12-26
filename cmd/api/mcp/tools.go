@@ -2242,7 +2242,7 @@ var tools = []tool{
 	},
 	{
 		Name: "host_ports_report", Title: "Who connects to a node's ports",
-		Description: "Samples a node's connections for a few seconds and lists which app, or other container, opened which of the node's own ports (what listens on the node itself, not in a container), and the host_ports: lines that would declare them. Nothing is blocked, and docktrine.yaml doesn't take host_ports yet: don't add the lines. published_by means the port is a container's on the client's own network, better reached by its name. Only connections in use meanwhile count; with seconds 0 in the answer nothing is known, and warnings say why. Needs the node on the WireGuard network.",
+		Description: "Samples a node's connections for a few seconds and lists which app, or other container, opened which of the node's own ports (what listens on the node itself, not in a container), and the host_ports: lines that would declare them in each environment's docktrine.yaml. closed says whether the ports are closed to containers; then refused connections are listed too. open on a connection says why closing leaves it open; without it, closing cuts it off. metadata: it's to the cloud's metadata address, which closing cuts off and nothing declares. published_by means the port is a container's on the client's own network, better reached by its name. Only connections in use meanwhile count; with seconds 0 in the answer nothing is known, and warnings say why. Needs the node on the WireGuard network.",
 		Permission:  access.ServersManage, ReadOnly: true,
 		Properties: map[string]any{"node": str("Node name"), "seconds": num("How long to sample, 1 to 60 (10)")},
 		Required:   []string{"node"},
@@ -2252,6 +2252,20 @@ var tools = []tool{
 				q.Set("seconds", strconv.FormatInt(n, 10))
 			}
 			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/host-ports", query: q}
+		},
+	},
+	{
+		Name: "set_host_ports", Title: "Close or open a node's own ports",
+		Description: "Close a node's own ports (what listens on the node itself) and its cloud's metadata addresses to its containers, or open them again. Closed, an app only reaches the ports its docktrine.yaml declares with host_ports:. It cuts connections that are open and restarts nothing: run host_ports_report first, and have what it lists declared and deployed. Docktrine checks that it still reaches the node, and otherwise opens them again and fails with what stopped answering. Needs the node on the WireGuard network.",
+		Permission:  access.ServersManage, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name"), "closed": flag("true to close them, false to open them")},
+		Required:   []string{"node", "closed"},
+		Build: func(a *args) request {
+			if _, ok := a.m["closed"]; !ok {
+				a.fail("closed is required")
+			}
+			return request{method: "PUT", path: "/api/nodes/" + a.segment("node", true) + "/host-ports",
+				body: map[string]any{"closed": a.boolean("closed")}}
 		},
 	},
 	{

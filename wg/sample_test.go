@@ -61,6 +61,10 @@ func TestSampleNode(t *testing.T) {
 		bridge: {out: sampleSet},
 		list("in4"): set(`{"concat": ["172.19.0.2", "tcp", "192.0.2.1", 9100]}, {"concat": ["172.19.0.2", "tcp", "192.0.2.1", 9999]},
 			{"concat": ["172.19.0.2", 17, "192.0.2.1", 8125]}, {"concat": ["172.19.0.2", "udp", "192.0.2.1", 8126]}, {"concat": ["172.19.0.2", "udp", "192.0.2.1", 53]}`),
+		// 9200 listens but was dropped; nothing listens on 9201
+		list("try4"): set(`{"concat": ["172.19.0.2", "tcp", "192.0.2.1", 9100]}, {"concat": ["172.19.0.2", "tcp", "192.0.2.1", 9200]},
+			{"concat": ["172.19.0.2", "tcp", "192.0.2.1", 9201]}, {"concat": ["172.19.0.2", "udp", "192.0.2.1", 53]}`),
+		list("try6"): set(`{"concat": ["fd00::2", "tcp", "fd00::1", 9100]}`),
 		list("out4"): set(`{"concat": ["172.19.0.2", "tcp", "192.0.2.1", 9100]}`),
 		list("in6"):  set(`{"concat": ["fd00::2", "tcp", "fd00::1", 9100]}`),
 		list("out6"): set(`{"concat": ["fd00::2", "tcp", "fd00::1", 9100]}`),
@@ -69,6 +73,10 @@ func TestSampleNode(t *testing.T) {
 	// 0.0.0.0:8125, and 127.0.0.53:53, which containers don't reach
 	udp := "  sl  local_address rem_address   st\n 1: 00000000:1FBD 00000000:0000 07\n 2: 3500007F:0035 00000000:0000 07\n"
 	if err := os.WriteFile(proc+"/udp", []byte(udp), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	tcp := "  sl  local_address rem_address   st\n 1: 00000000:23F0 00000000:0000 0A\n"
+	if err := os.WriteFile(proc+"/tcp", []byte(tcp), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	r := &fakeRunner{answers: answers}
@@ -83,6 +91,9 @@ func TestSampleNode(t *testing.T) {
 	}
 	if !reflect.DeepEqual(res.Node, want) || res.NodeError != "" {
 		t.Errorf("node = %+v (%s), want %+v", res.Node, res.NodeError, want)
+	}
+	if want := []wgnet.NodeFlow{{Protocol: "tcp", Client: "172.19.0.2", Address: "192.0.2.1", Port: 9200}}; !reflect.DeepEqual(res.Refused, want) {
+		t.Errorf("refused = %+v, want %+v", res.Refused, want)
 	}
 	if !r.ran(fmt.Sprintf("nft delete table inet docktrine_wg_node_%d", os.Getpid())) {
 		t.Errorf("the table stays: %v", r.calls)

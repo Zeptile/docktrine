@@ -60,6 +60,8 @@ type Config struct {
 	Local []LocalService `json:"local,omitempty"`
 	// The gateway only, with devices: the network's DNS (ServeDNS)
 	DNS *DNS `json:"dns,omitempty"`
+	// Closes the machine's own ports to its containers (nodeports.go)
+	NodePorts *NodePorts `json:"node_ports,omitempty"`
 }
 
 // HasInterface reports whether the config makes a WireGuard interface.
@@ -103,6 +105,9 @@ type Chain struct {
 
 // gatewayPorts are the load balancer's http ports: HTTP, HTTPS and HTTP/3.
 var gatewayPorts = []Port{{Protocol: "tcp", Port: 80}, {Protocol: "tcp", Port: 443}, {Protocol: "udp", Port: 443}}
+
+// GatewayPorts are the load balancer's http ports.
+func GatewayPorts() []Port { return slices.Clone(gatewayPorts) }
 
 // ServeToNodes gives the gateway's config its firewall towards the nodes:
 // what they can open on the gateway over the tunnel is the load balancer's

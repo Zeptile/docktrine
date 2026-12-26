@@ -148,10 +148,10 @@ func (d *Deployer) recordBridge(t target, bridge string) error {
 	if err := d.db.SetEnvironmentBridge(e.ID, t.server.Name, bridge); err != nil {
 		return err
 	}
-	// On a node it's new to, its databases open only now that the bridge is
-	// known, and it may need them to start
+	// On a node it's new to, its databases and the node's own ports open
+	// only now that the bridge is known, and it may need them to start
 	databases, err := d.db.EnvironmentManagedAccess(e.App, e.Name)
-	if err != nil || len(databases) == 0 {
+	if err != nil || len(databases)+len(t.spec.HostPorts) == 0 {
 		return err
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
@@ -179,11 +179,11 @@ type DeployingFirewall interface {
 // over, leaves what it runs: what it no longer uses closes then.
 func (d *Deployer) deployingUses(spec *manifest.Spec, log *deployLog) func() {
 	f, ok := d.nodeFirewall.(DeployingFirewall)
-	if !ok || len(spec.Uses) == 0 {
+	if !ok || len(spec.Uses)+len(spec.HostPorts) == 0 {
 		return func() {}
 	}
 	ref := links.Ref{App: spec.App, Environment: spec.Environment}
-	f.SetDeploying(ref, &links.Environment{Ref: ref, Preview: spec.Preview, Uses: spec.Uses})
+	f.SetDeploying(ref, &links.Environment{Ref: ref, Preview: spec.Preview, Uses: spec.Uses, HostPorts: spec.HostPorts})
 	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
 	d.syncServices(ctx, log)
 	cancel()

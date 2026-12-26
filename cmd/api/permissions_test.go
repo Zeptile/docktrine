@@ -180,6 +180,7 @@ var endpoints = []endpoint{
 	{"GET /api/nodes/:name/isolation", access.ServersManage, guard, "no", "no", "no", "the report names every app on the node"},
 	{"PUT /api/nodes/:name/isolation", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/nodes/:name/host-ports", access.ServersManage, guard, "no", "no", "no", "the report names every app on the node"},
+	{"PUT /api/nodes/:name/host-ports", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
 	{"GET /api/joins/defaults", access.ServersManage, guard, "no", "no", "no", ""},
 	{"POST /api/joins/", access.ServersManage, guard, "no", "no", "no", ""},
@@ -530,6 +531,7 @@ var mcpTools = []struct {
 	{"isolation_report", "GET /api/nodes/:name/isolation", `{"node": "eu-1", "seconds": 5}`},
 	{"set_isolation", "PUT /api/nodes/:name/isolation", `{"node": "eu-1", "on": true}`},
 	{"host_ports_report", "GET /api/nodes/:name/host-ports", `{"node": "eu-1", "seconds": 5}`},
+	{"set_host_ports", "PUT /api/nodes/:name/host-ports", `{"node": "eu-1", "closed": true}`},
 }
 
 type fakeGateway struct{ running []byte }

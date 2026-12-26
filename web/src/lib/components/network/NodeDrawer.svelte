@@ -1,6 +1,6 @@
 <script lang="ts">
   // One node, opened from the table: its connection, its apps' isolation
-  // with the report to read first, who connects to its own ports, its key, and leaving the network. Answers
+  // with the report to read first, who connects to its own ports, with the switch that closes them, its key, and leaving the network. Answers
   // show here: a toast would be behind the drawer.
   import { api, ApiError, type IsolationReport, type NodePortsReport } from "$lib/api";
   import { bytes, timeAgo } from "$lib/format";
@@ -21,7 +21,7 @@
 
   let { node, on, onclose, onchange }: { node?: NodeRow; on: boolean; onclose: () => void; onchange: () => Promise<void> } = $props();
 
-  type Busy = "" | "saving" | "rotating" | "leaving" | "sampling" | "ports" | "switching";
+  type Busy = "" | "saving" | "rotating" | "leaving" | "sampling" | "ports" | "switching" | "closing";
   let busy = $state<Busy>("");
   let notes = $state<{ kind: "success" | "warning" | "error"; text: string }[]>([]);
   let report = $state<IsolationReport | null>(null);
@@ -29,6 +29,9 @@
 
   let m = $derived(node?.member);
   let manageNetwork = $derived($canEverywhere("network.manage"));
+  // The node's agent closes its ports; the machine Docktrine runs on has the
+  // gateway's
+  let hasAgent = $derived(!!m || (on && !!node?.server?.host.startsWith("unix://")));
   let manageNode = $derived(!!node?.server && $can("servers.manage", { server: node.name }));
 
   // Another node, or closed: nothing carries over
@@ -152,6 +155,32 @@
       ];
     });
   }
+
+  async function switchPorts() {
+    const close = !node!.server!.ports_closed;
+    const cut = ports?.connections.filter((c) => !c.open).length;
+    const ok = await confirmAction({
+      title: close ? `Close ${name}'s own ports?` : `Open ${name}'s own ports?`,
+      message: close
+        ? `Containers there can no longer open what listens on the node itself, but for the ports their app declares. Nothing restarts, and if Docktrine or the load balancer stops reaching the node, they open again. ${
+            !ports || ports.seconds === 0 ? "Check who connects first to see what would break."
+            : cut ? `The report found ${cut} connection${cut === 1 ? "" : "s"} that would be cut off.`
+            : "The report found nothing that would break."
+          }`
+        : "Every container there can open what listens on the node itself again, and a cloud's metadata addresses.",
+      confirmLabel: close ? "Close the ports" : "Open the ports",
+      danger: true,
+    });
+    if (!ok) return;
+    await run("closing", "Couldn't switch them", async (n) => {
+      const r = await api.servers.setHostPorts(n, close);
+      ports = null;
+      return [
+        { kind: "success", text: r.closed ? `The node's own ports are closed${r.checked.length ? `. Still reached: ${r.checked.join(", ")}` : ""}` : "The node's own ports are open" },
+        ...r.warnings.map((text) => ({ kind: "warning" as const, text })),
+      ];
+    });
+  }
 </script>
 
 <Drawer open={!!node} title={node?.name ?? ""} subtitle={m ? m.address : "Not on the network"} {onclose}>
@@ -228,14 +257,30 @@
         </Section>
       {/if}
 
-      {#if manageNode}
+      {#if node.server}
+        {@const closed = !!node.server.ports_closed}
         <Section class="border-t pt-6" title="The node's own ports" level={3}>
-          <p class="text-sm">
-            Containers can also open what listens on the node itself, such as an exporter. See which do. Only connections in use meanwhile count.
+          <p class="text-sm" data-testid="ports-text">
+            <span class="font-medium {closed ? 'text-success' : 'text-warning'}">{closed ? "Closed." : "Open."}</span>
+            {closed
+              ? "Containers here can't open what listens on the node itself, but for the ports their app declares."
+              : "Every container here can open what listens on the node itself, such as an exporter. Check who connects first: it lists what closing them would cut off, and the docktrine.yaml lines that keep it."}
           </p>
-          <Button class="mt-3.5" size="sm" variant="outline" disabled={!!busy} onclick={samplePorts} data-testid="sample-ports">
-            <ScanSearch /> {busy === "ports" ? `Watching for ${SECONDS} s…` : "Check who connects"}
-          </Button>
+          {#if manageNode}
+            <div class="mt-3.5 flex flex-wrap gap-2">
+              <Button size="sm" variant="outline" disabled={!!busy} onclick={samplePorts} data-testid="sample-ports">
+                <ScanSearch /> {busy === "ports" ? `Watching for ${SECONDS} s…` : "Check who connects"}
+              </Button>
+              {#if hasAgent || closed}
+                <Button size="sm" variant={closed ? "ghost" : "secondary"} disabled={!!busy} onclick={switchPorts} data-testid="close-ports">
+                  {busy === "closing" ? "Switching…" : closed ? "Open them" : "Close them"}
+                </Button>
+              {/if}
+            </div>
+            {#if !hasAgent && !closed}<p class="mt-2 text-[13px] text-muted-foreground">Only a node on the WireGuard network can close them.</p>{/if}
+          {:else}
+            <p class="mt-2 text-[13px] text-muted-foreground">Changing it takes the right to manage this node.</p>
+          {/if}
           {#if ports}<div class="mt-4"><PortsReport report={ports} onclose={() => (ports = null)} /></div>{/if}
         </Section>
       {/if}

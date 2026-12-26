@@ -98,6 +98,8 @@ export interface Server {
   ingress_port?: number;
   // Its apps reach each other only by declared links (isolation's switch)
   isolated?: boolean;
+  // Its containers can't open the node's own ports, but for declared ones
+  ports_closed?: boolean;
   created_at?: string;
   updated_at?: string;
 }
@@ -295,16 +297,33 @@ export interface NodePortConnection {
   published_by?: string;
   // The client's address, when it's no container's
   client?: string;
+  // Dropped, not answered
+  refused: boolean;
+  // Why closing the ports leaves it open; empty when it's cut off
+  open?: "declared" | "resolver" | "load_balancer" | "own_network";
+  // To a cloud's metadata address, which can't be declared
+  metadata?: boolean;
 }
 
 export interface NodePortsReport {
   node: string;
+  closed: boolean;
+  // Docktrine's own networks, which closing leaves out
+  left_out: { network: string; containers: string[] }[];
   // 0 when connections couldn't be sampled
   seconds: number;
   connections: NodePortConnection[];
   manifest: { environment: LinkRef; yaml: string }[];
   // Containers on the host's network, which reach every port
   host_network: string[];
+  warnings: string[];
+}
+
+export interface NodePortsResult {
+  node: string;
+  closed: boolean;
+  // What answered before, and again after
+  checked: string[];
   warnings: string[];
 }
 
@@ -2985,6 +3004,8 @@ export const api = {
     // Who connects to the node's own ports, sampled like isolation
     hostPorts: (name: string, seconds = 10): Promise<NodePortsReport> =>
       request(`/nodes/${enc(name)}/host-ports?seconds=${seconds}`),
+    setHostPorts: (name: string, closed: boolean): Promise<NodePortsResult> =>
+      request(`/nodes/${enc(name)}/host-ports`, json("PUT", { closed })),
 
     create: (
       server: Omit<Server, "id" | "created_at" | "updated_at">

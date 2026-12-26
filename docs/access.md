@@ -24,7 +24,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `containers.view` | See containers |
 | `containers.control` | Start, stop and restart containers, and put an app in [quarantine](operations.md#quarantine) or lift it, except managed databases', which are started and stopped as databases |
 | `containers.create` | Run any container on a node, without volumes unless `apps.deploy_host` is held there too |
-| `containers.shell` | Open a shell in a container. One that reaches the node itself (privileged, host paths, the Docker socket) needs `apps.deploy_host` too |
+| `containers.shell` | Open a shell in a container. One that reaches the node itself (privileged, host paths, the Docker socket, the node's own ports by `host_ports`) needs `apps.deploy_host` too |
 | `servers.view` | See nodes and their health |
 | `servers.manage` | Edit and remove nodes, install the ingress, prune images. Changing a node's address needs it everywhere |
 | `registry.pull` | See and pull images in the [built-in registry](server.md#built-in-registry), and [deploy them](#images) |
@@ -79,6 +79,7 @@ containers and volumes:
 
 - a setup command (it runs with the node's Docker socket),
 - a host-path volume, or a named volume another environment owns,
+- [`host_ports:`](manifest.md#the-nodes-ports), ports of the node itself,
 - in compose: `pull_policy: never` without a build, `privileged` (hooks and builds included), host namespaces,
   `cap_add` beyond the capabilities Docker gives anyway, `devices`,
   `security_opt` other than `no-new-privileges`, `sysctls`, `volumes_from`, bind
@@ -87,7 +88,7 @@ containers and volumes:
   `driver_opts`, its own `traefik.*` or `docktrine.*` labels, and any
   service option Docktrine doesn't know to be harmless.
 
-Each of these is as good as root on the node. Admins have it, deployers
+Most of these are as good as root on the node. Admins have it, deployers
 don't, so a deployer scoped to an app stays inside that app. Rollbacks,
 updates, restores and imports are checked the same way, and a refused
 deploy says what it asked for.

@@ -56,6 +56,11 @@ type Agent struct {
 	// known
 	local      *wgnet.Chain
 	localKnown bool
+	// Likewise the chains that close the machine's own ports (nodeports.go)
+	node      []wgnet.Chain
+	nodeKnown bool
+	// The host's resolv.conf; "": /etc/resolv.conf
+	ResolvConf string
 }
 
 func (a *Agent) keyPath() string    { return filepath.Join(a.Dir, "private.key") }
@@ -136,9 +141,12 @@ func ParseConfig(b []byte) (*wgnet.Config, error) {
 	if err := wgnet.CheckDNS(c.DNS); err != nil {
 		return nil, fmt.Errorf("config: %w", err)
 	}
+	if err := c.NodePorts.Check(); err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
 	if !c.HasInterface() {
 		// The gateway's ports alone, with the network off
-		if c.Interface != (wgnet.InterfaceConfig{}) || len(c.Peers) > 0 || len(c.Firewall) > 0 || len(c.Sysctls) > 0 || c.DNS != nil {
+		if c.Interface != (wgnet.InterfaceConfig{}) || len(c.Peers) > 0 || len(c.Firewall) > 0 || len(c.Sysctls) > 0 || c.DNS != nil || c.NodePorts != nil {
 			return nil, fmt.Errorf("config: no interface name, so only ports can be set")
 		}
 	} else if len(c.Interface.Name) > 15 || strings.ContainsAny(c.Interface.Name, "/ \t") {
@@ -247,14 +255,21 @@ func (a *Agent) Apply(c *wgnet.Config) (*ApplyResult, error) {
 	} else if local != nil {
 		chains = append(slices.Clone(chains), *local)
 	}
+	node, err := a.nodePortChains(c)
+	if err != nil {
+		return res, err
+	}
+	chains = slices.Concat(chains, node)
 	changed, warnings, err := a.syncFirewall(chains)
 	res.Changed = append(res.Changed, changed...)
 	res.Warnings = append(res.Warnings, warnings...)
 	if err != nil {
-		a.localKnown = false
+		a.localKnown, a.nodeKnown = false, false
 		return res, err
 	}
 	a.local, a.localKnown = local, true
+	// With a warning a chain may be missing: looked at again soon
+	a.node, a.nodeKnown = node, len(warnings) == 0
 	a.applyPorts(c.Ports, c.DNS != nil, res)
 	return res, a.save(c, res)
 }
@@ -542,7 +557,17 @@ type chainID struct{ bin, table, name string }
 // starts) is a warning, unless it has another to be jumped to from
 // meanwhile: the daemon tries again.
 func (a *Agent) syncFirewall(chains []wgnet.Chain) (changed, warnings []string, err error) {
-	want := map[chainID]bool{}
+	want, changed, warnings, err := a.putChains(chains)
+	if err != nil {
+		return changed, warnings, err
+	}
+	removed, err := a.removeChains(want)
+	return append(changed, removed...), warnings, err
+}
+
+// putChains is syncFirewall without removing any: want are those it put.
+func (a *Agent) putChains(chains []wgnet.Chain) (want map[chainID]bool, changed, warnings []string, err error) {
+	want = map[chainID]bool{}
 	for _, ch := range chains {
 		bin, prefix := a.IPTables, ""
 		if ch.IPv6 {
@@ -553,7 +578,9 @@ func (a *Agent) syncFirewall(chains []wgnet.Chain) (changed, warnings []string, 
 		}
 		want[chainID{bin, ch.Table, ch.Name}] = true
 		orFrom := ch.OrFrom
-		if _, err := a.iptIn(bin, ch.Table, "-S", ch.From); err != nil {
+		if ch.From == "" {
+			// Another chain jumps to it
+		} else if _, err := a.iptIn(bin, ch.Table, "-S", ch.From); err != nil {
 			if orFrom == "" {
 				warnings = append(warnings, fmt.Sprintf("chain %s isn't there yet, so %s isn't applied", ch.From, ch.Name))
 				continue
@@ -565,7 +592,7 @@ func (a *Agent) syncFirewall(chains []wgnet.Chain) (changed, warnings []string, 
 			changed = append(changed, prefix+s)
 		}
 		if err != nil {
-			return changed, warnings, err
+			return want, changed, warnings, err
 		}
 		if orFrom == "" {
 			continue
@@ -574,14 +601,12 @@ func (a *Agent) syncFirewall(chains []wgnet.Chain) (changed, warnings []string, 
 		jump := append(append([]string{orFrom}, ch.Jump...), "-j", ch.Name)
 		if _, err := a.iptIn(bin, ch.Table, append([]string{"-C"}, jump...)...); err == nil {
 			if out, err := a.iptIn(bin, ch.Table, append([]string{"-D"}, jump...)...); err != nil {
-				return changed, warnings, fmt.Errorf("%s -D %s: %s", bin, strings.Join(jump, " "), strings.TrimSpace(out))
+				return want, changed, warnings, fmt.Errorf("%s -D %s: %s", bin, strings.Join(jump, " "), strings.TrimSpace(out))
 			}
 			changed = append(changed, prefix+"removed jump "+orFrom+" -> "+ch.Name)
 		}
 	}
-	removed, err := a.removeChains(want)
-	changed = append(changed, removed...)
-	return changed, warnings, err
+	return want, changed, warnings, nil
 }
 
 // syncChain makes ch in bin's table hold exactly its rules, and puts the
@@ -605,6 +630,9 @@ func (a *Agent) syncChain(bin string, ch wgnet.Chain) (changed []string, err err
 			return changed, fmt.Errorf("%s-restore %s: %s", bin, ch.Name, strings.TrimSpace(out))
 		}
 		changed = append(changed, "chain "+ch.Name)
+	}
+	if ch.From == "" {
+		return changed, nil
 	}
 	jump := append(append([]string{}, ch.Jump...), "-j", ch.Name)
 	if _, err := a.iptIn(bin, ch.Table, append([]string{"-C", ch.From}, jump...)...); err != nil {
@@ -674,6 +702,9 @@ func (a *Agent) removeChainsWith(bin, table string, remove func(name string) boo
 		if out, err := a.iptIn(bin, table, "-F", name); err != nil {
 			return removed, fmt.Errorf("%s -F %s: %s", bin, name, strings.TrimSpace(out))
 		}
+	}
+	// Once all are empty: some jump to each other
+	for _, name := range sortedKeys(gone) {
 		if out, err := a.iptIn(bin, table, "-X", name); err != nil {
 			return removed, fmt.Errorf("%s -X %s: %s", bin, name, strings.TrimSpace(out))
 		}
@@ -698,6 +729,7 @@ func (a *Agent) Down(name string) ([]string, error) {
 		return removed, err
 	}
 	os.Remove(a.portsErrorPath())
+	os.Remove(a.trialPath())
 	if a.linkKind(name) != "" {
 		if out, err := a.Run.Run(nil, "ip", "link", "del", "dev", name); err != nil {
 			return removed, fmt.Errorf("ip link del %s: %s", name, strings.TrimSpace(out))
@@ -746,6 +778,9 @@ type Status struct {
 	PendingPublicKey string `json:"pending_public_key,omitempty"`
 	// The network's DNS (dns.go), when the config has it
 	DNS *wgnet.DNSStatus `json:"dns,omitempty"`
+	// Whether the machine's own ports are closed to containers now, as the
+	// firewall has it: closed, trial or open
+	NodePorts string `json:"node_ports"`
 }
 
 type PeerStatus struct {
@@ -782,6 +817,7 @@ func (a *Agent) GetStatus() (*Status, error) {
 		}
 		st.DNS = a.dnsStatus(c)
 	}
+	st.NodePorts = a.nodePortsState(c)
 	switch a.linkKind(st.Interface.Name) {
 	case "":
 		return st, nil

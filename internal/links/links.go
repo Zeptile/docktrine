@@ -52,6 +52,8 @@ type Environment struct {
 	Preview bool
 	Private []manifest.PrivateService
 	Uses    []string
+	// The node's own ports it connects to (host_ports:)
+	HostPorts []string
 }
 
 // Covers says whether r, as an allow entry, covers the environment.

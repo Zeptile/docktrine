@@ -498,6 +498,9 @@ func runDeploy(cmd *cobra.Command, args []string) error {
 	if spec.Security != nil && (dep.Spec == nil || dep.Spec.Security == nil) {
 		fmt.Fprintln(os.Stderr, "Warning: this server is older than security profiles and ignores security:. Update Docktrine to have it applied.")
 	}
+	if len(spec.HostPorts) > 0 && (dep.Spec == nil || len(dep.Spec.HostPorts) == 0) {
+		fmt.Fprintln(os.Stderr, "Warning: this server is older than host_ports: and ignores it. Update Docktrine to have it applied.")
+	}
 
 	if detach, _ := cmd.Flags().GetBool("detach"); detach {
 		return nil

@@ -24,19 +24,23 @@ type Server struct {
 	// Isolation (docs/roadmap/private-network.md, "Turning isolation on"):
 	// apps leave the shared network and only declared links pass. Off on
 	// nodes from before it, on for nodes added since.
-	Isolated  bool      `json:"isolated"`
-	CreatedAt time.Time `json:"created_at"`
-	UpdatedAt time.Time `json:"updated_at"`
+	Isolated bool `json:"isolated"`
+	// Its own ports are closed to containers, but for what apps declare
+	// (docs/plans/container-security.md, "Reaching the node itself"). Only
+	// on the network, as its agent does it
+	PortsClosed bool      `json:"ports_closed"`
+	CreatedAt   time.Time `json:"created_at"`
+	UpdatedAt   time.Time `json:"updated_at"`
 }
 
 const serverColumns = `id, name, host, COALESCE(description, ''), is_default,
-	COALESCE(ingress_host, ''), COALESCE(ingress_port, 0), labels, isolated, created_at, updated_at`
+	COALESCE(ingress_host, ''), COALESCE(ingress_port, 0), labels, isolated, ports_closed, created_at, updated_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var s Server
 	var labels string
 	err := row.Scan(&s.ID, &s.Name, &s.Host, &s.Description, &s.IsDefault,
-		&s.IngressHost, &s.IngressPort, &labels, &s.Isolated, &s.CreatedAt, &s.UpdatedAt)
+		&s.IngressHost, &s.IngressPort, &labels, &s.Isolated, &s.PortsClosed, &s.CreatedAt, &s.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -140,6 +144,8 @@ func (db *DB) CreateServer(server *Server) error {
 	server.ID = id
 	// New nodes start isolated
 	server.Isolated = true
+	// Its agent closes its ports, once there is one
+	server.PortsClosed = false
 
 	return tx.Commit()
 }
@@ -194,6 +200,19 @@ func (db *DB) SetServerLabels(name string, labels map[string]string) error {
 // SetServerIsolated turns a node's isolation on or off.
 func (db *DB) SetServerIsolated(name string, on bool) error {
 	result, err := db.Exec(`UPDATE servers SET isolated = ?, updated_at = CURRENT_TIMESTAMP WHERE name = ?`, on, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return fmt.Errorf("node %q not found", name)
+	}
+	return nil
+}
+
+// SetServerPortsClosed records whether a node's own ports are closed to
+// containers. The hub does it (wgnet/hub.Manager.SetNodePorts).
+func (db *DB) SetServerPortsClosed(name string, closed bool) error {
+	result, err := db.Exec(`UPDATE servers SET ports_closed = ?, updated_at = CURRENT_TIMESTAMP WHERE name = ?`, closed, name)
 	if err != nil {
 		return err
 	}
