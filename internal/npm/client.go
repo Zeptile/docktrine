@@ -236,6 +236,19 @@ func (c *Client) UpdateForward(id int64, forwardHost string, forwardPort int) er
 	}, nil)
 }
 
+// EnableProxyHost turns a host on or off; one that is already is fine.
+func (c *Client) EnableProxyHost(id int64, on bool) error {
+	what := "disable"
+	if on {
+		what = "enable"
+	}
+	err := c.do("POST", fmt.Sprintf("/api/nginx/proxy-hosts/%d/%s", id, what), nil, nil)
+	if err != nil && strings.Contains(err.Error(), "already "+what+"d") {
+		return nil
+	}
+	return err
+}
+
 func (c *Client) DeleteProxyHost(id int64) error {
 	err := c.do("DELETE", fmt.Sprintf("/api/nginx/proxy-hosts/%d", id), nil, nil)
 	if err != nil && strings.Contains(err.Error(), "404") {

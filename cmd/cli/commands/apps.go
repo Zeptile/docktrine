@@ -72,6 +72,13 @@ if the manifest defines one.`,
 				if a.LatestDeployment != nil {
 					status = a.LatestDeployment.Status
 				}
+				replicas := replicaCount(&a.Environment)
+				if a.Environment.Quarantine != "" {
+					status = "quarantine"
+				}
+				if a.Environment.Quarantined() {
+					replicas = "-"
+				}
 				if a.CurrentDeployment != nil {
 					running = fmt.Sprintf("#%d %s", a.CurrentDeployment.ID, a.CurrentDeployment.Image)
 					deployed = ago(a.CurrentDeployment.CreatedAt)
@@ -81,7 +88,7 @@ if the manifest defines one.`,
 					name += fmt.Sprintf(" (expires in %s)", time.Until(*a.Environment.ExpiresAt).Round(time.Minute))
 				}
 				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n",
-					a.Environment.App, name, a.Environment.Server, replicaCount(&a.Environment), status, running, deployed)
+					a.Environment.App, name, a.Environment.Server, replicas, status, running, deployed)
 				// Each replica of a replicated environment on a line of its own
 				if len(a.Environment.ReplicaList) > 1 || a.Environment.Replicated() {
 					for _, r := range a.Environment.ReplicaList {
@@ -90,6 +97,10 @@ if the manifest defines one.`,
 							version = fmt.Sprintf("#%d", *r.DeploymentID)
 						}
 						state, health := replicaState(&r)
+						if a.Environment.Quarantined() {
+							// What was last seen of it is from before
+							state, health = "quarantine", "-"
+						}
 						fmt.Fprintf(w, "\t  replica %d\t%s\t%s\t%s\t%s\t%s\n",
 							r.Ordinal, r.Server, state, health, version, ago(r.UpdatedAt))
 					}
@@ -360,7 +371,8 @@ it on the next deploy.`,
 				Kept    []string `json:"kept_volumes"`
 				Command string   `json:"remove_kept_command"`
 			}
-			if err := apiJSON("DELETE", fmt.Sprintf("%s?purge=%t", envPath(app, env), purge), nil, &result); err != nil {
+			quarantined, _ := cmd.Flags().GetBool("quarantined")
+			if err := apiJSON("DELETE", fmt.Sprintf("%s?purge=%t&quarantined=%t", envPath(app, env), purge, quarantined), nil, &result); err != nil {
 				return err
 			}
 			if len(result.Kept) == 0 {
@@ -389,6 +401,7 @@ it on the next deploy.`,
 	}
 	addAppFlags(destroyCmd)
 	destroyCmd.Flags().Bool("purge", false, "Also delete the environment's volumes")
+	destroyCmd.Flags().Bool("quarantined", false, "Also when it's in quarantine, with what was kept to look at")
 	destroyCmd.Flags().BoolP("yes", "y", false, "Don't ask for confirmation")
 
 	rootCmd.AddCommand(initCmd(), deployCmd, statusCmd, historyCmd, logsCmd, rollbackCmd, scaleCmd, restartCmd, destroyCmd)

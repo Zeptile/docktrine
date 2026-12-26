@@ -72,6 +72,54 @@ environments:
       keep: 10
 ```
 
+## Quarantine
+
+For an app that may have been taken over. It stops the app from doing more
+harm, and keeps what can tell what happened:
+
+```sh
+docktrine quarantine shop production --reason "odd outgoing traffic"
+docktrine quarantine show shop production     # what was done, and what to rotate
+docktrine quarantine lift shop production     # asks how
+```
+
+- **Its routes stop, and its containers are paused and leave every network**,
+  on every node. Their memory and files stay as they were. A deploy that is
+  running is cut short.
+- **Nothing brings it back** until it's lifted: deploys, restarts, scaling,
+  shells, backups and restores are refused, lost replicas aren't replaced, and
+  expired previews stay. Destroying it needs `--quarantined`, since that
+  destroys what you kept.
+- **A node that can't be reached** is said, and finished when it's back:
+  Docktrine tries again every 30 seconds, also after it restarted itself.
+- **What the app could read** is listed by name: its secrets, linked databases,
+  private services, and how its containers reach their node. Those are the
+  things to rotate. Setting secrets and
+  [`db rotate`](databases.md) work during the quarantine.
+
+It needs `containers.control` on every node the app runs on, and both ends are
+in the [audit log](access.md#audit-log). Docktrine never does it by itself.
+
+Lifting it [asks that it's you](access.md#confirming-that-its-you), and is done
+in one of two ways:
+
+- **`--deploy`**, the safe one: what the app ran is deployed again from its
+  image, with its secrets as they are now. The containers in quarantine are
+  removed without running again. The quarantine ends when the deploy succeeds.
+  Volumes stay, as the app left them.
+- **`--resume`**: the same containers go on from where they were paused, with
+  whatever got into them.
+
+Worth knowing:
+
+- If a node or its Docker restarts, the paused containers end: their memory is
+  gone, their files stay. When Docker shuts down in an orderly way it lets them
+  run for the seconds they get to stop, without a network.
+- A container on the host's network can't leave it. It's paused, so it doesn't
+  answer.
+- Copy what you want to keep before a clean deploy: `docker cp` and
+  `docker export` on the node read a paused container's files.
+
 ## Upgrading and rolling back
 
 Back up `data/` before upgrading: it holds the database, the secret key and

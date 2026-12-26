@@ -62,6 +62,10 @@ const verbs: Record<string, string> = {
   "env.risk_accept": "accepted a vulnerability's risk in",
   "env.risk_revoke": "withdrew an accepted risk in",
   "env.destroy": "destroyed",
+  "env.quarantine": "put in quarantine",
+  "env.quarantine_lift": "lifted the quarantine of",
+  "env.quarantine_node": "carried out the quarantine on a node of",
+  "env.quarantine_end": "ended the quarantine of",
   "env.scale": "changed the replicas of",
   "link.approve": "allowed a consumer to connect to",
   "link.revoke": "revoked a consumer's access to",
@@ -264,7 +268,7 @@ export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
 // Changes to who may do what, where visitors and alerts are sent, and the
 // network between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "link.", "server.isolation", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "account.passkey_remove", "user.reset_factors", "user.settings"];
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "env.quarantine", "link.", "server.isolation", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "account.passkey_remove", "user.reset_factors", "user.settings"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {

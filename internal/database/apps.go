@@ -42,6 +42,8 @@ type Environment struct {
 	// The security profile of deploys that don't name one; what runs has its
 	// deployment's
 	Security *manifest.Security `json:"security,omitempty"`
+	// In quarantine (QuarantineOn), or on its way out of it; "" when it isn't
+	Quarantine string `json:"quarantine,omitempty"`
 	// Where they run, filled by WithReplicas
 	ReplicaList []Replica `json:"replica_list,omitempty"`
 	CreatedAt   time.Time `json:"created_at"`
@@ -98,7 +100,8 @@ type Deployment struct {
 
 const environmentColumns = `e.id, a.name, e.name, e.server, e.is_preview, COALESCE(e.branch, ''),
 	e.expires_at, e.current_deployment_id, COALESCE(e.adoption, ''), e.replicas,
-	COALESCE(e.placement, ''), COALESCE(e.candidates, ''), COALESCE(e.balancing, ''), e.security, e.created_at, e.updated_at`
+	COALESCE(e.placement, ''), COALESCE(e.candidates, ''), COALESCE(e.balancing, ''), e.security,
+	COALESCE((SELECT q.state FROM quarantines q WHERE q.environment_id = e.id), ''), e.created_at, e.updated_at`
 
 func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) {
 	var e Environment
@@ -106,7 +109,7 @@ func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) 
 	var current sql.NullInt64
 	var adoption, placement, candidates, balancing, security string
 	err := row.Scan(&e.ID, &e.App, &e.Name, &e.Server, &e.IsPreview, &e.Branch,
-		&expires, &current, &adoption, &e.Replicas, &placement, &candidates, &balancing, &security, &e.CreatedAt, &e.UpdatedAt)
+		&expires, &current, &adoption, &e.Replicas, &placement, &candidates, &balancing, &security, &e.Quarantine, &e.CreatedAt, &e.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -146,6 +149,12 @@ func scanEnvironment(row interface{ Scan(...any) error }) (*Environment, error) 
 // wants more than one replica, or extra ones on intermittent nodes.
 func (e *Environment) Replicated() bool {
 	return e.Replicas > 1 || e.Placement != nil && e.Placement.Intermittent == "extra"
+}
+
+// Quarantined says whether what the environment ran is kept as it was:
+// only lifting the quarantine may change it.
+func (e *Environment) Quarantined() bool {
+	return e.Quarantine == QuarantineOn || e.Quarantine == QuarantineDeploying
 }
 
 // UpsertEnvironment creates the app and environment rows if needed and
