@@ -243,7 +243,18 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## Checks and the sandbox
 
-- [ ] **12. gVisor.** `sandbox: gvisor`, the installer's option, preflight and placement. Tested with a web app, a stack and an image that doesn't run on it. [Design](container-security.md#sandbox) <!-- step: parallel -->
+- [x] **12. gVisor.** `sandbox: gvisor`, the installer's option, preflight and placement. Tested with a web app, a stack and an image that doesn't run on it. [Design](container-security.md#sandbox) <!-- step: parallel -->
+  - **Notes (step 12):**
+    - `internal/deploy/sandbox.go` has nearly all of it; the installer's part is `install_gvisor` in `scripts/install-node.sh` (version and SHA-512 pinned at the top; nobody updates them automatically).
+    - The design didn't cover DNS: gVisor can't reach Docker's on 127.0.0.11. Each environment with something in gVisor has a container `docktrine-<app>-<env>-resolver` (`docktrine-wg names`, `wg/names.go`), label `docktrine.role=resolver`, at one of the last addresses of the environment's network. `resolv.conf` is one file of the volume `docktrine-resolver` (needs Docker 26).
+    - gVisor only sees networks a container starts with, and refuses `docker update` while paused, even of the restart policy. So lifting a quarantine with `resume` restarts it, and isolation off lists the app under `redeploy`. A sandboxed container with a restart policy that a person paused by hand can't be quarantined completely until it's unpaused.
+    - `sandbox` isn't in `beyondProfile`, against step 11's note: it never gives more, and a minimum is about the profile. `security try` refuses to take an app out of gVisor.
+    - A service under `services` keeps the stack's sandbox unless it says `none`, unlike `user` or `pids`.
+    - Step 13: `cli.Info().Runtimes["runsc"]` says whether a node has gVisor (`sandboxMissing`); its path has the version, `/usr/local/lib/gvisor/<version>/runsc`. Nothing shows this per node yet, only preflight. The scheduler's answers are cached for a minute.
+    - Step 14: the resolver is Docktrine's own. In gVisor, `HostConfig.Runtime` is `runsc` and there's one extra read-only mount, on `/etc/resolv.conf`.
+    - Steps 15-17: preflight has a check `sandbox`, `stacks/inspect` returns `sandbox`. The `docktrine` skill doesn't know `sandbox` yet.
+    - Testing: gVisor doesn't start on a kernel with 16 KB pages, as this machine's. Use a Debian cloud image in qemu with `/dev/kvm`, itself in a container; go in with `docker exec` and ssh, as published ports hung. `scripts/test-sandbox.sh IMAGE WG_IMAGE` runs inside it, 75 s, and in CI's image job.
+    - Not tried: SELinux, placement on several real nodes; amd64 only by CI. A join with `--with-gvisor` was tried before the last installer fix, not after.
 - [x] **13. Checks of nodes and the gateway.** Docker, runc, kernel, seccomp, AppArmor or SELinux, a waiting reboot, and what the earlier steps set up; for the gateway, its own list too. Dated table of versions; unknown is said. An alert for the serious ones, through the channels that exist. [Design](container-security.md#seeing-it) <!-- step: parallel -->
   - **Notes (step 13):**
     - `internal/nodechecks` only judges (facts in, checks out); `internal/deploy/nodechecks.go` reads the machine with two helper containers; `cmd/api/handlers/nodechecks.go` adds what Docktrine set up, runs it hourly (first 2 minutes after the start) and keeps the alerts.
