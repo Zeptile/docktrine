@@ -3,6 +3,7 @@ package manifest
 import (
 	"encoding/json"
 	"fmt"
+	"maps"
 	"path"
 	"regexp"
 	"slices"
@@ -39,9 +40,12 @@ type Security struct {
 	Pids int64 `yaml:"pids,omitempty" json:"pids,omitempty"`
 	// Capabilities it gets back, among those Docker gives by default
 	CapAdd []string `yaml:"cap_add,omitempty" json:"cap_add,omitempty"`
+	// Compose apps: settings of single services, by name. Each stands in for
+	// the ones above, except that a profile left out is the one above
+	Services map[string]Security `yaml:"services,omitempty" json:"services,omitempty"`
 }
 
-var securityKeys = []string{"profile", "user", "writable", "pids", "cap_add"}
+var securityKeys = []string{"profile", "user", "writable", "pids", "cap_add", "services"}
 
 func (s *Security) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode {
@@ -143,7 +147,33 @@ func (s *Security) Validate() error {
 			return fmt.Errorf("security.cap_add: %q isn't one of the capabilities Docker gives by default: %s", c, strings.Join(dockerCapabilities, ", "))
 		}
 	}
+	for _, name := range s.serviceNames() {
+		if len(s.Services[name].Services) > 0 {
+			return fmt.Errorf("security.services.%s can't have services of its own", name)
+		}
+		own := s.ForService(name)
+		if err := own.Validate(); err != nil {
+			return fmt.Errorf("security.services.%s: %w", name, err)
+		}
+	}
 	return nil
+}
+
+func (s Security) serviceNames() []string {
+	return slices.Sorted(maps.Keys(s.Services))
+}
+
+// ForService is what applies to one service of a stack.
+func (s Security) ForService(name string) Security {
+	profile := s.Resolved().Profile
+	if own, ok := s.Services[name]; ok {
+		s = own
+		if s.Profile != "" {
+			profile = s.Profile
+		}
+	}
+	s.Profile, s.Services = profile, nil
+	return s
 }
 
 // validateSecurity checks an app's security: next to the rest of it.
@@ -151,8 +181,8 @@ func validateSecurity(s *Security, stack bool, volumes []string) error {
 	if s == nil {
 		return nil
 	}
-	if stack {
-		return fmt.Errorf("security isn't available for compose apps yet")
+	if !stack && len(s.Services) > 0 {
+		return fmt.Errorf("security.services is only for compose apps")
 	}
 	if err := s.Validate(); err != nil {
 		return err
@@ -180,7 +210,8 @@ func (s Security) Resolved() *Security {
 	return &s
 }
 
-// Describe says it on one line, e.g. "strict, as user 101, 4096 processes".
+// Describe says it on one line, e.g. "strict, as user 101, 4096 processes";
+// services with their own follow, as in "strict; worker: docker".
 func (s Security) Describe() string {
 	parts := []string{s.Resolved().Profile}
 	if s.User != "" {
@@ -199,14 +230,17 @@ func (s Security) Describe() string {
 		}
 		parts = append(parts, "with "+strings.Join(names, " "))
 	}
-	return strings.Join(parts, ", ")
+	out := strings.Join(parts, ", ")
+	for _, name := range s.serviceNames() {
+		out += "; " + name + ": " + s.ForService(name).Describe()
+	}
+	return out
 }
 
 // FillSecurity gives a recorded spec the profile it ran with: one from
-// before there were profiles ran with Docker's settings. A stack's stays
-// empty.
+// before there were profiles ran with Docker's settings.
 func (s *Spec) FillSecurity() {
-	if s != nil && s.Security == nil && s.Image != "" {
+	if s != nil && s.Security == nil {
 		s.Security = &Security{Profile: ProfileDocker}
 	}
 }

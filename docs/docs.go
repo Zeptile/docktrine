@@ -18239,6 +18239,13 @@ const docTemplate = `{
                     "description": "docker, default or strict; default when empty",
                     "type": "string"
                 },
+                "services": {
+                    "description": "Compose apps: settings of single services, by name. Each stands in for\nthe ones above, except that a profile left out is the one above",
+                    "type": "object",
+                    "additionalProperties": {
+                        "$ref": "#/definitions/manifest.Security"
+                    }
+                },
                 "user": {
                     "description": "The user it runs as, a name or number, with an optional :group; the\nimage's when empty",
                     "type": "string"

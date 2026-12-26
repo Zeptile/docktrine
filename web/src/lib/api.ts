@@ -136,6 +136,16 @@ export interface GitSource {
   commit?: string;
 }
 
+export interface SecurityProfile {
+  profile: string;
+  user?: string;
+  writable?: string[];
+  pids?: number;
+  cap_add?: string[];
+  // Compose apps: services with settings of their own
+  services?: Record<string, SecurityProfile>;
+}
+
 export interface Spec {
   app: string;
   environment: string;
@@ -166,7 +176,7 @@ export interface Spec {
   http?: unknown;
   routes?: unknown[];
   // The security profile; what a deployment ran with
-  security?: { profile: string; user?: string; writable?: string[]; pids?: number; cap_add?: string[] };
+  security?: SecurityProfile;
   preview?: boolean;
   branch?: string;
   ttl?: string;
