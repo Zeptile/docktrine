@@ -579,8 +579,9 @@ func composeConfig(ctx context.Context, environ []string, args []string) (map[st
 // resolveStack runs `docker compose config` over the stack and its override
 // and points bind mounts inside the checkout at nodeDir, the checkout's
 // copy on the node; with root itself as nodeDir they stay. The result is a
-// single, self-contained compose file.
-func resolveStack(ctx context.Context, environ []string, args []string, root, nodeDir string) ([]byte, error) {
+// single, self-contained compose file. change, when there is one, edits it
+// last.
+func resolveStack(ctx context.Context, environ []string, args []string, root, nodeDir string, change func(doc map[string]any) error) ([]byte, error) {
 	doc, err := composeConfig(ctx, environ, args)
 	if err != nil {
 		return nil, err
@@ -616,6 +617,11 @@ func resolveStack(ctx context.Context, environ []string, args []string, root, no
 			if file, ok := entry["file"].(string); ok {
 				entry["file"], _ = moved(file)
 			}
+		}
+	}
+	if change != nil {
+		if err := change(doc); err != nil {
+			return nil, err
 		}
 	}
 	return json.Marshal(doc)

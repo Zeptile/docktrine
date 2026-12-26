@@ -21,11 +21,9 @@ const (
 
 // withSecurity is spec with the security profile it will run with. A deploy
 // that doesn't name one gets the environment's; a new environment, or one
-// where no deploy has succeeded yet, gets default. Specs of earlier deployments carry theirs (FillSecurity).
+// where no deploy has succeeded yet, gets default. Specs of earlier
+// deployments carry theirs (FillSecurity).
 func (d *Deployer) withSecurity(spec *manifest.Spec) (*manifest.Spec, error) {
-	if spec.Image == "" {
-		return spec, nil
-	}
 	out := *spec
 	if spec.Security == nil {
 		env, err := d.db.GetEnvironment(spec.App, spec.Environment)

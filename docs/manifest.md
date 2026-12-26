@@ -60,7 +60,7 @@ environments:
 | `healthcheck` | An HTTP path that must answer before the new version takes traffic. Checked with `wget` or `curl` inside the container (distroless images have neither). Without one, the container just has to stay up 10 seconds. With [replicas](#replicas), the gateway also checks it on each one all the time. |
 | `command` | Overrides the image's command. |
 | `backup` | When deploys back up the volumes first, and how many backups to keep. See [Backups](operations.md#backups). |
-| `security` | How much the container is limited: `docker`, `default` or `strict`. See [Security profiles](#security-profiles). Not available for compose apps yet. |
+| `security` | How much the container is limited: `docker`, `default` or `strict`. See [Security profiles](#security-profiles). |
 | `ttl` | Preview environments only. How long a preview lives after its last deploy, e.g. `72h`. |
 
 Paths are relative to `docktrine.yaml`. Unknown fields are rejected, so typos fail loudly.
@@ -418,7 +418,7 @@ snapshots, restoring, replicas and upgrades.
 
 ## Security profiles
 
-`security` limits what a single-image app's container can do:
+`security` limits what an app's containers can do:
 
 ```yaml
     security: strict
@@ -460,6 +460,34 @@ or, with adjustments:
   to another user themselves. They usually need
   `cap_add: [CHOWN, SETUID, SETGID]` with it.
 - **`cap_add`** takes only capabilities Docker gives by default.
+
+### In compose apps
+
+The profile applies to every service. `services` sets another for some:
+
+```yaml
+    security:
+      profile: strict
+      services:
+        worker: docker                     # a profile alone
+        db: { user: "70", writable: [/run/postgresql] }   # still strict
+```
+
+- A service listed there has only its own settings: `user`, `writable`,
+  `pids` and `cap_add` of the stack don't reach it. A `profile` left out is
+  the stack's.
+- **What the compose file sets that is stricter stays:** a lower
+  `pids_limit`, dropped capabilities, `read_only`. `cap_add` here doesn't
+  give back what the file drops; the deployment's log says so.
+- **What it sets that is looser stays too:** `cap_add`, `privileged`,
+  `no-new-privileges:false`, or a higher `pids_limit` than the profile's.
+  The log names each. Only `pids` here lowers a higher limit.
+- **`user`** for the whole stack is for services whose compose file doesn't
+  name one. Under `services` it replaces the file's.
+- **`strict`** refuses a service whose image runs as root when neither the
+  compose file nor `security` names a user, and one with configs or secrets
+  that aren't files (`content:`, `environment:`), which compose can't write
+  into a read-only container. What runs is left alone.
 
 Previews take the `security` of the `preview` environment. A container made
 outside an app, with `POST /containers/create`, always has `default`.

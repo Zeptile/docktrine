@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"testing"
 
+	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -107,8 +108,16 @@ func TestWithSecurity(t *testing.T) {
 	if _, err := d.withSecurity(clash); err == nil {
 		t.Error("a volume over a kept writable directory is accepted")
 	}
-	stack := &manifest.Spec{App: "shop", Environment: "stack", Node: "n1", Compose: "services: {}"}
-	if out, err := d.withSecurity(stack); err != nil || out.Security != nil {
-		t.Errorf("a stack: %+v %v", out.Security, err)
+	// Stacks the same; one that an import took over keeps Docker's settings
+	stack := &manifest.Spec{App: "shop", Environment: "stack", Node: "n1", Compose: "services: {web: {image: nginx}}"}
+	if out, err := d.withSecurity(stack); err != nil || out.Security.Describe() != "default" {
+		t.Errorf("a new stack: %+v %v", out, err)
+	}
+	if _, _, err := d.Adopt(stack, &database.Adoption{From: "portainer", Key: "k", Project: "old", Kind: "compose"}, "x", nil); err != nil {
+		t.Fatal(err)
+	}
+	stack.Security = nil
+	if out, err := d.withSecurity(stack); err != nil || out.Security.Describe() != "docker" {
+		t.Errorf("an adopted stack: %+v %v", out, err)
 	}
 }

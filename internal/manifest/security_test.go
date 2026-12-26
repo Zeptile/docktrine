@@ -64,12 +64,41 @@ func TestSecurityRefuses(t *testing.T) {
 			t.Errorf("%s: got %v, want %q", block, err, want)
 		}
 	}
-	if _, err := parseSecurity(t, "compose: c.yml", "    security: strict\n"); err == nil || !strings.Contains(err.Error(), "compose apps") {
-		t.Errorf("a compose app: %v", err)
+	if _, err := parseSecurity(t, "image: nginx", "    security: {services: {db: docker}}\n"); err == nil || !strings.Contains(err.Error(), "compose apps") {
+		t.Errorf("services of an image: %v", err)
 	}
-	stack := &Spec{App: "shop", Environment: "prod", Node: "n1", Compose: "services: {}", Security: &Security{Profile: ProfileStrict}}
-	if err := stack.Validate(); err == nil {
-		t.Error("a stack's spec with security is accepted")
+}
+
+func TestStackSecurity(t *testing.T) {
+	for block, want := range map[string]string{
+		"security: strict":                       "strict",
+		"security: {services: {worker: docker}}": "default; worker: docker",
+		// A profile left out is the stack's; the rest isn't
+		"security: {profile: strict, user: 5, services: {db: {user: 70, writable: [/run]}, api: {}}}": "strict, as user 5; api: strict; db: strict, as user 70, writable /run",
+	} {
+		s, err := parseSecurity(t, "compose: c.yml", "    "+block+"\n")
+		if err != nil || s.Describe() != want {
+			t.Errorf("%s: %v %v", block, s, err)
+		}
+	}
+	for block, want := range map[string]string{
+		"security: {services: {db: none}}":                    "security.services.db",
+		"security: {services: {db: {usr: 5}}}":                `no "usr"`,
+		"security: {services: {db: {writable: [/run]}}}":      "strict profile",
+		"security: {services: {db: {cap_add: [SYS_ADMIN]}}}":  "SYS_ADMIN",
+		"security: {services: {db: {services: {x: docker}}}}": "of its own",
+	} {
+		if _, err := parseSecurity(t, "compose: c.yml", "    "+block+"\n"); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: got %v, want %q", block, err, want)
+		}
+	}
+	var s Spec
+	in := `{"security":{"profile":"strict","services":{"db":"docker"}}}`
+	if err := json.Unmarshal([]byte(in), &s); err != nil {
+		t.Fatal(err)
+	}
+	if out, _ := json.Marshal(s.Security); string(out) != `{"profile":"strict","services":{"db":{"profile":"docker"}}}` {
+		t.Errorf("%s", out)
 	}
 }
 
