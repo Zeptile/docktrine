@@ -302,6 +302,7 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - A drawer hides toasts, so errors are an `Alert` inside it. Forms that open by address are filled in only when they open: the page around them loads again every few seconds.
     - Trap: tabs of an environment are far below the fold. Arriving at Security scrolls there, unless a quarantine, a try or an alert is above the tabs.
     - Tried in a browser against a real Docktrine on one throwaway node: a try kept and one put back, quarantine and the clean lift, minimum, accepting, a container changed by hand. Not: closing ports for real (no agent there; only the report and the refusal), several nodes, `Let the same containers go on`, confirming who you are (the session was new). For step 18.
+    - Flaky in CI, not from this step: `scripts/test-security-try.sh` can fail with "Pool overlaps with other one on this address space". It starts eight deploys at once, and `CreatePoolNetwork` (`internal/deploy/envnetwork.go`) gives up after five subnets that others took first. Run it again; for step 18, let it try more, or make one network at a time per node.
     - Step 17: docs have no pictures of the Security pages, and the one of a node's drawer under Network (`network-node-*.png`) still shows what it had. Containers and the Shell page aren't on the shared parts.
 - [ ] **17. The UI as one piece.** One pass over all of it next to the pages around it: names, spacing, empty and error states, phones. Docs screenshots.
 
