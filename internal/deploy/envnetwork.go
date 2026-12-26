@@ -91,9 +91,9 @@ func CreatePoolNetwork(ctx context.Context, cli *client.Client, name string, lab
 		return err
 	}
 	// Another deploy on the node may take the same subnet meanwhile, which
-	// Docker refuses: the next one is tried
+	// Docker refuses: the next one is tried, and as many deploys may be at it
 	var last error
-	for range 5 {
+	for try := 0; try < 5 || try < 50 && strings.Contains(last.Error(), "overlap"); try++ {
 		subnet, ok := freeSubnet(EnvNetworkPool, envNetworkBits, taken)
 		if !ok {
 			return fmt.Errorf("no subnet of %s is free on the node for %s", EnvNetworkPool, name)

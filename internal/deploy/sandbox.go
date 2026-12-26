@@ -34,7 +34,7 @@ import (
 //     that the sandboxed containers' resolv.conf has.
 //   - A network joined later isn't seen until the container restarts.
 //
-// Design: docs/plans/container-security.md, "Sandbox".
+// Design: docs/containers.md, "gVisor".
 
 const (
 	// SandboxRuntime is gVisor's name among a node's runtimes, which

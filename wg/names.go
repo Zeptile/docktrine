@@ -18,7 +18,7 @@ import (
 // environment's network and passes what it's asked on to its own 127.0.0.11,
 // so it knows the names of that network, and public ones. It has no
 // capabilities, mounts or state. Design:
-// docs/plans/container-security.md, "Sandbox".
+// docs/containers.md, "gVisor".
 
 const (
 	dockerDNS = "127.0.0.11:53"

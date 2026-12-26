@@ -421,6 +421,8 @@ can't be told is shown as unknown, never as fine. As built:
   Over 180 days old, the table doesn't call anything fine.
 - Seccomp and AppArmor or SELinux are read inside a container. Docker can list
   AppArmor while its containers run unconfined.
+- Docker's `selinux-enabled` isn't advised (step 18): Docktrine can't write to its
+  own `data/` with it, and doesn't start.
 - The kernel's version can't be judged, for the same reason as a distribution's
   Docker. Its age can (180 days), and so can a newer one that's installed.
 - SSH's settings are read as sshd does, `Include` and `Match` too. A file that

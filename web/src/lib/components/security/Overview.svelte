@@ -58,7 +58,7 @@
 <PageHeader title="Security">
   {#snippet actions()}{#if listed && (machines.length || own)}<Button variant="outline" disabled={!settled && !failed} onclick={onlook}><RefreshCw /> Look again</Button>{/if}{/snippet}
   What a container could reach if someone took it over: the checks of every node, the limits of every app, and what runs with more than it was given.
-  <a href="#/docs/operations/checking-a-nodes-security" class="text-link hover:underline whitespace-nowrap">How it works</a>
+  <a href="#/docs/containers" class="text-link hover:underline whitespace-nowrap">How it works</a>
 </PageHeader>
 
 {#if error}

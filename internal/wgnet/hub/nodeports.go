@@ -25,7 +25,7 @@ import (
 )
 
 // Closing a node's own ports to its containers (design:
-// docs/plans/container-security.md, "Reaching the node itself"). The agent
+// docs/containers.md, "The ports' chains"). The agent
 // has the chains (wgnet.NodePortChains); here is what they let through, and
 // the switch: closed on trial first, checked, and only then for good. When
 // the check fails they're opened again, and when Docktrine can't even do

@@ -15,7 +15,7 @@ version (`docktrine --version`).
    `CHANGELOG.md`, on `main`.
    Also look through the advisories named in
    `internal/nodechecks/versions.yaml`, add what's new, and set its date: the
-   [checks of nodes](operations.md#checking-a-nodes-security) go by it, and
+   [checks of nodes](containers.md#checking-a-nodes-security) go by it, and
    stop calling a version fine once it's 180 days old.
 3. Tag that commit and push the tag:
 

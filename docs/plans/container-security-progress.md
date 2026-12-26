@@ -316,4 +316,14 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## Finish
 
-- [ ] **18. Rehearsal and docs.** On throwaway nodes: upgrade from the last release and show that nothing running changed, then turn everything on in the order the guide gives. From a shell in an app, check each limit. `docs/containers.md` as the guide, what's lasting of the design moved there, and the change log's draft. The user removes `docs/plans` before the release.
+- [x] **18. Rehearsal and docs.** On throwaway nodes: upgrade from the last release and show that nothing running changed, then turn everything on in the order the guide gives. From a shell in an app, check each limit. `docs/containers.md` as the guide, what's lasting of the design moved there, and the change log's draft. The user removes `docs/plans` before the release.
+  - **Notes (step 18):**
+    - Rehearsed on two virtual machines (qemu in a container with `/dev/kvm`; no systemd on this machine): AlmaLinux 10 with SELinux enforcing and firewalld as the gateway, Ubuntu 24.04 with AppArmor and ufw as a node over SSH and WireGuard. v0.5.1 with its own installer, five apps and a linked managed database, then `--upgrade` to this branch and the guide's order.
+    - The upgrade took 4 seconds. Nothing on the node changed: same IDs, processes, start times and settings. Visitors got no answer for under a second, and none failed while five apps moved to `default`.
+    - Found and fixed: the report on the node's ports also listed loopback and connections from outside (nft breaks off `iifkind != "bridge" return` for an interface without a kind); a managed database was listed as foreign; the checks advised Docker's `selinux-enabled`, with which Docktrine doesn't start after its container is made again; many deploys at once ran out of tries for a subnet.
+    - After an upgrade a node keeps its old agent until its config is pushed, so the first ports report can't sample. `nodes host-ports <node> open` brings it along; the report and the guide say so.
+    - `docs/containers.md` is the guide, with what's lasting of the design under "How it's built". Sections moved there from operations, network and manifest kept their headings. Code comments point there, so `docs/plans` can go: nothing outside it links to it.
+    - The change log's draft is the entry v0.6.0 in `CHANGELOG.md`: set its version and date at the release. arm64 nodes need arm64 images for the ingress.
+    - `web/prototypes/container-security` is still there: the docs' pictures and the screens' check need it. If it goes, take it out of `docs/development.md` too.
+    - From before this milestone, not touched: with firewalld on the gateway a node's join fails until `wg0` is in the trusted zone. A database's image can be gone from the node after an app there pulled the same tag; its snapshots then fail until it's pulled again.
+    - Not tried: amd64 (CI only), hosts with iptables-legacy, a whole `--migrate-npm`, replicas on several real nodes, a cloud's real metadata service.

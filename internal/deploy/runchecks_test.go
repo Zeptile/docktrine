@@ -18,12 +18,13 @@ func TestJudgeContainers(t *testing.T) {
 	now := time.Now()
 	stack := &database.Deployment{ID: 7, App: "shop", Environment: "production"}
 	j := &runs{deployments: map[int64]*database.Deployment{7: stack}, now: now}
-	judge := func(age time.Duration, labels map[string]string, host container.HostConfig) string {
+	judge := func(age time.Duration, labels map[string]string, host container.HostConfig, mounts ...types.MountPoint) string {
 		t.Helper()
 		c, err := j.judge(&types.ContainerJSON{
 			ContainerJSONBase: &types.ContainerJSONBase{ID: "x", Name: "/x", HostConfig: &host,
 				State: &container.State{StartedAt: now.Add(-age).UTC().Format(time.RFC3339Nano)}},
 			Config: &container.Config{Labels: labels},
+			Mounts: mounts,
 		}, nil)
 		if err != nil {
 			t.Fatal(err)
@@ -46,6 +47,13 @@ func TestJudgeContainers(t *testing.T) {
 	}
 	if got := judge(time.Hour, map[string]string{LabelRole: "nothing-known"}, onHost); !strings.HasPrefix(got, "foreign: ") {
 		t.Errorf("a role there isn't: %q", got)
+	}
+	db := map[string]string{LabelRole: "database"}
+	if got := judge(48*time.Hour, db, container.HostConfig{}, types.MountPoint{Type: "bind", Source: DatabasesDir() + "/d86b", RW: true}); got != "" {
+		t.Errorf("a managed database with its snapshots: %s", got)
+	}
+	if got := judge(48*time.Hour, db, container.HostConfig{}, types.MountPoint{Type: "bind", Source: "/etc", RW: true}); !strings.HasPrefix(got, "foreign: ") {
+		t.Errorf("one with another directory: %q", got)
 	}
 	// No spec is as little known as a stack without the record
 	shop := map[string]string{LabelApp: "shop", LabelEnv: "production", LabelDeployment: "7"}

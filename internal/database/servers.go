@@ -28,7 +28,7 @@ type Server struct {
 	// nodes from before it, on for nodes added since.
 	Isolated bool `json:"isolated"`
 	// Its own ports are closed to containers, but for what apps declare
-	// (docs/plans/container-security.md, "Reaching the node itself"). Only
+	// (docs/containers.md, "The ports' chains"). Only
 	// on the network, as its agent does it
 	PortsClosed bool `json:"ports_closed"`
 	// The security profile an app needs host access to go below: docker (no

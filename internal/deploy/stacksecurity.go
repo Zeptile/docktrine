@@ -14,7 +14,7 @@ import (
 )
 
 // Security profiles for stacks, per service. Design:
-// docs/plans/container-security.md, "Profiles".
+// docs/containers.md, "Profiles".
 //
 // They're applied to the stack as compose resolved it, override included,
 // rather than written into the override: compose adds lists up, so an

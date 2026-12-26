@@ -4,6 +4,36 @@ What changed in each release, for the people who run Docktrine. The same text
 is in the web UI, on the GitHub release and on Discord. How to write an entry:
 [docs/releasing.md](docs/releasing.md#release-notes).
 
+## v0.6.0: Container security (2026-12-26)
+
+### New
+
+- **Security profiles:** `security: strict`, `default` or `docker` in `docktrine.yaml` limits what an app's containers can do. New apps get `default`. [Container security](https://github.com/Zeptile/docktrine/blob/main/docs/containers.md) is the guide.
+- **Try a stricter profile:** `docktrine security try` or the app's **Security** tab deploys it, watches it, and puts the old one back if it doesn't work, with the line that was missing.
+- **Minimum per node:** a deploy below a node's least profile takes host access.
+- **The node's own ports:** close them to containers, but for what an app declares with `host_ports:`. A report first shows who uses them.
+- **gVisor:** `sandbox: gvisor` runs an app you don't trust on a kernel of its own.
+- **Security page:** checks of your nodes, of the server and of what runs there, with what to do. Serious ones raise an alert.
+- **Quarantine:** cut off an app that may have been taken over, and keep it as it is to look at.
+
+### Changed
+
+- The load balancer, the ingress and Docktrine's other containers run with only what they need. The ingress reads Docker through a filter instead of its socket.
+- Git clones and compose files are read by a user of their own, which can't read Docktrine's data or keys.
+- In compose files, `no-new-privileges` and `cap_add` of what Docker gives anyway no longer need host access.
+
+### Fixed
+
+- Many deploys at once on one node could fail with "Pool overlaps with other one on this address space".
+
+### Upgrade notes
+
+- Nothing that runs on your nodes changes. The Security page lists what's left to turn on, and [the guide](https://github.com/Zeptile/docktrine/blob/main/docs/containers.md#turning-it-on) has the order.
+- Visitors wait about a second while the load balancer is replaced. If the new one doesn't serve, the old one is put back and an alert says why.
+- Your `docker-compose.yml` isn't touched: add [these lines](https://github.com/Zeptile/docktrine/blob/main/deploy/README.md#what-docktrines-container-may-do) for the limits of Docktrine's own container.
+- Installing the ingress now needs the `docktrine-wg` image on each node, on the private network or not.
+- The installer closes the `ssh/` directory to other users. A key there that everyone may read raises a warning in the log.
+
 ## v0.5.1: Firewall on Docktrine itself (2026-12-25)
 
 ### Changed

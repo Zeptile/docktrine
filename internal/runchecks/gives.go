@@ -1,7 +1,7 @@
 // Package runchecks says what a container's settings give it: what a deploy
 // asked for, what runs, how the two differ, and what of it reaches the node.
 // Reading a node, and what a deploy records, is internal/deploy's. Design:
-// docs/plans/container-security.md, "Seeing it".
+// docs/containers.md, "The checks".
 package runchecks
 
 import (

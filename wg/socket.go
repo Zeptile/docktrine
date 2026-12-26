@@ -26,7 +26,7 @@ import (
 // uses of the answers, and refuses the rest. It runs in a container with no
 // network, no capabilities and a read-only filesystem, and listens on a Unix
 // socket in a volume that only the ingress mounts. Design:
-// docs/plans/container-security.md, "The ingress and Docker".
+// docs/containers.md, "The ingress and Docker".
 
 const (
 	dockerSocket = "/var/run/docker.sock"

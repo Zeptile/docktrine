@@ -16,7 +16,7 @@ import (
 // than the minimum does needs host access (hostaccess.go). What counts is
 // what the container ends up with: a looser profile, what `cap_add` and
 // `pids` give back, and what a compose file sets. Design:
-// docs/plans/container-security.md, "A node's minimum".
+// docs/containers.md, "A node's minimum".
 
 // minimumOf is a node's minimum profile; docker is none.
 func minimumOf(s *database.Server) string {
