@@ -194,7 +194,18 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## On top of the first parts
 
-- [ ] **8. Profiles for stacks.** The same through the compose override, per service. Mind the merges: lists add up, `pids_limit` and `deploy.resources.limits.pids` must agree, and a capability both dropped and added. The host access check runs on the file as written, before the override. Imported and adopted stacks keep `docker`. [Design](container-security.md#profiles) <!-- step: parallel -->
+- [x] **8. Profiles for stacks.** The same through the compose override, per service. Mind the merges: lists add up, `pids_limit` and `deploy.resources.limits.pids` must agree, and a capability both dropped and added. The host access check runs on the file as written, before the override. Imported and adopted stacks keep `docker`. [Design](container-security.md#profiles) <!-- step: parallel -->
+  - **Notes (step 8):**
+    - `internal/deploy/stacksecurity.go` is all of it: `secureStack` limits each service, `checkStackUsers` refuses root images under strict (after pull and build). `Security.Services` and `ForService(name)` in the manifest: always read a stack's settings through `ForService`.
+    - **Not in the override file, on purpose** (design updated): it edits the stack as compose resolved it, override included. An override can't undo a `cap_drop` and doesn't reach services from `include:`. Host access is still checked on the file as written.
+    - `services:` entries replace the stack's adjustments; only a missing profile is inherited. A stack-wide `user` doesn't replace one in the compose file, one under `services:` does.
+    - **Step 11:** `secureService` returns `looser`, what the compose file asks for beyond the profile (more capabilities, privileged, new privileges, more processes). Today it stays and is logged. Below a node's minimum it has to count as host access; it's only known in `deployCompose`, not in `start`. `cap_add` given in `security:` isn't in it.
+    - **Step 14:** the profile alone doesn't say what a stack's container should have: the file may be stricter or looser. Compare with the resolved service, or treat only "looser than both" as a finding.
+    - Permission change: in compose files, `cap_add` of Docker's own set and `no-new-privileges` (on) no longer need `apps.deploy_host`. For the release notes.
+    - New stack environments get `default`, existing, imported and adopted ones keep `docker`; `FillSecurity` now fills in stacks too. On `docker`, a redeploy doesn't replace containers.
+    - Trap: compose refuses `pids_limit` next to `deploy.resources.limits` without the same `pids`, also when `pids` isn't there at all.
+    - Trap: configs and secrets with `content:` or `environment:` can't go in a read-only container, and compose says so only after stopping the old one. Strict refuses them first. Preflight says neither this nor the root image yet.
+    - `scripts/test-stack-security.sh [IMAGE]` (a minute, own dind node, in CI's `image` job) deploys through the API and reads limits from inside. Not tried: a Git stack with a profile (same code), a real Portainer import, replicas of a stack, amd64 locally.
 - [ ] **9. Closing the node's ports.** `host_ports:`, the agent's chains for IPv4 and IPv6, metadata addresses, and the switch per node with its check and automatic way back. Tested with ufw, firewalld and neither, with isolation on and off, private services, managed databases, an agent that restarts, and the machine Docktrine runs on. [Design](container-security.md#reaching-the-node-itself) <!-- step: parallel -->
 - [ ] **10. Quarantine.** Put in, look at and lift, for apps, stacks and replicas on several nodes. The scheduler, deploys, restarts and prunes respect it, also after Docktrine or the node restarts. A node that's unreachable halfway is said, and finished when it's back. [Design](container-security.md#quarantine) <!-- step: parallel -->
 
