@@ -160,8 +160,12 @@ check_node() { # check_node FIREWALL IMAGE
 	}
 
 	# --- open: the chains of the services alone ---
+	# Docker in this node gives containers no AppArmor profile, so on an Ubuntu
+	# host its own for /usr/bin/wg would apply, which keeps wg from the agent's
+	# config. A real node has Docker's instead (as in node-ports-test.sh)
+	printf 'FROM %s\nRUN mv /usr/bin/wg /usr/local/bin/wg\n' "$image" | d build -q -t agent - >/dev/null
 	d run -d --name agent --network host --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW --cap-add NET_BIND_SERVICE \
-		--read-only --tmpfs /run -v agent:/var/lib/docktrine-wg "$image" >/dev/null
+		--read-only --tmpfs /run -v agent:/var/lib/docktrine-wg agent >/dev/null
 	until_ok 10 agent status
 	local shop own
 	shop="$(bridge shop)" own="$(bridge own)"
