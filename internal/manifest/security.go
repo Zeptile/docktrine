@@ -244,3 +244,9 @@ func (s *Spec) FillSecurity() {
 		s.Security = &Security{Profile: ProfileDocker}
 	}
 }
+
+// ProfileRank orders the profiles, the strictest highest; 0 for a name that
+// isn't one.
+func ProfileRank(profile string) int {
+	return 1 + slices.Index([]string{ProfileDocker, ProfileDefault, ProfileStrict}, profile)
+}

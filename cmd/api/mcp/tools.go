@@ -506,9 +506,9 @@ var tools = []tool{
 	},
 	{
 		Name: "preflight", Title: "Check a launch",
-		Description: "Before a deploy, check that a node can run it: memory, CPUs and Docker version against the stack's needs, free ports, an ingress for its hostnames, and their DNS.",
+		Description: "Before a deploy, check that a node can run it: memory, CPUs and Docker version against the stack's needs, free ports, an ingress for its hostnames, their DNS, and whether it goes below the node's minimum security profile, which needs host access.",
 		Permission:  access.AppsDeploy, ReadOnly: true, Idempotent: true,
-		Properties: map[string]any{"request": obj(`What is about to launch, as the REST API's /launch/preflight body; at least {"server": "<node>"}`)},
+		Properties: map[string]any{"request": obj(`What is about to launch, as the REST API's /launch/preflight body; at least {"node": "<node>"}; security as in deploy, and for a compose app stack: true with beyond from inspect_stack`)},
 		Required:   []string{"request"},
 		Build: func(a *args) request {
 			return request{method: "POST", path: "/api/launch/preflight", body: a.object("request", true)}
@@ -680,6 +680,36 @@ var tools = []tool{
 			path := a.env()
 			a.confirm(a.str("app") + "/" + a.str("env"))
 			return request{method: "DELETE", path: path + "/backups/" + a.id("backup_id")}
+		},
+	},
+	{
+		Name: "get_security", Title: "See an environment's security profile",
+		Description: `What an environment's containers may do: running is the profile it runs with (docker, default or strict, with its adjustments), security the one its next deploy gets when it names none, nodes the minimum of each node it's on and what it runs below that (unknown: true means its compose file may ask for more, which is only known from its next deploy on). trial is the latest try_security: state is deploying, watching (until says how long), going_back, or how it ended: kept (the profile is the environment's now; reasons, if any, are what its log says doesn't work all the same: tell the user), put_back (it didn't work, and what ran before runs again), failed (going back failed too: tell the user at once), unsure (another deploy, or a node that's away, came in between). message says why, and reasons what the profile got in the way of, with the setting to add when one helps.`,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"app": str("The app"), "env": str("The environment")},
+		Required:   []string{"app", "env"},
+		Build:      func(a *args) request { return request{method: "GET", path: a.env() + "/security"} },
+	},
+	{
+		Name: "try_security", Title: "Try a stricter security profile",
+		Description: `Moves an environment to a stricter security profile, safely: deploys the version that runs with it, watches health and restarts for some minutes, then keeps it or puts the old one back. Call it with dry_run first and tell the user what it found: gap (the app is down for a moment while its containers are replaced), volumes (files the app writes to now and couldn't as its new user; its health may not show that), blocked (what has to change first) and notes. It refuses to start with anything in volumes unless anyway is true: only with the user's word. Then poll get_security until trial ends. When it's kept, the user should put the same security: in docktrine.yaml, or a security: there that differs undoes it at the next deploy. When it's put back, reasons has what to change for another try.`,
+		Permission:  access.AppsDeploy, Destructive: true,
+		Properties: envProps(map[string]any{
+			"security": map[string]any{"type": []string{"string", "object"}, "description": `default or strict, or {profile, user, writable: [dirs], pids, cap_add, services: {name: the same, for one service of a compose app}}`},
+			"minutes":  num("How long to watch it, 1 to 60 (3)"),
+			"dry_run":  flag("Only check, and change nothing"),
+			"anyway":   flag("Also when it couldn't write to files in its volumes. Ask the user first"),
+		}),
+		Required: []string{"app", "env", "security"},
+		Build: func(a *args) request {
+			body := map[string]any{"security": a.m["security"], "dry_run": a.boolean("dry_run"), "anyway": a.boolean("anyway")}
+			if a.m["security"] == nil {
+				a.fail("security is required")
+			}
+			if n, ok := a.integer("minutes"); ok {
+				body["minutes"] = n
+			}
+			return request{method: "POST", path: a.env() + "/security/try", body: body}
 		},
 	},
 	{
@@ -2266,6 +2296,30 @@ var tools = []tool{
 			}
 			return request{method: "PUT", path: "/api/nodes/" + a.segment("node", true) + "/host-ports",
 				body: map[string]any{"closed": a.boolean("closed")}}
+		},
+	},
+	{
+		Name: "node_minimum", Title: "See a node's minimum security profile",
+		Description: "The security profile that deploys on a node need host access (apps.deploy_host) to go below: docker means no minimum. below lists the environments that run there below profile (left out, the node's own minimum), and what makes them so: ask with the profile you'd raise it to before set_node_minimum. unknown: true on one means its compose file may ask for more, which is only known from its next deploy on.",
+		Permission:  access.ServersManage, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name"), "profile": str("docker, default or strict")},
+		Required:   []string{"node"},
+		Build: func(a *args) request {
+			q := url.Values{}
+			if p := a.str("profile"); p != "" {
+				q.Set("profile", p)
+			}
+			return request{method: "GET", path: "/api/nodes/" + a.segment("node", true) + "/minimum", query: q}
+		},
+	},
+	{
+		Name: "set_node_minimum", Title: "Set a node's minimum security profile",
+		Description: "Set the security profile (docker for none, default or strict) that deploys on a node need host access to go below. Raising it restarts nothing: the environments in below keep running, and are held to it at their next deploy, so tell the user which they are; try_security moves one to a stricter profile. Lowering it needs apps.deploy_host on the node too, and may need the key's owner to approve.",
+		Permission:  access.ServersManage, Idempotent: true,
+		Properties: map[string]any{"node": str("Node name"), "minimum": map[string]any{"type": "string", "enum": []string{"docker", "default", "strict"}, "description": "The profile"}},
+		Required:   []string{"node", "minimum"},
+		Build: func(a *args) request {
+			return request{method: "PUT", path: "/api/nodes/" + a.segment("node", true) + "/minimum", body: map[string]any{"minimum": a.str("minimum")}}
 		},
 	},
 	{

@@ -100,6 +100,8 @@ export interface Server {
   isolated?: boolean;
   // Its containers can't open the node's own ports, but for declared ones
   ports_closed?: boolean;
+  // The security profile a deploy needs host access to go below; docker: none
+  minimum_profile?: "docker" | "default" | "strict";
   created_at?: string;
   updated_at?: string;
 }
@@ -1480,6 +1482,8 @@ export interface StackInfo {
   setup?: string;
   // What it needs of the server, for the preflight checks
   requirements?: Requirements;
+  // What the file gives its services beyond each security profile
+  beyond?: Record<string, string[]>;
 }
 
 export interface Requirements {
@@ -1502,6 +1506,11 @@ export interface PreflightRequest {
   ports?: { service: string; published: string }[];
   // Values variables will have; secrets are left out
   variables?: Record<string, string>;
+  // For the node's security minimum: it's a compose app, and what its file
+  // gives beyond each profile
+  stack?: boolean;
+  beyond?: Record<string, string[]>;
+  security?: SecurityProfile;
 }
 
 export type CheckStatus = "ok" | "info" | "warning" | "failed";

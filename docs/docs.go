@@ -1470,6 +1470,100 @@ const docTemplate = `{
                 }
             }
         },
+        "/apps/{app}/{env}/security": {
+            "get": {
+                "description": "What it runs with, what its next deploy gets when it names none, each of its nodes' minimum with what it runs below that, and its latest trial (security/try).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "An environment's security profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.SecurityView"
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/security/try": {
+            "post": {
+                "description": "Deploys the version that runs with the profile, watches health and restarts for some minutes (3 unless minutes says otherwise), then keeps it, which makes it the environment's, or puts the old one back. Follow it with GET security: trial says how far it is, and in reasons what the profile got in the way of. The check before it is in plan, and with dry_run that's all: gap (it's down for a moment), volumes (files it writes to now and couldn't then) and blocked. 409 with the plan when something is blocked, or volumes isn't empty and anyway isn't set.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Try a stricter security profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/deploy.TrialRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TryResult"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.TryResult"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
+            }
+        },
         "/apps/{app}/{env}/update": {
             "post": {
                 "description": "Deploy the running spec again at the newest version: the head of its Git ref, and its images pulled again by tag. A stack's setup command runs again when the commit changes.",
@@ -2177,7 +2271,7 @@ const docTemplate = `{
         },
         "/containers/create": {
             "post": {
-                "description": "Create a new Docker container, limited as the default security profile says. Volumes need apps.deploy_host on the node.",
+                "description": "Create a new Docker container, limited as the default security profile says. Volumes need apps.deploy_host on the node, and so does a node whose minimum is the strict profile.",
                 "consumes": [
                     "application/json"
                 ],
@@ -6078,7 +6172,7 @@ const docTemplate = `{
         },
         "/launch/preflight": {
             "post": {
-                "description": "Check that a node can run what is about to launch: memory, CPUs and Docker version against the stack's requirements, free ports, an ingress for its hostnames, and their DNS",
+                "description": "Check that a node can run what is about to launch: memory, CPUs and Docker version against the stack's requirements, free ports, an ingress for its hostnames, their DNS, and the node's minimum security profile",
                 "consumes": [
                     "application/json"
                 ],
@@ -7669,6 +7763,80 @@ const docTemplate = `{
                     "200": {
                         "description": "OK",
                         "schema": {}
+                    }
+                }
+            }
+        },
+        "/nodes/{name}/minimum": {
+            "get": {
+                "description": "The profile a deploy on the node needs host access (apps.deploy_host) to go below, and the environments that run there below profile: ask with the one you'd raise it to. An environment with unknown has a compose file that may ask for more, which is only known from its next deploy on.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "A node's minimum security profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "docker, default or strict; the node's minimum when left out",
+                        "name": "profile",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NodeMinimum"
+                        }
+                    }
+                }
+            },
+            "put": {
+                "description": "A deploy below it needs apps.deploy_host, is confirmed, and is written to the audit log. Raising it restarts nothing: the environments in below keep running, and are held to it at their next deploy. Lowering it needs apps.deploy_host on the node, and asks to confirm. docker is no minimum.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Set a node's minimum security profile",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.MinimumRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.NodeMinimum"
+                        }
                     }
                 }
             }
@@ -10975,6 +11143,66 @@ const docTemplate = `{
                 }
             }
         },
+        "database.SecurityTrial": {
+            "type": "object",
+            "properties": {
+                "back_deployment_id": {
+                    "description": "The deployment that puts the old one back, 0 when none was needed",
+                    "type": "integer"
+                },
+                "created_at": {
+                    "type": "string"
+                },
+                "created_by": {
+                    "type": "string"
+                },
+                "deployment_id": {
+                    "type": "integer"
+                },
+                "ended_at": {
+                    "type": "string"
+                },
+                "from_deployment_id": {
+                    "type": "integer"
+                },
+                "id": {
+                    "type": "integer"
+                },
+                "message": {
+                    "description": "How it ended, in a sentence",
+                    "type": "string"
+                },
+                "minutes": {
+                    "description": "How long it's watched",
+                    "type": "integer"
+                },
+                "previous": {
+                    "description": "What it ran with before",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
+                "reasons": {
+                    "description": "What the profile got in the way of, as far as the logs tell",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.TrialReason"
+                    }
+                },
+                "security": {
+                    "$ref": "#/definitions/manifest.Security"
+                },
+                "state": {
+                    "type": "string"
+                },
+                "until": {
+                    "description": "The watch ends then",
+                    "type": "string"
+                }
+            }
+        },
         "database.Server": {
             "type": "object",
             "properties": {
@@ -11011,6 +11239,10 @@ const docTemplate = `{
                         "type": "string"
                     }
                 },
+                "minimum_profile": {
+                    "description": "The security profile an app needs host access to go below: docker (no\nminimum) on nodes from before it, default for nodes added since",
+                    "type": "string"
+                },
                 "name": {
                     "type": "string"
                 },
@@ -11040,6 +11272,22 @@ const docTemplate = `{
                     "type": "string"
                 },
                 "type": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.TrialReason": {
+            "type": "object",
+            "properties": {
+                "add": {
+                    "description": "What to put under security: for it, when a setting helps",
+                    "type": "string"
+                },
+                "service": {
+                    "description": "The service of a stack",
+                    "type": "string"
+                },
+                "text": {
                     "type": "string"
                 }
             }
@@ -11318,6 +11566,36 @@ const docTemplate = `{
                 }
             }
         },
+        "deploy.BelowProfile": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "security": {
+                    "description": "Its own, as in docktrine.yaml's security:",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
+                "unknown": {
+                    "description": "Its compose file may set more: it isn't known until its next deploy",
+                    "type": "boolean"
+                },
+                "what": {
+                    "description": "What is beyond the profile, as in \"runs worker with the docker profile\"",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                }
+            }
+        },
         "deploy.BlockPreview": {
             "type": "object",
             "properties": {
@@ -11563,6 +11841,16 @@ const docTemplate = `{
                 "app": {
                     "type": "string"
                 },
+                "beyond": {
+                    "description": "What the compose file gives beyond each profile, from inspecting the\nstack",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
                 "environment": {
                     "type": "string"
                 },
@@ -11589,6 +11877,18 @@ const docTemplate = `{
                             "$ref": "#/definitions/deploy.Requirements"
                         }
                     ]
+                },
+                "security": {
+                    "description": "The deploy's security:, if it names one; else the environment's is kept",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
+                "stack": {
+                    "description": "It's a compose app",
+                    "type": "boolean"
                 },
                 "variables": {
                     "description": "The values variables will have, for ports and requirement conditions;\nsecrets are left out",
@@ -11946,9 +12246,77 @@ const docTemplate = `{
                 }
             }
         },
+        "deploy.SecurityNode": {
+            "type": "object",
+            "properties": {
+                "below": {
+                    "description": "What it runs with that's below that",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "minimum": {
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "unknown": {
+                    "description": "Its compose file may ask for more: that's known from its next deploy on",
+                    "type": "boolean"
+                }
+            }
+        },
+        "deploy.SecurityView": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.SecurityNode"
+                    }
+                },
+                "running": {
+                    "description": "What it runs with; nil when nothing does",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
+                "security": {
+                    "description": "What a deploy that doesn't name one gets",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/manifest.Security"
+                        }
+                    ]
+                },
+                "trial": {
+                    "$ref": "#/definitions/database.SecurityTrial"
+                }
+            }
+        },
         "deploy.StackInfo": {
             "type": "object",
             "properties": {
+                "beyond": {
+                    "description": "What the compose file gives its services beyond the default and strict\nprofiles, by profile, for the preflight checks",
+                    "type": "object",
+                    "additionalProperties": {
+                        "type": "array",
+                        "items": {
+                            "type": "string"
+                        }
+                    }
+                },
                 "commit": {
                     "type": "string"
                 },
@@ -12089,6 +12457,71 @@ const docTemplate = `{
                 }
             }
         },
+        "deploy.TrialPlan": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "blocked": {
+                    "description": "Why it can't start like this",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "from": {
+                    "$ref": "#/definitions/manifest.Security"
+                },
+                "gap": {
+                    "description": "It's down for a moment while its containers are replaced, and why",
+                    "type": "string"
+                },
+                "minutes": {
+                    "type": "integer"
+                },
+                "notes": {
+                    "description": "What else to know first",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "to": {
+                    "$ref": "#/definitions/manifest.Security"
+                },
+                "volumes": {
+                    "description": "Files the app can write to now, and couldn't then",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.VolumeProblem"
+                    }
+                }
+            }
+        },
+        "deploy.TrialRequest": {
+            "type": "object",
+            "properties": {
+                "anyway": {
+                    "description": "Although files in its volumes would be out of its reach",
+                    "type": "boolean"
+                },
+                "dry_run": {
+                    "description": "Only say what it would do",
+                    "type": "boolean"
+                },
+                "minutes": {
+                    "description": "How long to watch it, DefaultTrialMinutes when 0",
+                    "type": "integer"
+                },
+                "security": {
+                    "$ref": "#/definitions/manifest.Security"
+                }
+            }
+        },
         "deploy.UpdateInfo": {
             "type": "object",
             "properties": {
@@ -12155,6 +12588,42 @@ const docTemplate = `{
                 },
                 "memory_used_bytes": {
                     "type": "integer"
+                }
+            }
+        },
+        "deploy.VolumeProblem": {
+            "type": "object",
+            "properties": {
+                "example": {
+                    "type": "string"
+                },
+                "files": {
+                    "description": "How many of the files looked at, and one of them",
+                    "type": "integer"
+                },
+                "looked": {
+                    "type": "integer"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "owner": {
+                    "description": "Who the example belongs to, as user:group",
+                    "type": "string"
+                },
+                "path": {
+                    "type": "string"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "user": {
+                    "description": "The user the app would have",
+                    "type": "string"
+                },
+                "volume": {
+                    "description": "The volume's name, or the node's path",
+                    "type": "string"
                 }
             }
         },
@@ -14073,6 +14542,14 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.MinimumRequest": {
+            "type": "object",
+            "properties": {
+                "minimum": {
+                    "type": "string"
+                }
+            }
+        },
         "handlers.NetworkDevice": {
             "type": "object",
             "properties": {
@@ -14196,6 +14673,29 @@ const docTemplate = `{
                 },
                 "network": {
                     "$ref": "#/definitions/wgnet.Network"
+                }
+            }
+        },
+        "handlers.NodeMinimum": {
+            "type": "object",
+            "properties": {
+                "below": {
+                    "description": "The environments that run there below it",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.BelowProfile"
+                    }
+                },
+                "minimum": {
+                    "description": "docker is none",
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "profile": {
+                    "description": "The profile below is about",
+                    "type": "string"
                 }
             }
         },
@@ -14661,6 +15161,22 @@ const docTemplate = `{
                 },
                 "requests": {
                     "type": "integer"
+                }
+            }
+        },
+        "handlers.TryResult": {
+            "type": "object",
+            "properties": {
+                "plan": {
+                    "$ref": "#/definitions/deploy.TrialPlan"
+                },
+                "trial": {
+                    "description": "nil after a dry run",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.SecurityTrial"
+                        }
+                    ]
                 }
             }
         },

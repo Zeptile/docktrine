@@ -74,7 +74,7 @@ func (h *Handler) InspectImage(c *fiber.Ctx) error {
 
 // Preflight godoc
 // @Summary Check a launch before it starts
-// @Description Check that a node can run what is about to launch: memory, CPUs and Docker version against the stack's requirements, free ports, an ingress for its hostnames, and their DNS
+// @Description Check that a node can run what is about to launch: memory, CPUs and Docker version against the stack's requirements, free ports, an ingress for its hostnames, their DNS, and the node's minimum security profile
 // @Tags launch
 // @Accept json
 // @Produce json
@@ -91,6 +91,7 @@ func (h *Handler) Preflight(c *fiber.Ctx) error {
 		return forbidden(c, access.AppsDeploy, access.Resource{Server: req.Node})
 	}
 	req.RequestHost = c.Hostname()
+	req.By = h.deployAccess(middleware.GetPrincipal(c), req.App, req.Environment)
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()
 	res, err := h.deployer.Preflight(ctx, req)

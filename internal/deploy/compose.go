@@ -144,6 +144,10 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		}
 	}
 
+	if err := d.checkMinimum(t, doc, log); err != nil {
+		return err
+	}
+
 	bridge, err := ensureNetworkOn(ctx, t)
 	if err != nil {
 		return err
@@ -251,8 +255,13 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		return err
 	}
 
-	log.Printf("Pulling images")
-	if err := runLogged(ctx, log, environ, append(base, "pull", "--ignore-buildable")...); err != nil {
+	pull := []string{"pull", "--ignore-buildable"}
+	if t.keepImages {
+		pull = append(pull, "--policy", "missing")
+	} else {
+		log.Printf("Pulling images")
+	}
+	if err := runLogged(ctx, log, environ, append(base, pull...)...); err != nil {
 		return fmt.Errorf("docker compose pull: %w", err)
 	}
 	if t.holdEnv != 0 {
@@ -295,6 +304,9 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	log.Printf("Starting services")
 	started := time.Now()
 	up := append(base, "up", "--detach", "--remove-orphans", "--wait", "--wait-timeout", waitTimeout)
+	if t.keepImages {
+		up = append(up, "--pull", "missing")
+	}
 	upErr := runLogged(ctx, log, environ, up...)
 	if err := checkStarted(ctx, cli, t, images); err != nil {
 		return err

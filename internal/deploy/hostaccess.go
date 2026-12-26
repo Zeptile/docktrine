@@ -70,7 +70,14 @@ func (d *Deployer) checkConfirmed(spec *manifest.Spec, by Access) error {
 	if by.Host != nil && !by.Host(server.Name) {
 		return nil
 	}
-	if reasons := specHostAccess(spec); len(reasons) > 0 {
+	if spec, err = d.withSecurity(spec); err != nil {
+		return err
+	}
+	reasons, err := d.allReasons(spec, []string{server.Name})
+	if err != nil {
+		return err
+	}
+	if len(reasons) > 0 {
 		return unconfirmedError(strings.Join(reasons, "; "))
 	}
 	env, err := d.db.GetEnvironment(spec.App, spec.Environment)
@@ -93,7 +100,7 @@ func (d *Deployer) checkConfirmed(spec *manifest.Spec, by Access) error {
 	if spec.Compose == "" && spec.Source == nil {
 		return nil
 	}
-	reasons, err := d.stackHostAccess(t)
+	reasons, err = d.stackHostAccess(t)
 	if err != nil {
 		// The deploy will say what's wrong with it
 		logger.Warn(fmt.Sprintf("Couldn't tell whether %s/%s needs host access: %v", spec.App, spec.Environment, err))
@@ -142,7 +149,9 @@ func (d *Deployer) stackHostAccess(t target) ([]string, error) {
 	if t.spec.Source != nil {
 		stackRoot = root
 	}
-	return composeHostAccessOf(ctx, cli, t, doc, stackRoot), nil
+	reasons := composeHostAccessOf(ctx, cli, t, doc, stackRoot)
+	below, err := beyondStack(doc, *t.spec.Security.Resolved(), minimumOf(t.server))
+	return append(reasons, belowMinimum(below, t.server)...), err
 }
 
 type quiet struct{}

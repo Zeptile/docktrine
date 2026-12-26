@@ -1,6 +1,7 @@
 package commands
 
 import (
+	"cmp"
 	"fmt"
 	"net/url"
 	"os"
@@ -126,7 +127,7 @@ only schedules replicas onto nodes that have every one of them.
 	}
 	labelCmd.Flags().Bool("dry-run", false, "Only say what the labels would be")
 
-	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd, labelCmd, isolationCommand(), hostPortsCommand()}
+	return []*cobra.Command{ingressCmd, healthCmd, pruneCmd, labelCmd, isolationCommand(), hostPortsCommand(), minimumCommand()}
 }
 
 // ingressSocketNote says what's left to do about how the node's ingress
@@ -195,6 +196,8 @@ type ServerResponse struct {
 	Isolated bool              `json:"isolated"`
 	// Its own ports are closed to containers
 	PortsClosed bool `json:"ports_closed"`
+	// The security profile deploys need host access to go below
+	MinimumProfile string `json:"minimum_profile"`
 }
 
 func fetchNodes() ([]ServerResponse, error) {
@@ -223,7 +226,7 @@ func init() {
 				return nil
 			}
 			w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
-			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tISOLATION\tOWN PORTS\tLABELS\tDESCRIPTION")
+			fmt.Fprintln(w, "NAME\tHOST\tINGRESS\tISOLATION\tOWN PORTS\tMINIMUM\tLABELS\tDESCRIPTION")
 			for _, n := range nodes {
 				name := n.Name
 				if n.IsDefault {
@@ -241,7 +244,7 @@ func init() {
 				if n.PortsClosed {
 					ports = "closed"
 				}
-				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\n", name, n.Host, ingress, isolated, ports, formatLabels(n.Labels), n.Description)
+				fmt.Fprintf(w, "%s\t%s\t%s\t%s\t%s\t%s\t%s\t%s\n", name, n.Host, ingress, isolated, ports, cmp.Or(n.MinimumProfile, "-"), formatLabels(n.Labels), n.Description)
 			}
 			return w.Flush()
 		},

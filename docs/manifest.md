@@ -515,6 +515,61 @@ The profile applies to every service. `services` sets another for some:
 Previews take the `security` of the `preview` environment. A container made
 outside an app, with `POST /containers/create`, always has `default`.
 
+### A node's minimum
+
+A node has a least profile. A deploy below it needs `apps.deploy_host`, like
+other [host access](access.md#host-access), asks to confirm, and is in the
+audit log. New nodes start with `default`; ones from before minimums have
+`docker`, which is none, until someone raises it:
+
+```bash
+docktrine nodes minimum eu-1                 # what it is, and what runs below it
+docktrine nodes minimum eu-1 --for strict    # what would be below strict
+docktrine nodes minimum eu-1 default
+```
+
+- **What counts** is what the containers get: a looser profile, `cap_add` or
+  `pids` beyond what the minimum gives, and the same or `privileged` in a
+  compose file. `user` and `writable` don't count.
+- **Raising it restarts nothing.** What runs below keeps running, and is held
+  to it at its next deploy. An environment whose last deploy is from before
+  minimums may be listed as not known: its next deploy tells.
+- **Raising it** takes `servers.manage`. Lowering it takes `apps.deploy_host`
+  on the node too, and asks to confirm.
+- **Replicas:** Docktrine doesn't move a replica by itself to a node whose
+  minimum it's below. Only a deploy puts one there.
+- The [preflight checks](launching.md#preflight-checks) say it before a deploy does.
+
+### Moving an app to a stricter profile
+
+```bash
+docktrine security show shop production
+docktrine security try shop production strict --user 1000 --check
+docktrine security try shop production strict --user 1000
+```
+
+`security try` deploys what runs now with the stricter profile, without
+pulling images again, and watches it for 3 minutes (`--minutes`, up to 60). If
+containers stop, restart or turn unhealthy, it puts back what ran before and
+says why where the logs tell: "it writes to `/var/run/app`", with the line to
+add to `security`. A container that had such trouble before doesn't count.
+
+- **First it checks** (`--check` does only that): images that run as root
+  and need a `user`, and files in volumes that the app can write now but not as
+  its new user. It refuses for those unless you say `--anyway`, because a
+  health check may pass while the app can't save anything. It also says when
+  there will be a short gap, as with a published port.
+- **An app may fail to write and go on.** It's kept then, and what its log
+  says about it is shown: look at that before you leave it.
+- **When it works** the environment keeps the profile, and deploys that
+  don't name one use it. Put it in `docktrine.yaml` too, or a `security`
+  there replaces it. Until then the environment's own profile stays.
+- **It leaves things alone** when another deploy, a stop by hand or a
+  quarantine comes in between, or a node stops answering: the result
+  is then not known, and `security show` says what to look at.
+- A restart of Docktrine doesn't end the watch.
+- It takes `apps.deploy`. Trying a looser profile is refused: deploy with it.
+
 ## Images and tags
 
 With `build`, `docktrine deploy` builds `<registry>/<app>:<tag>` for the

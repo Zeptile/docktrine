@@ -7,6 +7,8 @@ import (
 	"fmt"
 	"os"
 	"time"
+
+	"github.com/Zeptile/docktrine/internal/manifest"
 )
 
 type Server struct {
@@ -28,19 +30,22 @@ type Server struct {
 	// Its own ports are closed to containers, but for what apps declare
 	// (docs/plans/container-security.md, "Reaching the node itself"). Only
 	// on the network, as its agent does it
-	PortsClosed bool      `json:"ports_closed"`
-	CreatedAt   time.Time `json:"created_at"`
-	UpdatedAt   time.Time `json:"updated_at"`
+	PortsClosed bool `json:"ports_closed"`
+	// The security profile an app needs host access to go below: docker (no
+	// minimum) on nodes from before it, default for nodes added since
+	MinimumProfile string    `json:"minimum_profile"`
+	CreatedAt      time.Time `json:"created_at"`
+	UpdatedAt      time.Time `json:"updated_at"`
 }
 
 const serverColumns = `id, name, host, COALESCE(description, ''), is_default,
-	COALESCE(ingress_host, ''), COALESCE(ingress_port, 0), labels, isolated, ports_closed, created_at, updated_at`
+	COALESCE(ingress_host, ''), COALESCE(ingress_port, 0), labels, isolated, ports_closed, minimum_profile, created_at, updated_at`
 
 func scanServer(row interface{ Scan(...any) error }) (*Server, error) {
 	var s Server
 	var labels string
 	err := row.Scan(&s.ID, &s.Name, &s.Host, &s.Description, &s.IsDefault,
-		&s.IngressHost, &s.IngressPort, &labels, &s.Isolated, &s.PortsClosed, &s.CreatedAt, &s.UpdatedAt)
+		&s.IngressHost, &s.IngressPort, &labels, &s.Isolated, &s.PortsClosed, &s.MinimumProfile, &s.CreatedAt, &s.UpdatedAt)
 	if err != nil {
 		return nil, err
 	}
@@ -129,10 +134,10 @@ func (db *DB) CreateServer(server *Server) error {
 	}
 
 	result, err := tx.Exec(`
-		INSERT INTO servers (name, host, description, is_default, ingress_host, ingress_port, isolated)
-		VALUES (?, ?, ?, ?, ?, ?, 1)`,
+		INSERT INTO servers (name, host, description, is_default, ingress_host, ingress_port, isolated, minimum_profile)
+		VALUES (?, ?, ?, ?, ?, ?, 1, ?)`,
 		server.Name, server.Host, server.Description, server.IsDefault,
-		server.IngressHost, server.IngressPort)
+		server.IngressHost, server.IngressPort, manifest.ProfileDefault)
 	if err != nil {
 		return err
 	}
@@ -146,6 +151,7 @@ func (db *DB) CreateServer(server *Server) error {
 	server.Isolated = true
 	// Its agent closes its ports, once there is one
 	server.PortsClosed = false
+	server.MinimumProfile = manifest.ProfileDefault
 
 	return tx.Commit()
 }
@@ -213,6 +219,19 @@ func (db *DB) SetServerIsolated(name string, on bool) error {
 // containers. The hub does it (wgnet/hub.Manager.SetNodePorts).
 func (db *DB) SetServerPortsClosed(name string, closed bool) error {
 	result, err := db.Exec(`UPDATE servers SET ports_closed = ?, updated_at = CURRENT_TIMESTAMP WHERE name = ?`, closed, name)
+	if err != nil {
+		return err
+	}
+	if n, _ := result.RowsAffected(); n == 0 {
+		return fmt.Errorf("node %q not found", name)
+	}
+	return nil
+}
+
+// SetServerMinimum sets the security profile that deploys on a node need
+// host access to go below.
+func (db *DB) SetServerMinimum(name, profile string) error {
+	result, err := db.Exec(`UPDATE servers SET minimum_profile = ?, updated_at = CURRENT_TIMESTAMP WHERE name = ?`, profile, name)
 	if err != nil {
 		return err
 	}

@@ -103,6 +103,8 @@ type Deployer struct {
 	cancels map[int64]context.CancelFunc
 	// One per environment that was in quarantine
 	quarantineLocks sync.Map
+	// Held while a security trial starts
+	trialMu sync.Mutex
 	// The deployments running in the background
 	running sync.WaitGroup
 }
@@ -213,6 +215,9 @@ type startOptions struct {
 	// It lifts the environment's quarantine: what's there is removed without
 	// running again (LiftWithDeploy)
 	clean bool
+	// The same version as runs: images that are on the node aren't pulled
+	// again (trial.go)
+	keepImages bool
 }
 
 func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOptions) (*database.Deployment, error) {
@@ -252,12 +257,13 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 		return nil, err
 	}
 	envSpec := spec
+	var goesTo []string
 	if replicated(spec, existing) {
 		sched, err := d.schedule(spec, existing, opts.by.Deploy)
 		if err != nil {
 			return nil, err
 		}
-		opts.schedule = sched
+		opts.schedule, goesTo = sched, sched.Servers()
 		if opts.by.Host != nil {
 			opts.hostAccess = true
 			for _, p := range sched.Replicas {
@@ -276,6 +282,7 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 		if err != nil {
 			return nil, err
 		}
+		goesTo = []string{server.Name}
 		if opts.by.Host != nil {
 			opts.hostAccess = opts.by.Host(server.Name)
 		}
@@ -283,10 +290,14 @@ func (d *Deployer) start(spec *manifest.Spec, createdBy string, opts startOption
 	if opts.by.Unconfirmed {
 		opts.hostAccess, opts.unconfirmed = false, opts.hostAccess
 	}
-	if reasons := specHostAccess(spec); len(reasons) > 0 {
-		if !opts.hostAccess {
-			return nil, target{unconfirmed: opts.unconfirmed}.hostAccessError(reasons)
-		}
+	reasons, err := d.allReasons(spec, goesTo)
+	if err != nil {
+		return nil, err
+	}
+	if len(reasons) > 0 && !opts.hostAccess {
+		return nil, target{unconfirmed: opts.unconfirmed}.hostAccessError(reasons)
+	}
+	if len(specHostAccess(spec)) > 0 {
 		if opts.schedule != nil && opts.by.Host != nil {
 			// Lost replicas only move where they may use host access too
 			opts.schedule.allowed = slices.DeleteFunc(opts.schedule.allowed, func(s string) bool { return !opts.by.Host(s) })
@@ -457,7 +468,7 @@ func (d *Deployer) run(env *database.Environment, dep *database.Deployment, opts
 	ctx, done := d.cancellable(ctx, env.ID)
 	defer done()
 
-	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, unconfirmed: opts.unconfirmed, pull: opts.by.Pull, holdEnv: env.ID, clean: opts.clean}
+	target := target{server: server, spec: spec, deploymentID: dep.ID, env: vars, skipBackup: opts.skipBackup, adoption: env.Adoption, hostAccess: opts.hostAccess, unconfirmed: opts.unconfirmed, pull: opts.by.Pull, holdEnv: env.ID, clean: opts.clean, keepImages: opts.keepImages}
 	log.Printf("Deploying %s/%s to %s", spec.App, spec.Environment, server.Name)
 	d.logUses(spec, log)
 
@@ -533,6 +544,8 @@ type target struct {
 	skipBackup bool
 	// What's there is in quarantine: it's removed first (dropQuarantined)
 	clean bool
+	// Don't pull images that are on the node (startOptions)
+	keepImages bool
 	// What the environment took over in place, if anything: its project
 	// name and volumes stay as they were
 	adoption *database.Adoption

@@ -192,6 +192,9 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 		nodes.Put("/:name/isolation", act("server.isolation", "server"), onServer(access.ServersManage), handler.SetIsolation)
 		nodes.Get("/:name/host-ports", onServer(access.ServersManage), handler.NodePortsReport)
 		nodes.Put("/:name/host-ports", act("server.host_ports", "server"), onServer(access.ServersManage), handler.SetNodePorts)
+		// The security profile a deploy needs host access to go below
+		nodes.Get("/:name/minimum", onServer(access.ServersManage), handler.GetNodeMinimum)
+		nodes.Put("/:name/minimum", act("server.minimum", "server"), onServer(access.ServersManage), handler.SetNodeMinimum)
 	}
 
 	// One-time commands that turn a machine into a node
@@ -382,6 +385,9 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 	apps.Get("/:app/:env/quarantine", onEnv(access.AppsView), handler.GetQuarantine)
 	apps.Post("/:app/:env/quarantine", act("env.quarantine", "env"), onEnv(access.ContainersControl), handler.PutInQuarantine)
 	apps.Post("/:app/:env/quarantine/lift", act("env.quarantine_lift", "env"), onEnv(access.ContainersControl), handler.LiftQuarantine)
+	// Its security profile, and trying a stricter one
+	apps.Get("/:app/:env/security", onEnv(access.AppsView), handler.GetSecurity)
+	apps.Post("/:app/:env/security/try", act("env.security_try", "env"), onEnv(access.AppsDeploy), handler.TrySecurity)
 	apps.Post("/:app/:env/rollback", act("env.rollback", "env"), onEnv(access.AppsDeploy), handler.RollbackEnvironment)
 	apps.Post("/:app/:env/scale", act("env.scale", "env"), onEnv(access.AppsDeploy), handler.ScaleEnvironment)
 	// Checking reaches registries and forges, so it takes the same
