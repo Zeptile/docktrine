@@ -33,6 +33,14 @@ random value, made in your browser, in the format the stack expects. Copy it
 if you need it: it isn't shown after launch. When reconfiguring, it asks
 before replacing a stored secret.
 
+## What its containers may do
+
+New apps get the `default` [security profile](manifest.md#security-profiles),
+which nearly every image runs with. Under **Security**, choose another one, or
+settings for one service of a stack. **Configure** has the same section for an app
+that runs; to move one to `strict`,
+[try it first](manifest.md#moving-an-app-to-a-stricter-profile).
+
 ## Where stacks live
 
 Each deploy from Git fetches the branch, tag or commit and records the

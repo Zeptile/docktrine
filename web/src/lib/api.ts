@@ -101,7 +101,7 @@ export interface Server {
   // Its containers can't open the node's own ports, but for declared ones
   ports_closed?: boolean;
   // The security profile a deploy needs host access to go below; docker: none
-  minimum_profile?: "docker" | "default" | "strict";
+  minimum_profile?: ProfileName;
   created_at?: string;
   updated_at?: string;
 }
@@ -140,8 +140,11 @@ export interface GitSource {
   commit?: string;
 }
 
+export type ProfileName = "docker" | "default" | "strict";
+
 export interface SecurityProfile {
-  profile: string;
+  // Empty for a service that keeps its stack's
+  profile: ProfileName | "";
   user?: string;
   writable?: string[];
   pids?: number;
@@ -191,6 +194,8 @@ export interface Spec {
   private?: PrivateService[];
   // The private services this environment connects to, as app/environment
   uses?: string[];
+  // The node's own ports its containers connect to, as 9100/tcp
+  host_ports?: string[];
 }
 
 export interface PrivateService {
@@ -328,6 +333,145 @@ export interface NodePortsResult {
   // What answered before, and again after
   checked: string[];
   warnings: string[];
+}
+
+// Checks of a machine (GET /nodes/:name/checks and /gateway/checks)
+export interface MachineCheck {
+  id: string;
+  // failed is serious, with an alert; unknown never means fine
+  status: "ok" | "warning" | "failed" | "unknown";
+  title: string;
+  detail?: string;
+  // What to do about it
+  fix?: string;
+}
+
+export interface CheckReport {
+  // Empty for a gateway that isn't a node
+  node: string;
+  gateway: boolean;
+  at: string;
+  // The day the known versions of Docker and runc are from
+  versions_date: string;
+  // Why it couldn't be asked
+  error?: string;
+  checks: MachineCheck[];
+}
+
+// What runs on a node that there's something to say about (container-checks)
+export interface RunningContainer {
+  status: "looser" | "foreign" | "unknown";
+  name: string;
+  id: string;
+  image: string;
+  app?: string;
+  environment?: string;
+  service?: string;
+  deployment?: number;
+  // What it has that its deployment didn't give it, as in "is privileged"
+  more: string[];
+  // How it reaches the node, given or not
+  reaches: string[];
+  note?: string;
+  fix?: string;
+  accepted?: { container: string; image: string; reaches: string[]; reason: string; by: string; at: string };
+}
+
+export interface ContainerReport {
+  node: string;
+  at: string;
+  error?: string;
+  running: number;
+  containers: RunningContainer[];
+}
+
+export interface NodeMinimum {
+  node: string;
+  // docker is none
+  minimum: ProfileName;
+  // The profile below is about
+  profile: ProfileName;
+  below: { app: string; environment: string; security?: SecurityProfile | null; what: string[]; unknown?: boolean }[];
+}
+
+// An environment's profile, and the latest try of another (GET .../security)
+export interface SecurityView {
+  app: string;
+  environment: string;
+  // What a deploy that doesn't name one gets
+  security?: SecurityProfile | null;
+  // Not there when nothing runs
+  running?: SecurityProfile;
+  nodes: { node: string; minimum: ProfileName; below: string[]; unknown?: boolean }[];
+  trial?: SecurityTrial;
+}
+
+export interface SecurityTrial {
+  id: number;
+  state: "deploying" | "watching" | "going_back" | "kept" | "put_back" | "failed" | "unsure";
+  security: SecurityProfile;
+  previous: SecurityProfile;
+  minutes: number;
+  from_deployment_id: number;
+  deployment_id: number;
+  back_deployment_id?: number;
+  until?: string;
+  message?: string;
+  reasons: { service?: string; text: string; add?: string }[];
+  created_by: string;
+  created_at: string;
+  ended_at?: string;
+}
+
+export interface TryRequest {
+  security: SecurityProfile;
+  minutes?: number;
+  anyway?: boolean;
+  dry_run?: boolean;
+}
+
+// What trying a profile would do
+export interface TryPlan {
+  from: SecurityProfile;
+  to: SecurityProfile;
+  minutes: number;
+  gap?: string;
+  // Files it can write to now, and couldn't then
+  volumes: { node: string; service?: string; volume: string; path: string; user: string; files: number; looked: number; example: string; owner: string }[];
+  notes: string[];
+  blocked: string[];
+}
+
+export interface QuarantineView {
+  app: string;
+  environment: string;
+  quarantined: boolean;
+  // Every node and the routes are done
+  complete: boolean;
+  quarantine?: {
+    // lifting: over, but for nodes that weren't reached yet
+    state: "on" | "deploying" | "lifting";
+    reason?: string;
+    by: string;
+    at: string;
+    lifted_by?: string;
+    lifted_at?: string;
+    // The clean deploy that ends it
+    deployment_id?: number;
+    routes_done: boolean;
+    routes_error?: string;
+    nodes: { server: string; done: boolean; error?: string; containers: { name: string; state: string }[] }[];
+  };
+  // What it could read, by name
+  reads: {
+    secrets_of: string;
+    secrets: string[];
+    databases: { database: string; secret: string }[];
+    links: LinkRef[];
+    node: string[];
+    // node is all of it
+    node_known: boolean;
+  };
 }
 
 export type BackupPolicy = "setup" | "upgrade" | "never";
@@ -1304,6 +1448,9 @@ export interface Environment {
   // Replicas wanted, and where they run (one per node)
   replicas?: number;
   replica_list?: Replica[];
+  // The profile of deploys that don't name one
+  security?: SecurityProfile;
+  quarantine?: "on" | "deploying" | "lifting";
   created_at: string;
   updated_at: string;
 }
@@ -3021,6 +3168,21 @@ export const api = {
     setHostPorts: (name: string, closed: boolean): Promise<NodePortsResult> =>
       request(`/nodes/${enc(name)}/host-ports`, json("PUT", { closed })),
 
+    // Looks at the node now, which takes a few seconds
+    checks: (name: string): Promise<CheckReport> => request(`/nodes/${enc(name)}/checks`),
+    gatewayChecks: (): Promise<CheckReport> => request("/gateway/checks"),
+    containerChecks: (name: string): Promise<ContainerReport> => request(`/nodes/${enc(name)}/container-checks`),
+    acceptContainer: (name: string, container: string, reason: string): Promise<RunningContainer> =>
+      request(`/nodes/${enc(name)}/container-checks/accept`, json("POST", { container, reason })),
+    unacceptContainer: (name: string, container: string): Promise<void> =>
+      request(`/nodes/${enc(name)}/container-checks/accept/${enc(container)}`, json("DELETE")),
+
+    // Its minimum, and what runs there below profile
+    minimum: (name: string, profile: ProfileName): Promise<NodeMinimum> =>
+      request(`/nodes/${enc(name)}/minimum?profile=${profile}`),
+    setMinimum: (name: string, minimum: ProfileName): Promise<NodeMinimum> =>
+      request(`/nodes/${enc(name)}/minimum`, json("PUT", { minimum })),
+
     create: (
       server: Omit<Server, "id" | "created_at" | "updated_at">
     ): Promise<Server> => {
@@ -3096,6 +3258,19 @@ export const api = {
     revokeRisk: (app: string, env: string, vuln: string): Promise<void> =>
       request(`/apps/${enc(app)}/${enc(env)}/hold/accept/${enc(vuln)}`, { method: "DELETE" }),
 
+    security: (app: string, env: string): Promise<SecurityView> =>
+      request(`/apps/${enc(app)}/${enc(env)}/security`),
+    // Without a trial it only checked (dry_run)
+    trySecurity: (app: string, env: string, body: TryRequest): Promise<{ plan: TryPlan; trial?: SecurityTrial }> =>
+      request(`/apps/${enc(app)}/${enc(env)}/security/try`, json("POST", body)),
+
+    quarantine: (app: string, env: string): Promise<QuarantineView> =>
+      request(`/apps/${enc(app)}/${enc(env)}/quarantine`),
+    putInQuarantine: (app: string, env: string, reason: string): Promise<QuarantineView> =>
+      request(`/apps/${enc(app)}/${enc(env)}/quarantine`, json("POST", { reason })),
+    liftQuarantine: (app: string, env: string, how: "deploy" | "resume"): Promise<QuarantineView & { deployment?: Deployment }> =>
+      request(`/apps/${enc(app)}/${enc(env)}/quarantine/lift`, json("POST", { how })),
+
     rollback: (
       app: string,
       env: string,
@@ -3132,11 +3307,14 @@ export const api = {
       app: string,
       env: string,
       purge: boolean,
-      deleteBackups = false
+      deleteBackups = false,
+      // Although it's in quarantine, which keeps what tells what happened
+      quarantined = false
     ): Promise<DestroyResult> => {
       const params = new URLSearchParams();
       if (purge) params.set("purge", "true");
       if (deleteBackups) params.set("delete_backups", "true");
+      if (quarantined) params.set("quarantined", "true");
       const query = params.toString() ? `?${params}` : "";
       return request(`/apps/${enc(app)}/${enc(env)}${query}`, { method: "DELETE" });
     },

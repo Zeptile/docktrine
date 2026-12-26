@@ -1,12 +1,16 @@
 <script lang="ts">
   import { parsePortRow } from "$lib/launch";
-  import { onMount, onDestroy } from "svelte";
+  import { onMount, onDestroy, tick } from "svelte";
   import {
     api,
     type EnvironmentDetail,
     type Deployment,
     type BackupList,
     type DestroyResult,
+    type AlertRow,
+    type QuarantineView,
+    type SecurityProfile,
+    type SecurityView,
     ApiError,
   } from "$lib/api";
   import { timeAgo, timeUntil, duration, shortImage, bytes } from "$lib/format";
@@ -27,6 +31,15 @@
   import EnvRouting from "./routes/EnvRouting.svelte";
   import ModeBadge from "./firewall/ModeBadge.svelte";
   import ReplicasPanel from "./ReplicasPanel.svelte";
+  import EnvSecurity from "./security/EnvSecurity.svelte";
+  import LiftDrawer from "./security/LiftDrawer.svelte";
+  import QuarantineDrawer from "./security/QuarantineDrawer.svelte";
+  import Quarantined from "./security/Quarantined.svelte";
+  import TryDrawer from "./security/TryDrawer.svelte";
+  import Progress from "./ui/Progress.svelte";
+  import Tabs from "./ui/Tabs.svelte";
+  import type { Running } from "./ui/state";
+  import { looserAlerts, machineHref, quarantined, readsOf, redeploySpec, trialActive, trialState } from "$lib/security";
   import EnvLinks from "./links/EnvLinks.svelte";
   import {
     ExternalLink,
@@ -34,6 +47,7 @@
     RotateCcw,
     Trash2,
     GitBranch,
+    OctagonPause,
     Clock,
     SlidersHorizontal,
     SquareTerminal,
@@ -46,6 +60,8 @@
   export let env: string;
   // From the URL: #/apps/<app>/<env>/<tab>
   export let tab: string | undefined = undefined;
+  // From the URL, after the Security tab: the drawer that's open
+  export let item: string | undefined = undefined;
   // From the URL's query: the Logs tab at a time (since, until)
   export let query: string | undefined = undefined;
   $: logsAt = new URLSearchParams(query ?? "");
@@ -55,6 +71,7 @@
     { id: "logs", label: "Logs" },
     { id: "secrets", label: "Secrets" },
     { id: "backups", label: "Backups" },
+    { id: "security", label: "Security" },
     { id: "vulnerabilities", label: "Vulnerabilities" },
     ...($can("containers.shell", res) ? [{ id: "shell", label: "Shell" }] : []),
   ];
@@ -120,10 +137,73 @@
   );
   $: failedSinceCurrent = latest?.status === "failed" && latest.id !== current?.id ? latest : null;
 
-  onMount(() => {
-    load();
+  // Its profile and tries, its quarantine with when each secret it could
+  // read was last set, and the alerts of what runs with more than deployed
+  let security: SecurityView | null = null;
+  let securityError: string | null = null;
+  let quarantine: QuarantineView | null = null;
+  let quarantineError: string | null = null;
+  let readSecrets: { key: string; updated_at: string }[] | undefined;
+  let alerts: AlertRow[] = [];
+  let left = false;
+
+  $: nodes = [...new Set(environment?.replica_list?.length ? environment.replica_list.map((r) => r.server) : environment ? [environment.server] : [])];
+  // Held on each node it's on, as the API asks
+  $: onEach = (p: "apps.deploy" | "containers.control") => !!environment && [environment.server, ...nodes].every((server) => $can(p, { app, env, server }));
+  $: inQuarantine = quarantined(environment?.quarantine);
+  $: trial = security?.trial;
+  $: trying = trialActive(trial);
+  // While it's watched, another deploy only ends the try
+  $: blocked = inQuarantine || (trying && trial?.state !== "watching");
+  $: blockedWhy = inQuarantine ? "It's in quarantine" : trying ? "A profile is being tried" : undefined;
+  $: reads = quarantine ? readsOf(quarantine, readSecrets) : [];
+  $: looser = inQuarantine ? [] : looserAlerts(alerts, `${app}/${env}`);
+  $: spec = (current ?? latest)?.spec;
+  $: services = spec?.compose || spec?.source
+    ? [...new Set([...(detail?.containers ?? []).map((c) => c.service ?? ""), ...Object.keys(security?.security?.services ?? {})])].filter(Boolean).sort()
+    : undefined;
+  $: tried = trying && trial ? tryProgress(trial) : null;
+
+  function tryProgress(t: NonNullable<SecurityView["trial"]>): Running {
+    const p = t.security.profile;
+    return {
+      title: trialState(t).text, since: t.created_at, at: t.state === "deploying" ? 0 : t.state === "watching" ? 1 : 2,
+      phases: [`Deploy with ${p}`, `Watch it for ${t.minutes} minutes`, t.state === "going_back" ? `Put ${t.previous.profile} back` : `Keep ${p}`],
+      note: t.state === "going_back" ? t.message : `If it's unhealthy or restarts, ${t.previous.profile} comes back by itself. Another deploy ends the try.`,
+    };
+  }
+
+  async function loadSecurity(q: boolean) {
+    const [s, v, a] = await Promise.allSettled([api.apps.security(app, env), q ? api.apps.quarantine(app, env) : null, api.alerts()]);
+    const why = (r: PromiseRejectedResult, what: string) => (r.reason instanceof ApiError ? r.reason.message : `Couldn't load ${what}: Docktrine didn't answer`);
+    securityError = s.status === "rejected" ? why(s, "its security") : null;
+    if (s.status === "fulfilled") security = s.value;
+    quarantineError = v.status === "rejected" ? why(v, "its quarantine") : null;
+    if (v.status === "fulfilled") quarantine = v.value?.quarantine ? v.value : null;
+    if (a.status === "fulfilled") alerts = a.value;
+    const of = quarantine?.reads.secrets_of;
+    if (of) readSecrets = await api.apps.secrets.list(app, of).catch(() => undefined);
+  }
+
+  // The tabs are below the fold: whoever comes for one of its own goes there,
+  // unless something over them comes first
+  let tabsAt: HTMLElement;
+  let securityAt: HTMLElement;
+  let wantReads = false;
+  $: if (wantReads && activeTab === "security" && securityAt) {
+    wantReads = false;
+    tick().then(() => securityAt?.scrollIntoView({ block: "start" }));
+  }
+
+  onMount(async () => {
+    await load();
+    await tick();
+    if (activeTab === "security" && !item && !environment?.quarantine && !trying && !looser.length) tabsAt?.scrollIntoView({ block: "start" });
   });
-  onDestroy(() => clearTimeout(timer));
+  onDestroy(() => {
+    left = true;
+    clearTimeout(timer);
+  });
 
   async function load() {
     clearTimeout(timer);
@@ -133,12 +213,16 @@
       if (selectedId === null && detail.deployments.length > 0) {
         selectedId = detail.deployments[0].id;
       }
-      if (selectedId !== null) await loadSelected();
+      await Promise.all([selectedId !== null ? loadSelected() : undefined, loadSecurity(!!detail.environment.quarantine)]);
     } catch (e) {
       error = e instanceof ApiError ? e.message : "Couldn't load this environment";
     }
-    // Keep refreshing while a deployment is in progress
+    clearTimeout(timer);
+    if (left) return;
+    // Keep refreshing while a deployment is in progress, slower while a try
+    // is watched or a quarantine isn't everywhere yet
     if (active || isRunning(selected)) timer = setTimeout(load, 1500);
+    else if (trialActive(security?.trial) || (detail?.environment.quarantine && (!quarantine?.complete || quarantine.quarantine?.state !== "on"))) timer = setTimeout(load, 5000);
   }
 
   async function loadSelected() {
@@ -182,13 +266,18 @@
 
   async function redeploy() {
     if (!current?.spec) return;
-    const spec = current.spec;
+    const spec = redeploySpec(current.spec, environment ?? {});
     const ok = await confirmAction({
       title: `Redeploy ${env}?`,
       message: `Starts a new deployment of #${current.id} (${shortImage(current.image)}) with the current secrets, without rebuilding. Use it to apply secret changes.`,
       confirmLabel: "Redeploy",
     });
     if (ok) start(() => api.deployments.create(spec), "Redeploying");
+  }
+
+  // The way back from a try that didn't work either
+  function deployWith(s: SecurityProfile) {
+    if (spec) start(() => api.deployments.create({ ...spec!, security: s }), "Deploying");
   }
 
   async function rollbackTo(d: Deployment) {
@@ -223,7 +312,7 @@
     acting = true;
     error = null;
     try {
-      const result = await api.apps.destroy(app, env, destroyPurge, destroyBackups);
+      const result = await api.apps.destroy(app, env, destroyPurge, destroyBackups, inQuarantine);
       toast(`${app}/${env} destroyed`);
       if (result.kept_volumes?.length) {
         // Stay, so the volumes left behind and how to remove them are seen
@@ -240,13 +329,14 @@
 
   function containerStatus(state: string) {
     if (state === "running") return "succeeded";
+    if (state === "paused") return "paused";
     if (state === "exited" || state === "dead") return "failed";
     return "running";
   }
 </script>
 
 <header class="riveted px-6 py-6 sm:px-8 flex flex-wrap items-center gap-x-7 gap-y-4">
-  <Gauge status={latest?.status ?? "none"} size={124} sweep class="shrink-0" />
+  <Gauge status={inQuarantine ? "none" : (latest?.status ?? "none")} size={124} sweep class="shrink-0" />
   <div class="min-w-0 flex-1 basis-60">
     <a href="#/apps" class="engraved text-lg text-muted-foreground hover:text-brass inline-flex items-center gap-2"><AppIcon {app} image={(current ?? latest)?.image ?? ""} class="size-5 text-brass" />{app} /</a>
     <h1 class="font-slab font-bold text-[2.25rem] sm:text-[3rem] leading-none mt-0.5 [overflow-wrap:anywhere] flex flex-wrap items-center gap-x-5 gap-y-2">
@@ -279,19 +369,15 @@
     </Button>
     {#if $can("apps.deploy", res)}
       {#if current?.spec || latest?.spec}
-        <a
-          href="{base}/configure"
-          class="inline-flex items-center justify-center gap-2 h-9 px-3.5 rounded-md text-sm font-medium border border-input bg-card hover:bg-muted hover:border-foreground/30 [&_svg]:size-4"
-          title="Change the image, variables, hostnames and more, then deploy"
-        >
+        <Button variant="outline" href={blocked ? undefined : `${base}/configure`} disabled={blocked} title={blocked ? blockedWhy : "Change the image, variables, hostnames and more, then deploy"}>
           <SlidersHorizontal /> Configure
-        </a>
+        </Button>
       {/if}
       <Button
         variant="outline"
         onclick={redeploy}
-        disabled={acting || active || !current?.spec}
-        title={active ? "A deployment is in progress" : "Deploy the running version again, without rebuilding"}
+        disabled={acting || active || blocked || !current?.spec}
+        title={blocked ? blockedWhy : active ? "A deployment is in progress" : "Deploy the running version again, without rebuilding"}
       >
         <RotateCcw /> Redeploy
       </Button>
@@ -304,6 +390,18 @@
 {/if}
 
 {#if detail}
+  <div class="mt-8 space-y-6 empty:hidden">
+    {#if quarantine}<Quarantined view={quarantine} mayLift={onEach("containers.control")} onreads={() => (wantReads = true)} />
+    {:else if environment?.quarantine && quarantineError}<Alert kind="warning">{environment.quarantine === "lifting" ? "Its quarantine is being lifted" : "It's in quarantine"}, but how far that is couldn't be read: {quarantineError}</Alert>{/if}
+    {#if tried}<Progress running={tried} log={base} />{/if}
+    {#each looser as l (l.node)}
+      <Alert kind={l.critical ? "error" : "warning"}>
+        <span class="font-medium">It runs with more than it was deployed with on {l.node}.</span> {l.message}
+        {#if $can("servers.manage", { server: l.node })}<a class="underline underline-offset-2 font-medium" href={machineHref(l.node)}>Look at it</a>{/if}
+      </Alert>
+    {/each}
+  </div>
+
   {#if failedSinceCurrent}
     <Alert kind="warning" class="mt-8">
       <span class="font-medium">Deploy #{failedSinceCurrent.id} failed {timeAgo(failedSinceCurrent.finished_at ?? failedSinceCurrent.created_at)}{failedSinceCurrent.message ? ":" : "."}</span>
@@ -320,7 +418,7 @@
     </Alert>
   {/if}
 
-  <UpdatePanel {app} {env} server={environment?.server} update={detail.update} backupBefore={current?.spec?.backup?.before ?? "setup"} variant="panel" busy={acting || active} onupdate={updateNow} onchecked={load} />
+  {#if !blocked}<UpdatePanel {app} {env} server={environment?.server} update={detail.update} backupBefore={current?.spec?.backup?.before ?? "setup"} variant="panel" busy={acting || active} onupdate={updateNow} onchecked={load} />{/if}
 
   <dl class="mt-8 grid md:grid-cols-[minmax(0,1.2fr)_minmax(0,1fr)_minmax(0,1fr)] riveted px-6 sm:px-8 md:divide-x divide-y md:divide-y-0">
     <div class="py-4 md:pr-6 min-w-0">
@@ -332,7 +430,7 @@
             #{current.id}, deployed {timeAgo(current.created_at)}{current.created_by ? ` by ${current.created_by}` : ""}
           </p>
           {#if detail.update_checkable}
-            <UpdatePanel {app} {env} server={environment?.server} update={detail.update} variant="line" busy={acting || active} onupdate={updateNow} onchecked={load} />
+            <UpdatePanel {app} {env} server={environment?.server} update={detail.update} variant="line" busy={acting || active || blocked} onupdate={updateNow} onchecked={load} />
           {/if}
         {:else}
           <p class="text-sm text-muted-foreground">Nothing yet.</p>
@@ -404,7 +502,7 @@
                 <AppIcon image={c.image} service={c.service ?? app} class="size-4 text-muted-foreground" />
                 <span class="truncate" title={c.image}>{c.service ?? c.name}</span>
                 <span class="ml-auto text-xs text-muted-foreground shrink-0">{c.status}</span>
-                {#if $can("containers.shell", res) && c.state === "running"}
+                {#if $can("containers.shell", res) && c.state === "running" && !inQuarantine}
                   <button
                     class="shrink-0 -my-1 h-7 w-7 grid place-items-center rounded-md text-muted-foreground hover:text-foreground hover:bg-muted"
                     title="Open a shell in {c.service ?? c.name}"
@@ -422,8 +520,8 @@
     </div>
   </dl>
 
-  {#if environment && !environment.is_preview}
-    <ReplicasPanel {environment} canScale={$can("apps.deploy", res)} busy={acting || active} onstart={start} />
+  {#if environment && !environment.is_preview && !inQuarantine}
+    <ReplicasPanel {environment} canScale={$can("apps.deploy", res) && !blocked} busy={acting || active} onstart={start} />
   {/if}
 
   {#key `${app}/${env}/${current?.id ?? ""}`}<EnvLinks {app} {env} spec={current?.spec} canDecide={$can("apps.deploy", res)} />{/key}
@@ -431,20 +529,9 @@
   <!-- Also without hostnames: it may have only ports or private services -->
   {#key `${app}/${env}`}<EnvRouting {app} {env} firewall={detail.firewall} />{/key}
 
-  <nav class="mt-10 border-b flex gap-5 sm:gap-6 mb-6 overflow-x-auto [scrollbar-width:none]" aria-label="Environment">
-    {#each tabs as t}
-      <a
-        href={t.id === "history" ? base : `${base}/${t.id}`}
-        aria-current={activeTab === t.id ? "page" : undefined}
-        class="relative shrink-0 whitespace-nowrap py-2.5 text-sm font-medium {activeTab === t.id ? 'text-foreground' : 'text-muted-foreground hover:text-foreground'}"
-      >
-        {t.label}
-        {#if activeTab === t.id}
-          <span class="absolute inset-x-0 bottom-0 h-[3px] bg-brass"></span>
-        {/if}
-      </a>
-    {/each}
-  </nav>
+  <div bind:this={tabsAt} class="mt-10 scroll-mt-20">
+    <Tabs label="Environment" active={activeTab} tabs={tabs.map((t) => ({ ...t, href: t.id === "history" ? base : `${base}/${t.id}` }))} />
+  </div>
 
   {#if activeTab === "history"}
     <div class="grid lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)] gap-6 items-start">
@@ -500,7 +587,7 @@
               </div>
             </div>
             {#if $can("apps.deploy", res) && selected.status === "succeeded" && selected.id !== environment?.current_deployment_id}
-              <Button size="sm" variant="secondary" disabled={acting || active} onclick={() => selected && rollbackTo(selected)}>
+              <Button size="sm" variant="secondary" disabled={acting || active || blocked} title={blocked ? blockedWhy : undefined} onclick={() => selected && rollbackTo(selected)}>
                 <RotateCcw /> Roll back to #{selected.id}
               </Button>
             {/if}
@@ -524,6 +611,13 @@
     <FindingsPanel {app} {env} server={environment?.server} />
   {:else if activeTab === "secrets"}
     <SecretsPanel {app} {env} server={environment?.server} required={current?.spec?.secrets ?? []} />
+  {:else if activeTab === "security"}
+    <div bind:this={securityAt} class="scroll-mt-20">
+      <EnvSecurity {app} {env} section={environment?.is_preview ? "preview" : env} view={security} error={security ? null : securityError} quarantine={inQuarantine ? (quarantine ?? undefined) : undefined}
+        {reads} {services} manifest={!!spec && spec.origin !== "ui"} hostPorts={current?.spec?.host_ports} mayTry={onEach("apps.deploy") && !environment?.quarantine} ondeploy={deployWith} busy={acting || active} />
+    </div>
+  {:else if activeTab === "shell" && environment && inQuarantine}
+    <Alert kind="warning">No shell while {env} is in quarantine: its containers are stopped as they are, to be looked at.</Alert>
   {:else if activeTab === "shell" && environment}
     {#if detail.containers_error}
       <Alert>Couldn't reach {environment.server}: {detail.containers_error}</Alert>
@@ -559,12 +653,14 @@
       </p>
     {/if}
   {:else if activeTab === "backups"}
+    {#if inQuarantine}<Alert kind="warning" class="mb-6">Nothing is backed up or restored while {env} is in quarantine. The backups it has stay.</Alert>{/if}
     <BackupsPanel
       {app}
       {env}
       {current}
       server={environment?.server}
-      deploying={active}
+      deploying={active || blocked}
+      blocked={blocked ? blockedWhy : undefined}
       onredeploy={(dep) => {
         selectedId = dep.id;
         location.hash = base;
@@ -573,8 +669,15 @@
     />
   {/if}
 
+  {#if onEach("containers.control") && !environment?.quarantine && !destroyed && current}
+    <section class="mt-16 pt-6 border-t flex flex-wrap items-center justify-between gap-4">
+      <p class="text-sm text-muted-foreground max-w-xl">If {app}/{env} may have been taken over: quarantine stops it at once, and keeps what tells what happened.</p>
+      <Button variant="ghost" class="text-destructive hover:text-destructive hover:bg-destructive/10" href="{base}/security/quarantine"><OctagonPause /> Quarantine {env}</Button>
+    </section>
+  {/if}
+
   {#if $can("apps.destroy", res)}
-    <section class="mt-16 pt-6 border-t">
+    <section class="{onEach('containers.control') && !environment?.quarantine && !destroyed && current ? 'mt-6' : 'mt-16 pt-6 border-t'}">
       {#if destroyed}
         <div class="border-l-[3px] border-amber pl-5 py-1 max-w-3xl" role="status">
           <h2 class="section-title">{app}/{env} is destroyed</h2>
@@ -593,7 +696,7 @@
       {:else if !showDestroy}
         <div class="flex flex-wrap items-center justify-between gap-4">
           <p class="text-sm text-muted-foreground max-w-xl">
-            Destroying {env} removes its containers and hostnames and deletes its deployment history.
+            Destroying {env} removes its containers and hostnames and deletes its deployment history.{inQuarantine ? " What tells how it was taken over goes with them." : ""}
           </p>
           <Button
             variant="ghost"
@@ -611,6 +714,7 @@
           <p class="text-sm text-muted-foreground mt-1 mb-5 max-w-2xl">
             Removes its containers from {environment?.server}, its hostnames from the gateway, and its deployment
             history. Secrets and backups are kept, so deploying {env} again picks them back up.
+            {#if inQuarantine}<span class="block mt-1 text-destructive">It's in quarantine: what tells how it was taken over goes with its containers.</span>{/if}
           </p>
           <label class="flex items-start gap-2.5 text-sm mb-5">
             <input type="checkbox" bind:checked={destroyPurge} class="w-4 h-4 mt-0.5 accent-[rgb(var(--danger))]" />
@@ -653,6 +757,19 @@
         </div>
       {/if}
     </section>
+  {/if}
+
+  {#if environment}
+    {@const close = () => { location.hash = `${base}/security`; }}
+    {#if security && onEach("apps.deploy")}
+      <TryDrawer {app} {env} view={security} {services} open={activeTab === "security" && !environment.quarantine && !trying && !!security.running && (item === "try" || item === "try-again")} again={item === "try-again"} {close} onchange={load} />
+    {/if}
+    {#if onEach("containers.control")}
+      <QuarantineDrawer {app} {env} {nodes} open={activeTab === "security" && item === "quarantine" && !environment.quarantine} {close} onchange={load} />
+      {#if quarantine?.quarantine?.state === "on"}
+        <LiftDrawer view={quarantine} {reads} image={services ? `#${current?.id}` : shortImage(current?.image ?? "")} mayDeploy={onEach("apps.deploy")} open={activeTab === "security" && item === "lift"} {close} onchange={load} />
+      {/if}
+    {/if}
   {/if}
 {:else if !error}
   <Loading label="Loading {app}/{env}" />

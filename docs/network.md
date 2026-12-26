@@ -260,7 +260,8 @@ environments:
 A node that joins over the network, with no other containers running on it,
 starts with them closed. Others, those from before this and the machine
 Docktrine runs on among them, start open. To close them, open the node on the
-Network page (**Check who connects**, then **Close them**), or from the CLI:
+Security page (**Close them**, which first shows who connects), or from the
+CLI:
 
 1. `docktrine nodes host-ports <node>` samples the node's connections for 10
    seconds (`--seconds`, up to 60) and lists each app, or other container,

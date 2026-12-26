@@ -1,36 +1,55 @@
-// Every screen in light and dark at three widths: no errors, nothing wider
-// than the window, nothing empty. Then the drawers, used as someone would.
-// "node check.mjs screens" or "use" runs one half.
+// The product on the mock (mock.ts). Every screen in light and dark at three
+// widths: no errors, nothing wider than the window, nothing empty. Then the
+// drawers, used as someone would. "node check.mjs screens" or "use" runs one
+// half, "node check.mjs 390" the screens at one width. SHOTS=<directory> keeps a picture of each screen.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
+import { mkdirSync } from "node:fs";
 import { browser, open } from "./browser.mjs";
 
-const only = process.argv[2];
-const screens = [...readFileSync(new URL("./screens.ts", import.meta.url), "utf8").matchAll(/to: "(#[^"]+)"/g)].map((m) => m[1]);
+const only = Number(process.argv[2]) ? "screens" : process.argv[2];
+const widths = Number(process.argv[2]) ? [Number(process.argv[2])] : [1440, 820, 390];
+const shots = process.env.SHOTS;
+if (shots) mkdirSync(shots, { recursive: true });
+const env = (app, rest = "/security") => `#/apps/${app}/production${rest}`;
+const node = (name, rest = "") => `#/security/nodes/${name}${rest}`;
+// By what the session sees (mock.ts): "" is everything at once
+const screens = {
+  "": [
+    "#/security", "#/security/nodes", "#/security/apps", "#/security/gateway", "#/security/nodes/nothing",
+    ...["", "/ports", "/minimum", "/container-billing-production-7", "/container-portainer_agent", "/container-node-exporter", "/container-gone"].map((r) => node("tor-1", r)),
+    node("tor-2"), node("tor-2", "/minimum"), node("hel-1"), node("hel-1", "/ports"), node("mtl-1"),
+    ...["notes", "shop", "metrics", "analytics", "forum", "runner", "photos", "crm", "feeds", "billing", "wiki", "status-page"].map((a) => env(a)),
+    ...["notes", "shop", "blog", "runner"].map((a) => env(a, "/security/try")), env("photos", "/security/try-again"),
+    env("billing", "/security/quarantine"), env("wiki", ""), env("wiki", "/shell"), env("wiki", "/backups"), env("wiki", "/security/lift"),
+    env("blog", "/configure"), env("shop", "/configure"), "#/launch", "#/dashboard", "#/apps", "#/nodes", "#/containers", "#/network/nodes/tor-1", "#/shell/tor-2/wikitor20000",
+  ],
+  fine: ["#/security", "#/security/nodes"], empty: ["#/security"], slow: ["#/security", "#/security/nodes", node("tor-1")],
+  error: ["#/security", node("tor-1"), env("notes")], viewer: ["#/security", node("tor-1"), env("notes"), env("wiki")],
+};
 let failed = 0;
 
-async function everyScreen(width, theme) {
-  const s = await open(width, theme);
-  for (const to of screens) {
+async function everyScreen(width, theme, view) {
+  const s = await open(width, theme, view);
+  for (const to of screens[view]) {
     await s.go(to);
     const found = await s.page.evaluate(() => {
-      const d = document.querySelector("dialog[open]");
-      const box = d ?? document.querySelector("main");
+      const box = document.querySelector("dialog[open]") ?? document.querySelector("main");
       const past = [...box.querySelectorAll("button, a, input, select, p, h1, h2, h3, td, dd")].filter((e) => {
         const r = e.getBoundingClientRect();
-        return r.width && r.right > innerWidth + 1 && !e.closest("nav") && !e.closest(".truncate");
+        return r.width && r.right > innerWidth + 1 && !e.closest("nav, .truncate, .overflow-x-auto");
       });
       return { over: document.documentElement.scrollWidth - innerWidth, past: past.map((e) => e.textContent.trim().slice(0, 40)), text: box.innerText.trim().length };
     });
+    if (shots && view !== "slow") await s.page.screenshot({ timeout: 10_000, path: `${shots}/${view || "all"}${to.replace(/[^a-z0-9]+/gi, "-")}-${width}-${theme}.png`, fullPage: !(await s.page.locator("dialog[open]").count()) }).catch(() => console.log(`no picture of ${to} at ${width} ${theme} ${view}`));
     const wrong = [found.over > 0 && `${found.over}px too wide`, found.past.length && `past the edge: ${found.past}`, found.text < 20 && "empty", ...s.errors.splice(0)].filter(Boolean);
-    if (wrong.length) { failed++; console.log(`FAIL ${width} ${theme} ${to}: ${wrong.join("; ")}`); }
+    if (wrong.length) { failed++; console.log(`FAIL ${width} ${theme} ${view} ${to}: ${wrong.join("; ")}`); }
   }
   await s.close();
-  console.log(`${screens.length} screens at ${width} ${theme}`);
+  console.log(`${screens[view].length} screens at ${width} ${theme} ${view}`);
 }
 
-async function use(name, width, run) {
-  const s = await open(width, "light");
+async function use(name, width, run, view) {
+  const s = await open(width, "light", view);
   try {
     await run(s.page, s.go);
     assert.deepEqual(s.errors, []);
@@ -74,7 +93,8 @@ const uses = [
     await dialog(p).getByTestId("node-ports-report").waitFor();
     await dialog(p).getByText("2 connections would be cut off").waitFor();
     await button(p, "Close the ports").click();
-    await dialog(p).waitFor({ state: "detached" });
+    await p.getByText(/own ports of tor-1 are closed/).waitFor();
+    await p.getByTestId("settings").getByRole("link", { name: "Who connects" }).waitFor();
   }],
   ["a minimum says who is below it, and lowering warns", 1440, async (p, go) => {
     await go("#/security/nodes/tor-2/minimum");
@@ -85,6 +105,8 @@ const uses = [
     await dialog(p).getByRole("radio", { name: /^None/ }).click();
     await dialog(p).getByText(/lets everyone who deploys to tor-2/).waitFor();
     await button(p, "Remove the minimum").click();
+    await p.getByText("The minimum of tor-2 is off").waitFor();
+    await p.getByTestId("checks").getByRole("link", { name: "Set one" }).waitFor();
   }],
   ["accepting a container takes a reason", 1440, async (p, go) => {
     await go("#/security/nodes/tor-1");
@@ -93,6 +115,8 @@ const uses = [
     await dialog(p).getByLabel("Why it's fine").fill("Until Portainer is gone");
     await button(p, "Accept").click();
     await p.getByText("portainer_agent is accepted").waitFor();
+    await p.getByText("Accepted: portainer_agent, by sam").waitFor();
+    assert.equal(await p.getByTestId("containers").getByRole("row", { name: /portainer_agent/ }).count(), 0);
   }],
   ["a try is checked first, again after a change, and refused with why", 1440, async (p, go) => {
     await go("#/apps/notes/production/security");
@@ -122,7 +146,7 @@ const uses = [
     await go("#/security");
     await p.locator('[data-item="tor-1 minimum"]').getByText("The node has no minimum security profile").waitFor();
     await p.locator('[data-item="tor-2 minimum"]').getByText("Some apps run below").waitFor();
-    await p.locator('[data-item="reboot"]').getByRole("link", { name: "tor-2" }).waitFor();
+    await p.locator('[data-item^="reboot"]').getByRole("link", { name: "tor-2" }).waitFor();
   }],
   ["trying again has what was missing filled in", 1440, async (p, go) => {
     await go("#/apps/photos/production/security");
@@ -153,12 +177,13 @@ const uses = [
     await p.getByRole("link", { name: "Quarantine production" }).click();
     await button(p, "Put in quarantine").click();
     await p.getByText("billing/production is in quarantine").waitFor();
-    await dialog(p).waitFor({ state: "detached" });
+    await p.getByTestId("quarantined").getByText("Its hostnames don't answer").waitFor();
+    assert.equal(await dialog(p).count(), 0);
   }],
   ["in quarantine nothing deploys, and lifting says what wasn't changed", 1440, async (p, go) => {
     await go("#/apps/wiki/production");
     await p.getByTestId("quarantined").waitFor();
-    for (const name of ["Redeploy"]) assert(await p.getByRole("button", { name }).isDisabled(), name);
+    for (const name of ["Redeploy", "Configure"]) assert(await p.getByRole("button", { name }).isDisabled(), name);
     await go("#/apps/wiki/production/security");
     await p.getByTestId("reads").getByRole("row", { name: /SMTP_PASSWORD/ }).getByText("Changed", { exact: true }).waitFor();
     await p.getByRole("link", { name: "Lift" }).click();
@@ -166,6 +191,7 @@ const uses = [
     await dialog(p).getByRole("radio", { name: /same containers/ }).click();
     await button(p, "Let them go on").click();
     await p.getByText("wiki/production goes on").waitFor();
+    await p.getByTestId("quarantined").waitFor({ state: "detached" });
   }],
   ["on a phone the open tab is in view", 390, async (p, go) => {
     for (const to of ["#/apps/shop/production/security", "#/security/apps"]) {
@@ -175,17 +201,54 @@ const uses = [
     }
   }],
   ["a viewer has no buttons that change something", 1440, async (p, go) => {
-    for (const to of ["#/apps/wiki/production/security", "#/apps/photos/production/security", "#/security/nodes/tor-1"]) {
-      await go(`${to}?view=viewer`);
+    for (const to of [env("wiki"), env("photos"), node("tor-1"), "#/security"]) {
+      await go(to);
       for (const name of [/^Lift$/, /^Quarantine /, /^Destroy/, /[Tt]ry/, /^Change$/, /^Close them$/, /^Redeploy$/]) for (const role of ["button", "link"]) assert.equal(await p.locator("main").getByRole(role, { name }).count(), 0, `${name} on ${to}`);
     }
+    await go("#/security");
+    await p.getByTestId("apps").waitFor();
+    assert.equal(await p.getByTestId("summary").count(), 0);
+  }, "viewer"],
+  ["a zero isn't shown before every node answered", 1440, async (p, go) => {
+    await go("#/security");
+    await p.getByText(/^Looking at/).waitFor();
+    assert.match(await p.getByTestId("summary").innerText(), /To improve\s*–/i);
+    assert.equal(await p.getByText("Nothing needs attention").count(), 0);
+  }, "slow"],
+  ["all is well says so, once it's known", 1440, async (p, go) => {
+    await go("#/security");
+    await p.getByText("Nothing needs attention").waitFor();
+  }, "fine"],
+  ["what a deploy sends has the profile, without what it doesn't take", 1440, async (p, go) => {
+    await go("#/apps/runner/production/configure");
+    await p.getByRole("radio", { name: /^Default/ }).click();
+    const [sent] = await Promise.all([p.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/deployments")), p.getByRole("button", { name: "Deploy changes" }).click()]);
+    assert.deepEqual(sent.postDataJSON().security, { profile: "default", user: "101", sandbox: "gvisor" });
+    await p.getByRole("button", { name: "Redeploy" }).waitFor();
+    await go("#/apps/metrics/production/configure");
+    const [kept] = await Promise.all([p.waitForRequest((r) => r.method() === "POST" && r.url().endsWith("/deployments")), p.getByRole("button", { name: "Deploy changes" }).click()]);
+    assert.deepEqual(kept.postDataJSON().host_ports, ["9100/tcp"]);
+  }],
+  ["a new app has Default, unless someone chooses", 1440, async (p, go) => {
+    await go("#/launch");
+    await p.getByRole("button", { name: "Choose something else" }).click();
+    assert(await p.getByRole("radio", { name: /^Default/ }).isChecked());
+  }],
+  ["containers in quarantine have no buttons", 1440, async (p, go) => {
+    await go("#/containers");
+    await p.locator("main select").first().selectOption({ label: "tor-2" });
+    await p.getByText(/wiki\/production is in quarantine, so/).waitFor();
+    assert.equal(await p.getByRole("button", { name: /(Stop|Start|Restart) wiki/ }).count(), 0);
+    assert(await p.getByRole("button", { name: /Stop blog/ }).count());
   }],
 ];
 
-await Promise.all([
-  ...(only === "use" ? [] : [1440, 820, 390].flatMap((w) => ["light", "dark"].map((t) => everyScreen(w, t)))),
-  ...(only === "screens" ? [] : uses.map((u) => use(...u))),
-]);
+const jobs = [
+  ...(only === "use" ? [] : widths.flatMap((w) => ["light", "dark"].flatMap((t) => Object.keys(screens).map((v) => () => everyScreen(w, t, v))))),
+  ...(only === "screens" ? [] : uses.map((u) => () => use(...u))),
+];
+// A few at a time: each is a browser session of its own
+await Promise.all(Array.from({ length: shots ? 3 : 6 }, async () => { for (let j = jobs.shift(); j; j = jobs.shift()) await j(); }));
 await browser.close();
 console.log(failed ? `${failed} failed` : "all passed");
 process.exit(failed ? 1 : 0);
