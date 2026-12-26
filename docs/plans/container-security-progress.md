@@ -283,9 +283,9 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## Screens
 
-- [ ] **15. Every screen, designed as a whole.** A prototype from the existing components: profile and its changes on an environment, a node's checks, minimum and ports, the overview of what needs attention, quarantine. Light, dark and phone. Nothing else is built. Leave this step's box open in the pull request, even though the runner asks for a tick: the run then stops after the merge, the user looks at the prototype, ticks the box and starts it again.
+- [x] **15. Every screen, designed as a whole.** A prototype from the existing components: profile and its changes on an environment, a node's checks, minimum and ports, the overview of what needs attention, quarantine. Light, dark and phone. Nothing else is built. Leave this step's box open in the pull request, even though the runner asks for a tick: the run then stops after the merge, the user looks at the prototype, ticks the box and starts it again.
   - **Notes (step 15):**
-    - The box is open on purpose: look at the prototype, tick it, start the run again. `cd web && npx vite --config prototypes/container-security/vite.config.ts`, then http://localhost:5180. The pictures are in the design's [Screens](container-security.md#screens), which also says what step 16 has to build and share.
+    - The prototype was looked at and approved on 2026-12-26. To see it again: `cd web && npx vite --config prototypes/container-security/vite.config.ts`, then http://localhost:5180. The pictures are in the design's [Screens](container-security.md#screens), which also says what step 16 has to build and share.
     - To decide while looking: a page of its own called Security, under Infrastructure; the node's own ports moving there from Network's drawer; quarantine without typing the name; warnings can't be put away, only containers accepted (the API has nothing for it, and "apps beside Docktrine" stays forever on a single server).
     - No new endpoint is needed. A try's state isn't in any list, so the overview knows of a failed one only by asking each app's `/security`.
     - `security.ts` has no made-up data in its logic, only imports of `data.ts`: move it to `$lib` with tests. `withAdvice` reads a try's `add` (`writable: [/run]`) back into settings.
