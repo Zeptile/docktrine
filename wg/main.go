@@ -23,6 +23,8 @@
 //	docktrine-wg socket [check] a mode of its own, in a container of its own:
 //	                           the filter between a node's ingress and
 //	                           Docker's socket (socket.go)
+//	docktrine-wg names [check] another: Docker's DNS for an environment's
+//	                           containers in gVisor (names.go)
 //
 // On a gateway with the network off, it runs for the load balancer's tcp
 // and udp ports alone: a config with no interface, only ports.
@@ -86,6 +88,12 @@ func main() {
 	case "socket":
 		// Nothing to do with WireGuard, and no state (socket.go)
 		if err := socketCommand(os.Args[2:]); err != nil {
+			fail(err)
+		}
+		return
+	case "names":
+		// Nor this (names.go)
+		if err := namesCommand(os.Args[2:]); err != nil {
 			fail(err)
 		}
 		return

@@ -234,6 +234,7 @@
       variables: Object.keys(effectiveVariables).length ? effectiveVariables : undefined,
       stack: kind !== "image" || undefined,
       beyond: kind !== "image" ? stack?.beyond : undefined,
+      sandbox: kind !== "image" ? stack?.sandbox : undefined,
       // As the deploy sends it: a running app's own settings go with it
       security: editing ? current?.spec?.security : undefined,
     };

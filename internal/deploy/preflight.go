@@ -38,6 +38,8 @@ type PreflightRequest struct {
 	// What the compose file gives beyond each profile, from inspecting the
 	// stack
 	Beyond map[string][]string `json:"beyond,omitempty"`
+	// The compose file runs a service in gVisor, from inspecting the stack
+	Sandbox bool `json:"sandbox,omitempty"`
 	// What whoever launches may do; set by the handler
 	By Access `json:"-"`
 	// The host Docktrine was reached at, the last resort for where the
@@ -84,18 +86,25 @@ func (d *Deployer) Preflight(ctx context.Context, req PreflightRequest) (*Prefli
 		return nil, err
 	}
 
+	sandbox, err := d.wantsSandboxCheck(req)
+	if err != nil {
+		return nil, err
+	}
+
 	cli, err := docker.Connect(server)
 	if err == nil {
 		defer cli.Close()
 	}
 	var info struct {
-		version string
-		cpus    int
-		memMB   int
+		noSandbox string
+		version   string
+		cpus      int
+		memMB     int
 	}
 	if err == nil {
 		i, ierr := cli.Info(ctx)
 		err = ierr
+		info.noSandbox = sandboxMissing(i, cli.ClientVersion())
 		info.version, info.cpus, info.memMB = i.ServerVersion, i.NCPU, int(i.MemTotal/(1<<20))
 	}
 	if err != nil {
@@ -108,6 +117,9 @@ func (d *Deployer) Preflight(ctx context.Context, req PreflightRequest) (*Prefli
 
 	req.Variables = withDefaults(req.Variables)
 	resourceChecks(req, server.Name, info.cpus, info.memMB, info.version, add)
+	if sandbox {
+		add(sandboxCheck(server.Name, info.noSandbox))
+	}
 	if len(req.Ports) > 0 {
 		add(d.portCheck(ctx, cli, req))
 	}

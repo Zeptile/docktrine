@@ -62,6 +62,7 @@ it goes on when this command is stopped.
 
   docktrine security try shop production strict --user 101 --writable /run
   docktrine security try shop production strict --service "db=user: 70, writable: [/run/postgresql]"
+  docktrine security try shop production default --sandbox gvisor
   docktrine security try shop production strict --check   # change nothing`,
 		Args: cobra.ExactArgs(3),
 		RunE: runTry,
@@ -70,6 +71,7 @@ it goes on when this command is stopped.
 	try.Flags().StringSlice("writable", nil, "Directories that stay writable under strict")
 	try.Flags().Int64("pids", 0, "Processes and threads it may have")
 	try.Flags().StringSlice("cap-add", nil, "Capabilities it gets back")
+	try.Flags().String("sandbox", "", "gvisor: run it in gVisor, which its nodes need to have")
 	try.Flags().StringArray("service", nil, "One service of a compose app: name=profile, or name=its settings as in docktrine.yaml")
 	try.Flags().Int("minutes", deploy.DefaultTrialMinutes, "How long to watch it")
 	try.Flags().Bool("check", false, "Only say what it would do")
@@ -87,6 +89,7 @@ func trySecurity(cmd *cobra.Command, profile string) (*manifest.Security, error)
 	s.Writable, _ = cmd.Flags().GetStringSlice("writable")
 	s.Pids, _ = cmd.Flags().GetInt64("pids")
 	s.CapAdd, _ = cmd.Flags().GetStringSlice("cap-add")
+	s.Sandbox, _ = cmd.Flags().GetString("sandbox")
 	services, _ := cmd.Flags().GetStringArray("service")
 	for _, v := range services {
 		name, setting, ok := strings.Cut(v, "=")
