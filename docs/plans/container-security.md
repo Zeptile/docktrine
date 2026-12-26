@@ -410,7 +410,22 @@ or SELinux on; Docker and runc not older than the last versions with known
 escapes fixed; a kernel update waiting for a reboot; the ingress behind the
 filter; host ports closed; the minimum profile. The known versions are a
 table in the repository, updated with releases, and say their date. What
-can't be told is shown as unknown, never as fine.
+can't be told is shown as unknown, never as fine. As built:
+
+- Four are serious, and raise an alert each: known escapes, no seccomp,
+  Docker's API open to the network, and Docktrine's own port open to everyone.
+  The rest are warnings without one, or every upgrade would raise a handful.
+- An alert stays while its check is unknown: a node that's away isn't fixed.
+- The table has only what a container on Docker can use, by branch. Below it, a
+  distribution's build is unknown, as fixes are put in without a new number.
+  Over 180 days old, the table doesn't call anything fine.
+- Seccomp and AppArmor or SELinux are read inside a container. Docker can list
+  AppArmor while its containers run unconfined.
+- The kernel's version can't be judged, for the same reason as a distribution's
+  Docker. Its age can (180 days), and so can a newer one that's installed.
+- SSH's settings are read as sshd does, `Include` and `Match` too. A file that
+  can't be read before the answer is found makes it unknown.
+- The gateway is checked also when it isn't a node.
 
 **Containers.** Docktrine compares what runs with what it deployed: a
 container whose settings are looser than its recorded profile, and

@@ -195,7 +195,11 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 		// The security profile a deploy needs host access to go below
 		nodes.Get("/:name/minimum", onServer(access.ServersManage), handler.GetNodeMinimum)
 		nodes.Put("/:name/minimum", act("server.minimum", "server"), onServer(access.ServersManage), handler.SetNodeMinimum)
+		// What would let a container that was taken over reach the node
+		nodes.Get("/:name/checks", onServer(access.ServersManage), handler.NodeChecks)
 	}
+	// The machine Docktrine runs on, a node or not
+	api.Get("/gateway/checks", need(access.ServersManage), handler.GatewayChecks)
 
 	// One-time commands that turn a machine into a node
 	joins := api.Group("/joins")
