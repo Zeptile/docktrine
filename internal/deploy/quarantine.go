@@ -718,10 +718,28 @@ func (d *Deployer) rejoin(ctx context.Context, cli *client.Client, s *database.S
 // goOn lets a container run again, if it ran.
 func goOn(ctx context.Context, cli *client.Client, rec database.QuarantinedContainer, in types.ContainerJSON) error {
 	policy := container.RestartPolicy{Name: container.RestartPolicyMode(rec.Restart), MaximumRetryCount: rec.RestartRetries}
-	if !policy.IsNone() && in.HostConfig.RestartPolicy.IsNone() {
+	off := !policy.IsNone() && in.HostConfig.RestartPolicy.IsNone()
+	if inSandbox(in) {
+		// gVisor only sees the networks a container starts with, and lets
+		// nothing about a paused one be changed
+		if in.State.Paused {
+			if err := cli.ContainerUnpause(ctx, in.ID); err != nil {
+				return err
+			}
+		}
+		if in.State.Paused || rec.Running && (off || !in.State.Running) {
+			if err := cli.ContainerRestart(ctx, in.ID, container.StopOptions{}); err != nil {
+				return err
+			}
+		}
+	}
+	if off {
 		if _, err := cli.ContainerUpdate(ctx, in.ID, container.UpdateConfig{RestartPolicy: policy}); err != nil {
 			return fmt.Errorf("turning its restarts on again: %w", err)
 		}
+	}
+	if inSandbox(in) {
+		return nil
 	}
 	if in.State.Paused {
 		return cli.ContainerUnpause(ctx, in.ID)

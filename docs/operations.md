@@ -172,7 +172,7 @@ docktrine nodes accept eu-1 portainer --reason "We manage the node with it"
 
 | Listed as | What it is |
 | --- | --- |
-| looser | It has more than its deployment gave it: a capability, a path of the node, new privileges, no limit on processes. Raises the `container-looser` [alert](alerts.md#security-and-upkeep), since Docktrine checks every 15 minutes |
+| looser | It has more than its deployment gave it: a capability, a path of the node, new privileges, no limit on processes, or it isn't in gVisor as asked. Raises the `container-looser` [alert](alerts.md#security-and-upkeep), since Docktrine checks every 15 minutes |
 | foreign | Docktrine didn't start it, and it reaches the node: it's privileged, or has the Docker socket, or the node's paths, devices, network or processes. No alert |
 | unknown | A stack deployed before Docktrine recorded what it gives. Its next deploy records it |
 

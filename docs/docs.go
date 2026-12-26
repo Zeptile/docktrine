@@ -12027,6 +12027,10 @@ const docTemplate = `{
                         }
                     ]
                 },
+                "sandbox": {
+                    "description": "The compose file runs a service in gVisor, from inspecting the stack",
+                    "type": "boolean"
+                },
                 "security": {
                     "description": "The deploy's security:, if it names one; else the environment's is kept",
                     "allOf": [
@@ -12488,6 +12492,10 @@ const docTemplate = `{
                             "$ref": "#/definitions/deploy.Requirements"
                         }
                     ]
+                },
+                "sandbox": {
+                    "description": "It runs a service in gVisor (runtime: runsc)",
+                    "type": "boolean"
                 },
                 "service": {
                     "description": "The service and port hostnames most likely route to",
@@ -19413,8 +19421,12 @@ const docTemplate = `{
                     "description": "docker, default or strict; default when empty",
                     "type": "string"
                 },
+                "sandbox": {
+                    "description": "gvisor, none, or empty for none",
+                    "type": "string"
+                },
                 "services": {
-                    "description": "Compose apps: settings of single services, by name. Each stands in for\nthe ones above, except that a profile left out is the one above",
+                    "description": "Compose apps: settings of single services, by name. Each stands in for\nthe ones above, except that a profile or sandbox left out is the one\nabove",
                     "type": "object",
                     "additionalProperties": {
                         "$ref": "#/definitions/manifest.Security"

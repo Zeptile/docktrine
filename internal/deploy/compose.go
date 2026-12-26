@@ -147,6 +147,17 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	if err := d.checkMinimum(t, doc, log); err != nil {
 		return err
 	}
+	var inGVisor []string
+	if t.spec.Security != nil {
+		if inGVisor, err = checkSandboxStack(doc, *t.spec.Security); err != nil {
+			return err
+		}
+	}
+	if len(inGVisor) > 0 {
+		if err := checkSandboxNode(ctx, cli, t.server); err != nil {
+			return err
+		}
+	}
 
 	bridge, err := ensureNetworkOn(ctx, t)
 	if err != nil {
@@ -154,6 +165,12 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	}
 	if err := d.recordBridge(t, bridge); err != nil {
 		return err
+	}
+
+	if len(inGVisor) > 0 {
+		if t.resolver, err = ensureResolver(ctx, cli, d.cfg.AgentImage, t.workload()); err != nil {
+			return err
+		}
 	}
 
 	// A backup, when this deploy calls for one, comes before anything on
@@ -315,10 +332,18 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		return err
 	}
 	if upErr != nil {
-		return fmt.Errorf("docker compose up: %w", upErr)
+		upErr = fmt.Errorf("docker compose up: %w", upErr)
+	} else {
+		upErr = waitComposeStable(ctx, t, started, log)
 	}
-	if err := waitComposeStable(ctx, t, started, log); err != nil {
-		return err
+	if upErr != nil {
+		if len(inGVisor) > 0 && ctx.Err() == nil {
+			return sandboxFailed(upErr, inGVisor...)
+		}
+		return upErr
+	}
+	if len(inGVisor) == 0 {
+		dropResolver(ctx, cli, t.workload(), log)
 	}
 
 	if exposed == "" || len(t.spec.Hostnames) == 0 {

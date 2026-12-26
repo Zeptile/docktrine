@@ -91,6 +91,14 @@ func TestMoreAndReaches(t *testing.T) {
 	if got := More(privileged, Gives{Privileged: true, Writable: true, Capabilities: Capabilities(nil, nil), Pids: 2048}); len(got) > 0 {
 		t.Errorf("privileged on purpose: %q", got)
 	}
+	sandboxed := deployed
+	sandboxed.Sandbox = true
+	if got := More(deployed, sandboxed); !reflect.DeepEqual(got, []string{"isn't in gVisor"}) {
+		t.Errorf("out of gVisor: %q", got)
+	}
+	if got := More(of(func(h *container.HostConfig) { h.Runtime = "runsc" }), sandboxed); len(got) > 0 {
+		t.Errorf("in gVisor: %q", got)
+	}
 	root := deployed
 	root.Root, root.Writable = true, true
 	deployed.Writable = false

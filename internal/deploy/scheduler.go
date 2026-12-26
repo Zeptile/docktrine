@@ -177,6 +177,7 @@ func (d *Deployer) place(spec *manifest.Spec, existing []database.Replica, by pl
 			member[*members[i].ServerID] = &members[i]
 		}
 	}
+	inGVisor := wantsSandbox(spec)
 	// Why a node can't take a replica, or ""
 	usable := func(s *database.Server) string {
 		if by.allowed != nil && !by.allowed(s.Name) {
@@ -199,7 +200,12 @@ func (d *Deployer) place(spec *manifest.Spec, existing []database.Replica, by pl
 			}
 		}
 		if by.ready != nil {
-			return by.ready(s.Name)
+			if why := by.ready(s.Name); why != "" {
+				return why
+			}
+		}
+		if inGVisor {
+			return d.noSandbox(s)
 		}
 		return ""
 	}
@@ -410,6 +416,17 @@ func (d *Deployer) place(spec *manifest.Spec, existing []database.Replica, by pl
 		}
 		if len(s.Replicas) == 0 || s.Short > away {
 			return nil, fmt.Errorf("replicas: %d wanted but only %d nodes can take one%s", wanted, len(s.Replicas), s.describeSkipped())
+		}
+	}
+	// A redeploy moves nothing, so it says so rather than fail halfway
+	if inGVisor && !by.keeper {
+		for _, p := range s.Replicas {
+			if p.New || byName[p.Server] == nil {
+				continue
+			}
+			if why := d.noSandbox(byName[p.Server]); why != "" {
+				return nil, fmt.Errorf("replica %d runs on %s, which can't run it in gVisor: %s. Or name other nodes in nodes:", p.Ordinal, p.Server, why)
+			}
 		}
 	}
 	// With nothing in its place, a lost replica comes back with its node:

@@ -289,6 +289,9 @@ func removeEnvNetwork(ctx context.Context, cli *client.Client, w workload) error
 			return fmt.Errorf("taking the ingress off %s: %w", name, err)
 		}
 	}
+	if err := removeIfThere(ctx, cli, resolverName(w)); err != nil {
+		return fmt.Errorf("removing %s: %w", resolverName(w), err)
+	}
 	if err := cli.NetworkRemove(ctx, n.ID); err != nil && !errdefs.IsNotFound(err) {
 		return fmt.Errorf("removing the network %s: %w", name, err)
 	}

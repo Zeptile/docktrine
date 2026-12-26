@@ -18,6 +18,8 @@ import (
 // Gives is what one container's settings give it.
 type Gives struct {
 	Privileged bool `json:"privileged,omitempty"`
+	// It runs in gVisor, not on the node's own kernel
+	Sandbox bool `json:"sandbox,omitempty"`
 	// New privileges (setuid binaries) aren't refused
 	NewPrivileges bool `json:"new_privileges,omitempty"`
 	// Its own filesystem isn't read-only
@@ -44,6 +46,9 @@ type Mount struct {
 }
 
 const (
+	// gVisor's name among a node's runtimes (deploy.SandboxRuntime)
+	sandboxRuntime = "runsc"
+
 	hostNetwork  = "is on the node's own network"
 	otherVolumes = "takes another container's volumes"
 )
@@ -142,7 +147,7 @@ func (g *Gives) OtherVolumes() { g.Other = append(g.Other, otherVolumes) }
 // Of is what Docker says a container has. volumes are the node's volumes
 // that are a path or a device of its own, by name.
 func Of(config *container.Config, host *container.HostConfig, mounts []container.MountPoint, volumes map[string]string) Gives {
-	g := Gives{Privileged: host.Privileged, NewPrivileges: true, Writable: !host.ReadonlyRootfs,
+	g := Gives{Privileged: host.Privileged, Sandbox: host.Runtime == sandboxRuntime, NewPrivileges: true, Writable: !host.ReadonlyRootfs,
 		Root: config == nil || manifest.IsRootUser(config.User), Capabilities: Capabilities(host.CapAdd, host.CapDrop)}
 	if host.PidsLimit != nil {
 		g.Pids = max(*host.PidsLimit, 0)
@@ -198,6 +203,7 @@ func Of(config *container.Config, host *container.HostConfig, mounts []container
 // other nodes or later, and each time it's worked out anew.
 func Merge(a, b Gives) Gives {
 	a.Privileged = a.Privileged || b.Privileged
+	a.Sandbox = a.Sandbox && b.Sandbox
 	a.NewPrivileges = a.NewPrivileges || b.NewPrivileges
 	a.Writable = a.Writable || b.Writable
 	a.Root = a.Root || b.Root
@@ -227,6 +233,9 @@ func union[T comparable](a, b []T) []T {
 // each as in "it is privileged"; none when it's as deployed, or stricter.
 func More(running, deployed Gives) []string {
 	out := []string{}
+	if deployed.Sandbox && !running.Sandbox {
+		out = append(out, "isn't in gVisor")
+	}
 	if running.Privileged && !deployed.Privileged {
 		// Every capability and device with it
 		out = append(out, "is privileged")

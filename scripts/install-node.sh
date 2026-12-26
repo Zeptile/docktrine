@@ -19,6 +19,11 @@
 #
 #   sudo bash install-node.sh --url https://docktrine.example.com --token dkj_...
 #
+# On a machine that's a node already, this only installs gVisor, for apps
+# with sandbox: gvisor:
+#
+#   sudo bash install-node.sh --with-gvisor
+#
 # Run it again any time: every step is skipped when it's already done.
 
 # Filled in when Docktrine serves this script for a join
@@ -28,11 +33,20 @@ JOIN_TOKEN=""
 SSH_USER="docktrine"
 LOG_FILE="/var/log/docktrine-node-install.log"
 
+# gVisor's release and the SHA-512 of its gvisor.tar.zstd, by uname -m, from
+# https://storage.googleapis.com/gvisor/releases/release/<version>/<arch>/
+GVISOR_VERSION="20261221.0"
+GVISOR_SHA512_x86_64="d0c91b4fc45192c864f18097fbe455f475c7841c361fa1509686769693525e5eb4f3d30e1ddebc2fa3bd49aca3b9ef954c2459c108c12a290df95ba237db116f"
+GVISOR_SHA512_aarch64="1712f1847819f1d8c921110570d8b444f6e1e87f50637d16156eb925220f31929b14e5fd7664878c493e9a8d351e65b7d3708052d343d14ab1c05f5c5d987fea"
+GVISOR_DIR="/usr/local/lib/gvisor"
+
 usage() {
 	cat <<'EOF'
 Usage: sudo bash install-node.sh --url <docktrine url> --token <join token> [options]
+       sudo bash install-node.sh --with-gvisor
 
-Turns this machine into a Docktrine node.
+Turns this machine into a Docktrine node. The second form is for one that is
+a node already: it installs gVisor and nothing else.
 
 Options:
   --url URL         Your Docktrine server, e.g. https://docktrine.example.com
@@ -45,6 +59,7 @@ Options:
                     address of --url).
                     Use "any" to allow everyone
   --no-firewall     Leave ufw and firewalld alone
+  --with-gvisor     Install gVisor too, for apps with sandbox: gvisor
   -y, --yes         Don't ask for confirmation
   -h, --help        Show this help
 EOF
@@ -123,6 +138,8 @@ parse_args() {
 	ADDRESS=""
 	FIREWALL_FROM=""
 	NO_FIREWALL=0
+	WITH_GVISOR=0
+	ONLY_GVISOR=0
 	while [ $# -gt 0 ]; do
 		case "$1" in
 		--url) DOCKTRINE_URL="${2:-}"; shift 2 ;;
@@ -134,12 +151,17 @@ parse_args() {
 		--firewall-from) FIREWALL_FROM="${2:-}"; shift 2 ;;
 		--firewall-from=*) FIREWALL_FROM="${1#*=}"; shift ;;
 		--no-firewall) NO_FIREWALL=1; shift ;;
+		--with-gvisor) WITH_GVISOR=1; shift ;;
 		-y | --yes) ASSUME_YES=1; shift ;;
 		-h | --help) usage; exit 0 ;;
 		*) usage >&2; die "Unknown option: $1" ;;
 		esac
 	done
 	DOCKTRINE_URL="${DOCKTRINE_URL%/}"
+	if [ "$WITH_GVISOR" = 1 ] && [ -z "$JOIN_TOKEN" ]; then
+		ONLY_GVISOR=1
+		return
+	fi
 	if [ -z "$DOCKTRINE_URL" ] || [ -z "$JOIN_TOKEN" ]; then
 		usage >&2
 		die "Missing --url or --token." \
@@ -194,7 +216,8 @@ fetch_join() {
 		message="$(field error)"
 		joined="$(field joined)"
 		if [ -n "$joined" ] && grep -qsF "$(field public_key)" "$(user_home)/.ssh/authorized_keys" 2>/dev/null; then
-			ok "This machine already joined Docktrine as $BOLD$joined$RESET. Nothing to do."
+			ok "This machine already joined Docktrine as $BOLD$joined$RESET."
+			[ "$WITH_GVISOR" = 1 ] && install_gvisor
 			exit 0
 		fi
 		case "$HTTP_STATUS" in
@@ -235,6 +258,9 @@ show_plan() {
 		printf '  • start Docker, which is installed but not running\n'
 	else
 		printf '  • install Docker from get.docker.com\n'
+	fi
+	if [ "$WITH_GVISOR" = 1 ]; then
+		printf '  • install gVisor %s, and add it to Docker as the runtime runsc\n' "$GVISOR_VERSION"
 	fi
 	if id "$SSH_USER" >/dev/null 2>&1; then
 		printf '  • let Docktrine sign in as %s, an existing user, with its SSH key\n' "$SSH_USER"
@@ -303,6 +329,129 @@ start_service() {
 	elif command -v service >/dev/null 2>&1; then
 		service "$1" start >>"$LOG_FILE" 2>&1 || true
 	fi
+}
+
+# ---------------------------------------------------------------- gvisor
+
+# gvisor_ready: Docker has this release as its runtime runsc
+gvisor_ready() {
+	[ -x "$GVISOR_DIR/$GVISOR_VERSION/runsc" ] && [ "$(docker info --format '{{with index .Runtimes "runsc"}}{{.Path}}{{end}}' 2>/dev/null)" = "$GVISOR_DIR/$GVISOR_VERSION/runsc" ]
+}
+
+install_zstd() {
+	if command -v apt-get >/dev/null 2>&1; then
+		apt-get update && DEBIAN_FRONTEND=noninteractive apt-get install -y zstd
+	elif command -v dnf >/dev/null 2>&1; then
+		dnf install -y zstd
+	elif command -v yum >/dev/null 2>&1; then
+		yum install -y zstd
+	elif command -v zypper >/dev/null 2>&1; then
+		zypper --non-interactive install zstd
+	elif command -v pacman >/dev/null 2>&1; then
+		pacman -S --noconfirm zstd
+	elif command -v apk >/dev/null 2>&1; then
+		apk add zstd
+	else
+		return 1
+	fi
+}
+
+# gvisor_failed MESSAGE LINE...: gVisor is an extra, so a machine that's
+# joining goes on without it
+gvisor_failed() {
+	[ "$ONLY_GVISOR" = 1 ] && die "$@"
+	warn "$1"
+	WARNINGS=$((WARNINGS + 1))
+	shift
+	local line
+	for line in "$@"; do
+		info "$line"
+	done
+	info "Everything else works without it. To try again: sudo bash install-node.sh --with-gvisor"
+}
+
+# install_gvisor: each release has a directory of its own, so containers that
+# run keep the files they started with
+install_gvisor() {
+	local arch sum url dir tmp out
+	arch="$(uname -m)"
+	case "$arch" in
+	x86_64) sum="$GVISOR_SHA512_x86_64" ;;
+	aarch64) sum="$GVISOR_SHA512_aarch64" ;;
+	*)
+		gvisor_failed "gVisor doesn't run on $arch."
+		return
+		;;
+	esac
+	# gVisor refuses other sizes on arm64, but only when a container starts
+	if [ "$(getconf PAGESIZE 2>/dev/null || echo 4096)" != 4096 ]; then
+		gvisor_failed "gVisor needs a kernel with 4 KB memory pages, and this one has $(getconf PAGESIZE) bytes."
+		return
+	fi
+	if ! gvisor_ready; then
+		if ! command -v zstd >/dev/null 2>&1 && ! run_logged "Installing zstd, to unpack gVisor" install_zstd; then
+			gvisor_failed "zstd is missing and couldn't be installed." "Install it with your package manager. The log is in $LOG_FILE."
+			return
+		fi
+		dir="$GVISOR_DIR/$GVISOR_VERSION"
+		url="https://storage.googleapis.com/gvisor/releases/release/$GVISOR_VERSION/$arch/gvisor.tar.zstd"
+		mkdir -p "$GVISOR_DIR"
+		# Next to where it goes, so that moving it there is one step
+		tmp="$(mktemp -d "$GVISOR_DIR/.new.XXXXXX")"
+		if ! run_logged "Downloading gVisor $GVISOR_VERSION" curl -fsSL --connect-timeout 15 -o "$tmp/gvisor.tar.zstd" "$url"; then
+			rm -rf "$tmp"
+			gvisor_failed "Couldn't download gVisor from storage.googleapis.com." "See $LOG_FILE."
+			return
+		fi
+		if ! printf '%s  %s\n' "$sum" "$tmp/gvisor.tar.zstd" | sha512sum -c - >>"$LOG_FILE" 2>&1; then
+			rm -rf "$tmp"
+			gvisor_failed "The gVisor download isn't the file it should be, so it wasn't installed." "$url"
+			return
+		fi
+		mkdir "$tmp/files"
+		if ! zstd -dcq "$tmp/gvisor.tar.zstd" | tar -xf - --no-same-owner -C "$tmp/files" 2>>"$LOG_FILE"; then
+			rm -rf "$tmp"
+			gvisor_failed "Couldn't unpack gVisor." "See $LOG_FILE."
+			return
+		fi
+		chmod 755 "$tmp/files"
+		rm -rf "$dir"
+		mv "$tmp/files" "$dir"
+		rm -rf "$tmp"
+
+		# It adds itself to daemon.json and leaves the rest of it as it is;
+		# Docker reads its runtimes again without a restart
+		[ -f /etc/docker/daemon.json ] && cp -p /etc/docker/daemon.json /etc/docker/daemon.json.before-gvisor
+		if ! "$dir/runsc" install --runtime=runsc >>"$LOG_FILE" 2>&1; then
+			gvisor_failed "Couldn't add gVisor to /etc/docker/daemon.json." "See $LOG_FILE."
+			return
+		fi
+		if [ -d /run/systemd/system ] && systemctl is-active --quiet docker 2>/dev/null; then
+			systemctl reload docker >>"$LOG_FILE" 2>&1 || true
+		else
+			pkill -HUP -x dockerd >>"$LOG_FILE" 2>&1 || true
+		fi
+		local i
+		for i in $(seq 1 20); do
+			gvisor_ready && break
+			sleep 0.5
+		done
+		if ! gvisor_ready; then
+			gvisor_failed "gVisor is installed, but Docker doesn't list it." \
+				"Restart Docker when its containers can be down for a moment: systemctl restart docker"
+			return
+		fi
+	fi
+	# Whether it runs here at all shows only by running something
+	if ! out="$(docker run --rm --runtime=runsc --network none --read-only --cap-drop ALL \
+		--security-opt no-new-privileges busybox:1.37 cat /proc/version 2>&1)" || [ "${out#*gvisor}" = "$out" ]; then
+		printf '%s\n' "$out" >>"$LOG_FILE"
+		gvisor_failed "gVisor is installed, but a container didn't start in it: $(printf '%s\n' "$out" | grep -m 1 -i error || printf '%s' "$out" | head -n 1)" \
+			"If SELinux is on in Docker (selinux-enabled), that's the likely reason: gVisor doesn't support it." \
+			"Docker still lists it, so take runsc out of /etc/docker/daemon.json unless you fix it."
+		return
+	fi
+	ok "gVisor $GVISOR_VERSION is installed: apps can have sandbox: gvisor here"
 }
 
 # ---------------------------------------------------------------- ssh
@@ -754,10 +903,16 @@ main() {
 	setup_colors
 	parse_args "$@"
 	check_system
+	if [ "$ONLY_GVISOR" = 1 ]; then
+		docker_ready || die "Docker isn't running on this machine, so it isn't a node yet." "Get a join command in Docktrine: Nodes > Add node."
+		install_gvisor
+		return
+	fi
 	fetch_join
 	detect_firewall
 	show_plan
 	install_docker
+	[ "$WITH_GVISOR" = 0 ] || install_gvisor
 	setup_user
 	setup_sshd
 	setup_firewall

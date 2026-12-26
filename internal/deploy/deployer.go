@@ -103,6 +103,8 @@ type Deployer struct {
 	cancels map[int64]context.CancelFunc
 	// One per environment that was in quarantine
 	quarantineLocks sync.Map
+	// Which nodes have gVisor, by name (sandbox.go)
+	sandboxNodes sync.Map
 	// Held while a security trial starts
 	trialMu sync.Mutex
 	// The deployments running in the background
@@ -564,6 +566,8 @@ type target struct {
 	// Host entries of what it uses, name:address, for the compose
 	// override
 	hosts []string
+	// The address of the resolver of its containers in gVisor (sandbox.go)
+	resolver string
 }
 
 // backupPolicy is when this deploy backs up first.

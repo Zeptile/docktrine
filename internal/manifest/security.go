@@ -26,6 +26,14 @@ const (
 	ProfileStrict = "strict"
 )
 
+// What a container runs on besides the node's kernel (Security.Sandbox).
+const (
+	// A kernel of its own, between it and the node's
+	SandboxGVisor = "gvisor"
+	// None: for one service of a stack that otherwise has one
+	SandboxNone = "none"
+)
+
 // Security is an environment's security profile and its adjustments. In
 // docktrine.yaml and in JSON, a name alone is the profile without any.
 type Security struct {
@@ -40,12 +48,15 @@ type Security struct {
 	Pids int64 `yaml:"pids,omitempty" json:"pids,omitempty"`
 	// Capabilities it gets back, among those Docker gives by default
 	CapAdd []string `yaml:"cap_add,omitempty" json:"cap_add,omitempty"`
+	// gvisor, none, or empty for none
+	Sandbox string `yaml:"sandbox,omitempty" json:"sandbox,omitempty"`
 	// Compose apps: settings of single services, by name. Each stands in for
-	// the ones above, except that a profile left out is the one above
+	// the ones above, except that a profile or sandbox left out is the one
+	// above
 	Services map[string]Security `yaml:"services,omitempty" json:"services,omitempty"`
 }
 
-var securityKeys = []string{"profile", "user", "writable", "pids", "cap_add", "services"}
+var securityKeys = []string{"profile", "user", "writable", "pids", "cap_add", "sandbox", "services"}
 
 func (s *Security) UnmarshalYAML(n *yaml.Node) error {
 	if n.Kind == yaml.ScalarNode {
@@ -110,6 +121,11 @@ func (s *Security) Validate() error {
 	default:
 		return fmt.Errorf("security: the profile must be docker, default or strict, not %q", s.Profile)
 	}
+	switch s.Sandbox {
+	case "", SandboxGVisor, SandboxNone:
+	default:
+		return fmt.Errorf("security.sandbox must be gvisor or none, not %q", s.Sandbox)
+	}
 	if s.User != "" && !userPattern.MatchString(s.User) {
 		return fmt.Errorf("security.user: %q must be a user's name or number", s.User)
 	}
@@ -165,15 +181,40 @@ func (s Security) serviceNames() []string {
 
 // ForService is what applies to one service of a stack.
 func (s Security) ForService(name string) Security {
-	profile := s.Resolved().Profile
+	profile, sandbox := s.Resolved().Profile, s.Sandbox
 	if own, ok := s.Services[name]; ok {
 		s = own
 		if s.Profile != "" {
 			profile = s.Profile
 		}
+		if s.Sandbox != "" {
+			sandbox = s.Sandbox
+		}
 	}
-	s.Profile, s.Services = profile, nil
+	s.Profile, s.Sandbox, s.Services = profile, sandbox, nil
 	return s
+}
+
+// Sandboxed says whether a container with s runs in gVisor. For a service of
+// a stack, ask that of ForService.
+func (s Security) Sandboxed() bool {
+	return s.Sandbox == SandboxGVisor
+}
+
+// AnySandboxed says whether the app or a service it names runs in gVisor.
+func (s Security) AnySandboxed() bool {
+	return s.Sandboxed() || slices.ContainsFunc(s.serviceNames(), func(name string) bool { return s.ForService(name).Sandboxed() })
+}
+
+// LeavesSandbox says whether something that s runs in gVisor wouldn't with
+// next.
+func (s Security) LeavesSandbox(next Security) bool {
+	for _, name := range append(append([]string{""}, s.serviceNames()...), next.serviceNames()...) {
+		if s.ForService(name).Sandboxed() && !next.ForService(name).Sandboxed() {
+			return true
+		}
+	}
+	return false
 }
 
 // validateSecurity checks an app's security: next to the rest of it.
@@ -229,6 +270,9 @@ func (s Security) Describe() string {
 			names = append(names, CapabilityName(c))
 		}
 		parts = append(parts, "with "+strings.Join(names, " "))
+	}
+	if s.Sandboxed() {
+		parts = append(parts, "in gVisor")
 	}
 	out := strings.Join(parts, ", ")
 	for _, name := range s.serviceNames() {

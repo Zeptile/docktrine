@@ -195,6 +195,8 @@ type StackInfo struct {
 	// What the compose file gives its services beyond the default and strict
 	// profiles, by profile, for the preflight checks
 	Beyond map[string][]string `json:"beyond,omitempty"`
+	// It runs a service in gVisor (runtime: runsc)
+	Sandbox bool `json:"sandbox,omitempty"`
 }
 
 type StackService struct {
@@ -288,6 +290,9 @@ func InspectStack(ctx context.Context, src *manifest.GitSource, compose string) 
 		info.Requirements.ReservedMemoryMB, info.Requirements.ReservedCPUs = mem, cpus
 	}
 	info.Beyond = inspectBeyond(services)
+	for _, svc := range services {
+		info.Sandbox = info.Sandbox || svc["runtime"] == SandboxRuntime
+	}
 	info.Variables = stackVariables(compose, dotEnv, example)
 	return info, nil
 }

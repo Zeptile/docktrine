@@ -28,6 +28,8 @@ Docktrine drives it with `docker exec`:
 | `docktrine-wg probe <host:port>` | The HTTP status the address answers with, from the host's network (on the gateway: the load balancer's path to a node's ingress) |
 | `docktrine-wg socket` | A mode of its own, in a container of its own ([below](#the-ingresss-socket-filter)): the filter between a node's ingress and Docker's socket |
 | `docktrine-wg socket check` | Whether that filter answers, and Docker behind it |
+| `docktrine-wg names` | Another mode of its own ([below](#names-for-containers-in-gvisor)): DNS for an environment's containers in gVisor |
+| `docktrine-wg names check` | Whether it answers |
 | `docktrine-wg rotate` | Makes the next key beside the current one (or reports the one already made) and prints both public keys; nothing changes yet |
 | `docktrine-wg rotate switch` | Asks the daemon to switch to the next key in 3 s; it keeps it once the gateway shakes hands with it, or goes back to the old key after a minute |
 
@@ -85,6 +87,17 @@ answers to what Traefik reads. Of the events it passes on starts, stops and
 health. Everything else gets a 403 and a line in its log, so if a new Traefik
 version needs more, `docker logs docktrine-socket` says what. Design:
 [container security](../docs/plans/container-security.md#the-ingress-and-docker).
+
+## Names for containers in gVisor
+
+`docktrine-wg names` (`names.go`) is DNS for an environment's containers that
+[run in gVisor](../docs/manifest.md#running-in-gvisor), which can't reach
+Docker's own on 127.0.0.11. Docktrine runs one per environment that needs it,
+`docktrine-<app>-<env>-resolver`, on the environment's network with a fixed
+address. It passes queries on to its own 127.0.0.11, over UDP and TCP, and has
+no capabilities, mounts or writable filesystem.
+`scripts/test-sandbox.sh` tests it with real containers. Design:
+[container security](../docs/plans/container-security.md#sandbox).
 
 ## Build and test
 

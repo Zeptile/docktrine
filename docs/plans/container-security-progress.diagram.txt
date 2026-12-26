@@ -10,6 +10,7 @@
 │ no new privileges, fewer capabilities  [2] │     │ least each one needs                   [7] │
 │ the same for a stack's services        [8] │     │ ingress: no Docker socket              [3] │
 │ gVisor, when asked for                [12] │     │ socket filter: reads only              [3] │
+│                                            │     │ DNS for apps in gVisor                [12] │
 ╰────────────────────────────────────────────╯     ╰────────────────────────────────────────────╯
                        │ connects to the node                             │ filtered requests
                        ▼                                                  ▼

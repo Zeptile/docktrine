@@ -83,7 +83,8 @@ containers and volumes:
 - a security profile, or settings, below [the node's minimum](manifest.md#a-nodes-minimum),
 - in compose: `pull_policy: never` without a build, `privileged` (hooks and builds included), host namespaces,
   `cap_add` beyond the capabilities Docker gives anyway, `devices`,
-  `security_opt` other than `no-new-privileges`, `sysctls`, `volumes_from`, bind
+  `security_opt` other than `no-new-privileges`, `sysctls`, `volumes_from`, a
+  `runtime` other than [gVisor's](manifest.md#running-in-gvisor), bind
   mounts outside a Git stack's own files, other environments' volumes and
   networks (the shared `docktrine` network is fine), volume drivers and
   `driver_opts`, its own `traefik.*` or `docktrine.*` labels, and any

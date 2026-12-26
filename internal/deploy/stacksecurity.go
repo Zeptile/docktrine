@@ -55,6 +55,9 @@ func (t target) secureStack(doc, written map[string]any, log printer) error {
 		}
 		_, named := s.Services[name]
 		looser, unused := secureService(svc, own, named)
+		if sandboxed(svc, own) {
+			sandboxService(doc, svc, t.workload().network(), t.resolver)
+		}
 		if len(looser) > 0 {
 			log.Printf("Note: the compose file gives %s more than the %s profile does: it %s", name, own.Profile, strings.Join(looser, ", "))
 		}

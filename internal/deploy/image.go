@@ -49,6 +49,12 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	if err := d.checkMinimum(t, nil, log); err != nil {
 		return err
 	}
+	inGVisor := t.spec.Security != nil && t.spec.Security.Sandboxed()
+	if inGVisor {
+		if err := checkSandboxNode(ctx, cli, t.server); err != nil {
+			return err
+		}
+	}
 	if !t.keepImages || !hasImage(ctx, cli, t.spec.Image) {
 		log.Printf("Pulling %s", t.spec.Image)
 		if err := pullImage(ctx, cli, t.spec.Image, d.registryAuth(t.spec.Image)); err != nil {
@@ -141,6 +147,20 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 		log.Printf("Security profile: %s", t.spec.Security.Describe())
 		applySecurity(*t.spec.Security, config, hostConfig)
 	}
+	if inGVisor {
+		resolver, err := ensureResolver(ctx, cli, d.cfg.AgentImage, t.workload())
+		if err != nil {
+			return err
+		}
+		sandboxContainer(hostConfig, resolver)
+	}
+	// Its failures say that it was in gVisor
+	explain := func(err error) error {
+		if inGVisor && ctx.Err() == nil {
+			return sandboxFailed(err)
+		}
+		return err
+	}
 
 	// Only one container can hold a port of the node, so an older one that
 	// has it stops before the new one starts, and comes back if that fails
@@ -182,7 +202,7 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 
 	if err := cli.ContainerStart(ctx, created.ID, container.StartOptions{}); err != nil {
 		removeContainer(cli, created.ID)
-		return fmt.Errorf("starting container: %w", err)
+		return explain(fmt.Errorf("starting container: %w", err))
 	}
 
 	if err := waitHealthy(ctx, cli, created.ID, t.spec.Healthcheck != "", log); err != nil {
@@ -191,7 +211,7 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 			log.Printf("  | %s", line)
 		}
 		removeContainer(cli, created.ID)
-		return err
+		return explain(err)
 	}
 
 	// Only stop the old containers once the new one gets traffic; if it
@@ -205,7 +225,13 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	}
 
 	succeeded = true
-	return removePrevious(ctx, cli, t, log, routed)
+	if err := removePrevious(ctx, cli, t, log, routed); err != nil {
+		return err
+	}
+	if !inGVisor {
+		dropResolver(ctx, cli, t.workload(), log)
+	}
+	return nil
 }
 
 // backupBeforeImage backs up an image's volumes before a deploy that

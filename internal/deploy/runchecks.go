@@ -35,6 +35,7 @@ func specGives(spec *manifest.Spec, w workload) runchecks.Gives {
 	config, host := &container.Config{}, &container.HostConfig{}
 	applySecurity(s, config, host)
 	g := runchecks.Of(config, host, nil, nil)
+	g.Sandbox = s.Sandboxed()
 	if s.Profile == manifest.ProfileStrict && config.User == "" {
 		// The deploy refuses an image that would (checkImageUser)
 		g.Root = false
@@ -94,7 +95,7 @@ func stackGives(doc map[string]any, s *manifest.Security) map[string]runchecks.G
 
 func serviceGives(doc, svc map[string]any) runchecks.Gives {
 	user, _ := svc["user"].(string)
-	g := runchecks.Gives{Privileged: isTrue(svc["privileged"]), NewPrivileges: true, Writable: !isTrue(svc["read_only"]),
+	g := runchecks.Gives{Privileged: isTrue(svc["privileged"]), Sandbox: svc["runtime"] == SandboxRuntime, NewPrivileges: true, Writable: !isTrue(svc["read_only"]),
 		Root: manifest.IsRootUser(user), Capabilities: runchecks.Capabilities(capabilityNames(svc["cap_add"]), capabilityNames(svc["cap_drop"]))}
 	if pids, _ := stackPids(svc); pids > 0 {
 		g.Pids = pids
@@ -198,6 +199,7 @@ const (
 var ownRoles = map[string]ownRole{
 	"helper":          {short: true, reaches: []string{reachesPaths, reachesNetwork, reachesLabels}},
 	"setup":           {short: true, reaches: []string{reachesPaths, reachesSocket}},
+	RoleResolver:      {},
 	"trivy":           {short: true},
 	"wg-down":         {short: true, reaches: []string{reachesNetwork, reachesAdmin}},
 	"wg-hostkeys":     {short: true, reaches: []string{reachesPaths + "/etc/ssh"}},

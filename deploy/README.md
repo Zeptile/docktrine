@@ -221,6 +221,24 @@ at an address the node can't see (VPN, jump host).
 
 `docktrine nodes join [name]` prints the same command.
 
+### gVisor
+
+For apps that should [run in gVisor](../docs/manifest.md#running-in-gvisor),
+add `--with-gvisor` to the join command (`sudo bash -s -- --with-gvisor`), or
+run the script with only that on a machine that's a node already:
+
+```sh
+curl -fsSLO https://raw.githubusercontent.com/Zeptile/docktrine/main/scripts/install-node.sh
+sudo bash install-node.sh --with-gvisor
+```
+
+It downloads a fixed release, checks it against the checksum in the script,
+adds it to Docker as the runtime `runsc` and runs a container in it. Docker
+reads its settings again without a restart, so running containers stay up.
+Run a newer script the same way to update it: containers get the new release
+when they next start. It needs Docker 26 or later, and on arm64 a kernel with
+4 KB pages.
+
 ### Adding a node by hand
 
 For a node set up as in [step 2](#2-nodes-set-up-by-hand-optional), choose

@@ -209,7 +209,7 @@ var plainKeys = keySet(`attach blkio_config build cap_drop command configs
 // checkedKeys are the ones composeHostAccess looks into.
 var checkedKeys = keySet(`privileged cgroup_parent cap_add devices
 	device_cgroup_rules security_opt volumes_from sysctls
-	network_mode pid ipc uts userns_mode cgroup`)
+	network_mode pid ipc uts userns_mode cgroup runtime`)
 
 // plainBuildKeys are the build options that keep to the build. Paths are
 // checkBuilds' business.
@@ -265,6 +265,10 @@ func composeHostAccess(doc map[string]any, root string, owned owned) []string {
 				// Any other mode is the name of a network
 				add("joins the network %s (network_mode on %s)", v, name)
 			}
+		}
+		// gVisor is stricter than the node's own; what others do isn't known
+		if v := svc["runtime"]; present(v) && v != SandboxRuntime {
+			add("sets runtime: %v on %s", v, name)
 		}
 		if v, _ := svc["cgroup_parent"].(string); v != "" {
 			add("sets cgroup_parent on %s", name)
