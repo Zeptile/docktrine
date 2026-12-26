@@ -267,7 +267,19 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - Step 12: there's no check for `runsc`; its version could be one more entry in the table. Step 18: SELinux nodes, a real ufw/cloud image's SSH settings, nodes over SSH and the host-ports check with a real agent weren't tried, only unit tests. No UI yet.
     - `scripts/test-node-checks.sh IMAGE` (25 seconds, in CI's image job) runs a badly and a well set up node side by side.
     - In a live install expect warnings straight after the upgrade: secrets key beside the database, ports open, no minimum, ingress to reinstall. None of those alerts.
-- [ ] **14. Checks of what runs.** Containers looser than their recorded profile, and those Docktrine didn't start that reach the node; the alert, and accepting one with a reason. [Design](container-security.md#seeing-it) <!-- step: parallel -->
+- [x] **14. Checks of what runs.** Containers looser than their recorded profile, and those Docktrine didn't start that reach the node; the alert, and accepting one with a reason. [Design](container-security.md#seeing-it) <!-- step: parallel -->
+  - **Notes (step 14):**
+    - `internal/runchecks` only judges (`Gives`: what settings give a container; `More`, `Reaches`, `Acceptance.Covers`); `internal/deploy/runchecks.go` reads a node and works out what was deployed; `cmd/api/handlers/runchecks.go` runs it every 15 minutes (first 3 minutes after the start) and keeps the alerts.
+    - `GET /nodes/:name/container-checks` looks afresh (fast, no helper containers) and updates that node's alerts; `POST .../accept` and `DELETE .../accept/:container`. CLI `nodes containers` and `nodes accept`, MCP `container_checks` and `accept_container`. No screens, only audit labels. No stored result, and no list over all nodes.
+    - Alert `container-looser`, one per environment and node, subject `<node> <app>/<env>`, seen with `apps.view`. Critical when it gained a way to the node. Containers Docktrine didn't start raise none, on purpose. The text suggests quarantine; nothing does it.
+    - What a stack gave is a new column, `deployments.gives`, per service, written before `up`. Every stack from before the upgrade is `unknown` until its next deploy: step 15's screens should expect many of those at first.
+    - Trap: stack containers have no `docktrine.deployment` label (compose would recreate them all), so they're compared with the current deployment and newer ones that run or failed. Services from `include:` carry only compose's labels and are found by project.
+    - Only "foreign" ones can be accepted: name + image repository + the ways to the node it had. Looser ones are deployed again.
+    - Docktrine's own containers are allowed by role in `ownRoles`: a new role, or a new mount or capability of an existing one, has to be added there or it's listed as foreign.
+    - Step 12 was merged first, so it is joined up here: `Gives.Sandbox`, and an app deployed with gVisor that runs on runc is looser (`scripts/test-sandbox.sh` tries it). Only the runtime `runsc` is compared, no others.
+    - A gateway that isn't a node has no container checks; step 13's `beside` check names what runs there.
+    - Step 18: tried with Docktrine itself, the real ingress and its filter, not with a real load balancer, WireGuard agent or managed database (their `ownRoles` entries come from reading the code), nor SELinux, nor nodes over SSH.
+    - `TestViewAs` read the last 1000 audit events, and new write endpoints pushed it over; it now filters in the query. `scripts/test-container-checks.sh IMAGE` takes 50 seconds, in CI's image job.
 
 ## Screens
 
