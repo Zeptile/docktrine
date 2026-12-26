@@ -189,6 +189,7 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - Not tried: a host with iptables-legacy rules (none here; `strace` shows it needs `NET_RAW`), firewalld over D-Bus, SELinux, amd64, and a whole `--migrate-npm`, whose helper has limits too: for step 18.
     - Trap: `internal/managed` with Docker in memory: files count against each database's memory limit, so `snapshot*`, `S3_down`, `S3_hangs` and some `restore_*` fail there, with or without this step. On arm64 build `dbtools` and set `DOCKTRINE_DBTOOLS_IMAGE`.
     - Found, from before this step: on this machine's Docker, `import_from_another_node` waits forever after its source is killed. `node.Pipe` reads an attached stream that never ends.
+    - Trap: in `docker:dind` containers get no AppArmor profile, so Ubuntu's own for `/usr/bin/wg` applies there and `wg syncconf` can't read the agent's config. `wg/node-ports-test.sh` moves the binary; a real node has Docker's profile.
     - Trap: busybox's tar gives a restored symlink to root, with any capabilities, as before.
 
 ## On top of the first parts

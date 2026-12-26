@@ -50,5 +50,14 @@ docker exec "$node" sh -c 'mkdir -p /etc/ssh && echo "ssh-ed25519 AAAA node" >/e
 export DOCKTRINE_NODEPORTS_TEST_IMAGE="$image"
 DOCKTRINE_NODEPORTS_TEST_HOST="tcp://$(docker port "$node" 2375/tcp)"
 export DOCKTRINE_NODEPORTS_TEST_HOST
-go test ./internal/wgnet/hub -run '^TestAgentLimits$' -count=1 -v
+# Docker in this node gives containers no AppArmor profile, so on an Ubuntu
+# host the one it has for /usr/bin/wg applies, which only reads
+# /etc/wireguard. On a real node Docker's own is there instead. Elsewhere in
+# the PATH, wg has none
+docker exec -i "$node" docker build -q -t docktrine-wg:limits - <<EOF
+FROM $image
+RUN mv /usr/bin/wg /usr/local/bin/wg
+EOF
+DOCKTRINE_NODEPORTS_TEST_IMAGE=docktrine-wg:limits \
+	go test ./internal/wgnet/hub -run '^TestAgentLimits$' -count=1 -v
 go test ./internal/deploy -run '^TestNodePorts$' -count=1 -v
