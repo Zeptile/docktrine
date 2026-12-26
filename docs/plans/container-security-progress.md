@@ -244,7 +244,18 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 ## Checks and the sandbox
 
 - [ ] **12. gVisor.** `sandbox: gvisor`, the installer's option, preflight and placement. Tested with a web app, a stack and an image that doesn't run on it. [Design](container-security.md#sandbox) <!-- step: parallel -->
-- [ ] **13. Checks of nodes and the gateway.** Docker, runc, kernel, seccomp, AppArmor or SELinux, a waiting reboot, and what the earlier steps set up; for the gateway, its own list too. Dated table of versions; unknown is said. An alert for the serious ones, through the channels that exist. [Design](container-security.md#seeing-it) <!-- step: parallel -->
+- [x] **13. Checks of nodes and the gateway.** Docker, runc, kernel, seccomp, AppArmor or SELinux, a waiting reboot, and what the earlier steps set up; for the gateway, its own list too. Dated table of versions; unknown is said. An alert for the serious ones, through the channels that exist. [Design](container-security.md#seeing-it) <!-- step: parallel -->
+  - **Notes (step 13):**
+    - `internal/nodechecks` only judges (facts in, checks out); `internal/deploy/nodechecks.go` reads the machine with two helper containers; `cmd/api/handlers/nodechecks.go` adds what Docktrine set up, runs it hourly (first 2 minutes after the start) and keeps the alerts.
+    - `GET /nodes/:name/checks` and `GET /gateway/checks` (also when the gateway isn't a node: `node` is empty). Both look afresh each time (seconds) and update that machine's alerts. There's no stored result or list over all nodes: a screen that wants an overview (steps 15 to 17) has the `node-security` alerts, or asks per node.
+    - Statuses are `ok`, `warning`, `failed`, `unknown`; only `failed` raises `node-security`, one alert per check, subject `<node> <check id>` (`the gateway <id>` without a node). It's visible with `servers.manage` on the node. `unknown` neither opens nor resolves. Step 14 needs a kind of its own.
+    - `internal/nodechecks/versions.yaml` is the dated table: `docs/releasing.md` now says to look it over at each release. After 180 days it stops saying `ok`. Two runc advisories are left out on purpose, with the reason in the file.
+    - A distribution's Docker or runc below the table is `unknown`, not `failed`: fixes are backported without a new number. That goes by a suffix, or by Docker's platform name not being Docker's own.
+    - Docker lists AppArmor in its security options on machines where containers run `unconfined` (this laptop does), so it's read inside a container.
+    - Mounts of paths that may be missing use the Mounts API and drop the one Docker names in its error; `Binds` would create them on the node. `runHelperIn` (backup.go) takes a whole HostConfig.
+    - Step 12: there's no check for `runsc`; its version could be one more entry in the table. Step 18: SELinux nodes, a real ufw/cloud image's SSH settings, nodes over SSH and the host-ports check with a real agent weren't tried, only unit tests. No UI yet.
+    - `scripts/test-node-checks.sh IMAGE` (25 seconds, in CI's image job) runs a badly and a well set up node side by side.
+    - In a live install expect warnings straight after the upgrade: secrets key beside the database, ports open, no minimum, ingress to reinstall. None of those alerts.
 - [ ] **14. Checks of what runs.** Containers looser than their recorded profile, and those Docktrine didn't start that reach the node; the alert, and accepting one with a reason. [Design](container-security.md#seeing-it) <!-- step: parallel -->
 
 ## Screens
