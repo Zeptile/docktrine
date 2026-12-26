@@ -456,6 +456,7 @@ or, with adjustments:
       writable: [/var/cache/nginx, /run]   # strict only: directories the app writes to
       pids: 4096                           # processes and threads
       cap_add: [CHOWN]                     # only for a container that runs as root
+      sandbox: gvisor                      # see "Running in gVisor" below
 ```
 
 | | `docker` | `default` | `strict` |
@@ -497,8 +498,8 @@ The profile applies to every service. `services` sets another for some:
 ```
 
 - A service listed there has only its own settings: `user`, `writable`,
-  `pids` and `cap_add` of the stack don't reach it. A `profile` left out is
-  the stack's.
+  `pids` and `cap_add` of the stack don't reach it. A `profile` or `sandbox`
+  left out is the stack's.
 - **What the compose file sets that is stricter stays:** a lower
   `pids_limit`, dropped capabilities, `read_only`. `cap_add` here doesn't
   give back what the file drops; the deployment's log says so.
@@ -514,6 +515,40 @@ The profile applies to every service. `services` sets another for some:
 
 Previews take the `security` of the `preview` environment. A container made
 outside an app, with `POST /containers/create`, always has `default`.
+
+### Running in gVisor
+
+```yaml
+    security:
+      profile: default
+      sandbox: gvisor
+```
+
+[gVisor](https://gvisor.dev) puts a kernel of its own between the app and the
+node's, for code you don't trust. It goes with any profile. It costs speed on
+files and system calls, and **some programs don't run in it**: a deploy whose
+containers don't start fails as usual, and says that gVisor may be why. Use
+[`security try`](#moving-an-app-to-a-stricter-profile) for an app that runs
+already: `docktrine security try shop production default --sandbox gvisor`.
+
+- **The node needs gVisor:** `sudo bash install-node.sh --with-gvisor` on it
+  ([Add nodes](../deploy/README.md#gvisor)). A deploy to a node without it is
+  refused, the preflight checks say so before, and
+  [replicas](#replicas) are only placed on nodes that have it.
+- **In compose apps** it's for every service, or for some with `services`.
+  `sandbox: none` there leaves one out. A service can also have
+  `runtime: runsc` in the compose file; any other `runtime:` is
+  [host access](access.md#host-access). `privileged`, `devices` and the
+  node's or another service's network, PID or IPC namespace are refused with it.
+- **Names** of its own environment, of what it `uses` and public ones work.
+  They go through a small container next to the app,
+  `docktrine-<app>-<env>-resolver`, since Docker's own DNS can't be reached from
+  gVisor. Names of other apps on the shared network, and a compose file's
+  `dns:`, don't work.
+- **After a quarantine** is lifted with `--resume`, its containers restart, as
+  gVisor doesn't see a network that's joined later. What they had in memory
+  is lost.
+- It isn't part of a node's minimum: that's about the profile.
 
 ### A node's minimum
 

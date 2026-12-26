@@ -23,6 +23,7 @@ func TestSecurityParses(t *testing.T) {
 		"    security: {pids: 4096}\n": "default, 4096 processes",
 		"    security: {profile: strict, user: 101, writable: [/run, /var/cache/nginx]}\n": "strict, as user 101, writable /run /var/cache/nginx",
 		"    security: {profile: strict, user: root, cap_add: [cap_chown, SETUID]}\n":      "strict, as user root, with CHOWN SETUID",
+		"    security: {sandbox: gvisor}\n":                                                "default, in gVisor",
 		"    security: {cap_add: [NET_RAW]}\n":                                             "default, with NET_RAW",
 	} {
 		s, err := parseSecurity(t, "image: nginx", block)
@@ -44,7 +45,7 @@ func TestSecurityRefuses(t *testing.T) {
 	for block, want := range map[string]string{
 		"security: none":                                          "docker, default or strict",
 		"security: {profile: strict, usr: x}":                     `no "usr"`,
-		"security: {profile: strict, sandbox: gvisor}":            `no "sandbox"`,
+		"security: {profile: strict, sandbox: runsc}":             "gvisor or none",
 		"security: {cap_add: [SYS_ADMIN]}":                        "SYS_ADMIN",
 		"security: {cap_add: [ALL]}":                              "ALL",
 		"security: {profile: docker, cap_add: [CHOWN]}":           "does nothing",

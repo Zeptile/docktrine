@@ -146,6 +146,7 @@ export interface SecurityProfile {
   writable?: string[];
   pids?: number;
   cap_add?: string[];
+  sandbox?: "gvisor" | "none";
   // Compose apps: services with settings of their own
   services?: Record<string, SecurityProfile>;
 }
@@ -1484,6 +1485,8 @@ export interface StackInfo {
   requirements?: Requirements;
   // What the file gives its services beyond each security profile
   beyond?: Record<string, string[]>;
+  // It runs a service in gVisor
+  sandbox?: boolean;
 }
 
 export interface Requirements {
@@ -1510,6 +1513,8 @@ export interface PreflightRequest {
   // gives beyond each profile
   stack?: boolean;
   beyond?: Record<string, string[]>;
+  // The stack runs a service in gVisor
+  sandbox?: boolean;
   security?: SecurityProfile;
 }
 

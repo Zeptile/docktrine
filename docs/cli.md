@@ -173,7 +173,7 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `quarantine show <app> <env>` | What was done on each node, and what the app could read, to rotate. `--json`. |
 | `quarantine lift <app> <env>` | End it: `--deploy` deploys it again from its image, `--resume` lets the same containers go on. Asks for [approval](access.md#approving-what-a-key-does). |
 | `security show <app> <env>` | The [security profile](manifest.md#security-profiles) it runs with, its nodes' minimum, and how the latest try went. `--json`. |
-| `security try <app> <env> <profile>` | Run what's deployed with a stricter profile, watch it, and [go back if that doesn't work](manifest.md#moving-an-app-to-a-stricter-profile). `--user`, `--writable`, `--pids`, `--cap-add`, `--service name=<profile>`, `--minutes` (3), `--anyway`, `-y`. `--check` only says what it would do. Needs `apps.deploy`. |
+| `security try <app> <env> <profile>` | Run what's deployed with a stricter profile, watch it, and [go back if that doesn't work](manifest.md#moving-an-app-to-a-stricter-profile). `--user`, `--writable`, `--pids`, `--cap-add`, `--sandbox gvisor`, `--service name=<profile>`, `--minutes` (3), `--anyway`, `-y`. `--check` only says what it would do. Needs `apps.deploy`. |
 | `db list` | The managed PostgreSQL databases: version, node, memory and state. `--json`. |
 | `db create <name>` | Create one: checks the node's memory and disk, then waits until it answers. `--version` (major), `--memory 2GB` (1 GB by default), `--cpus`, `--node`, `--detach`. `--dry-run` only shows the checks. Needs `databases.manage`. |
 | `db status <name>` | How it is right now, with its connections and size, its private name, the apps linked to it, and what was last done to it. `--json`. |

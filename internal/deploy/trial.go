@@ -104,6 +104,9 @@ func (d *Deployer) TrySecurity(ctx context.Context, env *database.Environment, r
 	if manifest.ProfileRank(spec.Security.Profile) < manifest.ProfileRank(from.Profile) {
 		return nil, nil, fmt.Errorf("%s runs with the %s profile, and this tries a stricter one or other settings: a looser one is a deploy, with security: in docktrine.yaml", name, from.Profile)
 	}
+	if from.LeavesSandbox(*spec.Security) {
+		return nil, nil, fmt.Errorf("%s runs in gVisor, and this would take it out, which isn't stricter: add sandbox: gvisor, or deploy it without", name)
+	}
 	if busy := d.occupied(env); busy != "" {
 		return nil, nil, fmt.Errorf("%s can't try a profile now: %s", name, busy)
 	}

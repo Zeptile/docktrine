@@ -229,6 +229,15 @@ func (p *TrialPlan) look(ctx context.Context, cli *client.Client, env *database.
 	if err != nil {
 		return err
 	}
+	if p.To.AnySandboxed() {
+		info, err := cli.Info(ctx)
+		if err != nil {
+			return err
+		}
+		if why := sandboxMissing(info, cli.ClientVersion()); why != "" {
+			p.Blocked = append(p.Blocked, node+" can't run it in gVisor: "+why)
+		}
+	}
 	for _, c := range list {
 		in, err := cli.ContainerInspect(ctx, c.ID)
 		if err != nil {

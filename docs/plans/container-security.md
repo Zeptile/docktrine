@@ -225,6 +225,7 @@ but these:
 | `docktrine-wg` | `NET_ADMIN`, `NET_RAW`; on the gateway `NET_BIND_SERVICE` too | read-only, `/run` a tmpfs |
 | `docktrine-lb` | `NET_BIND_SERVICE` | read-only, `/tmp` a volume |
 | Ingress, its socket filter | none | read-only |
+| Resolver for apps in gVisor | none | read-only |
 | Scanner (Trivy) | none | read-only, throwaway volumes for the image and `/tmp` |
 | Helpers that read, or remove, files | `DAC_OVERRIDE`; to remove, `FOWNER` too | read-only |
 | Helper that restores a backup | also `CHOWN`, `FSETID`, `MKNOD` | read-only |
@@ -377,9 +378,30 @@ between the app and the node's. It suits code from strangers; it costs speed
 on system calls and disk, and some programs don't run on it.
 
 - The node needs `runsc`: `install-node.sh --with-gvisor` installs it, pinned
-  and checksummed. Preflight refuses a deploy to a node without it, and the
-  scheduler doesn't place replicas there.
+  and checksummed, and runs something in it before saying so. Preflight
+  refuses a deploy to a node without it, and the scheduler doesn't place
+  replicas there. On a machine that's a node already, that option alone
+  installs only gVisor. Docker reloads its runtimes without a restart.
 - `runtime:` in a compose file is accepted for this one name only.
+- It's beside the profile, not a fourth one, and no part of a node's minimum.
+  For a service with settings of its own, one left out is the stack's, like
+  the profile; `sandbox: none` leaves the service out.
+- **Names.** Docker's DNS listens in the container's network namespace, where
+  gVisor's own network stack doesn't reach it, so neither service names nor
+  public ones would work. Each environment with something in gVisor gets a
+  resolver on its network: a mode of the agent's image that passes queries on
+  to its own Docker DNS. It has a fixed address, one of the network's last,
+  which stays the same over restarts, and the sandboxed containers get a
+  read-only `resolv.conf` that names it: one file of a volume, which takes
+  Docker 26. It's removed with the environment, or when nothing is in gVisor.
+- **Networks.** gVisor takes over the interfaces a container starts with and
+  sees none that come later. Lifting a quarantine with `resume` restarts the
+  container, and turning isolation off lists it to be deployed again.
+- What goes around the sandbox is refused with it: `privileged`, `devices`,
+  and sharing a namespace with the node or another container.
+- When a container in gVisor doesn't start, the deploy says that this may be
+  why, as programs seldom do.
+- On arm64 it needs a kernel with 4 KB pages.
 
 ## Seeing it
 
