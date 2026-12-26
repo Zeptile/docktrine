@@ -143,7 +143,7 @@ func TestFilesApart(t *testing.T) {
 	must(os.Mkdir(filepath.Join(work, "config"), 0700))
 	must(os.WriteFile(filepath.Join(work, "config", "config.json"), []byte("{}"), 0600))
 	own, environ := target.composeCommand(work, composePath)
-	resolved, err := resolveStack(context.Background(), environ, own, root, "/srv/x")
+	resolved, err := resolveStack(context.Background(), environ, own, root, "/srv/x", nil)
 	must(err)
 	for _, want := range []string{`"x:2"`, `"A":"1"`, `"TOKEN":"t"`, `"/srv/x/conf"`, `"/root/d"`, `"image":"b"`} {
 		if !strings.Contains(string(resolved), want) {

@@ -678,8 +678,8 @@ environments:
 	}
 	if o.Compose == "" {
 		b.WriteString("    # healthcheck: /healthz\n    # volumes: [data:/app/data]\n")
-		b.WriteString("    # security: strict           # no capabilities, read-only; new environments get default\n")
 	}
+	b.WriteString("    # security: strict           # no capabilities, read-only; new environments get default\n")
 	b.WriteString("    # http: { max_body: 100MB }   # the hostnames' route on Docktrine's load balancer\n")
 	b.WriteString("    # routes:                     # tcp and udp ports on the gateway (ports an admin allows)\n")
 	if o.Compose != "" {

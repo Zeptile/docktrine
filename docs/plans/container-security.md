@@ -62,8 +62,19 @@ or, to adjust one:
 - The profile a deployment ran with is recorded with it, so a rollback, a
   replica started later and a restore run with the same one.
 - In a stack it applies to every service. `services: {worker: docker}` under
-  `security:` sets another for one of them. What the compose file sets that
-  is stricter stays; what is looser counts as asking for a looser profile.
+  `security:` sets another for one of them, with adjustments of its own if it
+  has any; a profile left out is the stack's. What the compose file sets that
+  is stricter stays; what is looser counts as asking for a looser profile: it
+  stays, and the deployment's log names it.
+- In a stack it's applied to the file as compose resolved it, not written into
+  the override: compose adds lists up, so an override can't undo a `cap_drop`,
+  and it doesn't reach services that come from `include:`. The host access
+  check reads the file as written, before that.
+- Compose writes configs and secrets that aren't files into the container,
+  and refuses when it's read-only, after it stopped the old one. `strict`
+  refuses such a stack before anything changes.
+- In a compose file, `cap_add` of what Docker gives anyway and
+  `no-new-privileges` aren't host access either.
 
 ### Tried on real images
 

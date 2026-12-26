@@ -177,7 +177,9 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	if t.spec.Source != nil {
 		nodeDir = StacksDir() + "/" + t.project()
 	}
-	resolved, err := resolveStack(ctx, environ, base, root, nodeDir)
+	resolved, err := resolveStack(ctx, environ, base, root, nodeDir, func(doc map[string]any) error {
+		return t.secureStack(doc, services, log)
+	})
 	if err != nil {
 		return err
 	}
@@ -268,6 +270,9 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 	}
 	images := composeServiceImages(final, t.project())
 	if err := d.checkComposeImages(ctx, cli, t, environ, base, images, log); err != nil {
+		return err
+	}
+	if err := t.checkStackUsers(ctx, cli, final); err != nil {
 		return err
 	}
 	// A tag such as latest may have moved on, which only pulling tells

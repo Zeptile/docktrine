@@ -261,7 +261,7 @@ func composeHostAccess(doc map[string]any, root string, owned owned) []string {
 			add("sets cgroup_parent on %s", name)
 		}
 		for key, what := range riskyLists {
-			if present(svc[key]) {
+			if present(svc[key]) && !harmless(key, svc[key]) {
 				add("%s (%s on %s)", what, key, name)
 			}
 		}
@@ -356,6 +356,26 @@ func composeHostAccess(doc map[string]any, root string, owned owned) []string {
 	}
 	sort.Strings(reasons)
 	return reasons
+}
+
+// harmless says whether a value of one of riskyLists gives nothing away:
+// capabilities Docker gives anyway, and refusing new privileges.
+func harmless(key string, v any) bool {
+	var ok func(string) bool
+	switch key {
+	case "cap_add":
+		ok = manifest.IsDockerCapability
+	case "security_opt":
+		ok = func(o string) bool { on, known := noNewPrivileges(o); return known && on }
+	default:
+		return false
+	}
+	for _, x := range list(v) {
+		if s, isText := x.(string); !isText || !ok(s) {
+			return false
+		}
+	}
+	return true
 }
 
 func isTrue(v any) bool {

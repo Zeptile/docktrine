@@ -193,7 +193,7 @@ volumes:
 	projectDir := filepath.Join(root, "deploy")
 	args := []string{"compose", "--project-name", "x-prod", "--project-directory", projectDir,
 		"-f", filepath.Join(projectDir, "compose.yml")}
-	out, err := resolveStack(context.Background(), os.Environ(), args, root, "/srv/stacks/x-prod")
+	out, err := resolveStack(context.Background(), os.Environ(), args, root, "/srv/stacks/x-prod", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
