@@ -140,6 +140,9 @@ type Runtime interface {
 	Inspect(ctx context.Context) (image, state string, err error)
 	// Stop stops the container if it runs, and reports whether it did.
 	Stop(ctx context.Context) (stopped bool, err error)
+	// Kept says why an older container still runs: its replacement didn't
+	// serve. "" when there's no such thing.
+	Kept() string
 }
 
 // Manager owns one instance. Every action holds its lock, so a push, the
@@ -232,10 +235,11 @@ func New(db *database.DB, opts Options, admin Admin, runtime Runtime) *Manager {
 	if admin == nil {
 		admin = lb.NewAdminClient(opts.AdminSocket)
 	}
+	m := &Manager{db: db, opts: opts, admin: admin, runtime: runtime, wake: make(chan string, 1)}
 	if runtime == nil {
-		runtime = &dockerRuntime{opts: opts}
+		m.runtime = &dockerRuntime{opts: opts, admin: admin, answering: m.answering}
 	}
-	return &Manager{db: db, opts: opts, admin: admin, runtime: runtime, wake: make(chan string, 1)}
+	return m
 }
 
 // CanRun reports why the instance can't be deployed from here, nil when it
@@ -863,6 +867,9 @@ func (m *Manager) Status(ctx context.Context) (*Status, error) {
 	}
 	if st.Image, st.ContainerState, err = m.runtime.Inspect(ctx); err != nil {
 		st.Error = err.Error()
+	}
+	if st.Error == "" {
+		st.Error = m.runtime.Kept()
 	}
 	if st.ContainerState == "" {
 		st.ContainerState = "missing"

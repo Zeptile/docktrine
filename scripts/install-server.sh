@@ -3288,7 +3288,7 @@ offer_socket() {
 	printf '\n'
 	info "Docktrine still has this machine's Docker socket, which only the load balancer needed."
 	if mconfirm "Take it out again?"; then
-		docker rm -f docktrine-lb >>"$LOG_FILE" 2>&1 || true
+		docker rm -fv docktrine-lb >>"$LOG_FILE" 2>&1 || true
 		replace_file "$INSTALL_DIR/docker-compose.yml" <"$MDIR/docktrine-compose.before"
 		if ! start; then
 			show_logs

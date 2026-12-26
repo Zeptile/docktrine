@@ -150,7 +150,18 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - `wg/node-ports-test.sh` (about 40 s, own dind node, in CI's `wg` job) tests it with real containers, IPv6 and link-local included.
     - Trap: nft 1.1.3 aborts listing a set whose concatenation has an `ifname`, and prints garbage for `iface_index`. The sets have addresses only.
     - Trap: busybox `nc -u -l -l` exits; use `udpsvd` for a UDP listener.
-- [ ] **5. The load balancer with the least it needs.** One capability, for ports 80 and 443, a read-only filesystem and no new privileges, on the host's network as today. Keeps the certificates and saved config of an existing install, and goes back to the old container if the new one doesn't serve. `lb/smoke-test.sh` runs with these limits, HTTP/3, TCP and UDP routes and the firewall included. [Design](container-security.md#the-gateway) <!-- step: parallel -->
+- [x] **5. The load balancer with the least it needs.** One capability, for ports 80 and 443, a read-only filesystem and no new privileges, on the host's network as today. Keeps the certificates and saved config of an existing install, and goes back to the old container if the new one doesn't serve. `lb/smoke-test.sh` runs with these limits, HTTP/3, TCP and UDP routes and the firewall included. [Design](container-security.md#the-gateway) <!-- step: parallel -->
+  - **Notes (step 5):**
+    - The container's settings and how it's replaced are in `internal/lb/gateway/swap.go` (`hostConfig`, `limited`, `swap`, `settle`). `lb/smoke-test.sh` repeats the limits by hand: change both.
+    - It stays root with `NET_BIND_SERVICE`. A container without these limits is replaced even when the image is the same, so upgrading Docktrine is enough. A swap took 0.5 to 1 second.
+    - `/tmp` is an anonymous volume, not a tmpfs: Coraza refuses the whole config if it can't write there, and writes uploads to it. On disk, so it doesn't use the gateway's memory. Remove the container with `docker rm -fv`, or that volume stays.
+    - "Serves" means: the saved config is resumed, and ports 80, 443 and each hostname that did a TLS handshake before the swap do so again, within 30 seconds. Checked through `host.docker.internal`, like the certificate checks: where Docktrine can't reach 443, only the saved config counts.
+    - If it doesn't serve, the old container is put back under the same name. `lb status` and a `lb-instance` warning say why, and Docktrine tries again only after its own restart. Then the gateway runs an older image without the limits: steps 13 and 14 can use `limited()`, or show `Runtime.Kept()`.
+    - For the changelog: about a second without visitors at the upgrade, and what happens if the new container doesn't serve.
+    - `lb/test-gateway.sh` has phases (`DOCKTRINE_LB_TEST_ONLY=swap|main|tcp-tls|backups`), which can run side by side with a `DOCKTRINE_LB_TEST_NAME` each: about 50 seconds instead of 2 minutes.
+    - Not tried: amd64 here (CI does), SELinux, and an upgrade of a whole install with the installer; for step 18.
+    - Trap: Docker lets every user bind low ports in a bridge network, so a missing capability only shows on the host's network, or with `--sysctl net.ipv4.ip_unprivileged_port_start=1024`.
+    - Trap: `curl` images here have no HTTP/3. A second Caddy with `"versions": ["3"]` is the client.
 - [ ] **6. Other people's files, handled apart.** Git clones and `docker compose config` run as a user of their own inside Docktrine's container, which can't read `data/`, the SSH keys or the Docker socket. Private repositories still clone, upgrades keep working, and a test tries each of those reads from there. [Design](container-security.md#the-gateway) <!-- step: parallel -->
 
 ## Everything Docktrine starts

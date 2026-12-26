@@ -312,7 +312,16 @@ gateway, IPv4 and IPv6. The installer opens them in ufw or firewalld when
 one is on (`--no-firewall` to skip); open them yourself in any firewall in
 front of the machine.
 
-**Upgrades change nothing here**, and [Migrating an existing
+The container has one capability, for ports 80 and 443, a read-only
+filesystem apart from its volumes, and no new privileges. When Docktrine
+replaces it, on an upgrade or for a container from before these limits, the
+new one resumes the same certificates and routes, and visitors wait about a
+second. Every hostname that answered over TLS before has to answer again. If
+one doesn't within 30 seconds, the old container is put back, and
+`docktrine lb status` and an alert say why. Docktrine then keeps the old one
+until it's restarted (`docker compose restart docktrine`), which tries again.
+
+**Upgrades don't change how hostnames are routed**, and [Migrating an existing
 install](../docs/migrating.md) has every step to turn it on. An install from before the load balancer
 keeps its proxy: NPM keeps routing until someone starts the migration on the
 Routes page, and an install without NPM has no load balancer until someone

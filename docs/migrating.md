@@ -660,7 +660,7 @@ first, in this order, while still on the new release:
    `docktrine network disable`.
 4. Step 3's way back, so your old proxy has 80 and 443. Without one, set
    `{"router":"npm"}`.
-5. `docker rm -f docktrine-lb docktrine-wg`
+5. `docker rm -fv docktrine-lb docktrine-wg`
 6. [Restore the backup](../deploy/README.md#upgrades-and-backups) from before
    the upgrade. Whatever changed in Docktrine since then is lost: apps
    deployed since keep running, but it won't know about those deploys.
