@@ -272,8 +272,8 @@ export function nodeLine(s: Server, alerts: AlertRow[]): { level: Level; text: s
   const text = [
     serious ? `${count(serious, "serious problem")}` : "",
     looser ? `${count(looser, "app")} with more than deployed` : "",
-    s.ports_closed ? "own ports closed" : "own ports open to containers",
-    (s.minimum_profile ?? "docker") === "docker" ? "no minimum profile" : `minimum ${s.minimum_profile}`,
+    s.ports_closed ? "own ports closed" : "own ports open",
+    (s.minimum_profile ?? "docker") === "docker" ? "no minimum" : `minimum ${s.minimum_profile}`,
   ].filter(Boolean).join(", ");
   return { level: serious ? "bad" : looser ? "warn" : "off", text: capital(text) };
 }
@@ -388,7 +388,7 @@ export function attention(machines: Machine[], envs: EnvSecurity[]): Attention {
     const foreign = runsOf(m).filter((c) => c.status === "foreign" && !c.accepted);
     if (foreign.length) later.push({
       id: `foreign ${m.name}`, level: "warn", subject: m.name, title: `has ${count(foreign.length, "container")} of someone else's that ${foreign.length === 1 ? "reaches" : "reach"} it`,
-      detail: `${list(foreign.map((c) => c.name))}. Accept what belongs there.`, action: { label: "Look", href: machineHref(m.name) },
+      detail: `${list(foreign.map((c) => c.name))}. Accept what belongs there.`, action: { label: foreign.length === 1 ? "Look at it" : "Look at them", href: foreign.length === 1 ? containerHref(m.name, foreign[0].name) : machineHref(m.name) },
     });
     const its = { label: "Its checks", href: machineHref(m.name) };
     const error = errorOf(m);

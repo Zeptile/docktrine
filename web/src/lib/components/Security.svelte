@@ -6,7 +6,6 @@
   import { api, ApiError, type AlertRow } from "$lib/api";
   import { can, canEverywhere } from "$lib/session";
   import type { EnvSecurity, Machine } from "$lib/security";
-  import Alert from "./ui/Alert.svelte";
   import MachinePage from "./security/Machine.svelte";
   import Overview from "./security/Overview.svelte";
 
@@ -131,6 +130,5 @@
     mayLook={machine ? $can("servers.manage", { server: machine }) : $canEverywhere("servers.manage")}
     onlook={() => look(machine)} onretry={load} onchange={() => changed(machine)} oncontainers={async () => void (await lookAtContainers(machine))} />
 {:else}
-  {#if error}<Alert class="mb-6">{error}</Alert>{/if}
-  <Overview active={manages ? (tab === "nodes" || tab === "apps" ? tab : "") : "apps"} own={!manages} {machines} {envs} {alerts} {listed} {appsListed} {reading} failed={!!error} onlook={load} />
+  <Overview active={manages ? (tab === "nodes" || tab === "apps" ? tab : "") : "apps"} own={!manages} {machines} {envs} {alerts} {listed} {appsListed} {reading} {error} onlook={load} />
 {/if}

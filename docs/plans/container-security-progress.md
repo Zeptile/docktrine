@@ -304,7 +304,15 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - Tried in a browser against a real Docktrine on one throwaway node: a try kept and one put back, quarantine and the clean lift, minimum, accepting, a container changed by hand. Not: closing ports for real (no agent there; only the report and the refusal), several nodes, `Let the same containers go on`, confirming who you are (the session was new). For step 18.
     - Flaky in CI, not from this step: `scripts/test-security-try.sh` can fail with "Pool overlaps with other one on this address space". It starts eight deploys at once, and `CreatePoolNetwork` (`internal/deploy/envnetwork.go`) gives up after five subnets that others took first. Run it again; for step 18, let it try more, or make one network at a time per node.
     - Step 17: docs have no pictures of the Security pages, and the one of a node's drawer under Network (`network-node-*.png`) still shows what it had. Containers and the Shell page aren't on the shared parts.
-- [ ] **17. The UI as one piece.** One pass over all of it next to the pages around it: names, spacing, empty and error states, phones. Docs screenshots.
+- [x] **17. The UI as one piece.** One pass over all of it next to the pages around it: names, spacing, empty and error states, phones. Docs screenshots.
+  - **Notes (step 17):**
+    - The pages held up; what changed is small: an error under the page's name with *Try again*, a lamp at the first line of a long text (`ui/State`, `ui/PageHeader`, so on every page), a node's card with Security beside Network and shorter words, *Hide* on both reports.
+    - Names as long as they get broke the Nodes card and Containers on phones and tablets. The mock's view `long` keeps them, and `check.mjs` goes through it.
+    - Docs pictures come from `prototypes/container-security/shots.mjs` (seconds, light and dark, the size of the others): `security`, `security-node`, `quarantine`, `security-try`, `node-ports` and `network-node`. Run it again if step 18 changes a screen. The mock serves the guides too, so `#/docs/operations` shows them as the product does.
+    - The other docs pictures weren't retaken: their sidebar has no Security (nor Databases, in some). They need a mock of routes, the firewall, databases and more.
+    - "How it works" goes to `docs/operations.md`, *Checking a node's security*. Step 18: point it to `docs/containers.md`, and move the pictures along with their text.
+    - Left as they are: Containers and Shell with markup of their own, and the dashboard's other alerts, whose title is still their kind ("database-snapshot").
+    - Only run on the mock: nothing in the API or in what a page sends changed.
 
 ## Finish
 

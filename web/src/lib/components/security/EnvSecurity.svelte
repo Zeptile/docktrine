@@ -5,6 +5,7 @@
   import { timeAgo } from "$lib/format";
   import { capital, envHref, limits, list, machineHref, minimumState, ofService, sameProfile, trialActive, trialState, tryAgain, yaml, type Read } from "$lib/security";
   import { can, canEverywhere } from "$lib/session";
+  import { ChevronRight } from "lucide-svelte";
   import Alert from "../ui/Alert.svelte";
   import Button from "../ui/Button.svelte";
   import Cell from "../ui/Cell.svelte";
@@ -130,7 +131,12 @@
           </Alert>
         {/if}
         {#if kept || (manifest && profile.profile !== "docker")}
-          <details class="text-sm" open={kept}><summary class="cursor-pointer text-link hover:underline w-fit">As lines of docktrine.yaml</summary><div class="mt-2"><Lines text={yaml(profile, section)} label="A line left out changes nothing. One that says something else does, at the next deploy:" /></div></details>
+          <details class="group" open={kept}>
+            <summary class="cursor-pointer select-none text-sm text-muted-foreground hover:text-foreground inline-flex items-center gap-1 list-none">
+              <ChevronRight class="size-4 transition-transform group-open:rotate-90" /> As lines of docktrine.yaml
+            </summary>
+            <div class="mt-2"><Lines text={yaml(profile, section)} label="A line left out changes nothing. One that says something else does, at the next deploy:" /></div>
+          </details>
         {/if}
       </div>
     </Section>

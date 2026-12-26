@@ -411,7 +411,7 @@
               <div class="min-w-0">
                 <div class="flex flex-wrap items-center gap-x-3 gap-y-1">
                   <span class="light {healthLight(h)}"></span>
-                  <h2 class="engraved text-[1.4rem] leading-none">{server.name}</h2>
+                  <h2 class="engraved text-[1.4rem] leading-none min-w-0 [overflow-wrap:anywhere]">{server.name}</h2>
                   {#if server.is_default}
                     <span class="text-xs px-1.5 h-5 inline-flex items-center rounded-sm border text-muted-foreground" title="Used when docktrine.yaml doesn't name a node">default</span>
                   {/if}
@@ -485,7 +485,7 @@
               </div>
               {#if network}
                 {@const nm = memberOf(network, server.name)}
-                <div class="sm:col-span-2 lg:col-span-4" data-testid="node-network">
+                <div class="min-w-0 sm:col-span-2" data-testid="node-network">
                   <dt class="text-[13px] text-muted-foreground">Network</dt>
                   <dd class="mt-0.5">
                     {#if nm}
@@ -499,7 +499,7 @@
                 </div>
               {/if}
               {#if alerts && $can("servers.manage", { server: server.name })}
-                <div class="sm:col-span-2 lg:col-span-4" data-testid="node-security">
+                <div class="min-w-0 sm:col-span-2" data-testid="node-security">
                   <dt class="text-[13px] text-muted-foreground">Security</dt>
                   <dd class="mt-0.5 flex flex-wrap items-baseline gap-x-2"><State {...nodeLine(server, alerts)} /> <a href={machineHref(server.name)} class="text-link hover:underline">Checks</a></dd>
                 </div>

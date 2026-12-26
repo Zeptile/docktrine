@@ -35,7 +35,7 @@
         {r.talks.length} connection{r.talks.length === 1 ? "" : "s"} outside declared links in {r.seconds} s
       {/if}
     </p>
-    <button class="text-muted-foreground hover:text-foreground" onclick={onclose}>Close</button>
+    <button class="text-muted-foreground hover:text-foreground" onclick={onclose}>Hide</button>
   </div>
   {#if r.talks.length}
     <div class="-mx-4">

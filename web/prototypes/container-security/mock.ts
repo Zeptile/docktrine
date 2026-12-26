@@ -11,11 +11,19 @@ const no = (status: number, error: string): Answer => ({ status, body: { error }
 const EVERYTHING = ["apps.view", "apps.deploy", "apps.deploy_host", "apps.connect", "apps.destroy", "secrets.write", "backups.manage", "databases.view", "databases.manage", "containers.view", "containers.control", "containers.shell", "servers.view", "servers.manage", "dashboard.view", "routes.view", "routes.manage", "network.view", "network.manage", "alerts.manage", "users.manage", "audit.view"] as Permission[];
 const VIEWER = ["apps.view", "containers.view", "servers.view"] as Permission[];
 
-// view: fine, empty, error, slow (nodes don't answer) or viewer
+// Names as long as they get
+const long = <T>(data: T): T => JSON.parse(JSON.stringify(data)
+  .replaceAll("tor-1", "production-eu-central-1a.compute.internal.example.com").replaceAll("tor-2", "production-eu-central-1b.compute.internal.example.com")
+  .replaceAll("billing", "customer-billing-and-invoicing-service").replaceAll("wiki", "internal-knowledge-base-and-runbooks").replaceAll("SESSION_SECRET", "APPLICATION_SESSION_COOKIE_SIGNING_SECRET"));
+
+// view: fine, empty, error, slow (nodes don't answer), long (names), up (no node
+// is away) or viewer
 export function mock(view: string) {
   const now = () => new Date().toISOString();
   const machines: Machine[] = structuredClone(view === "fine" ? MACHINES.filter((m) => m.name === "hel-1") : view === "empty" ? MACHINES.filter((m) => !m.name) : MACHINES);
   const envs: Env[] = structuredClone(view === "fine" ? ENVS.filter((e) => ["notes", "runner"].includes(e.app)) : view === "empty" ? [] : ENVS);
+  if (view === "long") { machines.splice(0, machines.length, ...long(machines)); envs.splice(0, envs.length, ...long(envs)); }
+  if (view === "up") for (const m of machines) if (m.error) { m.error = undefined; m.checks = structuredClone(MACHINES.find((x) => x.name === "hel-1")!.checks); }
   const nodes = () => machines.filter((m) => m.name);
   const permissions = view === "viewer" ? VIEWER : EVERYTHING;
 
@@ -74,17 +82,19 @@ export function mock(view: string) {
   return function answer(method: string, path: string, query: URLSearchParams, body: any): Answer | undefined | "never" {
     const [a, b, c, d, f] = path.split("/").slice(1).map(decodeURIComponent);
     const get = method === "GET";
-    if (a === "me" && !b) return ok({ user: { id: 1, username: "sam", display_name: "Sam", kind: "person" }, role: view === "viewer" ? "viewer" : "admin", access: { all: false, grants: [{ scope: { kind: "global" }, role: "x", permissions }] }, permissions, via: "session" });
+    if (a === "me" && !b) return ok({ user: { id: 1, username: "sam", display_name: "Sam Porter", kind: "person" }, role: view === "viewer" ? "viewer" : "admin", access: { all: false, grants: [{ scope: { kind: "global" }, role: "x", permissions }] }, permissions, via: "session" });
     if (view === "error" && ["nodes", "apps"].includes(a) && (a !== "apps" || d === "security")) return no(500, "the server didn't answer");
     if (a === "gateway" && b === "checks") return view === "slow" ? "never" : ok(checks(machines.find((m) => !m.name)!));
     if (a === "alerts" && !b) return ok(alerts());
     if (a === "apps" && !b) return ok(listed());
-    if (a === "containers" && !b && get) return ok(envs.filter((e) => e.nodes.some((n) => n.node === (query.get("server") || "tor-1"))).flatMap((e) => containers(e, query.get("server") || "tor-1").map((x) => ({ ...x, app: e.app, env: e.env, created: now(), status: x.state, state: { Running: true, Paused: !!e.quarantine, ExitCode: 0, StartedAt: now(), FinishedAt: now() }, labels: {}, ports: [] }))));
+    if (a === "containers" && !b && get) return ok(envs.filter((e) => e.nodes.some((n) => n.node === (query.get("server") || nodes()[0]?.name))).flatMap((e) => containers(e, query.get("server") || nodes()[0].name).map((x) => ({ ...x, app: e.app, env: e.env, created: now(), status: x.state, state: { Running: true, Paused: !!e.quarantine, ExitCode: 0, StartedAt: now(), FinishedAt: now() }, labels: {}, ports: [] }))));
     if (a === "containers" && b && get) {
       const e = envs.find((x) => containers(x, query.get("server") ?? "").some((k) => k.id === b));
       return e ? ok({ id: b, name: `/${containers(e, "")[0].name}`, app: e.app, env: e.env, labels: {} }) : no(404, "no such container");
     }
-    if (a === "network" && !b) return ok({ enabled: true, network: null, members: nodes().map((m, i) => ({ id: i, kind: "node", server: m.name, address: `10.90.0.${i + 2}`, status: m.error ? "down" : "up", intermittent: false, rx_bytes: 0, tx_bytes: 0 })), hub: null, firewall: null });
+    if (a === "network" && !b) return ok({ enabled: true, network: { cidr: "10.90.0.0/24", listen_port: 51820, endpoint: "wg.example.com", mtu: 1420, keepalive: 25, device_expiry_days: 90 }, members: nodes().map((m, i) => ({ id: i, kind: "node", server: m.name, address: `10.90.0.${i + 2}`, status: m.error ? "down" : "up", intermittent: false, last_handshake_at: new Date(Date.now() - (m.error ? 900 : 75 + 20 * i) * 1000).toISOString(), endpoint: `198.51.100.${21 + i}:51820`, rx_bytes: 15.4e9 / (i + 1), tx_bytes: 10.9e9 / (i + 1), created_at: now() })), hub: { container: "docktrine-wg", image: "", want_image: "", state: "running", mode: "kernel", listen_port: 51820, in_sync: true, warnings: [] }, firewall: null });
+    if (a === "network" && b === "devices") return ok([]);
+    if (a === "joins") return ok([]);
     if (a === "config") return ok({ routes_hostnames: true, builtin_registry: "" });
     if (a === "routes" && get) return b === "state" ? no(503, "no load balancer") : ok([]);
     if (a === "links" && get) return ok({ links: [], services: [] });
@@ -124,6 +134,17 @@ export function mock(view: string) {
         Object.assign(m.checks.find((k) => k.id === "minimum")!, m.minimum === "docker" ? { status: "warning", title: "The node has no minimum security profile" } : { status: "ok", title: `Deploys below the ${m.minimum} profile need host access`, detail: undefined });
         return ok({ node: m.name, minimum: m.minimum, profile: m.minimum, below: below(m.name, m.minimum) });
       }
+      if (c === "isolation" && get) return ok({
+        node: m.name, isolated: m.isolated, seconds: 10, shared: [], warnings: [], redeploy: [],
+        talks: m.isolated ? [] : [
+          { consumer: { app: "status-page", environment: "production" }, provider: { app: "wiki", environment: "production" }, service: "db", protocol: "tcp", port: 5432, via: "network" },
+          { consumer: { app: "billing", environment: "production" }, provider: { app: "analytics", environment: "production" }, protocol: "tcp", port: 9000, via: "network" },
+        ],
+        manifest: m.isolated ? [] : [
+          { environment: { app: "analytics", environment: "production" }, yaml: "private:\n  - port: 9000\n    allow: [billing/production]" },
+          { environment: { app: "billing", environment: "production" }, yaml: "uses: [analytics/production]" },
+        ],
+      });
       if (c === "host-ports" && get) return ok({ ...(m.report ?? { node: m.name, seconds: 10, left_out: [], connections: [], manifest: [], host_network: [], warnings: [] }), closed: m.closed });
       if (c === "host-ports") { m.closed = body.closed; Object.assign(m.checks.find((k) => k.id === "host-ports")!, { status: "ok", title: "The node's own ports are closed to containers" }); return ok({ closed: m.closed, checked: ["Docker", "the ingress"], warnings: [] }); }
       return;

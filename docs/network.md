@@ -236,7 +236,7 @@ traffic**, then **Turn on**), or from the CLI:
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/network-node-dark.png">
-  <img src="assets/screenshots/network-node-light.png" alt="A node opened on the Network page: its connection, and isolation with a traffic check that found two connections outside declared links and the docktrine.yaml lines to add">
+  <img src="assets/screenshots/network-node-light.png" alt="A node opened on the Network page: its connection, and isolation with a traffic check that found two connections outside declared links, each app with what it opens">
 </picture>
 
 Containers on the host's network, or deployed with [host
@@ -271,6 +271,11 @@ CLI:
    stays open.
 3. `docktrine nodes host-ports <node> close`. Nothing restarts, and
    connections that aren't declared are cut. `open` undoes it.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/node-ports-dark.png">
+  <img src="assets/screenshots/node-ports-light.png" alt="A node's own ports under Security: which containers opened them in ten seconds, the docktrine.yaml lines that keep them open, and Close the ports">
+</picture>
 
 **They close on trial.** Docktrine checks that it still reaches the node's
 Docker, and the load balancer its ingress; on its own machine, that the load

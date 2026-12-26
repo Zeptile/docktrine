@@ -1,6 +1,7 @@
 // The product's own app, with mock.ts in place of its API. A browser session
 // has data of its own: the cookie "mock" names it, "view" the situation.
 import { defineConfig, type Plugin } from "vite";
+import { createReadStream, existsSync } from "fs";
 import path from "path";
 import base from "../../vite.config";
 
@@ -12,6 +13,12 @@ const api = (): Plugin => ({
   configureServer(server) {
     const sessions = new Map<string, Mock>();
     server.middlewares.use("/api", async (req, res) => {
+      // The guides, as they are in the repository
+      const guide = path.join(web, "..", path.normalize(decodeURIComponent((req.url ?? "").replace(/^\/docs/, "").split("?")[0])));
+      if (req.url?.startsWith("/docs/") && /\.(md|png|svg)$/.test(guide) && existsSync(guide)) {
+        if (guide.endsWith(".svg")) res.setHeader("Content-Type", "image/svg+xml");
+        return void createReadStream(guide).pipe(res);
+      }
       const cookies = Object.fromEntries((req.headers.cookie ?? "").split("; ").map((c) => c.split("=")));
       const key = `${cookies.mock ?? ""} ${cookies.view ?? ""}`;
       try {

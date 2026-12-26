@@ -87,6 +87,11 @@ In the web UI it's at the end of the environment's page. How far it is on each
 node is then above the tabs, and the **Security** tab lists what the app could
 read, and which secrets were changed since.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/quarantine-dark.png">
+  <img src="assets/screenshots/quarantine-light.png" alt="An app in quarantine: how far it is on each node, one of them out of reach, and the Security tab with what the app could read and what of that was changed since">
+</picture>
+
 - **Its routes stop, and its containers are paused and leave every network**,
   on every node. Their memory and files stay as they were. A deploy that is
   running is cut short.
@@ -140,10 +145,20 @@ act on now, what to improve, and what isn't known. A node there has its checks,
 [its minimum](manifest.md#a-nodes-minimum) and
 [its own ports](network.md#the-nodes-own-ports).
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/security-dark.png">
+  <img src="assets/screenshots/security-light.png" alt="The Security page: how many things to act on, to improve and not known, and a line for each with a button that goes to where it's solved">
+</picture>
+
 Each check says what it found and what to do. **Unknown** means that it
 couldn't be told, not that it's fine. **Failed** is serious: it also raises the
 `node-security` [alert](alerts.md#security-and-upkeep), since Docktrine checks
 every hour.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/security-node-dark.png">
+  <img src="assets/screenshots/security-node-light.png" alt="A node under Security: three checks to improve, each with what to do or a button that solves it, and its minimum profile, own ports and isolation">
+</picture>
 
 | Check | Not fine when |
 | --- | --- |
@@ -173,7 +188,8 @@ It needs `servers.manage` on the node, or everywhere for the gateway.
 
 ## Checking what runs on a node
 
-Docktrine compares each running container with what it deployed:
+Docktrine compares each running container with what it deployed. In the web UI
+they're at the end of the node's page under **Security**; or from the CLI:
 
 ```sh
 docktrine nodes containers eu-1
@@ -190,7 +206,7 @@ Everything else is as it was deployed, or doesn't reach the node.
 
 - **Looser:** Docktrine never changes a container's settings after it made it,
   so someone else did. If that was you, deploy the app again. If nobody did,
-  consider [quarantine](cli.md) and find out before you deploy: whoever did it
+  consider [quarantine](#quarantine) and find out before you deploy: whoever did it
   had the node's Docker.
 - **Foreign:** accept the ones you know. That holds for the container's name,
   its image in any version, and the ways to the node it has now; with a new one
