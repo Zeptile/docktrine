@@ -91,6 +91,9 @@ The pages are in `web/src/lib/components/databases`, and what they say of a
 database's state in `web/src/lib/databases.ts`. How they are
 laid out, and why, is in [the design](roadmap/managed-databases.md#screens).
 
+The security screens still to be built are in a prototype,
+[`web/prototypes/container-security`](../web/prototypes/container-security/README.md).
+
 ## Vulnerability scans
 
 The **Security** workflow (`.github/workflows/security.yml`) runs every

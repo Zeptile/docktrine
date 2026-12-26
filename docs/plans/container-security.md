@@ -477,6 +477,102 @@ audited. Lifting it needs confirming, and offers a clean deploy first
 (`--deploy`: the containers are removed without running again), or lets the
 same containers go on (`--resume`). Docktrine never does it by itself.
 
+## Screens
+
+A prototype with made-up data is in
+[`web/prototypes/container-security`](../../web/prototypes/container-security/README.md);
+its first page lists every screen and situation. The pictures here are of it.
+
+| Address | What |
+|---|---|
+| `#/security`, `/nodes`, `/apps` | A new page, under Infrastructure: what needs someone, and how each node and app stands |
+| `#/security/nodes/<node>`, `#/security/gateway` | One machine: its checks, its minimum and own ports, and its containers there's something to say about. `/minimum`, `/ports` and `/container-<name>` are drawers |
+| `#/apps/<app>/<env>/security` | A tab: what it could read when in quarantine, the last try, its profile, and its nodes' minimum. `/try`, `/quarantine` and `/lift` are drawers |
+| Configure and Launch | A section with any profile and its adjustments, also a looser one |
+
+**What needs attention.** Three lists, never one number:
+
+- *Act now:* what has an alert open, an app in quarantine, a try whose way
+  back failed.
+- *To improve:* warnings and other people's containers. The same finding on
+  several nodes is one line that names them, or an upgrade would fill the page.
+- *Not known:* what couldn't be told, in gray. Never green, never left out.
+
+![What needs attention](designs/overview.webp)
+![Every node](designs/nodes.webp)
+![Every app](designs/apps.webp)
+
+**A node.** Checks are worst first, and the fine ones folded into one line. A
+check that Docktrine can solve has a button there instead of the command. The
+node's own ports move here from its drawer under Network, which keeps
+isolation and a link. They can only be closed after the report. The minimum
+lists who is below the one that's picked, before it's set.
+
+![A node](designs/node.webp)
+![A serious finding](designs/node-serious.webp)
+![Closing its ports](designs/ports.webp)
+![Its minimum](designs/minimum.webp)
+![A container that isn't Docktrine's](designs/container.webp)
+![A node that can't be asked](designs/node-away.webp)
+![The gateway](designs/gateway.webp)
+
+**An app's profile** is said in words: what it may do, per service for a
+stack. *Try* offers what the API takes: as strict or stricter, or the same with
+other settings. It checks first (`dry_run`), and again after any change to the
+form. While it's watched, `Progress` is over every tab. A try that was put back
+says why, and *Add it and try again* fills in what was missing. A looser
+profile is a plain deploy, from Configure.
+
+![A profile](designs/profile.webp)
+![A stack's](designs/profile-stack.webp)
+![Trying a stricter one](designs/try.webp)
+![While it's watched](designs/trying.webp)
+![Put back](designs/put-back.webp)
+![In Configure](designs/configure.webp)
+
+**Quarantine** is at the end of the environment's page, on every tab, beside
+Destroy, and in the drawer of a container that runs with more than it was
+given. It asks for no typing: it has to be quick, and can be lifted. After it,
+a plate over the tabs says how far it is on each node, and the Security tab
+begins with what the app could read, and what of that was changed since (the
+secret's `updated_at`). Lifting offers the clean deploy first.
+
+![Runs with more than it was given](designs/looser.webp)
+![Putting it in quarantine](designs/quarantine.webp)
+![In quarantine](designs/quarantined.webp)
+![Lifting it](designs/lift.webp)
+
+**Elsewhere** there's a line and a link: the dashboard's alerts, a node's card,
+an app's row, the Network drawer, and Containers.
+
+![On other pages](designs/elsewhere.webp)
+
+In the dark, and on a phone:
+
+![In the dark](designs/overview-dark.webp)
+![A node in the dark](designs/node-dark.webp)
+![Quarantine in the dark](designs/quarantined-dark.webp)
+![On a phone](designs/phone.webp)
+![Drawers on a phone](designs/phone-drawers.webp)
+
+To build it:
+
+- **No list over all nodes exists, and none is needed.** The page asks each
+  node (`checks`, `container-checks`, `minimum`), and shows each as it
+  answers; one that doesn't is *not known*. `minimum?profile=strict` lists
+  everything below strict with its profile. Whoever has `apps.view` but
+  manages no node gets the apps only, from each one's `/security`.
+- **Shared parts to add:** `Items` (the dashboard's *Needs attention* and
+  *Alerts* are the same list, each with its own markup), `Findings` for a
+  machine's checks (`ui/Checks` has no unknown), the profile form, and lines of
+  yaml to copy.
+- The environment's tabs move onto `ui/Tabs`, and its addresses get a part
+  after the tab, for the drawers.
+- The API's `fix` names CLI commands. Where the page has a button, it shows
+  that instead.
+- The report of a node's ports has a *Close* of its own, which reads wrongly
+  above *Close the ports*: it becomes *Hide*.
+
 ## Left out
 
 - **Docktrine without the Docker socket.** A helper could start the load
