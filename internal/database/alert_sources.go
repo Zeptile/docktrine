@@ -41,6 +41,9 @@ const (
 	// A serious finding of a node's checks (internal/nodechecks), or of the
 	// gateway's; the subject is "<node> <check>"
 	AlertNodeSecurity = "node-security"
+	// A running container has more than its deployment gave it; the subject
+	// is "<node> <app>/<env>"
+	AlertContainerLooser = "container-looser"
 	// The audit log doesn't match its hashes
 	AlertAuditChain = "audit-chain"
 	// A managed database's last snapshot failed, or none was taken when it
@@ -65,7 +68,7 @@ const (
 )
 
 // SourceAlertKinds are the kinds above.
-var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertNodeSecurity, AlertAuditChain,
+var SourceAlertKinds = []string{AlertNewAdmin, AlertNewGrant, AlertNewKey, AlertFactorRemoved, AlertKeyExpiry, AlertKeyNoOwner, AlertSignIn, AlertBackupFailed, AlertNodeUnreachable, AlertNodeSecurity, AlertContainerLooser, AlertAuditChain,
 	AlertDatabaseSnapshot, AlertDatabaseArchive, AlertDatabaseReplica, AlertDatabaseFence,
 	AlertDatabaseDown, AlertDatabaseDisk, AlertDatabaseConnections}
 

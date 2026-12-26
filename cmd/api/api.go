@@ -197,6 +197,10 @@ func mountAPI(app *fiber.App, db *database.DB, handler *handlers.Handler) {
 		nodes.Put("/:name/minimum", act("server.minimum", "server"), onServer(access.ServersManage), handler.SetNodeMinimum)
 		// What would let a container that was taken over reach the node
 		nodes.Get("/:name/checks", onServer(access.ServersManage), handler.NodeChecks)
+		// What runs there against what was deployed
+		nodes.Get("/:name/container-checks", onServer(access.ServersManage), handler.ContainerChecks)
+		nodes.Post("/:name/container-checks/accept", act("server.container_accept", "server"), onServer(access.ServersManage), handler.AcceptContainer)
+		nodes.Delete("/:name/container-checks/accept/:container", act("server.container_unaccept", "server"), onServer(access.ServersManage), handler.UnacceptContainer)
 	}
 	// The machine Docktrine runs on, a node or not
 	api.Get("/gateway/checks", need(access.ServersManage), handler.GatewayChecks)

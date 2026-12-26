@@ -182,7 +182,10 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		nodeDir = StacksDir() + "/" + t.project()
 	}
 	resolved, err := resolveStack(ctx, environ, base, root, nodeDir, func(doc map[string]any) error {
-		return t.secureStack(doc, services, log)
+		if err := t.secureStack(doc, services, log); err != nil {
+			return err
+		}
+		return d.recordGives(t, doc)
 	})
 	if err != nil {
 		return err

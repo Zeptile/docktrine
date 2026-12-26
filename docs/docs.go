@@ -17,7 +17,7 @@ const docTemplate = `{
     "paths": {
         "/alerts": {
             "get": {
-                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so is backup-failed; node-unreachable needs\nservers.view on the node, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
+                "description": "The load balancer's alerts (certificates, the instance,\npending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard\nnetwork's (network-member, network-hub, network-dns) network.view; network-device\n(a device that expires within 7 days or has) its owner and network.manage. Replicas'\n(replica-down, replicas-short, replica-replace-failed)\nand image-cve (an image with a critical or exploited CVE that has a fix) are shown\nto whoever sees the environment, and so are backup-failed and container-looser (a container that runs with more than it was deployed with); node-unreachable needs\nservers.view on the node, node-security (a serious finding of its checks) servers.manage on it, and key-expiry (an API key that expires within 7 days or has)\nits owner or keys.manage; every kind that begins with database- (a managed database's) needs databases.view on it; key-no-owner (an API key that has none) needs keys.manage. Any other kind, such as alert-channel (a channel\nalerts don't reach), sign-in-failures, audit-chain, new-admin, new-grant, new-key\nor second-factor-removed,\nis only shown to admins. An event happened once and is never open.",
                 "produces": [
                     "application/json"
                 ],
@@ -5610,6 +5610,26 @@ const docTemplate = `{
                 }
             }
         },
+        "/gateway/checks": {
+            "get": {
+                "description": "The same as a node's checks, with those that only the gateway has. It works when the gateway isn't a node; node is then empty, and the checks of what Docktrine sets up on nodes are left out.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Check the security of the machine Docktrine runs on",
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodechecks.Report"
+                        }
+                    }
+                }
+            }
+        },
         "/grants/{id}": {
             "delete": {
                 "description": "From a user or a team",
@@ -7509,6 +7529,135 @@ const docTemplate = `{
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {}
+                    }
+                }
+            }
+        },
+        "/nodes/{name}/checks": {
+            "get": {
+                "description": "Looks at the node now, which takes a few seconds and two short-lived containers: whether Docker and runc have the fixes for known ways out of a container (versions_date is the day Docktrine's list of those is from), whether Docker's API is open to the network, seccomp, AppArmor or SELinux, the kernel's age, an update that waits for a reboot, the ingress's Docker socket, the node's own ports and its minimum profile. On the machine Docktrine runs on (gateway) also Docktrine's own port, SSH passwords, what runs beside it, where the secrets key is and the limits of its own containers. Each check has a status: ok, warning, failed (serious: it raises the alert node-security) or unknown, which never means fine; fix says what to do. Docktrine also does this every hour, for the alert. error says why a node couldn't be asked.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Check a node's security",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/nodechecks.Report"
+                        }
+                    }
+                }
+            }
+        },
+        "/nodes/{name}/container-checks": {
+            "get": {
+                "description": "Compares every running container with what Docktrine deployed, and lists those there's something to say about. status is looser (more says what it has that its deployment didn't give it; it raises the alert container-looser), foreign (Docktrine didn't start it, and it reaches the node: privileged, the Docker socket, the node's paths, devices or namespaces, as reaches says) or unknown (an app's, deployed before Docktrine recorded this; its next deploy does), which never means fine. accepted is on a foreign one that someone accepted, with the reason. running counts all running containers. error says why the node couldn't be read, and then nothing is known. Docktrine also does this every 15 minutes, for the alert.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Check what runs on a node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/runchecks.Report"
+                        }
+                    }
+                }
+            }
+        },
+        "/nodes/{name}/container-checks/accept": {
+            "post": {
+                "description": "For one that container-checks lists as foreign, by its name. It's still listed, with the reason and who gave it. It holds for that name, that image (any version) and the ways to the node it has now: with a new one it has to be accepted again. Accepting again replaces the reason. One that's looser than its deployment can't be accepted: it's deployed again.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Accept a container that reaches the node",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "{\\",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.AcceptContainerRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created",
+                        "schema": {
+                            "$ref": "#/definitions/runchecks.Container"
+                        }
+                    }
+                }
+            }
+        },
+        "/nodes/{name}/container-checks/accept/{container}": {
+            "delete": {
+                "description": "Nothing happens to the container. It works also when that's gone.",
+                "tags": [
+                    "nodes"
+                ],
+                "summary": "Withdraw a container's acceptance",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Node name",
+                        "name": "name",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "The container's name",
+                        "name": "container",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "204": {
+                        "description": "No Content"
                     }
                 }
             }
@@ -12989,6 +13138,17 @@ const docTemplate = `{
                     "additionalProperties": {
                         "$ref": "#/definitions/lb.UpstreamStatus"
                     }
+                }
+            }
+        },
+        "handlers.AcceptContainerRequest": {
+            "type": "object",
+            "properties": {
+                "container": {
+                    "type": "string"
+                },
+                "reason": {
+                    "type": "string"
                 }
             }
         },
@@ -19450,6 +19610,58 @@ const docTemplate = `{
                 }
             }
         },
+        "nodechecks.Check": {
+            "type": "object",
+            "properties": {
+                "detail": {
+                    "type": "string"
+                },
+                "fix": {
+                    "description": "What to do about it",
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "status": {
+                    "description": "ok, warning, failed (serious, with an alert) or unknown",
+                    "type": "string"
+                },
+                "title": {
+                    "type": "string"
+                }
+            }
+        },
+        "nodechecks.Report": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "checks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/nodechecks.Check"
+                    }
+                },
+                "error": {
+                    "description": "Why the machine's Docker couldn't be asked",
+                    "type": "string"
+                },
+                "gateway": {
+                    "description": "The machine Docktrine runs on, which has checks of its own",
+                    "type": "boolean"
+                },
+                "node": {
+                    "description": "The node's name; empty for a gateway that isn't a node",
+                    "type": "string"
+                },
+                "versions_date": {
+                    "description": "The day the known versions of Docker and runc are from",
+                    "type": "string"
+                }
+            }
+        },
         "nodeports.Connection": {
             "type": "object",
             "properties": {
@@ -19842,6 +20054,121 @@ const docTemplate = `{
                     "type": "integer"
                 },
                 "tags": {
+                    "type": "integer"
+                }
+            }
+        },
+        "runchecks.Acceptance": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "container": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "reaches": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "reason": {
+                    "type": "string"
+                }
+            }
+        },
+        "runchecks.Container": {
+            "type": "object",
+            "properties": {
+                "accepted": {
+                    "description": "Someone looked at it, and lets it be",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/runchecks.Acceptance"
+                        }
+                    ]
+                },
+                "app": {
+                    "type": "string"
+                },
+                "deployment": {
+                    "description": "The deployment it says it's of",
+                    "type": "integer"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "fix": {
+                    "type": "string"
+                },
+                "id": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "more": {
+                    "description": "What it has that its deployment didn't give it, as in \"is privileged\"",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "note": {
+                    "description": "What to know about it, such as labels that aren't true",
+                    "type": "string"
+                },
+                "reaches": {
+                    "description": "How it reaches the node, given or not",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "service": {
+                    "type": "string"
+                },
+                "status": {
+                    "type": "string",
+                    "enum": [
+                        "looser",
+                        "foreign",
+                        "unknown"
+                    ]
+                }
+            }
+        },
+        "runchecks.Report": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/runchecks.Container"
+                    }
+                },
+                "error": {
+                    "description": "Why the node's containers couldn't be read; nothing is known then",
+                    "type": "string"
+                },
+                "node": {
+                    "type": "string"
+                },
+                "running": {
+                    "description": "How many containers run there",
                     "type": "integer"
                 }
             }

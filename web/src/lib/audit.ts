@@ -139,6 +139,8 @@ const verbs: Record<string, string> = {
   "server.labels": "changed the labels of",
   "server.isolation": "turned isolation on or off on",
   "server.host_ports": "closed or opened the node's own ports on",
+  "server.container_accept": "accepted a container that reaches",
+  "server.container_unaccept": "withdrew a container's acceptance on",
   "server.minimum": "changed the least security profile of",
   "server.join_create": "made an install command for a new node,",
   "server.join_revoke": "revoked an install command,",
@@ -276,7 +278,7 @@ export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
 // Changes to who may do what, where visitors and alerts are sent, and the
 // network between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "env.quarantine", "link.", "server.isolation", "server.host_ports", "server.minimum", "env.below_minimum", "env.security_failed", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "account.passkey_remove", "user.reset_factors", "user.settings"];
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "env.quarantine", "link.", "server.isolation", "server.host_ports", "server.minimum", "server.container_accept", "env.below_minimum", "env.security_failed", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "account.passkey_remove", "user.reset_factors", "user.settings"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {
@@ -335,6 +337,7 @@ export function detailText(e: AuditEvent): string[] {
   if (typeof d.before === "string" && typeof d.after === "string") out.push(`${d.before} → ${d.after}`);
   if (e.action === "env.below_minimum") out.push(`on ${d.node}, whose minimum is ${d.minimum}: ${d.what}`);
   if (e.action.startsWith("env.security_") && typeof d.result === "string") out.push(d.result);
+  if (e.action.startsWith("server.container_") && typeof d.container === "string") out.push(d.reaches ? `${d.container}, which ${d.reaches}` : d.container);
   if (d.reason) out.push(`reason: ${d.reason}`);
   if (Array.isArray(d.added) && d.added.length) out.push(`+ ${d.added.join(", ")}`);
   if (Array.isArray(d.removed) && d.removed.length) out.push(`− ${d.removed.join(", ")}`);

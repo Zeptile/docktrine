@@ -409,7 +409,25 @@ can't be told is shown as unknown, never as fine. As built:
 container whose settings are looser than its recorded profile, and
 containers on the node that Docktrine didn't start and that reach it
 (privileged, the socket, host paths). The first raises an alert, the second
-is listed, and can be accepted with a reason.
+is listed, and can be accepted with a reason. As built:
+
+- An image's deployment says what it gave; a stack's is recorded per service
+  once compose has resolved it. So what an app got on purpose, with host
+  access, isn't looser. Stacks from before that record are unknown until their
+  next deploy.
+- A stack's containers don't say which deployment they're of (that label would
+  have compose replace them all each time), so they're compared with the
+  current one, and with newer ones that run or failed, which may have started
+  some. A service from `include:` is known by its compose project.
+- The alert is per environment and node, and critical when the container
+  gained a way to the node. It stays while the node can't be asked.
+- An acceptance is for a name, an image in any version, and the ways to the
+  node it had: with a new one it's listed again. A looser container can't be
+  accepted, only deployed again.
+- Labels aren't believed by themselves: a container that claims an app needs a
+  deployment of it that has the service, and one that claims to be Docktrine's
+  may only reach the node as that kind does, and not for over a day if it's
+  short-lived.
 
 ## Quarantine
 
