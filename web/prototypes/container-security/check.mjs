@@ -12,6 +12,8 @@ const shots = process.env.SHOTS;
 if (shots) mkdirSync(shots, { recursive: true });
 const env = (app, rest = "/security") => `#/apps/${app}/production${rest}`;
 const node = (name, rest = "") => `#/security/nodes/${name}${rest}`;
+// The names of the view "long" (mock.ts)
+const LONG = { node: "production-eu-central-1a.compute.internal.example.com", app: "customer-billing-and-invoicing-service", quarantined: "internal-knowledge-base-and-runbooks" };
 // By what the session sees (mock.ts): "" is everything at once
 const screens = {
   "": [
@@ -25,6 +27,10 @@ const screens = {
   ],
   fine: ["#/security", "#/security/nodes"], empty: ["#/security"], slow: ["#/security", "#/security/nodes", node("tor-1")],
   error: ["#/security", node("tor-1"), env("notes")], viewer: ["#/security", node("tor-1"), env("notes"), env("wiki")],
+  long: [
+    "#/security", "#/security/nodes", "#/security/apps", ...["", "/ports", "/minimum", `/container-${LONG.app}-production-7`].map((r) => node(LONG.node, r)),
+    env(LONG.app), env(LONG.quarantined), env(LONG.quarantined, "/security/lift"), env(LONG.app, "/security/quarantine"), "#/dashboard", "#/apps", "#/nodes", "#/containers", `#/network/nodes/${LONG.node}`,
+  ],
 };
 let failed = 0;
 
@@ -215,6 +221,20 @@ const uses = [
     assert.match(await p.getByTestId("summary").innerText(), /To improve\s*–/i);
     assert.equal(await p.getByText("Nothing needs attention").count(), 0);
   }, "slow"],
+  ["what couldn't be loaded says so under the name, and can be tried again", 1440, async (p, go) => {
+    await go("#/security");
+    const [name, alert] = [await p.getByRole("heading", { level: 1 }).boundingBox(), await p.getByRole("alert").boundingBox()];
+    assert(alert.y > name.y + name.height);
+    await Promise.all([p.waitForRequest((r) => r.url().endsWith("/api/nodes")), p.getByRole("button", { name: "Try again" }).click()]);
+  }, "error"],
+  ["the lamp of a long text is at its first line", 390, async (p, go) => {
+    await go("#/security/apps");
+    const row = p.getByTestId("apps").getByRole("row", { name: /billing/ });
+    const lamp = await row.locator(".light").last().boundingBox();
+    const text = await row.getByText("Has a way to its node it wasn't given").boundingBox();
+    assert(text.height > 30, "one line");
+    assert(lamp.y + lamp.height < text.y + text.height / 2 + 2);
+  }],
   ["all is well says so, once it's known", 1440, async (p, go) => {
     await go("#/security");
     await p.getByText("Nothing needs attention").waitFor();

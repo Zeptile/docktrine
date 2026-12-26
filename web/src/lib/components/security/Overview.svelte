@@ -5,6 +5,7 @@
   import { timeAgo } from "$lib/format";
   import { answered, attention, count, envHref, envState, list, machineHref, machineName, machineState, minimumState, nameOf, portsState, profileOf, runsError, runsOf, type EnvSecurity, type Machine } from "$lib/security";
   import { ChevronRight, CircleCheck, RefreshCw, Server } from "lucide-svelte";
+  import Alert from "../ui/Alert.svelte";
   import AppIcon from "../ui/AppIcon.svelte";
   import Button from "../ui/Button.svelte";
   import Cell from "../ui/Cell.svelte";
@@ -31,10 +32,11 @@
     appsListed: boolean;
     // Environments still being read
     reading: number;
-    failed: boolean;
+    error: string;
     onlook: () => void;
   }
-  let { active, own, machines, envs, alerts, listed, appsListed, reading, failed, onlook }: Props = $props();
+  let { active, own, machines, envs, alerts, listed, appsListed, reading, error, onlook }: Props = $props();
+  let failed = $derived(!!error);
 
   let waiting = $derived(machines.filter((m) => !answered(m)).map((m) => (m.name ? m.name : "the gateway")));
   let nodes = $derived(machines.filter((m) => m.name));
@@ -56,9 +58,13 @@
 <PageHeader title="Security">
   {#snippet actions()}{#if listed && (machines.length || own)}<Button variant="outline" disabled={!settled && !failed} onclick={onlook}><RefreshCw /> Look again</Button>{/if}{/snippet}
   What a container could reach if someone took it over: the checks of every node, the limits of every app, and what runs with more than it was given.
-  <a href="#/docs/operations" class="text-link hover:underline whitespace-nowrap">How it works</a>
+  <a href="#/docs/operations/checking-a-nodes-security" class="text-link hover:underline whitespace-nowrap">How it works</a>
 </PageHeader>
 
+{#if error}
+  <Alert>{error}</Alert>
+  <Button variant="outline" class="mt-4 mb-6" onclick={onlook}>Try again</Button>
+{/if}
 {#if !listed}
   {#if !failed}<Loading label="Loading the nodes" />{/if}
 {:else if !own && !nodes.length}
@@ -96,7 +102,7 @@
             {@const s = envState(e, alerts, machines)}
             {@const p = profileOf(e)}
             <tr class="group relative">
-              <Cell col="app"><a href={envHref(e.app, e.env)} class="inline-flex items-start gap-2 font-medium group-hover:text-link after:absolute after:inset-0"><AppIcon app={nameOf(e)} class="size-4 mt-0.5 text-brass" />{nameOf(e)}</a></Cell>
+              <Cell col="app"><a href={envHref(e.app, e.env)} class="flex w-fit items-start gap-2 font-medium [overflow-wrap:anywhere] group-hover:text-link after:absolute after:inset-0"><AppIcon app={nameOf(e)} class="size-4 shrink-0 mt-0.5 text-brass" />{nameOf(e)}</a></Cell>
               <Cell col="profile">
                 {#if p}{p.profile}{#if p.sandbox === "gvisor"}, in gVisor{/if}
                   {#if p.services}<span class="block text-[12px] text-muted-foreground">{Object.entries(p.services).map(([n, o]) => `${n}: ${o.profile || "its own settings"}`).join(", ")}</span>{/if}

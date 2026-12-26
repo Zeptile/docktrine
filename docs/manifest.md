@@ -588,6 +588,11 @@ checks first, and after a try that was put back, **Add it and try again** fills
 in what was missing. **Configure** takes any profile, looser ones too, as a plain
 deploy.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="assets/screenshots/security-try-dark.png">
+  <img src="assets/screenshots/security-try-light.png" alt="Trying the strict profile on an app: its settings, what happens, and what the check found before it starts">
+</picture>
+
 `security try` deploys what runs now with the stricter profile, without
 pulling images again, and watches it for 3 minutes (`--minutes`, up to 60). If
 containers stop, restart or turn unhealthy, it puts back what ran before and

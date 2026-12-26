@@ -218,7 +218,7 @@
             <span class="font-medium {closed ? 'text-success' : 'text-warning'}">{closed ? "Closed." : "Open."}</span>
             {closed ? "Containers here can't open what listens on the node itself, but for the ports their app declares." : "Every container here can open what listens on the node itself, such as an exporter."}
           </p>
-          {#if manageNode}<Button class="mt-3.5" size="sm" variant="outline" href={machineHref(node.name, "ports")}><LockKeyhole /> Under Security</Button>{/if}
+          {#if manageNode}<Button class="mt-3.5" size="sm" variant="outline" href={machineHref(node.name, "ports")}><LockKeyhole /> Security</Button>{/if}
         </Section>
       {/if}
 

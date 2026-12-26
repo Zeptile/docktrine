@@ -243,7 +243,7 @@
     <input bind:value={filter} type="search" placeholder="Name, image, project or port" aria-label="Filter containers" class="input pl-9" />
   </div>
   {#if servers.length > 1}
-    <select bind:value={selectedServer} onchange={changeServer} class="input w-auto" aria-label="Node">
+    <select bind:value={selectedServer} onchange={changeServer} class="input w-auto min-w-0 max-w-full" aria-label="Node">
       <option value={ALL}>All nodes</option>
       {#each servers as server}
         <option value={server.name}>{server.name}</option>
@@ -317,7 +317,7 @@
               {@const env = envOf(c)}
               <tr class="hover:bg-plate/50 [&>td]:border-b [&>td]:border-border/70 [&:last-child>td]:border-0 [&>td]:py-1.5">
                 <td class="pl-2 pr-3"><span class="light {lights[st]} block" title={c.status}></span></td>
-                <td class="pr-4 max-w-[11rem] sm:max-w-[18rem]">
+                <td class="pr-4 max-w-[11rem] sm:max-w-[13rem] lg:max-w-[18rem]">
                   <div class="flex items-center gap-2 font-medium" title={name(c)}><AppIcon image={c.image} service={service ?? app ?? name(c)} class="size-4 text-brass" /><span class="truncate">{name(c)}</span></div>
                   <div class="text-[12px] text-muted-foreground truncate">
                     {#if env}
@@ -329,7 +329,7 @@
                     <span class="sm:hidden {tones[st]}">· {uptime(c)}</span>
                   </div>
                 </td>
-                <td class="pr-4 hidden md:table-cell max-w-[20rem]">
+                <td class="pr-4 hidden md:table-cell max-w-[12rem] lg:max-w-[20rem]">
                   <div class="font-mono text-[12.5px] truncate" title={c.image}>
                     <span class="text-muted-foreground">{registry}</span>{repo}<span class="text-brass">:{tag}</span>
                   </div>
