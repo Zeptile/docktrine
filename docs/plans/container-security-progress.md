@@ -162,7 +162,18 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - Not tried: amd64 here (CI does), SELinux, and an upgrade of a whole install with the installer; for step 18.
     - Trap: Docker lets every user bind low ports in a bridge network, so a missing capability only shows on the host's network, or with `--sysctl net.ipv4.ip_unprivileged_port_start=1024`.
     - Trap: `curl` images here have no HTTP/3. A second Caddy with `"versions": ["3"]` is the client.
-- [ ] **6. Other people's files, handled apart.** Git clones and `docker compose config` run as a user of their own inside Docktrine's container, which can't read `data/`, the SSH keys or the Docker socket. Private repositories still clone, upgrades keep working, and a test tries each of those reads from there. [Design](container-security.md#the-gateway) <!-- step: parallel -->
+- [x] **6. Other people's files, handled apart.** Git clones and `docker compose config` run as a user of their own inside Docktrine's container, which can't read `data/`, the SSH keys or the Docker socket. Private repositories still clone, upgrades keep working, and a test tries each of those reads from there. [Design](container-security.md#the-gateway) <!-- step: parallel -->
+  - **Notes (step 6):**
+    - `internal/deploy/apart.go` is all of it: git and `docker compose config` run as `docktrine-files` (uid/gid 64206, added in the Dockerfile). Use `gitCommand` and `composeConfigCommand` for anything new that reads a stack as written, `writeShared` for files that user must read.
+    - Only when Docktrine is root and that user exists. Elsewhere (dev, Windows) they run as before; root without the user logs a warning.
+    - **For step 7:** if Docktrine's own container loses capabilities, it still needs `SETUID`, `SETGID`, `CHOWN`, `KILL` and `DAC_OVERRIDE`. Without the first two, every stack deploy fails.
+    - The checkout is lent to the user while git runs, then taken back by root from the top down, before anything follows a path in it.
+    - Pasted compose files now deploy from the resolved file too, as stacks from Git did. `pull`, `build` and `up` stay root's, since they need Docker and the registries' logins; build contexts are sent by root. Checked on an upgrade: redeploying didn't recreate the containers.
+    - `HOME` stays `/root` for `compose config`: `~` and `${HOME}` in volumes expand to it, and changing it would move apps' data. Git gets `/var/empty`, so a `.gitconfig` or `.netrc` someone mounted in `/root` is no longer read.
+    - Private repositories: only a login in the URL ever worked, and still does. Git gets it from its environment, through a credential helper for that host.
+    - At start `KeepFilesApart` takes `data/` from "others" and warns about what that user can still read. `/ssh` is mounted read-only, so a loose key there can only be warned about; the installer now closes the directory, on upgrades too. Release notes should say both. Step 13 can reuse `readableBy`.
+    - Trap: once Go starts a command as another user, the kernel closes Docktrine's own `/proc/1/environ` even to root without `SYS_PTRACE`.
+    - `scripts/test-files-apart.sh [IMAGE]` (seconds, in CI's `image` job) tries the reads from inside git and compose themselves, with a run as root as the control.
 
 ## Everything Docktrine starts
 
