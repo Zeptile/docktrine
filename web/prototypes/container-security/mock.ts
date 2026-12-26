@@ -107,7 +107,7 @@ export function mock(view: string) {
       if (e) { e.security = body.security ?? e.security; delete e.running; delete e.trial; e.deployment++; return ok(deployment(e), 202); }
       return ok({ id: 500, app: body.app, environment: body.environment, image: body.image, spec: body, status: "running", created_at: now() }, 202);
     }
-    if (a === "version") return ok({ version: "0.6.0", commit: "", min_cli: "0.1.0" });
+    if (a === "version") return ok({ version: "0.5.2", commit: "", min_cli: "0.1.0" });
     if (a === "catalog") return ok([]);
     if (a === "images" && b === "inspect") return ok({ image: query.get("image"), ports: [8080], volumes: [] });
     if (a === "stacks" && b === "inspect") return ok({ services: ["web", "worker", "db"].map((name) => ({ name, image: `example/${name}`, ports: [], volumes: [] })), variables: [] });

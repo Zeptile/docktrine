@@ -4,7 +4,7 @@ What changed in each release, for the people who run Docktrine. The same text
 is in the web UI, on the GitHub release and on Discord. How to write an entry:
 [docs/releasing.md](docs/releasing.md#release-notes).
 
-## v0.6.0: Container security (2026-12-26)
+## v0.5.2: Container security (2026-12-26)
 
 ### New
 
