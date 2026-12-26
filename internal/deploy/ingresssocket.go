@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/mount"
@@ -170,13 +171,10 @@ func startSocketFilter(ctx context.Context, cli *client.Client, image string) er
 		Image:  image,
 		Cmd:    []string{"socket"},
 		Labels: map[string]string{LabelRole: "socket"},
-	}, &container.HostConfig{
-		NetworkMode:    "none",
-		CapDrop:        []string{"ALL"},
-		SecurityOpt:    []string{"no-new-privileges"},
-		ReadonlyRootfs: true,
-		Resources:      container.Resources{PidsLimit: &pids},
-		RestartPolicy:  container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
+	}, limits.Least(&container.HostConfig{
+		NetworkMode:   "none",
+		Resources:     container.Resources{PidsLimit: &pids},
+		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 		Binds: []string{
 			dockerSocketPath + ":" + dockerSocketPath + ":ro",
 			socketVolume + ":" + socketDir,
@@ -185,7 +183,7 @@ func startSocketFilter(ctx context.Context, cli *client.Client, image string) er
 		// has none of: without this, Docker makes an anonymous one each time
 		Tmpfs:     map[string]string{"/var/lib/docktrine-wg": "ro,size=4k"},
 		LogConfig: container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "3"}},
-	}, nil, nil, SocketContainer)
+	}), nil, nil, SocketContainer)
 	if err != nil {
 		return err
 	}

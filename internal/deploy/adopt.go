@@ -162,7 +162,7 @@ func (d *Deployer) BackupAndVerify(ctx context.Context, env *database.Environmen
 		}
 		files = append(files, item.File)
 	}
-	out, err := runHelper(ctx, cli, []string{b.Path + ":/backup:ro"},
+	out, err := runHelper(ctx, cli, readsFiles, []string{b.Path + ":/backup:ro"},
 		append([]string{"sh", "-c", `cd /backup && for f in "$@"; do gzip -t "$f" && tar -tzf "$f" > /dev/null && echo "ok $f" || exit 1; done`, "sh"}, files...)...)
 	if err != nil {
 		return nil, fmt.Errorf("checking backup #%d: %w", b.ID, err)

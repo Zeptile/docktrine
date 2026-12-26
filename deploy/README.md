@@ -280,6 +280,28 @@ password after this, or sets up a new one if everyone needs one:
 docker compose exec docktrine /app/docktrine-api reset-2fa alex
 ```
 
+## What Docktrine's container may do
+
+The compose file gives Docktrine's own container the few capabilities it
+uses, no new privileges and a limit on processes. It still has this machine's
+Docker socket, and with it the machine: these limits are for the processes it
+starts, not a way to do without protecting Docktrine.
+
+An upgrade never changes your `docker-compose.yml`. For an install from before
+these limits, add them under the `docktrine` service and run `docker compose
+up -d`:
+
+```yaml
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 4096
+```
+
+All six capabilities are needed: without `SETUID` and `SETGID`, no stack
+deploys. The containers Docktrine starts itself, on this machine and on the
+nodes, get their limits from Docktrine, with nothing to do here.
+
 ## Load balancer
 
 Docktrine runs its own load balancer, the `docktrine-lb` container (Caddy),

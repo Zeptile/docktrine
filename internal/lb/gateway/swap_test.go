@@ -5,12 +5,13 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/docker/docker/api/types/container"
 )
 
 func TestLimited(t *testing.T) {
 	r := &dockerRuntime{opts: Options{Network: "host", DataVolume: "d", AdminVolume: "a"}}
-	if !limited(r.hostConfig()) {
+	if !limited(limits.Least(r.hostConfig(), capabilities...)) {
 		t.Fatal("a new container would be replaced again and again")
 	}
 	if limited(nil) || limited(&container.HostConfig{}) {
@@ -24,7 +25,7 @@ func TestLimited(t *testing.T) {
 		"no cap":         func(h *container.HostConfig) { h.CapAdd = nil },
 		"new privileges": func(h *container.HostConfig) { h.SecurityOpt = []string{"no-new-privileges:false"} },
 	} {
-		h := r.hostConfig()
+		h := limits.Least(r.hostConfig(), capabilities...)
 		change(h)
 		if limited(h) {
 			t.Errorf("%s passes", what)

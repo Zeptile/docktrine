@@ -48,6 +48,12 @@ go test ./...
 
 ## Managed databases
 
+Every container Docktrine starts states what it may do, through
+`internal/limits`: a test fails for a `ContainerCreate` whose `HostConfig`
+doesn't come from there, and for a `docker run` of the installers without
+limits. `DOCKTRINE_HELPERS_TEST=1 go test ./internal/deploy -run
+TestHelperLimits` runs the helpers on the local Docker: add what a new one does.
+
 `go test ./internal/managed` leaves Docker alone. With
 `DOCKTRINE_DATABASE_TEST=1` it also runs real PostgreSQL on the local Docker:
 every version, snapshots under constant writes that are restored and

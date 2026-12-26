@@ -11,6 +11,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/network"
@@ -275,18 +276,15 @@ func (d *Deployer) InstallIngress(server *database.Server, opts IngressOptions) 
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
 		// The filter's socket, never Docker's own
 		Binds: []string{socketVolume + ":" + socketDir + ":ro"},
-		// Port 80 needs no capability in a container's own network
-		CapDrop:        []string{"ALL"},
-		SecurityOpt:    []string{"no-new-privileges"},
-		ReadonlyRootfs: true,
 		PortBindings: nat.PortMap{
 			"80/tcp": bindings,
 		},
 	}
 
 	// It leaves by the shared network, and joins every environment's
-	// before it starts, which routes them all sooner than one by one
-	created, err := cli.ContainerCreate(ctx, config, hostConfig, &network.NetworkingConfig{
+	// before it starts, which routes them all sooner than one by one.
+	// Port 80 needs no capability in a container's own network
+	created, err := cli.ContainerCreate(ctx, config, limits.Least(hostConfig), &network.NetworkingConfig{
 		EndpointsConfig: map[string]*network.EndpointSettings{Network: {GwPriority: 1}},
 	}, nil, IngressContainer)
 	if err != nil {

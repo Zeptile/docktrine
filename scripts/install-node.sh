@@ -586,7 +586,10 @@ setup_wireguard() {
 			# /dev/net/tun is for wireguard-go, when the kernel has no WireGuard
 			local tun=()
 			[ -c /dev/net/tun ] && tun=(--device /dev/net/tun)
-			docker run -d --name "$WG_CONTAINER" --network host --cap-add NET_ADMIN \
+			# The limits Docktrine gives a node's agent (internal/wgnet/hub/docker.go)
+			docker run -d --name "$WG_CONTAINER" --network host \
+				--cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW --security-opt no-new-privileges \
+				--read-only --tmpfs /run:mode=755,size=1m \
 				--restart unless-stopped --label docktrine.role=wg \
 				--log-opt max-size=10m --log-opt max-file=3 \
 				-v docktrine-wg-data:/var/lib/docktrine-wg "${tun[@]}" "$WG_IMAGE" >>"$LOG_FILE" 2>&1 ||

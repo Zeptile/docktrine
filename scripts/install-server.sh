@@ -1298,6 +1298,13 @@ services:
     container_name: docktrine
     restart: unless-stopped
     env_file: .env
+    # What it does as root, and nothing else: take and hand over files
+    # (CHOWN, DAC_OVERRIDE, FOWNER), and run git and Compose's reading of
+    # stacks as a user of their own (SETUID, SETGID, KILL)
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    pids_limit: 4096
     ports:
       # DOCKTRINE_LISTEN in .env: loopback by default, for a reverse proxy
       # with TLS in front
@@ -1825,7 +1832,8 @@ LB_FORGET='f=/data/config/caddy/autosave.json; ! grep -Eq "docktrine_(traffic|ti
 forget_lb_config() {
 	local image
 	image="$(docker inspect -f '{{.Config.Image}}' docktrine-lb 2>/dev/null)" || return 0
-	docker run --rm --network none -v docktrine-lb-data:/data --entrypoint sh "$image" -c "$LB_FORGET" >>"$LOG_FILE" 2>&1 ||
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only \
+		-v docktrine-lb-data:/data --entrypoint sh "$image" -c "$LB_FORGET" >>"$LOG_FILE" 2>&1 ||
 		warn "Couldn't check the load balancer's saved config; see docs/operations.md if it doesn't start."
 }
 
@@ -2184,6 +2192,12 @@ finish() {
 		info "docker-compose.yml before they can be turned on:"
 		info "https://github.com/$GITHUB_REPO/blob/main/docs/migrating.md"
 	fi
+	if [ "$ACTION" != install ] && ! grep -q 'cap_drop' "$INSTALL_DIR/docker-compose.yml" 2>/dev/null; then
+		printf '\n'
+		info "New installs limit what Docktrine's own container may do. For the lines to add to"
+		info "docker-compose.yml, see \"What Docktrine's container may do\" in"
+		info "https://github.com/$GITHUB_REPO/blob/main/deploy/README.md"
+	fi
 
 	local site="${url:-http://127.0.0.1:$port}"
 	printf '\n%sNext steps%s\n' "$BOLD" "$RESET"
@@ -2425,6 +2439,7 @@ helper() {
 			set -- -e DOCKTRINE_MIGRATE_KEY -e DOCKTRINE_MIGRATE_API "$@"
 		fi
 		exec docker run --rm -i --name "$HELPER_NAME" --network "$network" --security-opt label=disable \
+			--cap-drop ALL --cap-add DAC_OVERRIDE --security-opt no-new-privileges \
 			--entrypoint /app/docktrine-api -v "$MDIR:/state" -v "$INSTALL_DIR/data:/data:ro" "$@"
 	)
 }
@@ -2675,7 +2690,7 @@ mtarget() {
 	fi
 	HELPER_IMAGE="$TARGET_IMAGE"
 	pull_image "$HELPER_IMAGE"
-	docker run --rm --network none --entrypoint grep "$HELPER_IMAGE" -q docktrine-migrate-npm-v1 /app/docktrine-api ||
+	docker run --rm --network none --cap-drop ALL --security-opt no-new-privileges --read-only --entrypoint grep "$HELPER_IMAGE" -q docktrine-migrate-npm-v1 /app/docktrine-api ||
 		die "Docktrine $TARGET_VERSION doesn't have this migration." \
 			"Use the installer of a release that has it, or pick one with --version."
 }

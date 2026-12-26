@@ -12,6 +12,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/version"
 	"github.com/docker/docker/api/types/container"
@@ -58,7 +59,7 @@ func (n *node) installTools(ctx context.Context) error {
 	}
 	created, err := n.cli.ContainerCreate(ctx,
 		&container.Config{Image: image, User: "root", Labels: map[string]string{deploy.LabelRole: roleHelper, labelSnapshot: "true"}},
-		&container.HostConfig{Binds: []string{toolsVolume + ":/opt/docktrine"}, NetworkMode: "none"}, nil, nil, "")
+		limits.Helper(&container.HostConfig{Binds: []string{toolsVolume + ":/opt/docktrine"}, NetworkMode: "none"}), nil, nil, "")
 	if err != nil {
 		return fmt.Errorf("installing the tools for snapshots: %w", err)
 	}

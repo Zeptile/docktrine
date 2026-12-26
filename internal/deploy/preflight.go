@@ -12,6 +12,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/dnscheck"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
 )
@@ -370,7 +371,7 @@ func hostListeners(ctx context.Context, cli *client.Client) []int {
 			Cmd:    []string{"netstat", "-tln"},
 			Labels: map[string]string{LabelRole: "helper"},
 		},
-		&container.HostConfig{NetworkMode: "host"},
+		limits.Helper(&container.HostConfig{NetworkMode: "host"}),
 		nil, nil, "")
 	if err != nil {
 		return nil

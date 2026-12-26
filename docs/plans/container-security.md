@@ -178,6 +178,44 @@ filter. If the new one doesn't answer, the old one is put back and the ingress
 isn't touched. A node needs the agent's image for its own architecture, on the
 private network or not.
 
+## Docktrine's own containers
+
+Each states its limits where it's made, through `internal/limits`, and a test
+fails for one that doesn't. All have no new privileges, and no capabilities
+but these:
+
+| Container | Capabilities | Filesystem |
+|---|---|---|
+| Docktrine itself, in the compose files | `CHOWN`, `DAC_OVERRIDE`, `FOWNER`, `KILL`, `SETGID`, `SETUID` | writable |
+| `docktrine-wg` | `NET_ADMIN`, `NET_RAW`; on the gateway `NET_BIND_SERVICE` too | read-only, `/run` a tmpfs |
+| `docktrine-lb` | `NET_BIND_SERVICE` | read-only, `/tmp` a volume |
+| Ingress, its socket filter | none | read-only |
+| Scanner (Trivy) | none | read-only, throwaway volumes for the image and `/tmp` |
+| Helpers that read, or remove, files | `DAC_OVERRIDE`; to remove, `FOWNER` too | read-only |
+| Helper that restores a backup | also `CHOWN`, `FSETID`, `MKNOD` | read-only |
+| Other helpers | none | read-only |
+| Managed database | none | writable |
+| Database helpers | as Docktrine itself | writable |
+| Setup command | Docker's, and the node's socket | writable |
+
+- **Docktrine itself** keeps the Docker socket, so its limits are for the
+  processes it starts. A read-only filesystem would add nothing to that, and
+  clones and build contexts need room in `/tmp`. Installs from before keep
+  their compose file, and the README of `deploy/` has the lines to add. The
+  image registry is part of Docktrine, not a container.
+- **The agent's `NET_RAW`** is for `iptables-legacy`, which opens a raw socket
+  even to list rules. Without it the agent would take a host with legacy rules
+  for one without any.
+- **`DAC_OVERRIDE`, not `DAC_READ_SEARCH`**, for helpers that only read: Docker
+  leaves the second out by default, and it opens files by handle, past the
+  mounts. What such a helper reads is mounted read-only.
+- **`MKNOD`** because a volume may hold a chroot with its own `/dev/null`, whose
+  restore would fail.
+- **Setup commands** are given the node's Docker, so limits on the container
+  itself would only break install scripts.
+- **The scanner** has no network while it looks packages up. It does while it
+  lists what's in an image, for Trivy's database of Java packages.
+
 ## Reaching the node itself
 
 Containers may reach the internet, their own network and their declared
