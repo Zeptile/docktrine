@@ -187,7 +187,8 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
     - A helper that handles files says which capabilities it needs in its `runHelper` call (`readsFiles`, `removesFiles`, `restoresFiles`).
     - Tests: `TestHelperLimits` (`DOCKTRINE_HELPERS_TEST=1`) and `TestAgentLimits` (in `wg/node-ports-test.sh`) read them from inside, both in CI.
     - Not tried: a host with iptables-legacy rules (none here; `strace` shows it needs `NET_RAW`), firewalld over D-Bus, SELinux, amd64, and a whole `--migrate-npm`, whose helper has limits too: for step 18.
-    - Trap: with Docker in memory, `snapshots_*` and `snapshot_cut_short` of `internal/managed` fail with or without this step: the size check, and the memory limit, which counts the files. On arm64 build `dbtools` and set `DOCKTRINE_DBTOOLS_IMAGE`.
+    - Trap: `internal/managed` with Docker in memory: files count against each database's memory limit, so `snapshot*`, `S3_down`, `S3_hangs` and some `restore_*` fail there, with or without this step. On arm64 build `dbtools` and set `DOCKTRINE_DBTOOLS_IMAGE`.
+    - Found, from before this step: on this machine's Docker, `import_from_another_node` waits forever after its source is killed. `node.Pipe` reads an attached stream that never ends.
     - Trap: busybox's tar gives a restored symlink to root, with any capabilities, as before.
 
 ## On top of the first parts
