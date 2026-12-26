@@ -230,30 +230,51 @@ dropped unless declared:
   (`docker0` and `br-+`), IPv4 and IPv6. The wildcard covers networks made
   between two pushes. A network can name its bridge itself
   (`com.docker.network.bridge.name`), which the wildcard misses: the agent
-  adds those by name. Replies pass, and so do private services and the ports
-  Docktrine's own containers use.
-- DNS to the node (53, TCP and UDP) passes from `docker0` when the node's
-  resolver is one of its own addresses. Containers on other networks ask
-  Docker, which asks from the node.
-- Cloud metadata addresses are dropped too, in `DOCKER-USER`.
-- `host_ports` needs `apps.deploy_host`.
+  finds those in Docker's own rules and adds them by name. A `br-…` that isn't
+  Docker's, such as one for virtual machines, is left out.
+- Replies pass, and so do ICMP, private services (their own chains judge
+  them) and, on the gateway, the load balancer's public ports, which are open
+  to anyone anyway.
+- DNS (53, TCP and UDP) passes from every Docker bridge, but only to the
+  node's own address that is its resolver. `docker0` asks it directly, and so
+  do some versions of Docker for networks of their own.
+- Cloud metadata addresses are dropped too, from `DOCKER-USER`, or `FORWARD`
+  where Docker has none. It's a list of exact addresses, not all of
+  169.254.0.0/16, and port 53 passes, as some clouds' resolver is the same
+  address. They can't be declared.
+- `host_ports` needs `apps.deploy_host`, and so does a shell in a container
+  of an app that has it.
 - It's a switch per node, like isolation, with a report first: who connected
-  to the node, and the lines that would declare it. On for new nodes.
+  to the node, and the lines that would declare it. On from the start for a
+  node that joins over the network and has no containers but Docktrine's: only
+  there can nothing depend on it. Others start open, the machine Docktrine
+  runs on too.
+- It closes on trial. The config has a deadline, 90 seconds, that the agent
+  writes down before it touches the firewall. Docktrine checks that what
+  answered before still does, over new connections, and only then sends the
+  config without the deadline. If a check fails it opens the ports again, and
+  if it can't, the agent does so by itself, also after a restart.
+- The agent looks at Docker's networks every 2 seconds, and at the whole
+  config every 30.
 - The report looks in `INPUT` itself, after the host's firewall, and asks
   conntrack who opened each connection. So it has what closing would cut and
   nothing else: not the ports Docker forwards, nor what the firewall drops
-  already. It's `docktrine nodes host-ports <node>`, and also lists
-  containers that aren't an app's, which can't declare anything.
+  already. With the ports closed it has the refused ones too, marked, but for
+  those to metadata addresses, which don't get to `INPUT`. It's `docktrine
+  nodes host-ports <node>`, and also lists containers that aren't an app's,
+  which can't declare anything.
 - Docktrine's own container uses `host.docker.internal` on some installs, to
-  reach NPM or a tunnel. Its bridge is left out, and turning it on on the
-  machine Docktrine runs on checks that it still answers, or turns back off.
+  reach NPM or a tunnel. The networks it's on are left out, with whatever else
+  is on them, which the report names. Closing the ports of the machine
+  Docktrine runs on checks that all of that still answers.
 - Ports that other apps publish aren't covered: Docker forwards those before
   `INPUT`, and isolation decides about them. The exception is an app that uses
   the node's address for a port published on its own network. That goes
   through `docker-proxy` and `INPUT`, so it stops working, and the report has
   to show it.
 - Containers on the host's network aren't covered, and the page names them.
-- It needs the agent, so a node that isn't on the network says so.
+- It needs the agent, so a node that isn't on the network says so, and leaving
+  the network opens the ports.
 
 What a container reaches, tried with Docker 29.10 from `docker0` and from a
 network of its own (both gave the same):

@@ -9,7 +9,16 @@
 
   let { report: r, onclose }: { report: NodePortsReport; onclose: () => void } = $props();
 
+  const open = {
+    declared: "declared",
+    resolver: "the node's DNS: stays open",
+    load_balancer: "the load balancer: stays open",
+    own_network: "on Docktrine's own network: stays open",
+  };
+
   function note(c: NodePortConnection) {
+    if (c.open) return open[c.open];
+    if (c.metadata) return "a cloud's metadata address: it can't be declared";
     if (c.published_by) return `published by ${c.published_by}: use its name instead`;
     if (c.environment) return "";
     if (c.own) return "Docktrine's own";
@@ -45,7 +54,9 @@
             </Cell>
             <Cell col="port" class="font-mono">{c.port}/{c.protocol}</Cell>
             <Cell col="at" class="font-mono text-muted-foreground [overflow-wrap:anywhere]">{c.addresses.join(", ")}</Cell>
-            <Cell col="note" class="{c.published_by || c.client ? 'text-warning' : 'text-muted-foreground'} [overflow-wrap:anywhere]">{note(c)}</Cell>
+            <Cell col="note" class="{!c.open && (c.published_by || c.client || c.metadata) ? 'text-warning' : 'text-muted-foreground'} [overflow-wrap:anywhere]">
+              {#if c.refused}<span class="font-medium text-destructive">refused</span>{note(c) ? ": " : ""}{/if}{note(c)}
+            </Cell>
           </tr>
         {/each}
       </Table>
@@ -53,7 +64,7 @@
   {/if}
   {#if r.manifest.length}
     <div>
-      <p class="text-muted-foreground mb-1.5">What would declare them. docktrine.yaml doesn't take these lines yet, so don't add them:</p>
+      <p class="text-muted-foreground mb-1.5">What keeps them open, in each docktrine.yaml:</p>
       <div class="grid gap-2">
         {#each r.manifest as m}
           <div class="min-w-0">
@@ -64,6 +75,11 @@
       </div>
     </div>
   {/if}
+  {#each r.left_out as l}
+    <p data-testid="left-out">
+      Docktrine is on <span class="font-mono">{l.network}</span>, so closing the ports leaves that network out{#if l.containers.length}, and with it <span class="font-mono [overflow-wrap:anywhere]">{l.containers.join(", ")}</span>{/if}.
+    </p>
+  {/each}
   {#if r.host_network.length}
     <p data-testid="host-network">On the host's network, so they reach every port and aren't listed: <span class="font-mono [overflow-wrap:anywhere]">{r.host_network.join(", ")}</span></p>
   {/if}

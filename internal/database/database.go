@@ -253,6 +253,9 @@ func (db *DB) migrate() error {
 		// Isolation: off for the nodes an upgrade finds, on for new ones
 		// (CreateServer)
 		{"servers", "isolated", "BOOLEAN NOT NULL DEFAULT 0"},
+		// Its own ports closed to containers: turned on node by node, and
+		// for new ones once they've joined
+		{"servers", "ports_closed", "BOOLEAN NOT NULL DEFAULT 0"},
 		// The permissions that existed when a custom role was last saved,
 		// separated by spaces; empty when an older release saved it
 		{"roles", "known_permissions", "TEXT NOT NULL DEFAULT ''"},

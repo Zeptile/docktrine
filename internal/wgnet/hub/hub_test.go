@@ -38,6 +38,8 @@ type fakeAgent struct {
 	recreated int
 	// What Ensure fails with, leaving the container as it is
 	ensureErr error
+	// Called with each config applied
+	onApply func(*wgnet.Config)
 }
 
 func (f *fakeAgent) Ensure(context.Context) (bool, error) {
@@ -78,6 +80,13 @@ func (f *fakeAgent) Exec(_ context.Context, stdin []byte, args ...string) ([]byt
 		}
 		st := map[string]any{"public_key": f.key, "config_hash": hash,
 			"interface": map[string]any{"name": "wg0", "mode": f.mode, "listen_port": 51820}, "peers": f.peers}
+		st["node_ports"] = "open"
+		if f.applied != nil && f.applied.NodePorts != nil {
+			st["node_ports"] = "closed"
+			if f.applied.NodePorts.Trial > 0 {
+				st["node_ports"] = "trial"
+			}
+		}
 		if f.applied != nil && f.applied.DNS != nil {
 			st["dns"] = map[string]any{"listening": f.dnsListening, "error": f.dnsError}
 		}
@@ -88,6 +97,9 @@ func (f *fakeAgent) Exec(_ context.Context, stdin []byte, args ...string) ([]byt
 			return nil, &AgentError{Command: "apply", Message: err.Error()}
 		}
 		f.applied, f.mode = &c, "kernel"
+		if f.onApply != nil {
+			f.onApply(&c)
+		}
 		hash, _ := c.Hash()
 		return json.Marshal(map[string]any{"config_hash": hash, "changed": []string{"peers"}, "warnings": []string{}})
 	case "overlaps":

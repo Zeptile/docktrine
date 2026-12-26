@@ -62,10 +62,10 @@ func Sample(run Runner, procNet string, d time.Duration) (*wgnet.Sample, error) 
 	}
 	res := &wgnet.Sample{Flows: wgnet.Flows(packets)}
 	if nodeErr == nil {
-		res.Node, nodeErr = node.read(procNet)
+		res.Node, res.Refused, nodeErr = node.read(procNet)
 	}
 	if nodeErr != nil {
-		res.Node, res.NodeError = nil, nodeErr.Error()
+		res.Node, res.Refused, res.NodeError = nil, nil, nodeErr.Error()
 	}
 	return res, nil
 }

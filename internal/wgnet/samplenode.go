@@ -8,6 +8,11 @@ type Sample struct {
 	// agent from before this, or NodeError
 	Node      []NodeFlow `json:"node"`
 	NodeError string     `json:"node_error,omitempty"`
+	// What they tried and the node's firewall, or Docktrine's chains there,
+	// dropped, on ports that something listens on
+	Refused []NodeFlow `json:"refused,omitempty"`
+	// The node's own addresses that its containers have as their resolver
+	Resolvers []string `json:"resolvers,omitempty"`
 }
 
 // NodeFlow is a connection from a bridge that the node itself answered: it

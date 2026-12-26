@@ -106,6 +106,9 @@ func main() {
 		if err != nil {
 			fail(err)
 		}
+		for _, r := range a.resolvers() {
+			res.Resolvers = append(res.Resolvers, r.String())
+		}
 		printJSON(res)
 		return
 	case "probe":
@@ -149,6 +152,9 @@ func main() {
 		}
 		c, err := ParseConfig(in)
 		if err != nil {
+			fail(err)
+		}
+		if err := a.startTrial(c); err != nil {
 			fail(err)
 		}
 		res, err := a.Apply(c)
@@ -306,7 +312,9 @@ const retryInterval = 2 * time.Second
 // same-node services, which a deploy or a restart replaces.
 const localInterval = 2 * time.Second
 
-// refresh points same-node services at their containers as they are now.
+// refresh points same-node services at their containers as they are now, and
+// has the chains on the node's own ports follow Docker's networks and a
+// trial's end.
 func refresh(a *Agent, dir string) {
 	unlock, err := lock(dir)
 	if err != nil {
@@ -327,7 +335,22 @@ func refresh(a *Agent, dir string) {
 		log.Print("local services: " + msg)
 	}
 	lastLocalErr = msg
+
+	changed, err = a.refreshNodePorts()
+	for _, s := range changed {
+		log.Print("the node's ports: " + s)
+	}
+	msg = ""
+	if err != nil {
+		msg = err.Error()
+	}
+	if msg != "" && msg != lastNodeErr {
+		log.Print("the node's ports: " + msg)
+	}
+	lastNodeErr = msg
 }
+
+var lastNodeErr string
 
 var lastLocalErr string
 

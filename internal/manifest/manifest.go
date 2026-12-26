@@ -71,6 +71,8 @@ type Environment struct {
 	Backup      *Backup           `yaml:"backup,omitempty"`
 	// What its containers may do (security.go)
 	Security *Security `yaml:"security,omitempty"`
+	// The node's own ports they connect to, as 9100/tcp (hostports.go)
+	HostPorts []string `yaml:"host_ports,omitempty"`
 }
 
 // GitSource is a compose stack read from a Git repository at deploy time,
@@ -226,6 +228,9 @@ type Spec struct {
 	// What its containers may do. Left out, a deploy keeps the environment's;
 	// a deployment has the one it ran with
 	Security *Security `json:"security,omitempty"`
+	// The node's own ports its containers connect to, as 9100/tcp. Needs
+	// apps.deploy_host
+	HostPorts []string `json:"host_ports,omitempty"`
 	// "ui" for apps launched from the web UI, which docktrine.yaml doesn't describe
 	Origin string `json:"origin,omitempty"`
 }
@@ -363,6 +368,9 @@ func (m *Manifest) Validate() error {
 		if err := validateSecurity(env.Security, m.Compose != "", env.Volumes); err != nil {
 			return fmt.Errorf("environments.%s.%w", name, err)
 		}
+		if err := validateHostPorts(env.HostPorts); err != nil {
+			return fmt.Errorf("environments.%s.%w", name, err)
+		}
 		if env.TTL != "" {
 			if name != PreviewEnvironment {
 				return fmt.Errorf("environments.%s.ttl is only valid for the preview environment", name)
@@ -437,6 +445,7 @@ func (m *Manifest) Resolve(envName, branch, image string) (*Spec, error) {
 		Healthcheck: env.Healthcheck,
 		Backup:      env.Backup,
 		Security:    env.Security,
+		HostPorts:   env.HostPorts,
 	}
 
 	if m.Compose != "" {
@@ -605,6 +614,9 @@ func (s *Spec) Validate() error {
 		return err
 	}
 	if err := validateSecurity(s.Security, s.Image == "", s.Volumes); err != nil {
+		return err
+	}
+	if err := validateHostPorts(s.HostPorts); err != nil {
 		return err
 	}
 	if s.TTL != "" {

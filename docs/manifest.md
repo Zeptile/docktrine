@@ -61,6 +61,7 @@ environments:
 | `command` | Overrides the image's command. |
 | `backup` | When deploys back up the volumes first, and how many backups to keep. See [Backups](operations.md#backups). |
 | `security` | How much the container is limited: `docker`, `default` or `strict`. See [Security profiles](#security-profiles). Not available for compose apps yet. |
+| `host_ports` | Ports of the node itself that the app opens, like `[9100/tcp]`. See [The node's ports](#the-nodes-ports). |
 | `ttl` | Preview environments only. How long a preview lives after its last deploy, e.g. `72h`. |
 
 Paths are relative to `docktrine.yaml`. Unknown fields are rejected, so typos fail loudly.
@@ -373,6 +374,28 @@ environments:
   Connect permission on its environment: through a [device](network.md#your-devices)
   on the network, by name, or with `docktrine connect shop-db/prod`, on
   `127.0.0.1:5432`.
+
+
+## The node's ports
+
+`host_ports:` lists what the app opens on the node it runs on, rather than in
+a container: an exporter, or a database installed there. On a node with [its
+own ports closed](network.md#the-nodes-own-ports), nothing else on it answers.
+
+```yaml
+app: monitoring
+environments:
+  prod:
+    host_ports: [9100/tcp, 8125/udp]   # 9100 alone is 9100/tcp
+```
+
+- It's for the environment's containers, compose apps included, on every node
+  they run on, at any of the node's addresses.
+- Deploying the list with a port less closes it again, and cuts what's open.
+- It needs [host access](access.md#host-access) (`apps.deploy_host`) to deploy.
+- It opens nothing in the node's own firewall. If ufw refuses the port, allow
+  it there too.
+- To reach another app, use [`uses:`](#private-services) instead.
 
 ## Managed databases
 

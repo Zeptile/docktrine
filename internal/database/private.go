@@ -321,7 +321,8 @@ func (db *DB) ListLinkDecisions() ([]links.Decision, error) {
 // input.
 func (db *DB) ListLinkEnvironments() ([]links.Environment, error) {
 	rows, err := db.Query(`SELECT a.name, e.name, e.is_preview,
-			COALESCE(json_extract(d.spec, '$.private'), '[]'), COALESCE(json_extract(d.spec, '$.uses'), '[]')
+			COALESCE(json_extract(d.spec, '$.private'), '[]'), COALESCE(json_extract(d.spec, '$.uses'), '[]'),
+			COALESCE(json_extract(d.spec, '$.host_ports'), '[]')
 		FROM environments e JOIN apps a ON a.id = e.app_id JOIN deployments d ON d.id = e.current_deployment_id
 		ORDER BY a.name, e.name`)
 	if err != nil {
@@ -331,8 +332,8 @@ func (db *DB) ListLinkEnvironments() ([]links.Environment, error) {
 	list := []links.Environment{}
 	for rows.Next() {
 		var e links.Environment
-		var private, uses string
-		if err := rows.Scan(&e.App, &e.Environment, &e.Preview, &private, &uses); err != nil {
+		var private, uses, hostPorts string
+		if err := rows.Scan(&e.App, &e.Environment, &e.Preview, &private, &uses, &hostPorts); err != nil {
 			return nil, err
 		}
 		if err := json.Unmarshal([]byte(private), &e.Private); err != nil {
@@ -340,6 +341,9 @@ func (db *DB) ListLinkEnvironments() ([]links.Environment, error) {
 		}
 		if err := json.Unmarshal([]byte(uses), &e.Uses); err != nil {
 			return nil, fmt.Errorf("environment %s: reading what it uses: %w", e.Ref, err)
+		}
+		if err := json.Unmarshal([]byte(hostPorts), &e.HostPorts); err != nil {
+			return nil, fmt.Errorf("environment %s: reading its host ports: %w", e.Ref, err)
 		}
 		list = append(list, e)
 	}

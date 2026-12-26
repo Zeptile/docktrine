@@ -196,7 +196,12 @@ func (m *Manager) NodeConfig(s *database.Server, member *wgnet.Member) (*wgnet.C
 			access.Closed = append(access.Closed, wgnet.Port{Protocol: r.Kind, Port: r.ListenPort})
 		}
 	}
-	return wgnet.Render(*n, members, *member, access)
+	c, err := wgnet.Render(*n, members, *member, access)
+	if err != nil {
+		return nil, err
+	}
+	c.NodePorts, err = m.nodePorts(s)
+	return c, err
 }
 
 // PrivateAppRoutes are apps' old private routes (options: { private: true }
@@ -220,21 +225,16 @@ func PrivateAppRoutes(db *database.DB) ([]lb.Route, error) {
 // Sample asks a node's agent who talks to whom on its bridges, and what
 // they open on the node itself, for seconds (docktrine-wg sample).
 func (m *Manager) Sample(ctx context.Context, s *database.Server, seconds int) (*wgnet.Sample, error) {
-	member, err := m.db.GetNetworkMemberByServer(s.ID)
-	if err != nil {
+	if err := m.canClose(s); err != nil {
 		return nil, err
 	}
-	if member == nil {
-		return nil, ErrNotMember
-	}
-	agent, err := m.nodeAgent(s)
-	if err != nil {
-		return nil, fmt.Errorf("connecting to %s: %w", s.Name, err)
-	}
-	defer agent.Close()
 	ctx, cancel := context.WithTimeout(ctx, time.Duration(seconds+20)*time.Second)
 	defer cancel()
-	out, err := agent.Exec(ctx, nil, "sample", strconv.Itoa(seconds))
+	var out []byte
+	err := m.withAgent(s, func(r Runtime) (err error) {
+		out, err = r.Exec(ctx, nil, "sample", strconv.Itoa(seconds))
+		return err
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -830,6 +830,12 @@ func (m *Manager) LeaveNode(ctx context.Context, s *database.Server, progress fu
 	}
 	progress("Removing " + s.Name + " from the network")
 	m.removeMember(ctx, member, t.Port)
+	// Its own ports open with it. Should it come back, they're closed again
+	// by hand, once checked
+	if err := m.openPorts(func(o *database.Server) bool { return o.ID == s.ID }); err != nil {
+		logger.Warn("WireGuard: " + s.Name + ": " + err.Error())
+	}
+	back.PortsClosed = false
 	// Its key goes too: joining again makes a new one
 	if _, err := agent.Exec(ctx, nil, "down", "forget"); err != nil {
 		logger.Warn("WireGuard: " + s.Name + ": " + err.Error())

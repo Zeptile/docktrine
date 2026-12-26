@@ -246,28 +246,61 @@ access](access.md#host-access), aren't covered either way.
 
 Isolation is between apps. A container can also open what listens on the
 node itself, such as an exporter or a database outside Docker, unless the
-node's firewall refuses it. To see which do, open the node on the Network
-page and pick **Check who connects**, or run:
+node's firewall refuses it. With a node's **own ports closed**, its
+containers reach only the ones their app declares, in
+[`host_ports:`](manifest.md#the-nodes-ports):
 
-```bash
-docktrine nodes host-ports <node>     # --seconds, 10 by default, up to 60
+```yaml
+app: monitoring
+environments:
+  prod:
+    host_ports: [9100/tcp]
 ```
 
-It lists each app, or other container, that the node answered, with the
-port and the address dialed. Nothing is blocked. A few things to know:
+A node that joins over the network, with no other containers running on it,
+starts with them closed. Others, those from before this and the machine
+Docktrine runs on among them, start open. To close them, open the node on the
+Network page (**Check who connects**, then **Close them**), or from the CLI:
 
-- **Only connections in use meanwhile count.** Sample longer, or again when
-  a nightly job runs.
-- **Ports that containers publish** are listed only when Docker passes them
-  through the node, as it does for a client on the publisher's own network.
-  Connect to that container by its name instead.
-- **Containers on the host's network** reach every port. They're named, but
-  what they open isn't listed.
-- **The `host_ports:` lines** say what each app would declare. They're for a
-  later release: docktrine.yaml doesn't take them yet.
+1. `docktrine nodes host-ports <node>` samples the node's connections for 10
+   seconds (`--seconds`, up to 60) and lists each app, or other container,
+   that the node answered, with the port, the address dialed, and the
+   `host_ports:` lines that would keep it open.
+2. Add those lines and deploy, then run the report again until all it lists
+   stays open.
+3. `docktrine nodes host-ports <node> close`. Nothing restarts, and
+   connections that aren't declared are cut. `open` undoes it.
 
-The node has to be on the private network, with an agent as new as this
-report. Otherwise it says that it doesn't know.
+**They close on trial.** Docktrine checks that it still reaches the node's
+Docker, and the load balancer its ingress; on its own machine, that the load
+balancer, Nginx Proxy Manager and the other nodes still answer. If one
+doesn't, the ports open again. If Docktrine can't even reach the node to do
+that, the node opens them by itself, 90 seconds after they closed.
+
+What stays open with the ports closed:
+
+- **Private services and managed databases**, by their own rules.
+- **DNS**, when the node's resolver is one of its own addresses.
+- **Ping**, and connections from the node to its containers.
+- **Ports that containers publish**, where isolation decides. The exception is
+  a port published on the client's own network: Docker passes that one through
+  the node, so it's refused, and the report names the container. Connect to it
+  by its name instead.
+- **The load balancer's ports**, on the machine Docktrine runs on.
+- **Docktrine's own networks**, there too: it reaches Nginx Proxy Manager or a
+  tunnel through the machine. Another container on one of them is left out
+  with it, and the report says which.
+- **Containers on the host's network**, which reach every port. They're named,
+  but what they open isn't listed.
+- **Bridges that aren't Docker's**, such as one for virtual machines.
+
+A cloud's **metadata addresses** (169.254.169.254 and the like) close too, and
+can't be declared. With the ports open, the report lists who uses them; with
+the ports closed it doesn't.
+
+Only connections in use while it samples count, so sample longer, or again
+when a nightly job runs. The node has to be on the private network, with an
+agent as new as Docktrine. Leaving the network opens the ports.
 
 ## Your devices
 

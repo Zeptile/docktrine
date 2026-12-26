@@ -116,6 +116,9 @@ type AgentStatus struct {
 	} `json:"peers"`
 	// The network's DNS, when the config has it
 	DNS *wgnet.DNSStatus `json:"dns,omitempty"`
+	// The machine's own ports, as its firewall has them now: closed, trial
+	// or open; "" from an agent older than that
+	NodePorts string `json:"node_ports"`
 }
 
 // applyResult is what `docktrine-wg apply` prints.
@@ -181,6 +184,8 @@ type Manager struct {
 	hostsMu      sync.Mutex
 	hostsKey     string
 	onHostAccess func()
+	// Closing nodes' own ports (nodeports.go)
+	portsSwitch portsSwitch
 }
 
 // New returns a manager for the agent opts describes. A nil runtime gets
@@ -334,7 +339,7 @@ func (m *Manager) reconcile(ctx context.Context, n *wgnet.Network) error {
 		return err
 	}
 	m.adoptPorts(ctx)
-	config, err := m.gatewayConfig(*n, members, *gw)
+	config, err := m.gatewayConfig(ctx, *n, members, *gw)
 	if err != nil {
 		return fail(fmt.Errorf("rendering the gateway's config: %w", err))
 	}
@@ -675,6 +680,10 @@ func (m *Manager) Disable(ctx context.Context) error {
 	if err := m.db.DeleteNetwork(); err != nil {
 		return err
 	}
+	// The chains that closed this machine's own ports went with the config
+	if err := m.openPorts(IsGateway); err != nil {
+		return err
+	}
 	m.lastErr, m.warnings = "", nil
 	logger.Info("WireGuard: the network is off")
 	m.changed()
@@ -747,7 +756,7 @@ func (m *Manager) Status(ctx context.Context) (*Status, error) {
 		if mem.Kind != wgnet.KindGateway {
 			continue
 		}
-		config, err := m.gatewayConfig(*n, st.Members, mem)
+		config, err := m.gatewayConfig(ctx, *n, st.Members, mem)
 		if err != nil {
 			h.Error = "rendering: " + err.Error()
 			break

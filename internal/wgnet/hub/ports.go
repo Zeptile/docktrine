@@ -182,7 +182,7 @@ func (m *Manager) applyAgain(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	c, err := m.gatewayConfig(*n, members, *gw)
+	c, err := m.gatewayConfig(ctx, *n, members, *gw)
 	if err != nil {
 		return err
 	}
@@ -191,7 +191,7 @@ func (m *Manager) applyAgain(ctx context.Context) error {
 
 // gatewayConfig is the gateway's config with the network on: its peers and
 // chains, and the load balancer's ports.
-func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgnet.Member) (*wgnet.Config, error) {
+func (m *Manager) gatewayConfig(ctx context.Context, n wgnet.Network, members []wgnet.Member, gw wgnet.Member) (*wgnet.Config, error) {
 	devices, err := m.devicesAccess()
 	if err != nil {
 		return nil, err
@@ -226,6 +226,9 @@ func (m *Manager) gatewayConfig(n wgnet.Network, members []wgnet.Member, gw wgne
 		names = append(names, devices.hostNames(p.Addr().String())...)
 	}
 	if err := c.ServeDNS(names); err != nil {
+		return nil, err
+	}
+	if c.NodePorts, err = m.gatewayNodePorts(ctx); err != nil {
 		return nil, err
 	}
 	m.hostAccessSeen(devices)

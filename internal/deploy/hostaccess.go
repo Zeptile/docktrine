@@ -150,8 +150,8 @@ type quiet struct{}
 func (quiet) Printf(string, ...any) {}
 
 // specHostAccess is what the spec itself asks for, before any compose file
-// is read: setup commands, which run with the node's Docker socket, and
-// volumes that are host paths.
+// is read: setup commands, which run with the node's Docker socket, volumes
+// that are host paths, and ports of the node itself.
 func specHostAccess(spec *manifest.Spec) []string {
 	reasons := []string{}
 	if spec.Setup != nil {
@@ -161,6 +161,9 @@ func specHostAccess(spec *manifest.Spec) []string {
 		if source, _, _ := strings.Cut(v, ":"); strings.HasPrefix(source, "/") {
 			reasons = append(reasons, fmt.Sprintf("mounts the node's %s", source))
 		}
+	}
+	if len(spec.HostPorts) > 0 {
+		reasons = append(reasons, "connects to the node's own ports "+strings.Join(spec.HostPorts, ", "))
 	}
 	return reasons
 }

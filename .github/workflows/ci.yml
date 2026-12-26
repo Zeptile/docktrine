@@ -199,6 +199,8 @@ jobs:
       - run: wg/socket-test.sh docktrine-wg:ci
       # The report on who connects to a node's own ports, with real containers
       - run: wg/node-ports-test.sh docktrine-wg:ci
+      # Closing those ports, next to no firewall, ufw and firewalld
+      - run: wg/close-ports-test.sh docktrine-wg:ci
 
   # The tools for databases' snapshots (dbtools/), built and tried on real
   # PostgreSQL
