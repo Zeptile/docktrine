@@ -66,7 +66,7 @@ func MeasureServer(ctx context.Context, server *database.Server) (*Usage, error)
 	if root == "" {
 		root = "/var/lib/docker"
 	}
-	out, err := runHelper(ctx, cli, []string{root + ":/data:ro"}, "sh", "-c", usageScript)
+	out, err := runHelper(ctx, cli, nil, []string{root + ":/data:ro"}, "sh", "-c", usageScript)
 	if err != nil {
 		return nil, fmt.Errorf("measuring %s: %w", server.Name, err)
 	}

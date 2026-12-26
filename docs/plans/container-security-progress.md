@@ -177,7 +177,20 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## Everything Docktrine starts
 
-- [ ] **7. Docktrine's own containers.** What's left after the ingress and the load balancer. The least each needs: agent, registry, scanner, helpers, and the compose files of `deploy/` and the server installer. A test fails when a new `ContainerCreate` doesn't state its limits. Setup commands keep the socket, which is what they're for.
+- [x] **7. Docktrine's own containers.** What's left after the ingress and the load balancer. The least each needs: agent, registry, scanner, helpers, and the compose files of `deploy/` and the server installer. A test fails when a new `ContainerCreate` doesn't state its limits. Setup commands keep the socket, which is what they're for.
+  - **Notes (step 7):**
+    - Each container's limits, with the reasons, are a table in the [design](container-security.md#docktrines-own-containers). In code: `internal/limits` (`Least`, `Writable`, `Helper`, `Elsewhere`; `Are` reads them back, for step 14). `limits_test.go` fails for a `ContainerCreate` whose `HostConfig` isn't a direct call to it, for a `docker run` in the installers without limits, and when the two compose files differ from the list there.
+    - "Registry" has no container: it's part of Docktrine. Docktrine's own keeps a writable filesystem.
+    - It also needs `FOWNER`, which step 6's list lacks: `data/` may belong to another user, and closing it is a chmod.
+    - **Existing installs keep their compose file.** The installer's upgrade says so and `deploy/README.md` has the lines: for the release notes, and a check for step 13 (`CapBnd` in `/proc/1/status` is `eb` with the limits).
+    - Agents get their limits when they're replaced for a new image, not before: every release does that. A wireguard-go node's tunnel drops for some seconds then, as at any upgrade.
+    - A helper that handles files says which capabilities it needs in its `runHelper` call (`readsFiles`, `removesFiles`, `restoresFiles`).
+    - Tests: `TestHelperLimits` (`DOCKTRINE_HELPERS_TEST=1`) and `TestAgentLimits` (in `wg/node-ports-test.sh`) read them from inside, both in CI.
+    - Not tried: a host with iptables-legacy rules (none here; `strace` shows it needs `NET_RAW`), firewalld over D-Bus, SELinux, amd64, and a whole `--migrate-npm`, whose helper has limits too: for step 18.
+    - Trap: `internal/managed` with Docker in memory: files count against each database's memory limit, so `snapshot*`, `S3_down`, `S3_hangs` and some `restore_*` fail there, with or without this step. On arm64 build `dbtools` and set `DOCKTRINE_DBTOOLS_IMAGE`.
+    - Found, from before this step: on this machine's Docker, `import_from_another_node` waits forever after its source is killed. `node.Pipe` reads an attached stream that never ends.
+    - Trap: in `docker:dind` containers get no AppArmor profile, so Ubuntu's own for `/usr/bin/wg` applies there and `wg syncconf` can't read the agent's config. `wg/node-ports-test.sh` moves the binary; a real node has Docker's profile.
+    - Trap: busybox's tar gives a restored symlink to root, with any capabilities, as before.
 
 ## On top of the first parts
 

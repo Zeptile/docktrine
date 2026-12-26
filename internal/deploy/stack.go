@@ -15,6 +15,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
@@ -633,7 +634,7 @@ func syncStack(ctx context.Context, cli *client.Client, root, dir string) error 
 			Cmd:    []string{"sleep", "600"},
 			Labels: map[string]string{LabelRole: "helper"},
 		},
-		&container.HostConfig{Binds: []string{dir + ":/stack"}, NetworkMode: "none"},
+		limits.Helper(&container.HostConfig{Binds: []string{dir + ":/stack"}, NetworkMode: "none"}),
 		nil, nil, "")
 	if err != nil {
 		return fmt.Errorf("creating the helper container: %w", err)
@@ -675,7 +676,7 @@ func checkNodeLinks(ctx context.Context, cli *client.Client, t target, dir strin
 			Cmd:    append([]string{"sh", "-c", nodeLinksScript, dir}, sources...),
 			Labels: map[string]string{LabelRole: "helper"},
 		},
-		&container.HostConfig{Binds: []string{dir + ":" + dir + ":ro"}, NetworkMode: "none"},
+		limits.Helper(&container.HostConfig{Binds: []string{dir + ":" + dir + ":ro"}, NetworkMode: "none"}, readsFiles...),
 		nil, nil, "")
 	if err != nil {
 		return fmt.Errorf("creating the helper container: %w", err)
@@ -754,7 +755,7 @@ func removeStackFiles(ctx context.Context, cli *client.Client, project string) e
 			Cmd:    []string{"rm", "-rf", "/stacks/" + project},
 			Labels: map[string]string{LabelRole: "helper"},
 		},
-		&container.HostConfig{Binds: []string{StacksDir() + ":/stacks"}, NetworkMode: "none"},
+		limits.Helper(&container.HostConfig{Binds: []string{StacksDir() + ":/stacks"}, NetworkMode: "none"}, removesFiles...),
 		nil, nil, "")
 	if err != nil {
 		return err

@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -44,13 +45,6 @@ func (r *dockerRuntime) hostConfig() *container.HostConfig {
 		// addresses, no NAT hop
 		NetworkMode:   container.NetworkMode(r.opts.Network),
 		RestartPolicy: container.RestartPolicy{Name: container.RestartPolicyUnlessStopped},
-		// It stays root, which its volumes belong to: Docker gives another
-		// user no capabilities, and with no new privileges the binary can't
-		// bring its own
-		CapDrop:        []string{"ALL"},
-		CapAdd:         []string{"NET_BIND_SERVICE"},
-		SecurityOpt:    []string{"no-new-privileges"},
-		ReadonlyRootfs: true,
 		Mounts: []mount.Mount{
 			{Type: mount.TypeVolume, Source: r.opts.DataVolume, Target: "/data"},
 			{Type: mount.TypeVolume, Source: r.opts.AdminVolume, Target: "/run/docktrine-lb"},
@@ -63,23 +57,21 @@ func (r *dockerRuntime) hostConfig() *container.HostConfig {
 	}
 }
 
-// limited reports whether a container has hostConfig's limits; one from
+// capabilities are for ports 80 and 443. It stays root, which its volumes
+// belong to: Docker gives another user no capabilities, and with no new
+// privileges the binary can't bring its own.
+var capabilities = []string{"NET_BIND_SERVICE"}
+
+// limited reports whether a container has the limits start gives; one from
 // before them hasn't.
-func limited(h *container.HostConfig) bool {
-	return h != nil && h.ReadonlyRootfs && !h.Privileged &&
-		slices.Equal([]string(h.CapDrop), []string{"ALL"}) &&
-		len(h.CapAdd) == 1 && strings.TrimPrefix(h.CapAdd[0], "CAP_") == "NET_BIND_SERVICE" &&
-		slices.ContainsFunc(h.SecurityOpt, func(o string) bool {
-			return o == "no-new-privileges" || o == "no-new-privileges:true" || o == "no-new-privileges=true"
-		})
-}
+func limited(h *container.HostConfig) bool { return limits.Are(h, capabilities...) }
 
 // start creates and starts the instance's container, and returns its ID.
 func (r *dockerRuntime) start(ctx context.Context, cli *client.Client) (string, error) {
 	created, err := cli.ContainerCreate(ctx, &container.Config{
 		Image:  r.opts.Image,
 		Labels: map[string]string{"docktrine.role": "lb"},
-	}, r.hostConfig(), nil, nil, r.opts.Container)
+	}, limits.Least(r.hostConfig(), capabilities...), nil, nil, r.opts.Container)
 	if err != nil {
 		return "", fmt.Errorf("creating %s: %w", r.opts.Container, err)
 	}

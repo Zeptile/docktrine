@@ -14,6 +14,7 @@ import (
 
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types"
 	"github.com/docker/docker/api/types/container"
@@ -154,7 +155,7 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 
 	name := fmt.Sprintf("%s-%d", t.project(), t.deploymentID)
 	log.Printf("Creating container %s", name)
-	created, err := cli.ContainerCreate(ctx, config, hostConfig, &network.NetworkingConfig{}, nil, name)
+	created, err := cli.ContainerCreate(ctx, config, limits.Elsewhere(hostConfig, "its security profile, applied above"), &network.NetworkingConfig{}, nil, name)
 	if err != nil {
 		return fmt.Errorf("creating container: %w", err)
 	}

@@ -132,6 +132,8 @@ jobs:
           go-version-file: go.mod
       # Git clones and compose config as a user of their own, in the image
       - run: scripts/test-files-apart.sh docktrine:ci
+      # The helper containers, with their limits, on the runner's Docker
+      - run: DOCKTRINE_HELPERS_TEST=1 go test ./internal/deploy -run '^TestHelperLimits$' -count=1 -v
 
   # The load balancer image (lb/), built and put through its smoke test
   lb:

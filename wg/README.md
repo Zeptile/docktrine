@@ -3,7 +3,9 @@
 The agent that runs WireGuard on Docktrine's gateway (and, from phase 2's
 step 5, on nodes). Design: [WireGuard network](../docs/roadmap/load-balancer.md#wireguard-network-phase-2).
 
-It runs with the host's network and `NET_ADMIN`, and makes the kernel's
+It runs with the host's network, a read-only filesystem, no new privileges
+and two capabilities: `NET_ADMIN`, and `NET_RAW` for `iptables-legacy`. The
+gateway's also has `NET_BIND_SERVICE`, for the network's DNS. It makes the kernel's
 `wg0` in the host, so the tunnel outlives the container: stopping or
 upgrading it leaves the network up. When the kernel has no WireGuard, it
 starts `wireguard-go` on `/dev/net/tun` instead (that interface goes with

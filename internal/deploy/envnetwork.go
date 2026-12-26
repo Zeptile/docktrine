@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"strings"
 
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
@@ -146,7 +147,7 @@ func runHostHelper(ctx context.Context, cli *client.Client, cmd ...string) (stri
 	}
 	created, err := cli.ContainerCreate(ctx,
 		&container.Config{Image: helperImage, Cmd: cmd, Labels: map[string]string{LabelRole: "helper"}},
-		&container.HostConfig{NetworkMode: "host"}, nil, nil, "")
+		limits.Helper(&container.HostConfig{NetworkMode: "host"}), nil, nil, "")
 	if err != nil {
 		return "", fmt.Errorf("creating the helper container: %w", err)
 	}

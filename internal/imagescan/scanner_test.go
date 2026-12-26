@@ -142,7 +142,7 @@ func (f *fakeTrivy) Run(ctx context.Context, args []string, input func(*tar.Writ
 				continue
 			}
 			data, _ := io.ReadAll(tr)
-			files["/"+h.Name] = data
+			files["/scan/"+h.Name] = data
 		}
 	}
 	switch {

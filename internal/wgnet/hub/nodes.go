@@ -18,6 +18,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/lb"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/wgnet"
 	"github.com/docker/docker/api/types/container"
@@ -90,7 +91,7 @@ func (m *Manager) nodeAgent(s *database.Server) (NodeAgent, error) {
 	}
 	opts := m.opts
 	opts.Network = "host"
-	return &dockerNode{dockerRuntime{opts: opts, cli: cli}}, nil
+	return &dockerNode{dockerRuntime{opts: opts, cli: cli, node: true}}, nil
 }
 
 func (m *Manager) trustHostKeys(host string, port int, keys []string) error {
@@ -894,14 +895,14 @@ func (d *dockerNode) Teardown(ctx context.Context) error {
 		Image:  d.opts.Image,
 		Cmd:    []string{"down", "forget"},
 		Labels: map[string]string{"docktrine.role": "wg-down"},
-	}, &container.HostConfig{
+	}, limits.Least(&container.HostConfig{
 		NetworkMode: "host",
-		CapAdd:      []string{"NET_ADMIN"},
 		AutoRemove:  true,
+		Tmpfs:       map[string]string{"/run": runTmpfs},
 		Mounts: []mount.Mount{
 			{Type: mount.TypeVolume, Source: d.opts.DataVolume, Target: "/var/lib/docktrine-wg"},
 		},
-	}, nil, nil, "")
+	}, agentCapabilities...), nil, nil, "")
 	if err != nil {
 		return err
 	}
@@ -918,10 +919,12 @@ func (d *dockerNode) HostKeys(ctx context.Context) ([]string, error) {
 		Entrypoint: []string{"/bin/sh", "-c"},
 		Cmd:        []string{"cat /host-ssh/ssh_host_*_key.pub"},
 		Labels:     map[string]string{"docktrine.role": "wg-hostkeys"},
-	}, &container.HostConfig{
+	}, limits.Helper(&container.HostConfig{
 		NetworkMode: "none",
-		Mounts:      []mount.Mount{{Type: mount.TypeBind, Source: "/etc/ssh", Target: "/host-ssh", ReadOnly: true}},
-	}, nil, nil, "")
+		// Over the image's volume, or each run leaves an anonymous one
+		Tmpfs:  map[string]string{"/var/lib/docktrine-wg": "ro,size=4k"},
+		Mounts: []mount.Mount{{Type: mount.TypeBind, Source: "/etc/ssh", Target: "/host-ssh", ReadOnly: true}},
+	}), nil, nil, "")
 	if err != nil {
 		return nil, err
 	}

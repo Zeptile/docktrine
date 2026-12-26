@@ -71,11 +71,17 @@ start_host() {
 		--sysctl net.ipv6.conf.all.disable_ipv6=0 --sysctl net.ipv6.conf.lo.disable_ipv6=0 \
 		--sysctl net.ipv4.ip_forward="$2" "$alpine" sleep infinity >/dev/null
 }
-# The agent, in its host's namespace, as Docktrine runs it
+# The agent, in its host's namespace, with the limits Docktrine runs it with
+# (internal/wgnet/hub/docker.go)
 start_agent() {
 	local name=$1 host=$2
 	shift 2
-	docker run -d --name "$name" --network container:"$host" --cap-add NET_ADMIN \
+	# NET_BIND_SERVICE is only the gateway's, for the network's DNS
+	local dns=()
+	[ "$name" != $p-gw ] || dns=(--cap-add NET_BIND_SERVICE)
+	docker run -d --name "$name" --network container:"$host" \
+		--cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW "${dns[@]}" --security-opt no-new-privileges \
+		--read-only --tmpfs /run:mode=755,size=1m \
 		-e DOCKTRINE_WG_INTERVAL=2s -v "$name":/var/lib/docktrine-wg "$@" "$image" >/dev/null
 }
 # Runs a command in a host's namespace (as root on that host would)
@@ -103,6 +109,22 @@ agent $p-a stat -c %a /var/lib/docktrine-wg/private.key | grep -qx 600 || fail "
 pass "keys made on first start and kept (private.key 0600)"
 agent $p-gw docktrine-wg status | grep -q '"mode": ""' || fail "an interface before any config"
 pass "no interface before the first config"
+
+# The limits, from inside. NET_BIND_SERVICE is bit 10, NET_ADMIN 12, NET_RAW 13
+caps() { agent "$1" sed -n 's/^CapBnd:\t0*//p' /proc/1/status; }
+[ "$(caps $p-gw) $(caps $p-a)" = "3400 3000" ] || fail "capabilities: $(caps $p-gw) and $(caps $p-a)"
+agent $p-a grep -q '^NoNewPrivs:.1' /proc/1/status || fail "node A: new privileges allowed"
+agent $p-a sh -c 'echo x >/usr/bin/x' 2>/dev/null && fail "node A: the agent's filesystem is writable"
+pass "limits: only the network's capabilities, no new privileges, read-only"
+# iptables-legacy needs NET_RAW and a place for its lock. Without either the
+# agent would take a host with legacy rules for one without
+if on $p-ahost sh -c 'apk add -q iptables-legacy >/dev/null 2>&1; iptables-legacy -N SMOKE' 2>/dev/null; then
+	agent $p-a iptables-legacy -w 5 -S SMOKE >/dev/null || fail "node A: the agent can't read the host's legacy rules"
+	on $p-ahost iptables-legacy -X SMOKE
+	pass "node A: the agent reads the host's legacy rules"
+else
+	echo "skip legacy rules: this kernel has no iptables-legacy"
+fi
 
 # 2. Configs, shaped as internal/wgnet renders them. A fake Docktrine peer
 # (.2) on the gateway shows the forward rule.
@@ -336,8 +358,9 @@ docker run -d --name $p-out --network $net --cap-add NET_ADMIN --entrypoint slee
 on $p-out apk add -q --no-cache bind-tools dnsmasq >/dev/null 2>&1 || fail "apk add bind-tools dnsmasq"
 on -d $p-out dnsmasq -k --no-resolv --no-hosts --address=/upstream.test/192.0.2.7
 out_ip=$(ip_on $p-out $net)
+# Written on the host, whose file the agent has too: its own is read-only
 on $p-gwhost cp /etc/resolv.conf /tmp/resolv.conf.smoke
-agent $p-gw sh -c "echo 'nameserver $out_ip' >/etc/resolv.conf"
+on $p-gwhost sh -c "echo 'nameserver $out_ip' >/etc/resolv.conf"
 [ "$(answer $p-d1 upstream.test)" = 192.0.2.7 ] || fail "d1: upstream.test wasn't passed on: $(ask $p-d1 upstream.test)"
 [ "$(answer $p-d1 +tcp upstream.test)" = 192.0.2.7 ] || fail "d1: upstream.test wasn't passed on over tcp: $(ask $p-d1 +tcp upstream.test)"
 pass "other names go to the gateway's resolver, over udp and tcp"
@@ -357,7 +380,8 @@ pass "no answer to node A or to a machine outside the tunnel, over udp or tcp"
 # A dead upstream, whose packets go nowhere: SERVFAIL after the agent's
 # timeout, and .internal names answered at once meanwhile
 # (routed to the outside machine, which doesn't forward: no error comes back)
-agent $p-gw sh -c "echo 'nameserver 192.0.2.1' >/etc/resolv.conf && ip route add 192.0.2.1/32 via $out_ip"
+on $p-gwhost sh -c "echo 'nameserver 192.0.2.1' >/etc/resolv.conf"
+agent $p-gw ip route add 192.0.2.1/32 via "$out_ip"
 on -d $p-d1 sh -c "dig +time=5 +tries=1 @10.88.0.1 upstream.test >/tmp/dead"
 start=$(date +%s%N)
 sleep 0.3
@@ -369,7 +393,7 @@ grep -q 'status: SERVFAIL' <<<"$got" || fail "dead upstream: $got"
 ms=$(sed -n 's/;; Query time: \([0-9]*\) msec/\1/p' <<<"$got")
 agent $p-gw ip route del 192.0.2.1/32
 pass "dead upstream: SERVFAIL after $ms ms; meanwhile a .internal name in $internal_ms ms"
-agent $p-gw sh -c "echo 'nameserver $out_ip' >/etc/resolv.conf"
+on $p-gwhost sh -c "echo 'nameserver $out_ip' >/etc/resolv.conf"
 [ "$(answer $p-d1 upstream.test)" = 192.0.2.7 ] || fail "upstream back: $(ask $p-d1 upstream.test)"
 on $p-gwhost sh -c 'cat /tmp/resolv.conf.smoke >/etc/resolv.conf'
 pass "the upstream back: answered again at once"

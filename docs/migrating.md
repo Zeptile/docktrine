@@ -550,7 +550,9 @@ hand, on the node, with the gateway's version:
 V=v0.5.0    # docktrine version on the gateway
 docker pull ghcr.io/zeptile/docktrine-wg:$V
 docker rm -f docktrine-wg && docker run -d --name docktrine-wg --network host \
-  --cap-add NET_ADMIN --restart unless-stopped --label docktrine.role=wg \
+  --cap-drop ALL --cap-add NET_ADMIN --cap-add NET_RAW \
+  --security-opt no-new-privileges --read-only --tmpfs /run:mode=755,size=1m \
+  --restart unless-stopped --label docktrine.role=wg \
   --log-opt max-size=10m --log-opt max-file=3 \
   -v docktrine-wg-data:/var/lib/docktrine-wg ghcr.io/zeptile/docktrine-wg:$V
 ```

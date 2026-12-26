@@ -16,6 +16,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/database"
 	"github.com/Zeptile/docktrine/internal/deploy"
 	"github.com/Zeptile/docktrine/internal/docker"
+	"github.com/Zeptile/docktrine/internal/limits"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/api/types/filters"
 	"github.com/docker/docker/api/types/network"
@@ -64,7 +65,7 @@ func (n *node) WriteFiles(ctx context.Context, vol string, files []File) error {
 	// Files are copied into a container that never starts
 	created, err := n.cli.ContainerCreate(ctx,
 		&container.Config{Image: deploy.HelperImage, Labels: map[string]string{deploy.LabelRole: roleHelper}},
-		&container.HostConfig{Binds: []string{vol + ":/files"}, NetworkMode: "none"}, nil, nil, "")
+		limits.Helper(&container.HostConfig{Binds: []string{vol + ":/files"}, NetworkMode: "none"}), nil, nil, "")
 	if err != nil {
 		return fmt.Errorf("creating the helper container: %w", err)
 	}
@@ -143,6 +144,11 @@ const (
 	reads
 )
 
+// helperCapabilities are what a helper's scripts do as root: hand the
+// database's files to its user, whatever their modes, run its tools as that
+// user, and stop them.
+var helperCapabilities = []string{"CHOWN", "DAC_OVERRIDE", "FOWNER", "KILL", "SETGID", "SETUID"}
+
 // makeHelper creates a helper's container. It's the caller's to remove, if
 // there is one.
 func (n *node) makeHelper(ctx context.Context, h Helper, joined int) (id string, err error) {
@@ -161,7 +167,7 @@ func (n *node) makeHelper(ctx context.Context, h Helper, joined int) (id string,
 	case reads:
 		config.OpenStdin, config.StdinOnce, config.AttachStdin = true, true, true
 	}
-	created, err := n.cli.ContainerCreate(ctx, config, host, nil, nil, "")
+	created, err := n.cli.ContainerCreate(ctx, config, limits.Writable(host, helperCapabilities...), nil, nil, "")
 	if err != nil {
 		return "", fmt.Errorf("creating the helper container: %w", err)
 	}
@@ -501,11 +507,8 @@ func (n *node) createContainer(ctx context.Context, t target, c Container) error
 		NetworkMode:   container.NetworkMode(networkName(t.db.Name)),
 		RestartPolicy: container.RestartPolicy{Name: restartPolicy(t.db, t.inst)},
 		ShmSize:       c.ShmSize,
-		// It runs as the engine's user and never needs to be another
-		CapDrop:     []string{"ALL"},
-		SecurityOpt: []string{"no-new-privileges"},
-		LogConfig:   container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "5"}},
-		Resources:   container.Resources{Memory: int64(t.spec.MemoryMB) << 20, NanoCPUs: int64(t.spec.CPUs * 1e9)},
+		LogConfig:     container.LogConfig{Type: "json-file", Config: map[string]string{"max-size": "10m", "max-file": "5"}},
+		Resources:     container.Resources{Memory: int64(t.spec.MemoryMB) << 20, NanoCPUs: int64(t.spec.CPUs * 1e9)},
 	}
 	config := &container.Config{Image: c.Image, User: c.User, Cmd: c.Cmd, Env: c.Env, StopTimeout: &stop, Labels: t.labels()}
 	if len(t.published) > 0 {
@@ -514,7 +517,8 @@ func (n *node) createContainer(ctx context.Context, t target, c Container) error
 			config.ExposedPorts[port] = struct{}{}
 		}
 	}
-	_, err := n.cli.ContainerCreate(ctx, config, host, nil, nil, t.in.Container)
+	// It runs as the engine's user and never needs to be another
+	_, err := n.cli.ContainerCreate(ctx, config, limits.Writable(host), nil, nil, t.in.Container)
 	return err
 }
 

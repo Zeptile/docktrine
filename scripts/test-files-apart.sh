@@ -29,6 +29,9 @@ echo private >"$tmp/ssh/id_ed25519"
 chmod 600 "$tmp/ssh/id_ed25519"
 
 # The image leaves out git's server, which the tests clone from
-docker run --rm -e DOCKTRINE_APART_TEST=1 -v "$tmp/deploy.test:/deploy.test:ro" -v "$tmp/ssh:/ssh:ro" \
+# With the limits of deploy/docker-compose.yml
+limits=(--cap-drop ALL --security-opt no-new-privileges --pids-limit 4096)
+for c in CHOWN DAC_OVERRIDE FOWNER KILL SETGID SETUID; do limits+=(--cap-add $c); done
+docker run --rm "${limits[@]}" -e DOCKTRINE_APART_TEST=1 -v "$tmp/deploy.test:/deploy.test:ro" -v "$tmp/ssh:/ssh:ro" \
 	--entrypoint sh "$image" -c 'apk add -q --no-cache git-daemon >/dev/null &&
 		exec /deploy.test -test.v -test.run "^(TestFilesApart|TestPrivateRepository)$"'

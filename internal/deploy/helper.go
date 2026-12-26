@@ -23,9 +23,10 @@ func EnsureImage(ctx context.Context, cli *client.Client, ref string) error {
 }
 
 // RunHelper runs cmd in a helper container on the node, with binds and no
-// network, and returns what it printed.
+// network, and returns what it printed. It may read and remove any file in
+// the binds.
 func RunHelper(ctx context.Context, cli *client.Client, binds []string, cmd ...string) (string, error) {
-	return runHelper(ctx, cli, binds, cmd...)
+	return runHelper(ctx, cli, removesFiles, binds, cmd...)
 }
 
 // DatabasePrefix starts the names of managed databases' containers, volumes
