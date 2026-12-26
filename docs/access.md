@@ -22,7 +22,7 @@ goes to an **audit log** that can't be edited. Manage it all under
 | `databases.console` | Open `psql` in a managed database as its superuser, with every app's data and the keys of its S3 storage (its Console tab, or `docktrine db console`). With `containers.shell`, a shell in its container too |
 | `databases.destroy` | Destroy managed databases, delete their data and snapshots, restore them in place, and drop one of the databases in them |
 | `containers.view` | See containers |
-| `containers.control` | Start, stop and restart containers, except managed databases', which are started and stopped as databases |
+| `containers.control` | Start, stop and restart containers, and put an app in [quarantine](operations.md#quarantine) or lift it, except managed databases', which are started and stopped as databases |
 | `containers.create` | Run any container on a node, without volumes unless `apps.deploy_host` is held there too |
 | `containers.shell` | Open a shell in a container. One that reaches the node itself (privileged, host paths, the Docker socket) needs `apps.deploy_host` too |
 | `servers.view` | See nodes and their health |
@@ -311,6 +311,7 @@ minutes. Without a second factor, your password is enough. They are:
 - **giving access**: grants, invites, password resets, reinstating someone,
   adding to a team, changing a role, and whether everyone needs a second factor,
 - **new API keys**, and changing a key's owner, expiry or addresses,
+- **lifting a [quarantine](operations.md#quarantine)**,
 - changing or removing an **alert channel** or the heartbeat, since an intruder
   would silence those first,
 - your own **second factor**.

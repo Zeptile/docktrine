@@ -168,7 +168,10 @@ Commands use the server you're [logged in](#logging-in) to. App commands read th
 | `rollback <env>` | Redeploy the previous successful version, or the deployment given by `--to <id>`. |
 | `scale <env> <n>` | Run the environment as `n` replicas, one per node, rolled one at a time behind the gateway's health checks. `--nodes n1,n2` pins some, `--dry-run` shows where they'd go, or why it can't. See [Replicas](manifest.md#replicas). `status` shows each replica's node, state and health (`node lost`, `replaced`, `asleep` when its node is away). |
 | `restart <env>` | Restart the environment's containers as they are, without deploying. |
-| `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. |
+| `destroy <env>` | Remove containers and hostnames. `--purge` also deletes volumes, except ones taken over from an import, which it lists. `--quarantined` also destroys one in quarantine, which is refused otherwise. |
+| `quarantine <app> <env>` | Cut an app off and keep it as it is to look at: routes stop, containers are paused and leave every network. `--reason`, `-y`. Needs `containers.control`. See [Quarantine](operations.md#quarantine). |
+| `quarantine show <app> <env>` | What was done on each node, and what the app could read, to rotate. `--json`. |
+| `quarantine lift <app> <env>` | End it: `--deploy` deploys it again from its image, `--resume` lets the same containers go on. Asks for [approval](access.md#approving-what-a-key-does). |
 | `db list` | The managed PostgreSQL databases: version, node, memory and state. `--json`. |
 | `db create <name>` | Create one: checks the node's memory and disk, then waits until it answers. `--version` (major), `--memory 2GB` (1 GB by default), `--cpus`, `--node`, `--detach`. `--dry-run` only shows the checks. Needs `databases.manage`. |
 | `db status <name>` | How it is right now, with its connections and size, its private name, the apps linked to it, and what was last done to it. `--json`. |

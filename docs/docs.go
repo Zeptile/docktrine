@@ -515,6 +515,12 @@ const docTemplate = `{
                         "description": "Also delete its backups",
                         "name": "delete_backups",
                         "in": "query"
+                    },
+                    {
+                        "type": "boolean",
+                        "description": "Also when it's in quarantine, which is refused otherwise",
+                        "name": "quarantined",
+                        "in": "query"
                     }
                 ],
                 "responses": {
@@ -1119,6 +1125,145 @@ const docTemplate = `{
                     }
                 ],
                 "responses": {}
+            }
+        },
+        "/apps/{app}/{env}/quarantine": {
+            "get": {
+                "description": "Whether it's in quarantine, what was done on each node (one that couldn't be reached says why, and is finished when it's back), and reads: what the environment could read, by name, which are the things to rotate. Also answers for one that isn't in quarantine.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "An environment's quarantine",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.QuarantineView"
+                        }
+                    }
+                }
+            },
+            "post": {
+                "description": "Stops its routes, pauses its containers and takes them off every network, on every node, keeping their memory and files. A deploy that's running is cut short. Until it's lifted, deploys, restarts, scaling, backups and restores are refused, and lost replicas aren't replaced. Answers once every node that can be reached is done; the others are finished when they're back.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Put an environment in quarantine",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Why",
+                        "name": "body",
+                        "in": "body",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.QuarantineRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/deploy.QuarantineView"
+                        }
+                    }
+                }
+            }
+        },
+        "/apps/{app}/{env}/quarantine/lift": {
+            "post": {
+                "description": "Asks to confirm. how is deploy (what it ran is deployed again from its image, and the containers in quarantine are removed without running again; needs apps.deploy, and the quarantine ends when the deploy succeeds) or resume (the same containers go on from where they were paused, on the networks they had).",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "apps"
+                ],
+                "summary": "Lift an environment's quarantine",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "App name",
+                        "name": "app",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "type": "string",
+                        "description": "Environment name",
+                        "name": "env",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "How",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LiftRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LiftResult"
+                        }
+                    },
+                    "202": {
+                        "description": "Accepted",
+                        "schema": {
+                            "$ref": "#/definitions/handlers.LiftResult"
+                        }
+                    },
+                    "409": {
+                        "description": "Conflict",
+                        "schema": {}
+                    }
+                }
             }
         },
         "/apps/{app}/{env}/rollback": {
@@ -10444,6 +10589,145 @@ const docTemplate = `{
                 }
             }
         },
+        "database.Quarantine": {
+            "type": "object",
+            "properties": {
+                "at": {
+                    "type": "string"
+                },
+                "by": {
+                    "type": "string"
+                },
+                "deployment_id": {
+                    "description": "Lifted with a clean deploy: this one",
+                    "type": "integer"
+                },
+                "lifted_at": {
+                    "type": "string"
+                },
+                "lifted_by": {
+                    "type": "string"
+                },
+                "nodes": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.QuarantineNode"
+                    }
+                },
+                "reason": {
+                    "type": "string"
+                },
+                "routes_done": {
+                    "description": "Its routes are off the gateway (or back on it, once lifted)",
+                    "type": "boolean"
+                },
+                "routes_error": {
+                    "type": "string"
+                },
+                "state": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.QuarantineNode": {
+            "type": "object",
+            "properties": {
+                "checked_at": {
+                    "type": "string"
+                },
+                "containers": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.QuarantinedContainer"
+                    }
+                },
+                "done": {
+                    "description": "Nothing left to do there",
+                    "type": "boolean"
+                },
+                "error": {
+                    "description": "Why it isn't done, such as a node that can't be reached",
+                    "type": "string"
+                },
+                "server": {
+                    "type": "string"
+                }
+            }
+        },
+        "database.QuarantinedContainer": {
+            "type": "object",
+            "properties": {
+                "id": {
+                    "type": "string"
+                },
+                "image": {
+                    "type": "string"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "networks": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/database.QuarantinedNetwork"
+                    }
+                },
+                "node_access": {
+                    "description": "How it reaches the node itself, network or not",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "restart_policy": {
+                    "type": "string"
+                },
+                "restart_retries": {
+                    "type": "integer"
+                },
+                "service": {
+                    "type": "string"
+                },
+                "state": {
+                    "description": "Docker's state when it was last looked at: paused, or exited after its\nnode restarted",
+                    "type": "string"
+                },
+                "was_running": {
+                    "description": "It ran, so it runs again when lifted as it is",
+                    "type": "boolean"
+                }
+            }
+        },
+        "database.QuarantinedNetwork": {
+            "type": "object",
+            "properties": {
+                "aliases": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "ipv4": {
+                    "description": "Addresses it asked for, not those Docker gave it",
+                    "type": "string"
+                },
+                "ipv6": {
+                    "type": "string"
+                },
+                "links": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "name": {
+                    "type": "string"
+                },
+                "priority": {
+                    "type": "integer"
+                }
+            }
+        },
         "database.RegistryImageScan": {
             "type": "object",
             "properties": {
@@ -11276,6 +11560,86 @@ const docTemplate = `{
                     "items": {
                         "$ref": "#/definitions/deploy.Check"
                     }
+                }
+            }
+        },
+        "deploy.QuarantineView": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "complete": {
+                    "description": "Every node and the routes are done",
+                    "type": "boolean"
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "quarantine": {
+                    "description": "nil when there's none",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.Quarantine"
+                        }
+                    ]
+                },
+                "quarantined": {
+                    "type": "boolean"
+                },
+                "reads": {
+                    "$ref": "#/definitions/deploy.Reads"
+                }
+            }
+        },
+        "deploy.Reads": {
+            "type": "object",
+            "properties": {
+                "databases": {
+                    "description": "Managed databases, whose passwords rotate by themselves",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/deploy.ReadsDatabase"
+                    }
+                },
+                "links": {
+                    "description": "Other apps' private services it may connect to",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/links.Ref"
+                    }
+                },
+                "node": {
+                    "description": "How its containers reach their node, besides the network",
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "node_known": {
+                    "description": "Node is all of it: its containers were looked at, on every node",
+                    "type": "boolean"
+                },
+                "secrets": {
+                    "type": "array",
+                    "items": {
+                        "type": "string"
+                    }
+                },
+                "secrets_of": {
+                    "description": "The environment its secrets are kept under: preview for previews",
+                    "type": "string"
+                }
+            }
+        },
+        "deploy.ReadsDatabase": {
+            "type": "object",
+            "properties": {
+                "database": {
+                    "type": "string"
+                },
+                "secret": {
+                    "type": "string"
                 }
             }
         },
@@ -13497,6 +13861,52 @@ const docTemplate = `{
                 }
             }
         },
+        "handlers.LiftRequest": {
+            "type": "object",
+            "properties": {
+                "how": {
+                    "description": "deploy: remove what was in quarantine and deploy it again from its\nimage; resume: let the same containers go on",
+                    "type": "string"
+                }
+            }
+        },
+        "handlers.LiftResult": {
+            "type": "object",
+            "properties": {
+                "app": {
+                    "type": "string"
+                },
+                "complete": {
+                    "description": "Every node and the routes are done",
+                    "type": "boolean"
+                },
+                "deployment": {
+                    "description": "With how: deploy. The quarantine ends when it succeeds",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.Deployment"
+                        }
+                    ]
+                },
+                "environment": {
+                    "type": "string"
+                },
+                "quarantine": {
+                    "description": "nil when there's none",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/database.Quarantine"
+                        }
+                    ]
+                },
+                "quarantined": {
+                    "type": "boolean"
+                },
+                "reads": {
+                    "$ref": "#/definitions/deploy.Reads"
+                }
+            }
+        },
         "handlers.LinkChange": {
             "type": "object",
             "properties": {
@@ -13788,6 +14198,15 @@ const docTemplate = `{
                 "force": {
                     "description": "Without knowing that the old primary stopped: what the replica hasn't\ngot is lost",
                     "type": "boolean"
+                }
+            }
+        },
+        "handlers.QuarantineRequest": {
+            "type": "object",
+            "properties": {
+                "reason": {
+                    "description": "Why, for whoever looks at it next",
+                    "type": "string"
                 }
             }
         },

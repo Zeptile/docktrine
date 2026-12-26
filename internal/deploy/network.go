@@ -197,6 +197,9 @@ func (d *Deployer) StartIngress(ctx context.Context, s *database.Server) ([]stri
 	}
 	var failed []error
 	for _, c := range stopped {
+		if e, err := d.db.GetEnvironment(c.Labels[LabelApp], c.Labels[LabelEnv]); err != nil || refuseQuarantined(e) != nil {
+			continue
+		}
 		if err := start(c.ID, unbound); err != nil {
 			failed = append(failed, err)
 		}

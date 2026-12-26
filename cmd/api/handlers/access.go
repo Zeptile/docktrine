@@ -55,6 +55,7 @@ func (h *Handler) ContainerResource(c *fiber.Ctx) (access.Resource, bool, error)
 	if id, labels, err := h.docker.ContainerLabels(c.Params("id"), server.Name); err == nil {
 		r = containerOwner(server.Name, id, labels, h.adoptedOn(server.Name))
 		c.Locals("container_labels", labels)
+		c.Locals("container_owner", r)
 	}
 	return r, true, nil
 }
@@ -156,6 +157,9 @@ func hostAccessOn(c *fiber.Ctx, env *database.Environment) bool {
 // deployRefused answers a deploy that didn't start: 403 when it needs host
 // access the principal lacks or has to confirm first, 400 otherwise.
 func deployRefused(c *fiber.Ctx, err error) error {
+	if isQuarantined(err) {
+		return c.Status(409).JSON(fiber.Map{"error": err.Error()})
+	}
 	if errors.Is(err, deploy.ErrUnconfirmed) {
 		return middleware.AskConfirm(c, strings.TrimPrefix(err.Error(), deploy.ErrUnconfirmed.Error()+": "))
 	}

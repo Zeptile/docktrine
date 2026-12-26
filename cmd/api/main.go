@@ -276,6 +276,9 @@ func main() {
 	// order when the nodes return
 	deployer.StartKeeper(context.Background(), deploy.KeeperOptionsFromEnv())
 
+	// Finishes quarantines on nodes that couldn't be reached, or restarted
+	deployer.StartQuarantines(context.Background())
+
 	// Docktrine's own member (.2): userspace WireGuard in this process, no
 	// privileges. ssh reaches nodes on the network through it with
 	// net-dial; others are untouched. Nothing runs while the network is off.

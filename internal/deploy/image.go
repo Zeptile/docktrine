@@ -61,6 +61,9 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	if err := d.backupBeforeImage(ctx, cli, t, log); err != nil {
 		return err
 	}
+	if err := d.dropQuarantined(ctx, cli, t, log); err != nil {
+		return err
+	}
 
 	if err := ensureNetwork(ctx, cli); err != nil {
 		return err
@@ -432,7 +435,10 @@ func removePrevious(ctx context.Context, cli *client.Client, t target, log *depl
 	timeout := stopGracePeriod
 	for _, c := range previous {
 		log.Printf("Removing previous container %s", strings.TrimPrefix(firstName(c.Names), "/"))
-		cli.ContainerStop(ctx, c.ID, container.StopOptions{Timeout: &timeout})
+		// Stopping one that's paused (quarantine.go) would let it run first
+		if c.State != container.StatePaused {
+			cli.ContainerStop(ctx, c.ID, container.StopOptions{Timeout: &timeout})
+		}
 		if err := cli.ContainerRemove(ctx, c.ID, container.RemoveOptions{Force: true}); err != nil {
 			return fmt.Errorf("removing previous container: %w", err)
 		}
@@ -477,7 +483,10 @@ func (d *Deployer) removeWorkload(ctx context.Context, server *database.Server, 
 				anonymous[m.Name] = true
 			}
 		}
-		cli.ContainerStop(ctx, c.ID, container.StopOptions{Timeout: &timeout})
+		// Stopping one that's paused (quarantine.go) would let it run first
+		if c.State != container.StatePaused {
+			cli.ContainerStop(ctx, c.ID, container.StopOptions{Timeout: &timeout})
+		}
 		// Purging also takes the anonymous volumes of images that declare
 		// VOLUME, which have no labels to find them by later. An adopted
 		// environment's go one by one below, so the adopted ones stay.

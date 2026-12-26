@@ -683,12 +683,51 @@ var tools = []tool{
 		},
 	},
 	{
+		Name: "get_quarantine", Title: "See an environment's quarantine",
+		Description: `Whether an environment is in quarantine (quarantined), who put it there and why, and what was done on each node: nodes with done false say why in error, such as one that can't be reached, and are finished by themselves when it's back; complete is true once every node and the routes are done. Each container has its state: paused, or exited when its node restarted meanwhile (its memory is gone then, its files aren't). reads lists by name what the app could read and should be rotated: secrets, databases (rotate_database_password; it works during the quarantine), links to other apps' private services, and node: how its containers reach their node (node_known false: not looked at everywhere, so there may be more). Works without a quarantine too.`,
+		Permission:  access.AppsView, ReadOnly: true, Idempotent: true,
+		Properties: map[string]any{"app": str("The app"), "env": str("The environment")},
+		Required:   []string{"app", "env"},
+		Build:      func(a *args) request { return request{method: "GET", path: a.env() + "/quarantine"} },
+	},
+	{
+		Name: "quarantine", Title: "Put an environment in quarantine",
+		Description: `Cuts an app or stack off without destroying what it can tell, when it may have been taken over: its routes stop, and its containers are paused, keeping memory and files, and leave every network, on every node. The app is DOWN until the quarantine is lifted (lift_quarantine). Meanwhile deploys, restarts, scaling, backups and restores are refused and lost replicas aren't replaced. A running deploy is cut short. This is the user's decision: suggest it, never do it on your own. Returns what get_quarantine does; tell the user about nodes that aren't done, and what's in reads to rotate.`,
+		Permission:  access.ContainersControl, Destructive: true, Idempotent: true,
+		Properties: envProps(map[string]any{
+			"reason":  str("Why, for whoever looks at it next"),
+			"confirm": confirmProp,
+		}),
+		Required: []string{"app", "env", "confirm"},
+		Build: func(a *args) request {
+			path := a.env()
+			a.confirm(a.str("app") + "/" + a.str("env"))
+			return request{method: "POST", path: path + "/quarantine", body: map[string]any{"reason": a.str("reason")}}
+		},
+	},
+	{
+		Name: "lift_quarantine", Title: "Lift an environment's quarantine",
+		Description: `Ends an environment's quarantine. how: deploy (offer this first) deploys what it ran again from its image, with its secrets as they are now, and removes the containers in quarantine without letting them run, so what they had in memory and in their own files is gone (volumes stay as the app left them); it returns the deployment, and the quarantine ends when that succeeds. how: resume lets the same containers go on, with whatever got into them and the secrets they had. Before either, the user should have looked at what they wanted to, and rotated what get_quarantine lists in reads. The user's decision: ask them which.`,
+		Permission:  access.ContainersControl, Destructive: true,
+		Properties: envProps(map[string]any{
+			"how":     map[string]any{"type": "string", "enum": []string{"deploy", "resume"}, "description": "deploy: again from its image; resume: the same containers go on"},
+			"confirm": confirmProp,
+		}),
+		Required: []string{"app", "env", "how", "confirm"},
+		Build: func(a *args) request {
+			path := a.env()
+			a.confirm(a.str("app") + "/" + a.str("env"))
+			return request{method: "POST", path: path + "/quarantine/lift", body: map[string]any{"how": a.str("how")}}
+		},
+	},
+	{
 		Name: "destroy_environment", Title: "Destroy an environment",
 		Description: "Remove an environment's containers and hostnames. With purge, also delete its volumes and their data, for good, except volumes it took over from an import, which are kept and listed in kept_volumes. Backups are kept unless delete_backups.",
 		Permission:  access.AppsDestroy, Destructive: true,
 		Properties: envProps(map[string]any{
 			"purge":          flag("Also delete its volumes"),
 			"delete_backups": flag("Also delete its backups"),
+			"quarantined":    flag("Also when it's in quarantine (get_quarantine): destroys what was kept to look at. Ask the user first"),
 			"confirm":        confirmProp,
 		}),
 		Required: []string{"app", "env", "confirm"},
@@ -701,6 +740,9 @@ var tools = []tool{
 			}
 			if a.boolean("delete_backups") {
 				q.Set("delete_backups", "true")
+			}
+			if a.boolean("quarantined") {
+				q.Set("quarantined", "true")
 			}
 			return request{method: "DELETE", path: path, query: q}
 		},

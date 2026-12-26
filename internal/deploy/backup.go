@@ -861,6 +861,9 @@ func (d *Deployer) claim(app, env, op string) error {
 	if err != nil {
 		return err
 	}
+	if err := refuseQuarantined(e); err != nil {
+		return err
+	}
 	if e != nil {
 		active, err := d.db.HasActiveDeployment(e.ID)
 		if err != nil {
@@ -878,6 +881,7 @@ func (d *Deployer) release(app, env string) {
 	d.mu.Lock()
 	defer d.mu.Unlock()
 	delete(d.ops, app+"-"+env)
+	d.settleAfter(app, env)
 }
 
 // BackupNow starts a backup of an environment and returns it while it

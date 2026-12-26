@@ -288,6 +288,10 @@ func (d *Deployer) deployCompose(ctx context.Context, t target, log *deployLog) 
 		}
 	}
 
+	if err := d.dropQuarantined(ctx, cli, t, log); err != nil {
+		return err
+	}
+
 	log.Printf("Starting services")
 	started := time.Now()
 	up := append(base, "up", "--detach", "--remove-orphans", "--wait", "--wait-timeout", waitTimeout)
