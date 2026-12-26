@@ -60,6 +60,8 @@ The form checks the chosen node as you fill it in:
 - **Resources**: memory, CPUs and Docker version against what the stack
   needs (from its install script and compose reservations).
 - **Ports**: published ports against what already listens on the node.
+- **Security**: a [profile](manifest.md#security-profiles), or settings in the
+  compose file, below [the node's minimum](manifest.md#a-nodes-minimum).
 - **Hostnames**: the node's ingress, its address for the gateway, the load
   balancer (or Nginx Proxy Manager), and each hostname's DNS.
 

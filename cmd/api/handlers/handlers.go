@@ -15,6 +15,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/lb/gateway"
 	"github.com/Zeptile/docktrine/internal/logger"
 	"github.com/Zeptile/docktrine/internal/managed"
+	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/Zeptile/docktrine/internal/registry"
 	"github.com/Zeptile/docktrine/internal/secrets"
 	"github.com/Zeptile/docktrine/internal/selfupdate"
@@ -257,7 +258,7 @@ func (h *Handler) RestartContainer(c *fiber.Ctx) error {
 
 // CreateContainer godoc
 // @Summary Create a container
-// @Description Create a new Docker container, limited as the default security profile says. Volumes need apps.deploy_host on the node.
+// @Description Create a new Docker container, limited as the default security profile says. Volumes need apps.deploy_host on the node, and so does a node whose minimum is the strict profile.
 // @Tags containers
 // @Accept json
 // @Produce json
@@ -303,6 +304,15 @@ func (h *Handler) CreateContainer(c *fiber.Ctx) error {
 			})
 		} else if p.Unconfirmed {
 			return middleware.AskConfirm(c, "a container with volumes reaches the node itself")
+		}
+	}
+
+	// It always has the default profile
+	if server, err := h.db.ResolveServer(serverName); err == nil && server.MinimumProfile == manifest.ProfileStrict {
+		if p := middleware.GetPrincipal(c); p == nil || !p.Can(access.AppsDeployHost, access.Resource{Server: server.Name}) {
+			return forbidden(c, access.AppsDeployHost, access.Resource{Server: server.Name})
+		} else if p.Unconfirmed {
+			return middleware.AskConfirm(c, "it runs with the default profile, below "+server.Name+"'s minimum, the strict profile")
 		}
 	}
 

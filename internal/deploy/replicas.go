@@ -289,7 +289,7 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	if spec.Image != "" {
 		pulled := []Placed{}
 		for _, p := range sched.Replicas {
-			if err := d.pullOn(ctx, run.servers[p.Server], spec.Image, log); err != nil {
+			if err := d.pullOn(ctx, run.servers[p.Server], spec.Image, opts.keepImages, log); err != nil {
 				if !p.Extra {
 					return "", err
 				}
@@ -380,7 +380,7 @@ func (d *Deployer) runReplicas(ctx context.Context, env *database.Environment, d
 	var done []Placed
 	for _, p := range order {
 		t := target{server: run.servers[p.Server], spec: spec, deploymentID: dep.ID, env: vars,
-			skipBackup: true, adoption: env.Adoption, hostAccess: opts.hostAccess, unconfirmed: opts.unconfirmed, pull: opts.by.Pull, appPorts: run.ports[p.Server], holdEnv: env.ID, clean: opts.clean}
+			skipBackup: true, adoption: env.Adoption, hostAccess: opts.hostAccess, unconfirmed: opts.unconfirmed, pull: opts.by.Pull, appPorts: run.ports[p.Server], holdEnv: env.ID, clean: opts.clean, keepImages: opts.keepImages}
 		err := run.replica(ctx, p, t)
 		if err != nil && p.Extra {
 			// Extra capacity: the keeper tries it again
@@ -522,12 +522,15 @@ func mergeBackends(into, routes []lb.Route) []lb.Route {
 }
 
 // pullOn pulls an image on a node.
-func (d *Deployer) pullOn(ctx context.Context, s *database.Server, image string, log *deployLog) error {
+func (d *Deployer) pullOn(ctx context.Context, s *database.Server, image string, keep bool, log *deployLog) error {
 	cli, err := docker.Connect(s)
 	if err != nil {
 		return fmt.Errorf("%s: %w", s.Name, err)
 	}
 	defer cli.Close()
+	if keep && hasImage(ctx, cli, image) {
+		return nil
+	}
 	log.Printf("Pulling %s on %s", image, s.Name)
 	if err := pullImage(ctx, cli, image, d.registryAuth(image)); err != nil {
 		return fmt.Errorf("pulling %s on %s: %w", image, s.Name, err)

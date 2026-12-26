@@ -66,6 +66,12 @@ const verbs: Record<string, string> = {
   "env.quarantine_lift": "lifted the quarantine of",
   "env.quarantine_node": "carried out the quarantine on a node of",
   "env.quarantine_end": "ended the quarantine of",
+  "env.security_try": "tried a security profile on",
+  "env.security_kept": "kept the security profile tried on",
+  "env.security_put_back": "put back the security profile of",
+  "env.security_failed": "couldn't put back the security profile of",
+  "env.security_unsure": "left a security profile's try unfinished on",
+  "env.below_minimum": "deployed, below its node's security minimum,",
   "env.scale": "changed the replicas of",
   "link.approve": "allowed a consumer to connect to",
   "link.revoke": "revoked a consumer's access to",
@@ -133,6 +139,7 @@ const verbs: Record<string, string> = {
   "server.labels": "changed the labels of",
   "server.isolation": "turned isolation on or off on",
   "server.host_ports": "closed or opened the node's own ports on",
+  "server.minimum": "changed the least security profile of",
   "server.join_create": "made an install command for a new node,",
   "server.join_revoke": "revoked an install command,",
   "server.join": "added a node,",
@@ -269,7 +276,7 @@ export const isDryRun = (e: AuditEvent) => e.detail?.dry_run === true;
 
 // Changes to who may do what, where visitors and alerts are sent, and the
 // network between the nodes. Kinds listed whole, so a new action in one counts
-const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "env.quarantine", "link.", "server.isolation", "server.host_ports", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "account.passkey_remove", "user.reset_factors", "user.settings"];
+const sensitive = ["shell.node", "grant.", "role.", "route.", "lb.", "network.", "env.hold", "env.risk_", "env.quarantine", "link.", "server.isolation", "server.host_ports", "server.minimum", "env.below_minimum", "env.security_failed", "alert.channel_add", "alert.channel_update", "alert.channel_remove", "alert.heartbeat_set", "alert.heartbeat_off", "account.totp_off", "account.passkey_remove", "user.reset_factors", "user.settings"];
 
 // Security-relevant entries get a stronger mark in the log
 export function isSensitive(e: AuditEvent): boolean {
@@ -326,6 +333,8 @@ export function detailText(e: AuditEvent): string[] {
   // A live grant: its consumer, and what it had before and has now
   if (typeof d.consumer === "string") out.push(`consumer: ${d.consumer}`);
   if (typeof d.before === "string" && typeof d.after === "string") out.push(`${d.before} → ${d.after}`);
+  if (e.action === "env.below_minimum") out.push(`on ${d.node}, whose minimum is ${d.minimum}: ${d.what}`);
+  if (e.action.startsWith("env.security_") && typeof d.result === "string") out.push(d.result);
   if (d.reason) out.push(`reason: ${d.reason}`);
   if (Array.isArray(d.added) && d.added.length) out.push(`+ ${d.added.join(", ")}`);
   if (Array.isArray(d.removed) && d.removed.length) out.push(`− ${d.removed.join(", ")}`);

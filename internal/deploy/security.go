@@ -25,22 +25,30 @@ const (
 // deployments carry theirs (FillSecurity).
 func (d *Deployer) withSecurity(spec *manifest.Spec) (*manifest.Spec, error) {
 	out := *spec
-	if spec.Security == nil {
-		env, err := d.db.GetEnvironment(spec.App, spec.Environment)
-		if err != nil {
-			return nil, err
-		}
-		out.Security = &manifest.Security{Profile: manifest.ProfileDefault}
-		if env != nil && env.CurrentDeploymentID != nil && env.Security != nil {
-			out.Security = env.Security
-		}
+	var err error
+	if out.Security, err = d.keptSecurity(spec); err != nil {
+		return nil, err
 	}
-	out.Security = out.Security.Resolved()
 	// An environment's setting was checked with the volumes of another deploy
 	if err := out.Validate(); err != nil {
 		return nil, err
 	}
 	return &out, nil
+}
+
+// keptSecurity is the profile of a deploy of spec, see withSecurity.
+func (d *Deployer) keptSecurity(spec *manifest.Spec) (*manifest.Security, error) {
+	if spec.Security != nil {
+		return spec.Security.Resolved(), nil
+	}
+	env, err := d.db.GetEnvironment(spec.App, spec.Environment)
+	if err != nil {
+		return nil, err
+	}
+	if env != nil && env.CurrentDeploymentID != nil && env.Security != nil {
+		return env.Security.Resolved(), nil
+	}
+	return &manifest.Security{Profile: manifest.ProfileDefault}, nil
 }
 
 // applySecurity limits a container as its profile says. The volumes in

@@ -46,9 +46,14 @@ func (d *Deployer) deployImage(ctx context.Context, t target, log *deployLog) er
 	}
 	defer cli.Close()
 
-	log.Printf("Pulling %s", t.spec.Image)
-	if err := pullImage(ctx, cli, t.spec.Image, d.registryAuth(t.spec.Image)); err != nil {
-		return fmt.Errorf("pulling %s: %w", t.spec.Image, err)
+	if err := d.checkMinimum(t, nil, log); err != nil {
+		return err
+	}
+	if !t.keepImages || !hasImage(ctx, cli, t.spec.Image) {
+		log.Printf("Pulling %s", t.spec.Image)
+		if err := pullImage(ctx, cli, t.spec.Image, d.registryAuth(t.spec.Image)); err != nil {
+			return fmt.Errorf("pulling %s: %w", t.spec.Image, err)
+		}
 	}
 	if err := d.checkHold(ctx, cli, t, []heldImage{{ref: t.spec.Image}}, log); err != nil {
 		return err
@@ -228,6 +233,11 @@ func (d *Deployer) backupBeforeImage(ctx context.Context, cli *client.Client, t 
 		return nil
 	}
 	return d.backupBeforeDeploy(ctx, cli, t, reason, log)
+}
+
+func hasImage(ctx context.Context, cli *client.Client, ref string) bool {
+	_, err := cli.ImageInspect(ctx, ref)
+	return err == nil
 }
 
 func pullImage(ctx context.Context, cli *client.Client, ref, auth string) error {

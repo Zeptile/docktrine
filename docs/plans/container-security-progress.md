@@ -231,7 +231,15 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## Minimums
 
-- [ ] **11. Minimums and trying a stricter profile.** For apps and stacks. A minimum per node with its permission, confirmation and audit; the list of environments below it; preflight says it before a deploy does. `security try` with the watch, the way back and readable reasons. [Design](container-security.md#a-nodes-minimum)
+- [x] **11. Minimums and trying a stricter profile.** For apps and stacks. A minimum per node with its permission, confirmation and audit; the list of environments below it; preflight says it before a deploy does. `security try` with the watch, the way back and readable reasons. [Design](container-security.md#a-nodes-minimum)
+    - The design now says what it left open (what counts as below, keeper, lowering, the ways a try ends). `internal/deploy/minimum.go` judges, `trial.go` runs a try, `trialcheck.go` looks before it, `trialreasons.go` reads logs.
+    - `cap_add`, `pids` and what a compose file sets looser count as below; `user` and `writable` don't. A compose file is judged in the deploy, before the node changes, and recorded in `deployments.beyond` (`GetDeploymentBeyond`; step 14 can use it). Without the record the lists say `unknown`.
+    - A spec without `security` counts as `docker` here. New nodes, test fixtures included, have `default` as minimum, so tests that deploy or place such specs need a profile.
+    - The environment's `security` changes only when a try is kept, and a try that was put back leaves its deployment `failed`, or rollback would pick it.
+    - Step 12: `Security.Describe()` tells two settings apart in a try, and `beyondProfile` decides what's below. Add `sandbox` to both.
+    - Steps 15 to 17: no screens yet but the launch form's preflight check. There's `GET/PUT /nodes/:name/minimum` (`?profile=` previews another), `GET /apps/:app/:env/security` and `POST .../security/try` (409 with the plan). `trial.reasons[].add` is the line for `docktrine.yaml`; a kept try can have reasons too.
+    - The `docktrine` skill doesn't know `security` or `nodes minimum` yet.
+    - `scripts/test-security-try.sh IMAGE [case...]` (two to three minutes, in CI's image job) runs its cases side by side, restarting Docktrine once in between. Not tried: a try on several real nodes, or with a node away (unit tests only), and amd64.
 
 ## Checks and the sandbox
 

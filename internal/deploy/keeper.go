@@ -528,7 +528,7 @@ func (k *keeper) plan(e *database.Environment, dep *database.Deployment) (*keepP
 				if !k.settled(s) {
 					return fmt.Sprintf("not up for %s yet", k.opts.Settle)
 				}
-				return ""
+				return k.keptOff(e, dep, s)
 			},
 			avoid: avoid,
 		})
@@ -724,7 +724,7 @@ func (k *keeper) start(ctx context.Context, run *replicaRun, p Placed, vars map[
 	d, env, spec := k.d, run.env, run.dep.Spec
 	server := run.servers[p.Server]
 	if spec.Image != "" {
-		if err := d.pullOn(ctx, server, spec.Image, run.log); err != nil {
+		if err := d.pullOn(ctx, server, spec.Image, false, run.log); err != nil {
 			return err
 		}
 	}

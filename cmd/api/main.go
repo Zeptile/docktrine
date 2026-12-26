@@ -279,6 +279,9 @@ func main() {
 	// Finishes quarantines on nodes that couldn't be reached, or restarted
 	deployer.StartQuarantines(context.Background())
 
+	// Goes on with security profiles that were being tried
+	deployer.ResumeTrials()
+
 	// Docktrine's own member (.2): userspace WireGuard in this process, no
 	// privileges. ssh reaches nodes on the network through it with
 	// net-dial; others are untouched. Nothing runs while the network is off.

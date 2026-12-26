@@ -207,6 +207,7 @@ func (db *DB) createTables() error {
 		managedLinkTables,
 		managedMonitoringTables,
 		quarantineTables,
+		securityTrialTable,
 	}
 
 	for _, query := range queries {
@@ -257,6 +258,12 @@ func (db *DB) migrate() error {
 		// Its own ports closed to containers: turned on node by node, and
 		// for new ones once they've joined
 		{"servers", "ports_closed", "BOOLEAN NOT NULL DEFAULT 0"},
+		// The least security profile: none for the nodes an upgrade finds
+		// (CreateServer)
+		{"servers", "minimum_profile", "TEXT NOT NULL DEFAULT 'docker'"},
+		// What a deployment gives its containers beyond the stricter
+		// profiles, by profile; empty when it isn't known (minimum.go)
+		{"deployments", "beyond", "TEXT NOT NULL DEFAULT ''"},
 		// The permissions that existed when a custom role was last saved,
 		// separated by spaces; empty when an older release saved it
 		{"roles", "known_permissions", "TEXT NOT NULL DEFAULT ''"},

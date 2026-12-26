@@ -136,6 +136,8 @@ jobs:
       - run: scripts/test-stack-security.sh docktrine:ci
       # The helper containers, with their limits, on the runner's Docker
       - run: DOCKTRINE_HELPERS_TEST=1 go test ./internal/deploy -run '^TestHelperLimits$' -count=1 -v
+      # A node's minimum, and stricter profiles tried, kept and put back
+      - run: scripts/test-security-try.sh docktrine:ci
       # Quarantine, through the API and on two nodes that go away and come back
       - run: scripts/test-quarantine.sh docktrine:ci
       - run: DOCKTRINE_QUARANTINE_TEST=1 go test ./internal/deploy -run '^TestQuarantineNodes$' -count=1 -v

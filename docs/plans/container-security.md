@@ -126,6 +126,17 @@ other host access. New nodes have `default` as their minimum, older ones
 nothing: it lists the environments below it, which keep running and are held
 to it at their next deploy.
 
+- What counts is what the containers end up with, not the profile's name:
+  `cap_add` and `pids` beyond the minimum's, and what a compose file sets
+  looser. `user` and `writable` don't count.
+- A compose file is only certain once resolved, so the deploy judges it,
+  before it changes anything on the node, and records what it found with the
+  deployment. Deployments without that record are listed as not known.
+- Lowering a minimum gives away what it held back, so it needs
+  `apps.deploy_host` on the node besides `servers.manage`, and is confirmed.
+- Docktrine never places a replica below a node's minimum by itself. Pinned
+  nodes, and nodes that already had one, are a person's choice and stay.
+
 ### Moving an app to a stricter one
 
 `docktrine security try <app> <env> strict` deploys the running version with
@@ -135,7 +146,20 @@ puts the old one back. A refusal is translated: "it writes to
 can be told from the logs. Apps with one container on a published port have
 the usual short gap, and the command says so first. Before it starts, it
 compares the owner of each volume and of the files in it with the user the
-app will have: health alone doesn't show that an app can't write.
+app will have: health alone doesn't show that an app can't write. It refuses
+then, unless told to go on anyway.
+
+- Images aren't pulled again: a tag that moved would test two things at once.
+- The environment's own profile changes only once the try is kept, and the
+  try's deployment counts as failed once put back, so no later deploy or
+  rollback picks it up.
+- Trouble has to be seen twice, and a container that had it before is left out.
+- An app may fail to write and stay up. Its log is read when the try is kept
+  too, and what it says is shown with the result.
+- A try ends as kept, put back, failed (the way back didn't work) or unsure:
+  another deploy, a stop by hand, a quarantine or a silent node came in
+  between, and then nothing is touched. A restart of Docktrine resumes it.
+- A looser profile isn't tried: a plain deploy does that, with its checks.
 
 ## The ingress and Docker
 

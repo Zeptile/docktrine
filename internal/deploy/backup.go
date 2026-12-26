@@ -967,7 +967,15 @@ func (d *Deployer) Restore(b *database.Backup, redeploy bool, createdBy string, 
 		return nil, fmt.Errorf("backup #%d doesn't record what ran when it was taken, so it can only be restored without redeploying", b.ID)
 	}
 	if redeploy && !hostAccess {
-		if reasons := specHostAccess(b.Spec); len(reasons) > 0 {
+		server, err := d.db.ResolveServer(b.Spec.Node)
+		if err != nil {
+			return nil, err
+		}
+		reasons, err := d.allReasons(b.Spec, []string{server.Name})
+		if err != nil {
+			return nil, err
+		}
+		if len(reasons) > 0 {
 			return nil, hostAccessError(reasons)
 		}
 	}

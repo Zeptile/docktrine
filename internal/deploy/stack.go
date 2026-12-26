@@ -192,6 +192,9 @@ type StackInfo struct {
 	Setup string `json:"setup,omitempty"`
 	// What it needs of the node, for the preflight checks
 	Requirements *Requirements `json:"requirements,omitempty"`
+	// What the compose file gives its services beyond the default and strict
+	// profiles, by profile, for the preflight checks
+	Beyond map[string][]string `json:"beyond,omitempty"`
 }
 
 type StackService struct {
@@ -284,6 +287,7 @@ func InspectStack(ctx context.Context, src *manifest.GitSource, compose string) 
 		}
 		info.Requirements.ReservedMemoryMB, info.Requirements.ReservedCPUs = mem, cpus
 	}
+	info.Beyond = inspectBeyond(services)
 	info.Variables = stackVariables(compose, dotEnv, example)
 	return info, nil
 }

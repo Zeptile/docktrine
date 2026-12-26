@@ -80,6 +80,7 @@ containers and volumes:
 - a setup command (it runs with the node's Docker socket),
 - a host-path volume, or a named volume another environment owns,
 - [`host_ports:`](manifest.md#the-nodes-ports), ports of the node itself,
+- a security profile, or settings, below [the node's minimum](manifest.md#a-nodes-minimum),
 - in compose: `pull_policy: never` without a build, `privileged` (hooks and builds included), host namespaces,
   `cap_add` beyond the capabilities Docker gives anyway, `devices`,
   `security_opt` other than `no-new-privileges`, `sysctls`, `volumes_from`, bind
@@ -313,6 +314,7 @@ minutes. Without a second factor, your password is enough. They are:
   adding to a team, changing a role, and whether everyone needs a second factor,
 - **new API keys**, and changing a key's owner, expiry or addresses,
 - **lifting a [quarantine](operations.md#quarantine)**,
+- **lowering a node's [security minimum](manifest.md#a-nodes-minimum)**, and creating a container below one,
 - changing or removing an **alert channel** or the heartbeat, since an intruder
   would silence those first,
 - your own **second factor**.

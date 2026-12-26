@@ -29,6 +29,9 @@ type keeperFixture struct {
 
 func newKeeperFixture(t *testing.T, spec *manifest.Spec, nodes ...string) *keeperFixture {
 	t.Helper()
+	if spec.Security == nil {
+		spec.Security = &manifest.Security{Profile: manifest.ProfileDefault}
+	}
 	d, db := schedulerFixture(t)
 	f := &keeperFixture{t: t, db: db, now: time.Now(), dark: map[string]bool{}, done: make(chan *keepPlan, 1)}
 	f.k = newKeeper(d, KeeperOptions{})

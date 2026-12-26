@@ -13,6 +13,7 @@ import (
 	"github.com/Zeptile/docktrine/internal/dnscheck"
 	"github.com/Zeptile/docktrine/internal/docker"
 	"github.com/Zeptile/docktrine/internal/limits"
+	"github.com/Zeptile/docktrine/internal/manifest"
 	"github.com/docker/docker/api/types/container"
 	"github.com/docker/docker/client"
 )
@@ -30,6 +31,15 @@ type PreflightRequest struct {
 	// The values variables will have, for ports and requirement conditions;
 	// secrets are left out
 	Variables map[string]string `json:"variables,omitempty"`
+	// The deploy's security:, if it names one; else the environment's is kept
+	Security *manifest.Security `json:"security,omitempty"`
+	// It's a compose app
+	Stack bool `json:"stack,omitempty"`
+	// What the compose file gives beyond each profile, from inspecting the
+	// stack
+	Beyond map[string][]string `json:"beyond,omitempty"`
+	// What whoever launches may do; set by the handler
+	By Access `json:"-"`
 	// The host Docktrine was reached at, the last resort for where the
 	// gateway is; set by the handler
 	RequestHost string `json:"-"`
@@ -68,6 +78,11 @@ func (d *Deployer) Preflight(ctx context.Context, req PreflightRequest) (*Prefli
 	}
 	res := &PreflightResult{Checks: []Check{}}
 	add := func(c Check) { res.Checks = append(res.Checks, c) }
+	// Known without the node
+	security, err := d.securityCheck(req, server)
+	if err != nil {
+		return nil, err
+	}
 
 	cli, err := docker.Connect(server)
 	if err == nil {
@@ -85,6 +100,9 @@ func (d *Deployer) Preflight(ctx context.Context, req PreflightRequest) (*Prefli
 	}
 	if err != nil {
 		add(Check{ID: "server", Status: CheckFailed, Title: fmt.Sprintf("Can't reach %s", server.Name), Detail: err.Error()})
+		if security != nil {
+			add(*security)
+		}
 		return res, nil
 	}
 
@@ -98,6 +116,9 @@ func (d *Deployer) Preflight(ctx context.Context, req PreflightRequest) (*Prefli
 		for _, c := range d.dnsChecks(ctx, req) {
 			add(c)
 		}
+	}
+	if security != nil {
+		add(*security)
 	}
 	return res, nil
 }
