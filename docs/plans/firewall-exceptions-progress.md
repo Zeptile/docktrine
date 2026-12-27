@@ -80,7 +80,15 @@ Up to four sessions share this machine. For the steps tagged `parallel`:
 
 ## Try it
 
-- [ ] **1. Can the evidence tell them apart?** Make the labelled traffic: the small app, the browser from another domain, the attack tests, the scanner paths and the visitor who tries to fool it, in a folder later steps reuse. Run it through a local gateway patched by hand to record the new fields, in `detect` and in `block`. Settle the reasons, thresholds and rules never suggested, with a table of what each got; measure what `client_ok` costs a request. Results go in the design; no product code. If no attack can be kept from `likely` without losing nearly every false positive, say so and leave this box open: the run stops, and `suggest` is rethought. [Design](firewall-exceptions.md#how-its-tested)
+- [x] **1. Can the evidence tell them apart?** Make the labelled traffic: the small app, the browser from another domain, the attack tests, the scanner paths and the visitor who tries to fool it, in a folder later steps reuse. Run it through a local gateway patched by hand to record the new fields, in `detect` and in `block`. Settle the reasons, thresholds and rules never suggested, with a table of what each got; measure what `client_ok` costs a request. Results go in the design; no product code. If no attack can be kept from `likely` without losing nearly every false positive, say so and leave this box open: the run stops, and `suggest` is rethought. [Design](firewall-exceptions.md#how-its-tested)
+  - The answer is yes, for rules that look at a request's form (911100, 920420, 943110, 943120); rules that look at values are never `likely`. Rules, thresholds and the table are in the design, under Suggestions.
+  - **Design changed:** `client_ok` counts only requests that matched nothing and got a 2xx or 304 (it was any 2xx or 3xx). `likely` also needs 3 visitors with `credentials`, and that the same requests match no other rule that isn't likely.
+  - Known limit, for the docs of step 12: several addresses that send just what customers send are `likely` (kind `forged`, and one CRS test that is a plain `PATCH`). `TestBar` names that one.
+  - `lb/labelled` has the traffic, `run.sh` and a run's events (`events/*.jsonl.gz`, with labels). Step 2: run it with your image as argument, compare with `bench-evidence.sh`, then delete `evidence.patch`. Step 6: test on `events/`, then delete `judge.go` and move `TestBar`.
+  - `evidence.patch` is a sketch: it keeps two counts (one is only for comparing) and wasn't tried with streams, websockets or reloads.
+  - Trap: Playwright's `extraHTTPHeaders` breaks CORS, so `browse.mjs` has a small forwarder add `X-Forwarded-For`. Playwright isn't a dependency: point `PLAYWRIGHT` at one.
+  - Trap: in `block` a booking is never made, so the page's later `PATCH` goes to the same made-up ID: IDs only vary in `detect`.
+  - Trap: one request often matches several rules, sometimes one of form and one of values (an NDJSON import: 920420 and 921150). `unclear` should say so.
 
 ## First parts, each on its own
 
