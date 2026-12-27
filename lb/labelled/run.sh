@@ -4,8 +4,8 @@
 # and Playwright with its Chromium (PLAYWRIGHT: its folder in a node_modules).
 # Touches nothing but what it creates (all named lb-labelled-*).
 #
-#   lb/labelled/run.sh                # builds the gateway with evidence.patch
-#   lb/labelled/run.sh IMAGE          # an image that records the evidence itself
+#   lb/labelled/run.sh                # builds docktrine-lb:labelled first
+#   lb/labelled/run.sh IMAGE          # tries an image that already exists
 #
 # OUT (dist/labelled) gets detect.jsonl.gz and block.jsonl.gz, and the -few
 # ones that events/ has: one attack per rule where the others have them all. PORT (18001) is
@@ -31,13 +31,7 @@ mkdir -p "$out"
 
 if [ -z "$image" ]; then
 	image=docktrine-lb:labelled
-	rm -rf "${out:?}/lb"
-	mkdir -p "$out/lb"
-	cp -r "$lb/Dockerfile" "$lb/.dockerignore" "$lb/docktrine" "$lb/patches" "$out/lb"
-	patch -s -p1 -d "$out/lb" <"$here/evidence.patch"
-	docker build -q -t "$image" "$out/lb" >/dev/null
-	# Or go test ./... would find its packages
-	rm -rf "${out:?}/lb"
+	docker build -q -t "$image" "$lb" >/dev/null
 fi
 
 (cd "$root" && CGO_ENABLED=0 go build -o "$out/labelled" ./lb/labelled)

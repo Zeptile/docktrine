@@ -43,6 +43,10 @@ const wafEventTables = `CREATE TABLE IF NOT EXISTS waf_events (
 	action TEXT NOT NULL,
 	-- pass or refuse: the body was over the limit
 	over_limit TEXT NOT NULL,
+	-- The evidence, NULL when unknown (lb.WAFEvent)
+	status INTEGER,
+	client_ok INTEGER,
+	credentials BOOLEAN,
 	UNIQUE (gateway, started, seq)
 );
 CREATE INDEX IF NOT EXISTS waf_events_at ON waf_events (at);
@@ -80,6 +84,15 @@ type WAFEvent struct {
 	Action string `json:"action" enums:"blocked,would_block,logged"`
 	// pass or refuse: the body was over the limit
 	OverLimit string `json:"over_limit,omitempty"`
+	// How the request was answered; 0 when the firewall refused it. This and
+	// the next two are null when unknown: a rate limit's or a ban's event, or
+	// one from a gateway image before they existed
+	Status *int `json:"status"`
+	// The visitor's requests on this route in the last hour, before this
+	// one, that matched nothing and were answered 2xx or 304; at most 1000
+	ClientOK *int `json:"client_ok"`
+	// The request had a cookie or Authorization, never which
+	Credentials *bool `json:"credentials"`
 }
 
 // WAFEventCursor is how far a gateway's ring was read.
@@ -111,8 +124,9 @@ func (db *DB) AddWAFEvents(gateway string, cur WAFEventCursor, events []lb.WAFEv
 	}
 	defer tx.Rollback()
 	stmt, err := tx.Prepare(`INSERT OR IGNORE INTO waf_events (gateway, started, seq, at, request_id, route_id,
-		environment_id, client, method, host, path, rule_id, message, severity, variable, value, action, over_limit)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+		environment_id, client, method, host, path, rule_id, message, severity, variable, value, action, over_limit,
+		status, client_ok, credentials)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
 	if err != nil {
 		return 0, err
 	}
@@ -128,7 +142,7 @@ func (db *DB) AddWAFEvents(gateway string, cur WAFEventCursor, events []lb.WAFEv
 		}
 		res, err := stmt.Exec(gateway, cur.Started.UnixNano(), e.Seq, e.Time.UnixMilli(), e.RequestID, route, env,
 			e.Client, e.Method, e.Host, e.Path, e.RuleID, e.Message, e.Severity, e.Variable, e.Value,
-			e.Action(), e.OverLimit)
+			e.Action(), e.OverLimit, e.Status, e.ClientOK, e.Credentials)
 		if err != nil {
 			return 0, err
 		}
@@ -221,7 +235,7 @@ func (f WAFEventFilter) where() (string, []any) {
 }
 
 const wafEventColumns = `id, gateway, at, request_id, route_id, environment_id, client, method, host, path,
-	rule_id, message, severity, variable, value, action, over_limit`
+	rule_id, message, severity, variable, value, action, over_limit, status, client_ok, credentials`
 
 // ListWAFEvents returns up to limit events, newest first, older than the
 // event beforeID when it isn't 0.
@@ -247,7 +261,7 @@ func (db *DB) ListWAFEvents(f WAFEventFilter, beforeID int64, limit int) ([]WAFE
 		var at int64
 		if err := rows.Scan(&e.ID, &e.Gateway, &at, &e.RequestID, &e.RouteID, &e.EnvironmentID, &e.Client,
 			&e.Method, &e.Host, &e.Path, &e.RuleID, &e.Message, &e.Severity, &e.Variable, &e.Value,
-			&e.Action, &e.OverLimit); err != nil {
+			&e.Action, &e.OverLimit, &e.Status, &e.ClientOK, &e.Credentials); err != nil {
 			return nil, err
 		}
 		e.Time = time.UnixMilli(at).UTC()

@@ -774,6 +774,11 @@ export interface WAFEvent {
   value?: string;
   action: "blocked" | "would_block" | "logged";
   over_limit?: "pass" | "refuse";
+  // How it was answered (0: refused), the visitor's ordinary requests before
+  // it, and whether it had a cookie or Authorization. Null: not known
+  status: number | null;
+  client_ok: number | null;
+  credentials: boolean | null;
   route_name?: string;
   app?: string;
   env?: string;

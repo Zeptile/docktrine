@@ -1,6 +1,26 @@
 package lb
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
+
+// Zero and unknown are told apart: an older gateway doesn't send the
+// evidence, and a newer one says 0.
+func TestWAFEventEvidence(t *testing.T) {
+	var p WAFEventPage
+	if err := json.Unmarshal([]byte(`{"events": [
+		{"seq": 1, "rule_id": 942100, "blocked": true, "would_block": true},
+		{"seq": 2, "rule_id": 942100, "blocked": true, "would_block": true, "status": 0, "client_ok": 0, "credentials": false}]}`), &p); err != nil {
+		t.Fatal(err)
+	}
+	if e := p.Events[0]; e.Status != nil || e.ClientOK != nil || e.Credentials != nil {
+		t.Errorf("an older gateway's: %+v", e)
+	}
+	if e := p.Events[1]; e.Status == nil || *e.Status != 0 || e.ClientOK == nil || *e.ClientOK != 0 || e.Credentials == nil || *e.Credentials {
+		t.Errorf("zero: %+v", e)
+	}
+}
 
 func TestEventRetention(t *testing.T) {
 	if r := (EventRetention{}).WithDefaults(); r != (EventRetention{Days: 14, Events: 100000}) {

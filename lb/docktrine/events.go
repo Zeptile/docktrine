@@ -40,6 +40,8 @@ type Event struct {
 	CVE   string `json:"cve,omitempty"`
 	// The body was over the limit: pass (inspected up to it) or refuse
 	OverLimit string `json:"over_limit,omitempty"`
+	// Its fields are the event's in JSON; without it they're left out
+	*Evidence
 
 	anomaly bool
 	// The rule is a local patch's in detect

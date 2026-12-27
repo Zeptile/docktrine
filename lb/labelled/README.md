@@ -35,9 +35,8 @@ worst case for "the app answered it") and `login` (sends everyone to `/login`).
 - `events/` has a run's events, with one attack per rule for `attack-alone`
   and `attack-fooler` and one rule for `attack-mixed`; `run.sh` makes them all.
   A line is an event as the gateway has it, with `kind` and `case`. `client_ok`
-  is as the design has it; `client_any` is its first definition, to compare.
-- `evidence.patch` makes the gateway record the new fields. It goes once the
-  module does so itself: `run.sh IMAGE` takes an image as it is.
+  is as the design has it; `client_any` is its first definition, to compare:
+  only the run kept here has it, not a new one.
 - `judge.go` is a sketch of the judging, with the thresholds as flags to try
   others. It goes once `suggest` exists and is tested on the same events.
 - `bench-evidence.sh` compares what two images cost a request.

@@ -128,3 +128,53 @@ func TestPruneWAFEvents(t *testing.T) {
 		t.Fatalf("pruned %d, %v", n, err)
 	}
 }
+
+// A database from before the evidence: the columns are added, the events
+// stay without it, and an older gateway's go on having none. Zero is not
+// the same.
+func TestWAFEventEvidence(t *testing.T) {
+	db, _ := openTestDB(t)
+	at := time.Date(2026, 12, 27, 10, 0, 0, 0, time.UTC)
+	cur := WAFEventCursor{Started: at, Seq: 1}
+	add := func(db *DB, e lb.WAFEvent) {
+		t.Helper()
+		e.Time, e.Seq = at, cur.Seq
+		if n, err := db.AddWAFEvents("gateway", cur, []lb.WAFEvent{e}, nil); err != nil || n != 1 {
+			t.Fatalf("%d %v", n, err)
+		}
+		cur.Seq++
+	}
+	add(db, lb.WAFEvent{RuleID: 1})
+	for _, c := range []string{"status", "client_ok", "credentials"} {
+		if _, err := db.Exec(`ALTER TABLE waf_events DROP COLUMN ` + c); err != nil {
+			t.Fatal(err)
+		}
+	}
+	db.Close()
+	db, err := NewDatabaseConnection()
+	must(t, err)
+	defer db.Close()
+
+	add(db, lb.WAFEvent{RuleID: 2})
+	zero, no := 0, false
+	add(db, lb.WAFEvent{RuleID: 3, Status: &zero, ClientOK: &zero, Credentials: &no})
+	status, ok, yes := 201, 7, true
+	add(db, lb.WAFEvent{RuleID: 4, Status: &status, ClientOK: &ok, Credentials: &yes})
+
+	got, err := db.ListWAFEvents(WAFEventFilter{}, 0, 10)
+	must(t, err)
+	if len(got) != 4 {
+		t.Fatalf("%d events", len(got))
+	}
+	for _, e := range got[2:] {
+		if e.Status != nil || e.ClientOK != nil || e.Credentials != nil {
+			t.Errorf("rule %d: unknown isn't null: %+v", e.RuleID, e)
+		}
+	}
+	if e := got[1]; e.Status == nil || *e.Status != 0 || e.ClientOK == nil || *e.ClientOK != 0 || e.Credentials == nil || *e.Credentials {
+		t.Errorf("zero: %+v", e)
+	}
+	if e := got[0]; e.Status == nil || *e.Status != 201 || e.ClientOK == nil || *e.ClientOK != 7 || e.Credentials == nil || !*e.Credentials {
+		t.Errorf("known: %+v", e)
+	}
+}

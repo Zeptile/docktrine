@@ -39,6 +39,13 @@ type WAFEvent struct {
 	WouldBlock bool `json:"would_block"`
 	// pass or refuse: the body was over the limit
 	OverLimit string `json:"over_limit,omitempty"`
+	// The evidence (lb/docktrine/evidence.go): how the request was answered
+	// (0: refused), the visitor's requests before it that were ordinary and
+	// answered well, and whether it had a cookie or Authorization. Nil when
+	// unknown: a rate limit's or a ban's event, or an older gateway image.
+	Status      *int  `json:"status,omitempty"`
+	ClientOK    *int  `json:"client_ok,omitempty"`
+	Credentials *bool `json:"credentials,omitempty"`
 }
 
 // What was done about an event.

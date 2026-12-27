@@ -15502,6 +15502,14 @@ const docTemplate = `{
                 "client": {
                     "type": "string"
                 },
+                "client_ok": {
+                    "description": "The visitor's requests on this route in the last hour, before this\none, that matched nothing and were answered 2xx or 304; at most 1000",
+                    "type": "integer"
+                },
+                "credentials": {
+                    "description": "The request had a cookie or Authorization, never which",
+                    "type": "boolean"
+                },
                 "env": {
                     "type": "string"
                 },
@@ -15551,6 +15559,10 @@ const docTemplate = `{
                 },
                 "severity": {
                     "type": "string"
+                },
+                "status": {
+                    "description": "How the request was answered; 0 when the firewall refused it. This and\nthe next two are null when unknown: a rate limit's or a ban's event, or\none from a gateway image before they existed",
+                    "type": "integer"
                 },
                 "time": {
                     "type": "string"
@@ -17635,6 +17647,12 @@ const docTemplate = `{
                 "client": {
                     "type": "string"
                 },
+                "client_ok": {
+                    "type": "integer"
+                },
+                "credentials": {
+                    "type": "boolean"
+                },
                 "host": {
                     "type": "string"
                 },
@@ -17668,6 +17686,10 @@ const docTemplate = `{
                 },
                 "severity": {
                     "type": "string"
+                },
+                "status": {
+                    "description": "The evidence (lb/docktrine/evidence.go): how the request was answered\n(0: refused), the visitor's requests before it that were ordinary and\nanswered well, and whether it had a cookie or Authorization. Nil when\nunknown: a rate limit's or a ban's event, or an older gateway image.",
+                    "type": "integer"
                 },
                 "time": {
                     "type": "string"

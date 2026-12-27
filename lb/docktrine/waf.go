@@ -67,6 +67,8 @@ type WAF struct {
 	set *patchSet
 	// Where its events go: theEvents, but for a patch test's
 	sink *events
+	// Its route in theAnswered
+	answered uint64
 }
 
 func (w *WAF) events() *events {
@@ -229,6 +231,7 @@ func (w *WAF) Provision(ctx caddy.Context) error {
 	if w.Mode == ModeOff {
 		return nil
 	}
+	w.answered = limitID("answered", w.Route)
 	set, err := patchesFor(ctx)
 	if err != nil {
 		return fmt.Errorf("docktrine_waf: virtual patches: %w", err)
@@ -458,6 +461,7 @@ func (w *WAF) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhttp.
 	}
 	blocked := w.Mode == ModeBlock && (interruption != nil || refused)
 
+	var events []Event
 	if len(in.matches) > 0 {
 		base := Event{
 			Time:       time.Now().UTC(),
@@ -476,7 +480,6 @@ func (w *WAF) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhttp.
 				base.OverLimit = OverRefuse
 			}
 		}
-		var events []Event
 		for _, m := range in.matches {
 			if m.anomaly {
 				continue
@@ -497,10 +500,10 @@ func (w *WAF) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhttp.
 			e.RuleID, e.Message, e.Severity = m.RuleID, m.Message, m.Severity
 			events = append(events, e)
 		}
-		w.events().add(events)
 	}
 
 	if blocked {
+		w.logRefused(r, client, events)
 		if interruption != nil {
 			// Not a body over the limit: large isn't hostile
 			banHit(r, client)
@@ -513,7 +516,7 @@ func (w *WAF) ServeHTTP(rw http.ResponseWriter, r *http.Request, next caddyhttp.
 		return refuse(rw, r, http.StatusRequestEntityTooLarge, tx.ID(),
 			"The request's body is larger than the firewall inspects.")
 	}
-	return next.ServeHTTP(rw, r)
+	return w.serve(rw, r, next, client, events)
 }
 
 // RequestIDHeader carries a refused request's ID, as its events have it.

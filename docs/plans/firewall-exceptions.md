@@ -72,13 +72,17 @@ what tell a customer from a scanner. The gateway adds, to events only:
   sign-in page would call every scanner a customer. Nor requests that matched
   a rule: an attack the app answered would count for the next one.
 - It's on the path every request takes, in a bounded map, the longest unused
-  forgotten first (the rate limits' counters). Measured: 0.25 µs, 96 bytes and
+  forgotten first (the rate limits' counters). Measured: 0.18 µs, 72 bytes and
   17.5 MiB with 131,072 visitors, full. Through a real gateway, a `GET` took
-  1.1 µs more CPU, of 643 µs, which is less than runs differ by. It's kept.
+  no more CPU than without it, of 650 µs: runs differ by more. A visitor
+  pushed out of a full map, or from before a restart, counts from 0 again.
 - A visitor is what [rate limits](../firewall.md#rate-limits) count as one.
 - An event is added when the app's answer starts, or when the handler returns
   without one. A long download or a websocket doesn't hold it back, and one
-  whose app never answers isn't lost.
+  whose app never answers isn't lost (its status is 499, or 502). A config load
+  doesn't lose a waiting one either; a gateway restart does.
+- Events of rate limits and bans have none of these, nor does a patch test's:
+  the fields are left out, and null in Docktrine.
 - An older gateway image sends none of these. They're unknown then, which is
   not the same as zero: the suggestion says so and is never `likely`.
 
