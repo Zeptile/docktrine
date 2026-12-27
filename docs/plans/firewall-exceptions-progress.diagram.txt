@@ -1,0 +1,30 @@
+╭─  Visitors of the app ─────────────────────╮   ╭─  Before a release ────────────────────────╮
+│ ordinary requests, and scanners            │   │ recording, list of requests            [5] │
+│                                            │   │ API description (OpenAPI)             [11] │
+│                                            │   │ secrets taken out on this machine      [5] │
+╰────────────────────────────────────────────╯   ╰────────────────────────────────────────────╯
+          │ requests                                       │ cleaned requests
+          ▼                                                ▼
+╭─  Gateway ──────────────────────────────────────────────────────────────────────────────────╮
+│ events: status, client_ok, credentials [2]    check: a firewall built, then thrown away [4] │
+╰─────────────────────────────────────────────────────────────────────────────────────────────╯
+          │ events, stored                                 │ what each request got
+          ▼                                                ▼
+╭─  waf suggest ─────────────────────────────╮   ╭─  waf check ───────────────────────────────╮
+│ likely, unclear or left alone          [6] │   │ pass or fail, exit code for CI         [7] │
+│ put away; alert when visitors lose out [8] │   │ settings of the local docktrine.yaml   [7] │
+╰────────────────────────────────────────────╯   ╰────────────────────────────────────────────╯
+          │ likely ones                                    │ refused ones
+          ▼                                                ▼
+╭─  Exclusions ───────────────────────────────────────────────────────────────────────────────╮
+│ the narrowest path that covers them                                                     [3] │
+│ lines for docktrine.yaml, or written into it                                            [3] │
+│ screens: designed, then built                                                      [9] [10] │
+╰─────────────────────────────────────────────────────────────────────────────────────────────╯
+          │ a person adds them, then deploys
+          ▼
+╭─  The route's firewall (exists) ────────────────────────────────────────────────────────────╮
+│ one rule off, under one path                                                                │
+╰─────────────────────────────────────────────────────────────────────────────────────────────╯
+
+Before: [1] can the evidence tell them apart?    After: [12] rehearsal and docs

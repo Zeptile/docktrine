@@ -1,0 +1,106 @@
+# Firewall exceptions: progress
+
+<!-- claude-steps: milestone=firewall-exceptions -->
+
+Finding the firewall exclusions an app needs: `docktrine waf suggest` from what
+the firewall matched, `docktrine waf check` from requests given to it before a
+release. The design is in [firewall-exceptions.md](firewall-exceptions.md);
+this is the order to build it in. One pull request per step, in order, except
+that neighbouring steps tagged `parallel` can run at the same time. The steps
+without the tag separate the groups: each needs the group before it.
+
+## Scope
+
+- **In:** more evidence on events; suggestions with reasons, putting them away
+  and an alert; checking a recording, a list or an API description; the lines
+  for `docktrine.yaml`, and writing them. `suggest` in the API, CLI, MCP and
+  UI; `check` in the API, CLI and MCP.
+- **Out:** excluding anything without a person, excluding one parameter,
+  checking inside `docktrine deploy`, recording traffic. The design says why.
+- **After the run, by hand:** the release, updating the live gateway, and
+  adding a check to the CI of real apps.
+
+## Decisions
+
+Change one only with the reason in the notes.
+
+- **A person adds every exclusion.** No switch, however well hidden.
+- **An attack called `likely` is a bug;** a false positive it missed isn't.
+- **Reasons, not a score.** Rules and constants in one file, no model.
+- **The gateway judges, not the CLI,** so a check runs the rules, patches and
+  version that will really run.
+- **A check that couldn't run doesn't pass:** exit code 2.
+- **Secrets are taken out before they leave the machine,** and no matched value
+  is ever written to a file, an alert or the audit log.
+- **Unknown is never shown as zero,** such as evidence an older gateway
+  doesn't send.
+- **Upgrades change nothing:** the Caddy config stays as it was, golden files
+  included, and an older gateway image keeps working.
+
+## For every step
+
+- Before the pull request: `go vet ./... && go test ./...`; in
+  `lb/docktrine`, if it changed, `go test -mod=mod -race ./...`, then check
+  out its `go.mod` again; for the UI, `npm test` and `npm run build` in `web`,
+  and Playwright on the changed screens in light, dark and phone width.
+- Load balancer changes are also run for real with `lb/smoke-test.sh`. Test
+  what must be refused as well as what must pass.
+- Never touch the live gateway, its nodes or their apps, even to look, and
+  don't read its events for examples. This shell's `DOCKTRINE_API_URL` and
+  `DOCKTRINE_API_KEY` point at them, and so do the Docktrine MCP tools: run
+  test CLIs with `env -u DOCKTRINE_API_URL -u DOCKTRINE_API_KEY`.
+- This repository is public: no real server, app, hostname or visitor, and no
+  recording of a real site. A weakness found on the way goes to the user, not
+  into code comments, notes or pull requests.
+- Hostile requests come from the Core Rule Set's tests or lists of paths, and
+  only go to a local gateway.
+- A new API endpoint comes with its permission check, audit event, tests and
+  `./swagger-gen.sh`, and its CLI command and MCP tool in the same step.
+- User docs change in the step that changes the behaviour. This isn't a
+  roadmap milestone: leave `docs/roadmap.md` and `docs/roadmap/` alone.
+
+## Working side by side
+
+Up to four sessions share this machine. For the steps tagged `parallel`:
+
+- **Names and ports:** put the step's number in the name of every container,
+  network, volume and image tag you make, and add it to the usual ports
+  (step 4: API on 4003, Vite on 5182). Remove only what carries your number.
+- **One test bed at a time:** the smoke tests have fixed names and addresses.
+  Before one, `mkdir /tmp/docktrine-bed.lock` and put your step's number in
+  it; if it exists, do something else and try again. Remove it when the bed is
+  down. Only take over a lock whose step is ticked.
+- **Shared files:** put new code in files of its own, and keep edits to
+  `waf.go`, `api.go` and the MCP and CLI registrations to a few lines. In a
+  conflict there, keep both sides. Never merge generated API docs by hand: run
+  `./swagger-gen.sh` again.
+- **Stay in your part:** what a neighbour is building isn't there yet. Don't
+  build a stand-in; say in the notes what's to be joined up, and the next step
+  without the tag does it.
+
+## Try it
+
+- [ ] **1. Can the evidence tell them apart?** Make the labelled traffic: the small app, the browser from another domain, the attack tests, the scanner paths and the visitor who tries to fool it, in a folder later steps reuse. Run it through a local gateway patched by hand to record the new fields, in `detect` and in `block`. Settle the reasons, thresholds and rules never suggested, with a table of what each got; measure what `client_ok` costs a request. Results go in the design; no product code. If no attack can be kept from `likely` without losing nearly every false positive, say so and leave this box open: the run stops, and `suggest` is rethought. [Design](firewall-exceptions.md#how-its-tested)
+
+## First parts, each on its own
+
+- [ ] **2. Evidence on events.** `status`, `client_ok` and `credentials` in the gateway's module, `lb.WAFEvent`, the database (added columns, null when unknown), the API and the event's details in the UI. Tested with a stream, a websocket, an app that never answers, a config reload, an older gateway and an older database, and with the map full. The cost per request against step 1's. [Design](firewall-exceptions.md#evidence) <!-- step: parallel -->
+- [ ] **3. Paths and docktrine.yaml.** A package both commands use: events or refused requests in, the narrowest exclusions out; and `--write`'s editor for the manifest. Tested on IDs of every kind, on every `docktrine.yaml` in the docs and tests, with comments, anchors, one-line maps, several environments and CRLF: what isn't added stays the same byte for byte. No command yet. [Design](firewall-exceptions.md#paths) <!-- step: parallel -->
+- [ ] **4. Checks on the gateway.** `POST /docktrine/waf/check`: requests and a route's firewall settings in, what each got out. Shares the patch test's code and its lock, with the config's patch set instead of one patch, and a time budget. Patch tests answer as before. Tested against the real handler: the same request gets the same answer from a check and from a route with those settings, exclusions, patches and body limits included. [Design](firewall-exceptions.md#checking-requests) <!-- step: parallel -->
+- [ ] **5. Reading requests.** A package that reads a recording or a list into requests: HTTP/2 recordings, forms, uploads, binary bodies, hosts and `--map`, repeats and static files. Secrets are replaced, and a test looks for planted ones in every place a recording can have them. Bounded in size and depth. Recordings from Chrome, Firefox and Playwright of step 1's app. No command yet. [Design](firewall-exceptions.md#secrets-in-a-recording) <!-- step: parallel -->
+
+## The two commands
+
+- [ ] **6. `waf suggest`.** Joins steps 2 and 3: the groups, their reasons and the three answers, in the API, the CLI (`--since`, `--all`, `--json`, `--write`) and MCP, whose description says to ask the user before adding any. Says which exclusions the deployed file has and the local one lacks. Custom routes get the `waf exclude` line. Whoever sees the route's events sees its suggestions. Step 1's labelled traffic becomes a test: no attack is `likely`. [Design](firewall-exceptions.md#suggestions)
+- [ ] **7. `waf check`.** Joins steps 3, 4 and 5: the local file's settings on the load balancer's default, `--deployed`, `--map`, `--save`, `--write`, `--json`, the exit codes, and a wait when the gateway is busy. API, CLI and MCP. Tested end to end from an app with the example's mistake: it fails, `--write`, it passes; and with a gateway that's away, too old, or out of time, which is a 2. A CI example in the docs. [Design](firewall-exceptions.md#checking-requests) <!-- step: parallel -->
+- [ ] **8. Putting away and the alert.** "Not ours" with a reason, listed and undone, in the API, CLI and MCP; the `waf-suggestion` alert, once per route, through the channels that exist, and who may see it. Suggestions are worked out on a schedule for it: say what that costs with 100,000 events. Tested with a fake channel: it opens once, stays quiet when put away, and resolves after the deploy. [Design](firewall-exceptions.md#suggestions) <!-- step: parallel -->
+
+## Screens
+
+- [ ] **9. The screens, designed as a whole.** A prototype from the existing components: suggestions on the Firewall page and on an environment, one opened with its reasons, the lines to copy, the form for a custom route, putting away, nothing to suggest, and evidence an older gateway doesn't send. Light, dark and phone. Nothing else is built. Leave this step's box open in the pull request, even though the runner asks for a tick: the run then stops after the merge, the user looks at the prototype, ticks the box and starts it again. [Design](firewall-exceptions.md#screens)
+- [ ] **10. Suggestions in the UI.** Builds step 9 with shared components and no new look: names, spacing, empty and error states, phones. Docs screenshots. <!-- step: parallel -->
+- [ ] **11. API descriptions.** `waf check` reads OpenAPI 3, JSON or YAML: every operation with its examples or made-up values, `--from`, and references inside the file only, loops included. Says which operations it couldn't make a request for. Tested on a few large public descriptions, and on one with the example's mistake. [Design](firewall-exceptions.md#checking-requests) <!-- step: parallel -->
+
+## Finish
+
+- [ ] **12. Rehearsal and docs.** On a throwaway gateway: upgrade from the last release and show that the Caddy config and the answers to requests didn't change; then a new app from nothing, with a check in its CI, `detect`, suggestions, `block`, and an attack that stays refused after every exclusion. "False positives" in `docs/firewall.md` rewritten around the two commands, what's lasting of the design moved there, the Docktrine skill for Claude Code, and the change log's draft. The user removes `docs/plans` before the release.
