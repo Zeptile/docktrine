@@ -200,3 +200,56 @@ func TestCheckCantTell(t *testing.T) {
 		t.Errorf("not logged in: %v, exit %d", err, ExitCode(err))
 	}
 }
+
+func TestCheckDescription(t *testing.T) {
+	const paths = `
+paths:
+  /api/bookings: { post: { requestBody: { content: { application/json: { schema: { properties: { sessionId: {}, seat: { type: integer } } } } } } } }
+  /api/classes: { get: {} }
+`
+	dir := t.TempDir()
+	write := func(name, text string) string {
+		path := filepath.Join(dir, name)
+		if err := os.WriteFile(path, []byte(text), 0o600); err != nil {
+			t.Fatal(err)
+		}
+		return path
+	}
+	whole := write("a.yaml", "openapi: 3.1.0"+paths)
+	r := runCheck(t, 200, checkFailed, suggestManifest, "prod", "--requests", whole, "--from", "shop.example.com")
+	if r.code != 1 || r.sent == nil {
+		t.Fatalf("exit %d\n%s", r.code, r.out)
+	}
+	has(t, r.out, "- { rule: 943110, path: /api/bookings }", "examples or made up")
+	if strings.Contains(r.out, "--from") {
+		t.Errorf("asks for --from, which was given:\n%s", r.out)
+	}
+	first := r.sent["requests"].([]any)[0].(map[string]any)
+	if h := first["headers"].(map[string]any); first["body"] != `{"sessionId":"redacted","seat":1}` || h["Referer"] != "https://shop.example.com/" || h["Host"] != "api.example.com" {
+		t.Errorf("sent %v", first)
+	}
+
+	if r = runCheck(t, 200, checkPassed, suggestManifest, "prod", "--requests", whole); r.code != 0 {
+		t.Errorf("exit %d\n%s", r.code, r.out)
+	}
+	has(t, r.out, "say which: --from")
+
+	// An operation that can't be made isn't a pass, though the rest is
+	part := write("b.yaml", "openapi: 3.1.0"+paths+"  /api/rooms: { put: { requestBody: { $ref: rooms.yaml } } }\n")
+	if r = runCheck(t, 200, checkPassed, suggestManifest, "prod", "--requests", part); r.code != 2 {
+		t.Errorf("exit %d\n%s", r.code, r.out)
+	}
+	has(t, r.out, "PUT /api/rooms: it refers to another file (rooms.yaml)", "1 request couldn't be checked")
+
+	elsewhere := write("c.yaml", "openapi: 3.1.0\nservers: [{ url: http://localhost:3000 }]"+paths)
+	for want, args := range map[string][]string{
+		"--map localhost:3000=<hostname>": {"--requests", elsewhere},
+		"none was given":                  {"--requests", "DIR/requests.json", "--from", "https://shop.example.com"},
+		"isn't a site's address":          {"--requests", whole, "--from", "https://shop.example.com/cart"},
+		"Swagger 2":                       {"--requests", write("d.yaml", "swagger: '2.0'"+paths)},
+	} {
+		if r := runCheck(t, 200, checkPassed, suggestManifest, append([]string{"prod"}, args...)...); r.code != 2 || r.sent != nil || !strings.Contains(r.out, want) {
+			t.Errorf("exit %d, want 2 and %q:\n%s", r.code, want, r.out)
+		}
+	}
+}

@@ -1,0 +1,116 @@
+# A made-up API with what descriptions have in them. Booking a class has the
+# mistake of docs/plans/firewall-exceptions.md: a sessionId that isn't one.
+openapi: 3.1.0
+info: { title: Classes, version: 2026-01-02 }
+servers:
+  - url: https://staging.example.net/v1
+  - url: "https://{name}.example.com/{version}/"
+    variables:
+      name: { default: api }
+      version: { enum: [v2] }
+security:
+  - {}
+  - key: []
+paths:
+  /bookings:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema: { $ref: "#/components/schemas/Booking" }
+  /classes:
+    parameters:
+      - { name: page, in: query, schema: { type: integer, minimum: 0 } }
+      - { name: X-Trace, in: header, schema: { type: string, minLength: 6 } }
+      - { name: sid, in: cookie, schema: { type: string } }
+    get:
+      parameters:
+        - { name: page, in: query, schema: { type: integer, exclusiveMinimum: 4, multipleOf: 5 } }
+        - { name: sort, in: query, schema: { type: string, enum: [by day, name] } }
+        - { name: tags, in: query, schema: { type: array, items: { type: string, example: yoga } } }
+        - { name: ids, in: query, explode: false, schema: { type: array, example: [3, 4] } }
+        - name: filter
+          in: query
+          style: deepObject
+          schema: { type: object, properties: { from: { type: string, format: date }, room: { type: object, properties: { floor: { type: number } } } } }
+        - { name: where, in: query, content: { application/json: { example: { a: [1] } } } }
+    delete: { security: [] }
+  /classes/{name}/photos/{id}.jpg:
+    parameters:
+      - { name: name, in: path, required: true, example: yoga, schema: { type: string } }
+      - { name: id, in: path, required: true, schema: { type: integer } }
+    put:
+      requestBody:
+        content:
+          image/*: { schema: { type: string, format: binary } }
+          multipart/form-data:
+            schema:
+              type: object
+              properties:
+                photo: { type: string, format: binary }
+                about: { $ref: "#/components/schemas/Room" }
+                title: { type: string, maxLength: 3 }
+            encoding: { photo: { contentType: "image/png, image/jpeg" } }
+  /{kind}/reports:
+    parameters:
+      - { name: kind, in: path, required: true, schema: { enum: [daily, weekly] } }
+    query:
+      requestBody:
+        content:
+          application/x-www-form-urlencoded:
+            schema: { type: object, properties: { text: { type: string }, rooms: { type: array, items: { type: integer } }, room: { $ref: "#/components/schemas/Room" } } }
+          application/xml:
+            schema: { $ref: "#/components/schemas/Room" }
+  /payments:
+    post:
+      requestBody:
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - { type: object, required: [card], properties: { card: { type: string } } }
+                - { type: object, properties: { iban: { type: string }, api_token: { type: string } } }
+            examples:
+              card: { value: { card: visa } }
+              text: { value: '{"card": "other"}' }
+              elsewhere: { externalValue: https://example.net/a.json }
+  /rooms:
+    post:
+      requestBody: { content: { application/json: { schema: { $ref: "rooms.yaml#/Room" } } } }
+    get:
+      parameters: [{ $ref: "#/components/parameters/Gone" }]
+  /loops:
+    $ref: "#/components/pathItems/Loops"
+webhooks:
+  booked: { post: {} }
+components:
+  securitySchemes:
+    key: { type: apiKey, in: header, name: X-Api-Key }
+  pathItems:
+    Loops:
+      put: { requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Endless" } } } } }
+      patch: { requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Self" } } } } }
+      post: { requestBody: { content: { application/json: { schema: { $ref: "#/components/schemas/Tree" } } } } }
+  schemas:
+    Booking:
+      allOf:
+        - { $ref: "#/components/schemas/Room" }
+        - type: object
+          required: [sessionId]
+          properties:
+            id: { type: string, readOnly: true }
+            sessionId: { type: string, format: uuid }
+            seat: { type: [integer, "null"], example: 4 }
+            note: { type: string, default: "" }
+            agreed: { type: boolean }
+    Room:
+      type: object
+      properties:
+        floor: { type: integer }
+        at: { type: string, format: date-time }
+    Endless: { type: object, required: [next], properties: { next: { $ref: "#/components/schemas/Endless" } } }
+    Self: { $ref: "#/components/schemas/Self" }
+    Tree:
+      anyOf:
+        - { type: object, required: [left], properties: { left: { $ref: "#/components/schemas/Tree" }, parent: { $ref: "#/components/schemas/Tree" }, all: { type: array, items: { $ref: "#/components/schemas/Tree" } } } }
+        - { type: string }
