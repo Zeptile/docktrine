@@ -39,6 +39,10 @@ worst case for "the app answered it") and `login` (sends everyone to `/login`).
   only the run kept here has it, not a new one.
 - `judge.go` is a sketch of the judging, with the thresholds as flags to try
   others. It goes once `suggest` exists and is tested on the same events.
+- `record.mjs` records the app as Chrome, Firefox and Playwright save it, for
+  the tests of [internal/requests](../../internal/requests): run
+  `go run ./lb/labelled app 127.0.0.1:18085`, then `record.mjs 18085 OUT.har chrome`,
+  and gzip the result into `testdata/`.
 - `bench-evidence.sh` compares what two images cost a request.
 
 The attacks are the [Core Rule Set](https://github.com/coreruleset/coreruleset)'s
