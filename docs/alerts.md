@@ -48,6 +48,7 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 | `sign-in-failures` | 5 wrong passwords or codes, signing in or [confirming](access.md#confirming-that-its-you), from one address in 15 minutes, or 20 for one user from several. Resolves after 15 quiet minutes | warning |
 | `backup-failed` | An environment's latest backup failed. Resolves when one succeeds | warning |
 | `node-unreachable` | A node's Docker didn't answer twice in a row, 5 minutes apart. Not for nodes marked [intermittent](network.md) | critical |
+| `waf-suggestion` | A route in `block` refuses what looks like [the app's own requests](firewall.md#the-alert). One alert for each route. Resolves when the exclusions are deployed or the suggestions put away | warning |
 | `node-security` | A [check](containers.md#checking-a-nodes-security) of a node, or of the machine Docktrine runs on, found something serious: a known way out of a container in its Docker or runc, no seccomp filter, Docktrine's port open to everyone, or, critical, Docker's API open to the network. One alert for each. Checked every hour; stays while a node can't be asked | warning or critical |
 | `container-looser` | A container [runs with more](containers.md#checking-what-runs-on-a-node) than its deployment gave it, such as no process limit, or, critical, a new way to the node. One alert for each environment on each node. Checked every 15 minutes; stays while the node can't be asked. Resolves when the container is as deployed again, or gone | warning or critical |
 | `database-snapshot` | A [managed database](databases.md#snapshots)'s last snapshot failed, or the daily one is over 2 hours late, on the node or in S3. Critical if it found damaged data. Resolves with the next good one | warning or critical |
@@ -71,7 +72,7 @@ Besides what the [load balancer](routes.md), the [firewall](firewall.md), the
 - A node on the private network that goes down can raise both
   `node-unreachable` and `network-member`.
 - Only admins see these in Docktrine, except `key-expiry` (the key's owner, and
-  `keys.manage`), `key-no-owner` (`keys.manage`), `backup-failed` and `container-looser` (whoever sees the environment), those that begin with `database-` (`databases.view` on it) `node-unreachable` (`servers.view` on the node) and `node-security` (`servers.manage` on it).
+  `keys.manage`), `key-no-owner` (`keys.manage`), `backup-failed` and `container-looser` (whoever sees the environment), those that begin with `database-` (`databases.view` on it), `waf-suggestion` (whoever sees the route), `node-unreachable` (`servers.view` on the node) and `node-security` (`servers.manage` on it).
 
 A new channel isn't told about alerts that are already open. Send it a test
 message instead: it goes at once, and says why if it didn't arrive.

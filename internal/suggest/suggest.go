@@ -71,6 +71,9 @@ type Suggestion struct {
 	// Likely ones: several paths were joined, so it covers everything under
 	// Path, seen or not
 	Joined bool `json:"joined"`
+	// What it covers: the paths requested, without their IDs. For telling
+	// whether one that was put away covers more now
+	Places []string `json:"-"`
 
 	First time.Time `json:"first"`
 	Last  time.Time `json:"last"`
@@ -423,6 +426,7 @@ func describe(answer, path string, groups []*group) Suggestion {
 	sessions := map[string]bool{}
 	requests, unknown := map[requestKey]bool{}, map[requestKey]bool{}
 	for _, g := range groups {
+		s.Places = append(s.Places, g.path)
 		whole.events = append(whole.events, g.events...)
 		whole.customers = append(whole.customers, g.customers...)
 		for _, a := range g.against {

@@ -335,3 +335,18 @@ func whyNot(p string) string {
 	}
 	return ""
 }
+
+// Same says whether p, a path Fold gave, is where known was. A path that ends
+// before an ID (/orders/) stands for those with a short ID that had no others
+// beside it to be recognised by (/orders/8f3a).
+func Same(known, p string) bool {
+	if p == known {
+		return true
+	}
+	rest, ok := strings.CutPrefix(p, known)
+	if !ok || !strings.HasSuffix(known, "/") {
+		return false
+	}
+	id, _, _ := strings.Cut(rest, "/")
+	return maybeID(id)
+}

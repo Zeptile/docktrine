@@ -193,6 +193,7 @@ func (db *DB) createTables() error {
 		wafEventTables,
 		banTables,
 		wafCandidateTables,
+		wafPutAwayTables,
 		patchSetsTable,
 		localPatchesTable,
 		patchRolloutsTable,

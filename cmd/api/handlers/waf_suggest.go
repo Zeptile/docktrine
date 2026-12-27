@@ -13,13 +13,8 @@ import (
 // What the firewall refused, or would have, that looks like an app's own
 // requests: docktrine waf suggest. Who may see a route's events sees this.
 
-const (
-	// How far back suggestions look, unless told
-	suggestWindow = 7 * 24 * time.Hour
-	// The newest events read at most, and those left alone listed at most
-	suggestEvents = 50_000
-	suggestAlone  = 500
-)
+// suggestAlone is how many of those left alone are listed at most.
+const suggestAlone = 500
 
 // WAFSuggestions is what one route's events say of exclusions it may need.
 type WAFSuggestions struct {
@@ -47,11 +42,14 @@ type WAFSuggestions struct {
 	// The likely first, then the unclear; with all, those left alone too (at
 	// most 500)
 	Suggestions []suggest.Suggestion `json:"suggestions"`
+	// Put away as not the app's, newest first: neither listed nor counted
+	// above, unless they cover a new path since
+	PutAway []database.WAFPutAway `json:"put_away"`
 }
 
 // SuggestExclusions godoc
 // @Summary The firewall exclusions a route may need
-// @Description Judges what the firewall refused on one route, or would have in block mode, by rule and path. likely: the app's own requests, with the exclusion to add; unclear: customers ran into it, but something is missing, so no exclusion is offered; left_alone: nothing says it's the app's (counted, and listed with all). Each has its reasons, for and against. It only suggests: nothing is changed, and a person should decide, since enough visitors behaving like customers are taken for customers. An app's exclusions go in its docktrine.yaml (http.firewall.exclusions), a custom route's are added with POST /routes/{id}/firewall/exclusions. Give route, or app and env. For whoever may see the route's events.
+// @Description Judges what the firewall refused on one route, or would have in block mode, by rule and path. likely: the app's own requests, with the exclusion to add; unclear: customers ran into it, but something is missing, so no exclusion is offered; left_alone: nothing says it's the app's (counted, and listed with all). Each has its reasons, for and against. Those somebody put away (put_away) are left out until they cover a new path. It only suggests: nothing is changed, and a person should decide, since enough visitors behaving like customers are taken for customers. An app's exclusions go in its docktrine.yaml (http.firewall.exclusions), a custom route's are added with POST /routes/{id}/firewall/exclusions. Give route, or app and env. For whoever may see the route's events.
 // @Tags firewall
 // @Produce json
 // @Param route query int false "Route ID"
@@ -93,21 +91,16 @@ func (h *Handler) SuggestExclusions(c *fiber.Ctx) error {
 	}
 	fw := lb.EffectiveFirewall(route.Route, settings.Firewall)
 	if f.Since.IsZero() {
-		f.Since = time.Now().Add(-suggestWindow).UTC().Truncate(time.Second)
+		f.Since = time.Now().Add(-suggest.Window).UTC().Truncate(time.Second)
 	}
-	// Only the route and the time narrow it: a visitor is judged on all it did
-	events, err := h.db.ListWAFEvents(database.WAFEventFilter{RouteID: &route.ID, Since: f.Since}, 0, suggestEvents+1)
+	found, err := suggest.Route(h.db, route.ID, fw.Exclusions, f.Since)
 	if err != nil {
 		return c.Status(500).JSON(fiber.Map{"error": err.Error()})
 	}
+	list := found.Shown
 	out := WAFSuggestions{RouteID: route.ID, RouteName: route.Name, App: route.App, Env: route.Env, Mode: fw.Mode,
-		Since: f.Since, Exclusions: append([]lb.FirewallExclusion{}, fw.Exclusions...), Suggestions: []suggest.Suggestion{}}
-	if out.Cut = len(events) > suggestEvents; out.Cut {
-		events = events[:suggestEvents]
-	}
-	out.Events = len(events)
-	list := suggest.Judge(events, fw.Exclusions)
-	out.Unknown = suggest.Unknown(events)
+		Since: f.Since, Events: len(found.Events), Cut: found.Cut, Unknown: suggest.Unknown(found.Events),
+		Exclusions: append([]lb.FirewallExclusion{}, fw.Exclusions...), Suggestions: []suggest.Suggestion{}, PutAway: found.PutAway}
 	for _, x := range list {
 		switch x.Answer {
 		case suggest.Likely:

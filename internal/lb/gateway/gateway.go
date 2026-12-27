@@ -195,6 +195,8 @@ type Manager struct {
 	resources resources
 	// What the gateway counted (traffic.go)
 	traffic tracker
+	// What the firewall's suggestions were (waf_suggest.go)
+	suggested suggested
 
 	// The last certificate check
 	servedMu sync.Mutex

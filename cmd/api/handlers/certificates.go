@@ -118,7 +118,8 @@ func (h *Handler) DeleteLBCertificate(c *fiber.Ctx) error {
 // ListAlerts godoc
 // @Summary Open alerts, and with resolved=true recently resolved ones and events
 // @Description The load balancer's alerts (certificates, the instance,
-// @Description pending routes, the firewall's waf-blocks and waf-client) need routes.view, and the WireGuard
+// @Description pending routes, the firewall's waf-blocks and waf-client) need routes.view, waf-suggestion (the
+// @Description firewall refuses what looks like an app's own requests) to see its route, and the WireGuard
 // @Description network's (network-member, network-hub, network-dns) network.view; network-device
 // @Description (a device that expires within 7 days or has) its owner and network.manage. Replicas'
 // @Description (replica-down, replicas-short, replica-replace-failed)
@@ -149,6 +150,13 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 	if keys, err := h.db.ListAPIKeys(ownKeysOnly(c)); err == nil {
 		for _, k := range keys {
 			ownKeys[k.Name] = true
+		}
+	}
+	// Whoever sees a route's events sees what they suggest
+	ownRoutes := map[string]bool{}
+	if s, err := h.wafScope(c); err == nil {
+		for _, r := range s.routes {
+			ownRoutes[r.Name] = true
 		}
 	}
 	servers := map[string]string{}
@@ -197,6 +205,8 @@ func (h *Handler) ListAlerts(c *fiber.Ctx) error {
 				r = databaseResource(d)
 			}
 			allowed = p.Can(access.DatabasesView, r)
+		case a.Kind == gateway.AlertWAFSuggestion:
+			allowed = lbAlerts || ownRoutes[a.Subject]
 		case isLBAlert(a.Kind):
 			allowed = lbAlerts
 		case isNetworkAlert(a.Kind):
